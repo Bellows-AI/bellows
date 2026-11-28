@@ -1,0 +1,16 @@
+/** Error codes of the orgs domain; composed into ERROR_CODES by ../error-codes.ts. */
+export const ORGS_ERROR_CODES = {
+    BAD_ORG: 'BAD_ORG',
+    BAD_ROLE: 'BAD_ROLE',
+    BAD_TOKEN: 'BAD_TOKEN',
+    INVALID_KEY: 'INVALID_KEY',
+    LAST_ADMIN: 'LAST_ADMIN',
+    NO_CREDIT: 'NO_CREDIT',
+    ORG_ACTIVE: 'ORG_ACTIVE',
+    ORG_INACTIVE: 'ORG_INACTIVE',
+    ORG_UNAVAILABLE: 'ORG_UNAVAILABLE',
+    PLAN_LIMIT: 'PLAN_LIMIT',
+    SCOPE_REQUIRES_USER: 'SCOPE_REQUIRES_USER',
+    UNKNOWN_KEY: 'UNKNOWN_KEY',
+    UNKNOWN_ORG: 'UNKNOWN_ORG',
+} as const;

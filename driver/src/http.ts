@@ -14,7 +14,7 @@ export const OCTET_STREAM_CONTENT_TYPE = 'application/octet-stream';
 /**
  * The error codes the board's answer bodies carry that the driver branches on, where one status
  * means two things (a 409 is a lost lease or a refusal; a 404 a removed thread or an unknown key).
- * Copied from core/src/error-codes.ts, for the same reason.
+ * Copied from core/src/error-codes/, for the same reason.
  */
 export const LEASE_LOST_CODE = 'LEASE_LOST';
 export const NOT_FOUND_CODE = 'NOT_FOUND';

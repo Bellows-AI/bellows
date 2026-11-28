@@ -6,7 +6,7 @@ scheduler runs one stage at a time as ordinary job threads.
 
 | Concern | Code | Test |
 | --- | --- | --- |
-| Plan contract v1: types, bounds, validate, resolve, execution capability; error codes (`BATCH_*`) | `core/src/batch-plan.ts`, `core/src/error-codes.ts` | `core/test/batch-plan.test.ts`, `core/test/error-codes.test.ts` |
+| Plan contract v1: types, bounds, validate, resolve, execution capability; error codes (`BATCH_*`) | `core/src/batch-plan.ts`, `core/src/error-codes/batches.ts` | `core/test/batch-plan.test.ts`, `core/test/error-codes.test.ts` |
 | Schema, immutability triggers, `executor_scope`, runtime tables and attempts | `server/migrations/059_batches.sql`, `066_batch_executor_scope.sql`, `060_batch_runtime.sql`, `068_batch_task_closed.sql` | `server/test-db/batch-store.test.ts`, `server/test-db/batch-dispatch.test.ts` |
 | Store bound to `orgId`; read `status` (`lifecycleOf`); idempotency | `server/src/db/batches/batch-store.ts`, `batch-store-rows.ts`, `batch-store-types.ts`, `batch-store-idempotency.ts` | `server/test-db/batch-store.test.ts` |
 | Pure readiness, capacity, advancement, human gate (`judgeTaskGate`) | `core/src/batch-schedule.ts` | `core/test/batch-schedule.test.ts` |
