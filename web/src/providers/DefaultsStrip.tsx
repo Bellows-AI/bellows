@@ -19,7 +19,9 @@ function DefaultCard({
     connection: ProviderConnectionMeta | null;
     children?: ReactNode;
 }) {
-    const runs = row ? [executorTypeLabel(row.type), row.model, connection?.name].filter(Boolean).join(' · ') : null;
+    const runs = row
+        ? [executorTypeLabel(row.type), row.model ?? 'agent default', connection?.name].filter(Boolean).join(' · ')
+        : null;
     return (
         <fieldset className="default-card" aria-label={label}>
             <span className="default-card-key">{label}</span>

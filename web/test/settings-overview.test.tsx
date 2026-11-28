@@ -28,6 +28,7 @@ const workspaceData = (over: Partial<WorkspacePayload> = {}): WorkspacePayload =
     executors: [],
     orgExecutors: [],
     defaultExecutor: null,
+    defaults: { userExecutorId: null, orgExecutorId: null },
     ...over,
 });
 
@@ -503,6 +504,7 @@ describe('SettingsOverviewPage (render) — readiness states', () => {
                     ],
                     orgExecutors: [],
                     defaultExecutor: { scope: 'user', name: 'fast-box' },
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
             repos: { loading: false, data: reposData(['web']) },

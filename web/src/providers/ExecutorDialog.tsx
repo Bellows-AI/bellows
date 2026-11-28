@@ -1,11 +1,8 @@
 import {
     ADMIN_ROLE,
-    type ExecutorScope,
     type ExecutorType,
-    ORG_SCOPE,
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
-    USER_SCOPE,
 } from '@factory-ai/core';
 import { useEffect, useState } from 'react';
 import { listOrgExecutorConfigs, type OrgExecutorFull } from '../api/orgExecutors.js';
@@ -13,7 +10,6 @@ import type { ConnectionModels } from '../api/providerConnections.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';
 import type { Session } from '../api/useSession.js';
 import { listExecutorConfigs, type UseWorkspace, type WorkspaceExecutorFull } from '../api/useWorkspace.js';
-import { FieldError } from '../components/executor-dialog-parts.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { StateNote } from '../components/StateNote.js';
 import { executorSavedMessage, parseExecutorConfig, validateExecutorName, withModel } from '../workspace/executors.js';
@@ -62,9 +58,6 @@ const SCOPE_HELP = (admin: boolean, value: ProviderConnectionScope): string =>
         : value === 'org'
           ? 'Every member can pick it. It runs on an organization provider.'
           : 'Only you can pick it. It can run on your providers or the organization’s.';
-
-/** The scope an executor takes the SDK rule for: personal is the `user` scope. */
-const _executorScopeOf = (scope: ProviderConnectionScope): ExecutorScope => (scope === 'org' ? ORG_SCOPE : USER_SCOPE);
 
 /**
  * Add or edit an executor: its provider, who uses it, and the executor card (agent, default model, name) the onboarding
@@ -288,8 +281,8 @@ function ExecutorForm(props: FormProps) {
                 scope={scope}
                 wait={cardWait(connection, models.models?.state === 'loading')}
                 isDefault={false}
+                nameError={nameError}
             />
-            <FieldError id={`${ids}-name-error`} error={nameError} />
             <ExecutorAdvanced
                 ids={ids}
                 agent={draft.agent}
@@ -302,6 +295,8 @@ function ExecutorForm(props: FormProps) {
             <DialogActions
                 ids={ids}
                 reason={reason}
+                // The name's own error already says so beside the field.
+                hideHint={reason !== null && reason === nameError}
                 busy={busy || workspace.saving}
                 primary={isEdit ? 'Save changes' : 'Add executor'}
                 busyLabel="Saving…"

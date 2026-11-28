@@ -52,7 +52,9 @@ function fixtures() {
     return settingsBoard({ providerConnections: [anthropic, mine], orgExecutors: [sonnet], executors: [gpt] });
 }
 
-const card = (name: string) => screen.findByRole('region', { name });
+/** A provider card by its provider's name: its region is named "<name> (<scope>) provider". */
+const cardName = (name: string) => new RegExp(`^${name} \\((organization|personal)\\) provider$`);
+const card = (name: string) => screen.findByRole('region', { name: cardName(name) });
 const calls = (log: FetchCall[], method: string, url: string) =>
     log.filter((call) => call.method === method && call.url === url);
 
@@ -221,11 +223,8 @@ describe('Add executor', () => {
         await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Add executor on Anthropic' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
         expect(within(dialog).getByRole('button', { name: /^Provider: Anthropic/ })).toBeTruthy();
-        expect(
-            within(dialog)
-                .getByRole('radio', { name: /^Everyone in/ })
-                .getAttribute('aria-checked') ?? ''
-        ).toBeDefined();
+        // Opened from an organization provider, an admin adds an organization executor.
+        expect((within(dialog).getByRole('radio', { name: /^Everyone in/ }) as HTMLInputElement).checked).toBe(true);
         const name = await within(dialog).findByLabelText('Executor name');
         // The generated name is the existing executor's: refused until the member picks another.
         await waitFor(() => expect((name as HTMLInputElement).value).toBe('Claude Code · Sonnet'));
@@ -260,6 +259,75 @@ describe('Add executor', () => {
         await user.type(name, 'OpenCode · GPT-5.1');
         expect(within(dialog).getAllByText(/already exists/).length).toBeGreaterThan(0);
         expect((within(dialog).getByRole('button', { name: 'Add executor' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+});
+
+describe('Add provider: Make it the default', () => {
+    /** An admin whose only executor is a personal one, set as their own default: the organization has none. */
+    function adminWithPersonalDefault() {
+        const board = fixtures();
+        board.orgExecutors = [];
+        board.myDefaultId = board.executors[0]!.id;
+        return board;
+    }
+
+    async function openAdd(user: ReturnType<typeof userEvent.setup>) {
+        await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
+        await waitFor(() =>
+            expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
+        );
+        return dialog;
+    }
+
+    it('forces the first organization executor to be the organization default, though the admin has a personal default', async () => {
+        const log = stubFetch(boardHandler(adminWithPersonalDefault(), withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const dialog = await openAdd(user);
+        const box = within(dialog).getByRole('checkbox', {
+            name: /^Make it the organization default/,
+        }) as HTMLInputElement;
+        expect(box.checked).toBe(true);
+        expect(box.disabled).toBe(true);
+        expect(box.closest('label')?.textContent).toBe(
+            'Make it the organization default (the organization has none yet)'
+        );
+        await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+        await waitFor(() => expect(calls(log, 'POST', SETUP_URL)).toHaveLength(1));
+        expect(calls(log, 'POST', SETUP_URL)[0]?.body).toMatchObject({ scope: 'org', makeDefault: true });
+    });
+
+    it('follows the scope radio: a personal executor is not forced when the member has one, and is when they have none', async () => {
+        const board = adminWithPersonalDefault();
+        stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const dialog = await openAdd(user);
+        await user.click(within(dialog).getByRole('radio', { name: 'Only me' }));
+        const mine = within(dialog).getByRole('checkbox', { name: 'Make it my default' }) as HTMLInputElement;
+        expect(mine.checked).toBe(false);
+        expect(mine.disabled).toBe(false);
+        await user.click(within(dialog).getByRole('radio', { name: /^Everyone in/ }));
+        expect(
+            (within(dialog).getByRole('checkbox', { name: /^Make it the organization default/ }) as HTMLInputElement)
+                .checked
+        ).toBe(true);
+    });
+
+    it('forces a member’s first personal executor, and leaves the box free once they have one', async () => {
+        const board = settingsBoard({ role: 'member' });
+        stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const dialog = await openAdd(user);
+        const first = within(dialog).getByRole('checkbox', { name: /^Make it my default/ }) as HTMLInputElement;
+        expect([first.checked, first.disabled]).toEqual([true, true]);
+        expect(first.closest('label')?.textContent).toBe('Make it my default (you have none yet)');
     });
 });
 
@@ -298,7 +366,7 @@ describe('Edit provider', () => {
         renderApp(PAGE);
 
         const scope = await card('Anthropic');
-        await user.click(within(scope).getByRole('button', { name: 'Actions for Anthropic' }));
+        await user.click(within(scope).getByRole('button', { name: 'Actions for provider Anthropic' }));
         await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Replace key' }));
         const dialog = await screen.findByRole('dialog', { name: 'Replace key' });
         const save = within(dialog).getByRole('button', { name: 'Replace key' }) as HTMLButtonElement;

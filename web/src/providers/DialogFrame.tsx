@@ -49,6 +49,7 @@ export function SaveFailure({ message }: { message: string | null }) {
 export function DialogActions({
     ids,
     reason,
+    hideHint = false,
     busy,
     primary,
     busyLabel,
@@ -57,6 +58,8 @@ export function DialogActions({
 }: {
     ids: string;
     reason: string | null;
+    /** Disables the primary without repeating the reason, which is said beside its field. */
+    hideHint?: boolean;
     busy: boolean;
     primary: string;
     busyLabel: string;
@@ -65,7 +68,7 @@ export function DialogActions({
 }) {
     return (
         <div className="picker-actions">
-            {reason && !busy ? (
+            {reason && !hideHint && !busy ? (
                 <p className="picker-save-hint" id={`${ids}-hint`}>
                     {reason}
                 </p>
@@ -77,7 +80,7 @@ export function DialogActions({
                 type="button"
                 className="primary"
                 disabled={reason !== null || busy}
-                aria-describedby={reason ? `${ids}-hint` : undefined}
+                aria-describedby={reason && !hideHint ? `${ids}-hint` : undefined}
                 onClick={onPrimary}
             >
                 {busy ? busyLabel : primary}

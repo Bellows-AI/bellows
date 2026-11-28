@@ -164,6 +164,7 @@ export function memoryUserExecutorStore(
         providerConnectionId: r.providerConnectionId,
         suspendedReason: r.suspendedReason ?? null,
         configOverridesConnection: overridesConnection(r.config),
+        model: typeof r.config.model === 'string' ? r.config.model : null,
     });
 
     return {

@@ -6,7 +6,6 @@ import { StateNote } from '../components/StateNote.js';
 import { DefaultsStrip } from './DefaultsStrip.js';
 import {
     type ExecutorRowView,
-    type ModelsById,
     myDefaultId,
     orgDefaultId,
     providerGroups,
@@ -23,7 +22,6 @@ import { type ProviderActions, ProviderCard } from './ProviderCard.js';
 export function ProvidersBody({
     data,
     connections,
-    models,
     admin,
     busy,
     actions,
@@ -31,7 +29,6 @@ export function ProvidersBody({
 }: {
     data: WorkspacePayload;
     connections: readonly ProviderConnectionMeta[];
-    models: ModelsById;
     admin: boolean;
     busy: boolean;
     actions: ProviderActions;
@@ -39,8 +36,8 @@ export function ProvidersBody({
 }) {
     const [filter, setFilter] = useState<ScopeFilter>('all');
     const [viewing, setViewing] = useState<string | null>(null);
-    const groups = providerGroups(data, connections, filter, models);
-    const everyRow = providerGroups(data, connections, 'all', models).flatMap((group) => group.executors);
+    const groups = providerGroups(data, connections, filter);
+    const everyRow = providerGroups(data, connections, 'all').flatMap((group) => group.executors);
     const defaultRow = (id: string | null): ExecutorRowView | null => everyRow.find((row) => row.id === id) ?? null;
     const unusable = data.defaultExecutor?.unusable;
     return (

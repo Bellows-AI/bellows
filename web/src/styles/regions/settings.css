@@ -139,6 +139,19 @@
         opacity: 0.75;
     }
 
+    .provider-remove-users {
+        margin: 0 0 var(--space-3);
+        padding-left: var(--space-4);
+    }
+
+    .provider-edit-identity {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin: 0 0 var(--space-3);
+    }
+
     .provider-foot {
         border-top: 1px solid var(--line);
         padding: var(--space-2) var(--space-4);
@@ -1535,6 +1548,11 @@
     /* ── settings touch targets (44px, issue 189) ── */
     @media (max-width: 900px) {
         .scope-detail > summary,
+        .provider-foot button,
+        .provider-models button,
+        .default-card button,
+        .providers-filter [role='radio'],
+        .providers-retry,
         .settings-toggle,
         .repo-search input,
         .repo-search button,

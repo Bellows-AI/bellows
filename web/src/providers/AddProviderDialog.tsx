@@ -1,3 +1,4 @@
+import type { ProviderConnectionScope } from '@factory-ai/core';
 import { useState } from 'react';
 import { createProviderConnection } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';
@@ -8,6 +9,16 @@ import { ExecutorCard, executorWait, useExecutorDraft } from './ExecutorCard.js'
 import { ProviderConnectionPart, useProviderConnection } from './ProviderConnectionPart.js';
 import { useSetupSubmit } from './useSetupSubmit.js';
 
+/** Whether a scope already has an executor that can be its default. */
+export type ScopeHasExecutor = (scope: ProviderConnectionScope) => boolean;
+
+/** The box's label: whose default it makes, and that it must, because that scope has none yet. */
+export function defaultLabel(scope: ProviderConnectionScope, first: boolean): string {
+    const label = scope === 'org' ? 'Make it the organization default' : 'Make it my default';
+    if (!first) return label;
+    return `${label} (${scope === 'org' ? 'the organization has' : 'you have'} none yet)`;
+}
+
 /**
  * Add provider: the two parts onboarding runs — the connection, then an executor on it — in a dialog, with the
  * executor optional and "Make it the default" beside it. The connection and executor are saved by the one setup
@@ -16,14 +27,14 @@ import { useSetupSubmit } from './useSetupSubmit.js';
 export function AddProviderDialog({
     open,
     session,
-    hasDefault,
+    scopeHasExecutor,
     onClose,
     onSaved,
 }: {
     open: boolean;
     session: Session | null;
-    /** Whether the member already resolves to a default executor: the new one then is not made the default unasked. */
-    hasDefault: boolean;
+    /** Whether the scope the connection is created in already has a (not suspended) executor: the first one is the default. */
+    scopeHasExecutor: ScopeHasExecutor;
     onClose: () => void;
     onSaved: (message: string) => void;
 }) {
@@ -38,7 +49,7 @@ export function AddProviderDialog({
                 <AddProviderForm
                     ids={ids}
                     session={session}
-                    hasDefault={hasDefault}
+                    scopeHasExecutor={scopeHasExecutor}
                     onClose={onClose}
                     onSaved={onSaved}
                 />
@@ -50,13 +61,13 @@ export function AddProviderDialog({
 function AddProviderForm({
     ids,
     session,
-    hasDefault,
+    scopeHasExecutor,
     onClose,
     onSaved,
 }: {
     ids: string;
     session: Session | null;
-    hasDefault: boolean;
+    scopeHasExecutor: ScopeHasExecutor;
     onClose: () => void;
     onSaved: (message: string) => void;
 }) {
@@ -64,7 +75,10 @@ function AddProviderForm({
     const executor = useExecutorDraft(connection.provider, connection.check.models);
     const setup = useSetupSubmit();
     const [withExecutor, setWithExecutor] = useState(true);
-    const [makeDefault, setMakeDefault] = useState(!hasDefault);
+    const [wantDefault, setWantDefault] = useState(false);
+    // The first executor of the chosen scope is its default, whatever the box said; it follows the scope radio.
+    const first = !scopeHasExecutor(connection.scope);
+    const makeDefault = first || wantDefault;
     const [plain, setPlain] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
 
     const reason =
@@ -130,9 +144,10 @@ function AddProviderForm({
                             <input
                                 type="checkbox"
                                 checked={makeDefault}
-                                onChange={(event) => setMakeDefault(event.target.checked)}
+                                disabled={first}
+                                onChange={(event) => setWantDefault(event.target.checked)}
                             />
-                            Make it the default
+                            {defaultLabel(connection.scope, first)}
                         </label>
                     </>
                 ) : null}

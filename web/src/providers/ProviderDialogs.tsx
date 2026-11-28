@@ -41,15 +41,18 @@ export function ProviderDialogs({
     const executorsOn = (id: string): ExecutorRowView[] =>
         data === null
             ? []
-            : (providerGroups(data, connections, 'all', new Map()).find((group) => group.connection?.id === id)
-                  ?.executors ?? []);
+            : (providerGroups(data, connections, 'all').find((group) => group.connection?.id === id)?.executors ?? []);
     const editable = dialog?.kind === 'edit-provider' || dialog?.kind === 'replace-key' ? dialog : null;
     return (
         <>
             <AddProviderDialog
                 open={dialog?.kind === 'add-provider'}
                 session={session}
-                hasDefault={data?.defaultExecutor != null}
+                scopeHasExecutor={(scope) =>
+                    (scope === 'org' ? (data?.orgExecutors ?? []) : (data?.executors ?? [])).some(
+                        (row) => !row.suspended
+                    )
+                }
                 onClose={onClose}
                 onSaved={onSaved}
             />

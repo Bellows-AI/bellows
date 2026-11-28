@@ -24,6 +24,10 @@ export const NEEDS_PROVIDER_NOTE =
     'These executors have no provider, so they cannot run. Edit one to choose the provider it runs on.';
 export const NO_EXECUTORS_NOTE = 'No executors on this provider yet.';
 
+/** A card's region name: the provider's name and scope, so two providers or a provider and an executor never share one. */
+export const cardName = (connection: ProviderConnectionMeta): string =>
+    `${connection.name} (${SCOPE_LABEL[connection.scope].toLowerCase()}) provider`;
+
 /** What a card's buttons and menus ask the page to do. The page owns every write and every dialog. */
 export interface ProviderActions {
     onEditProvider: (connection: ProviderConnectionMeta) => void;
@@ -81,7 +85,7 @@ function ExecutorRow({
                     {row.mine ? <span className="pill">Your default</span> : null}
                     {row.orgDefault ? <span className="pill">Org default</span> : null}
                     {row.suspended ? (
-                        <span className="pill" title={row.suspendedReason ?? undefined}>
+                        <span className="pill pill-warn" title={row.suspendedReason ?? undefined}>
                             Suspended
                         </span>
                     ) : null}
@@ -94,11 +98,11 @@ function ExecutorRow({
                 <span className="pill">{executorTypeLabel(row.type)}</span>
             </td>
             <td data-label="Model" className="mono">
-                {row.model ?? <span className="muted">—</span>}
+                {row.model ?? <span className="muted">Agent default</span>}
             </td>
             <td data-label={manage || menu.length > 0 ? 'Actions' : undefined}>
                 <RowActions
-                    rowName={row.name}
+                    rowName={`executor ${row.name}`}
                     primary={manage ? { label: 'Edit', onSelect: () => actions.onEditExecutor(row) } : null}
                     actions={menu}
                     disabled={busy}
@@ -266,7 +270,7 @@ export function ProviderCard({
     const manage = canManage(connection.scope, admin);
     const pills = providerStatePills(connection);
     return (
-        <section className="provider-card" aria-label={connection.name}>
+        <section className="provider-card" aria-label={cardName(connection)}>
             <div className="provider-head">
                 <ProviderMark provider={connection.provider} decorative />
                 <div className="provider-title">
@@ -284,7 +288,7 @@ export function ProviderCard({
                 ))}
                 <span className="provider-head-gap" />
                 <RowActions
-                    rowName={connection.name}
+                    rowName={`provider ${connection.name}`}
                     primary={manage ? { label: 'Edit', onSelect: () => actions.onEditProvider(connection) } : null}
                     actions={providerMenu({ connection, viewing, admin, onToggleModels, actions })}
                     disabled={busy}

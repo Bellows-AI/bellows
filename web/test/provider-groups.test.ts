@@ -43,9 +43,9 @@ const workspace = (over: Partial<WorkspacePayload> = {}): WorkspacePayload => ({
     executors: [],
     orgExecutors: [],
     defaultExecutor: null,
+    defaults: { userExecutorId: null, orgExecutorId: null },
     ...over,
 });
-const NO_MODELS = new Map<string, string | null>();
 
 describe('providerGroups', () => {
     const connections = [connection('c-org', 'org'), connection('c-mine', 'personal')];
@@ -55,7 +55,7 @@ describe('providerGroups', () => {
     });
 
     it('puts each executor under its provider and the rest in one trailing group', () => {
-        const groups = providerGroups(data, connections, 'all', NO_MODELS);
+        const groups = providerGroups(data, connections, 'all');
         expect(groups.map((g) => [g.connection?.id ?? null, g.executors.map((e) => e.id)])).toEqual([
             ['c-org', ['o1']],
             ['c-mine', ['p1']],
@@ -64,33 +64,52 @@ describe('providerGroups', () => {
     });
 
     it('filters by scope, keeping a provider that holds an executor in the filter', () => {
-        expect(providerGroups(data, connections, 'org', NO_MODELS).map((g) => g.connection?.id)).toEqual(['c-org']);
-        expect(providerGroups(data, connections, 'personal', NO_MODELS).map((g) => g.connection?.id)).toEqual([
+        expect(providerGroups(data, connections, 'org').map((g) => g.connection?.id)).toEqual(['c-org']);
+        expect(providerGroups(data, connections, 'personal').map((g) => g.connection?.id)).toEqual([
             'c-mine',
             undefined,
         ]);
         const crossed = workspace({ orgExecutors: [org('o2', 'c-mine')] });
-        expect(providerGroups(crossed, connections, 'org', NO_MODELS).map((g) => g.connection?.id)).toEqual([
-            'c-org',
-            'c-mine',
-        ]);
+        expect(providerGroups(crossed, connections, 'org').map((g) => g.connection?.id)).toEqual(['c-org', 'c-mine']);
     });
 
-    it('knows a model only where the member could read it', () => {
-        const [first] = providerGroups(data, connections, 'all', new Map([['o1', 'claude-sonnet-5-5']]));
+    it('carries the model the poll names, and null where the profile names none', () => {
+        const withModel = workspace({
+            orgExecutors: [{ ...org('o1', 'c-org'), model: 'claude-sonnet-5-5' }],
+            executors: [personal('p1', 'c-mine')],
+        });
+        const [first, second] = providerGroups(withModel, connections, 'all');
         expect(first?.executors[0]?.model).toBe('claude-sonnet-5-5');
-        expect(providerGroups(data, connections, 'all', NO_MODELS)[0]?.executors[0]?.model).toBeNull();
+        expect(second?.executors[0]?.model).toBeNull();
     });
 });
 
 describe('the defaults', () => {
-    it('reads the resolved default as the member’s own unless it is the organization default they fall back to', () => {
-        const rows = { executors: [personal('p1', 'c')], orgExecutors: [org('o1', 'c', true), org('o2', 'c')] };
-        expect(myDefaultId(workspace({ ...rows, defaultExecutor: { scope: 'user', name: 'p1' } }))).toBe('p1');
-        expect(myDefaultId(workspace({ ...rows, defaultExecutor: { scope: 'org', name: 'o2' } }))).toBe('o2');
-        expect(myDefaultId(workspace({ ...rows, defaultExecutor: { scope: 'org', name: 'o1' } }))).toBeNull();
-        expect(myDefaultId(workspace(rows))).toBeNull();
-        expect(orgDefaultId(workspace(rows))).toBe('o1');
+    const rows = { executors: [personal('p1', 'c')], orgExecutors: [org('o1', 'c'), org('o2', 'c')] };
+
+    it('reads the configured defaults, so the member’s own pick of the organization default is told from the fallback', () => {
+        const fallback = workspace({
+            ...rows,
+            defaultExecutor: { scope: 'org', name: 'o1' },
+            defaults: { userExecutorId: null, orgExecutorId: 'o1' },
+        });
+        expect([myDefaultId(fallback), orgDefaultId(fallback)]).toEqual([null, 'o1']);
+        const pinned = workspace({
+            ...rows,
+            defaultExecutor: { scope: 'org', name: 'o1' },
+            defaults: { userExecutorId: 'o1', orgExecutorId: 'o1' },
+        });
+        expect([myDefaultId(pinned), orgDefaultId(pinned)]).toEqual(['o1', 'o1']);
+        const flags = providerGroups(pinned, [connection('c', 'org')], 'all')[0]?.executors.map((e) => [
+            e.id,
+            e.mine,
+            e.orgDefault,
+        ]);
+        expect(flags).toEqual([
+            ['o1', true, true],
+            ['o2', false, false],
+            ['p1', false, false],
+        ]);
     });
 });
 

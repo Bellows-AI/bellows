@@ -12,6 +12,8 @@ export interface ExecutorConnectionFields {
     providerConnectionId?: string | null;
     /** Why the provider migration suspended the row (no connection could be chosen for it); null otherwise. */
     suspendedReason?: string | null;
+    /** The configured `model` (never the configuration itself); null when the profile names none. */
+    model?: string | null;
     providerConnectionName?: string | null;
     providerConnectionProvider?: ModelProvider | null;
     providerConnectionScope?: ProviderConnectionScope | null;
@@ -78,6 +80,15 @@ export type ExecutorConfigsRead =
     | { ok: true; executors: WorkspaceExecutorFull[]; runnerClasses: RunnerClassOption[] }
     | { ok: false; error: string };
 
+/**
+ * The configured defaults by profile id, apart from the resolved one: the resolved default falls back to the
+ * organization's, so only these say whether the member chose a profile themselves — the organization's own included.
+ */
+export interface ConfiguredDefaults {
+    userExecutorId: string | null;
+    orgExecutorId: string | null;
+}
+
 export interface WorkspacePayload {
     executors: WorkspaceExecutor[];
     /** The organization's profiles, selection metadata only (issue 391). */
@@ -87,6 +98,7 @@ export interface WorkspacePayload {
      * server's deterministic fallback. Null when nothing is selectable.
      */
     defaultExecutor: DefaultExecutor | null;
+    defaults: ConfiguredDefaults;
 }
 
 export interface UseWorkspace {
@@ -121,7 +133,7 @@ export interface UseWorkspace {
     /**
      * The whole executor list with configs — the read the dialog opens with. Never part of the
      * poll: the payload holds the credentials the member pasted, so it is fetched once per dialog
-     * open instead.
+     * open (the poll carries each row's `model` alone) instead.
      */
     listExecutorConfigs: () => Promise<ExecutorConfigsRead>;
     refresh: () => void;

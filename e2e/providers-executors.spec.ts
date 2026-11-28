@@ -93,10 +93,12 @@ async function cleanUp(page: Page) {
     }
 }
 
-const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const card = (page: Page, name: string) =>
+    page.getByRole('region', { name: new RegExp(`^${name} \\((organization|personal)\\) provider$`) });
 const row = (page: Page, provider: string, executor: string) =>
     card(page, provider).getByRole('row').filter({ hasText: executor });
 const trigger = (page: Page, owner: string) => page.getByRole('button', { name: `Actions for ${owner}`, exact: true });
+const executorTrigger = (page: Page, name: string) => trigger(page, `executor ${name}`);
 
 /** Opens `owner`'s menu and picks `action`. The menu opens below its trigger, so the row comes to the middle first. */
 async function menuAction(page: Page, owner: string, action: string) {
@@ -180,14 +182,14 @@ test('defaults, Suspend and Remove: a default cannot be removed, and an executor
         await page.goto('/settings/providers');
 
         // The organization default, from the row's menu; then the admin's own default.
-        await menuAction(page, EXEC.sonnet, 'Make organization default');
+        await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
         await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
-        await menuAction(page, EXEC.opus, 'Make my default');
+        await menuAction(page, `executor ${EXEC.opus}`, 'Make my default');
         await expect(defaults(page, 'Your default')).toContainText(EXEC.opus);
         await page.screenshot({ path: `${SHOTS}/settings-providers-defaults.png`, fullPage: true });
 
         // A default is not removed from under the tasks that name no executor.
-        await menuAction(page, EXEC.opus, 'Remove');
+        await menuAction(page, `executor ${EXEC.opus}`, 'Remove');
         const notice = page.getByRole('dialog');
         await expect(notice).toContainText('Make another executor the default first');
         await notice.getByRole('button', { name: 'OK' }).click();
@@ -201,18 +203,18 @@ test('defaults, Suspend and Remove: a default cannot be removed, and an executor
         await expect(defaults(page, 'Your default')).toContainText('None');
 
         // Suspend withholds the default actions; Resume brings them back.
-        await menuAction(page, EXEC.extra, 'Suspend');
+        await menuAction(page, `executor ${EXEC.extra}`, 'Suspend');
         await expect(row(page, NAMES.org, EXEC.extra)).toContainText('Suspended');
-        await trigger(page, EXEC.extra).click();
+        await executorTrigger(page, EXEC.extra).click();
         const menu = page.getByRole('menu');
         await expect(menu.getByRole('menuitem', { name: 'Make my default' })).toHaveCount(0);
         await expect(menu.getByRole('menuitem', { name: 'Resume' })).toBeVisible();
         await page.keyboard.press('Escape');
-        await menuAction(page, EXEC.extra, 'Resume');
+        await menuAction(page, `executor ${EXEC.extra}`, 'Resume');
         await expect(row(page, NAMES.org, EXEC.extra)).not.toContainText('Suspended');
 
         // An executor that is no default is removed after a confirmation naming it.
-        await menuAction(page, EXEC.extra, 'Remove');
+        await menuAction(page, `executor ${EXEC.extra}`, 'Remove');
         const confirm = page.getByRole('dialog');
         await expect(confirm.getByRole('heading', { name: `Delete “${EXEC.extra}”?` })).toBeVisible();
         await confirm.getByRole('button', { name: 'Delete profile' }).click();
@@ -236,7 +238,7 @@ test('a provider with executors names them and stays; one with none is removed a
         await createConnection(page, { scope: 'org', name: NAMES.spare, provider: 'openrouter' });
         await page.goto('/settings/providers');
 
-        await menuAction(page, NAMES.org, 'Remove');
+        await menuAction(page, `provider ${NAMES.org}`, 'Remove');
         const refused = page.getByRole('dialog');
         await expect(refused).toContainText('Move or remove those executors first');
         await expect(refused).toContainText(EXEC.sonnet);
@@ -245,7 +247,7 @@ test('a provider with executors names them and stays; one with none is removed a
         await refused.getByRole('button', { name: 'OK' }).click();
         await expect(card(page, NAMES.org)).toBeVisible();
 
-        await menuAction(page, NAMES.spare, 'Remove');
+        await menuAction(page, `provider ${NAMES.spare}`, 'Remove');
         const confirm = page.getByRole('dialog');
         await confirm.getByRole('button', { name: 'Remove provider' }).click();
         await expect(confirm).toHaveCount(0);
@@ -319,7 +321,7 @@ test('a custom endpoint says where it points; Edit provider renames it and Repla
         await expect(edit).toHaveCount(0);
         await expect(card(page, `${NAMES.custom} 2`)).toBeVisible();
 
-        await menuAction(page, `${NAMES.custom} 2`, 'Replace key');
+        await menuAction(page, `provider ${NAMES.custom} 2`, 'Replace key');
         const rotate = page.getByRole('dialog', { name: 'Replace key' });
         await rotate.getByLabel('API key').fill('sk-e2e-px-rotated');
         await expect(rotate.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
@@ -341,8 +343,15 @@ test('the page fits a phone: no horizontal scroll, and the row controls are fing
     try {
         const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
         await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: id });
+        // Your own default shows "Use the organization default instead".
+        const orgRows = (await (await page.request.get('/api/org/executors')).json()) as {
+            executors: { id: string; name: string }[];
+        };
+        const pinned = orgRows.executors.find((r) => r.name === EXEC.sonnet)!;
+        await page.request.put('/api/workspace/executors/default', { data: { executorId: pinned.id } });
         await page.goto('/settings/providers');
         await expect(row(page, NAMES.org, EXEC.sonnet)).toBeVisible();
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toContainText('Your default');
 
         for (const [label, viewport] of [
             ['1440', DESKTOP],
@@ -358,7 +367,10 @@ test('the page fits a phone: no horizontal scroll, and the row controls are fing
         }
         for (const control of [
             row(page, NAMES.org, EXEC.sonnet).getByRole('button', { name: 'Edit' }),
-            trigger(page, EXEC.sonnet),
+            executorTrigger(page, EXEC.sonnet),
+            card(page, NAMES.org).getByRole('button', { name: `Add executor on ${NAMES.org}` }),
+            defaults(page, 'Your default').getByRole('button', { name: 'Use the organization default instead' }),
+            ...(await page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio').all()),
         ]) {
             const box = (await control.boundingBox())!;
             expect(Math.min(box.width, box.height), 'row action under 44px at 390').toBeGreaterThanOrEqual(44);

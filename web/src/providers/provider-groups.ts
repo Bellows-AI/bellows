@@ -1,4 +1,4 @@
-import { ORG_SCOPE, type ProviderConnectionMeta, type ProviderConnectionScope } from '@factory-ai/core';
+import type { ProviderConnectionMeta, ProviderConnectionScope } from '@factory-ai/core';
 import type { OrgExecutor, WorkspaceExecutor, WorkspacePayload } from '../api/useWorkspace.js';
 
 /**
@@ -17,7 +17,7 @@ export const SCOPE_FILTERS: readonly { value: ScopeFilter; label: string }[] = [
 
 export const SCOPE_LABEL: Record<ProviderConnectionScope, string> = { org: 'Organization', personal: 'Personal' };
 
-/** One executor as a row of the page: the poll's metadata, its scope, the default flags and the model when it is known. */
+/** One executor as a row of the page: the poll's metadata, its scope, the default flags and its model. */
 export interface ExecutorRowView {
     id: string;
     name: string;
@@ -26,7 +26,7 @@ export interface ExecutorRowView {
     suspended: boolean;
     suspendedReason: string | null;
     providerConnectionId: string | null;
-    /** The configured model; null where the member may not read the configuration, or it names none. */
+    /** The configured model; null when the profile names none (it then runs on the agent's own default). */
     model: string | null;
     mine: boolean;
     orgDefault: boolean;
@@ -38,26 +38,12 @@ export interface ProviderGroup {
     executors: ExecutorRowView[];
 }
 
-/** The models the page knows, by executor id. An executor missing from it has an unknown model, never an empty one. */
-export type ModelsById = ReadonlyMap<string, string | null>;
+/** The member's own configured default, the organization's included: the poll's `defaults`, never the resolved fallback. */
+export const myDefaultId = (workspace: WorkspacePayload): string | null => workspace.defaults.userExecutorId;
 
-/** The member's own default as a row of the poll: the resolved default when it is theirs, not the organization's fallback. */
-export function myDefaultId(workspace: WorkspacePayload): string | null {
-    const resolved = workspace.defaultExecutor;
-    if (!resolved) return null;
-    if (resolved.scope === ORG_SCOPE) {
-        const row = workspace.orgExecutors.find((candidate) => candidate.name === resolved.name);
-        // The poll resolves the organization's default for a member with none, so the same row cannot be told apart
-        // from a member's own pick of it: it reads as the fallback.
-        return row && !row.orgDefault ? row.id : null;
-    }
-    return workspace.executors.find((candidate) => candidate.name === resolved.name)?.id ?? null;
-}
+export const orgDefaultId = (workspace: WorkspacePayload): string | null => workspace.defaults.orgExecutorId;
 
-export const orgDefaultId = (workspace: WorkspacePayload): string | null =>
-    workspace.orgExecutors.find((row) => row.orgDefault)?.id ?? null;
-
-function personalView(row: WorkspaceExecutor, mine: string | null, models: ModelsById): ExecutorRowView {
+function personalView(row: WorkspaceExecutor, mine: string | null): ExecutorRowView {
     return {
         id: row.id,
         name: row.name,
@@ -66,13 +52,13 @@ function personalView(row: WorkspaceExecutor, mine: string | null, models: Model
         suspended: row.suspended,
         suspendedReason: row.suspendedReason ?? null,
         providerConnectionId: row.providerConnectionId ?? null,
-        model: models.get(row.id) ?? null,
+        model: row.model ?? null,
         mine: row.id === mine,
         orgDefault: false,
     };
 }
 
-function orgView(row: OrgExecutor, mine: string | null, models: ModelsById): ExecutorRowView {
+function orgView(row: OrgExecutor, mine: string | null, org: string | null): ExecutorRowView {
     return {
         id: row.id,
         name: row.name,
@@ -81,9 +67,9 @@ function orgView(row: OrgExecutor, mine: string | null, models: ModelsById): Exe
         suspended: row.suspended,
         suspendedReason: row.suspendedReason ?? null,
         providerConnectionId: row.providerConnectionId ?? null,
-        model: models.get(row.id) ?? null,
+        model: row.model ?? null,
         mine: row.id === mine,
-        orgDefault: row.orgDefault === true,
+        orgDefault: row.id === org,
     };
 }
 
@@ -97,13 +83,13 @@ const inScope = (filter: ScopeFilter, scope: ProviderConnectionScope): boolean =
 export function providerGroups(
     workspace: WorkspacePayload,
     connections: readonly ProviderConnectionMeta[],
-    filter: ScopeFilter,
-    models: ModelsById
+    filter: ScopeFilter
 ): ProviderGroup[] {
     const mine = myDefaultId(workspace);
+    const org = orgDefaultId(workspace);
     const rows = [
-        ...workspace.orgExecutors.map((row) => orgView(row, mine, models)),
-        ...workspace.executors.map((row) => personalView(row, mine, models)),
+        ...workspace.orgExecutors.map((row) => orgView(row, mine, org)),
+        ...workspace.executors.map((row) => personalView(row, mine)),
     ].filter((row) => inScope(filter, row.scope));
     const known = new Set(connections.map((connection) => connection.id));
     const groups: ProviderGroup[] = [];

@@ -46,6 +46,7 @@ const profileWorkspace: WorkspacePayload = {
     ],
     orgExecutors: [],
     defaultExecutor: { scope: 'user', name: 'e2e-executor' },
+    defaults: { userExecutorId: null, orgExecutorId: null },
 };
 
 /** A default executor of the member's on a connection of `provider`: what the composer derives the curated models from. */
@@ -73,6 +74,7 @@ const executorOn = (
             ],
             orgExecutors: [],
             defaultExecutor: { scope: 'user', name },
+            defaults: { userExecutorId: null, orgExecutorId: null },
         },
         connections: [{ ...connection, baseUrl: null, hasKey: true }],
     };
@@ -230,6 +232,7 @@ describe('the Model chip follows the selected executor connection', () => {
         ],
         orgExecutors: [],
         defaultExecutor: { scope: 'user', name: 'plain' },
+        defaults: { userExecutorId: null, orgExecutorId: null },
     };
 
     function board(models: unknown, workspace: WorkspacePayload = routedWorkspace) {

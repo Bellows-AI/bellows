@@ -1,5 +1,6 @@
 import type { ExecutorType, ModelProvider, ProviderConnectionScope } from '@factory-ai/core';
 import { useId, useState } from 'react';
+import { FieldError } from '../components/executor-dialog-parts.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { type SearchRow, SearchSelect } from '../components/SearchSelect.js';
 import { normalizedChoices } from '../workspace/model-catalog.js';
@@ -78,12 +79,15 @@ export function ExecutorCard({
     scope,
     wait,
     isDefault = true,
+    nameError = null,
 }: {
     draft: ExecutorDraft;
     scope: ProviderConnectionScope;
     wait: string | null;
     /** Whether the Default chip shows: always on the onboarding card; the dialogs show it for a default. */
     isDefault?: boolean;
+    /** Why the name cannot be used, said beside its field and tied to it. */
+    nameError?: string | null;
 }) {
     const ids = useId();
     const { provider, agent, model } = draft;
@@ -150,8 +154,11 @@ export function ExecutorCard({
                     type="text"
                     value={draft.name}
                     disabled={locked}
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? `${ids}-name-error` : undefined}
                     onChange={(event) => draft.setName(event.target.value)}
                 />
+                <FieldError id={`${ids}-name-error`} error={nameError} />
             </div>
         </fieldset>
     );

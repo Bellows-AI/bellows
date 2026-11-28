@@ -29,7 +29,9 @@ function twoProviders(over: Parameters<typeof settingsBoard>[0] = {}) {
     });
 }
 
-const card = (name: string) => screen.findByRole('region', { name });
+/** A provider card by its provider's name: its region is named "<name> (<scope>) provider". */
+const cardName = (name: string) => new RegExp(`^${name} \\((organization|personal)\\) provider$`);
+const card = (name: string) => screen.findByRole('region', { name: cardName(name) });
 
 async function menuItem(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, owner: string, label: string) {
     await user.click(within(scope).getByRole('button', { name: `Actions for ${owner}` }));
@@ -70,12 +72,12 @@ describe('the providers page list', () => {
 
         const show = screen.getByRole('radiogroup', { name: 'Show' });
         await user.click(within(show).getByRole('radio', { name: 'Personal' }));
-        expect(screen.queryByRole('region', { name: 'Anthropic' })).toBeNull();
-        expect(screen.getByRole('region', { name: 'My OpenAI' })).toBeTruthy();
+        expect(screen.queryByRole('region', { name: cardName('Anthropic') })).toBeNull();
+        expect(screen.getByRole('region', { name: cardName('My OpenAI') })).toBeTruthy();
 
         await user.click(within(show).getByRole('radio', { name: 'Organization' }));
-        expect(screen.getByRole('region', { name: 'Anthropic' })).toBeTruthy();
-        expect(screen.queryByRole('region', { name: 'My OpenAI' })).toBeNull();
+        expect(screen.getByRole('region', { name: cardName('Anthropic') })).toBeTruthy();
+        expect(screen.queryByRole('region', { name: cardName('My OpenAI') })).toBeNull();
         expect(within(show).getByRole('radio', { name: 'Organization' }).getAttribute('aria-checked')).toBe('true');
     });
 
@@ -87,9 +89,9 @@ describe('the providers page list', () => {
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
 
-        await menuItem(user, anthropic, 'Anthropic', 'Show models');
+        await menuItem(user, anthropic, 'provider Anthropic', 'Show models');
         expect(await within(anthropic).findByText('claude-sonnet-5-5')).toBeTruthy();
-        await menuItem(user, anthropic, 'Anthropic', 'Hide models');
+        await menuItem(user, anthropic, 'provider Anthropic', 'Hide models');
         expect(within(anthropic).queryByText('claude-sonnet-5-5')).toBeNull();
     });
 });
@@ -125,7 +127,7 @@ describe('the defaults strip', () => {
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
 
-        await menuItem(user, anthropic, 'Claude Code · Opus', 'Make organization default');
+        await menuItem(user, anthropic, 'executor Claude Code · Opus', 'Make organization default');
         await waitFor(() =>
             expect(
                 calls.find((call) => call.method === 'PUT' && call.url === '/api/org/executors/default')?.body
@@ -150,7 +152,7 @@ describe('a member', () => {
         expect(within(anthropic).queryByRole('button', { name: 'Edit' })).toBeNull();
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
         expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull();
-        await user.click(within(row).getByRole('button', { name: 'Actions for Claude Code · Opus' }));
+        await user.click(within(row).getByRole('button', { name: 'Actions for executor Claude Code · Opus' }));
         const menu = await screen.findByRole('menu');
         const labels = within(menu)
             .getAllByRole('menuitem')
@@ -168,6 +170,54 @@ describe('a member', () => {
     });
 });
 
+describe('a member pinning the organization default', () => {
+    it('shows it as their own pick: the pill, the strip’s way back, and no second Make my default', async () => {
+        const board = twoProviders({ role: MEMBER_ROLE });
+        const sonnet = board.orgExecutors[0]!;
+        stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        // Before: the organization default is only the fallback.
+        const mine = await screen.findByRole('group', { name: 'Your default' });
+        expect(within(mine).getByText('None')).toBeTruthy();
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ });
+        expect(within(row).getByText('Org default')).toBeTruthy();
+        expect(within(row).queryByText('Your default')).toBeNull();
+
+        await menuItem(user, anthropic, 'executor Claude Code · Sonnet', 'Make my default');
+        await waitFor(() => expect(board.myDefaultId).toBe(sonnet.id));
+        await waitFor(() => expect(within(row).getByText('Your default')).toBeTruthy());
+        expect(within(row).getByText('Org default')).toBeTruthy();
+        expect(
+            within(screen.getByRole('group', { name: 'Your default' })).getByRole('button', {
+                name: 'Use the organization default instead',
+            })
+        ).toBeTruthy();
+        // Nothing is left for a member to do to it: no second Make my default, and so no menu at all.
+        expect(within(row).queryByRole('button', { name: 'Actions for executor Claude Code · Sonnet' })).toBeNull();
+    });
+});
+
+describe('models', () => {
+    it('shows each executor’s model from the poll, org rows included for a member, and the agent default where none is set', async () => {
+        const board = twoProviders({ role: MEMBER_ROLE });
+        board.orgExecutors[0]!.config = { model: 'claude-sonnet-5-5' };
+        const calls = stubFetch(boardHandler(board));
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+        expect(
+            within(within(anthropic).getByRole('row', { name: /Sonnet/ })).getByText('claude-sonnet-5-5')
+        ).toBeTruthy();
+        expect(within(within(anthropic).getByRole('row', { name: /Opus/ })).getByText('Agent default')).toBeTruthy();
+        const org = screen.getByRole('group', { name: 'Organization default' });
+        expect(within(org).getByText(/claude-sonnet-5-5/)).toBeTruthy();
+        // No configuration is read for them: a member cannot read an organization profile's.
+        expect(calls.filter((c) => c.url === '/api/workspace/executors' || c.url === '/api/org/executors')).toEqual([]);
+    });
+});
+
 describe('removing', () => {
     it('refuses to remove a default executor: "Make another executor the default first"', async () => {
         const board = twoProviders();
@@ -176,7 +226,7 @@ describe('removing', () => {
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
 
-        await menuItem(user, anthropic, 'Claude Code · Sonnet', 'Remove');
+        await menuItem(user, anthropic, 'executor Claude Code · Sonnet', 'Remove');
         const dialog = await screen.findByRole('dialog');
         expect(dialog.textContent).toMatch(/Make another executor the default first/);
         expect(within(dialog).queryByRole('button', { name: /^Remove|^Delete/ })).toBeNull();
@@ -201,7 +251,7 @@ describe('removing', () => {
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
 
-        await menuItem(user, anthropic, 'Claude Code · Opus', 'Remove');
+        await menuItem(user, anthropic, 'executor Claude Code · Opus', 'Remove');
         const dialog = await screen.findByRole('dialog');
         await user.click(within(dialog).getByRole('button', { name: 'Delete profile' }));
         expect((await within(dialog).findByRole('alert')).textContent).toMatch(/2 members/);
@@ -218,6 +268,38 @@ describe('removing', () => {
         );
     });
 
+    it('shows the server’s refusal when an executor the member cannot see keeps the provider in use', async () => {
+        const board = twoProviders();
+        const hidden = providerConnection('Hidden use', { provider: 'openrouter', scope: 'org' });
+        board.providerConnections.push(hidden);
+        stubFetch(
+            boardHandler(board, (call) =>
+                call.method === 'DELETE' && call.url === `/api/provider-connections/${hidden.id}`
+                    ? {
+                          status: 409,
+                          body: {
+                              error: 'Executors still use this connection',
+                              code: 'PROVIDER_CONNECTION_IN_USE',
+                              executors: [],
+                              otherReferences: true,
+                          },
+                      }
+                    : undefined
+            )
+        );
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const spare = await card('Hidden use');
+
+        await menuItem(user, spare, 'provider Hidden use', 'Remove');
+        const dialog = await screen.findByRole('dialog');
+        await user.click(within(dialog).getByRole('button', { name: 'Remove provider' }));
+        expect((await within(dialog).findByRole('alert')).textContent).toMatch(
+            /“Hidden use” is still used\. Move or remove those executors first\. Executors you cannot see also use it/
+        );
+        expect(board.providerConnections).toContain(hidden);
+    });
+
     it('removes a provider with no executors after a confirmation', async () => {
         const board = twoProviders();
         const empty = providerConnection('Spare', { provider: 'openrouter', scope: 'org' });
@@ -227,10 +309,10 @@ describe('removing', () => {
         renderApp(PAGE);
         const spare = await card('Spare');
 
-        await menuItem(user, spare, 'Spare', 'Remove');
+        await menuItem(user, spare, 'provider Spare', 'Remove');
         const dialog = await screen.findByRole('dialog');
         await user.click(within(dialog).getByRole('button', { name: 'Remove provider' }));
-        await waitFor(() => expect(screen.queryByRole('region', { name: 'Spare' })).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('region', { name: cardName('Spare') })).toBeNull());
         expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual([
             `/api/provider-connections/${empty.id}`,
         ]);
@@ -243,7 +325,7 @@ describe('removing', () => {
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
 
-        await menuItem(user, anthropic, 'Anthropic', 'Remove');
+        await menuItem(user, anthropic, 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
         expect(dialog.textContent).toMatch(/Move or remove those executors first/);
         expect(dialog.textContent).toMatch(/Claude Code · Sonnet/);
@@ -290,7 +372,7 @@ describe('reads that are not answers', () => {
         };
         stubFetch(boardHandler(settingsBoard({ executors: [stray] })));
         renderApp(PAGE);
-        const group = await card('Needs a provider');
+        const group = await screen.findByRole('region', { name: 'Needs a provider' });
         expect(within(group).getByText(/Its provider could not be chosen/)).toBeTruthy();
         expect(screen.queryByText('No providers yet')).toBeNull();
     });

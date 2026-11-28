@@ -7,7 +7,6 @@ import { PageHeader } from '../components/PageHeader.js';
 import { StateNote } from '../components/StateNote.js';
 import { PersonalExecutorRemoval } from '../panels/PersonalExecutorRemoval.js';
 import { DefaultExecutorNotice } from '../providers/DefaultExecutorNotice.js';
-import { useExecutorModels } from '../providers/executor-models.js';
 import { isEmptySetup } from '../providers/provider-groups.js';
 import { type ProviderDialog, ProviderDialogs } from '../providers/ProviderDialogs.js';
 import { ProvidersBody } from '../providers/ProvidersBody.js';
@@ -31,7 +30,6 @@ export function SettingsProvidersPage() {
     const connections = useProviderConnections();
     const admin = session?.role === ADMIN_ROLE;
     const { data } = workspace;
-    const models = useExecutorModels(data, admin);
     const [dialog, setDialog] = useState<ProviderDialog | null>(null);
     const page = useProviderActions({ workspace, data, openDialog: setDialog });
     const refresh = () => {
@@ -62,7 +60,6 @@ export function SettingsProvidersPage() {
             <ProvidersBody
                 data={data}
                 connections={rows}
-                models={models}
                 admin={admin}
                 busy={page.busy}
                 actions={page.actions}
@@ -99,7 +96,7 @@ export function SettingsProvidersPage() {
             {readError ? (
                 <>
                     <StateNote state="error">{readError}</StateNote>
-                    <button type="button" className="tertiary" onClick={refresh}>
+                    <button type="button" className="tertiary providers-retry" onClick={refresh}>
                         Retry
                     </button>
                 </>

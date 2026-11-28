@@ -74,7 +74,12 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
 /** A loaded workspace read with nothing configured: no executors of either scope. */
 export const emptyWorkspace = (): { loading: false; data: WorkspacePayload } => ({
     loading: false,
-    data: { executors: [], orgExecutors: [], defaultExecutor: null },
+    data: {
+        executors: [],
+        orgExecutors: [],
+        defaultExecutor: null,
+        defaults: { userExecutorId: null, orgExecutorId: null },
+    },
 });
 
 export const installationRepo = (owner: string, name: string): InstallationRepo => ({
@@ -179,6 +184,12 @@ function defaultExecutor(board: SettingsBoard) {
     return org ? { scope: 'org' as const, name: org.name } : null;
 }
 
+/** The configured model the poll carries; null when the configuration names none. */
+const modelOf = (config: object): string | null => {
+    const { model } = config as { model?: unknown };
+    return typeof model === 'string' ? model : null;
+};
+
 /** The safe connection fields a row carries when the caller may see its connection. */
 function connectionFields(board: SettingsBoard, providerConnectionId: string | null | undefined) {
     const found = board.providerConnections.find((row) => row.id === providerConnectionId);
@@ -193,13 +204,15 @@ function connectionFields(board: SettingsBoard, providerConnectionId: string | n
 
 function workspace(board: SettingsBoard) {
     return {
-        executors: board.executors.map(({ config: _config, ...row }) => ({
+        executors: board.executors.map(({ config, ...row }) => ({
             ...row,
+            model: modelOf(config),
             ...connectionFields(board, row.providerConnectionId),
         })),
         orgExecutors: board.orgExecutors.map(
-            ({ id, name, type, createdAt, suspended, runnerClass, providerConnectionId }) => ({
+            ({ id, name, type, createdAt, suspended, runnerClass, providerConnectionId, config }) => ({
                 id,
+                model: modelOf(config),
                 name,
                 type,
                 createdAt,
@@ -211,6 +224,7 @@ function workspace(board: SettingsBoard) {
             })
         ),
         defaultExecutor: defaultExecutor(board),
+        defaults: { userExecutorId: board.myDefaultId, orgExecutorId: board.orgDefaultId },
     };
 }
 

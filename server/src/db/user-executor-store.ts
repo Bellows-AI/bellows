@@ -92,6 +92,11 @@ export interface ExecutorProfile {
      * decrypting a key; only the list reads answer it, so a write's echo omits it.
      */
     readonly configOverridesConnection?: boolean;
+    /**
+     * The configured `model` (not a secret), read by the poll's lists so a member sees an organization profile's model
+     * without the configuration; null when it names none. Absent on reads that carry the whole configuration.
+     */
+    readonly model?: string | null;
 }
 
 /** What `configFor` answers: the row's type, the raw config the member pasted, its round limit, whether it is suspended and its runner class. */
@@ -254,6 +259,7 @@ interface Row {
     provider_connection_id: string | null;
     provider_migration_reason: string | null;
     overrides_connection?: boolean;
+    model?: string | null;
 }
 
 const toExecutorProfile = (row: Row): ExecutorProfile => ({
@@ -269,6 +275,7 @@ const toExecutorProfile = (row: Row): ExecutorProfile => ({
     providerConnectionId: row.provider_connection_id,
     suspendedReason: row.provider_migration_reason,
     ...(row.overrides_connection === undefined ? {} : { configOverridesConnection: row.overrides_connection }),
+    ...(row.model === undefined ? {} : { model: row.model }),
 });
 
 /**
@@ -540,7 +547,8 @@ export function createUserExecutorStore({
             // pasted config may hold credentials.
             const rows = await sql<Row[]>`
                 select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
-                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
+                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
+                    case when jsonb_typeof(config->'model') = 'string' then config->>'model' end as model
                 from executor_profile
                 where org_id = ${orgId} and user_id = ${userId}
                 order by position asc, name asc
@@ -578,7 +586,8 @@ export function createUserExecutorStore({
             await gate();
             const rows = await sql<Row[]>`
                 select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
-                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
+                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
+                    case when jsonb_typeof(config->'model') = 'string' then config->>'model' end as model
                 from executor_profile
                 where org_id = ${orgId} and user_id is null
                 order by position asc, name asc
