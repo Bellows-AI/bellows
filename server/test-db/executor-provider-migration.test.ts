@@ -518,9 +518,14 @@ describe.skipIf(!enabled)('rows the step has not reached, and rows it suspended,
             provider_connection_id: null,
             suspended: false,
         });
-        await expect(store.replace(ALICE, [{ ...carried, config: { model: 'opus' } }])).rejects.toMatchObject({
-            message: MIGRATION_PENDING_MESSAGE,
-        });
+        for (const edited of [
+            { ...carried, config: { model: 'opus' } },
+            { ...carried, type: 'opencode' },
+        ]) {
+            await expect(store.replace(ALICE, [edited])).rejects.toMatchObject({
+                message: MIGRATION_PENDING_MESSAGE,
+            });
+        }
     });
 
     it('clears the reason and the pending flag when an edit selects a connection', async () => {
@@ -563,6 +568,7 @@ describe.skipIf(!enabled)('rows the step has not reached, and rows it suspended,
         // Edited, or resumed, or sent without its id, it is not the carried-back row any more.
         for (const refused of [
             { ...carried, config: { model: 'opus' } },
+            { ...carried, type: 'opencode' },
             { ...carried, suspended: false },
             { name: 'stuck', type: 'claude-code', config: stuck!.config, providerConnectionId: null },
         ]) {
@@ -731,6 +737,22 @@ describe.skipIf(!enabled)('the executor provider migration step: races and stale
         const rotating = faultySecrets(healthy, {
             readActive: async () => {
                 await sql`delete from env_var where org_id = ${ORG} and name = 'ANTHROPIC_API_KEY'`;
+                return { ok: false, error: { code: 'not-found', reason: 'reference-not-found' } } as never;
+            },
+        });
+        expect(await run(rotating)).toMatchObject({ suspended: 0, inconclusive: 1, remaining: 1 });
+        expect(await reasonOf('empty-org')).toBeNull();
+    });
+
+    it('treats a secret variable whose version was rotated mid-pass as inconclusive, and converts it on the next run', async () => {
+        await orgVar('ANTHROPIC_API_KEY', 'sk-ant-from-env');
+        await emptyOrg();
+        const rotating = faultySecrets(healthy, {
+            readActive: async () => {
+                await sql`
+                    update env_var set secret_version = secret_version || '-rotated'
+                    where org_id = ${ORG} and name = 'ANTHROPIC_API_KEY'
+                `;
                 return { ok: false, error: { code: 'not-found', reason: 'reference-not-found' } } as never;
             },
         });
