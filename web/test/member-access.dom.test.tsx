@@ -3,8 +3,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { Invitations, MemberView, RemovedMember } from '../src/api/orgMembers.js';
-import { type FetchCall, renderApp, stubFetch } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'organization', element: <SettingsOrganizationPage /> }))]);
 
 /**
  * An admin's member access controls on /settings/organization over a stubbed board: remove behind a confirmation,
@@ -67,7 +71,7 @@ describe('an admin’s member access controls', () => {
             invitations: { signInUrl: SIGN_IN, github: { state: 'listed', people: [] } },
         });
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await screen.findByRole('region', { name: 'Organization members' });
         // The sole admin's row cannot be removed: the last-admin refusal, visible before the click.
@@ -97,7 +101,7 @@ describe('an admin’s member access controls', () => {
             invitations: { signInUrl: SIGN_IN, github: { state: 'listed', people: [] } },
         });
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const removed = await screen.findByRole('region', { name: 'Removed members' });
         await user.click(within(removed).getByRole('button', { name: 'Restore gone-cat' }));
@@ -115,7 +119,7 @@ describe('an admin’s member access controls', () => {
             },
         });
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const invites = await screen.findByRole('region', { name: 'Not signed in yet' });
         expect(within(invites).getByText('new-cat')).toBeTruthy();
@@ -131,7 +135,7 @@ describe('an admin’s member access controls', () => {
             removed: [],
             invitations: { signInUrl: SIGN_IN, github: { state: 'unavailable', reason: 'member list answered 403' } },
         });
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         expect(await screen.findByText(/GitHub's member list is unavailable: member list answered 403/)).toBeTruthy();
         expect(screen.getByText(SIGN_IN)).toBeTruthy();

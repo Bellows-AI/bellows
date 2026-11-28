@@ -2,7 +2,21 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { TaskListResponse, TaskSummary } from '../src/api/useTasks.js';
-import { renderApp, stubFetch } from './dom.js';
+import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
+import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, renderPage, stubFetch } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inTasks(
+                { index: true, element: <TaskInboxPage /> },
+                { path: 'new', element: <TaskComposerPage /> },
+                { path: ':id', element: <TaskDetailPage /> }
+            )
+        ),
+    ]);
 
 /**
  * The inbox toolbar in jsdom: the quiet triggers open their lists, a pick writes the URL at once
@@ -55,7 +69,7 @@ function mount(path: string) {
         if (url.startsWith('/api/tasks')) return tasksAnswer;
         if (url === '/api/repos') return reposAnswer;
     });
-    const view = renderApp(path);
+    const view = renderPageAt(path);
     const params = () => new URLSearchParams(view.router.state.location.search);
     return { ...view, params };
 }

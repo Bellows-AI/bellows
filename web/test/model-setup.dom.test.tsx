@@ -3,8 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../src/api/useSession.js';
 import { ModelSetup } from '../src/model-setup/ModelSetupForm.js';
-import { renderApp, renderAt, stubFetch, type FetchCall, type FetchReply } from './dom.js';
+import { OnboardingModelPage } from '../src/pages/OnboardingModelPage.js';
+import { SettingsModelPage } from '../src/pages/SettingsModelPage.js';
+import { inSettings, inShell, renderAt, renderPage, stubFetch, type FetchCall, type FetchReply } from './dom.js';
 import { memberSession } from './fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        { path: 'onboarding/model', element: <OnboardingModelPage /> },
+        inShell(inSettings({ path: 'model', element: <SettingsModelPage /> })),
+    ]);
 
 /**
  * Connect a model (the onboarding step and Settings → Model share `ModelSetup`): the provider cards, the live key
@@ -648,7 +656,7 @@ describe('the pages', () => {
                 return { status: 204 };
             }
         });
-        const { router } = renderApp('/onboarding/model?returnTo=%2Ftasks');
+        const { router } = renderPageAt('/onboarding/model?returnTo=%2Ftasks');
         expect(screen.getByRole('heading', { level: 1, name: 'Connect a model' })).toBeTruthy();
         fireEvent.change(await keyInput(), { target: { value: 'sk-ant-api03-abc' } });
         await waitFor(() => expect(saveButton().getAttribute('aria-disabled')).toBeNull());
@@ -667,7 +675,7 @@ describe('the pages', () => {
             if (call.url === '/api/auth/me') return memberSession();
             if (call.url === '/api/model-setup') return NOTHING;
         });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         expect(await screen.findByRole('heading', { level: 1, name: 'Model' })).toBeTruthy();
         expect(await screen.findByRole('radiogroup', { name: 'Provider' })).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();

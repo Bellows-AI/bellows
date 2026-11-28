@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildGraph } from '../../scripts/import-graph.mjs';
 
 /**
  * A DOM suite mounts the page under test, not the whole SPA: `web/test/dom.tsx` must not reach
@@ -9,18 +8,29 @@ import { buildGraph } from '../../scripts/import-graph.mjs';
  */
 const WEB = new URL('../', import.meta.url).pathname;
 const APP = 'web/src/App.tsx';
-const WHOLE_APP_SUITES = ['web/test/navigation.dom.test.tsx', 'web/test/auth.dom.test.tsx'];
+const WHOLE_APP_SUITES = [
+    'web/test/onboarding-steps.dom.test.tsx',
+    'web/test/navigation.dom.test.tsx',
+    'web/test/auth.dom.test.tsx',
+];
 
 const walk = (dir: string): string[] =>
     readdirSync(`${WEB}${dir}`, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-        .map((entry) => `web/${dir}/${entry.parentPath.slice(`${WEB}${dir}`.length + 1)}/${entry.name}`.replace('//', '/'));
+        .map((entry) =>
+            `web/${dir}/${entry.parentPath.slice(`${WEB}${dir}`.length + 1)}/${entry.name}`.replace('//', '/')
+        );
+
+const SCRIPT = new URL('../../scripts/import-graph.mjs', import.meta.url).href;
+const { buildGraph } = (await import(/* @vite-ignore */ SCRIPT)) as {
+    buildGraph: (texts: Record<string, string>) => { files: string[]; imports: Map<string, string[]> };
+};
 
 const graph = buildGraph(
     Object.fromEntries(
         [...walk('src'), ...walk('test')].map((file) => [file, readFileSync(`${WEB}../${file}`, 'utf8')])
     ) as Record<string, string>
-) as { files: string[]; imports: Map<string, string[]> };
+);
 
 function closure(file: string): Set<string> {
     const seen = new Set([file]);

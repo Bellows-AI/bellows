@@ -3,8 +3,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditEvent } from '../src/api/audit.js';
-import { type FetchCall, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { inSettings, inShell, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
 import { boardHandler, type SettingsBoard, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'organization', element: <SettingsOrganizationPage /> }))]);
 
 /**
  * The audit log section on /settings/organization over a stubbed board: an admin reads the picked days newest first
@@ -69,7 +73,7 @@ describe('the audit log section', () => {
             event({ at: '2026-11-12T11:00:00.000Z', actorKind: 'system', actorLogin: null, action: 'something.new' }),
         ]);
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await screen.findByRole('region', { name: 'Audit events' });
         const rows = within(table).getAllByRole('row').slice(1);
@@ -99,7 +103,7 @@ describe('the audit log section', () => {
     it('reads the new days when the range changes, and says when nothing was recorded', async () => {
         const calls = stubAudit(settingsBoard(), []);
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByText('Nothing was recorded in these days.');
         const before = auditCalls(calls).length;
@@ -120,7 +124,7 @@ describe('the audit log section', () => {
         });
         stubAudit(settingsBoard(), [event({})]);
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByRole('region', { name: 'Audit events' });
         const exportButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Export' });
@@ -148,7 +152,7 @@ describe('the audit log section', () => {
 
     it('names a failed read, and offers no export', async () => {
         stubAudit(settingsBoard(), { status: 500 });
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const section = await screen.findByRole('region', { name: 'Audit log' });
         await within(section).findByText(/boom/);
@@ -157,7 +161,7 @@ describe('the audit log section', () => {
 
     it('renders nothing for a member, who never reads the log', async () => {
         const calls = stubAudit(settingsBoard({ role: MEMBER_ROLE }), [event({})]);
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByRole('heading', { name: 'Organization' });
         await waitFor(() => expect(calls.some((call) => call.url === '/api/env')).toBe(true));

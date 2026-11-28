@@ -29,8 +29,12 @@ import {
     SAVE_LABEL,
 } from '../src/workspace/executors.js';
 import { GUIDED_COPY } from '../src/workspace/executor-guided.js';
-import { renderApp, stubFetch } from './dom.js';
+import { SettingsExecutorsPage } from '../src/pages/SettingsExecutorsPage.js';
+import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
 import { boardHandler, listedModels, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'executors', element: <SettingsExecutorsPage /> }))]);
 
 /**
  * The personal executor dialog on the real Executors page, over a stubbed board that stores what
@@ -79,7 +83,7 @@ describe('the executor dialog', () => {
         // No inter-action timer: each step below waits on the element or request it needs, not on wall time.
         // The flow is split across three tests so no one test renders ~60 steps under a loaded runner.
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         // The page's scope sentence and the panel's guidance, asserted against the constants they render.
         await screen.findByRole('button', { name: ADD_LABEL });
@@ -122,7 +126,7 @@ describe('the executor dialog', () => {
     it('refuses a duplicate name, and asks before discarding a dirty dialog', async () => {
         stubFetch(boardHandler(settingsBoard({ executors: [personalExecutor('main')] })));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await editButton('main');
         const add = screen.getByRole('button', { name: ADD_LABEL });
 
@@ -154,7 +158,7 @@ describe('the executor dialog', () => {
     it('edits the model through the guided control, and reopens with the same settings', async () => {
         stubFetch(boardHandler(settingsBoard({ executors: [personalExecutor('main')] })));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         // Edit: nothing changed, nothing to save.
         await user.click(await editButton('main'));
@@ -194,7 +198,7 @@ describe('the executor dialog', () => {
             })
         );
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await openAdd(user);
         await user.type(field('Name'), 'advanced');
@@ -268,7 +272,7 @@ describe('the executor dialog', () => {
     it('in a cloud org not allowed a subscription, says an OAuth token cannot be configured and an API key can', async () => {
         stubFetch(boardHandler(settingsBoard({ deploymentMode: 'cloud', subscriptionToken: false })));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         expect(executorDialog().textContent).toContain(CLOUD_OAUTH_NOTE);
         expect(CLOUD_OAUTH_NOTE).toContain('ANTHROPIC_API_KEY');
@@ -277,7 +281,7 @@ describe('the executor dialog', () => {
     it('in a cloud org the operator allows a subscription, the cloud note is absent', async () => {
         stubFetch(boardHandler(settingsBoard({ deploymentMode: 'cloud', subscriptionToken: true })));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         expect(executorDialog().textContent).not.toContain(CLOUD_OAUTH_NOTE);
     });
@@ -285,7 +289,7 @@ describe('the executor dialog', () => {
     it('self-hosted, the cloud note is absent', async () => {
         stubFetch(boardHandler(settingsBoard()));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         expect(executorDialog().textContent).not.toContain(CLOUD_OAUTH_NOTE);
     });
@@ -308,7 +312,7 @@ describe('the runner class (organization profiles only)', () => {
         const board = settingsBoard({ runnerClasses: classes });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await user.click(await screen.findByRole('button', { name: 'Add organization executor' }));
         await screen.findByRole('dialog', { name: ADD_LABEL });
@@ -354,7 +358,7 @@ describe('the runner class (organization profiles only)', () => {
         const board = settingsBoard({ runnerClasses: classes });
         stubFetch(boardHandler(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await openAdd(user);
         expect(within(orgDialog()).queryByLabelText(RUNNER_CLASS_LABEL)).toBeNull();
@@ -381,7 +385,7 @@ describe('the executor dialog: the guided provider step', () => {
         const board = settingsBoard();
         stubFetch(boardHandler(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
 
         // The provider step waits collapsed: no JSON in front of the member, and the raw Model control
@@ -435,7 +439,7 @@ describe('the executor dialog: the guided provider step', () => {
             })
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
 
         await user.click(inDialog().getByText(GUIDED_COPY.PROVIDER_STEP_LABEL));
@@ -451,7 +455,7 @@ describe('the executor dialog: the guided provider step', () => {
     it('removing the provider settings puts back the configuration the pick started from', async () => {
         stubFetch(boardHandler(settingsBoard({ executors: [personalExecutor('main', { model: 'opus' })] })));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(await editButton('main'));
         await screen.findByRole('dialog', { name: 'Edit executor' });
 
@@ -493,7 +497,7 @@ describe('the executor dialog: provider connections', () => {
     it('filters connections by scope and runtime', async () => {
         stubFetch(boardHandler(board()));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
 
         // Claude Code runs Anthropic and a subscription; an OpenAI key is explained, not offered.
@@ -524,7 +528,7 @@ describe('the executor dialog: provider connections', () => {
     it('offers an organization executor the organization connections only, saying why not the personal ones', async () => {
         stubFetch(boardHandler(board()));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(await screen.findByRole('button', { name: 'Add organization executor' }));
         await screen.findByRole('dialog', { name: ADD_LABEL });
         await waitFor(() => expect(optionNames()).toContain('Team key — Anthropic · Organization'));
@@ -543,7 +547,7 @@ describe('the executor dialog: provider connections', () => {
         });
         const calls = stubFetch(boardHandler(shared));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(await editButton('first'));
         await screen.findByRole('dialog', { name: /^Edit executor$/ });
         await waitFor(() => expect(connectionSelect().value).toBe(TEAM.id));
@@ -577,7 +581,7 @@ describe('the executor dialog: provider connections', () => {
             )
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         await waitFor(() => expect(optionNames()).toContain('Team key — Anthropic · Organization'));
         await user.click(modelRadio(MODEL_CUSTOM_LABEL));
@@ -609,7 +613,7 @@ describe('the executor dialog: provider connections', () => {
         });
         const calls = stubFetch(boardHandler(stale));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(await editButton('router'));
         await screen.findByRole('dialog', { name: /^Edit executor$/ });
         await waitFor(() => expect(connectionSelect().value).toBe(TEAM.id));
@@ -646,7 +650,7 @@ describe('the executor dialog: provider connections', () => {
         });
         stubFetch(boardHandler(pasted));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await user.click(await editButton('clean'));
         await screen.findByRole('dialog', { name: /^Edit executor$/ });
@@ -673,7 +677,7 @@ describe('the executor dialog: provider connections', () => {
         const legacy = board({ executors: [personalExecutor('legacy')] });
         const calls = stubFetch(boardHandler(legacy));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(await editButton('legacy'));
         await screen.findByRole('dialog', { name: /^Edit executor$/ });
         await waitFor(() => expect(optionNames()).toContain('Team key — Anthropic · Organization'));
@@ -698,7 +702,7 @@ describe('the executor dialog: provider connections', () => {
         });
         const calls = stubFetch(boardHandler(failing));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         await waitFor(() => expect(optionNames()).toContain('Team key — Anthropic · Organization'));
         await user.type(field('Name'), 'manual');
@@ -731,7 +735,7 @@ describe('the executor dialog: provider connections', () => {
         const live = board({ connectionModels: { [OPENAI.id]: listedModels('gpt-5.1') } });
         const calls = stubFetch(boardHandler(live));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         await waitFor(() => expect(optionNames()).toContain('Team key — Anthropic · Organization'));
         await user.type(field('Name'), 'prefixed');
@@ -763,7 +767,7 @@ describe('the executor dialog: provider connections', () => {
             )
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await openAdd(user);
         await inDialog().findByText('No provider connection store for this organization');
         expect(optionNames()).toEqual(['None (environment keys)']);

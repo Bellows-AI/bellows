@@ -3,8 +3,24 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALLOW_COMMENTS_LABEL, WRITE_CONSENT_TITLE } from '../src/components/WriteConsentDialog.js';
 import { commitDate } from '../src/format.js';
-import { renderApp, stubFetch, type FetchHandler } from './dom.js';
+import { SettingsIntegrationDetailPage } from '../src/pages/SettingsIntegrationDetailPage.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
+import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'integrations/:provider/:connectionId', element: <SettingsIntegrationDetailPage /> },
+                { path: 'organization', element: <SettingsOrganizationPage /> },
+                { path: 'integrations', element: <SettingsIntegrationsPage /> },
+                { path: 'workspace', element: <SettingsWorkspacePage /> }
+            )
+        ),
+    ]);
 
 /** One integration's page: found by provider and connection id, with the Jira lifecycle on it. */
 
@@ -18,7 +34,7 @@ const board = (reply?: unknown): FetchHandler =>
 describe('an integration page', () => {
     it('shows the site, account, what tasks may do, the connected date and the status', async () => {
         stubFetch(board());
-        renderApp(`/settings/integrations/jira/${row.id}`);
+        renderPageAt(`/settings/integrations/jira/${row.id}`);
 
         expect(await screen.findByRole('heading', { level: 1, name: /Jira/ })).toBeTruthy();
         const facts = document.querySelector('dl.kv') as HTMLElement;
@@ -31,7 +47,7 @@ describe('an integration page', () => {
 
     it('goes back to the overview', async () => {
         stubFetch(board());
-        renderApp(`/settings/integrations/jira/${row.id}`);
+        renderPageAt(`/settings/integrations/jira/${row.id}`);
 
         const back = await screen.findByRole('link', { name: 'Back to Integrations' });
         expect(back.getAttribute('href')).toBe('/settings/integrations');
@@ -39,7 +55,7 @@ describe('an integration page', () => {
 
     it('says not found for an id the list does not hold', async () => {
         stubFetch(board());
-        renderApp('/settings/integrations/jira/00000000-0000-4000-8000-999999999999');
+        renderPageAt('/settings/integrations/jira/00000000-0000-4000-8000-999999999999');
 
         expect(await screen.findByText('Integration not found')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Back to Integrations' })).toBeTruthy();
@@ -47,20 +63,20 @@ describe('an integration page', () => {
 
     it('says not found when the provider in the address is not the row provider', async () => {
         stubFetch(board());
-        renderApp(`/settings/integrations/slack/${row.id}`);
+        renderPageAt(`/settings/integrations/slack/${row.id}`);
 
         expect(await screen.findByText('Integration not found')).toBeTruthy();
     });
 
     it('shows the error, not not-found, when the read fails or the session expired', async () => {
         stubFetch(board({ status: 500, body: { error: 'database is down' } }));
-        const first = renderApp(`/settings/integrations/jira/${row.id}`);
+        const first = renderPageAt(`/settings/integrations/jira/${row.id}`);
         expect((await screen.findByRole('alert')).textContent).toContain('database is down');
         expect(screen.queryByText('Integration not found')).toBeNull();
         first.unmount();
 
         stubFetch(board({ status: 401, body: { error: 'no session' } }));
-        renderApp(`/settings/integrations/jira/${row.id}`);
+        renderPageAt(`/settings/integrations/jira/${row.id}`);
         expect((await screen.findByRole('alert')).textContent).toContain('Your session expired');
         expect(screen.queryByText('Integration not found')).toBeNull();
     });
@@ -98,7 +114,7 @@ describe('an integration page: the Jira lifecycle', () => {
         const calls = stubFetch(lifecycleBoard('write'));
         const assign = spyNavigation();
         const user = userEvent.setup();
-        renderApp(DETAIL);
+        renderPageAt(DETAIL);
 
         await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
 
@@ -114,7 +130,7 @@ describe('an integration page: the Jira lifecycle', () => {
         const calls = stubFetch(lifecycleBoard('read'));
         const assign = spyNavigation();
         const user = userEvent.setup();
-        renderApp(DETAIL);
+        renderPageAt(DETAIL);
 
         await user.click(await screen.findByRole('button', { name: ALLOW_COMMENTS_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: WRITE_CONSENT_TITLE });
@@ -138,7 +154,7 @@ describe('an integration page: the Jira lifecycle', () => {
     it('Disconnect asks first, sends nothing before the confirm, then returns to the overview with a notice', async () => {
         const calls = stubFetch(lifecycleBoard('write'));
         const user = userEvent.setup();
-        const { router } = renderApp(DETAIL);
+        const { router } = renderPageAt(DETAIL);
 
         await pick(user, 'Disconnect');
         const dialog = await screen.findByRole('dialog', { name: /Disconnect acme-example\.atlassian\.net/ });
@@ -155,7 +171,7 @@ describe('an integration page: the Jira lifecycle', () => {
     it('Cancel on the disconnect confirmation sends nothing', async () => {
         const calls = stubFetch(lifecycleBoard('write'));
         const user = userEvent.setup();
-        renderApp(DETAIL);
+        renderPageAt(DETAIL);
 
         await pick(user, 'Disconnect');
         await user.click(
@@ -167,7 +183,7 @@ describe('an integration page: the Jira lifecycle', () => {
     it('a failed disconnect is an alert and the connection stays', async () => {
         stubFetch(lifecycleBoard('write', { status: 500, body: { error: 'Could not disconnect right now.' } }));
         const user = userEvent.setup();
-        const { router } = renderApp(DETAIL);
+        const { router } = renderPageAt(DETAIL);
 
         await pick(user, 'Disconnect');
         await user.click(
@@ -184,7 +200,7 @@ describe('an integration page: the Jira lifecycle', () => {
     it('a 404 on disconnect reads the list again instead of claiming a disconnect', async () => {
         const calls = stubFetch(lifecycleBoard('write', { status: 404, body: { error: 'No such connection' } }));
         const user = userEvent.setup();
-        const { router } = renderApp(DETAIL);
+        const { router } = renderPageAt(DETAIL);
 
         await pick(user, 'Disconnect');
         const reads = () => calls.filter((call) => call.method === 'GET' && call.url === '/api/connections').length;
@@ -208,7 +224,7 @@ describe('an integration page: the Jira lifecycle', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(DETAIL);
+        renderPageAt(DETAIL);
 
         await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
         expect((await screen.findByRole('alert')).textContent).toContain('Not configured');
@@ -218,7 +234,7 @@ describe('an integration page: the Jira lifecycle', () => {
 
     it('shows a mismatch result once as a bad banner, drops it from the URL and keeps the row', async () => {
         stubFetch(lifecycleBoard('write'));
-        const { router } = renderApp(`${DETAIL}?integration=jira&result=identity-mismatch`);
+        const { router } = renderPageAt(`${DETAIL}?integration=jira&result=identity-mismatch`);
 
         const banner = (await screen.findByText(/not the account this connection was made with/)).closest(
             '.banner-bad'
@@ -231,7 +247,7 @@ describe('an integration page: the Jira lifecycle', () => {
 
     it('shows a denied result as a warning banner', async () => {
         stubFetch(lifecycleBoard('write'));
-        renderApp(`${DETAIL}?integration=jira&result=denied`);
+        renderPageAt(`${DETAIL}?integration=jira&result=denied`);
 
         const banner = (await screen.findByText(/consent was denied/)).closest('.banner-warn');
         expect(banner).not.toBeNull();
@@ -240,7 +256,7 @@ describe('an integration page: the Jira lifecycle', () => {
     it('reaches every action by keyboard, each with a role and a name', async () => {
         stubFetch(lifecycleBoard('write'));
         const user = userEvent.setup();
-        renderApp(DETAIL);
+        renderPageAt(DETAIL);
         await screen.findByRole('button', { name: 'Reconnect' });
 
         const name = () => {
@@ -256,13 +272,13 @@ describe('an integration page: the Jira lifecycle', () => {
 
     it('gives the Workspace and Organization pages no Jira connections', async () => {
         stubFetch(boardHandler(settingsBoard({ connections: [row] })));
-        const first = renderApp('/settings/workspace');
+        const first = renderPageAt('/settings/workspace');
         await screen.findByRole('heading', { level: 1, name: 'Workspace' });
         expect(screen.queryByRole('region', { name: 'Jira connections' })).toBeNull();
         expect(screen.queryByText(/Jira connection/)).toBeNull();
         first.unmount();
 
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
         await screen.findByRole('heading', { name: 'Members' });
         expect(screen.queryByRole('region', { name: /Jira/ })).toBeNull();
     });
@@ -285,7 +301,7 @@ describe('an integration page: the Linear lifecycle', () => {
         const calls = stubFetch(linearBoard());
         const assign = spyNavigation();
         const user = userEvent.setup();
-        renderApp(LINEAR_DETAIL);
+        renderPageAt(LINEAR_DETAIL);
 
         expect(await screen.findByRole('heading', { level: 1, name: /Linear/ })).toBeTruthy();
         expect(screen.getByRole('region', { name: 'Linear connection' })).toBeTruthy();
@@ -313,7 +329,7 @@ describe('an integration page: the Linear lifecycle', () => {
     it('Disconnect asks first, then returns to the overview naming the workspace', async () => {
         const calls = stubFetch(linearBoard());
         const user = userEvent.setup();
-        const { router } = renderApp(LINEAR_DETAIL);
+        const { router } = renderPageAt(LINEAR_DETAIL);
 
         await user.click(await screen.findByRole('button', { name: LINEAR_MENU }));
         await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Disconnect' }));
