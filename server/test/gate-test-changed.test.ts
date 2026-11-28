@@ -14,15 +14,19 @@ interface Fake {
 
 const run = gateScript('gate-test-changed.sh');
 
-// The gate script against fake git, node and npm on PATH (server/test/fixtures/gate-script.ts).
+// The gate script against fake git, node, npm and npx on PATH (server/test/fixtures/gate-script.ts).
 const runGate = (fake: Fake, args: string[] = []): GateRun =>
-    run({ node: 'exit "$FAKE_SELECTOR_STATUS"', git: FAKE_GIT, npm: 'exit "$FAKE_BUILD_STATUS"' }, args, {
-        FAKE_SELECTOR_STATUS: String(fake.selectorStatus ?? 0),
-        FAKE_HAS_BASE: fake.hasBase === false ? '0' : '1',
-        FAKE_FETCH_STATUS: String(fake.fetchStatus ?? 0),
-        FAKE_BUILD_STATUS: String(fake.buildStatus ?? 0),
-        ...fake.env,
-    });
+    run(
+        { node: 'exit "$FAKE_SELECTOR_STATUS"', git: FAKE_GIT, npm: 'exit "$FAKE_BUILD_STATUS"', npx: 'exit 0' },
+        args,
+        {
+            FAKE_SELECTOR_STATUS: String(fake.selectorStatus ?? 0),
+            FAKE_HAS_BASE: fake.hasBase === false ? '0' : '1',
+            FAKE_FETCH_STATUS: String(fake.fetchStatus ?? 0),
+            FAKE_BUILD_STATUS: String(fake.buildStatus ?? 0),
+            ...fake.env,
+        }
+    );
 
 const lane = (calls: string[]) => calls.filter((call) => !call.startsWith('git '));
 
@@ -80,6 +84,39 @@ describe('scripts/gate-test-changed.sh: the test and test:db gates run what the 
     it('fails --db when the DB selector fails', () => {
         const gate = runGate({ selectorStatus: 1 }, ['--db']);
         expect(gate.status).toBe(1);
+    });
+
+    // `filter: true` on both gates: a filtered run (`factory-gate test --filter …`) runs exactly the named
+    // files, word-split, with no base to fetch and no selector to ask. Finishing never filters.
+    it('runs the filter’s files instead of the selection, after building core', () => {
+        const gate = runGate({ hasBase: false, env: { GATE_FILTER: 'core/test/a.test.ts server/test/b.test.ts' } });
+        expect(gate.status).toBe(0);
+        expect(gate.calls).toEqual([
+            'npm run build -w core',
+            'npx vitest run core/test/a.test.ts server/test/b.test.ts',
+        ]);
+    });
+
+    it('passes a glob in the filter through to vitest unexpanded', () => {
+        const gate = runGate({ env: { GATE_FILTER: 'core/test/*.test.ts' } });
+        expect(lane(gate.calls)).toEqual(['npm run build -w core', 'npx vitest run core/test/*.test.ts']);
+    });
+
+    it('fails a filtered run when core does not build, running no suite', () => {
+        const gate = runGate({ buildStatus: 1, env: { GATE_FILTER: 'core/test/a.test.ts' } });
+        expect(gate.status).not.toBe(0);
+        expect(gate.calls).toEqual(['npm run build -w core']);
+    });
+
+    it('--db runs the filter’s files through test:db, which builds core itself', () => {
+        const gate = runGate({ hasBase: false, env: { GATE_FILTER: 'server/test-db/jobs.test.ts' } }, ['--db']);
+        expect(gate.status).toBe(0);
+        expect(gate.calls).toEqual(['npm run test:db -- server/test-db/jobs.test.ts']);
+    });
+
+    it('treats an empty filter as no filter', () => {
+        const gate = runGate({ env: { GATE_FILTER: '' } });
+        expect(lane(gate.calls)).toEqual(['npm run build -w core', 'node scripts/test-changed.mjs origin/main']);
     });
 
     it.each([['--full'], ['--db', 'extra'], ['db'], ['']])(
