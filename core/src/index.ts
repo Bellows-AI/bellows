@@ -280,8 +280,10 @@ export {
 export { customProviderId, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
 export type {
     ConnectionRefusalReason,
+    CantRun,
     ConnectionSelectionRefusal,
     ExecutorConnectionFields,
+    ProviderCantRunReason,
     ProviderConnectionMeta,
     SelectedConnection,
     ProviderConnectionModels,
@@ -292,6 +294,8 @@ export {
     connectionSelectionRefusal,
     executorConnectionFields,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
+    PROVIDER_CANT_RUN_MESSAGE,
+    providerCantRunReason,
 } from './provider-connections.js';
 export type { JobMode } from './job-mode.js';
 export { JOB_MODES, OBJECTIVE_MODE, WORKFLOW_MODE } from './job-mode.js';

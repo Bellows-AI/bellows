@@ -44,7 +44,7 @@ export function orgDefault(
             ],
             defaultExecutor: { scope: 'org', name },
         },
-        connections: [{ ...connection, hasKey: true }],
+        connections: [{ ...connection, hasKey: true, cantRun: null }],
     };
 }
 

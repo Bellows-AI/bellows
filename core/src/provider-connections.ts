@@ -1,5 +1,6 @@
 import type { ExecutorType } from './executors.js';
-import { type ModelProvider, modelFitsProvider, providerSupportsAgent } from './model-providers.js';
+import { type SubscriptionTokenPolicy, subscriptionTokenAllowed } from './deployment-mode.js';
+import { type ModelProvider, modelFitsProvider, providerAvailable, providerSupportsAgent } from './model-providers.js';
 
 /**
  * Provider connections (docs/api.md): a model-provider credential as a first-class, named row an
@@ -23,6 +24,36 @@ export interface ProviderConnectionMeta {
     readonly baseUrl: string | null;
     /** Whether a key is sealed for the connection; the key itself never travels. */
     readonly hasKey: boolean;
+    /** Why tasks on this connection cannot start, or null when they can (`providerCantRunReason`). */
+    readonly cantRun: CantRun | null;
+}
+
+/**
+ * Why a provider connection cannot run a task: its owner deactivated it (the key is kept), or the deployment refuses
+ * the provider for this org (a subscription token in a non-exempt cloud org). Computed, never stored; later reasons
+ * join this union.
+ */
+export type ProviderCantRunReason = 'deactivated' | 'not_allowed';
+
+/** The payload shape of a reason: `cantRun: { reason }` on a connection or an executor row, null when it can run. */
+export interface CantRun {
+    readonly reason: ProviderCantRunReason;
+}
+
+/** The sentence a refusal or a wait says for each reason. */
+export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, string>> = {
+    deactivated: 'The provider connection is deactivated.',
+    not_allowed: 'This deployment does not allow this provider for the organization.',
+};
+
+/** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy. */
+export function providerCantRunReason(
+    connection: { readonly deactivatedAt: Date | string | null; readonly provider: ModelProvider },
+    policy: SubscriptionTokenPolicy,
+    orgId: string
+): ProviderCantRunReason | null {
+    if (connection.deactivatedAt !== null) return 'deactivated';
+    return providerAvailable(connection.provider, subscriptionTokenAllowed(policy, orgId)) ? null : 'not_allowed';
 }
 
 /** A bound on one scope's list (a ceiling, not a policy), enforced by the store under the write. */
@@ -114,6 +145,8 @@ export interface ExecutorConnectionFields {
     readonly providerConnectionName: string | null;
     readonly providerConnectionProvider: ModelProvider | null;
     readonly providerConnectionScope: ProviderConnectionScope | null;
+    /** Why the selected connection cannot run a task; null when it can, or when the caller cannot see it. */
+    readonly cantRun: CantRun | null;
 }
 
 /** An executor row's connection fields, read from the connections the caller may see. */
@@ -127,5 +160,6 @@ export function executorConnectionFields(
         providerConnectionName: connection?.name ?? null,
         providerConnectionProvider: connection?.provider ?? null,
         providerConnectionScope: connection?.scope ?? null,
+        cantRun: connection?.cantRun ?? null,
     };
 }

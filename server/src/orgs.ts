@@ -214,7 +214,15 @@ function buildOrgStores({
     const envVars = createEnvVarStore({ sql, orgId, ready, secrets, secretLog });
     const connections = createConnectionStore({ sql, orgId, ready });
     const connectionGrants = createConnectionGrants({ sql, orgId, ready });
-    const providerConnections = createProviderConnectionStore({ sql, orgId, ready, secrets, secretLog });
+    const providerConnections = createProviderConnectionStore({
+        sql,
+        orgId,
+        ready,
+        secrets,
+        secretLog,
+        deploymentMode: config.deploymentMode,
+        cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
+    });
     const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog });
     const providerSetup = createProviderSetupStore({
         sql,
