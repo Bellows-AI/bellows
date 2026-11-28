@@ -126,11 +126,11 @@ describe('SideNav', () => {
         expect(inside).toContain('href="/settings/workspace"');
         expect(inside).toContain('href="/settings/repos"');
         expect(inside).toContain('href="/settings/skills"');
-        expect(inside).toContain('href="/settings/executors"');
+        expect(inside).toContain('href="/settings/providers"');
         expect(inside).toContain('Organization');
         expect(inside).toContain('Repositories');
         expect(inside).toContain('Skills');
-        expect(inside).toContain('Executors');
+        expect(inside).toContain('Providers and executors');
         // Off the settings area the tree is not polled, has no data and is not navigation for
         // anything in view — it renders nothing, the same reading that gates the task preview.
         const outside = render('/');
@@ -153,7 +153,7 @@ describe('SideNav', () => {
         expect(parent).toContain('aria-current="false"');
         // The tree still expands, so every section is one click away.
         expect(html).toContain('href="/settings/organization"');
-        expect(html).toContain('href="/settings/executors"');
+        expect(html).toContain('href="/settings/providers"');
     });
 
     it('renders Overview first in the Settings tree, and only inside settings', () => {
@@ -185,7 +185,7 @@ describe('SideNav', () => {
         // Tree semantics: the Settings link and the current section's link both LIGHT UP (two
         // is-active markers, parent first), while aria-current="page" belongs to the leaf alone —
         // a page has one current address, and the parent is only the open section of the tree.
-        const html = render('/settings/executors');
+        const html = render('/settings/providers');
         const active = html.match(/is-active/g) ?? [];
         expect(active).toHaveLength(2);
         expect(html.indexOf('sidenav-link is-active')).toBeLessThan(html.indexOf('sidenav-sublink is-active'));

@@ -250,7 +250,9 @@ describe('organization profiles: suspend and resume', () => {
         expect(response.statusCode).toBe(HTTP_OK);
         const seen = await poll(b, b.memberCookie);
         expect(seen.orgExecutors).toEqual([expect.objectContaining({ name: 'shared', suspended: true })]);
-        expect(JSON.stringify(seen)).not.toContain('sonnet');
+        // Only the model (not a secret) travels beside the selection metadata, never the configuration.
+        expect(seen.orgExecutors[0]).not.toHaveProperty('config');
+        expect(seen.orgExecutors[0].model).toBe('sonnet');
         const list = (
             await b.instance.inject({ method: 'GET', url: '/api/org/executors', headers: { cookie: b.memberCookie } })
         ).json();

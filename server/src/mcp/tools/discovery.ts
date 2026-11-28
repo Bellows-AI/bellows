@@ -64,6 +64,7 @@ export const listRepos = defineTool({
 const ExecutorRow = z.object({
     name: z.string(),
     type: z.string(),
+    model: z.string().nullable().optional(),
     runnerClass: z.string().nullable().optional(),
     suspended: z.boolean().optional(),
     suspendedReason: z.string().nullable().optional(),
@@ -95,6 +96,12 @@ export const listExecutors = defineTool({
                 scope: z.enum(['user', 'org']),
                 name: z.string(),
                 type: z.string(),
+                model: z
+                    .string()
+                    .nullable()
+                    .describe(
+                        "The model it is configured with (never the configuration); null runs on the agent's own default."
+                    ),
                 runnerClass: z
                     .string()
                     .nullable()
@@ -133,6 +140,7 @@ export const listExecutors = defineTool({
             scope,
             name: profile.name,
             type: profile.type,
+            model: profile.model ?? null,
             runnerClass: profile.runnerClass ?? null,
             suspended: profile.suspended === true,
             suspendedReason: profile.suspendedReason ?? null,

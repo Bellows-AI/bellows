@@ -119,7 +119,7 @@ const HELD: readonly Held[] = [
     { route: 'batches', path: '/batches', read: /\/api\/batches(\?|$)/ },
     { route: 'settings-repos', path: '/settings/repos', read: /\/api\/repos/ },
     { route: 'settings-workspace', path: '/settings/workspace', read: /\/api\/env/ },
-    { route: 'settings-executors', path: '/settings/executors', read: /\/api\/workspace(\?|$)/ },
+    { route: 'settings-providers', path: '/settings/providers', read: /\/api\/workspace(\?|$)/ },
     { route: 'settings-integrations', path: '/settings/integrations', read: /\/api\/connections/ },
     { route: 'settings-organization', path: '/settings/organization', read: /\/api\/env/ },
 ];

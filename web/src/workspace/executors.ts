@@ -1,36 +1,20 @@
 import {
     CLAUDE_CODE,
-    DEFAULT_GATE_FIX_ROUNDS,
-    EXECUTOR_TYPES,
     type ExecutorScope,
     type ExecutorType,
-    MAX_GATE_FIX_ROUNDS,
     OPENCODE,
     ORG_SCOPE,
     RUNNER_MANAGED_KEYS,
     USER_SCOPE,
 } from '@factory-ai/core';
-import { type ConnectionChoices, configOverridesConnection, selectedConnectionError } from './executor-connections.js';
-import { chipConnectionOf, type ChipConnection, normalizedChoices } from './model-catalog.js';
-import { guidedChoiceError, guidedFromConfig, type GuidedChoice } from './executor-guided.js';
+import { chipConnectionOf, type ChipConnection } from './model-catalog.js';
 
 /**
- * The executor editor's pure half (issue 261): the draft the dialog holds, its validation, and the JSON
- * helpers the guided controls and the Advanced editor share.
+ * The executor editor's pure half (issue 261): the name and JSON rules and the list merge the dialog uses.
  *
  * UX only — the server re-validates authoritatively. Exported as pure functions so the offline
  * suite can assert them, the way `pollDelay` is in api/useWorkspace.ts.
  */
-
-/**
- * What each type minimally requires inside `config`, beyond being an object. Empty for now: the
- * contract is "whatever object the member configured", and field rules belong to the day an actual consumer
- * exists and can be wrong about them. Adding a type's requirements is one line here.
- */
-export const REQUIRED_FIELDS: Record<ExecutorType, readonly string[]> = {
-    [CLAUDE_CODE]: [],
-    [OPENCODE]: [],
-};
 
 /**
  * What each type's config actually does, in the words the dialog and the list show.
@@ -40,7 +24,7 @@ export const REQUIRED_FIELDS: Record<ExecutorType, readonly string[]> = {
  * board-side (the baked hooks, and no plugin the image does not bake), and opencode configs
  * are merged over the runner's baked configuration with `permission` stripped board-side to
  * preserve the runner fence (see docs/workspace.md). The `Record` shape is the same exhaustiveness
- * guard REQUIRED_FIELDS uses: a new EXECUTOR_TYPES entry cannot compile until it declares its own
+ * guard: a new EXECUTOR_TYPES entry cannot compile until it declares its own
  * truth.
  */
 export const EXECUTOR_TYPE_META: Record<
@@ -85,32 +69,6 @@ export type ValidExecutor = {
     /** The provider connection the executor runs its model on: every write names one. */
     providerConnectionId: string;
 };
-
-/** Which field a draft's failure belongs to, so the dialog shows it beside that field. */
-export type ExecutorField = 'name' | 'connection' | 'model' | 'guided' | 'config' | 'rounds';
-
-export type ExecutorValidation =
-    | { ok: true; value: ValidExecutor }
-    | { ok: false; error: string; field: ExecutorField };
-
-/**
- * The gate-repair round limit field: a bounded nonnegative integer, the code default when
- * the field is left blank. UX only — the server re-validates authoritatively and the database's
- * check constraint is the final word — but the dialog's live error keeps an out-of-range value
- * from ever reaching the PUT.
- */
-export function validateGateFixRounds(raw: string): { ok: true; value: number } | { ok: false; error: string } {
-    const trimmed = raw.trim();
-    if (!trimmed) return { ok: true, value: DEFAULT_GATE_FIX_ROUNDS };
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_GATE_FIX_ROUNDS) {
-        return {
-            ok: false,
-            error: `Gate repair rounds must be a whole number between 0 and ${MAX_GATE_FIX_ROUNDS}.`,
-        };
-    }
-    return { ok: true, value: parsed };
-}
 
 /** A parsed configuration, or why it is not one — with the position when the engine reports it. */
 export type ConfigParse =
@@ -184,14 +142,6 @@ export function formatConfig(text: string): string | null {
     return parsed.ok ? JSON.stringify(parsed.value, null, 2) : null;
 }
 
-/** What the guided Model control reads out of a configuration — `unsupported` is a non-string. */
-export type ModelSetting = { kind: 'default' } | { kind: 'custom'; model: string } | { kind: 'unsupported' };
-
-export function readModel(config: Record<string, unknown>): ModelSetting {
-    if (!('model' in config)) return { kind: 'default' };
-    return typeof config.model === 'string' ? { kind: 'custom', model: config.model } : { kind: 'unsupported' };
-}
-
 /**
  * The guided Model control's one write into the configuration: every other key survives, in its
  * order — a spread keeps an existing key where it was — and null removes the key, which is what
@@ -241,193 +191,6 @@ export function validateExecutorName(
     if (existing.some((row) => row.name === trimmed && row.name !== editing)) {
         return `An executor named "${trimmed}" already exists.`;
     }
-    return null;
-}
-
-/**
- * Everything the dialog holds while it is open. `configs` keeps one configuration text per agent,
- * so switching agents never reinterprets or discards the other's draft; `customModel` is the
- * Model control's choice per agent, which can be "custom" before an identifier is typed.
- */
-export interface ExecutorDraft {
-    name: string;
-    type: ExecutorType;
-    configs: Record<ExecutorType, string>;
-    customModel: Record<ExecutorType, boolean>;
-    /**
-     * The guided provider step's choice per agent: null is the raw configuration, the
-     * JSON under Advanced alone. `preGuided` keeps the configuration text a guided pick started
-     * from, so removing the provider settings puts back what was there. Both live in
-     * executor-guided.ts's module: the choice, its detection and the generation it drives.
-     */
-    guided: Record<ExecutorType, GuidedChoice | null>;
-    preGuided: Record<ExecutorType, string>;
-    gateFixRounds: string;
-    /** The chosen runner class; '' is the deployment's default. */
-    runnerClass: string;
-    /** The chosen provider connection's id; '' is not chosen yet, which blocks Save. */
-    providerConnectionId: string;
-}
-
-function perType<T>(value: (type: ExecutorType) => T): Record<ExecutorType, T> {
-    return Object.fromEntries(EXECUTOR_TYPES.map((type) => [type, value(type)])) as Record<ExecutorType, T>;
-}
-
-/** Add opens blank with every agent inheriting (`{}`); edit seeds the row's own agent from the row. */
-export function initialExecutorDraft(row: ExecutorRow | undefined): ExecutorDraft {
-    const rowType = row?.type as ExecutorType | undefined;
-    const config = (row?.config ?? {}) as Record<string, unknown>;
-    const configs = perType((type) => (type === rowType ? JSON.stringify(config, null, 2) : '{}'));
-    return {
-        name: row?.name ?? '',
-        type: rowType ?? EXECUTOR_TYPES[0],
-        configs,
-        customModel: perType((type) => type === rowType && readModel(config).kind === 'custom'),
-        guided: perType((type) => (type === rowType ? guidedFromConfig(type, config) : null)),
-        preGuided: configs,
-        gateFixRounds: row ? String(row.gateFixRounds) : '',
-        runnerClass: row?.runnerClass ?? '',
-        providerConnectionId: row?.providerConnectionId ?? '',
-    };
-}
-
-/**
- * The Model control's own rule, beside the field: a `model` the configuration holds must be text,
- * and choosing a custom identifier means entering one.
- */
-export function validateModelChoice(
-    config: Record<string, unknown>,
-    custom: boolean,
-    type: ExecutorType
-): string | null {
-    const model = readModel(config);
-    if (model.kind === 'unsupported') return `${MODEL_NOT_TEXT}, such as ${EXECUTOR_TYPE_META[type].modelExample}.`;
-    if (custom && (model.kind === 'default' || !model.model.trim())) {
-        return 'Enter a model identifier, or choose Use runner default.';
-    }
-    return null;
-}
-
-export const CONNECTION_REQUIRED = 'Choose a provider connection.';
-
-/** The whole draft checked in field order; only the active agent's configuration is carried. */
-export function validateExecutorDraft(
-    draft: ExecutorDraft,
-    existing: readonly { name: string }[],
-    editing: string | null,
-    connections: ConnectionChoices | null = null
-): ExecutorValidation {
-    const nameError = validateExecutorName(draft.name, existing, editing);
-    if (nameError) return { ok: false, error: nameError, field: 'name' };
-
-    const { type } = draft;
-    const connectionError = connections === null ? null : selectedConnectionError(draft, connections);
-    if (draft.providerConnectionId === '') return { ok: false, error: CONNECTION_REQUIRED, field: 'connection' };
-    if (connectionError) return { ok: false, error: connectionError, field: 'connection' };
-    const guidedError = draft.guided[type] === null ? null : guidedChoiceError(draft.guided[type]!);
-    if (guidedError !== null) return { ok: false, error: guidedError, field: 'guided' };
-
-    const parsed = parseExecutorConfig(draft.configs[type]);
-    if (!parsed.ok) return { ok: false, error: parsed.error, field: 'config' };
-    for (const field of REQUIRED_FIELDS[type]) {
-        if (!(field in parsed.value)) {
-            return { ok: false, error: `The configuration for "${type}" must set "${field}".`, field: 'config' };
-        }
-    }
-
-    const modelError = validateModelChoice(parsed.value, draft.customModel[type], type);
-    if (modelError) return { ok: false, error: modelError, field: 'model' };
-    const config = connectionNormalizedConfig(parsed.value, draft, connections);
-
-    const rounds = validateGateFixRounds(draft.gateFixRounds);
-    if (!rounds.ok) return { ...rounds, field: 'rounds' };
-
-    return {
-        ok: true,
-        value: {
-            name: draft.name.trim(),
-            type,
-            config,
-            gateFixRounds: rounds.value,
-            runnerClass: draft.runnerClass || null,
-            providerConnectionId: draft.providerConnectionId,
-        },
-    };
-}
-
-/** A selected connection's model is saved the way the server accepts it: `normalizeModelId`, the one rule the offered list follows. */
-function connectionNormalizedConfig(
-    config: Record<string, unknown>,
-    draft: ExecutorDraft,
-    connections: ConnectionChoices | null
-): Record<string, unknown> {
-    const connection = connections?.connections.find((row) => row.id === draft.providerConnectionId);
-    if (connection === undefined || typeof config.model !== 'string' || config.model === '') return config;
-    return withModel(config, normalizedChoices(connection.provider, draft.type, config.model));
-}
-
-/** Key-sorted JSON, so two configurations that differ only in key order or spacing compare equal. */
-function canonicalJson(value: unknown): string {
-    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-    if (typeof value === 'object' && value !== null) {
-        const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-        return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
-    }
-    return JSON.stringify(value);
-}
-
-/** What would be saved, compared by meaning: an unparseable config or round count compares as its text. */
-function savedShape(draft: ExecutorDraft): string {
-    const parsed = parseExecutorConfig(draft.configs[draft.type]);
-    const rounds = validateGateFixRounds(draft.gateFixRounds);
-    return JSON.stringify([
-        draft.name.trim(),
-        draft.type,
-        parsed.ok ? canonicalJson(parsed.value) : draft.configs[draft.type],
-        rounds.ok ? rounds.value : draft.gateFixRounds,
-        draft.runnerClass,
-        draft.providerConnectionId,
-    ]);
-}
-
-/**
- * Two answers about a draft against the one the dialog opened with. `payloadChanged` is whether a
- * save would change the row — formatting alone does not, which is what keeps Save disabled on an
- * untouched edit. `anyChanged` is whether closing would lose typing, the other agent's draft
- * included — what raises the discard confirmation.
- */
-export function executorDraftChanges(
-    baseline: ExecutorDraft,
-    draft: ExecutorDraft
-): { payloadChanged: boolean; anyChanged: boolean } {
-    return {
-        payloadChanged: savedShape(baseline) !== savedShape(draft),
-        anyChanged: JSON.stringify(baseline) !== JSON.stringify(draft),
-    };
-}
-
-/**
- * The sentence beside a disabled Save for each field's failure. It points at the field rather than
- * repeating its error, which already sits beside the field — and says where, for the fields
- * inside the collapsed Advanced section.
- */
-export const SAVE_HINTS: Record<ExecutorField, string> = {
-    name: 'Enter a valid name to save.',
-    connection: 'Choose a provider connection this agent can run to save.',
-    model: 'Finish the Model choice to save.',
-    guided: 'Finish the provider settings to save.',
-    config: 'Fix the JSON in Advanced configuration to save.',
-    rounds: 'Fix the gate repair rounds in Advanced configuration to save.',
-};
-
-/** The sentence beside a disabled Save: where the draft's first problem is, or that an edit changed nothing. */
-export function saveUnavailableReason(
-    validation: ExecutorValidation,
-    payloadChanged: boolean,
-    isEdit: boolean
-): string | null {
-    if (!validation.ok) return SAVE_HINTS[validation.field];
-    if (isEdit && !payloadChanged) return NO_CHANGES_REASON;
     return null;
 }
 
@@ -587,139 +350,12 @@ export function selectionExists(options: readonly ExecutorChoice[], choice: Exec
 
 /**
  * The member-facing copy for the executor surfaces, kept here rather than beside the components
- * that render it: this module is plain TypeScript with no React, so the e2e specs can import these
- * and assert what the DOM must say instead of holding their own copies of the sentences. Three of
- * those copies had already drifted out of sync with the product, and nothing caught it —
- * `verify:ui` needs Playwright and two databases to run at all.
+ * that render it: this module is plain TypeScript with no React, so tests can import these
+ * and assert what the DOM must say instead of holding their own copies of the sentences.
  */
 
-/** The panel-level sentence on both executor surfaces: what an executor decides for a task. */
-export const EXECUTOR_GUIDANCE =
-    'Each task runs with its selected executor. The executor type chooses Claude Code or OpenCode, and its JSON config is applied to that runner.';
-
-/** The Settings → Executors scope sentence, the page header's description (issue 261). */
-export const EXECUTOR_SCOPE = 'Your saved agent settings for running tasks.';
-
-/** The editor's actions (issue 261), here so the e2e specs assert the same strings the dialog renders. */
-export const ADD_LABEL = 'Add executor';
-export const SAVE_LABEL = 'Save changes';
-
-/** Field helps, each tied to its control with aria-describedby. */
-export const NAME_HELP = 'Shown in the task picker when you start a task — for example, Code review.';
-export const AGENT_HELP = 'Tasks using this executor run with the selected agent.';
-export const MODEL_DEFAULT_LABEL = 'Use runner default';
-export const MODEL_CUSTOM_LABEL = 'Custom model identifier';
-/** A configuration's `model` that the guided control cannot read — anything but a string. */
-export const MODEL_NOT_TEXT = '"model" must be text';
-/** Why the guided Model control is disabled: guided values never overwrite a raw draft that does not parse. */
-export const MODEL_BLOCKED_NOTE = 'Fix the JSON in Advanced configuration to change the model here.';
-
-/** What saving a name and an agent alone means, and what saving does not check. */
-export const INHERITED_NOTE =
-    'Anything you leave unset is inherited from this deployment’s runner configuration. Saving checks the form only — not your credentials or whether the model is available.';
-
-/** Where credentials go instead: the member's environment, on the Workspace settings page. */
-/** Where credentials end up: the secret store keeps the value, the configuration a reference — and
- * environment variables remain the other way to bring a key, on the Workspace settings page. */
-export const CREDENTIALS_NOTE =
-    'A key here is stored in the secret store; the configuration keeps only a reference. Environment variables work too — set them in';
-
-/** Shown in Bellows Cloud only, to an org the operator has not allowed one: the board refuses its subscription OAuth token. */
-export const CLOUD_OAUTH_NOTE =
-    'Bellows Cloud does not accept a Claude subscription OAuth token (CLAUDE_CODE_OAUTH_TOKEN). Use your own Anthropic API key (ANTHROPIC_API_KEY) instead.';
-
-export const ADVANCED_LABEL = 'Advanced configuration';
-export const CONFIG_JSON_LABEL = 'Configuration JSON';
 /** Valid JSON is not a tested configuration, and the help says so. */
 export const CONFIG_TESTED_NOTE = 'Checked here as valid JSON; the runner first uses it when a task starts.';
 export const FORMAT_JSON_LABEL = 'Format JSON';
 /** The heading over `runnerManagedSettings`: those keys are present, and will not take effect. */
 export const RUNNER_MANAGED_NOTE = 'The runner manages these settings, so they will not take effect:';
-/** Why Save is disabled on an edit that changed nothing. */
-export const NO_CHANGES_REASON = 'No changes to save.';
-
-/** What the gate-repair field decides; tied to the number input with aria-describedby. */
-export const GATE_FIX_ROUNDS_HELP =
-    'How many rounds a task on this executor may spend automatically repairing a failed gate (0 turns repair off). The limit is fixed when the task is created.';
-
-/** The runner class select (organization profiles only) and its help. */
-export const RUNNER_CLASS_LABEL = 'Runner class';
-export const RUNNER_CLASS_DEFAULT_LABEL = 'Deployment default';
-export const RUNNER_CLASS_HELP =
-    'Where this executor’s tasks run. A class with Docker gives the task a Docker daemon; the class is resolved when a task starts.';
-
-/** A runner class as the board declares it: its name and whether its runners get a Docker daemon. */
-export interface RunnerClassChoice {
-    name: string;
-    /** Null for a class the profile names but the board no longer declares. */
-    docker: boolean | null;
-}
-
-/** One class option's text, saying whether the class has Docker. */
-export function runnerClassOptionLabel(choice: RunnerClassChoice): string {
-    if (choice.docker === null) return `${choice.name} — not declared on this deployment`;
-    return `${choice.name} — ${choice.docker ? 'with Docker' : 'no Docker'}`;
-}
-
-/**
- * The select's classes: every declared one, plus the profile's own class when the board no longer
- * declares it — shown rather than silently dropped, so opening an edit never changes the class.
- */
-export function runnerClassChoices(
-    declared: readonly { name: string; docker: boolean }[],
-    current: string
-): RunnerClassChoice[] {
-    const choices: RunnerClassChoice[] = declared.map(({ name, docker }) => ({ name, docker }));
-    if (current && !declared.some((option) => option.name === current)) choices.push({ name: current, docker: null });
-    return choices;
-}
-
-/**
- * Everything the dialog renders from its draft, derived in one pure pass (issue 261): each field's
- * own error, the Model control's state, the runner-managed keys, and whether and why Save is
- * available. A blank Name is not an error until the field has been left once.
- */
-export function executorEditorView({
-    draft,
-    baseline,
-    existing,
-    editing,
-    nameTouched,
-    connections = null,
-}: {
-    draft: ExecutorDraft;
-    baseline: ExecutorDraft;
-    existing: readonly { name: string }[];
-    editing: string | null;
-    nameTouched: boolean;
-    /** The visible connections and the scope being edited; null until they are read, which judges nothing. */
-    connections?: ConnectionChoices | null;
-}) {
-    const { type } = draft;
-    const parsed = parseExecutorConfig(draft.configs[type]);
-    const model = parsed.ok ? readModel(parsed.value) : null;
-    const custom = draft.customModel[type];
-    const guided = draft.guided[type];
-    const validation = validateExecutorDraft(draft, existing, editing, connections);
-    const changes = executorDraftChanges(baseline, draft);
-    const nameError = validateExecutorName(draft.name, existing, editing);
-    const rounds = validateGateFixRounds(draft.gateFixRounds);
-    const editable = parsed.ok && model?.kind !== 'unsupported';
-    return {
-        parsed,
-        custom,
-        guided,
-        guidedError: guided === null ? null : guidedChoiceError(guided),
-        model: model?.kind === 'custom' ? model.model : '',
-        modelUnsupported: model?.kind === 'unsupported',
-        validation,
-        changes,
-        unavailable: saveUnavailableReason(validation, changes.payloadChanged, editing !== null),
-        nameError: nameError && (nameTouched || draft.name.trim() !== '') ? nameError : null,
-        modelError: guided === null && editable ? validateModelChoice(parsed.value, custom, type) : null,
-        jsonError: parsed.ok ? null : parsed.error,
-        roundsError: rounds.ok ? null : rounds.error,
-        managed: parsed.ok ? runnerManagedSettings(type, parsed.value) : [],
-        overridesConnection: draft.providerConnectionId !== '' && parsed.ok && configOverridesConnection(parsed.value),
-    };
-}

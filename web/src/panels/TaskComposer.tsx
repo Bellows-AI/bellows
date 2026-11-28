@@ -271,7 +271,7 @@ function ReadinessBanner({ blocker, workflow }: { blocker: StartBlocker | null; 
             return (
                 <BadBanner title="No executor configured">
                     Add one to run tasks.{' '}
-                    <Link to={withDraftReturn('/settings/executors')}>Add an executor in Settings</Link>
+                    <Link to={withDraftReturn('/settings/providers')}>Add an executor in Settings</Link>
                 </BadBanner>
             );
         case 'workflow-loading':

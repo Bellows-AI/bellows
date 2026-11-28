@@ -26,6 +26,10 @@ export interface DefaultExecutor {
     name: string;
     agentType: ExecutorType;
     suspended: boolean;
+    /** Why the provider migration suspended it (it has no connection); null otherwise. */
+    suspendedReason: string | null;
+    /** The connection id the row names; null only on a row the provider migration suspended. */
+    connectionId: string | null;
     /** The connection the executor runs on, when the member may see it. */
     connection: ProviderConnectionMeta | null;
 }
@@ -53,6 +57,8 @@ export function defaultExecutorOf(
         name: row.name,
         agentType: row.type as ExecutorType,
         suspended: row.suspended || def.unusable === 'suspended',
+        suspendedReason: row.suspendedReason ?? null,
+        connectionId: row.providerConnectionId ?? null,
         connection: connections.find((connection) => connection.id === row.providerConnectionId) ?? null,
     };
 }
@@ -63,19 +69,27 @@ export const canReplaceKey = (executor: DefaultExecutor, admin: boolean): boolea
     executor.connection.scope === executor.scope &&
     (executor.scope === 'personal' || admin);
 
+/** What the configuration read came to: the detail, an executor whose configuration this member cannot read, or a failed read. */
+type DetailAnswer = { detail: ExecutorDetail | null; error: null } | { detail: null; error: string };
+
 /**
  * The configuration read the executor dialogs use. A member cannot read an organization profile's configuration: its
- * model and revision stay unknown, and so does everything that needs them.
+ * model and revision stay unknown without a read, and so does everything that needs them. A read that fails is an
+ * error, never an absent detail: a hidden model or "Replace the key" would pass for an answer.
  */
-async function readDetail(executor: DefaultExecutor): Promise<ExecutorDetail | null> {
+async function readDetail(executor: DefaultExecutor, admin: boolean): Promise<DetailAnswer> {
+    if (executor.scope === 'org' && !admin) return { detail: null, error: null };
     const read = executor.scope === 'org' ? await listOrgExecutorConfigs() : await listExecutorConfigs();
-    if (!read.ok) return null;
+    if (!read.ok) return { detail: null, error: read.error };
     const full = (read.executors as { id: string; config: object; updatedAt?: string }[]).find(
         (row) => row.id === executor.id
     );
-    if (!full) return null;
+    if (!full) return { detail: null, error: 'The default executor’s settings could not be found.' };
     const { model } = full.config as { model?: unknown };
-    return { model: typeof model === 'string' ? model : null, updatedAt: full.updatedAt ?? '' };
+    return {
+        detail: { model: typeof model === 'string' ? model : null, updatedAt: full.updatedAt ?? '' },
+        error: null,
+    };
 }
 
 /**
@@ -86,30 +100,43 @@ export type DefaultExecutorRead =
     | { state: 'loading' }
     | { state: 'error'; error: string; retry: () => void }
     | { state: 'none' }
-    | { state: 'set'; executor: DefaultExecutor; detail: ExecutorDetail | null };
+    | {
+          state: 'set';
+          executor: DefaultExecutor;
+          detail: ExecutorDetail | null;
+          /** The executor's configuration could not be read: said with Retry, never a model silently left out. */
+          detailError: string | null;
+          retryDetail: () => void;
+      };
 
-export function useDefaultExecutor(workspace: UseWorkspace, connections: UseProviderConnections): DefaultExecutorRead {
+export function useDefaultExecutor(
+    workspace: UseWorkspace,
+    connections: UseProviderConnections,
+    /** Whether the member may read an organization profile's configuration. */
+    admin: boolean
+): DefaultExecutorRead {
     const retry = () => {
         workspace.refresh();
         connections.refresh();
     };
     const executor =
         workspace.data && connections.connections ? defaultExecutorOf(workspace.data, connections.connections) : null;
-    const [detail, setDetail] = useState<ExecutorDetail | null>(null);
+    const [answer, setAnswer] = useState<DetailAnswer>({ detail: null, error: null });
+    const [attempt, setAttempt] = useState(0);
     const identity = executor ? `${executor.scope}:${executor.id}` : null;
 
     useEffect(() => {
-        setDetail(null);
+        setAnswer({ detail: null, error: null });
         if (!executor) return;
         let current = true;
-        void readDetail(executor).then((read) => {
-            if (current) setDetail(read);
+        void readDetail(executor, admin).then((read) => {
+            if (current) setAnswer(read);
         });
         return () => {
             current = false;
         };
         // The executor's identity and the connection list: a save re-reads the list, and the revision with it.
-    }, [identity, connections.connections]);
+    }, [identity, connections.connections, admin, attempt]);
 
     if (workspace.error !== null || connections.error !== null) {
         return { state: 'error', error: workspace.error ?? connections.error ?? '', retry };
@@ -121,5 +148,13 @@ export function useDefaultExecutor(workspace: UseWorkspace, connections: UseProv
     if (!executor && named && named.unusable !== 'missing') {
         return { state: 'error', error: 'The default executor could not be matched to its row.', retry };
     }
-    return executor ? { state: 'set', executor, detail } : { state: 'none' };
+    return executor
+        ? {
+              state: 'set',
+              executor,
+              detail: answer.detail,
+              detailError: answer.error,
+              retryDetail: () => setAttempt((count) => count + 1),
+          }
+        : { state: 'none' };
 }

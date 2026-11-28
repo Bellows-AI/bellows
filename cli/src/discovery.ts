@@ -37,6 +37,8 @@ export interface ExecutorRow {
     scope: 'user' | 'org';
     name: string;
     type: string;
+    /** The model the profile is configured with; null means it runs on the agent's own default. */
+    model: string | null;
     /** The runner class its tasks run on; null means the driver's default. A personal profile never names one. */
     runnerClass: string | null;
     suspended: boolean;
@@ -60,6 +62,7 @@ export function executorDiscovery(workspace: WorkspaceView): { executors: Execut
         scope,
         name: profile.name,
         type: profile.type,
+        model: profile.model ?? null,
         runnerClass: profile.runnerClass ?? null,
         suspended: profile.suspended === true,
         ...(profile.suspendedReason ? { suspendedReason: profile.suspendedReason } : {}),

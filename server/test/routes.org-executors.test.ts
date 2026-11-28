@@ -691,7 +691,9 @@ describe('the workspace poll and the personal routes after 391', () => {
         expect(body.executors).toEqual([expect.objectContaining({ name: 'mine', type: 'opencode' })]);
         expect(body.executors[0].config).toBeUndefined();
         expect(body.orgExecutors).toEqual([expect.objectContaining({ name: 'team-runner', type: 'claude-code' })]);
-        expect(JSON.stringify(body)).not.toContain('sonnet');
+        // Only the model (not a secret) travels beside the selection metadata, never the configuration.
+        expect(body.orgExecutors[0]).not.toHaveProperty('config');
+        expect(body.orgExecutors[0].model).toBe('sonnet');
         // No configured default: nothing resolves, however many profiles exist.
         expect(body.defaultExecutor).toBeNull();
         await instance.inject({
