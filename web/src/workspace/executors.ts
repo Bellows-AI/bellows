@@ -350,37 +350,12 @@ export function selectionExists(options: readonly ExecutorChoice[], choice: Exec
 
 /**
  * The member-facing copy for the executor surfaces, kept here rather than beside the components
- * that render it: this module is plain TypeScript with no React, so the e2e specs can import these
+ * that render it: this module is plain TypeScript with no React, so tests can import these
  * and assert what the DOM must say instead of holding their own copies of the sentences.
  */
 
-/** The editor's actions (issue 261), here so the e2e specs assert the same strings the dialog renders. */
-export const ADD_LABEL = 'Add executor';
-export const SAVE_LABEL = 'Save changes';
-
-export const MODEL_CUSTOM_LABEL = 'Custom model identifier';
-
-export const ADVANCED_LABEL = 'Advanced configuration';
-export const CONFIG_JSON_LABEL = 'Configuration JSON';
 /** Valid JSON is not a tested configuration, and the help says so. */
 export const CONFIG_TESTED_NOTE = 'Checked here as valid JSON; the runner first uses it when a task starts.';
 export const FORMAT_JSON_LABEL = 'Format JSON';
 /** The heading over `runnerManagedSettings`: those keys are present, and will not take effect. */
 export const RUNNER_MANAGED_NOTE = 'The runner manages these settings, so they will not take effect:';
-
-/** The runner class select (organization profiles only). */
-export const RUNNER_CLASS_LABEL = 'Runner class';
-export const RUNNER_CLASS_DEFAULT_LABEL = 'Deployment default';
-
-/** A runner class as the board declares it: its name and whether its runners get a Docker daemon. */
-export interface RunnerClassChoice {
-    name: string;
-    /** Null for a class the profile names but the board no longer declares. */
-    docker: boolean | null;
-}
-
-/** One class option's text, saying whether the class has Docker. */
-export function runnerClassOptionLabel(choice: RunnerClassChoice): string {
-    if (choice.docker === null) return `${choice.name} — not declared on this deployment`;
-    return `${choice.name} — ${choice.docker ? 'with Docker' : 'no Docker'}`;
-}
