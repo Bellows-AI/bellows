@@ -102,7 +102,9 @@ Every profile runs on one **provider** — a named model key with its endpoint, 
 
 ### Advanced configuration
 
-Open **Advanced** in the executor dialog to edit the **Configuration JSON** directly. It must be a JSON object up to 32 KiB. A blank configuration is the same as `{}`. **Format JSON** tidies it.
+Open **Advanced** in the executor dialog to see the configuration the runner will get: the model and the provider's key (shown as `{provider:NAME}`, never the value) laid over the settings you add. It follows the provider, agent and default model you pick, and a `model` you type here moves the **Default model** field. It must be a JSON object up to 32 KiB. **Format JSON** tidies it, and **Reset to generated** drops the settings you added. Invalid JSON is explained under the box and holds **Save**; a save stores only your own settings.
+
+**Names used** lists every `{env:NAME}` and `{provider:NAME}` the JSON references and where it resolves: ✓ in your workspace or the organization's variables, ✓ a provider key, or an amber "not set: add it in Workspace or Organization variables". It is a check, not an editor, and it never shows a value. If the check itself fails it says so rather than reporting a name as not set.
 
 The JSON is merged into the agent's own settings in the runner. Some keys are managed by Bellows and have no effect. The form lists any you set.
 

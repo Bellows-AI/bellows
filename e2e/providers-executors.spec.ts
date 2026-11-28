@@ -296,6 +296,55 @@ test('an edit sends an organization executor’s runner class, gate repair and c
     }
 });
 
+test('Advanced shows the applied configuration with names; an own key round-trips and the reference is never stored', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: id });
+        await page.goto('/settings/providers');
+
+        const open = async () => {
+            await row(page, NAMES.org, EXEC.sonnet).getByRole('button', { name: 'Edit' }).click();
+            const dialog = page.getByRole('dialog', { name: `Edit ${EXEC.sonnet}` });
+            await dialog.getByText('Advanced', { exact: true }).click();
+            return dialog;
+        };
+        const dialog = await open();
+        const json = dialog.getByLabel('Configuration JSON');
+        await expect(json).toHaveValue(new RegExp(`\\{provider:${NAMES.org}\\}`));
+        await expect(dialog.getByRole('list', { name: 'Names used' })).toContainText('provider key');
+
+        const applied = JSON.parse(await json.inputValue()) as Record<string, unknown>;
+        const env = applied.env as Record<string, string>;
+        await json.fill(JSON.stringify({ ...applied, env: { ...env, E2E_TOKEN: '{env:E2E_MISSING_NAME}' } }));
+        await expect(dialog.getByRole('list', { name: 'Names used' })).toContainText(
+            'not set: add it in Workspace or Organization variables'
+        );
+        await page.screenshot({ path: `${SHOTS}/settings-providers-advanced-names.png` });
+        await dialog.getByRole('button', { name: 'Save changes' }).click();
+        await expect(dialog).toHaveCount(0);
+
+        const stored = (await (await page.request.get('/api/org/executors')).json()) as {
+            executors: { name: string; config: Record<string, unknown> }[];
+        };
+        const config = stored.executors.find((r) => r.name === EXEC.sonnet)?.config;
+        expect(config).toMatchObject({ env: { E2E_TOKEN: '{env:E2E_MISSING_NAME}' } });
+        expect(JSON.stringify(config)).not.toContain('{provider:');
+
+        const reopened = await open();
+        await expect(reopened.getByLabel('Configuration JSON')).toHaveValue(/E2E_MISSING_NAME/);
+        await reopened.getByRole('button', { name: 'Reset to generated' }).click();
+        await expect(reopened.getByLabel('Configuration JSON')).not.toHaveValue(/E2E_MISSING_NAME/);
+    } finally {
+        await cleanUp(page);
+    }
+});
+
 test('a custom endpoint says where it points; Edit provider renames it and Replace key rotates the key', async ({
     page,
 }) => {
