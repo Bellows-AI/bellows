@@ -116,6 +116,8 @@ export interface UseWorkspace {
      * profile or anyone else's default.
      */
     setDefaultExecutor: (id: string) => Promise<string | null>;
+    /** Clears the member's own default; the organization's applies again. */
+    clearDefaultExecutor: () => Promise<string | null>;
     /**
      * The whole executor list with configs — the read the dialog opens with. Never part of the
      * poll: the payload holds the credentials the member pasted, so it is fetched once per dialog
@@ -192,6 +194,14 @@ export const listExecutorConfigs = async (): Promise<ExecutorConfigsRead> => {
 export const putDefaultExecutor = (id: string): Promise<{ ok: true } | { ok: false; error: string }> =>
     putJson('/api/workspace/executors/default', { executorId: id }, 'Could not save the default executor');
 
+/** Clears the member's own default, so the organization's applies. */
+export const deleteDefaultExecutor = (): Promise<{ ok: true } | { ok: false; error: string }> =>
+    request('/api/workspace/executors/default', {
+        method: 'DELETE',
+        verb: 'Could not clear your default executor',
+        empty: true,
+    }).then((result) => (result.ok ? { ok: true as const } : { ok: false as const, error: result.error }));
+
 export function useWorkspace(): UseWorkspace {
     const [data, setData] = useState<WorkspacePayload | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -261,6 +271,15 @@ export function useWorkspace(): UseWorkspace {
         [start]
     );
 
+    const clearDefaultExecutor = useCallback(async (): Promise<string | null> => {
+        const result = await deleteDefaultExecutor();
+        if (result.ok) {
+            start();
+            return null;
+        }
+        return result.error;
+    }, [start]);
+
     return {
         data,
         loading,
@@ -270,6 +289,7 @@ export function useWorkspace(): UseWorkspace {
         removeExecutor,
         suspendExecutor,
         setDefaultExecutor,
+        clearDefaultExecutor,
         listExecutorConfigs,
         refresh: start,
     };

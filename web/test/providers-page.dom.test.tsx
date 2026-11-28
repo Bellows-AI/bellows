@@ -1,0 +1,269 @@
+import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { renderApp, stubFetch } from './dom.js';
+import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
+
+/**
+ * Settings → Providers and executors, mounted through the real route table over the stateful board stub: one list
+ * grouped by provider, the defaults strip, the All / Organization / Personal filter, the row actions, and the reads
+ * that must never become a verdict. The dialogs are `providers-dialogs.dom.test.tsx`'s.
+ */
+
+const PAGE = '/settings/providers';
+
+/** One organization provider holding two org executors, and a personal provider holding one personal executor. */
+function twoProviders(over: Parameters<typeof settingsBoard>[0] = {}) {
+    const anthropic = providerConnection('Anthropic', { provider: 'anthropic', scope: 'org' });
+    const mine = providerConnection('My OpenAI', { provider: 'openai', scope: 'personal' });
+    const sonnet = { ...orgExecutor('Claude Code · Sonnet'), providerConnectionId: anthropic.id };
+    const opus = { ...orgExecutor('Claude Code · Opus'), providerConnectionId: anthropic.id };
+    const gpt = { ...personalExecutor('OpenCode · GPT-5.1'), providerConnectionId: mine.id, type: 'opencode' };
+    return settingsBoard({
+        providerConnections: [anthropic, mine],
+        orgExecutors: [sonnet, opus],
+        executors: [gpt],
+        orgDefaultId: sonnet.id,
+        ...over,
+    });
+}
+
+const card = (name: string) => screen.findByRole('region', { name });
+
+async function menuItem(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, owner: string, label: string) {
+    await user.click(within(scope).getByRole('button', { name: `Actions for ${owner}` }));
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: label }));
+}
+
+describe('the providers page list', () => {
+    it('groups executors under their provider card, with the endpoint, scope and a footer action', async () => {
+        const custom = providerConnection('Gateway', {
+            provider: 'openai-compatible',
+            scope: 'org',
+            baseUrl: 'https://gateway.example/v1',
+        });
+        const board = twoProviders();
+        board.providerConnections.push(custom);
+        stubFetch(boardHandler(board));
+        renderApp(PAGE);
+
+        const anthropic = await card('Anthropic');
+        expect(within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ })).toBeTruthy();
+        expect(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).toBeTruthy();
+        expect(within(anthropic).queryByRole('row', { name: /GPT-5\.1/ })).toBeNull();
+        expect(within(anthropic).getByText('Organization')).toBeTruthy();
+        expect(within(anthropic).getByRole('button', { name: 'Add executor on Anthropic' })).toBeTruthy();
+        // The runner class and gate repair are not columns.
+        expect(within(anthropic).queryByRole('columnheader', { name: /runner|gate/i })).toBeNull();
+
+        // A custom endpoint card says which endpoint it talks to.
+        expect(within(await card('Gateway')).getByText(/gateway\.example\/v1/)).toBeTruthy();
+    });
+
+    it('filters by scope: Organization hides personal providers, Personal hides organization ones', async () => {
+        stubFetch(boardHandler(twoProviders()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        await card('Anthropic');
+        await card('My OpenAI');
+
+        const show = screen.getByRole('radiogroup', { name: 'Show' });
+        await user.click(within(show).getByRole('radio', { name: 'Personal' }));
+        expect(screen.queryByRole('region', { name: 'Anthropic' })).toBeNull();
+        expect(screen.getByRole('region', { name: 'My OpenAI' })).toBeTruthy();
+
+        await user.click(within(show).getByRole('radio', { name: 'Organization' }));
+        expect(screen.getByRole('region', { name: 'Anthropic' })).toBeTruthy();
+        expect(screen.queryByRole('region', { name: 'My OpenAI' })).toBeNull();
+        expect(within(show).getByRole('radio', { name: 'Organization' }).getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('shows Show models inline from the provider’s live list', async () => {
+        const board = twoProviders();
+        board.connectionModels[board.providerConnections[0]!.id] = { state: 'listed', models: ['claude-sonnet-5-5'] };
+        stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        await menuItem(user, anthropic, 'Anthropic', 'Show models');
+        expect(await within(anthropic).findByText('claude-sonnet-5-5')).toBeTruthy();
+        await menuItem(user, anthropic, 'Anthropic', 'Hide models');
+        expect(within(anthropic).queryByText('claude-sonnet-5-5')).toBeNull();
+    });
+});
+
+describe('the defaults strip', () => {
+    it('names your default and the organization default, and "Use the organization default instead" clears yours', async () => {
+        const board = twoProviders();
+        board.myDefaultId = board.executors[0]!.id;
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const mine = await screen.findByRole('group', { name: 'Your default' });
+        expect(within(mine).getByText('OpenCode · GPT-5.1')).toBeTruthy();
+        const org = screen.getByRole('group', { name: 'Organization default' });
+        expect(within(org).getByText('Claude Code · Sonnet')).toBeTruthy();
+
+        await user.click(within(mine).getByRole('button', { name: 'Use the organization default instead' }));
+        await waitFor(() =>
+            expect(
+                calls.some((call) => call.method === 'DELETE' && call.url === '/api/workspace/executors/default')
+            ).toBe(true)
+        );
+        await waitFor(() => expect(within(screen.getByRole('group', { name: 'Your default' })).getByText('None')).toBeTruthy());
+    });
+
+    it('lets an admin make an organization executor the organization default from its menu', async () => {
+        const board = twoProviders();
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        await menuItem(user, anthropic, 'Claude Code · Opus', 'Make organization default');
+        await waitFor(() =>
+            expect(
+                calls.find((call) => call.method === 'PUT' && call.url === '/api/org/executors/default')?.body
+            ).toEqual({ executorId: board.orgExecutors[1]!.id })
+        );
+        await waitFor(() =>
+            expect(
+                within(screen.getByRole('group', { name: 'Organization default' })).getByText('Claude Code · Opus')
+            ).toBeTruthy()
+        );
+    });
+});
+
+describe('a member', () => {
+    it('reads organization rows without Edit or management actions, and still has Make my default', async () => {
+        const board = twoProviders({ role: MEMBER_ROLE });
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        expect(within(anthropic).queryByRole('button', { name: 'Edit' })).toBeNull();
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
+        expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull();
+        await user.click(within(row).getByRole('button', { name: 'Actions for Claude Code · Opus' }));
+        const menu = await screen.findByRole('menu');
+        const labels = within(menu)
+            .getAllByRole('menuitem')
+            .map((item) => item.textContent);
+        expect(labels).toEqual(['Make my default']);
+
+        await user.click(within(menu).getByRole('menuitem', { name: 'Make my default' }));
+        await waitFor(() =>
+            expect(
+                calls.find((call) => call.method === 'PUT' && call.url === '/api/workspace/executors/default')?.body
+            ).toEqual({ executorId: board.orgExecutors[1]!.id })
+        );
+        // The member's own provider stays fully manageable.
+        expect(within(await card('My OpenAI')).getAllByRole('button', { name: 'Edit' })).toHaveLength(2);
+    });
+});
+
+describe('removing', () => {
+    it('refuses to remove a default executor: "Make another executor the default first"', async () => {
+        const board = twoProviders();
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        await menuItem(user, anthropic, 'Claude Code · Sonnet', 'Remove');
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.textContent).toMatch(/Make another executor the default first/);
+        expect(within(dialog).queryByRole('button', { name: /^Remove|^Delete/ })).toBeNull();
+        expect(calls.filter((call) => call.method === 'DELETE')).toEqual([]);
+    });
+
+    it('removes a provider with no executors after a confirmation', async () => {
+        const board = twoProviders();
+        const empty = providerConnection('Spare', { provider: 'openrouter', scope: 'org' });
+        board.providerConnections.push(empty);
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const spare = await card('Spare');
+
+        await menuItem(user, spare, 'Spare', 'Remove');
+        const dialog = await screen.findByRole('dialog');
+        await user.click(within(dialog).getByRole('button', { name: 'Remove provider' }));
+        await waitFor(() => expect(screen.queryByRole('region', { name: 'Spare' })).toBeNull());
+        expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.url)).toEqual([
+            `/api/provider-connections/${empty.id}`,
+        ]);
+    });
+
+    it('says which executors keep a provider that still has some, and deletes nothing', async () => {
+        const board = twoProviders();
+        const calls = stubFetch(boardHandler(board));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        await menuItem(user, anthropic, 'Anthropic', 'Remove');
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.textContent).toMatch(/Move or remove those executors first/);
+        expect(dialog.textContent).toMatch(/Claude Code · Sonnet/);
+        expect(dialog.textContent).toMatch(/Claude Code · Opus/);
+        expect(within(dialog).queryByRole('button', { name: 'Remove provider' })).toBeNull();
+        expect(calls.filter((call) => call.method === 'DELETE')).toEqual([]);
+    });
+});
+
+describe('reads that are not answers', () => {
+    it('says a failed provider read is an error with Retry, never "No providers yet"', async () => {
+        const board = settingsBoard();
+        let failing = true;
+        stubFetch(
+            boardHandler(board, (call) =>
+                failing && call.url === '/api/provider-connections'
+                    ? { status: 503, body: { error: 'The board is unavailable' } }
+                    : undefined
+            )
+        );
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        await screen.findByText(/unavailable/i);
+        expect(screen.queryByText('No providers yet')).toBeNull();
+        failing = false;
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByText('No providers yet')).toBeTruthy();
+    });
+
+    it('shows the empty state only for two confirmed empty lists, with Add provider', async () => {
+        stubFetch(boardHandler(settingsBoard()));
+        renderApp(PAGE);
+        expect(await screen.findByText('No providers yet')).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: 'Add provider' }).length).toBeGreaterThan(0);
+    });
+
+    it('lists an executor without a connection under "Needs a provider" with the reason it was suspended', async () => {
+        const stray = {
+            ...personalExecutor('Stray'),
+            providerConnectionId: null,
+            suspended: true,
+            suspendedReason: 'Its provider could not be chosen.',
+        };
+        stubFetch(boardHandler(settingsBoard({ executors: [stray] })));
+        renderApp(PAGE);
+        const group = await card('Needs a provider');
+        expect(within(group).getByText(/Its provider could not be chosen/)).toBeTruthy();
+        expect(screen.queryByText('No providers yet')).toBeNull();
+    });
+});
+
+describe('the admin’s view', () => {
+  it('shows Edit on organization rows', async () => {
+        stubFetch(boardHandler(twoProviders({ role: ADMIN_ROLE })));
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+        expect(within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByRole('button', { name: 'Edit' })).toBeTruthy();
+    });
+});
