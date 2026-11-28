@@ -7,9 +7,9 @@
 // migrations, charts and skills by path. `npm test` and `npm run test:db` on CI stay the merge gate.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { writeSection } from './gate-report.mjs';
+import { importEdges, relativeCandidates } from './import-edges.mjs';
 
 const DEFAULT_BASE = 'origin/main';
 /** The label prefix of the plan step that runs every project. */
@@ -226,15 +226,17 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
     return full.length > 0 ? { full } : { tests: [...tests].sort() };
 }
 
-/** `importers` over `texts` ({ path: source }): the relative imports of TypeScript files, reversed. */
+/**
+ * `importers` over `texts` ({ path: source }): the relative imports of TypeScript files, reversed. Type-only
+ * edges count: this selects tests, and a type change must still reach its importers.
+ */
 export function reverseImports(texts) {
     const paths = new Set(Object.keys(texts));
     const importedBy = new Map();
     for (const [file, text] of Object.entries(texts)) {
-        const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
-        for (const [, specifier] of text.matchAll(/(?:from|import\()\s*['"](\.[^'"]*)['"]/g)) {
-            const target = posix.normalize(posix.join(dir, specifier.replace(/\.[cm]?jsx?$/, '')));
-            for (const candidate of [`${target}.ts`, `${target}.tsx`, `${target}/index.ts`]) {
+        for (const { specifier } of importEdges(file, text)) {
+            if (!specifier.startsWith('.')) continue;
+            for (const candidate of relativeCandidates(file, specifier)) {
                 if (paths.has(candidate)) importedBy.set(candidate, [...(importedBy.get(candidate) ?? []), file]);
             }
         }
