@@ -1,5 +1,12 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '../src/error-codes.js';
+
+const SRC = new URL('../src/', import.meta.url);
+const DOMAIN_DIR = new URL('error-codes/', SRC);
+const SNAPSHOT: Record<string, string> = JSON.parse(
+    readFileSync(new URL('./fixtures/error-codes.json', import.meta.url), 'utf8')
+);
 
 /** Codes the SPA or a runner branches on are wire contracts, pinned here beside the routes' payload suites. */
 describe('ERROR_CODES', () => {
@@ -39,5 +46,37 @@ describe('ERROR_CODES', () => {
 
     it('carries the disabled-batches answer the web and CLI branch on', () => {
         expect(ERROR_CODES.BATCHES_DISABLED).toBe('BATCHES_DISABLED');
+    });
+});
+
+describe('ERROR_CODES composition', () => {
+    const domainFiles = () => readdirSync(DOMAIN_DIR).filter((f) => f.endsWith('.ts'));
+
+    it('the shared set is composed from core/src/error-codes/<domain>.ts and the composition file declares no code literal', () => {
+        expect(domainFiles().length).toBeGreaterThan(1);
+        const composition = readFileSync(new URL('error-codes.ts', SRC), 'utf8');
+        for (const code of Object.keys(ERROR_CODES)) {
+            expect(composition).not.toContain(`'${code}'`);
+        }
+        for (const file of domainFiles()) {
+            expect(composition).toContain(`./error-codes/${file.replace(/\.ts$/, '.js')}`);
+        }
+    });
+
+    it('equals the set declared before the split', () => {
+        expect(Object.fromEntries(Object.entries(ERROR_CODES).sort(([a], [b]) => (a < b ? -1 : 1)))).toEqual(SNAPSHOT);
+    });
+
+    it('declares every code once across the domain files, each keyed by its own spelling', () => {
+        const seen = new Map<string, string>();
+        for (const file of domainFiles()) {
+            const text = readFileSync(new URL(file, DOMAIN_DIR), 'utf8');
+            for (const [, key, value] of text.matchAll(/^\s+(\w+): '(\w+)',$/gm)) {
+                expect(value, `${file}: ${key}`).toBe(key);
+                expect(seen.get(key), `${key} declared in ${seen.get(key)} and ${file}`).toBeUndefined();
+                seen.set(key, file);
+            }
+        }
+        expect(seen.size).toBe(Object.keys(ERROR_CODES).length);
     });
 });
