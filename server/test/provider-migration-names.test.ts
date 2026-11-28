@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROVIDER_NAME } from '../src/db/executor-provider-plan.js';
 import { badConnectionName } from '../src/routes/provider-connections.js';
 
-/** The BEL-638 data step names the connections it makes: every such name, with its dedup suffix, follows the route's name rules. */
+/** The provider-migration data step names the connections it makes: every such name, with its dedup suffix, follows the route's name rules. */
 describe('the provider migration’s connection names', () => {
     it('pass the same rules a member-chosen name does, braces included', () => {
         for (const base of Object.values(PROVIDER_NAME)) {
