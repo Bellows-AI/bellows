@@ -11,7 +11,7 @@ const renderAt = (entry: string) =>
         </MemoryRouter>
     );
 
-const withReturn = (value: string) => `/settings/executors?return=${encodeURIComponent(value)}`;
+const withReturn = (value: string) => `/settings/providers?return=${encodeURIComponent(value)}`;
 
 describe('DraftReturnBanner', () => {
     it('renders the way back for the exact value /tasks/new', () => {
@@ -37,7 +37,7 @@ describe('DraftReturnBanner', () => {
     });
 
     it('renders nothing without the parameter', () => {
-        expect(renderAt('/settings/executors')).toBe('');
+        expect(renderAt('/settings/providers')).toBe('');
     });
 
     it('builds the settings link that carries the return path', () => {
@@ -62,7 +62,7 @@ describe('the executor dialog’s credentials link (issue 261)', () => {
     });
 
     it('adds no return the page did not already carry, nor any other value', () => {
-        for (const entry of ['/settings/executors', withReturn('https://evil.example')]) {
+        for (const entry of ['/settings/providers', withReturn('https://evil.example')]) {
             const html = linkAt(entry);
             expect(html, entry).toContain('href="/settings/workspace"');
             expect(html, entry).not.toContain('return=');

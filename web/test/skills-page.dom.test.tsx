@@ -127,7 +127,7 @@ async function pick(user: User, panel: ReturnType<typeof within>, rowName: strin
 describe('the Skills page', () => {
     afterEach(cleanup);
 
-    it('lives at /settings/skills with one h1, the settings eyebrow and a nav entry before Executors', async () => {
+    it('lives at /settings/skills with one h1, the settings eyebrow and a nav entry after Providers and executors', async () => {
         mount(ADMIN_ROLE, store());
         renderApp('/settings/skills');
 
@@ -135,7 +135,7 @@ describe('the Skills page', () => {
         expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
         const links = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
         expect(links.indexOf('/settings/skills')).toBeGreaterThan(links.indexOf('/settings/repos'));
-        expect(links.indexOf('/settings/skills')).toBeLessThan(links.indexOf('/settings/executors'));
+        expect(links.indexOf('/settings/skills')).toBeGreaterThan(links.indexOf('/settings/providers'));
     });
 
     it('About skills states the runtime limit verbatim, and the strip says which skill wins', async () => {
