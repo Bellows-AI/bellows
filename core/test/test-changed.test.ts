@@ -11,6 +11,7 @@ interface PlanInput {
     changed: string[];
     added?: string[];
     spawn: string[];
+    spawnInputs?: Record<string, string[]>;
     namedBy: (names: string[]) => string[];
     namedInSource: (names: string[]) => string[];
     importers: (files: string[]) => string[];
@@ -40,6 +41,7 @@ const NAMED: Record<string, string[]> = {
     'reader.sql': ['server/test/fixtures/reader.ts', 'server/test/job-store.test.ts'],
     'suspend-outage.ts': ['driver/test/loop-containment.test.ts'],
 };
+const WIDENED = 'widened to everything';
 const none = () => [];
 const run = (changed: string[], over: Partial<PlanInput> = {}): Step[] =>
     plan({
@@ -339,5 +341,90 @@ describe('what the gate records of its selection', () => {
         const core = selectionOf(run(['core/src/a.ts']), 2, 'abc123');
         expect(core.mode).toBe('changed');
         expect(core.reason).toContain('core changed');
+    });
+});
+
+describe('test:changed plan with the spawn-inputs manifest', () => {
+    const GATE = 'driver/test/scripts-gate-shell.test.ts';
+    const LOCAL = 'server/test/local-origin-plan.test.ts';
+    const MANIFEST = { [GATE]: ['driver/src/scripts/gate-loop.sh'], [LOCAL]: ['scripts/local-origin-plan.mjs'] };
+    const manifestRun = (changed: string[], over: Partial<PlanInput> = {}): Step[] =>
+        run(changed, { spawnInputs: MANIFEST, ...over });
+    const mentions = (steps: Step[], suite: string) => vitestArgs(steps).some((args) => args.includes(suite));
+    const graphStep = (steps: Step[]) => vitestArgs(steps).find((args) => args.includes('--changed')) ?? [];
+
+    it('leaves the spawn project and every manifest suite out of the graph step for an unrelated change', () => {
+        const steps = manifestRun(['server/src/routes/env.ts']);
+        expect(projects(graphStep(steps))).not.toContain('spawn');
+        for (const suite of Object.keys(MANIFEST)) expect(mentions(steps, suite)).toBe(false);
+    });
+
+    it('excludes manifest suites from the graph step when a spawn suite is not in the manifest', () => {
+        const steps = manifestRun(['server/src/routes/env.ts'], { spawn: [...SPAWN, 'cli/test/package.test.ts'] });
+        expect(projects(graphStep(steps))).toContain('spawn');
+        const args = graphStep(steps);
+        for (const suite of Object.keys(MANIFEST)) expect(args.join(' ')).toContain(`--exclude ${suite}`);
+    });
+
+    it('runs exactly the suites that declare a changed input', () => {
+        const steps = manifestRun(['driver/src/scripts/gate-loop.sh'], { namedBy: () => [GATE, LOCAL] });
+        expect(vitestArgs(steps).at(-1)).toEqual(['run', GATE]);
+        expect(mentions(steps, LOCAL)).toBe(false);
+    });
+
+    it('matches a declared directory and a glob', () => {
+        const manifest = { [GATE]: ['driver/test/fixtures/'], [LOCAL]: ['scripts/*.mjs'] };
+        expect(vitestArgs(manifestRun(['driver/test/fixtures/a/b.txt'], { spawnInputs: manifest })).at(-1)).toEqual([
+            'run',
+            GATE,
+        ]);
+        expect(vitestArgs(manifestRun(['scripts/other.mjs'], { spawnInputs: manifest })).at(-1)).toEqual([
+            'run',
+            LOCAL,
+        ]);
+    });
+
+    it('runs a manifest suite that changed itself', () => {
+        const steps = manifestRun([GATE]);
+        expect(vitestArgs(steps)).toContainEqual(['run', GATE]);
+        expect(mentions(steps, LOCAL)).toBe(false);
+    });
+
+    it('does not drag the spawn suites of a widened package', () => {
+        const steps = manifestRun(['driver/src/unmapped-worker.ts'], { added: ['driver/src/unmapped-worker.ts'] });
+        expect(steps.some((step) => step.label.startsWith('widened'))).toBe(true);
+        expect(mentions(steps, GATE)).toBe(false);
+    });
+
+    it('does not put a suite that names a changed file by path in the by-path step unless it declares it', () => {
+        const steps = manifestRun(['docs/metrics.md'], { namedBy: () => [GATE, 'core/test/docs.terminology.test.ts'] });
+        expect(mentions(steps, GATE)).toBe(false);
+        expect(vitestArgs(steps).at(-1)).toContain('core/test/docs.terminology.test.ts');
+    });
+
+    it('excludes manifest suites from the vitest related helper step', () => {
+        const steps = manifestRun(['server/migrations/reader.sql']);
+        const related = vitestArgs(steps).find((args) => args[0] === 'related') ?? [];
+        expect(related).toContain('server/test/fixtures/reader.ts');
+        for (const suite of Object.keys(MANIFEST)) expect(related.join(' ')).toContain(`--exclude ${suite}`);
+    });
+
+    it('adds the manifest pin test beside the project pin for a changed spawn suite or manifest', () => {
+        for (const file of [GATE, 'vitest.spawn-inputs.json']) {
+            expect(vitestArgs(manifestRun([file])).flat()).toContain('core/test/spawn-inputs.test.ts');
+        }
+        expect(vitestArgs(manifestRun(['driver/test/loop.test.ts'])).flat()).not.toContain(
+            'core/test/spawn-inputs.test.ts'
+        );
+    });
+
+    it('does not widen a changed file that only the manifest declares', () => {
+        const steps = manifestRun(['scripts/local-origin-plan.mjs'], { namedBy: none });
+        expect(steps.some((step) => step.label.startsWith(WIDENED))).toBe(false);
+        expect(vitestArgs(steps).at(-1)).toEqual(['run', LOCAL]);
+    });
+
+    it('still runs everything for a shared file', () => {
+        expect(manifestRun(['package.json']).at(-1)?.label).toContain('shared by every package');
     });
 });
