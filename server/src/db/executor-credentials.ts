@@ -50,8 +50,6 @@ const pathKey = (path: readonly string[]) => JSON.stringify(path);
 const isMarker = (value: string) => value.startsWith(STORED_CREDENTIAL_PREFIX);
 const markerOf = (ref: string) => `${STORED_CREDENTIAL_PREFIX}${ref}`;
 
-export { credentialsIn };
-
 /** A copy of `value` with each listed path set to its new string, or removed when it maps to undefined. */
 function rewrite(value: unknown, at: ReadonlyMap<string, string | undefined>, path: string[] = []): unknown {
     if (Array.isArray(value)) return value.map((item, index) => rewrite(item, at, [...path, String(index)]));

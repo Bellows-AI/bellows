@@ -44,15 +44,10 @@ function merge(settings: object, env: Record<string, string>, member?: object): 
 }
 
 describe('the claude-executor settings merge', () => {
-    it('drops a stale key an earlier run left, when the claim env carries that name', () => {
-        const merged = merge(
-            { env: { ANTHROPIC_API_KEY: 'sk-stale', KEPT: 'literal' } },
-            { ANTHROPIC_API_KEY: 'sk-now' },
-            {
-                model: 'm',
-            }
-        );
-        expect(merged.env).toEqual({ KEPT: 'literal' });
+    it('drops a stale key an earlier run left, whether or not the claim env carries that name', () => {
+        const stale = { env: { ANTHROPIC_API_KEY: 'sk-stale', GONE: 'old', KEPT: 'old' } };
+        const merged = merge(stale, { ANTHROPIC_API_KEY: 'sk-now' }, { model: 'm', env: { KEPT: 'new' } });
+        expect(merged.env).toEqual({ KEPT: 'new' });
     });
 
     it('drops it for a deliberate blank too, so an empty claim value is not outranked', () => {
@@ -65,7 +60,7 @@ describe('the claude-executor settings merge', () => {
         expect(merged.env).toEqual({});
     });
 
-    it('keeps a value this run’s own config sets, even beside the same name in the container env', () => {
+    it('keeps what this run’s own config sets, whatever the container env carries', () => {
         const merged = merge({ env: {} }, { SHARED: 'from-claim' }, { env: { SHARED: 'from-config', ONLY: 'x' } });
         expect(merged.env).toEqual({ SHARED: 'from-config', ONLY: 'x' });
     });

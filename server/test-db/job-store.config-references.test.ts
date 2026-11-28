@@ -18,6 +18,7 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
+import { ExecutorConfigRefusedError } from '../src/db/executor-own-config.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
@@ -119,6 +120,16 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         return made;
     };
 
+    /** A row saved before the save-time checks existed: the store would refuse it now, the claim still judges it. */
+    const setupLegacy = async (config: Record<string, unknown>) => {
+        await sql`delete from executor_profile where org_id = ${ORG} and user_id = ${ALICE}`;
+        await sql`
+            insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
+            values (${ORG}, ${ALICE}, 'main', 'claude-code', ${sql.json(config as never)}, 0, ${conn})
+        `;
+        return stores(ORG);
+    };
+
     it('resolves {env:NAME} in a Claude Code env value from the org secret, through the claim env, not the settings', async () => {
         const { env, jobs } = await setup();
         await env.replaceOrg('env-admin', [{ name: 'FOO_SECRET', value: FOO_VALUE, isSecret: true }]);
@@ -186,7 +197,7 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
     });
 
     it('reports every missing name of every kind in one failure', async () => {
-        const { jobs } = await setup({
+        const { jobs } = await setupLegacy({
             ...OWN,
             env: { A: '{env:MISSING}', B: '{provider:Nope}', C: '{provider:a}b}' },
         });
@@ -248,14 +259,11 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-odd-name');
         expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('{provider:');
 
-        await executors.replace(ALICE, [
-            {
-                providerConnectionId: odd,
-                name: 'main',
-                type: 'claude-code',
-                config: { env: { X: '{provider:a}b}' } },
-            },
-        ]);
+        // A row saved before the save-time checks (the store refuses this content now).
+        await sql`
+            update executor_profile set config = ${sql.json({ env: { X: '{provider:a}b}' } } as never)}
+            where org_id = ${ORG} and user_id = ${ALICE} and name = 'main'
+        `;
         await task(jobs);
         const refused = await jobs.claim('w2', LEASE_SECONDS);
         expect(refused?.executorRefusal).toBe(malformedReferenceMessage(['{provider:a}b}']));
@@ -323,7 +331,7 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         for (let i = 0; i < 40; i += 1) deep = { next: deep };
         cases.push([{ ...OWN, deep }, CONFIG_DEPTH_MESSAGE]);
         for (const [config, expected] of cases) {
-            const { jobs } = await setup(config);
+            const { jobs } = await setupLegacy(config);
             await task(jobs);
             const claim = await jobs.claim(`w-${expected.slice(0, 8)}`, LEASE_SECONDS);
             expect(claim?.executorRefusal, expected).toContain(expected);
@@ -485,5 +493,92 @@ describe.skipIf(!enabled)('a reference whose secret cannot be confirmed', () => 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBe(unreadableProviderKeyMessage(['Other']));
         expect(claim?.env).toBeUndefined();
+    });
+});
+
+/**
+ * Save-time checks judge only what the member newly wrote: a row saved before them (a reference outside Claude Code's
+ * `env`) is sent back untouched without blocking the whole-list save, and the claim still refuses it with its reason.
+ */
+describe.skipIf(!enabled)('save-time config checks never judge an untouched row', () => {
+    const LEGACY = { model: OWN.model, mcp: { token: '{env:T}' } };
+    const legacyRow = async (name: string, owner: string | null) => {
+        await sql`
+            insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
+            values (${ORG}, ${owner}, ${name}, 'claude-code', ${sql.json(LEGACY as never)}, 0, ${conn})
+        `;
+    };
+
+    it('a personal PUT editing row B succeeds while row A carries legacy content, and a claim on A still fails with its reason', async () => {
+        await legacyRow('a', ALICE);
+        const { executors, jobs } = stores(ORG);
+        const [stored] = await executors.listWithConfigs(ALICE);
+        await executors.replace(ALICE, [
+            { id: stored!.id, providerConnectionId: conn, name: 'a', type: 'claude-code', config: LEGACY },
+            { providerConnectionId: conn, name: 'b', type: 'claude-code', config: { model: 'edited' } },
+        ]);
+        expect((await executors.configFor(ALICE, 'a', 'user', sql))?.config).toEqual(LEGACY);
+        expect((await executors.configFor(ALICE, 'b', 'user', sql))?.config).toEqual({ model: 'edited' });
+
+        await mustCreate(jobs.create('echo hi', ALICE, { repo: null, executor: 'a', executorScope: 'user' }));
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toContain('only under "env"');
+        expect(claim?.env).toBeUndefined();
+    });
+
+    it('content the member newly writes is refused with the reason, and nothing is stored', async () => {
+        const { executors } = stores(ORG);
+        const cases: [Record<string, unknown>, string][] = [
+            [{ mcp: { token: '{env:T}' } }, 'only under "env"'],
+            [{ env: { A: '{provider:a}b}' } }, 'reference'],
+            [{ mcp: { apiKey: 'sk-new' } }, 'mcp.apiKey'],
+            [
+                { env: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`K${i}`, `{provider:N${i}}`])) },
+                'more than 16',
+            ],
+        ];
+        for (const [config, reason] of cases) {
+            const error = await executors
+                .replace(ALICE, [{ providerConnectionId: conn, name: 'new', type: 'claude-code', config }])
+                .catch((e: unknown) => e);
+            expect(error, reason).toBeInstanceOf(ExecutorConfigRefusedError);
+            expect((error as Error).message).toContain(reason);
+        }
+        // A legacy row edited into something else is newly written content: judged.
+        await legacyRow('a', ALICE);
+        const [stored] = await executors.listWithConfigs(ALICE);
+        const edited = await executors
+            .replace(ALICE, [
+                {
+                    id: stored!.id,
+                    providerConnectionId: conn,
+                    name: 'a',
+                    type: 'claude-code',
+                    config: { ...LEGACY, extra: 1 },
+                },
+            ])
+            .catch((e: unknown) => e);
+        expect(edited).toBeInstanceOf(ExecutorConfigRefusedError);
+        expect(await executors.list(ALICE)).toHaveLength(1);
+        await expect(
+            executors.createOrg({
+                providerConnectionId: conn,
+                name: 'org',
+                type: 'claude-code',
+                config: LEGACY,
+                createdBy: ALICE,
+            })
+        ).rejects.toBeInstanceOf(ExecutorConfigRefusedError);
+    });
+
+    it('an organization update that sends the stored config back (a rename) is not refused for legacy content', async () => {
+        await legacyRow('team', null);
+        const { executors } = stores(ORG);
+        const [row] = await executors.listOrgWithConfigs();
+        const renamed = await executors.updateOrg(row!.id, { name: 'team-renamed', config: LEGACY });
+        expect(renamed).toMatchObject({ name: 'team-renamed' });
+        await expect(executors.updateOrg(row!.id, { config: { ...LEGACY, extra: 1 } })).rejects.toBeInstanceOf(
+            ExecutorConfigRefusedError
+        );
     });
 });

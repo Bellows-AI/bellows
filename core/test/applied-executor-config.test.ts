@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     appliedExecutorConfig,
     ConfigDepthError,
+    executorConfigRefusal,
     MAX_CONFIG_DEPTH,
     missingProviderKeyMessage,
     ownExecutorKeys,
@@ -248,5 +249,37 @@ describe('depth', () => {
             resolveConfigReferences(deep(MAX_CONFIG_DEPTH + 1), { env: {}, providerKey: () => undefined })
         ).toThrow(ConfigDepthError);
         expect(referencedNames(deep(MAX_CONFIG_DEPTH - 1))).toEqual([{ name: 'X', kind: 'env' }]);
+    });
+});
+
+describe('executorConfigRefusal', () => {
+    it('refuses what the claim refuses, with the reason', () => {
+        const cases: [string, Record<string, unknown>, string][] = [
+            ['claude-code', { env: { A: '{provider:a}b}' } }, 'reference'],
+            ['opencode', { provider: { x: { options: { apiKey: '{env:a}b}' } } } }, 'reference'],
+            ['claude-code', { mcp: { token: '{env:T}' } }, 'only under "env"'],
+            ['claude-code', { env: { LD_PRELOAD: '{env:T}' } }, 'LD_PRELOAD'],
+            ['claude-code', { mcp: { apiKey: 'sk-literal' } }, 'mcp.apiKey'],
+            [
+                'opencode',
+                { env: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`K${i}`, `{provider:N${i}}`])) },
+                'more than 16',
+            ],
+        ];
+        for (const [type, config, reason] of cases)
+            expect(executorConfigRefusal(type, config), reason).toContain(reason);
+        let deep: Record<string, unknown> = { v: 'x' };
+        for (let i = 0; i <= MAX_CONFIG_DEPTH; i += 1) deep = { next: deep };
+        expect(executorConfigRefusal('claude-code', deep)).toContain('nests deeper');
+    });
+
+    it('accepts what the claim resolves, and sixteen provider names exactly', () => {
+        expect(executorConfigRefusal('claude-code', { env: { FOO: '{env:F}', K: '{provider:Y}' } })).toBeNull();
+        expect(
+            executorConfigRefusal('opencode', { provider: { g: { options: { apiKey: '{provider:G}' } } } })
+        ).toBeNull();
+        const sixteen = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`K${i}`, `{provider:N${i}}`]));
+        expect(executorConfigRefusal('claude-code', { env: sixteen })).toBeNull();
+        expect(executorConfigRefusal('claude-code', { env: { ANTHROPIC_API_KEY: 'sk-ant' } })).toBeNull();
     });
 });

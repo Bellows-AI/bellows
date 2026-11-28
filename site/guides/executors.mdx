@@ -81,6 +81,10 @@ Write `{provider:NAME}` to use the stored key of a provider connection by its na
 connection first, then the organization's; an organization executor reads the organization's only).
 In a Claude Code configuration a reference works under `env` only, because Claude Code's settings
 are written to a file; connection names cannot contain `{` or `}`.
+Saving refuses a configuration that holds a reference or a pasted key outside `env` (Claude Code), a
+value that starts a reference without being one, more than 16 distinct `{provider:NAME}` names, or
+nesting past 32 levels. Only what you newly write is checked: an executor saved earlier is sent back
+unchanged without error, and fails at task start with the same reason.
 When a task starts, Bellows hands the value to the agent through its environment — for Claude Code never
 in the configuration file — so **rotating the secret applies to the next task with no edit here**. A name no scope holds fails the task before the agent starts, with a message naming the
 missing variable. The deployment's own model credential is never a source for it: a reference

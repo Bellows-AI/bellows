@@ -332,13 +332,16 @@ export function claudeReferencePlacementMessage(names: readonly string[]): strin
 
 /**
  * The checks the claim applies to a config, run when it is SAVED: nesting past the bound, a value opening a reference
- * without being one, and for Claude Code a reference or stored credential outside `env` (it would be written to a file)
+ * without being one, more than `MAX_PROVIDER_REFERENCES` distinct `{provider:}` names, and for Claude Code a reference or stored credential outside `env` (it would be written to a file)
  * or under a name the container env cannot carry. The reason, or null. The claim keeps its checks for rows saved earlier.
  */
 export function executorConfigRefusal(type: string, config: Config): string | null {
     try {
-        const malformed = referencedNames(config).filter((reference) => reference.kind === 'malformed');
+        const references = referencedNames(config);
+        const malformed = references.filter((reference) => reference.kind === 'malformed');
         if (malformed.length > 0) return malformedReferenceMessage(malformed.map((reference) => reference.name));
+        const providers = references.filter((reference) => reference.kind === 'provider');
+        if (providers.length > MAX_PROVIDER_REFERENCES) return tooManyProviderReferencesMessage;
         if (type !== CLAUDE_CODE) return null;
         const credentials = credentialsIn(config).map((credential) => credential.path);
         const routed = routeClaudeSecrets(

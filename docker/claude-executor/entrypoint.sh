@@ -192,31 +192,27 @@ unset JIRA_API
 # already strips them before this env var is set; stripped again here in case a value ever
 # arrives some other way.
 #
-# settings.json lives on the persistent task volume and `env` is merged additively, so an earlier run's entry would
-# outlive it. The board never writes a secret into this config (a key rides the claim env, which is this container's
-# env), and every name the container env carries — a key, a deliberate blank — is dropped from the merged `env` unless
-# THIS run's config sets it itself: a stale key from an earlier run never outranks the current claim.
+# settings.json lives on the persistent task volume, and a merge into what is on disk would let an earlier run's `env`
+# entry outlive it. So `env` is REBUILT every start from the image's own block plus THIS run's config, and nothing
+# else: the board never writes a secret into that config (a key rides the claim env, which is this container's env),
+# so a stale key, or one the config no longer sets, never outranks the current claim.
 SETTINGS="$CLAUDE_CONFIG_DIR/settings.json"
 if [ -f "$SETTINGS" ]; then
     SETTINGS="$SETTINGS" node -e "
         const fs = require('fs');
         const f = process.env.SETTINGS;
         const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+        let bakedEnv = {};
+        try {
+            bakedEnv = JSON.parse(fs.readFileSync('/opt/claude-home/settings.json', 'utf8')).env || {};
+        } catch {}
         const member = JSON.parse(process.env.CLAUDE_CODE_CONFIG_CONTENT || '{}');
         delete member.hooks;
         delete member.enabledPlugins;
         delete member.extraKnownMarketplaces;
         const { env: memberEnv, ...rest } = member;
         Object.assign(c, rest);
-        if (memberEnv && typeof memberEnv === 'object') {
-            c.env = { ...(c.env || {}), ...memberEnv };
-        }
-        if (c.env && typeof c.env === 'object') {
-            for (const name of Object.keys(c.env)) {
-                const current = memberEnv && typeof memberEnv === 'object' && Object.hasOwn(memberEnv, name);
-                if (Object.hasOwn(process.env, name) && !current) delete c.env[name];
-            }
-        }
+        c.env = { ...bakedEnv, ...(memberEnv && typeof memberEnv === 'object' ? memberEnv : {}) };
         fs.writeFileSync(f, JSON.stringify(c, null, 4) + '\n');
     " || echo "claude-executor: could not merge CLAUDE_CODE_CONFIG_CONTENT into settings.json" >&2
 fi

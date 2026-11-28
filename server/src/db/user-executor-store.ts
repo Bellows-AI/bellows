@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
+import { credentialsIn, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {
     assertConnectionSelection,
@@ -11,7 +11,7 @@ import {
     modelOf,
     selectedOf,
 } from './executor-connection-selection.js';
-import { assertSnapshotCurrent, ownConfigsFor, retryingStale } from './executor-own-config.js';
+import { assertNewConfigUsable, assertSnapshotCurrent, ownConfigsFor, retryingStale } from './executor-own-config.js';
 import { type PersonalExecutorEntry, replacePersonalRows } from './executor-personal-replace.js';
 import {
     assertUnselected,
@@ -26,7 +26,6 @@ import {
 } from './executor-default-store.js';
 import {
     convertedGate,
-    credentialsIn,
     type ExecutorCredentialDeps,
     resolveCredentials,
     retireCredentials,
@@ -437,17 +436,21 @@ async function personalEntries(
         config: Record<string, unknown>;
     }[]
 ) {
-    const stored = await sql<{ id: string; name: string }[]>`
-        select id, name from executor_profile where org_id = ${orgId} and user_id = ${userId}
+    const stored = await sql<{ id: string; name: string; type: string; config: unknown }[]>`
+        select id, name, type, config from executor_profile where org_id = ${orgId} and user_id = ${userId}
     `;
-    return executors.map((executor) => ({
-        connectionId: executor.providerConnectionId,
-        previousRowId: (
-            stored.find((row) => row.id === executor.id) ?? stored.find((row) => row.name === executor.name)
-        )?.id,
-        type: executor.type,
-        config: executor.config,
-    }));
+    return executors.map((executor) => {
+        const previous =
+            stored.find((row) => row.id === executor.id) ?? stored.find((row) => row.name === executor.name);
+        // Only what the member newly wrote is judged: a row sent back as stored is left to the claim.
+        assertNewConfigUsable(executor, previous);
+        return {
+            connectionId: executor.providerConnectionId,
+            previousRowId: previous?.id,
+            type: executor.type,
+            config: executor.config,
+        };
+    });
 }
 
 /** `createOrg`'s write: a new org row, its config sealed (executor-credentials.ts). */
@@ -455,6 +458,7 @@ async function insertOrgRow(
     deps: ExecutorCredentialDeps,
     input: Parameters<UserExecutorStore['createOrg']>[0]
 ): Promise<ConfiguredRow> {
+    assertNewConfigUsable(input, undefined);
     const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
         { connectionId: input.providerConnectionId, type: input.type, config: input.config },
     ]);
@@ -493,11 +497,15 @@ async function ownPatchConfig(
     patch: Parameters<UserExecutorStore['updateOrg']>[1],
     config: Record<string, unknown>
 ) {
-    const [current] = await deps.sql<{ type: string; provider_connection_id: string | null }[]>`
-        select type, provider_connection_id from executor_profile
+    const [current] = await deps.sql<
+        { name: string; type: string; config: unknown; provider_connection_id: string | null }[]
+    >`
+        select name, type, config, provider_connection_id from executor_profile
         where org_id = ${deps.orgId} and id = ${id} and user_id is null
     `;
     if (!current) return null;
+    // An update that sends the stored config back (a rename, a runner class) is never refused for legacy content.
+    assertNewConfigUsable({ name: patch.name ?? current.name, type: patch.type ?? current.type, config }, current);
     const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
         {
             connectionId: patch.providerConnectionId ?? current.provider_connection_id,

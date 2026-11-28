@@ -1,4 +1,5 @@
-import { type AppliedFields, isModelProvider, ownExecutorKeys } from '@factory-ai/core';
+import { isDeepStrictEqual } from 'node:util';
+import { type AppliedFields, executorConfigRefusal, isModelProvider, ownExecutorKeys } from '@factory-ai/core';
 import type { Sql, TransactionSql } from 'postgres';
 
 /**
@@ -38,6 +39,28 @@ export class OwnConfigStaleError extends Error {
         super('the connection or executor changed while the save was prepared');
         this.name = 'OwnConfigStaleError';
     }
+}
+
+/** A config the member newly wrote holds what the claim would refuse (`executorConfigRefusal`): answered 400 with the reason. */
+export class ExecutorConfigRefusedError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'ExecutorConfigRefusedError';
+    }
+}
+
+/**
+ * Judges only content the member newly wrote: an entry whose type and config equal its stored row is sent back
+ * untouched and is never refused, so a row saved before these checks cannot block the whole-list save — the claim
+ * still refuses it, naming the reason (`executorConfigRefusal`).
+ */
+export function assertNewConfigUsable(
+    entry: { name: string; type: string; config: Record<string, unknown> },
+    stored: { type: string; config: unknown } | undefined
+): void {
+    if (stored !== undefined && stored.type === entry.type && isDeepStrictEqual(stored.config, entry.config)) return;
+    const reason = executorConfigRefusal(entry.type, entry.config);
+    if (reason !== null) throw new ExecutorConfigRefusedError(`config for "${entry.name}": ${reason}`);
 }
 
 const MAX_STALE_ATTEMPTS = 3;
