@@ -7,22 +7,23 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - AI usage covers only sessions after the plugin was installed, on machines that have it, and the branch is sampled, not
   tracked — [plugins/agent-telemetry/README.md](../plugins/agent-telemetry/README.md).
 - Token and line counts are what the agent wrote, not what survived: no SHA is in the attribute allowlist
-  (`server/src/telemetry/otlp.ts`), so no "AI share of this diff".
-- **Null is unmeasured, never zero**: the workspace checkout total stays null until every checkout has a size
-  (`server/test/routes.workspace.test.ts`).
-- Seeded data is not stable across changes to `server/src/seed/synthetic.ts`; `e2e/dashboard.spec.ts` asserts structure.
+  (`server/src/telemetry/otlp.ts`), so no "AI share of this diff" is possible.
+- **Null is unmeasured, never zero** across the payload: the workspace checkout total stays null until every included
+  checkout has a size (`server/test/routes.workspace.test.ts`).
+- Seeded data is deterministic but not stable across changes to `server/src/seed/synthetic.ts`, so
+  `e2e/dashboard.spec.ts` asserts structure, not figures.
 
 ## Capabilities that are absent
 
 - `POST /api/otlp/v1/logs` accepts and discards (`server/src/routes/ingest.ts`).
-- No currency allowance: the plan's spend allowance counts tokens (`server/src/db/plan-allowances.ts`).
-- Off the compose network, opencode runs go unrecorded: no collector is reachable ([telemetry.md](telemetry.md)).
+- No cost (currency) allowance: the plan's spend allowance counts tokens (`server/src/db/plan-allowances.ts`).
+- Telemetry needs the executor image to reach a collector: off the compose network, opencode runs go unrecorded
+  ([telemetry.md](telemetry.md)).
 
 ## Known defects
 
-- **`session_branch.branch` is nullable but sits in the primary key**, so detached-HEAD rows are rejected;
-  `server/test/routes.ingest.test.ts` asserts against a stub and cannot catch it. The repair and its scope are stated at
-  the key in `server/migrations/005_organizations.sql`.
+- **`session_branch.branch` is nullable but sits in the primary key**, so detached-HEAD rows are rejected; a stub in
+  `server/test/routes.ingest.test.ts` cannot catch it. Repair and scope: `server/migrations/005_organizations.sql`.
 
 ## Measured versus assumed
 
@@ -56,5 +57,4 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - Request limits (`server/src/config-limits.ts`) are per replica and derived, not load-tested: 600/min per credential is
   six tabs at the SPA's fastest polls (2 to 3 s, about 100/min a tab, `web/src/api/useJobs.ts`). The org rate, 16 MCP
   streams per org and the 60 s statement timeout are ceilings; no production timing was read to set them.
-- Tests reaching a source file (value imports), `node scripts/import-graph.mjs --json` on `main` at e87fe252: median
-  core 530, server 124, web 56, driver 48, cli 18 of 951; a 200-commit replay selects a median 74 (graph only).
+- Test reach at e87fe252, `node scripts/import-graph.mjs --json`: server median 124 tests; 200-commit replay median 74.

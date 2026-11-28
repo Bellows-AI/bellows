@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
  * `scripts/import-edges.mjs` (the shared parser) and `scripts/import-graph.mjs` (reach, hubs, cycles,
- * replay), over small fixture trees written under the fork's tmpdir.
+ * replay), over small fixture trees written under the fork's tmpdir. Nothing here starts a process: git is
+ * injected (`core/test/import-graph.git.test.ts` runs the real one).
  */
 interface Edge {
     specifier: string;
@@ -37,7 +37,7 @@ interface Graph {
         texts: Record<string, string>,
         options?: { hubs?: number; commits?: { sha: string; files: string[] }[] }
     ) => Report;
-    readTexts: (root: string) => Record<string, string>;
+    readTexts: (root: string, exec?: (cmd: string, args: string[]) => string) => Record<string, string>;
     recentCommits: (
         n: number,
         ref: string,
@@ -50,7 +50,6 @@ const { importEdges, relativeCandidates } = (await import(new URL('import-edges.
 const { analyze, readTexts, recentCommits, percentile } = (await import(
     new URL('import-graph.mjs', SCRIPTS).href
 )) as Graph;
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 describe('importEdges', () => {
     const edges = (text: string) => importEdges('core/test/x.test.ts', text);
@@ -96,30 +95,6 @@ describe('importEdges', () => {
             'server/src/c/d.tsx',
             'server/src/c/d/index.ts',
         ]);
-    });
-
-    it('finds every edge the old regex found that resolves to a tracked file', () => {
-        const tracked = Object.keys(readTexts(ROOT));
-        const trackedSet = new Set(tracked);
-        // The regex also matched import text inside strings and comments; those name no file.
-        // A file naming itself in a comment is no edge either.
-        const resolves = (file: string, specifier: string) =>
-            relativeCandidates(file, specifier).some((candidate) => candidate !== file && trackedSet.has(candidate));
-        const dropped: string[] = [];
-        for (const file of tracked) {
-            let text: string;
-            try {
-                text = readFileSync(join(ROOT, file), 'utf8');
-            } catch {
-                continue; // deleted in the tree
-            }
-            const found = new Set(importEdges(file, text).map((edge) => edge.specifier));
-            for (const [, specifier] of text.matchAll(/(?:from|import\()\s*['"](\.[^'"]*)['"]/g)) {
-                if (!found.has(specifier ?? '') && resolves(file, specifier ?? ''))
-                    dropped.push(`${file}: ${specifier}`);
-            }
-        }
-        expect(dropped).toEqual([]);
     });
 });
 
@@ -247,7 +222,11 @@ describe('readTexts and recentCommits', () => {
         ]) {
             write(file);
         }
-        expect(Object.keys(readTexts(root)).sort()).toEqual(['core/src/a.ts', 'web/src/b.tsx']);
+        // Not a git repository: git exits 128 and the reader walks the tree instead.
+        const notARepository = (): string => {
+            throw Object.assign(new Error('not a git repository'), { status: 128 });
+        };
+        expect(Object.keys(readTexts(root, notARepository)).sort()).toEqual(['core/src/a.ts', 'web/src/b.tsx']);
     });
 
     it('lists the files each commit changed from git', () => {
