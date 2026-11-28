@@ -76,10 +76,7 @@ describe('appliedExecutorConfig', () => {
 
 describe('ownExecutorKeys', () => {
     it('round-trips the executor’s own keys', () => {
-        const owns = [
-            { permissions: { allow: ['Bash(ls)'] }, env: { FOO: '{env:FOO_SECRET}' } },
-            {},
-        ];
+        const owns = [{ permissions: { allow: ['Bash(ls)'] }, env: { FOO: '{env:FOO_SECRET}' } }, {}];
         for (const own of owns) {
             const applied = appliedExecutorConfig({ ...CLAUDE, own });
             expect(ownExecutorKeys(applied, CLAUDE)).toEqual(own);

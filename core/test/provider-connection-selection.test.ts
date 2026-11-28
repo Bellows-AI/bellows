@@ -144,8 +144,9 @@ describe('hasModelKey with a connection', () => {
         expect(hasModelKey([], {}, OPENCODE, null)).toBe(false);
     });
 
-    it('lets a pasted Claude Code settings env clear the connection key', () => {
-        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(false);
+    it('does not let a pasted Claude Code settings env clear the connection key: it is generated over it', () => {
+        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(true);
+        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, null)).toBe(false);
     });
 });
 
@@ -186,9 +187,9 @@ describe('OpenRouter wiring on a selected connection endpoint', () => {
 });
 
 describe('hasModelKey judges the env the connection layer leaves', () => {
-    it('does not count an ambient key the connection replaces when the settings clear the connection key', () => {
+    it('does not count an ambient key the connection replaces; the connection key itself stays', () => {
         const config = { env: { ANTHROPIC_API_KEY: '' } };
-        expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, 'anthropic')).toBe(false);
+        expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, 'anthropic')).toBe(true);
         // Without a connection the ambient OpenRouter key is a model key, as before.
         expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, null)).toBe(true);
     });
@@ -201,6 +202,6 @@ describe('hasModelKey judges the env the connection layer leaves', () => {
             baseUrl: null,
         });
         expect(Object.keys(env)).toEqual(['ANTHROPIC_API_KEY']);
-        expect(hasModelKey(names, { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(false);
+        expect(hasModelKey(names, { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(true);
     });
 });

@@ -101,7 +101,7 @@ describe.skipIf(!enabled)('cloud mode: a redirect with no member key never reach
         expect(answered?.executorRefusal).toBeNull();
         expect(answered?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
 
-        const provider = { provider: { anthropic: { options: { baseURL: URL } } } };
+        const provider = { provider: { gateway: { options: { baseURL: URL } } } };
         await executors.replace(ALICE, [
             { providerConnectionId: conn, name: 'main', type: 'opencode', config: provider },
         ]);
@@ -163,13 +163,13 @@ describe.skipIf(!enabled)('cloud mode: a member key anywhere in the merged env l
 
     it('opencode: a provider baseURL beside its own apiKey travels with the key resolved', async () => {
         const { executors, jobs } = stores(ORG, 'cloud');
-        const config = { provider: { anthropic: { options: { baseURL: URL, apiKey: KEY } } } };
+        const config = { provider: { gateway: { options: { baseURL: URL, apiKey: KEY } } } };
         await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'opencode', config }]);
         await task(jobs);
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual(config);
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject(config);
         expect(JSON.stringify(claim)).not.toContain(STORED_CREDENTIAL_PREFIX);
     });
 });
@@ -251,7 +251,9 @@ describe.skipIf(!enabled)('a member redirect never carries the platform Anthropi
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual(config);
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
+            env: { ...config.env, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
+        });
     });
 
     it('self-hosted: a member redirect, in env or a profile, leaves the platform key alone', async () => {
@@ -288,7 +290,7 @@ describe.skipIf(!enabled)('a stored credential the claim cannot confirm', () => 
                 providerConnectionId: conn,
                 name: 'main',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: KEY } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             },
         ]);
         const down = faultySecrets(store, {
@@ -303,7 +305,9 @@ describe.skipIf(!enabled)('a stored credential the claim cannot confirm', () => 
         expect(await jobs.get(id)).toMatchObject({ status: 'queued', attempts: 0 });
         await lapseDeferral(sql, id);
         const claim = await stores(ORG, 'self-hosted', store).jobs.claim('w2', LEASE_SECONDS);
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: { ANTHROPIC_API_KEY: KEY } });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
+            env: { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
+        });
     });
 });
 
@@ -317,7 +321,9 @@ describe.skipIf(!enabled)('self-hosted mode: a redirect still travels', () => {
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: { [BASE_URL]: URL } });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
+            env: { [BASE_URL]: URL, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
+        });
     });
 });
 
@@ -508,9 +514,9 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         expect(reviewer?.env).toBeUndefined();
     });
 
-    it("a reference on a provider without a baseURL is opencode's own substitution and travels untouched", async () => {
+    it('a reference on a provider without a baseURL resolves at claim too, never left for opencode', async () => {
         const { executors, env, jobs } = stores(ORG, 'self-hosted');
-        const builtin = { provider: { anthropic: { options: { apiKey: '{env:MY_KEY}' } } }, model: 'anthropic/sonnet' };
+        const builtin = { provider: { gateway: { options: { apiKey: '{env:MY_KEY}' } } }, model: 'gateway/sonnet' };
         await executors.replace(ALICE, [
             { providerConnectionId: conn, name: 'main', type: 'opencode', config: builtin },
         ]);
@@ -519,6 +525,9 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual(builtin);
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
+            provider: { gateway: { options: { apiKey: 'sk-member' } } },
+            model: 'gateway/sonnet',
+        });
     });
 });

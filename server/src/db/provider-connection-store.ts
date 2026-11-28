@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
-    type ConnectionCredential,
+    type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
     type ModelProvider,
@@ -82,7 +82,9 @@ export interface ProviderConnectionStore {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: ConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    /** The stored key of the connection a `{provider:NAME}` reference names (`ClaimConnectionReader.claimKeyByName`). */
+    claimKeyByName(exec: Sql | TransactionSql, name: string, owner: string | null): Promise<string | null>;
 }
 
 /** The per-scope cap is full. The routes answer `TOO_MANY_CONNECTIONS`. */
@@ -433,7 +435,28 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { credential: { provider: row.provider, key, baseUrl: row.base_url } };
+            return { credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url } };
+        },
+
+        async claimKeyByName(exec, name, owner) {
+            if (ready) await ready;
+            const rows = await (exec as Sql)<SealedRow[]>`
+                select id, name, provider, user_id, base_url, secret_ref, secret_version
+                from provider_connection
+                where org_id = ${orgId} and name = ${name} and (user_id = ${owner} or user_id is null)
+                order by user_id nulls last
+                limit 1
+            `;
+            const row = rows[0];
+            if (!row) return null;
+            return readConnectionCredential(secrets, {
+                orgId,
+                userId: row.user_id,
+                connectionId: row.id,
+                name: row.name,
+                ref: row.secret_ref,
+                version: row.secret_version,
+            });
         },
 
         async credentialFor(userId, id) {

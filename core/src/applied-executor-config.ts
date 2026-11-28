@@ -35,7 +35,11 @@ const OPTIONS_BASE_URL = 'baseURL';
 
 /** The model id an OpenAI-compatible block declares: the executor's `model` with the fixed provider prefix off. */
 const customModelName = (model: string | null): string | null =>
-    model === null ? null : model.startsWith(`${CUSTOM_PROVIDER_ID}/`) ? model.slice(CUSTOM_PROVIDER_ID.length + 1) : model;
+    model === null
+        ? null
+        : model.startsWith(`${CUSTOM_PROVIDER_ID}/`)
+          ? model.slice(CUSTOM_PROVIDER_ID.length + 1)
+          : model;
 
 /** The OpenCode provider block the connection generates; null when the provider has no OpenCode id. */
 function openCodeBlock(fields: AppliedFields): { id: string; block: Config } | null {

@@ -340,10 +340,13 @@ export function hasModelKey(
             : names
     );
     const settings = isRecord(config) ? config : {};
+    // The connection's own key name is generated over the settings' `env` (`appliedExecutorConfig`): it cannot be cleared.
+    const generated =
+        connection !== null && providerSupportsAgent(connection, agentType) ? PROVIDER_ENV[connection] : null;
     if (agentType === CLAUDE_CODE && isRecord(settings.env)) {
         for (const [name, value] of Object.entries(settings.env)) {
             if (nonEmpty(value)) present.add(name);
-            else present.delete(name);
+            else if (name !== generated) present.delete(name);
         }
     }
     if (MODEL_KEYS[agentType].some((name) => present.has(name))) return true;

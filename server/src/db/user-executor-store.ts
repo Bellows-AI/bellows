@@ -11,6 +11,7 @@ import {
     modelOf,
     selectedOf,
 } from './executor-connection-selection.js';
+import { ownConfigsFor } from './executor-own-config.js';
 import { type PersonalExecutorEntry, replacePersonalRows } from './executor-personal-replace.js';
 import {
     assertUnselected,
@@ -424,7 +425,10 @@ async function insertOrgRow(
     deps: ExecutorCredentialDeps,
     input: Parameters<UserExecutorStore['createOrg']>[0]
 ): Promise<ConfiguredRow> {
-    const rows = await writeSealed(deps, [input.config], async (tx, sealedOf) => {
+    const [own] = await ownConfigsFor(deps.sql, deps.orgId, [
+        { connectionId: input.providerConnectionId, type: input.type, config: input.config },
+    ]);
+    const rows = await writeSealed(deps, [own!], async (tx, sealedOf) => {
         const [sealed] = sealedOf([]);
         await assertConnectionSelection(tx, deps.orgId, {
             owner: null,
@@ -451,6 +455,28 @@ async function insertOrgRow(
     return row;
 }
 
+/** The patch's config as its own keys: the connection it names, else the one the row selects, generated nothing of its own. */
+async function ownPatchConfig(
+    deps: ExecutorCredentialDeps,
+    id: string,
+    patch: Parameters<UserExecutorStore['updateOrg']>[1],
+    config: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+    const [current] = await deps.sql<{ type: string; provider_connection_id: string | null }[]>`
+        select type, provider_connection_id from executor_profile
+        where org_id = ${deps.orgId} and id = ${id} and user_id is null
+    `;
+    if (!current) return config;
+    const [own] = await ownConfigsFor(deps.sql, deps.orgId, [
+        {
+            connectionId: patch.providerConnectionId ?? current.provider_connection_id,
+            type: patch.type ?? current.type,
+            config,
+        },
+    ]);
+    return own!;
+}
+
 /** `updateOrg`'s write: the org row edited in place, a new config sealed against the row's own credentials. */
 async function updateOrgRow(
     deps: ExecutorCredentialDeps,
@@ -458,7 +484,7 @@ async function updateOrgRow(
     patch: Parameters<UserExecutorStore['updateOrg']>[1]
 ): Promise<ConfiguredRow | null> {
     const { orgId } = deps;
-    const { config } = patch;
+    const config = patch.config ? await ownPatchConfig(deps, id, patch, patch.config) : undefined;
     const rows = await writeSealed(deps, config ? [config] : [], async (tx, sealedOf) => {
         const previous = await lockOrgRowForUpdate(tx, orgId, { id, patch });
         if (!previous) return [];
@@ -510,11 +536,18 @@ export function createUserExecutorStore({
     return {
         async replace(userId, executors) {
             await gate();
+            const owns = await ownConfigsFor(
+                sql,
+                orgId,
+                executors.map((executor) => ({
+                    connectionId: executor.providerConnectionId,
+                    type: executor.type,
+                    config: executor.config,
+                }))
+            );
             await refusingSelected(() =>
-                writeSealed(
-                    deps,
-                    executors.map((executor) => executor.config),
-                    (tx, sealedOf) => replacePersonalRows(tx, { orgId, userId }, executors, sealedOf)
+                writeSealed(deps, owns, (tx, sealedOf) =>
+                    replacePersonalRows(tx, { orgId, userId }, executors, sealedOf)
                 )
             );
         },
