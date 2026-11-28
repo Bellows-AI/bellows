@@ -1,7 +1,10 @@
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import { memoryAuthStore, staticRegistry, testConfig } from './helpers.js';
+import type { OAuthStore } from '../src/auth/oauth-store.js';
+import { githubAuth, memoryAuthStore, staticRegistry, telemetryStoreStub, testConfig } from './helpers.js';
 import { trackApps } from './helpers-http.js';
+import { memoryUploadCapabilities } from './helpers-upload-capability.js';
 
 /**
  * Characterization of the route table `buildApp` assembles under the fixed test config: written before the
@@ -14,7 +17,7 @@ describe('buildApp route table', () => {
         const config = testConfig();
         const app = track(await buildApp({ config, orgs: staticRegistry({ config }), version: '1.2.3' }));
         await app.ready();
-        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot(
+        await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
             './__snapshots__/app-routes.bare.txt'
         );
     });
@@ -25,8 +28,54 @@ describe('buildApp route table', () => {
             await buildApp({ config, orgs: staticRegistry({ config }), auth: memoryAuthStore(), version: '1.2.3' })
         );
         await app.ready();
-        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot(
+        await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
             './__snapshots__/app-routes.auth.txt'
+        );
+    });
+
+    it('registers the same routes with every optional route on', async () => {
+        const config = testConfig({
+            auth: githubAuth(),
+            webRoot: tmpdir(),
+            webhookSecret: 'webhook-secret',
+            mcp: { enabled: true, resource: 'https://board.example.test/api/mcp', trustedOrigins: [] },
+            commerce: { enabled: true, url: 'https://commerce.example/', token: 'commerce-token-0123456789abcdef-xyz' },
+        });
+        const app = track(
+            await buildApp({
+                config,
+                orgs: staticRegistry({ config }),
+                store: telemetryStoreStub(),
+                auth: memoryAuthStore(),
+                oauth: {} as OAuthStore,
+                uploadCapabilities: memoryUploadCapabilities().store,
+                commercePlanWriter: { put: async () => ({ verdict: 'stored' }) },
+                providerKeys: { verify: async () => ({ ok: true }) },
+                attemptOfLease: async () => ({ ok: false, pending: false }),
+                pairMatches: async () => ({ ok: false, pending: false }),
+                integrations: {
+                    flowOf: () => ({
+                        startAuthorization: async () => ({ ok: false as const, reason: 'unknown-provider' as const }),
+                        completeAuthorization: async () => ({
+                            ok: false as const,
+                            returnTo: '/',
+                            failure: 'state-mismatch' as const,
+                        }),
+                        recoverAuthorization: async () => 'idle' as const,
+                    }),
+                    resolverOf: () => ({
+                        resolveCredential: async () => ({
+                            ok: false as const,
+                            outcome: { outcome: 'forbidden' as const, reason: 'principal-mismatch' as const },
+                        }),
+                    }),
+                },
+                version: '1.2.3',
+            })
+        );
+        await app.ready();
+        await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
+            './__snapshots__/app-routes.optional.txt'
         );
     });
 });

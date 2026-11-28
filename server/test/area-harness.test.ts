@@ -43,28 +43,35 @@ function closureOf(entry: string): Set<string> {
 
 const JOBS_AREA_ROUTES = ['server/src/routes/attachments.ts'];
 
-const appRouteModules = importEdges(APP, readFileSync(resolve(ROOT, APP), 'utf8'))
-    .filter(({ specifier, typeOnly }) => !typeOnly && specifier.startsWith('./routes/'))
-    .map(({ specifier }) => resolveSpecifier(APP, specifier));
-
-const routeModules = (dir: string): string[] =>
+// A route module is one `app.ts` imports from `routes/` or `mcp/` (whatever helper then registers it) or one that
+// declares a route itself: shared helpers beside them (the error handler, the guards) are not areas.
+const ROUTE_DECLARATION = /\bapp\.(get|post|put|patch|delete|route|all)\(/;
+const sourceDir = (dir: string): string[] =>
     readdirSync(resolve(ROOT, dir), { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
         .map((entry) => relative(ROOT, resolve(entry.parentPath, entry.name)));
+const appRouteModules = new Set([
+    ...importEdges(APP, readFileSync(resolve(ROOT, APP), 'utf8'))
+        .filter(({ specifier, typeOnly }) => !typeOnly && /^\.\/(routes|mcp)\//.test(specifier))
+        .map(({ specifier }) => resolveSpecifier(APP, specifier)),
+    ...['server/src/routes', 'server/src/mcp']
+        .flatMap(sourceDir)
+        .filter((file) => ROUTE_DECLARATION.test(readFileSync(resolve(ROOT, file), 'utf8'))),
+]);
 
 describe('per-area harness reach', () => {
     it('the jobs area harness reaches neither app.ts nor another area’s route modules', () => {
         const closure = closureOf('server/test/harness-area.ts');
         expect(closure.has(APP)).toBe(false);
-        // Every route module the whole app registers, but the jobs area's own. `connections.ts` stays allowed: the
-        // job routes parse a connection id list with its `parseConnectionIds`, a helper 579b moves out.
-        const registered = [...closure].filter((file) => appRouteModules.includes(file));
+        // Every route module the app registers, however it is reached, but the jobs area's own. Two stay, both shared
+        // helpers living in another area's module (`parseConnectionIds`, `MAX_AGENT_MODEL_LENGTH`) that 579b moves out.
+        const registered = [...closure].filter((file) => appRouteModules.has(file));
         const foreign = registered.filter((file) => !JOBS_AREA_ROUTES.includes(file) && !file.startsWith(JOBS_ROUTES));
-        expect(foreign).toEqual(['server/src/routes/connections.ts']);
+        expect(foreign).toEqual(['server/src/routes/agent-default.ts', 'server/src/routes/connections.ts']);
         expect([...closure].some((file) => file.startsWith(JOBS_ROUTES))).toBe(true);
     });
 
-    const suites = routeModules('server/test').filter((file) => /\/routes\.jobs.*\.test\.ts$/.test(file));
+    const suites = sourceDir('server/test').filter((file) => /\/routes\.jobs.*\.test\.ts$/.test(file));
 
     it('finds the routes.jobs suites', () => {
         expect(suites.length).toBeGreaterThanOrEqual(7);
