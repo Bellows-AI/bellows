@@ -197,6 +197,14 @@ describe.skipIf(!enabled)('the provider connection routes', () => {
         expect(connections.every((c) => c.hasKey)).toBe(true);
         expect(list.body).not.toContain(KEY);
         expect(list.body).not.toContain('sec_');
-        expect(Object.keys(connections[0]!).sort()).toEqual(['baseUrl', 'hasKey', 'id', 'name', 'provider', 'scope']);
+        expect(Object.keys(connections[0]!).sort()).toEqual([
+            'baseUrl',
+            'cantRun',
+            'hasKey',
+            'id',
+            'name',
+            'provider',
+            'scope',
+        ]);
     });
 });
