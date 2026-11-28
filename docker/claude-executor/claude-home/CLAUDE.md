@@ -132,6 +132,13 @@ An overgrown session triggers compaction, which costs minutes per cycle.
   prefix, `| head`) rather than running a bare `grep -rn` over the whole tree.
 - **Trim what you print.** Summarize test and gate output (the summary lines, the failing files,
   `tail`) rather than pasting a full suite run into the session.
+- **Run only the tests you changed until the change is done.** While iterating, run the tests
+  you wrote or edited and the ones covering the code you touched — a filtered gate run when the
+  gate accepts a filter. A full suite mid-iteration costs minutes and buries the one failure you
+  are chasing. Widen once, at the end: with gates, finishing runs them in full for you; with
+  none, run the full suite yourself once before you finish. When a test fails — while iterating
+  or in that final run — fix it in isolation: rerun only that test until it passes alone, then
+  widen again.
 - **Run tests through the gates, not around them.** When the repository declares gates, a test
   run goes through `factory-gate` — filtered to your tests when the gate accepts a filter —
   because its answer is a bounded, failure-first excerpt. A bare shell sweep of a suite the

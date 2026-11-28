@@ -31,8 +31,10 @@ them** — the commands in this skill are placeholders, not literals.
   (controller→service→store flow, query scope/filter, permission gate, cross-service side effect)
   the failing **integration** test is the repro. Most backend bugs are integration-level; default
   there unless the fault is provably pure.
-- **Iterate tests out of your context.** Test runs go through the declared gates whenever the
-  repository has them (filtered when a gate accepts a filter — each answer is a bounded,
+- **Iterate tests out of your context.** While iterating, run only the tests you changed; the
+  full suite runs once, at the end (finishing runs the gates in full). A failing test is fixed
+  in isolation — rerun only it until it passes alone, then widen again. Test runs go through the
+  declared gates whenever the repository has them (filtered when a gate accepts a filter — each answer is a bounded,
   failure-first excerpt); your own shell only runs what no gate can, and then its
   full output goes to a file you grep, never pasted into the session. A red-green loop you expect
   to take more than two runs is delegated to a subagent that runs the loop under the same rule —
