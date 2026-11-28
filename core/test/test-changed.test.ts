@@ -429,7 +429,7 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
     });
 
     it('selects the suites declaring a directory, glob or core entry, and still widens a file nothing else names', () => {
-        const manifest = { [GATE]: ['scripts/*'], [LOCAL]: ['core/src/'] };
+        const manifest = { [GATE]: ['scripts/'], [LOCAL]: ['core/src/'] };
         const stray = manifestRun(['scripts/lanes/x.sh'], { spawnInputs: manifest });
         expect(stray.at(-1)?.label).toContain(WIDENED);
         expect(vitestArgs(stray).flat()).not.toContain(GATE);
