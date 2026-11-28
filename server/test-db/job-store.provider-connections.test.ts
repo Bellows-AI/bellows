@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { NO_MODEL_MESSAGE, normalizeModelId, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
+import { normalizeModelId, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createProviderConnectionStore, type ProviderConnectionStore } from '../src/db/provider-connection-store.js';
@@ -89,13 +89,15 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
     });
 
-    it('a profile clearing the connection key leaves the same cloud claim NO_MODEL (the layer is the difference)', async () => {
+    it('a profile clearing the connection key cannot: the connection key is generated over it, so the cloud claim runs', async () => {
         const { executors, jobs } = stores({ mode: 'cloud' });
         const config = { env: { ANTHROPIC_API_KEY: '' } };
         await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'bare', type: 'claude-code', config }]);
         await queue(jobs, 'bare');
 
-        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBe(NO_MODEL_MESSAGE);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_API_KEY).not.toBe('');
     });
 
     it('two executors use different supported providers, and two share one connection', async () => {
@@ -251,13 +253,14 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         const cc = claims.find((c) => c?.executorType === 'claude-code');
         const oc = claims.find((c) => c?.executorType === 'opencode');
 
-        // The pasted settings travel last and still win inside the CLI; the connection supplied the key beneath.
+        // A pasted setting the connection does not generate still wins inside the CLI; the connection supplied the key.
         expect(JSON.parse(cc?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_BASE_URL).toBe(
             'https://deliberate.example.test'
         );
         expect(cc?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
         const options = JSON.parse(oc?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.openai.options;
-        expect(options).toEqual({ baseURL: 'https://deliberate.example.test', apiKey: 'pasted-literal' });
+        // The connection's own endpoint and key are generated over a pasted copy of either (`appliedExecutorConfig`).
+        expect(options).toEqual({ baseURL: CONN_URL, apiKey: 'sk-openai-conn' });
     });
 
     it('connection participates in Claude single-scope credentials', async () => {
@@ -426,7 +429,7 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         }
     });
 
-    it('the claim refuses NO_MODEL for a cleared connection key beside an ambient key the connection replaced', async () => {
+    it('a cleared connection key beside an ambient key the connection replaced still runs on the connection key', async () => {
         const { executors, connections, env, jobs } = stores({ mode: 'cloud' });
         await env.replaceOrg('admin', [{ name: 'OPENROUTER_API_KEY', value: 'sk-or-ambient', isSecret: true }]);
         const conn = await connect(connections);
@@ -440,6 +443,6 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         ]);
         await queue(jobs, 'cleared');
 
-        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBe(NO_MODEL_MESSAGE);
+        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBeNull();
     });
 });
