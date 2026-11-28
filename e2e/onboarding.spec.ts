@@ -15,7 +15,7 @@ import { throughSignIn } from './signin.js';
  *
  * Only the provider's key check is stubbed: the create reaches the board, which only queues it (no
  * runner claims anything here). Create and continue makes a real connection with a sealed key and the executor on it,
- * the default: it is listed in Settings → Executors after a reload, the first task is launched on it, and the model
+ * the default: it is listed in Settings → Providers and executors after a reload, the first task is launched on it, and the model
  * it will run is the executor's own default model. The lanes run a created task on the scripted model.
  */
 
@@ -167,8 +167,8 @@ test('a first sign-in connects a provider, starts its first task from Ready and 
     };
     expect(configs.executors.find((e) => e.name === 'Claude Code · Sonnet')?.config.model).toBe(model);
 
-    // The executor is in Settings → Executors after a reload.
-    await page.goto('/settings/executors');
+    // The executor is in Settings → Providers and executors after a reload.
+    await page.goto('/settings/providers');
     await expect(page.getByRole('row').filter({ hasText: 'Claude Code · Sonnet' }).first()).toBeVisible({
         timeout: 60_000,
     });
@@ -206,12 +206,12 @@ test("an admin's setup creates an organization executor and default that every r
     await expect(page.getByRole('button', { name: 'Replace the key' })).toBeVisible();
     await page.screenshot({ path: 'artifacts/ui/onboarding-org-executor-provider.png', fullPage: true });
 
-    await page.goto('/settings/executors');
-    const region = page.getByRole('region', { name: 'Organization executors' });
-    await expect(region.getByRole('row').filter({ hasText: 'e2e-org-setup' })).toBeVisible({ timeout: 30_000 });
+    await page.goto('/settings/providers');
+    const orgRow = page.getByRole('row').filter({ hasText: 'e2e-org-setup' });
+    await expect(orgRow).toBeVisible({ timeout: 30_000 });
     await page.reload();
-    await expect(region.getByRole('row').filter({ hasText: 'e2e-org-setup' })).toBeVisible({ timeout: 30_000 });
-    await page.screenshot({ path: 'artifacts/ui/onboarding-org-executor-settings-executors.png', fullPage: true });
+    await expect(orgRow).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: 'artifacts/ui/onboarding-org-executor-settings-providers.png', fullPage: true });
 
     const workspace = (await (await page.request.get('/api/workspace')).json()) as {
         defaultExecutor: { scope: string; name: string } | null;

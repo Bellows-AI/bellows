@@ -1,0 +1,370 @@
+import { ADMIN_ROLE } from '@factory-ai/core';
+import { expect, type Page, test } from '@playwright/test';
+import { setRole } from './roles.js';
+import { throughSignIn } from './signin.js';
+
+/**
+ * Settings → Providers and executors end to end, on the `auth` board's real routes and store (the signed-in member is an
+ * admin, as in the other auth specs): one list grouped by provider, the defaults strip and filter, the row actions, the
+ * dialogs, and the page at both widths. Only the provider itself is stubbed — the key check and the live model read
+ * would reach a real provider — so no key leaves the machine.
+ *
+ * Everything this spec creates carries the `E2E PX` prefix and is removed through the routes, defaults first and
+ * executors before the providers they run on.
+ */
+
+const SHOTS = 'artifacts/ui';
+const PREFIX = 'E2E PX';
+const NAMES = {
+    org: `${PREFIX} Anthropic`,
+    personal: `${PREFIX} OpenAI`,
+    custom: `${PREFIX} Gateway`,
+    spare: `${PREFIX} Spare`,
+};
+const EXEC = {
+    sonnet: `${PREFIX} Sonnet`,
+    opus: `${PREFIX} Opus`,
+    extra: `${PREFIX} Extra`,
+    mine: `${PREFIX} Mine`,
+};
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+async function stubProvider(page: Page): Promise<void> {
+    await page.route('**/api/provider-connections/verify', (route) =>
+        route.fulfill({ json: { ok: true, models: ['model-e2e-a', 'model-e2e-b'] } })
+    );
+    await page.route('**/api/provider-connections/*/models', (route) =>
+        route.fulfill({ json: { state: 'listed', models: ['listed-e2e-one', 'listed-e2e-two'] } })
+    );
+}
+
+async function asAdmin(page: Page) {
+    await throughSignIn(page);
+    await setRole(ADMIN_ROLE);
+}
+
+type Connection = { scope: 'org' | 'personal'; name: string; provider: string; baseUrl?: string };
+
+async function createConnection(page: Page, input: Connection): Promise<string> {
+    const response = await page.request.post('/api/provider-connections', { data: { key: 'sk-e2e-px', ...input } });
+    expect(response.status(), `create ${input.name}`).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+}
+
+async function createOrgExecutor(
+    page: Page,
+    input: { name: string; connectionId: string; runnerClass?: string; gateFixRounds?: number }
+) {
+    const response = await page.request.post('/api/org/executors', {
+        data: {
+            name: input.name,
+            type: 'claude-code',
+            config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
+            gateFixRounds: input.gateFixRounds ?? 3,
+            runnerClass: input.runnerClass ?? null,
+            providerConnectionId: input.connectionId,
+        },
+    });
+    expect(response.status(), `create ${input.name}`).toBe(201);
+}
+
+/** Removes what the spec made: the defaults first (a selected executor is never deleted silently), then executors, then providers. */
+async function cleanUp(page: Page) {
+    await page.request.delete('/api/workspace/executors/default');
+    await page.request.delete('/api/org/executors/default');
+    const mine = (await (await page.request.get('/api/workspace/executors')).json()) as {
+        executors: { id: string; name: string }[];
+    };
+    for (const row of mine.executors.filter((r) => r.name.startsWith(PREFIX))) {
+        await page.request.delete(`/api/workspace/executors/${row.id}`);
+    }
+    const org = (await (await page.request.get('/api/org/executors')).json()) as {
+        executors: { id: string; name: string }[];
+    };
+    for (const row of org.executors.filter((r) => r.name.startsWith(PREFIX))) {
+        await page.request.delete(`/api/org/executors/${row.id}`);
+    }
+    const listed = (await (await page.request.get('/api/provider-connections')).json()) as {
+        connections: { id: string; name: string }[];
+    };
+    for (const row of listed.connections.filter((r) => r.name.startsWith(PREFIX))) {
+        await page.request.delete(`/api/provider-connections/${row.id}`);
+    }
+}
+
+const card = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const row = (page: Page, provider: string, executor: string) =>
+    card(page, provider).getByRole('row').filter({ hasText: executor });
+const trigger = (page: Page, owner: string) => page.getByRole('button', { name: `Actions for ${owner}`, exact: true });
+
+/** Opens `owner`'s menu and picks `action`. The menu opens below its trigger, so the row comes to the middle first. */
+async function menuAction(page: Page, owner: string, action: string) {
+    await trigger(page, owner).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await trigger(page, owner).click();
+    await page.getByRole('menu').getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+const defaults = (page: Page, which: 'Your default' | 'Organization default') =>
+    page.getByRole('group', { name: which });
+
+test('Add provider creates the provider and its executor as one card, and the filter narrows the list', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        await createConnection(page, { scope: 'personal', name: NAMES.personal, provider: 'openai' });
+        await page.goto('/settings/providers');
+        await expect(card(page, NAMES.personal)).toBeVisible();
+
+        // The two parts onboarding runs, in a dialog: the connection, then an executor on it.
+        await page.getByRole('button', { name: 'Add provider' }).first().click();
+        const dialog = page.getByRole('dialog', { name: 'Add provider' });
+        await dialog.getByRole('radio', { name: /^Anthropic/ }).check();
+        await dialog.getByLabel('API key').fill('sk-ant-api03-e2e-px');
+        await expect(dialog.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
+        await dialog.getByLabel('Connection name').fill(NAMES.org);
+        await dialog.getByRole('radio', { name: /^Everyone in/ }).check();
+        await dialog.getByLabel('Executor name').fill(EXEC.sonnet);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-add-provider.png` });
+        await dialog.getByRole('button', { name: 'Create' }).click();
+        await expect(dialog).toHaveCount(0);
+
+        await expect(card(page, NAMES.org).getByRole('row').filter({ hasText: EXEC.sonnet })).toBeVisible();
+        await expect(card(page, NAMES.org)).toContainText('Organization');
+        await expect(card(page, NAMES.org)).toContainText('key stored');
+
+        // A personal executor on the personal provider, from the card's own footer.
+        await page.getByRole('button', { name: `Add executor on ${NAMES.personal}`, exact: true }).click();
+        const add = page.getByRole('dialog', { name: 'Add executor' });
+        await add.getByLabel('Executor name').fill(EXEC.mine);
+        await add.getByRole('button', { name: 'Add executor' }).click();
+        await expect(add).toHaveCount(0);
+        await expect(row(page, NAMES.personal, EXEC.mine)).toBeVisible();
+        await page.screenshot({ path: `${SHOTS}/settings-providers-list.png`, fullPage: true });
+
+        // The filter: Organization keeps the org provider, Personal the member's own; All brings both back.
+        const show = page.getByRole('radiogroup', { name: 'Show' });
+        await show.getByRole('radio', { name: 'Personal' }).click();
+        await expect(card(page, NAMES.personal)).toBeVisible();
+        await expect(card(page, NAMES.org)).toHaveCount(0);
+        await show.getByRole('radio', { name: 'Organization' }).click();
+        await expect(card(page, NAMES.org)).toBeVisible();
+        await expect(card(page, NAMES.personal)).toHaveCount(0);
+        await show.getByRole('radio', { name: 'All' }).click();
+        await expect(card(page, NAMES.personal)).toBeVisible();
+
+        // Everything is what the board stored.
+        await page.reload();
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toBeVisible();
+        await expect(row(page, NAMES.personal, EXEC.mine)).toBeVisible();
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('defaults, Suspend and Remove: a default cannot be removed, and an executor that is not one can', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        for (const name of [EXEC.sonnet, EXEC.opus, EXEC.extra])
+            await createOrgExecutor(page, { name, connectionId: id });
+        await page.goto('/settings/providers');
+
+        // The organization default, from the row's menu; then the admin's own default.
+        await menuAction(page, EXEC.sonnet, 'Make organization default');
+        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+        await menuAction(page, EXEC.opus, 'Make my default');
+        await expect(defaults(page, 'Your default')).toContainText(EXEC.opus);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-defaults.png`, fullPage: true });
+
+        // A default is not removed from under the tasks that name no executor.
+        await menuAction(page, EXEC.opus, 'Remove');
+        const notice = page.getByRole('dialog');
+        await expect(notice).toContainText('Make another executor the default first');
+        await notice.getByRole('button', { name: 'OK' }).click();
+        await expect(notice).toHaveCount(0);
+        await expect(row(page, NAMES.org, EXEC.opus)).toBeVisible();
+
+        // "Use the organization default instead" gives the choice back.
+        await defaults(page, 'Your default')
+            .getByRole('button', { name: 'Use the organization default instead' })
+            .click();
+        await expect(defaults(page, 'Your default')).toContainText('None');
+
+        // Suspend withholds the default actions; Resume brings them back.
+        await menuAction(page, EXEC.extra, 'Suspend');
+        await expect(row(page, NAMES.org, EXEC.extra)).toContainText('Suspended');
+        await trigger(page, EXEC.extra).click();
+        const menu = page.getByRole('menu');
+        await expect(menu.getByRole('menuitem', { name: 'Make my default' })).toHaveCount(0);
+        await expect(menu.getByRole('menuitem', { name: 'Resume' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await menuAction(page, EXEC.extra, 'Resume');
+        await expect(row(page, NAMES.org, EXEC.extra)).not.toContainText('Suspended');
+
+        // An executor that is no default is removed after a confirmation naming it.
+        await menuAction(page, EXEC.extra, 'Remove');
+        const confirm = page.getByRole('dialog');
+        await expect(confirm.getByRole('heading', { name: `Delete “${EXEC.extra}”?` })).toBeVisible();
+        await confirm.getByRole('button', { name: 'Delete profile' }).click();
+        await expect(confirm).toHaveCount(0);
+        await expect(row(page, NAMES.org, EXEC.extra)).toHaveCount(0);
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('a provider with executors names them and stays; one with none is removed after a confirmation', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const used = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: used });
+        await createConnection(page, { scope: 'org', name: NAMES.spare, provider: 'openrouter' });
+        await page.goto('/settings/providers');
+
+        await menuAction(page, NAMES.org, 'Remove');
+        const refused = page.getByRole('dialog');
+        await expect(refused).toContainText('Move or remove those executors first');
+        await expect(refused).toContainText(EXEC.sonnet);
+        await expect(refused.getByRole('button', { name: 'Remove provider' })).toHaveCount(0);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-remove-refused.png` });
+        await refused.getByRole('button', { name: 'OK' }).click();
+        await expect(card(page, NAMES.org)).toBeVisible();
+
+        await menuAction(page, NAMES.spare, 'Remove');
+        const confirm = page.getByRole('dialog');
+        await confirm.getByRole('button', { name: 'Remove provider' }).click();
+        await expect(confirm).toHaveCount(0);
+        await expect(card(page, NAMES.spare)).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: `Removed “${NAMES.spare}”.` })).toBeVisible();
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('an edit sends an organization executor’s runner class, gate repair and configuration back unchanged', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: id, runnerClass: 'builds', gateFixRounds: 2 });
+        await page.goto('/settings/providers');
+
+        await row(page, NAMES.org, EXEC.sonnet).getByRole('button', { name: 'Edit' }).click();
+        const dialog = page.getByRole('dialog', { name: `Edit ${EXEC.sonnet}` });
+        const name = dialog.getByLabel('Executor name');
+        await expect(name).toHaveValue(EXEC.sonnet);
+        await name.fill(EXEC.opus);
+        // Advanced holds the stored configuration as JSON, extra keys included.
+        await dialog.getByText('Advanced', { exact: true }).click();
+        await expect(dialog.getByLabel('Configuration JSON')).toHaveValue(/Bash\(npm test:\*\)/);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-edit-executor.png` });
+        await dialog.getByRole('button', { name: 'Save changes' }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(row(page, NAMES.org, EXEC.opus)).toBeVisible();
+
+        const stored = (await (await page.request.get('/api/org/executors')).json()) as {
+            executors: { name: string; runnerClass: string | null; gateFixRounds: number; config: object }[];
+        };
+        expect(stored.executors.find((r) => r.name === EXEC.opus)).toMatchObject({
+            runnerClass: 'builds',
+            gateFixRounds: 2,
+            config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
+        });
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('a custom endpoint says where it points; Edit provider renames it and Replace key rotates the key', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        await createConnection(page, {
+            scope: 'org',
+            name: NAMES.custom,
+            provider: 'openai-compatible',
+            baseUrl: 'https://models.example.test/v1',
+        });
+        await page.goto('/settings/providers');
+        await expect(card(page, NAMES.custom)).toContainText('models.example.test/v1');
+
+        await card(page, NAMES.custom).getByRole('button', { name: 'Edit', exact: true }).click();
+        const edit = page.getByRole('dialog', { name: `Edit ${NAMES.custom}` });
+        await expect(edit.getByLabel('Key')).toHaveValue('Key stored');
+        await edit.getByLabel('Name').fill(`${NAMES.custom} 2`);
+        await edit.getByRole('button', { name: 'Save' }).click();
+        await expect(edit).toHaveCount(0);
+        await expect(card(page, `${NAMES.custom} 2`)).toBeVisible();
+
+        await menuAction(page, `${NAMES.custom} 2`, 'Replace key');
+        const rotate = page.getByRole('dialog', { name: 'Replace key' });
+        await rotate.getByLabel('API key').fill('sk-e2e-px-rotated');
+        await expect(rotate.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
+        await rotate.getByRole('button', { name: 'Replace key' }).click();
+        await expect(rotate).toHaveCount(0);
+        await expect(
+            page.getByRole('status').filter({ hasText: `Replaced the key for “${NAMES.custom} 2”.` })
+        ).toBeVisible();
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('the page fits a phone: no horizontal scroll, and the row controls are finger targets', async ({ page }) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        await createOrgExecutor(page, { name: EXEC.sonnet, connectionId: id });
+        await page.goto('/settings/providers');
+        await expect(row(page, NAMES.org, EXEC.sonnet)).toBeVisible();
+
+        for (const [label, viewport] of [
+            ['1440', DESKTOP],
+            ['390', PHONE],
+        ] as const) {
+            await page.setViewportSize(viewport);
+            await expect(row(page, NAMES.org, EXEC.sonnet)).toBeVisible();
+            await page.screenshot({ path: `${SHOTS}/settings-providers_${label}.png`, fullPage: true });
+            const overflowing = await page.evaluate(
+                () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+            );
+            expect(overflowing, `settings-providers at ${label}: horizontal scroll`).toBe(false);
+        }
+        for (const control of [
+            row(page, NAMES.org, EXEC.sonnet).getByRole('button', { name: 'Edit' }),
+            trigger(page, EXEC.sonnet),
+        ]) {
+            const box = (await control.boundingBox())!;
+            expect(Math.min(box.width, box.height), 'row action under 44px at 390').toBeGreaterThanOrEqual(44);
+        }
+    } finally {
+        await page.setViewportSize(DESKTOP);
+        await cleanUp(page);
+    }
+});

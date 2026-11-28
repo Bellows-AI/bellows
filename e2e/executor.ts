@@ -1,6 +1,5 @@
 import { CLAUDE_CODE } from '@factory-ai/core';
 import { type APIResponse, expect, type Locator, type Page } from '@playwright/test';
-import { ADD_LABEL } from '../web/src/workspace/executors.js';
 import { queuedThread } from './fixtures/threads.js';
 
 /** The one executor the composer specs start tasks with. No driver runs here, so nothing resolves it. */
@@ -18,9 +17,6 @@ export const E2E_CONNECTION = { name: 'e2e-anthropic', provider: 'anthropic', ke
 const PROVIDER_CONNECTIONS = '/api/provider-connections';
 const E2E_CONNECTION_ID = '22222222-2222-4222-8222-222222222222';
 
-/** The connection's line in the executor dialog's select (`connectionLabel`). */
-export const E2E_CONNECTION_OPTION = `${E2E_CONNECTION.name} — Anthropic · Organization`;
-
 /** The org `openai-compatible` connection the guided OpenAI-compatible executor spec selects (a placeholder endpoint, never called). */
 export const E2E_OPENAI_CONNECTION = {
     name: 'e2e-openai-compatible',
@@ -28,7 +24,6 @@ export const E2E_OPENAI_CONNECTION = {
     key: 'fake-key',
     baseUrl: 'https://models.example.test/v1',
 };
-export const E2E_OPENAI_CONNECTION_OPTION = `${E2E_OPENAI_CONNECTION.name} — OpenAI-compatible (custom endpoint) · Organization`;
 
 type E2eConnection = { name: string; provider: string; key: string; baseUrl?: string };
 
@@ -52,11 +47,6 @@ export async function removeConnection(page: Page, connection: E2eConnection = E
     for (const row of listed.connections.filter((c) => c.name === connection.name)) {
         await page.request.delete(`${PROVIDER_CONNECTIONS}/${row.id}`);
     }
-}
-
-/** Picks a connection (default `E2E_CONNECTION`) in an executor dialog, once the connection list has loaded. */
-export async function chooseConnection(dialog: Locator, option: string = E2E_CONNECTION_OPTION): Promise<void> {
-    await dialog.getByLabel('Provider connection', { exact: true }).selectOption({ label: option });
 }
 
 /** The executor as `mockExecutors` holds it: the list row with its (empty) configuration. */
@@ -179,6 +169,14 @@ export interface MockExecutor {
     config: object;
 }
 
+/** A mocked row as the board carries it: a stable id, and the one org connection every mocked executor runs on. */
+const mockRow = <T extends { name: string }>(row: T) => ({
+    id: `e2e-row-${row.name}`,
+    suspended: false,
+    providerConnectionId: E2E_CONNECTION_ID,
+    ...row,
+});
+
 /**
  * A workspace whose executor list the test owns: a mutable list, served to the poll, the dialog's
  * config read and its whole-list PUT alike; everything else is the real server's answer. `repos`,
@@ -223,7 +221,7 @@ export async function mockExecutors(
             throw error;
         }
         const body = (await response.json()) as Record<string, unknown>;
-        const executors = held.executors.map(({ config: _config, ...row }) => row);
+        const executors = held.executors.map(({ config: _config, ...row }) => mockRow(row));
         await route.fulfill({
             response,
             json: {
@@ -244,7 +242,7 @@ export async function mockExecutors(
             held.executors = executors.map((row) => ({ ...row, createdAt: E2E_EXECUTOR.createdAt }));
         }
         // The personal list declares no runner class: only an organization profile names one.
-        await route.fulfill({ json: { executors: held.executors, runnerClasses: [] } });
+        await route.fulfill({ json: { executors: held.executors.map(mockRow), runnerClasses: [] } });
     });
     return held;
 }
@@ -261,15 +259,15 @@ export function countLaunches(page: Page): { bodies: unknown[] } {
 }
 
 /**
- * Add an executor the way a member does with no JSON at all (issue 261): open the dialog from the
- * page header, type a name, keep the default agent and the runner's default model, and save —
- * which saves the inherited configuration, `{}`.
+ * Add a personal executor the way a member does with no JSON at all: open the dialog from the page header, keep the
+ * first provider, the default agent and the provider's first model, name it, and save. The mocked board holds the
+ * whole-list PUT a personal save is.
  */
 export async function addExecutorViaDialog(page: Page, name: string): Promise<void> {
-    await page.getByRole('button', { name: ADD_LABEL }).click();
-    const dialog = page.getByRole('dialog', { name: ADD_LABEL });
-    await dialog.getByLabel('Name', { exact: true }).fill(name);
-    await chooseConnection(dialog);
-    await dialog.getByRole('button', { name: ADD_LABEL }).click();
+    await page.getByRole('button', { name: 'Add executor', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add executor' });
+    await dialog.getByRole('radio', { name: 'Only me' }).check();
+    await dialog.getByLabel('Executor name').fill(name);
+    await dialog.getByRole('button', { name: 'Add executor' }).click();
     await expect(dialog).toHaveCount(0);
 }

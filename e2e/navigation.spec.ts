@@ -28,7 +28,7 @@ const PAGES: ReadonlyArray<[string, string]> = [
     ['/settings', 'page-settings-overview'],
     ['/settings/workspace', 'page-settings-workspace'],
     ['/settings/repos', 'page-settings-repos'],
-    ['/settings/executors', 'page-settings-executors'],
+    ['/settings/providers', 'page-settings-providers'],
     ['/settings/organization', 'page-settings-organization'],
     ['/settings/integrations', 'page-settings-integrations'],
     ['/settings/integrations/available', 'page-settings-integrations-available'],

@@ -410,8 +410,8 @@ test.describe('responsive and accessibility matrix (issue 287)', () => {
 
             await page.unrouteAll({ behavior: 'ignoreErrors' });
             await mockExecutors(page, []);
-            await page.goto('/settings/executors');
-            const add = page.getByRole('button', { name: 'Add executor' });
+            await page.goto('/settings/providers');
+            const add = page.getByRole('button', { name: 'Add executor', exact: true });
             await containsAndReturns(page, {
                 name: 'executors: add',
                 trigger: add,
