@@ -2,6 +2,9 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import {
     type DeploymentMode,
     ERROR_CODES,
+    type NameSource,
+    referencedNames,
+    type UsedName,
     executorConnectionFields,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
@@ -29,6 +32,7 @@ import {
     type ResolvedDefault,
 } from '../db/user-executor-store.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';
+import type { EnvVarStore } from '../db/env-var-store.js';
 import type { ProviderConnectionStore } from '../db/provider-connection-store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';
 import type { OrgRegistry } from '../orgs.js';
@@ -169,7 +173,11 @@ async function runtimeOf(
     orgs: OrgRegistry,
     request: Parameters<typeof callerOf>[0]
 ): Promise<
-    | { userExecutors: UserExecutorStore | undefined; providerConnections: ProviderConnectionStore | undefined }
+    | {
+          userExecutors: UserExecutorStore | undefined;
+          providerConnections: ProviderConnectionStore | undefined;
+          envVars: EnvVarStore | undefined;
+      }
     | { error: string; code: string; status: number }
 > {
     const rt = await orgs.for(orgOf(request));
@@ -180,7 +188,7 @@ async function runtimeOf(
             status: HTTP_UNAVAILABLE,
         };
     }
-    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections, envVars: rt.envVars };
 }
 
 /** `list`'s per-entry name-shape and duplicate-name checks, in one place. */
@@ -372,7 +380,68 @@ async function personalExecutorContext(deps: WorkspaceDeps, request: FastifyRequ
         reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
         return null;
     }
-    return { userId: caller.user.id, executors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return {
+        userId: caller.user.id,
+        executors: rt.userExecutors,
+        providerConnections: rt.providerConnections,
+        envVars: rt.envVars,
+    };
+}
+
+const NAMES_SCOPES = ['personal', 'org'] as const;
+
+/**
+ * The editor's "names used" read: each `{env:NAME}` and `{provider:NAME}` the posted config references and where it
+ * resolves for the caller — a personal executor reads the member's workspace, then the organization's variables and the
+ * connections the member can see; an organization executor the organization's alone. Names only, never a value; an
+ * unreadable store answers 503, never `not set`.
+ */
+async function handlePostExecutorNames(deps: WorkspaceDeps, request: FastifyRequest, reply: FastifyReply) {
+    const ctx = await personalExecutorContext(deps, request, reply);
+    if (!ctx) return reply;
+    const { scope, config } = jsonBody(request.body) as { scope?: unknown; config?: unknown };
+    if (scope !== 'personal' && scope !== 'org') {
+        return bad(reply, ERROR_CODES.BAD_BODY, `scope must be one of: ${NAMES_SCOPES.join(', ')}`);
+    }
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+        return bad(reply, ERROR_CODES.BAD_BODY, 'config must be an object');
+    }
+    const referenced = referencedNames(config as Record<string, unknown>);
+    const { userId, envVars, providerConnections } = ctx;
+    const answered = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        async (): Promise<UsedName[]> => {
+            const needs = (kind: 'env' | 'provider') => referenced.some((ref) => ref.kind === kind);
+            if ((needs('env') && !envVars) || (needs('provider') && !providerConnections)) {
+                throw new Error('the store the names resolve from is not configured');
+            }
+            const vars = needs('env') && envVars ? await envVars.namesByScope(userId) : null;
+            const connections =
+                needs('provider') && providerConnections
+                    ? new Set(
+                          (await providerConnections.listFor(userId))
+                              .filter((connection) => scope === 'personal' || connection.scope === 'org')
+                              .map((connection) => connection.name)
+                      )
+                    : null;
+            return referenced.map((ref) => {
+                const source: NameSource =
+                    ref.kind === 'provider'
+                        ? connections?.has(ref.name)
+                            ? 'provider'
+                            : 'not set'
+                        : scope === 'personal' && vars?.workspace.includes(ref.name)
+                          ? 'workspace'
+                          : vars?.organization.includes(ref.name)
+                            ? 'organization'
+                            : 'not set';
+                return { ...ref, resolvesIn: source };
+            });
+        }
+    );
+    if (!answered.ok) return reply;
+    return reply.code(HTTP_OK).send({ names: answered.value });
 }
 
 /**
@@ -500,6 +569,9 @@ export const workspaceRoutes =
             handleClearDefaultExecutor(deps, request, reply)
         );
         app.delete('/api/workspace/executors/:id', (request, reply) => handleDeleteExecutor(deps, request, reply));
+        app.post('/api/workspace/executors/names', { bodyLimit: BODY_LIMIT }, (request, reply) =>
+            handlePostExecutorNames(deps, request, reply)
+        );
         app.post('/api/workspace/executors/:id/suspension', { bodyLimit: BODY_LIMIT }, (request, reply) =>
             handleSuspendExecutor(deps, request, reply)
         );

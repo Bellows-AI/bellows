@@ -242,10 +242,11 @@ export {
 } from './deployment-mode.js';
 export type { ErrorCode } from './error-codes.js';
 export { ERROR_CODES } from './error-codes.js';
-export type { AppliedFields, ReferencedName } from './applied-executor-config.js';
+export type { AppliedFields, NameSource, ReferencedName, UsedName } from './applied-executor-config.js';
 export {
     appliedExecutorConfig,
     missingProviderKeyMessage,
+    NAME_SOURCES,
     ownExecutorKeys,
     referencedNames,
     resolveConfigReferences,

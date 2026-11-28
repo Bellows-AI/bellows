@@ -84,6 +84,8 @@ export interface EnvVarStore {
      * create, a batch launch and preflight judge a task's model credential on (`hasModelKey`).
      */
     namesFor(target: { userId: string | null; repo: string | null }, options?: ResolveOptions): Promise<string[]>;
+    /** The organization's names and the member's own workspace names, names only: the executor editor's "names used" read. */
+    namesByScope(userId: string): Promise<{ organization: string[]; workspace: string[] }>;
 }
 
 interface Row {
@@ -556,6 +558,12 @@ export function createEnvVarStore({
                 return stackClaudeCodeEnv([levels.org, levels.workspace, levels.repo]);
             }
             return stackEnv(levels.org, levels.workspace, levels.repo);
+        },
+
+        async namesByScope(userId) {
+            await gate();
+            const [organization = [], workspace = []] = await scopeNames(sql, orgId, { userId, repo: null });
+            return { organization, workspace };
         },
 
         async namesFor(target, options = {}) {

@@ -27,6 +27,15 @@ export interface ReferencedName {
     readonly kind: 'env' | 'provider';
 }
 
+/** Where a referenced name resolves for a caller: a variable scope, a provider connection, or nowhere. */
+export const NAME_SOURCES = ['workspace', 'organization', 'provider', 'not set'] as const;
+export type NameSource = (typeof NAME_SOURCES)[number];
+
+/** One entry of the editor's "names used" read: a referenced name and where it resolves. Never a value. */
+export interface UsedName extends ReferencedName {
+    readonly resolvesIn: NameSource;
+}
+
 const isRecord = (value: unknown): value is Config =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
