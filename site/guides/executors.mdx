@@ -73,10 +73,13 @@ moved into the secret store. The configuration shows `stored-credential:` follow
 leave that text as it is to keep the key, or replace it with a new one. The task's agent receives
 the real value when it starts.
 
-For an **OpenAI-compatible** endpoint you can name a secret instead of pasting a key: choose
-**Use a secret by name** and enter the variable's name — one set under **Settings → Environment** in
-any scope (organization, workspace, or repository). Bellows writes the secret's value into the
-configuration when a task starts, so **rotating the secret applies to the next task with no edit
+You can name a secret instead of pasting a value, in any text setting of the configuration (a Claude
+Code `env` value, an OpenCode provider's `apiKey`): write exactly `{env:NAME}`, where `NAME` is a
+variable set under **Settings → Environment** in any scope (organization, workspace, or repository).
+For an **OpenAI-compatible** endpoint, choose **Use a secret by name** and enter the variable's name.
+Write `{provider:NAME}` to use the stored key of a provider connection by its name (your own
+connection first, then the organization's; an organization executor reads the organization's only).
+Bellows writes the secret's value into the configuration when a task starts, so **rotating the secret applies to the next task with no edit
 here**. A name no scope holds fails the task before the agent starts, with a message naming the
 missing variable. The deployment's own model credential is never a source for it: a reference
 resolves only from your own scopes.
