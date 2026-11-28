@@ -438,6 +438,44 @@ const cantRunOf = (
     return reason === null ? null : { reason };
 };
 
+/** `ProviderConnectionStore.claimKeysByName`: one read, the member's own row of a name before the organization's. */
+async function readClaimKeysByName(
+    {
+        orgId,
+        secrets,
+        policy,
+        ready,
+    }: {
+        orgId: string;
+        secrets: SecretStore;
+        policy: SubscriptionTokenPolicy;
+        ready: Promise<unknown> | undefined;
+    },
+    exec: Sql | TransactionSql,
+    names: readonly string[],
+    owner: string | null
+): Promise<Map<string, ClaimNamedKey>> {
+    if (ready) await ready;
+    const answers = new Map<string, ClaimNamedKey>();
+    if (names.length === 0) return answers;
+    const rows = await (exec as Sql)<SealedRow[]>`
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
+        from provider_connection
+        where org_id = ${orgId} and name = any(${[...names]}) and (user_id = ${owner} or user_id is null)
+        order by name, user_id nulls last
+    `;
+    for (const row of rows) {
+        // The member's own connection of a name before the organization's: rows arrive personal first.
+        const unusable = answers.has(row.name) ? 'not_visible' : unusableAtClaim(row, owner, policy, orgId);
+        if (unusable === 'not_visible') continue;
+        answers.set(
+            row.name,
+            unusable === null ? await readNamedKey(exec, secrets, orgId, row) : { unavailable: unusable }
+        );
+    }
+    return answers;
+}
+
 export function createProviderConnectionStore({
     sql,
     orgId,
@@ -464,9 +502,7 @@ export function createProviderConnectionStore({
 }): ProviderConnectionStore {
     const policy: SubscriptionTokenPolicy = { deploymentMode, cloudSubscriptionOrgIds };
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
-    const gate = async () => {
-        if (ready) await ready;
-    };
+    const gate = async () => void (await ready);
     /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
     const visibleTo = (userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
     const identityOf = (id: string, owner: string | null) => providerConnectionSecretIdentity(orgId, id, owner);
@@ -605,28 +641,7 @@ export function createProviderConnectionStore({
             return { credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url } };
         },
 
-        async claimKeysByName(exec, names, owner) {
-            if (ready) await ready;
-            const answers = new Map<string, ClaimNamedKey>();
-            if (names.length === 0) return answers;
-            const rows = await (exec as Sql)<SealedRow[]>`
-                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
-                from provider_connection
-                where org_id = ${orgId} and name = any(${[...names]}) and (user_id = ${owner} or user_id is null)
-                order by name, user_id nulls last
-            `;
-            for (const row of rows) {
-                // The member's own connection of a name before the organization's: rows arrive personal first.
-                const unusable = answers.has(row.name) ? 'not_visible' : unusableAtClaim(row, owner, policy, orgId);
-                if (unusable === 'not_visible') continue;
-                answers.set(
-                    row.name,
-                    unusable === null ? await readNamedKey(exec, secrets, orgId, row) : { unavailable: unusable }
-                );
-            }
-            return answers;
-        },
-
+        claimKeysByName: (...args) => readClaimKeysByName({ orgId, secrets, policy, ready }, ...args),
         async credentialFor(userId, id) {
             await gate();
             const rows = await sql<SealedRow[]>`
