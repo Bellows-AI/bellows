@@ -307,7 +307,7 @@ export const TEST_CONNECTION_KEY = 'sk-ant-test-fixture';
 export async function testConnection(
     sql: Sql,
     orgId: string,
-    over: { owner?: string | null; provider?: 'anthropic' | 'openrouter' | 'openai'; key?: string } = {}
+    over: { owner?: string | null; provider?: 'anthropic' | 'openrouter' | 'openai'; key?: string; name?: string } = {}
 ): Promise<string> {
     const store = createProviderConnectionStore({
         sql,
@@ -320,7 +320,7 @@ export async function testConnection(
         scope: owner === null ? 'org' : 'personal',
         userId: owner,
         provider: over.provider ?? 'anthropic',
-        name: `Test ${randomUUID().slice(0, 8)}`,
+        name: over.name ?? `Test ${randomUUID().slice(0, 8)}`,
         baseUrl: null,
         key: over.key ?? TEST_CONNECTION_KEY,
     });

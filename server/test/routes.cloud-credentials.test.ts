@@ -45,12 +45,15 @@ async function boot(deploymentMode: DeploymentMode, subscriptionOrgIds: readonly
 }
 
 const CONNECTION_ID = '33333333-3333-4333-8333-333333333333';
+// The depth case is an opencode config: a credential nested outside `env` is a claude-code save-time refusal the real
+// store raises first (`assertNewConfigUsable`), which would mask the cloud rule these tests pin.
+const typeOf = (config: Record<string, unknown>) => (config === DEEP ? 'opencode' : 'claude-code');
 const personal = (config: Record<string, unknown>) => ({
-    executors: [{ name: 'mine', type: 'claude-code', config, providerConnectionId: CONNECTION_ID }],
+    executors: [{ name: 'mine', type: typeOf(config), config, providerConnectionId: CONNECTION_ID }],
 });
 const org = (config: Record<string, unknown>) => ({
     name: 'team',
-    type: 'claude-code',
+    type: typeOf(config),
     config,
     providerConnectionId: CONNECTION_ID,
 });

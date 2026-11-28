@@ -243,6 +243,21 @@ describe.skipIf(!enabled)('a deactivated provider connection', () => {
         expect(takeover?.env?.ANTHROPIC_API_KEY).toBe(KEY);
     });
 
+    it('answers a by-name `{provider:}` read with the unavailable reason, never the key, until it is reactivated', async () => {
+        const { connectionId } = await setup();
+        const rows = await sql<{ name: string }[]>`select name from provider_connection where id = ${connectionId}`;
+        const name = rows[0]!.name;
+        const byName = async () =>
+            (await orgs.for(org))!.providerConnections!.claimKeysByName(sql, [name], null).then((m) => m.get(name));
+        expect(await byName()).toEqual({ key: KEY });
+
+        await deactivate(admin, connectionId);
+        expect(await byName()).toEqual({ unavailable: 'deactivated' });
+
+        await reactivate(admin, connectionId);
+        expect(await byName()).toEqual({ key: KEY });
+    });
+
     it('resumes a released attempt (node loss) on a deactivated provider: a started task finishes', async () => {
         const { connectionId } = await setup();
         const running = (await launch(member)).json.id as string;

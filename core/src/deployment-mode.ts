@@ -79,6 +79,8 @@ export const PROVIDER_API_KEY = 'apiKey';
 const SUBSTITUTION = /\{(?:env|file):/;
 /** The one board-resolvable reference: `{env:NAME}`, alone in the value. */
 export const ENV_SUBSTITUTION = /^\{env:([^}]+)\}$/;
+/** The other board-resolvable reference: `{provider:<connection name>}`, alone in the value; the claim swaps in that connection's key. */
+export const PROVIDER_SUBSTITUTION = /^\{provider:([^}]+)\}$/;
 
 const REDIRECT_PHRASE = 'would send the deployment model credential to another host';
 
@@ -106,7 +108,7 @@ function providerRedirectIn(value: unknown): boolean {
     if (nonEmpty(value[PROVIDER_BASE_URL])) {
         // A literal key answers the redirect; so does the `{env:NAME}` reference the board resolves
         // itself at claim (never a `{file:…}`, and never a reference embedded in other text).
-        const resolvable = nonEmpty(key) && ENV_SUBSTITUTION.test(key);
+        const resolvable = nonEmpty(key) && (ENV_SUBSTITUTION.test(key) || PROVIDER_SUBSTITUTION.test(key));
         if (!resolvable && !(nonEmpty(key) && !SUBSTITUTION.test(key))) return true;
     }
     return Object.values(value).some(providerRedirectIn);
@@ -146,4 +148,22 @@ export function redirectsPlatformCredential(
         if (nonEmpty(effective[redirect]) && !memberKeys.some((key) => nonEmpty(effective[key]))) return redirect;
     }
     return providerRedirectIn(config) ? PROVIDER_BASE_URL : null;
+}
+
+/** Every non-empty string at a credential-shaped key, at any depth, with its path. A value that is
+ * exactly an `{env:NAME}` or `{provider:NAME}` reference is not a credential: the board resolves it at
+ * claim from the member's own scopes, so it stays verbatim in the config row — storing it would pin
+ * nothing (the value it names rotates) and read as a key the store does not hold. */
+export function credentialsIn(config: unknown, path: string[] = []): { path: string[]; value: string }[] {
+    if (Array.isArray(config)) return config.flatMap((item, index) => credentialsIn(item, [...path, String(index)]));
+    if (typeof config !== 'object' || config === null) return [];
+    return Object.entries(config).flatMap(([key, value]) =>
+        typeof value === 'string' &&
+        value !== '' &&
+        !ENV_SUBSTITUTION.test(value) &&
+        !PROVIDER_SUBSTITUTION.test(value) &&
+        isCredentialKey(key)
+            ? [{ path: [...path, key], value }]
+            : credentialsIn(value, [...path, key])
+    );
 }

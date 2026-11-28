@@ -15,7 +15,6 @@ import {
     NO_MODEL_MESSAGE,
     normalizeModelId,
     OPENROUTER_ANTHROPIC_BASE_URL,
-    connectionOpenCodeProvider,
     providerSupportsAgent,
     openRouterClaudeWiring,
     PROVIDER_AGENTS,
@@ -295,33 +294,6 @@ describe('openai-compatible provider', () => {
 
     it('accepts any model id, a known vendor prefix included', () => {
         expect(modelFitsProvider('openai-compatible', OPENCODE, 'anthropic/claude-x')).toBe(true);
-    });
-
-    it('renders one fixed `custom` block whatever the host, declaring the executor model, its key a reference', () => {
-        const key = `{env:${PROVIDER_ENV['openai-compatible']}}`;
-        for (const url of ['https://models.example.test/v1', 'https://other.example.test/v1']) {
-            expect(connectionOpenCodeProvider('openai-compatible', url, 'local-a')).toEqual({
-                provider: {
-                    custom: {
-                        npm: '@ai-sdk/openai-compatible',
-                        name: 'custom',
-                        options: { baseURL: url, apiKey: key },
-                        models: {
-                            'local-a': { name: 'local-a', tool_call: true, limit: { context: 200_000, output: 8192 } },
-                        },
-                    },
-                },
-            });
-        }
-    });
-
-    it('declares no model when the executor names none, and strips only the custom prefix', () => {
-        const models = (model?: string) => {
-            const block = connectionOpenCodeProvider('openai-compatible', 'https://models.example.test/v1', model);
-            return (block?.provider.custom as { models?: Record<string, unknown> } | undefined)?.models;
-        };
-        expect(models()).toBeUndefined();
-        expect(Object.keys(models('custom/org/model-x') ?? {})).toEqual(['org/model-x']);
     });
 
     it('prefixes a stored OpenCode model id with the fixed custom provider id, once', () => {

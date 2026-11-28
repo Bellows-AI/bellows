@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import {
     type DeploymentMode,
     ERROR_CODES,
+    ConfigDepthError,
     executorConnectionFields,
     ORG_SCOPE,
     type ProviderConnectionMeta,
@@ -9,7 +10,8 @@ import {
 } from '@factory-ai/core';
 import { isBridged } from '../auth/bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { ORG_NAMES_NOTE, usedNames } from './executor-names.js';
+import { bad, badSegment, body as jsonBody, guard, repoReason } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
@@ -30,6 +32,7 @@ import {
     type ResolvedDefault,
 } from '../db/user-executor-store.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';
+import type { EnvVarStore } from '../db/env-var-store.js';
 import type { ProviderConnectionStore } from '../db/provider-connection-store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';
 import type { OrgRegistry } from '../orgs.js';
@@ -189,7 +192,11 @@ async function runtimeOf(
     orgs: OrgRegistry,
     request: Parameters<typeof callerOf>[0]
 ): Promise<
-    | { userExecutors: UserExecutorStore | undefined; providerConnections: ProviderConnectionStore | undefined }
+    | {
+          userExecutors: UserExecutorStore | undefined;
+          providerConnections: ProviderConnectionStore | undefined;
+          envVars: EnvVarStore | undefined;
+      }
     | { error: string; code: string; status: number }
 > {
     const rt = await orgs.for(orgOf(request));
@@ -200,7 +207,7 @@ async function runtimeOf(
             status: HTTP_UNAVAILABLE,
         };
     }
-    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections, envVars: rt.envVars };
 }
 
 /** `list`'s per-entry name-shape and duplicate-name checks, in one place. */
@@ -402,7 +409,57 @@ async function personalExecutorContext(deps: WorkspaceDeps, request: FastifyRequ
         reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
         return null;
     }
-    return { userId: caller.user.id, executors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return {
+        userId: caller.user.id,
+        executors: rt.userExecutors,
+        providerConnections: rt.providerConnections,
+        envVars: rt.envVars,
+    };
+}
+
+const NAMES_SCOPES = ['personal', 'org'] as const;
+
+/**
+ * The editor's "names used" read: each `{env:NAME}` and `{provider:NAME}` the posted config references and where it
+ * resolves for the caller (`usedNames`). Names only, never a value; an unreadable or missing store answers 503, never
+ * `not set`, and a config nested past `MAX_CONFIG_DEPTH` is refused 400. `repo` (optional) adds the repository scope the
+ * claim reads for a task on that repository.
+ */
+async function handlePostExecutorNames(deps: WorkspaceDeps, request: FastifyRequest, reply: FastifyReply) {
+    const ctx = await personalExecutorContext(deps, request, reply);
+    if (!ctx) return reply;
+    const { scope, config, repo } = jsonBody(request.body) as { scope?: unknown; config?: unknown; repo?: unknown };
+    if (scope !== 'personal' && scope !== 'org') {
+        return bad(reply, ERROR_CODES.BAD_BODY, `scope must be one of: ${NAMES_SCOPES.join(', ')}`);
+    }
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+        return bad(reply, ERROR_CODES.BAD_BODY, 'config must be an object');
+    }
+    const repoReasonText =
+        repo === undefined || repo === null
+            ? null
+            : typeof repo === 'string'
+              ? repoReason(repo)
+              : 'repo must be a string';
+    if (repoReasonText !== null) return bad(reply, ERROR_CODES.BAD_BODY, repoReasonText);
+    const answered = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () =>
+            usedNames({
+                config: config as Record<string, unknown>,
+                scope,
+                repo: typeof repo === 'string' ? repo : null,
+                userId: ctx.userId,
+                envVars: ctx.envVars,
+                connections: ctx.providerConnections,
+            })
+    );
+    if (!answered.ok) return reply;
+    const outcome = answered.value;
+    if (outcome.kind === 'too-deep') return bad(reply, ERROR_CODES.BAD_BODY, new ConfigDepthError().message);
+    if (outcome.kind === 'unconfigured') return reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
+    return reply.code(HTTP_OK).send({ names: outcome.names, ...(scope === 'org' ? { note: ORG_NAMES_NOTE } : {}) });
 }
 
 /**
@@ -530,6 +587,9 @@ export const workspaceRoutes =
             handleClearDefaultExecutor(deps, request, reply)
         );
         app.delete('/api/workspace/executors/:id', (request, reply) => handleDeleteExecutor(deps, request, reply));
+        app.post('/api/workspace/executors/names', { bodyLimit: BODY_LIMIT }, (request, reply) =>
+            handlePostExecutorNames(deps, request, reply)
+        );
         app.post('/api/workspace/executors/:id/suspension', { bodyLimit: BODY_LIMIT }, (request, reply) =>
             handleSuspendExecutor(deps, request, reply)
         );

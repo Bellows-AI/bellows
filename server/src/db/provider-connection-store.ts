@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     type CantRun,
-    type ConnectionCredential,
+    type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
     type ModelProvider,
@@ -14,6 +14,8 @@ import {
     type SelectedConnection,
     type SubscriptionTokenPolicy,
 } from '@factory-ai/core';
+import { EnvSecretError } from './env-secrets.js';
+import { isInconclusiveFault } from './executor-provider-resolve.js';
 import { moveInTransaction } from './provider-connection-move.js';
 import { waitAdvisoryXactLock } from './pool.js';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
@@ -88,7 +90,13 @@ export interface ProviderConnectionStore {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: ConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    /** The stored keys of the connections `{provider:NAME}` references name (`ClaimConnectionReader.claimKeysByName`). */
+    claimKeysByName(
+        exec: Sql | TransactionSql,
+        names: readonly string[],
+        owner: string | null
+    ): Promise<Map<string, ClaimNamedKey>>;
     /**
      * Deactivates (`by` a member's id) or reactivates (`by` null) the row `owner` owns, keeping its key. Deactivating a
      * deactivated row keeps the first stamp. Null when no such row.
@@ -101,6 +109,67 @@ export interface ProviderConnectionStore {
      * from a failed check. The answer names what refused, so nothing has moved.
      */
     moveAndRemove(input: MoveAndRemoveInput): Promise<MoveAndRemoveResult>;
+}
+
+/**
+ * What a `{provider:NAME}` reference reads: the key; `unreadable` when the stored secret is confirmed bad; or
+ * `unavailable` when the connection cannot run (deactivated, or its provider not allowed here), so no key is read.
+ */
+export type ClaimNamedKey =
+    | { readonly key: string }
+    | { readonly unreadable: string }
+    | { readonly unavailable: ProviderCantRunReason };
+
+/**
+ * Whether a connection row can answer a claim for `owner` (null: an organization executor), and why not. The one place
+ * the claim's by-name read judges a row: the organization's rows are visible to all, a personal row only to its owner
+ * (`'not_visible'`); then the same cant-run state submission, listing and the claim's wait share (`providerCantRunReason`:
+ * deactivated, provider not allowed). A reference to such a connection fails the claim naming it, never reads its key
+ * and never falls through to another connection of that name.
+ */
+export function unusableAtClaim(
+    row: Pick<Row, 'user_id' | 'provider' | 'deactivated_at'>,
+    owner: string | null,
+    policy: SubscriptionTokenPolicy,
+    orgId: string
+): 'not_visible' | ProviderCantRunReason | null {
+    if (row.user_id !== null && row.user_id !== owner) return 'not_visible';
+    return providerCantRunReason({ deactivatedAt: row.deactivated_at ?? null, provider: row.provider }, policy, orgId);
+}
+
+/**
+ * One named key, fail-closed like `credentialFor`: a read that proves nothing about the secret (unavailable, outcome
+ * unknown, a timeout) throws so the claim rolls back; a confirmed bad secret (not found, integrity failure, a row
+ * fault) is `unreadable`, an outcome the claim records instead of retrying forever — but only when the row still names
+ * the secret it read: the row is read without a lock and a rotation retires the old version right after it commits, so
+ * a confirmed answer about a version the row has since left says nothing about the key, and the claim rolls back.
+ */
+async function readNamedKey(
+    exec: Sql | TransactionSql,
+    secrets: SecretStore,
+    orgId: string,
+    row: SealedRow
+): Promise<ClaimNamedKey> {
+    try {
+        const key = await readConnectionCredential(secrets, {
+            orgId,
+            userId: row.user_id,
+            connectionId: row.id,
+            name: row.name,
+            ref: row.secret_ref,
+            version: row.secret_version,
+        });
+        return { key };
+    } catch (error) {
+        if (!(error instanceof EnvSecretError) || isInconclusiveFault(error)) throw error;
+        const [current] = await (exec as Sql)<{ secret_ref: string; secret_version: string }[]>`
+            select secret_ref, secret_version from provider_connection where org_id = ${orgId} and id = ${row.id}
+        `;
+        if (current?.secret_ref !== row.secret_ref || current.secret_version !== row.secret_version) {
+            throw new EnvSecretError(row.id, 'unavailable', 'stale-version');
+        }
+        return { unreadable: error.code };
+    }
 }
 
 export interface MoveAndRemoveInput {
@@ -369,6 +438,44 @@ const cantRunOf = (
     return reason === null ? null : { reason };
 };
 
+/** `ProviderConnectionStore.claimKeysByName`: one read, the member's own row of a name before the organization's. */
+async function readClaimKeysByName(
+    {
+        orgId,
+        secrets,
+        policy,
+        ready,
+    }: {
+        orgId: string;
+        secrets: SecretStore;
+        policy: SubscriptionTokenPolicy;
+        ready: Promise<unknown> | undefined;
+    },
+    exec: Sql | TransactionSql,
+    names: readonly string[],
+    owner: string | null
+): Promise<Map<string, ClaimNamedKey>> {
+    if (ready) await ready;
+    const answers = new Map<string, ClaimNamedKey>();
+    if (names.length === 0) return answers;
+    const rows = await (exec as Sql)<SealedRow[]>`
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
+        from provider_connection
+        where org_id = ${orgId} and name = any(${[...names]}) and (user_id = ${owner} or user_id is null)
+        order by name, user_id nulls last
+    `;
+    for (const row of rows) {
+        // The member's own connection of a name before the organization's: rows arrive personal first.
+        const unusable = answers.has(row.name) ? 'not_visible' : unusableAtClaim(row, owner, policy, orgId);
+        if (unusable === 'not_visible') continue;
+        answers.set(
+            row.name,
+            unusable === null ? await readNamedKey(exec, secrets, orgId, row) : { unavailable: unusable }
+        );
+    }
+    return answers;
+}
+
 export function createProviderConnectionStore({
     sql,
     orgId,
@@ -395,9 +502,7 @@ export function createProviderConnectionStore({
 }): ProviderConnectionStore {
     const policy: SubscriptionTokenPolicy = { deploymentMode, cloudSubscriptionOrgIds };
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
-    const gate = async () => {
-        if (ready) await ready;
-    };
+    const gate = async () => void (await ready);
     /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
     const visibleTo = (userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
     const identityOf = (id: string, owner: string | null) => providerConnectionSecretIdentity(orgId, id, owner);
@@ -533,9 +638,10 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { credential: { provider: row.provider, key, baseUrl: row.base_url } };
+            return { credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url } };
         },
 
+        claimKeysByName: (...args) => readClaimKeysByName({ orgId, secrets, policy, ready }, ...args),
         async credentialFor(userId, id) {
             await gate();
             const rows = await sql<SealedRow[]>`

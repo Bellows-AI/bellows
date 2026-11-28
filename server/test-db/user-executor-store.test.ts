@@ -132,7 +132,7 @@ describe.skipIf(!enabled)('the user executor store', () => {
                 providerConnectionId: conn,
                 name: 'keyed',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: 'sk-test-override' } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: 'sk-test-override' } },
             },
             {
                 providerConnectionId: conn,
@@ -156,7 +156,7 @@ describe.skipIf(!enabled)('the user executor store', () => {
             providerConnectionId: conn,
             name: 'org-keyed',
             type: 'claude-code',
-            config: { env: { ANTHROPIC_API_KEY: 'sk-test-org' } },
+            config: { env: { ANTHROPIC_AUTH_TOKEN: 'sk-test-org' } },
             createdBy: ALICE,
         });
         expect(flags(await store.listOrg())).toEqual({ 'org-keyed': true });

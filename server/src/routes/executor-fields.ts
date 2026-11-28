@@ -17,6 +17,7 @@ import {
     ExecutorConnectionRefusedError,
     ExecutorProviderUnavailableError,
 } from '../db/executor-connection-selection.js';
+import { ExecutorConfigRefusedError, OwnConfigStaleError } from '../db/executor-own-config.js';
 import {
     type DefaultResolution,
     ExecutorDefaultNotFoundError,
@@ -106,8 +107,19 @@ export function lifecycleRefusal(error: unknown): LifecycleRefusal | null {
     if (error instanceof ExecutorSuspendedError) {
         return { code: ERROR_CODES.EXECUTOR_SUSPENDED, message: error.message, status: HTTP_CONFLICT_STATUS };
     }
+    // The connection or the row moved under a save that kept retrying: the member reloads and saves again.
+    if (error instanceof OwnConfigStaleError) {
+        return { code: ERROR_CODES.EXECUTOR_CHANGED, message: STALE_SAVE_MESSAGE, status: HTTP_CONFLICT_STATUS };
+    }
+    // The claim's own config checks, applied to content the member newly wrote (executor-own-config.ts).
+    if (error instanceof ExecutorConfigRefusedError) {
+        return { code: ERROR_CODES.BAD_BODY, message: error.message, status: HTTP_BAD_IDENTITY };
+    }
     return null;
 }
+
+const STALE_SAVE_MESSAGE =
+    'The executor or its provider connection was changed by someone else while you saved; reload and try again.';
 
 /** A runner-class refusal answers 422: the body is well formed, the class is not one this board offers. */
 export const HTTP_UNPROCESSABLE = 422;

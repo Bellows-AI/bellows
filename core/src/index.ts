@@ -228,12 +228,14 @@ export {
     CLOUD_CREDENTIAL_MESSAGE,
     CREDENTIAL_REDIRECTS,
     credentialRedirectMessage,
+    credentialsIn,
     DEPLOYMENT_MODES,
     ENV_SUBSTITUTION,
     forbiddenCredentialIn,
     isCredentialKey,
     isCredentialRedirectMessage,
     platformCredentialBlanks,
+    PROVIDER_SUBSTITUTION,
     redirectsPlatformCredential,
     SELF_HOSTED,
     STORED_CREDENTIAL_PREFIX,
@@ -241,12 +243,33 @@ export {
 } from './deployment-mode.js';
 export type { ErrorCode } from './error-codes.js';
 export { ERROR_CODES } from './error-codes.js';
-export type { ConnectionCredential, ModelProvider } from './model-providers.js';
+export type { AppliedFields, NameSource, ReferencedName, UsedName } from './applied-executor-config.js';
+export {
+    appliedExecutorConfig,
+    claudeEnvNameMessage,
+    claudeReferencePlacementMessage,
+    claudeStoredPlacementMessage,
+    CONFIG_DEPTH_MESSAGE,
+    ConfigDepthError,
+    executorConfigRefusal,
+    malformedReferenceMessage,
+    MAX_CONFIG_DEPTH,
+    MAX_PROVIDER_REFERENCES,
+    missingProviderKeyMessage,
+    NAME_SOURCES,
+    ownExecutorKeys,
+    referencedNames,
+    resolveConfigReferences,
+    routeClaudeSecrets,
+    tooManyProviderReferencesMessage,
+    unavailableProviderKeyMessage,
+    unreadableProviderKeyMessage,
+} from './applied-executor-config.js';
+export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } from './model-providers.js';
 export {
     applyConnectionLayer,
     CLAUDE_CODE_CREDENTIAL_NAMES,
     claimCredentialEnv,
-    connectionOpenCodeProvider,
     claudeCodeCredentialScope,
     currentProvider,
     hasModelKey,
@@ -267,7 +290,6 @@ export {
     providerEnvNames,
     providerRequiresBaseUrl,
     providerSupportsAgent,
-    resolveProviderReferences,
     stackClaudeCodeEnv,
 } from './model-providers.js';
 export type { ExecutorProvider } from './executor-providers.js';

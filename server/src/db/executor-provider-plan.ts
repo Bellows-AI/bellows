@@ -1,6 +1,7 @@
 import {
     CLAUDE_CODE,
     CLAUDE_CODE_OAUTH_TOKEN,
+    credentialsIn,
     ENV_SUBSTITUTION,
     type ExecutorType,
     isCredentialKey,
@@ -15,7 +16,7 @@ import {
     providerSupportsAgent,
     STORED_CREDENTIAL_PREFIX,
 } from '@factory-ai/core';
-import { credentialsIn, type StoredCredential } from './executor-credentials.js';
+import type { StoredCredential } from './executor-credentials.js';
 
 /**
  * The pure half of the executor provider migration (executor-provider-migration.ts): what a legacy executor becomes,

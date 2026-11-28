@@ -195,6 +195,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/tokens/org/:id/revoke', 'none', ADMIN_ROLE],
     ['POST', '/api/workflows', 'write', MEMBER_ROLE],
     ['POST', '/api/workspace/executors/:id/suspension', 'none', MEMBER_ROLE],
+    ['POST', '/api/workspace/executors/names', 'none', MEMBER_ROLE],
     ['POST', '/api/workspace/skills', 'none', MEMBER_ROLE],
     ['POST', '/api/workspace/skills/:id/scope', 'none', MEMBER_ROLE],
     ['POST', '/api/workspace/skills/:id/versions', 'none', MEMBER_ROLE],

@@ -264,6 +264,39 @@ describe.skipIf(!enabled)('the provider setup command', () => {
         expect((await executors.listOrg()).length).toBe(2);
     });
 
+    it('an edit that switches connection keeps only the executor’s own keys: both connections’ generated slots leave the config', async () => {
+        const { setup } = stores();
+        const first = await setup.apply(command());
+        // Stored by an earlier release: the generated key reference, plus a key of the member's own.
+        await sql`
+            update executor_profile
+            set config = ${sql.json({ model: 'claude-sonnet-4-5', env: { FOO: 'bar', ANTHROPIC_API_KEY: '{provider:Anthropic}' } })}
+            where org_id = ${ORG} and id = ${first.executorId}
+        `;
+        const router = await setup.apply(
+            command({
+                connection: {
+                    intent: 'create',
+                    provider: 'openrouter',
+                    key: 'sk-or-v1-setup-B',
+                    baseUrl: null,
+                    name: 'Router',
+                },
+                executor: {
+                    id: first.executorId,
+                    name: 'Claude',
+                    agentType: 'claude-code',
+                    model: 'anthropic/claude-sonnet-4-5',
+                },
+            })
+        );
+        expect(router.connectionId).not.toBe(first.connectionId);
+        const [row] = await sql<
+            { config: unknown }[]
+        >`select config from executor_profile where id = ${first.executorId}`;
+        expect(row?.config).toEqual({ model: 'anthropic/claude-sonnet-4-5', env: { FOO: 'bar' } });
+    });
+
     it('explicit rotation changes subsequent claims only', async () => {
         const { setup, jobs } = stores();
         const first = await setup.apply(command());

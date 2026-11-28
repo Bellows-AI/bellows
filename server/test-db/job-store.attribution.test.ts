@@ -328,10 +328,10 @@ describe.runIf(enabled)('attribution', () => {
             const claude = await store.claim('driver-1', LEASE_SECONDS);
             expect(claude?.executorType).toBe('claude-code');
             // The profile's model is pinned as ANTHROPIC_MODEL too, so a driver-forwarded one cannot outrank it.
-            expect(withoutConnectionLayer(claude?.env)).toEqual({
-                CLAUDE_CODE_CONFIG_CONTENT: '{"model":"x"}',
-                ANTHROPIC_MODEL: 'x',
-            });
+            const claudeEnv = withoutConnectionLayer(claude?.env);
+            expect(claudeEnv?.ANTHROPIC_MODEL).toBe('x');
+            // The connection's generated key rides in the config beside the model (`appliedExecutorConfig`).
+            expect(JSON.parse(claudeEnv?.CLAUDE_CODE_CONFIG_CONTENT ?? 'null')).toMatchObject({ model: 'x' });
             const deleted = await store.claim('driver-2', LEASE_SECONDS);
             expect(deleted?.executorType).toBeNull();
             expect(deleted?.env).toBeUndefined();
@@ -359,10 +359,12 @@ describe.runIf(enabled)('attribution', () => {
 
             await mustCreate(store.create('claude task', userId, { repo: null, executor: 'claude' }));
 
-            expect(withoutConnectionLayer((await store.claim('driver-1', LEASE_SECONDS))?.env)).toEqual({
-                CLAUDE_CODE_CONFIG_CONTENT: '{"model":"x"}',
-                ANTHROPIC_MODEL: 'x',
-            });
+            const env = withoutConnectionLayer((await store.claim('driver-1', LEASE_SECONDS))?.env);
+            const config = JSON.parse(env?.CLAUDE_CODE_CONFIG_CONTENT ?? 'null');
+            expect(config).toMatchObject({ model: 'x' });
+            for (const fenced of ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'])
+                expect(config).not.toHaveProperty(fenced);
+            expect(env?.ANTHROPIC_MODEL).toBe('x');
         });
 
         it('lets the synthesized value win a collision with a member env var of the same name', async () => {
@@ -388,7 +390,9 @@ describe.runIf(enabled)('attribution', () => {
             await mustCreate(store.create('echo hi', userId, { repo: null, executor: 'main' }));
             const claim = await store.claim('driver-1', LEASE_SECONDS);
 
-            expect(withoutConnectionLayer(claim?.env)).toEqual({ OPENCODE_CONFIG_CONTENT: '{"model":"fresh"}' });
+            expect(JSON.parse(withoutConnectionLayer(claim?.env)?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
+                model: 'fresh',
+            });
         });
     });
 

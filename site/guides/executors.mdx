@@ -60,7 +60,21 @@ you leave unset is inherited from the runner's default configuration.
 
 A provider holds the key, and an executor runs on a provider, so the key never sits in the executor itself. A key-shaped setting you add to the configuration JSON under **Advanced** is moved into the secret store: the configuration then shows `stored-credential:` followed by a reference. Leave that text as it is to keep the key, or replace it with a new one. The task's agent receives the real value when it starts.
 
-A setting can also name a secret instead of holding a key: `{env:NAME}` takes the value of the variable `NAME` set under **Settings → Workspace** or **Settings → Organization**. Bellows writes the value in when a task starts, so rotating the secret applies to the next task with no edit here. A name no scope holds fails the task before the agent starts, with a message naming the missing variable. The deployment's own model credential is never a source for it: a reference resolves only from your own scopes.
+You can name a secret instead of pasting a value, in any text setting of the configuration (a Claude
+Code `env` value, an OpenCode provider's `apiKey`): write exactly `{env:NAME}`, where `NAME` is a
+variable set in any scope (organization, workspace, or repository).
+Write `{provider:NAME}` to use the stored key of a provider connection by its name (your own
+connection first, then the organization's; an organization executor reads the organization's only).
+In a Claude Code configuration a reference works under `env` only, because Claude Code's settings
+are written to a file; connection names cannot contain `{` or `}`.
+Saving refuses a configuration that holds a reference or a pasted key outside `env` (Claude Code), a
+value that starts a reference without being one, more than 16 distinct `{provider:NAME}` names, or
+nesting past 32 levels. Only what you newly write is checked: an executor saved earlier is sent back
+unchanged without error, and fails at task start with the same reason.
+When a task starts, Bellows hands the value to the agent through its environment — for Claude Code never
+in the configuration file — so **rotating the secret applies to the next task with no edit here**. A name no scope holds fails the task before the agent starts, with a message naming the
+missing variable. The deployment's own model credential is never a source for it: a reference
+resolves only from your own scopes.
 
 ### Setting up the default executor
 
