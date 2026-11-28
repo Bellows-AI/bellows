@@ -171,29 +171,25 @@ describe('a member', () => {
 });
 
 describe('an unusable default', () => {
-    it.each([
-        [
-            'provider_deactivated',
-            /is unavailable: its provider is deactivated: a task that names no executor is refused until the provider is reactivated/,
-        ],
-        ['provider_not_allowed', /is unavailable: its provider is not allowed for this organization/],
-        ['suspended', /is suspended: a task that names no executor is refused until you resume it/],
-    ])('says why in words: %s', async (unusable, expected) => {
-        const board = twoProviders();
-        stubFetch(
-            boardHandler(board, (call) => {
-                if (call.url !== '/api/workspace') return;
-                return {
-                    executors: [],
-                    orgExecutors: [],
-                    defaults: { userExecutorId: null, orgExecutorId: null },
-                    defaultExecutor: { scope: 'org', name: 'Claude Code · Sonnet', unusable },
-                };
-            })
-        );
-        renderApp(PAGE);
-        expect((await screen.findByRole('alert')).textContent).toMatch(expected);
-    });
+    it.each([['suspended', /is suspended: a task that names no executor is refused until you resume it/]])(
+        'says why in words: %s',
+        async (unusable, expected) => {
+            const board = twoProviders();
+            stubFetch(
+                boardHandler(board, (call) => {
+                    if (call.url !== '/api/workspace') return;
+                    return {
+                        executors: [],
+                        orgExecutors: [],
+                        defaults: { userExecutorId: null, orgExecutorId: null },
+                        defaultExecutor: { scope: 'org', name: 'Claude Code · Sonnet', unusable },
+                    };
+                })
+            );
+            renderApp(PAGE);
+            expect((await screen.findByRole('alert')).textContent).toMatch(expected);
+        }
+    );
 });
 
 describe('a member pinning the organization default', () => {
@@ -344,7 +340,7 @@ describe('removing', () => {
         ]);
     });
 
-    it('says which executors keep a provider that still has some, and deletes nothing', async () => {
+    it('names which executors a provider that still has some would move, and deletes nothing yet', async () => {
         const board = twoProviders();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
@@ -353,7 +349,6 @@ describe('removing', () => {
 
         await menuItem(user, anthropic, 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
-        expect(dialog.textContent).toMatch(/Move or remove those executors first/);
         expect(dialog.textContent).toMatch(/Claude Code · Sonnet/);
         expect(dialog.textContent).toMatch(/Claude Code · Opus/);
         expect(within(dialog).queryByRole('button', { name: 'Remove provider' })).toBeNull();

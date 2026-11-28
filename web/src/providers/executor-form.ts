@@ -14,6 +14,7 @@ import { connectionRefusal } from '../workspace/executor-connections.js';
 import { mergeExecutors, validateExecutorName, type ValidExecutor, withModel } from '../workspace/executors.js';
 import type { ExecutorDraft } from './ExecutorCard.js';
 import { SCOPE_LABEL } from './provider-groups.js';
+import type { ProviderCantRunReason } from '@factory-ai/core';
 import { PROVIDER_META, providerAgents } from './providers.js';
 
 /**
@@ -36,6 +37,20 @@ export interface SaveFacts {
     model: string;
 }
 
+/** Why Save waits on a provider that cannot run; also the word under it in the select. */
+export const CANT_RUN_CHOICE = 'Pick a provider that can run.';
+
+const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
+    deactivated: 'deactivated',
+    not_allowed: 'not allowed',
+};
+
+/** Said beside the Provider select when the chosen provider cannot run: why, and that another provider fixes it. */
+export const cantRunExplanation = (connection: ProviderConnectionMeta): string | null =>
+    connection.cantRun
+        ? `${connection.name} is ${connection.cantRun.reason === 'deactivated' ? 'deactivated' : 'not allowed on this deployment'}, so this executor can’t run. Pick another provider to make it runnable again; its queued tasks then start.`
+        : null;
+
 /** Why Save waits, in the order the fields read; null once the draft may be saved. */
 export function saveReason(facts: SaveFacts): string | null {
     const nameError = validateExecutorName(facts.name, facts.existing, facts.editingName);
@@ -44,13 +59,14 @@ export function saveReason(facts: SaveFacts): string | null {
     if (facts.scope === 'org' && facts.connection.scope !== 'org') {
         return 'An organization executor needs an organization provider.';
     }
+    if (facts.connection.cantRun) return CANT_RUN_CHOICE;
     const refusal = connectionRefusal(facts.connection, executorScopeOf(facts.scope), facts.agent);
     if (refusal) return refusal;
     if (!facts.jsonOk) return 'Fix the JSON in Advanced to save.';
     return facts.model.trim() === '' ? 'Choose a model.' : null;
 }
 
-/** The provider select's rows: each connection with its scope, greyed out where this executor's scope may not use it. */
+/** The provider select's rows: each connection with its scope, greyed out where this executor's scope may not use it or the provider cannot run. */
 export function connectionRows(
     connections: readonly ProviderConnectionMeta[],
     scope: ProviderConnectionScope,
@@ -63,6 +79,13 @@ export function connectionRows(
             providerAgents(candidate.provider)[0] ?? fallbackAgent
         );
         const label = `${candidate.name} — ${PROVIDER_META[candidate.provider].label} (${SCOPE_LABEL[candidate.scope].toLowerCase()})`;
+        if (candidate.cantRun) {
+            return {
+                value: candidate.id,
+                label: `${label} · ${CANT_RUN_WORD[candidate.cantRun.reason]}`,
+                disabled: true,
+            };
+        }
         return { value: candidate.id, label: why ? `${label} · not for this executor` : label, disabled: why !== null };
     });
 }

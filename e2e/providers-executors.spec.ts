@@ -44,7 +44,7 @@ async function asAdmin(page: Page) {
     await setRole(ADMIN_ROLE);
 }
 
-type Connection = { scope: 'org' | 'personal'; name: string; provider: string; baseUrl?: string };
+type Connection = { scope: 'org' | 'personal'; name: string; provider: string; baseUrl?: string; key?: string };
 
 async function createConnection(page: Page, input: Connection): Promise<string> {
     const response = await page.request.post('/api/provider-connections', { data: { key: 'sk-e2e-px', ...input } });
@@ -398,5 +398,108 @@ test('the page’s Retry is a finger target at phone width', async ({ page }) =>
         expect(Math.min(box.width, box.height), 'Retry under 44px at 390').toBeGreaterThanOrEqual(44);
     } finally {
         await page.setViewportSize(DESKTOP);
+    }
+});
+
+test('deactivate → can’t run → reactivate: the card, the rows and the default say so, and the key is kept', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        for (const name of [EXEC.sonnet, EXEC.opus]) await createOrgExecutor(page, { name, connectionId: id });
+        await page.goto('/settings/providers');
+        await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
+        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+
+        // The confirmation names what stops and warns about the default.
+        await menuAction(page, `provider ${NAMES.org}`, 'Deactivate');
+        const confirm = page.getByRole('dialog');
+        await expect(confirm).toContainText(EXEC.sonnet);
+        await expect(confirm).toContainText(EXEC.opus);
+        await expect(confirm).toContainText('A default executor is on it');
+        await confirm.getByRole('button', { name: 'Deactivate' }).click();
+        await expect(confirm).toHaveCount(0);
+
+        const provider = card(page, NAMES.org);
+        await expect(provider).toContainText('Deactivated');
+        await expect(provider).toContainText('The key is kept');
+        await expect(row(page, NAMES.org, EXEC.opus)).toContainText('Can’t run');
+        await expect(defaults(page, 'Organization default')).toContainText(
+            `Can’t run: provider ${NAMES.org} is deactivated.`
+        );
+        await page.screenshot({ path: `${SHOTS}/settings-providers-deactivated.png`, fullPage: true });
+
+        // Its executors cannot be made a default: listed, disabled, with the reason.
+        await trigger(page, `executor ${EXEC.opus}`).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+        await trigger(page, `executor ${EXEC.opus}`).click();
+        const item = page.getByRole('menu').getByRole('menuitem', { name: /^Make my default/ });
+        await expect(item).toHaveAttribute('aria-disabled', 'true');
+        await expect(item).toContainText(`provider ${NAMES.org} is deactivated`);
+        await page.keyboard.press('Escape');
+
+        // Reactivating gives everything back; the stored state agrees after a reload.
+        await provider.getByRole('button', { name: 'Reactivate' }).click();
+        await expect(provider).not.toContainText('Deactivated');
+        await expect(row(page, NAMES.org, EXEC.opus)).not.toContainText('Can’t run');
+        await page.reload();
+        await expect(row(page, NAMES.org, EXEC.opus)).toBeVisible();
+        await expect(card(page, NAMES.org)).not.toContainText('Deactivated');
+        await expect(defaults(page, 'Organization default')).not.toContainText('Can’t run');
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('Move and remove: an unreadable target is an error with Retry, then the executors move and the provider goes', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        // A subscription token has no models to read, so the real move needs no provider call.
+        await createConnection(page, {
+            scope: 'org',
+            name: NAMES.spare,
+            provider: 'subscription',
+            key: 'sk-ant-oat01-e2e-px',
+        });
+        for (const name of [EXEC.sonnet, EXEC.opus]) await createOrgExecutor(page, { name, connectionId: id });
+        await page.goto('/settings/providers');
+
+        await menuAction(page, `provider ${NAMES.org}`, 'Remove');
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toContainText(EXEC.sonnet);
+        await expect(dialog).toContainText(EXEC.opus);
+        await expect(dialog.getByRole('button', { name: /^Move them to/ })).toContainText(NAMES.spare);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-move-and-remove.png` });
+
+        // The board cannot read the target's models: nothing moved, an error, and Retry.
+        await page.route('**/api/provider-connections/*/move-and-remove', (route) =>
+            route.fulfill({
+                status: 503,
+                json: { error: 'The target’s models could not be read, so nothing was moved. Try again.' },
+            })
+        );
+        await dialog.getByRole('button', { name: 'Move and remove' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('nothing was moved');
+        await page.unroute('**/api/provider-connections/*/move-and-remove');
+        await dialog.getByRole('button', { name: 'Retry' }).click();
+        await expect(dialog).toHaveCount(0);
+
+        await expect(card(page, NAMES.org)).toHaveCount(0);
+        await expect(row(page, NAMES.spare, EXEC.sonnet)).toBeVisible();
+        await expect(row(page, NAMES.spare, EXEC.opus)).toBeVisible();
+        await expect(
+            page.getByRole('status').filter({ hasText: `Moved 2 executors to “${NAMES.spare}”` })
+        ).toBeVisible();
+    } finally {
+        await cleanUp(page);
     }
 });

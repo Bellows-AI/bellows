@@ -40,11 +40,13 @@ export function ProvidersBody({
     const groups = providerGroups(data, connections, filter);
     const everyRow = providerGroups(data, connections, 'all').flatMap((group) => group.executors);
     const defaultRow = (id: string | null): ExecutorRowView | null => everyRow.find((row) => row.id === id) ?? null;
+    // A default whose provider cannot run is told on its card (the amber default); the rest is the executor's own state.
     const unusable = data.defaultExecutor?.unusable;
+    const ownState = unusable === 'suspended' || unusable === 'missing' ? unusable : null;
     return (
         <>
-            {unusable ? (
-                <StateNote state="error">{unusableDefaultNote(data.defaultExecutor?.name ?? '', unusable)}</StateNote>
+            {ownState ? (
+                <StateNote state="error">{unusableDefaultNote(data.defaultExecutor?.name ?? '', ownState)}</StateNote>
             ) : null}
             <DefaultsStrip
                 mine={defaultRow(myDefaultId(data))}
