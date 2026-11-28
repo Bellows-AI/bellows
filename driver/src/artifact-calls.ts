@@ -20,7 +20,7 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const ERROR_BODY_PREVIEW_LENGTH = 200;
 
-/** Copied from core/src/error-codes.ts, for the same reason as ./http.ts. */
+/** Copied from core/src/error-codes/, for the same reason as ./http.ts. */
 const ARTIFACT_CONFLICT_CODE = 'ARTIFACT_CONFLICT';
 
 /** A chunk 409, with the recorded chunk's length and digest when the board named them. */

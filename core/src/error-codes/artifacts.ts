@@ -1,0 +1,8 @@
+/** Error codes of the artifacts domain; composed into ERROR_CODES by ../error-codes.ts. */
+export const ARTIFACTS_ERROR_CODES = {
+    ARTIFACT_CONFLICT: 'ARTIFACT_CONFLICT',
+    ARTIFACT_CORRUPT: 'ARTIFACT_CORRUPT',
+    ARTIFACT_REFUSED: 'ARTIFACT_REFUSED',
+    ARTIFACTS_UNAVAILABLE: 'ARTIFACTS_UNAVAILABLE',
+    BAD_ARTIFACT: 'BAD_ARTIFACT',
+} as const;
