@@ -14,7 +14,9 @@ describe('buildApp route table', () => {
         const config = testConfig();
         const app = track(await buildApp({ config, orgs: staticRegistry({ config }), version: '1.2.3' }));
         await app.ready();
-        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot('./__snapshots__/app-routes.bare.txt');
+        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot(
+            './__snapshots__/app-routes.bare.txt'
+        );
     });
 
     it('registers the same routes with an auth store', async () => {
@@ -23,6 +25,8 @@ describe('buildApp route table', () => {
             await buildApp({ config, orgs: staticRegistry({ config }), auth: memoryAuthStore(), version: '1.2.3' })
         );
         await app.ready();
-        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot('./__snapshots__/app-routes.auth.txt');
+        await expect(app.printRoutes({ commonPrefix: false })).toMatchFileSnapshot(
+            './__snapshots__/app-routes.auth.txt'
+        );
     });
 });

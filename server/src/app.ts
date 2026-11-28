@@ -1,10 +1,9 @@
 import type { IntegrationProvider } from '@factory-ai/core';
-import Fastify from 'fastify';
 import type { FastifyBaseLogger, FastifyInstance, FastifyServerOptions } from 'fastify';
+import { createBaseApp } from './app-base.js';
+import { registerJobsArea } from './areas/jobs.js';
 import type { DriverCredentialStore } from './auth/driver-credentials.js';
 import type { GitHubIdentityClient } from './auth/github.js';
-import { registerAuth } from './auth/plugin.js';
-import { registerRequestRateLimit, trustProxyOf } from './auth/request-limits.js';
 import type { OAuthStore } from './auth/oauth-store.js';
 import type { MembershipReader } from './auth/membership.js';
 import type { AuthStore } from './auth/store.js';
@@ -14,19 +13,15 @@ import { createCimdFetcher } from './oauth/cimd-fetch.js';
 import { createClientResolver } from './oauth/client-resolver.js';
 import { oauthRoutes } from './routes/oauth.js';
 import type { InstallationRepo } from './github/app-client.js';
-import { UNMATCHED_ROUTE } from './log.js';
-import { registerRouteSpanHook } from './otel-scrub.js';
 import type { ServerMetrics } from './metrics.js';
 import type { OrgRegistry } from './orgs.js';
 import type { AgentTitle } from './db/agent-title.js';
 import { agentTitleRoutes } from './routes/agent-title.js';
-import { errorHandler } from './routes/error-handler.js';
 import type { AttemptOfLease, PairMatches } from './db/attempt-of-lease.js';
 import type { IntegrationRuntime } from './integrations/integration-recovery.js';
 import { combineRegistrations } from './integrations/provider-registry.js';
 import { batchRoutes } from './routes/batches/batches.js';
 import type { UploadCapabilityStore } from './attachments/upload-capability-store.js';
-import { attachmentRoutes } from './routes/attachments.js';
 import { connectionRoutes, type DestroyRevokedSecret } from './routes/connections.js';
 import { type ConnectionListing, connectionCredentialRoutes } from './routes/connection-credential.js';
 import type { OperationReceipts } from './db/operation-receipts.js';
@@ -51,9 +46,6 @@ import { authRoutes } from './routes/auth.js';
 import { envRoutes } from './routes/env.js';
 import { healthRoutes } from './routes/health.js';
 import { ingestRoutes } from './routes/ingest.js';
-import { registerTitleRoute } from './routes/jobs/job-handlers-title.js';
-import { preflightRoutes } from './routes/jobs/job-preflight.js';
-import { jobRoutes } from './routes/jobs/jobs.js';
 import { repoRoutes } from './routes/repos.js';
 import { skillRoutes } from './routes/skills.js';
 import { skillStoreRoutes } from './routes/skills-store.js';
@@ -71,21 +63,6 @@ import { skillCatalog } from './skills.js';
 import { readVersion } from './version.js';
 
 const HTTP_NOT_FOUND = 404;
-const MS_PER_SECOND = 1000;
-
-/** Fastify takes a logger instance or logger options, never both. */
-const loggingOf = (
-    instance: FastifyBaseLogger | undefined,
-    options: NonNullable<FastifyServerOptions['logger']>
-): Pick<FastifyServerOptions, 'logger' | 'loggerInstance'> =>
-    instance ? { loggerInstance: instance } : { logger: options };
-
-declare module 'fastify' {
-    interface FastifyRequest {
-        /** Aborted when the app begins to close: a long-poll answers its timeout-shaped result at once. */
-        readonly closing: AbortSignal;
-    }
-}
 
 export interface AppDeps {
     config: AppConfig;
@@ -203,27 +180,6 @@ export interface AppDeps {
     uploadCapabilities?: UploadCapabilityStore | undefined;
     /** The provider key check; with it `POST /api/model-setup/verify` exists. main.ts builds it for the deployment mode. */
     providerKeys?: ProviderKeys | undefined;
-}
-
-// Set as a response header rather than a <meta> tag so dev can allow the Vite HMR
-// websocket without a different index.html.
-export function csp(dev: boolean): string {
-    const connect = dev ? "'self' ws:" : "'self'";
-    return [
-        "default-src 'none'",
-        "script-src 'self'",
-        "style-src 'self'",
-        `connect-src ${connect}`,
-        // avatars.githubusercontent.com is where GitHub serves the profile pictures the user menu
-        // and settings page render. One pinned host, never a wildcard. blob: is the composer chip's
-        // thumbnail of a chosen file (an object URL); images only, never scripts.
-        "img-src 'self' data: blob: https://avatars.githubusercontent.com",
-        "font-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        // Nothing embeds the SPA; the consent screen must never be framed.
-        "frame-ancestors 'none'",
-    ].join('; ');
 }
 
 /**
@@ -404,57 +360,20 @@ export async function buildApp({
     loggerInstance,
     logger = false,
 }: AppDeps): Promise<FastifyInstance> {
-    const app = Fastify({ ...loggingOf(loggerInstance, logger), trustProxy: trustProxyOf(config.trustedProxies) });
-    app.setErrorHandler(errorHandler);
-
-    // Aborted the moment `app.close()` begins, before it waits for the open requests: the long-polls (settle, batch
-    // settle, the MCP waits) read it as `request.closing` and answer at once instead of holding the close up to
-    // their timeout (docs/architecture.md).
-    const closing = new AbortController();
-    app.decorateRequest('closing', { getter: () => closing.signal });
-    app.addHook('preClose', async () => closing.abort());
-
-    const header = csp(config.webRoot === null);
-    app.addHook('onSend', async (_request, reply) => {
-        reply.header('Content-Security-Policy', header);
-        reply.header('X-Frame-Options', 'DENY');
-        reply.header('X-Content-Type-Options', 'nosniff');
-        reply.header('Referrer-Policy', 'no-referrer');
+    const app = await createBaseApp({
+        config,
+        auth,
+        orgOfLease,
+        orgOfIngest,
+        orgOfJob,
+        orgOfReclaim,
+        driverCredentials,
+        oauth,
+        metrics,
+        loggerInstance,
+        logger,
+        now,
     });
-
-    registerRouteSpanHook(app);
-
-    // On the root instance, before any route: a hook inside an encapsulated plugin would miss every
-    // route registered beside it. The pattern is the label, so a raw id never becomes a series.
-    if (metrics) {
-        app.addHook('onResponse', async (request, reply) => {
-            const route = request.is404 ? UNMATCHED_ROUTE : request.routeOptions.url;
-            metrics.request(
-                request.method,
-                route ?? UNMATCHED_ROUTE,
-                reply.statusCode,
-                reply.elapsedTime / MS_PER_SECOND
-            );
-        });
-    }
-
-    // Before every route, so nothing can be registered ahead of the wall by accident. Without a
-    // store the property is still decorated, so `request.auth` reads the same everywhere rather than
-    // being absent in one configuration and null in another.
-    if (auth) {
-        await registerAuth(app, {
-            config,
-            store: auth,
-            orgOfLease,
-            orgOfIngest,
-            orgOfJob,
-            orgOfReclaim,
-            driverCredentials,
-            oauth,
-        });
-        // After the auth hook, whose principal it counts.
-        registerRequestRateLimit(app, { config, now });
-    } else app.decorateRequest('auth', null);
 
     await app.register(healthRoutes(ready));
     await app.register(versionRoutes(version));
@@ -479,20 +398,7 @@ export async function buildApp({
     await app.register(statsRoutes(config, orgs, auth, now));
     await app.register(repoRoutes({ config, orgs }));
     if (store) await app.register(ingestRoutes(store, orgs));
-    // The board and the workflow definitions it resolves against: per-org runtimes, the routes
-    // answering 503 for an org the registry has no store for — the same bargain as the env routes.
-    await app.register(jobRoutes({ orgs, ...(metrics ? { claimPoll: metrics.claimPoll } : {}) }));
-    registerTitleRoute(app, orgs);
-    await app.register(preflightRoutes(orgs));
-    await app.register(
-        attachmentRoutes({
-            orgs,
-            maxInFlight: attachmentMaxInFlight,
-            uploads: uploadCapabilities,
-            requireBinding: config.auth.mode !== 'none',
-            origin: config.mcp.enabled ? new URL(config.mcp.resource).origin : null,
-        })
-    );
+    await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities });
     await app.register(taskRoutes({ orgs }));
     await app.register(workflowRoutes({ orgs }));
     // Batch plans (059): like the routes above, 503 for an org whose runtime carries no batch store.

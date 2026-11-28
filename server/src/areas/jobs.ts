@@ -1,0 +1,34 @@
+import type { FastifyInstance } from 'fastify';
+import type { AppDeps } from '../app.js';
+import { attachmentRoutes } from '../routes/attachments.js';
+import { registerTitleRoute } from '../routes/jobs/job-handlers-title.js';
+import { preflightRoutes } from '../routes/jobs/job-preflight.js';
+import { jobRoutes } from '../routes/jobs/jobs.js';
+
+/**
+ * The board and the routes that hang off a job: the job routes, the title write, the preflight and the attachment
+ * uploads. Per-org runtimes, the routes answering 503 for an org the registry has no store for.
+ */
+export async function registerJobsArea(
+    app: FastifyInstance,
+    {
+        config,
+        orgs,
+        metrics,
+        attachmentMaxInFlight,
+        uploadCapabilities,
+    }: Pick<AppDeps, 'config' | 'orgs' | 'metrics' | 'attachmentMaxInFlight' | 'uploadCapabilities'>
+): Promise<void> {
+    await app.register(jobRoutes({ orgs, ...(metrics ? { claimPoll: metrics.claimPoll } : {}) }));
+    registerTitleRoute(app, orgs);
+    await app.register(preflightRoutes(orgs));
+    await app.register(
+        attachmentRoutes({
+            orgs,
+            maxInFlight: attachmentMaxInFlight,
+            uploads: uploadCapabilities,
+            requireBinding: config.auth.mode !== 'none',
+            origin: config.mcp.enabled ? new URL(config.mcp.resource).origin : null,
+        })
+    );
+}
