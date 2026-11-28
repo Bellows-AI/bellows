@@ -57,7 +57,7 @@ describe('settings overview rows', () => {
             '/settings/organization',
             '/settings/workspace',
             '/settings/repos',
-            '/settings/executors',
+            '/settings/providers',
             '/settings/organization',
         ]);
         const general = groups[0]!.closest('section')!;
@@ -70,7 +70,7 @@ describe('settings overview rows', () => {
             Organization: '/settings/organization',
             Workspace: '/settings/workspace',
             Repositories: '/settings/repos',
-            Executors: '/settings/executors',
+            'Providers and executors': '/settings/providers',
             Environment: '/settings/organization',
         };
         for (const [name, to] of Object.entries(routes)) {

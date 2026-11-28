@@ -8,12 +8,11 @@ import type { UseRepos } from '../src/api/useRepos.js';
 import type { UseWorkspace } from '../src/api/useWorkspace.js';
 import type { Session } from '../src/api/useSession.js';
 import { ENV_ADMIN_NOTE } from '../src/panels/EnvVarsSection.js';
-import { SettingsExecutorsPage } from '../src/pages/SettingsExecutorsPage.js';
+import { SettingsProvidersPage } from '../src/pages/SettingsProvidersPage.js';
 import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
 import { SettingsWorkflowsPage } from '../src/pages/SettingsWorkflowsPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
-import { EXECUTOR_SCOPE } from '../src/workspace/executors.js';
 import { expectNoPlaceholder, memberSession } from './fixtures.js';
 
 /**
@@ -100,7 +99,7 @@ const render = (
                         <Route path="organization" element={<SettingsOrganizationPage />} />
                         <Route path="workspace" element={<SettingsWorkspacePage />} />
                         <Route path="repos" element={<SettingsRepositoriesPage />} />
-                        <Route path="executors" element={<SettingsExecutorsPage />} />
+                        <Route path="providers" element={<SettingsProvidersPage />} />
                         <Route path="workflows" element={<SettingsWorkflowsPage />} />
                     </Route>
                 </Route>
@@ -271,6 +270,7 @@ describe('Settings workspace page', () => {
                     executors: [],
                     orgExecutors: [],
                     defaultExecutor: null,
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
             env: { loading: false, data: { org: [], workspace: [], repos: [] } },
@@ -305,6 +305,7 @@ describe('Settings workspace page', () => {
                     executors: [],
                     orgExecutors: [],
                     defaultExecutor: null,
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
         });
@@ -320,6 +321,7 @@ describe('Settings workspace page', () => {
                     executors: [],
                     orgExecutors: [],
                     defaultExecutor: null,
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
             env: { loading: false, error: 'The environment request failed' },
@@ -327,103 +329,6 @@ describe('Settings workspace page', () => {
         expect(html).toContain('The environment request failed');
         expect(html).not.toContain('env-editor');
         expect(html).not.toContain('No variables yet.');
-    });
-});
-
-describe('Settings executors page', () => {
-    it('says it is loading until the workspace poll answers, executors riding that poll', () => {
-        const html = render('/settings/executors');
-        expect(html).toContain('Loading your workspace…');
-        expect(html).toContain(EXECUTOR_SCOPE);
-        expectNoPlaceholder(html);
-    });
-
-    it('scopes the list, carries the guidance, and marks the resolved default', () => {
-        const html = render('/settings/executors', {
-            workspace: {
-                loading: false,
-                data: {
-                    executors: [
-                        {
-                            id: 'e-main',
-                            name: 'main',
-                            suspended: false,
-                            type: 'claude-code',
-                            createdAt: '2026-09-01T00:00:00.000Z',
-                            gateFixRounds: 3,
-                        },
-                        {
-                            id: 'e-oc',
-                            name: 'oc',
-                            suspended: false,
-                            type: 'opencode',
-                            createdAt: '2026-09-02T00:00:00.000Z',
-                            gateFixRounds: 3,
-                        },
-                    ],
-                    orgExecutors: [
-                        {
-                            id: 'org-1',
-                            name: 'team-runner',
-                            type: 'claude-code',
-                            createdAt: '2026-09-03T00:00:00.000Z',
-                            suspended: false,
-                            runnerClass: null,
-                        },
-                    ],
-                    defaultExecutor: { scope: 'user', name: 'main' },
-                },
-            },
-        });
-        expect(html).toContain('page-header-description');
-        expect(html).toContain('My workspace<span class="count">2</span>');
-        // The resolved default names the personal row: that one carries the tag (issue 391's
-        // preference shape, the old isDefault flag's successor).
-        expect(html.match(/<span class="pill">Default<\/span>/g)?.length).toBe(1);
-        // The organization panel renders below the personal one, with the shared profile.
-        expect(html).toContain('Organization<span class="count">1</span>');
-        expect(html).toContain('team-runner');
-        expect(html).toContain('Add executor');
-        // The save announcement's region is mounted before any save, so the sentence is heard
-        // when it arrives (issue 261).
-        expect(html).toMatch(/<p class="muted" role="status"><\/p>/);
-    });
-
-    it('the executor guidance renders once, inside a disclosure', () => {
-        const html = render('/settings/executors', {
-            workspace: {
-                loading: false,
-                data: { executors: [], orgExecutors: [], defaultExecutor: null },
-            },
-        });
-        expect(html.match(/Each task runs with its selected executor/g)?.length).toBe(1);
-        expect(html).toMatch(
-            /<details[^>]*><summary[^>]*>About executors<\/summary>[\s\S]*Each task runs with its selected executor/
-        );
-        // The page header no longer owns an Add: each scope head does.
-        expect(html).not.toMatch(/class="primary"[^>]*>Add executor/);
-    });
-
-    it('renders no list after a failed workspace read — the error is the whole story', () => {
-        // "No personal executors configured" beside an error would claim a fact about the
-        // workspace the request never delivered.
-        const html = render('/settings/executors', {
-            workspace: { loading: false, error: 'The workspace request failed' },
-        });
-        expect(html).toContain('The workspace request failed');
-        expect(html).not.toContain('No personal executors configured');
-        expect(html).not.toContain('Add executor');
-        expect(html).toMatch(/<p class="state-note error" role="alert">The workspace request failed/);
-    });
-
-    it('fetches nothing on mount — the config read belongs to the dialog open, not the page', () => {
-        // Stubbed at the global the page would fetch through: a static render runs no effects,
-        // and nothing else in these components fetches at module scope.
-        const fetch = vi.fn();
-        vi.stubGlobal('fetch', fetch);
-        render('/settings/executors');
-        expect(fetch).not.toHaveBeenCalled();
-        vi.unstubAllGlobals();
     });
 });
 
@@ -588,6 +493,7 @@ describe('settings scope context (issue 182 invariants)', () => {
                     executors: [],
                     orgExecutors: [],
                     defaultExecutor: null,
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
             env: { loading: false, data: envData },
@@ -615,7 +521,7 @@ describe('settings page headers', () => {
         ['/settings/organization', 'Organization'],
         ['/settings/workspace', 'Workspace'],
         ['/settings/repos', 'Repositories'],
-        ['/settings/executors', 'Executors'],
+        ['/settings/providers', 'Providers and executors'],
         ['/settings/workflows', 'Workflows'],
     ])('%s carries one h1 naming the section, under the Settings eyebrow', (path, title) => {
         const html = render(path);
@@ -628,31 +534,15 @@ describe('settings page headers', () => {
     it('leaves no inner heading restating the page title', () => {
         expect(render('/settings/organization')).not.toContain('<h2>Organization</h2>');
         expect(render('/settings/workspace')).not.toContain('<h2>Workspace</h2>');
-        expect(render('/settings/executors')).not.toContain('<h2>Executors</h2>');
         expect(render('/settings/repos')).not.toContain('<h2>Repositories</h2>');
         // The repositories page names its list by label, not by a heading that would restate the title.
         expect(render('/settings/repos')).toContain('aria-label="Tracked repositories"');
-    });
-
-    it('puts Add executor in the My workspace head, not the page header', () => {
-        const html = render('/settings/executors', {
-            workspace: {
-                loading: false,
-                data: {
-                    executors: [],
-                    orgExecutors: [],
-                    defaultExecutor: null,
-                },
-            },
-        });
-        expect(html).not.toContain('page-header-actions');
-        expect(html).toMatch(/<div class="panel-head"><h2>My workspace[\s\S]*?Add executor<\/button><\/div>/);
     });
 });
 
 describe('draft return banner', () => {
     it('offers the way back to the composer on both pages the composer links to', () => {
-        for (const page of ['executors', 'repos']) {
+        for (const page of ['providers', 'repos']) {
             const html = render(`/settings/${page}?return=/tasks/new`);
             expect(html, page).toContain('You have a task draft in progress.');
             expect(html, page).toContain('href="/tasks/new"');
@@ -660,7 +550,7 @@ describe('draft return banner', () => {
     });
 
     it('stays out of the way without the return parameter', () => {
-        for (const page of ['executors', 'repos']) {
+        for (const page of ['providers', 'repos']) {
             expect(render(`/settings/${page}`), page).not.toContain('task draft in progress');
         }
     });

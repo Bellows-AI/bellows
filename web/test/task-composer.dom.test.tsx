@@ -40,6 +40,7 @@ const workspace: WorkspacePayload = {
     ],
     orgExecutors: [],
     defaultExecutor: { scope: 'user', name: 'e2e-executor' },
+    defaults: { userExecutorId: null, orgExecutorId: null },
 };
 
 function openComposer(

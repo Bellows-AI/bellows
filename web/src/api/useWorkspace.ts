@@ -12,6 +12,8 @@ export interface ExecutorConnectionFields {
     providerConnectionId?: string | null;
     /** Why the provider migration suspended the row (no connection could be chosen for it); null otherwise. */
     suspendedReason?: string | null;
+    /** The configured `model` (never the configuration itself); null when the profile names none. */
+    model?: string | null;
     providerConnectionName?: string | null;
     providerConnectionProvider?: ModelProvider | null;
     providerConnectionScope?: ProviderConnectionScope | null;
@@ -78,6 +80,15 @@ export type ExecutorConfigsRead =
     | { ok: true; executors: WorkspaceExecutorFull[]; runnerClasses: RunnerClassOption[] }
     | { ok: false; error: string };
 
+/**
+ * The configured defaults by profile id, apart from the resolved one: the resolved default falls back to the
+ * organization's, so only these say whether the member chose a profile themselves — the organization's own included.
+ */
+export interface ConfiguredDefaults {
+    userExecutorId: string | null;
+    orgExecutorId: string | null;
+}
+
 export interface WorkspacePayload {
     executors: WorkspaceExecutor[];
     /** The organization's profiles, selection metadata only (issue 391). */
@@ -87,6 +98,7 @@ export interface WorkspacePayload {
      * server's deterministic fallback. Null when nothing is selectable.
      */
     defaultExecutor: DefaultExecutor | null;
+    defaults: ConfiguredDefaults;
 }
 
 export interface UseWorkspace {
@@ -116,10 +128,12 @@ export interface UseWorkspace {
      * profile or anyone else's default.
      */
     setDefaultExecutor: (id: string) => Promise<string | null>;
+    /** Clears the member's own default; the organization's applies again. */
+    clearDefaultExecutor: () => Promise<string | null>;
     /**
      * The whole executor list with configs — the read the dialog opens with. Never part of the
      * poll: the payload holds the credentials the member pasted, so it is fetched once per dialog
-     * open instead.
+     * open (the poll carries each row's `model` alone) instead.
      */
     listExecutorConfigs: () => Promise<ExecutorConfigsRead>;
     refresh: () => void;
@@ -192,6 +206,14 @@ export const listExecutorConfigs = async (): Promise<ExecutorConfigsRead> => {
 export const putDefaultExecutor = (id: string): Promise<{ ok: true } | { ok: false; error: string }> =>
     putJson('/api/workspace/executors/default', { executorId: id }, 'Could not save the default executor');
 
+/** Clears the member's own default, so the organization's applies. */
+export const deleteDefaultExecutor = (): Promise<{ ok: true } | { ok: false; error: string }> =>
+    request('/api/workspace/executors/default', {
+        method: 'DELETE',
+        verb: 'Could not clear your default executor',
+        empty: true,
+    }).then((result) => (result.ok ? { ok: true as const } : { ok: false as const, error: result.error }));
+
 export function useWorkspace(): UseWorkspace {
     const [data, setData] = useState<WorkspacePayload | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -261,6 +283,15 @@ export function useWorkspace(): UseWorkspace {
         [start]
     );
 
+    const clearDefaultExecutor = useCallback(async (): Promise<string | null> => {
+        const result = await deleteDefaultExecutor();
+        if (result.ok) {
+            start();
+            return null;
+        }
+        return result.error;
+    }, [start]);
+
     return {
         data,
         loading,
@@ -270,6 +301,7 @@ export function useWorkspace(): UseWorkspace {
         removeExecutor,
         suspendExecutor,
         setDefaultExecutor,
+        clearDefaultExecutor,
         listExecutorConfigs,
         refresh: start,
     };

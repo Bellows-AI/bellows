@@ -68,7 +68,7 @@ function board({
     const setup: Session['setup'] = { completed: false, done: ['provider'], skipped: ['tools'] };
     const calls = stubFetch((call: FetchCall) => {
         const { method, url } = call;
-        if (url === '/api/auth/me') return memberSession({ setup: { ...setup } });
+        if (url === '/api/auth/me') return memberSession({ role: 'admin', setup: { ...setup } });
         if (url === PROVIDER_CONNECTIONS_URL && providerFails) return { status: 500 };
         if (url === '/api/org/executors') return orgConfigRead('claude-sonnet-5-5');
         const read = workspaceReads(call, space, set.connections);
@@ -306,6 +306,27 @@ describe('the Ready summary on a read it could not confirm', () => {
         await user.click(repos.getByRole('button', { name: 'Retry repositories' }));
         expect(await repos.findByText('acme · 1 selected')).toBeTruthy();
         expect(calls.filter((c) => c.url === '/api/repos').length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('says a suspended executor with no provider has none, with the reason, not "connection not visible"', async () => {
+        const [org] = set.workspace.orgExecutors;
+        board({
+            space: {
+                ...set.workspace,
+                orgExecutors: [
+                    {
+                        ...org!,
+                        providerConnectionId: null,
+                        suspended: true,
+                        suspendedReason: 'Its provider could not be chosen.',
+                    },
+                ],
+            },
+        });
+        renderApp('/onboarding/ready');
+        const provider = await row('Provider');
+        expect(await provider.findByText(/No provider · Its provider could not be chosen\./)).toBeTruthy();
+        expect(provider.queryByText(/not visible to you/)).toBeNull();
     });
 
     it('a failed provider or tracker read offers Retry, never a verdict', async () => {

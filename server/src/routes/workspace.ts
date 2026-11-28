@@ -140,6 +140,7 @@ function personalRow(row: ExecutorProfile, visible?: ReadonlyMap<string, Provide
         gateFixRounds: row.gateFixRounds,
         suspended: row.suspended,
         suspendedReason: row.suspendedReason,
+        model: row.model ?? null,
         providerConnectionId: row.providerConnectionId,
         ...connectionFields(row, visible),
     };
@@ -255,18 +256,20 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
                       resolvedOrUnusable(executors, caller.user.id),
                       visibleConnections(rt.providerConnections, caller.user.id),
                       executors.selectedDefault(null),
+                      executors.selectedDefault(caller.user.id),
                   ])
-                : ([[], [], null, new Map(), null] as [
+                : ([[], [], null, new Map(), null, null] as [
                       ExecutorProfile[],
                       ExecutorProfile[],
                       ResolvedDefault | ConfiguredDefaultUnusableError | null,
                       ReadonlyMap<string, ProviderConnectionMeta>,
                       DefaultSelection | null,
+                      DefaultSelection | null,
                   ])
     );
     if (!loaded.ok) return reply;
 
-    const [executorRows, orgExecutorRows, resolvedOrRefused, visible, orgDefault] = loaded.value;
+    const [executorRows, orgExecutorRows, resolvedOrRefused, visible, orgDefault, userDefault] = loaded.value;
     const unusable = resolvedOrRefused instanceof ConfiguredDefaultUnusableError ? resolvedOrRefused : null;
     const resolved = resolvedOrRefused instanceof ConfiguredDefaultUnusableError ? null : resolvedOrRefused;
 
@@ -283,6 +286,7 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
             createdAt: row.createdAt,
             suspended: row.suspended,
             suspendedReason: row.suspendedReason,
+            model: row.model ?? null,
             runnerClass: row.runnerClass,
             // Whether the organization's configured default names this row: the admin's Clear action reads it.
             orgDefault: orgDefault?.executorId === row.id,
@@ -302,6 +306,9 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
                     visible
                 )
               : null,
+        // The configured defaults by profile id, apart from the resolved one above: the resolved default falls back to the
+        // organization's, so only these say whether the member chose a profile themselves, even the organization's own.
+        defaults: { userExecutorId: userDefault?.executorId ?? null, orgExecutorId: orgDefault?.executorId ?? null },
         // False where this board has no executor store: the empty lists above are then "nothing was read",
         // which a client that must not report a confirmed "none" (the MCP list_executors tool) can tell apart.
         executorsAvailable: executors !== undefined,

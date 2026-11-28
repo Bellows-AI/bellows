@@ -39,12 +39,16 @@ const FORM_PURPOSE =
 function SetUpBanner({
     executor,
     detail,
+    detailError,
+    onRetryDetail,
     orgName,
     onAdd,
     onReplace,
 }: {
     executor: DefaultExecutor;
     detail: ExecutorDetail | null;
+    detailError: string | null;
+    onRetryDetail: () => void;
     orgName: string;
     onAdd: () => void;
     onReplace: (() => void) | null;
@@ -74,6 +78,14 @@ function SetUpBanner({
                         ? 'It is suspended, so tasks cannot run on it until it is resumed in Settings.'
                         : 'You can start right away.'}
                 </p>
+                {detailError ? (
+                    <>
+                        <StateNote state="error">{detailError}</StateNote>
+                        <button type="button" className="tertiary" onClick={onRetryDetail}>
+                            Retry
+                        </button>
+                    </>
+                ) : null}
                 <p className="muted">
                     <button type="button" className="tertiary" onClick={onAdd}>
                         Add another provider
@@ -210,7 +222,7 @@ function rotateView(
 function setUpView(
     ctx: Context,
     picked: Mode,
-    { executor: current, detail }: Extract<DefaultExecutorRead, { state: 'set' }>
+    { executor: current, detail, detailError, retryDetail }: Extract<DefaultExecutorRead, { state: 'set' }>
 ): View {
     const orgName = ctx.session?.organization.name ?? 'The organization';
     const purpose = `Your tasks run on an executor: an agent on a provider connection. ${
@@ -228,6 +240,8 @@ function setUpView(
             <SetUpBanner
                 executor={current}
                 detail={detail}
+                detailError={detailError}
+                onRetryDetail={retryDetail}
                 orgName={orgName}
                 onAdd={() => ctx.setMode('form')}
                 onReplace={replaceable ? () => ctx.setMode('rotate') : null}
@@ -250,7 +264,7 @@ export function OnboardingProviderPage() {
     const { session, error: sessionError } = useSession();
     const workspace = useWorkspace();
     const connections = useProviderConnections();
-    const read = useDefaultExecutor(workspace, connections);
+    const read = useDefaultExecutor(workspace, connections, session?.role === ADMIN_ROLE);
     const setup = useSetupSubmit();
     const connection = useProviderConnection(session);
     const executor = useExecutorDraft(connection.provider, connection.check.models);

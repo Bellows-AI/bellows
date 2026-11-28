@@ -70,7 +70,7 @@ export interface GuidedExecutorInput {
     /**
      * The credential the profile carries: a pasted key, a `stored-credential:` marker kept from the
      * row, or the `{env:NAME}` reference the board resolves at claim. Empty: the config carries no
-     * key, and the run uses the key connected in Settings → Model.
+     * key, and the run uses the key of the provider the executor runs on.
      */
     key: string;
     /** The endpoint's base URL, where the provider takes one. */
@@ -123,7 +123,7 @@ export function guidedExecutorConfig(input: GuidedExecutorInput): Record<string,
     // stands even when empty and the save refuses it.
     if (provider === 'openai-compatible') return guidedCompatibleConfig(model, key, baseUrl, modelId);
     const id = OPENCODE_PROVIDER_ID[provider];
-    // Without a key the run uses the one connected in Settings → Model; a base URL still travels, so
+    // Without a key the run uses the one of the provider the executor runs on; a base URL still travels, so
     // a member's own gateway works on it (cloud refuses the redirect until a key of theirs stands
     // with it, as it would for a hand-written one).
     if (key === '')

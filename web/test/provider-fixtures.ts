@@ -15,7 +15,12 @@ export const SETUP_URL = '/api/provider-connections/setup';
 export const VERIFY_URL = '/api/provider-connections/verify';
 
 /** Nothing configured: no default executor, no rows. */
-export const BARE_WORKSPACE: WorkspacePayload = { executors: [], orgExecutors: [], defaultExecutor: null };
+export const BARE_WORKSPACE: WorkspacePayload = {
+    executors: [],
+    orgExecutors: [],
+    defaultExecutor: null,
+    defaults: { userExecutorId: null, orgExecutorId: null },
+};
 
 const CREATED = '2026-01-02T03:04:05.678Z';
 
@@ -43,6 +48,7 @@ export function orgDefault(
                 },
             ],
             defaultExecutor: { scope: 'org', name },
+            defaults: { userExecutorId: null, orgExecutorId: null },
         },
         connections: [{ ...connection, hasKey: true, cantRun: null }],
     };

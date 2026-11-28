@@ -1,5 +1,6 @@
 import type { ExecutorType, ModelProvider, ProviderConnectionScope } from '@factory-ai/core';
 import { useId, useState } from 'react';
+import { FieldError } from '../components/executor-dialog-parts.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { type SearchRow, SearchSelect } from '../components/SearchSelect.js';
 import { normalizedChoices } from '../workspace/model-catalog.js';
@@ -23,14 +24,30 @@ interface Pick {
     model: string | null;
 }
 
+/** What an existing executor starts the draft from: its agent, model and name, which the draft then keeps. */
+export interface ExecutorStart {
+    agent: ExecutorType;
+    model: string | null;
+    name: string;
+}
+
 /**
  * Part 2's draft: the agent (the provider's first until another is picked), the default model (the provider's first
  * until one is picked or typed) and the executor's name, which follows the two until the member edits it. `models` is
- * what the key check returned.
+ * what the key check returned. `start` seeds an existing executor's own values, so editing one never renames or
+ * re-models it; a pick under another provider replaces them.
  */
-export function useExecutorDraft(provider: ModelProvider, models: readonly string[] | undefined) {
-    const [pick, setPick] = useState<Pick>({ provider, agent: null, model: null });
-    const [nameEdit, setNameEdit] = useState<string | null>(null);
+export function useExecutorDraft(
+    provider: ModelProvider,
+    models: readonly string[] | undefined,
+    start?: ExecutorStart
+) {
+    const [pick, setPick] = useState<Pick>({
+        provider,
+        agent: start?.agent ?? null,
+        model: start?.model ?? null,
+    });
+    const [nameEdit, setNameEdit] = useState<string | null>(start?.name ?? null);
     const agents = providerAgents(provider);
     const own = pick.provider === provider ? pick : { agent: null, model: null };
     const agent = own.agent !== null && agents.includes(own.agent) ? own.agent : (agents[0] as ExecutorType);
@@ -61,10 +78,16 @@ export function ExecutorCard({
     draft,
     scope,
     wait,
+    isDefault = true,
+    nameError = null,
 }: {
     draft: ExecutorDraft;
     scope: ProviderConnectionScope;
     wait: string | null;
+    /** Whether the Default chip shows: always on the onboarding card; the dialogs show it for a default. */
+    isDefault?: boolean;
+    /** Why the name cannot be used, said beside its field and tied to it. */
+    nameError?: string | null;
 }) {
     const ids = useId();
     const { provider, agent, model } = draft;
@@ -77,11 +100,15 @@ export function ExecutorCard({
             : [{ value: text, label: `Use “${text}”`, highlight: false }];
     };
     return (
-        <fieldset className="executor-card" aria-label="Default executor" aria-disabled={locked || undefined}>
+        <fieldset
+            className="executor-card"
+            aria-label={isDefault ? 'Default executor' : 'Executor'}
+            aria-disabled={locked || undefined}
+        >
             <div className="executor-card-head">
                 <ProviderMark provider={provider} decorative />
                 <span className="name">{draft.name || 'Unnamed executor'}</span>
-                <span className="chip default">Default</span>
+                {isDefault ? <span className="chip default">Default</span> : null}
                 <span className="chip">{scope === 'org' ? 'Organization' : 'Personal'}</span>
             </div>
             {wait === null ? null : <p className="wait-note">{wait}</p>}
@@ -127,8 +154,11 @@ export function ExecutorCard({
                     type="text"
                     value={draft.name}
                     disabled={locked}
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? `${ids}-name-error` : undefined}
                     onChange={(event) => draft.setName(event.target.value)}
                 />
+                <FieldError id={`${ids}-name-error`} error={nameError} />
             </div>
         </fieldset>
     );

@@ -1,7 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockExecutors } from './executor.js';
-import { ADVANCED_LABEL, CONFIG_JSON_LABEL, FORMAT_JSON_LABEL } from '../web/src/workspace/executors.js';
+const ADVANCED_LABEL = 'Advanced';
+const CONFIG_JSON_LABEL = 'Configuration JSON';
+const FORMAT_JSON_LABEL = 'Format JSON';
 
 const SHOTS = 'artifacts/ui/json-editor';
 const sample =
@@ -14,10 +16,10 @@ const longConfig = JSON.stringify(
 
 async function openEditor(page: Page) {
     await mockExecutors(page, []);
-    await page.goto('/settings/executors');
-    await page.getByRole('button', { name: 'Add executor' }).click();
+    await page.goto('/settings/providers');
+    await page.getByRole('button', { name: 'Add executor', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add executor' });
-    await dialog.getByLabel('Name', { exact: true }).fill('caret-test');
+    await dialog.getByLabel('Executor name').fill('caret-test');
     await dialog.getByText(ADVANCED_LABEL, { exact: true }).click();
     const input = dialog.getByRole('textbox', { name: CONFIG_JSON_LABEL });
     await input.scrollIntoViewIfNeeded();

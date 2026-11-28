@@ -276,7 +276,7 @@ describe('hasModelKey', () => {
         expect(modelKeyRequired(CLOUD)).toBe(true);
         expect(modelKeyRequired(SELF_HOSTED)).toBe(false);
         expect(NO_MODEL_MESSAGE).toBe(
-            'Connect a model in Settings → Model, or ask an admin to connect one for the organization.'
+            'Connect a provider in Settings → Providers and executors, or ask an admin to connect one for the organization.'
         );
     });
 });

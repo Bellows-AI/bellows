@@ -312,7 +312,7 @@ export function connectionOpenCodeProvider(
 
 /** What a task with no model credential is refused with (`NO_MODEL`), at create, in preflight and at claim. */
 export const NO_MODEL_MESSAGE =
-    'Connect a model in Settings → Model, or ask an admin to connect one for the organization.';
+    'Connect a provider in Settings → Providers and executors, or ask an admin to connect one for the organization.';
 
 /** A task must bring its own model credential in cloud mode. */
 export const modelKeyRequired = (mode: DeploymentMode): boolean => mode === CLOUD;

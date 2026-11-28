@@ -50,7 +50,12 @@ function providerRow(read: DefaultExecutorRead, organization: string | null): Ro
     if (read.state === 'loading') return CHECKING;
     if (read.state === 'error') return { ...UNREAD, retry: read.retry };
     if (read.state === 'none') return { detail: 'Not connected', lamp: 'wait' };
-    const { connection, scope } = read.executor;
+    const { connection, connectionId, scope, suspendedReason } = read.executor;
+    // An executor the provider migration suspended has no connection to show, and says why; one whose connection the
+    // member may not see is another thing.
+    if (!connection && connectionId === null) {
+        return { detail: joined(['No provider', suspendedReason]), lamp: 'wait' };
+    }
     if (!connection) return { detail: 'Its connection is not visible to you', lamp: 'ok' };
     const who = scope === 'org' ? `everyone in ${organization ?? 'the organization'}` : 'only you';
     return {

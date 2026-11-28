@@ -595,7 +595,7 @@ describe('the redesigned composer (#280)', () => {
         const html = renderComposer({ executors: [] });
         const banner = html.slice(html.indexOf('class="banner-bad"'));
         expect(banner).toContain('No executor configured');
-        expect(banner).toContain('href="/settings/executors?return=/tasks/new"');
+        expect(banner).toContain('href="/settings/providers?return=/tasks/new"');
         expect(banner).toContain('Add an executor in Settings');
         expect(html).toContain('id="composer-readiness"');
         expect(startButton(html)).toContain('aria-describedby="composer-readiness"');

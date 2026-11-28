@@ -10,8 +10,8 @@ export interface ProviderCard {
 
 /**
  * The provider choice: one card per provider this deployment offers, a native radio in each, in one radiogroup.
- * The cards are handed in, so the provider step and the executor's guided provider step render the same
- * component over their own catalogs.
+ * The cards are handed in, so every caller (onboarding and the providers page's dialogs) renders the same
+ * component over its own catalog.
  */
 export function ProviderCards({
     ids,

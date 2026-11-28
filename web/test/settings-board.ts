@@ -19,6 +19,9 @@ export interface SettingsBoard {
     installationRepos: InstallationRepo[];
     executors: WorkspaceExecutorFull[];
     orgExecutors: (OrgExecutorFull & { suspended: boolean })[];
+    /** The member's configured default executor (by id, either scope), and the organization's; null is none. */
+    myDefaultId: string | null;
+    orgDefaultId: string | null;
     /** The runner classes the board declares, as `GET /api/workspace/executors` answers them. */
     runnerClasses: RunnerClassOption[];
     connections: ConnectionView[];
@@ -51,6 +54,8 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
         installationRepos: [],
         executors: [],
         orgExecutors: [],
+        myDefaultId: null,
+        orgDefaultId: null,
         runnerClasses: [],
         connections: [],
         providerConnections: [],
@@ -69,7 +74,12 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
 /** A loaded workspace read with nothing configured: no executors of either scope. */
 export const emptyWorkspace = (): { loading: false; data: WorkspacePayload } => ({
     loading: false,
-    data: { executors: [], orgExecutors: [], defaultExecutor: null },
+    data: {
+        executors: [],
+        orgExecutors: [],
+        defaultExecutor: null,
+        defaults: { userExecutorId: null, orgExecutorId: null },
+    },
 });
 
 export const installationRepo = (owner: string, name: string): InstallationRepo => ({
@@ -161,28 +171,61 @@ function session(board: SettingsBoard): Session {
     };
 }
 
-/** The server's fallback: the first active personal profile, else the first active org one. */
+/** The configured default (the member's, else the organization's), else the server's fallback: the first active personal profile, else the first active org one. */
 function defaultExecutor(board: SettingsBoard) {
+    for (const id of [board.myDefaultId, board.orgDefaultId]) {
+        const personal = board.executors.find((row) => row.id === id);
+        if (personal) return { scope: 'user' as const, name: personal.name };
+        const org = board.orgExecutors.find((row) => row.id === id);
+        if (org) return { scope: 'org' as const, name: org.name };
+    }
     const personal = board.executors.find((row) => !row.suspended);
     if (personal) return { scope: 'user' as const, name: personal.name };
     const org = board.orgExecutors.find((row) => !row.suspended);
     return org ? { scope: 'org' as const, name: org.name } : null;
 }
 
+/** The configured model the poll carries; null when the configuration names none. */
+const modelOf = (config: object): string | null => {
+    const { model } = config as { model?: unknown };
+    return typeof model === 'string' ? model : null;
+};
+
+/** The safe connection fields a row carries when the caller may see its connection. */
+function connectionFields(board: SettingsBoard, providerConnectionId: string | null | undefined) {
+    const found = board.providerConnections.find((row) => row.id === providerConnectionId);
+    return found
+        ? {
+              providerConnectionName: found.name,
+              providerConnectionProvider: found.provider,
+              providerConnectionScope: found.scope,
+          }
+        : {};
+}
+
 function workspace(board: SettingsBoard) {
     return {
-        executors: board.executors.map(({ config: _config, ...row }) => row),
+        executors: board.executors.map(({ config, ...row }) => ({
+            ...row,
+            model: modelOf(config),
+            ...connectionFields(board, row.providerConnectionId),
+        })),
         orgExecutors: board.orgExecutors.map(
-            ({ name, type, createdAt, suspended, runnerClass, providerConnectionId }) => ({
+            ({ id, name, type, createdAt, suspended, runnerClass, providerConnectionId, config }) => ({
+                id,
+                model: modelOf(config),
                 name,
                 type,
                 createdAt,
                 suspended,
                 runnerClass,
+                orgDefault: board.orgDefaultId === id,
                 ...(providerConnectionId === undefined ? {} : { providerConnectionId }),
+                ...connectionFields(board, providerConnectionId),
             })
         ),
         defaultExecutor: defaultExecutor(board),
+        defaults: { userExecutorId: board.myDefaultId, orgExecutorId: board.orgDefaultId },
     };
 }
 
@@ -213,6 +256,14 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
             suspended: row.suspended ?? false,
         }));
         return {};
+    }
+    if (path === '/api/workspace/executors/default') {
+        board.myDefaultId = method === 'PUT' ? (body as { executorId: string }).executorId : null;
+        return { status: 204 };
+    }
+    if (path === '/api/org/executors/default') {
+        board.orgDefaultId = method === 'PUT' ? (body as { executorId: string }).executorId : null;
+        return { status: 204 };
     }
     if (path.startsWith('/api/workspace/executors/')) {
         const index = byId(board.executors);

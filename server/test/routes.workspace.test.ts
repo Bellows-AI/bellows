@@ -59,17 +59,58 @@ async function boot(
 const ORG_CONNECTION = '66666666-6666-4666-8666-666666666666';
 
 describe('GET /api/workspace', () => {
-    it('keys are exactly executors, orgExecutors, defaultExecutor, executorsAvailable', async () => {
+    it('keys are exactly defaultExecutor, defaults, executors, executorsAvailable, orgExecutors', async () => {
         const { app, cookie } = await boot();
         const response = await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } });
 
         expect(response.statusCode).toBe(HTTP_OK);
         expect(Object.keys(response.json()).sort()).toEqual([
             'defaultExecutor',
+            'defaults',
             'executors',
             'executorsAvailable',
             'orgExecutors',
         ]);
+    });
+
+    it('carries each row’s configured model, and the member’s own configured default apart from the resolved one', async () => {
+        const { app, cookie, caller, executors } = await boot();
+        await executors.replace(caller.user.id, [
+            { name: 'mine', type: 'claude-code', config: { model: 'm-1' }, providerConnectionId: ORG_CONNECTION },
+            // An empty model reads as none.
+            { name: 'bare', type: 'claude-code', config: { model: '' }, providerConnectionId: ORG_CONNECTION },
+        ]);
+        const org = await executors.createOrg({
+            name: 'shared',
+            type: 'claude-code',
+            config: { model: 'm-org' },
+            providerConnectionId: ORG_CONNECTION,
+            createdBy: caller.user.id,
+        });
+        const poll = async () =>
+            (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json() as {
+                executors: { name: string; model: string | null }[];
+                orgExecutors: { name: string; model: string | null }[];
+                defaultExecutor: unknown;
+                defaults: { userExecutorId: string | null; orgExecutorId: string | null };
+            };
+        const first = await poll();
+        expect(first.executors.map((row) => [row.name, row.model])).toEqual([
+            ['mine', 'm-1'],
+            ['bare', null],
+        ]);
+        expect(first.orgExecutors.map((row) => [row.name, row.model])).toEqual([['shared', 'm-org']]);
+        expect(first.defaults).toEqual({ userExecutorId: null, orgExecutorId: null });
+
+        // The organization's default, and the member pinning that same row: resolved alike, told apart by `defaults`.
+        await executors.selectDefault(null, org.id);
+        const fallback = await poll();
+        expect(fallback.defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
+        expect(fallback.defaults).toEqual({ userExecutorId: null, orgExecutorId: org.id });
+        await executors.selectDefault(caller.user.id, org.id);
+        const pinned = await poll();
+        expect(pinned.defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
+        expect(pinned.defaults).toEqual({ userExecutorId: org.id, orgExecutorId: org.id });
     });
 
     it('answers no default executor until one is configured, never the first profile', async () => {
@@ -154,13 +195,14 @@ const CLAUDE_CODE = {
 describe('executors: listing and replacing', () => {
     it('lists executors in the GET payload, without their config', async () => {
         // The config may hold credentials the member pasted, and this payload is a poll that can
-        // run every two seconds.
+        // run every two seconds: only its `model`, which is not a secret, travels.
         const { app, cookie, executors } = await boot();
         await putExecutors(app, cookie, [CLAUDE_CODE]);
 
         const body = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
         expect(body.executors).toEqual([expect.objectContaining({ name: 'main', type: 'claude-code' })]);
-        expect(JSON.stringify(body)).not.toContain('sonnet');
+        expect(body.executors[0]).not.toHaveProperty('config');
+        expect(body.executors[0].model).toBe('sonnet');
         expect(executors.rows()[0]?.config).toEqual({ model: 'sonnet' });
     });
 
