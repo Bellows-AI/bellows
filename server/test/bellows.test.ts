@@ -283,9 +283,18 @@ describe("parseBellows: this repository's own .bellows.yaml", () => {
                 command: 'TEST_FORKS=3 sh scripts/gate-test-changed.sh',
                 timeoutMinutes: 10,
                 onDemand: true,
+                filter: true,
             },
             { name: 'lint', command: 'npm run lint' },
         ]);
+    });
+
+    // The agent iterates on the tests it changed: test and test:db take `--filter '<test files>'`
+    // (scripts/gate-test-changed.sh runs exactly those files), as ui takes its specs.
+    it('lets the agent filter the test, test:db and ui gates', async () => {
+        const text = await readFile(new URL('../../.bellows.yaml', import.meta.url), 'utf8');
+        const filtered = (parseBellows(text)?.gates ?? []).filter((gate) => gate.filter).map((gate) => gate.name);
+        expect(filtered).toEqual(['test', 'test:db', 'ui']);
     });
 
     // Only lint and typecheck run at the finish, one after another: cheap, and what an agent most
