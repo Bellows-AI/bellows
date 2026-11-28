@@ -3,6 +3,7 @@ import {
     type DeploymentMode,
     ERROR_CODES,
     type NameSource,
+    type ReferencedName,
     referencedNames,
     type UsedName,
     executorConnectionFields,
@@ -390,6 +391,36 @@ async function personalExecutorContext(deps: WorkspaceDeps, request: FastifyRequ
 
 const NAMES_SCOPES = ['personal', 'org'] as const;
 
+/** Where each referenced name resolves for `userId` (`handlePostExecutorNames`); a store it needs but lacks throws. */
+async function usedNames(input: {
+    referenced: readonly ReferencedName[];
+    scope: 'personal' | 'org';
+    userId: string;
+    envVars: EnvVarStore | undefined;
+    connections: ProviderConnectionStore | undefined;
+}): Promise<UsedName[]> {
+    const { referenced, scope, userId, envVars, connections } = input;
+    const needs = (kind: ReferencedName['kind']) => referenced.some((ref) => ref.kind === kind);
+    if ((needs('env') && !envVars) || (needs('provider') && !connections)) {
+        throw new Error('the store the names resolve from is not configured');
+    }
+    const vars = needs('env') && envVars ? await envVars.namesByScope(userId) : null;
+    const visible =
+        needs('provider') && connections
+            ? new Set(
+                  (await connections.listFor(userId))
+                      .filter((connection) => scope === 'personal' || connection.scope === 'org')
+                      .map((connection) => connection.name)
+              )
+            : null;
+    const sourceOf = (ref: ReferencedName): NameSource => {
+        if (ref.kind === 'provider') return visible?.has(ref.name) ? 'provider' : 'not set';
+        if (scope === 'personal' && vars?.workspace.includes(ref.name)) return 'workspace';
+        return vars?.organization.includes(ref.name) ? 'organization' : 'not set';
+    };
+    return referenced.map((ref) => ({ ...ref, resolvesIn: sourceOf(ref) }));
+}
+
 /**
  * The editor's "names used" read: each `{env:NAME}` and `{provider:NAME}` the posted config references and where it
  * resolves for the caller — a personal executor reads the member's workspace, then the organization's variables and the
@@ -407,38 +438,17 @@ async function handlePostExecutorNames(deps: WorkspaceDeps, request: FastifyRequ
         return bad(reply, ERROR_CODES.BAD_BODY, 'config must be an object');
     }
     const referenced = referencedNames(config as Record<string, unknown>);
-    const { userId, envVars, providerConnections } = ctx;
     const answered = await guard(
         reply,
         (e) => request.log.error({ err: e }),
-        async (): Promise<UsedName[]> => {
-            const needs = (kind: 'env' | 'provider') => referenced.some((ref) => ref.kind === kind);
-            if ((needs('env') && !envVars) || (needs('provider') && !providerConnections)) {
-                throw new Error('the store the names resolve from is not configured');
-            }
-            const vars = needs('env') && envVars ? await envVars.namesByScope(userId) : null;
-            const connections =
-                needs('provider') && providerConnections
-                    ? new Set(
-                          (await providerConnections.listFor(userId))
-                              .filter((connection) => scope === 'personal' || connection.scope === 'org')
-                              .map((connection) => connection.name)
-                      )
-                    : null;
-            return referenced.map((ref) => {
-                const source: NameSource =
-                    ref.kind === 'provider'
-                        ? connections?.has(ref.name)
-                            ? 'provider'
-                            : 'not set'
-                        : scope === 'personal' && vars?.workspace.includes(ref.name)
-                          ? 'workspace'
-                          : vars?.organization.includes(ref.name)
-                            ? 'organization'
-                            : 'not set';
-                return { ...ref, resolvesIn: source };
-            });
-        }
+        () =>
+            usedNames({
+                referenced,
+                scope,
+                userId: ctx.userId,
+                envVars: ctx.envVars,
+                connections: ctx.providerConnections,
+            })
     );
     if (!answered.ok) return reply;
     return reply.code(HTTP_OK).send({ names: answered.value });

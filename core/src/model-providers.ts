@@ -314,6 +314,14 @@ function providerKeyPresent(value: unknown, names: ReadonlySet<string>): boolean
     return !/\{(?:env|file):/.test(value);
 }
 
+/** A Claude Code settings `env` over the names a run has: a non-empty value adds its name, an empty one removes it (never `keep`). */
+function applySettingsEnv(present: Set<string>, env: Record<string, unknown>, keep: string | null): void {
+    for (const [name, value] of Object.entries(env)) {
+        if (nonEmpty(value)) present.add(name);
+        else if (name !== keep) present.delete(name);
+    }
+}
+
 /**
  * Whether a task's agent has a model credential the run will actually have, judged on the names its env carries (names
  * only at create; the non-empty names at claim) and its executor profile's config. Claude Code: its settings' `env`
@@ -340,14 +348,11 @@ export function hasModelKey(
             : names
     );
     const settings = isRecord(config) ? config : {};
-    // The connection's own key name is generated over the settings' `env` (`appliedExecutorConfig`): it cannot be cleared.
-    const generated =
-        connection !== null && providerSupportsAgent(connection, agentType) ? PROVIDER_ENV[connection] : null;
     if (agentType === CLAUDE_CODE && isRecord(settings.env)) {
-        for (const [name, value] of Object.entries(settings.env)) {
-            if (nonEmpty(value)) present.add(name);
-            else if (name !== generated) present.delete(name);
-        }
+        // The connection's own key name is generated over the settings' `env` (`appliedExecutorConfig`): it cannot be cleared.
+        const generated =
+            connection !== null && providerSupportsAgent(connection, agentType) ? PROVIDER_ENV[connection] : null;
+        applySettingsEnv(present, settings.env, generated);
     }
     if (MODEL_KEYS[agentType].some((name) => present.has(name))) return true;
     if (agentType !== OPENCODE || !isRecord(settings.provider)) return false;

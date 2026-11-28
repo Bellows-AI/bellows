@@ -223,6 +223,13 @@ async function withResolvedReferences<T extends { config: Record<string, unknown
     };
 }
 
+/** The sentence an unresolved reference fails the task with: env names first, then connections; null when none is missing. */
+function missingReferenceMessage(resolved: { missingEnv: string[]; missingProviders: string[] }): string | null {
+    if (resolved.missingEnv.length > 0) return missingProviderSecretMessage(resolved.missingEnv);
+    if (resolved.missingProviders.length > 0) return missingProviderKeyMessage(resolved.missingProviders);
+    return null;
+}
+
 /** What a connection replaced, carried empty beneath the env's own names (`applyConnectionLayer`). */
 const withBlanks = (env: Record<string, string> | undefined, blanks: readonly string[]) =>
     blanks.length === 0 ? env : { ...Object.fromEntries(blanks.map((name) => [name, ''])), ...env };
@@ -282,12 +289,7 @@ export async function resolveClaimExecutor(
     const resolved = await withResolvedReferences(tx, providerConnections, { source, env: claimEnv, selected, owner });
     ({ source } = resolved);
     const profileConfig: unknown = source?.config;
-    const missingReference =
-        resolved.missingEnv.length > 0
-            ? missingProviderSecretMessage(resolved.missingEnv)
-            : resolved.missingProviders.length > 0
-              ? missingProviderKeyMessage(resolved.missingProviders)
-              : null;
+    const missingReference = missingReferenceMessage(resolved);
     if (missingReference !== null) {
         return { claimEnv: undefined, executorType, executorRefusal: missingReference, runModel: null, runnerClass };
     }

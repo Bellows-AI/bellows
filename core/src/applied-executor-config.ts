@@ -91,69 +91,60 @@ function mergeOver(base: Config, over: Config): Config {
     return merged;
 }
 
+/** `parent` with `child` under `key`, or without `key` when `child` is empty. */
+function withPruned(parent: Config, key: string, child: Config): Config {
+    if (Object.keys(child).length > 0) return { ...parent, [key]: child };
+    const { [key]: _removed, ...rest } = parent;
+    return rest;
+}
+
+/** `value` without `key`. */
+const withoutKey = (value: Config, key: string): Config => withPruned(value, key, {});
+
+const asRecord = (value: unknown): Config => (isRecord(value) ? value : {});
+
+/** The generated part of an applied config's `env` or `provider`, laid over the executor's own. */
+function generatedOver(own: Config, fields: AppliedFields): Config {
+    if (fields.type === CLAUDE_CODE) {
+        const env = claudeEnv(fields);
+        return Object.keys(env).length > 0 ? { env: mergeOver(asRecord(own.env), env) } : {};
+    }
+    const generated = fields.type === OPENCODE ? openCodeBlock(fields) : null;
+    if (generated === null) return {};
+    const providers = asRecord(own.provider);
+    const block = mergeOver(asRecord(providers[generated.id]), generated.block);
+    return { provider: { ...providers, [generated.id]: block } };
+}
+
 /** The applied configuration: the generated part laid over the executor's own keys. Never mutates `own`. */
 export function appliedExecutorConfig(fields: AppliedFields & { readonly own: Config }): Config {
     const { own, model } = fields;
-    const applied: Config = { ...own };
-    if (model !== null) applied.model = model;
-    if (fields.type === CLAUDE_CODE) {
-        const env = claudeEnv(fields);
-        if (Object.keys(env).length > 0) {
-            applied.env = mergeOver(isRecord(own.env) ? own.env : {}, env);
-        }
-    } else if (fields.type === OPENCODE) {
-        const generated = openCodeBlock(fields);
-        if (generated !== null) {
-            const providers = isRecord(own.provider) ? own.provider : {};
-            const lower = providers[generated.id];
-            applied.provider = {
-                ...providers,
-                [generated.id]: mergeOver(isRecord(lower) ? lower : {}, generated.block),
-            };
-        }
-    }
-    return applied;
+    return { ...own, ...(model === null ? {} : { model }), ...generatedOver(own, fields) };
 }
 
-/** `value` without `key`, and without itself when that leaves it empty. */
-function withoutKey(value: Config, key: string): Config {
-    const { [key]: _removed, ...rest } = value;
-    return rest;
+/** An OpenCode provider block without what the connection generates in it. */
+function ownBlock(block: Config, fields: AppliedFields): Config {
+    let options = withoutKey(asRecord(block.options), OPTIONS_API_KEY);
+    if (fields.baseUrl !== null) options = withoutKey(options, OPTIONS_BASE_URL);
+    let own = withPruned(block, 'options', options);
+    if (fields.provider !== 'openai-compatible') return own;
+    own = withoutKey(withoutKey(own, 'npm'), 'name');
+    const name = customModelName(fields.model);
+    return name ? withPruned(own, 'models', withoutKey(asRecord(own.models), name)) : own;
 }
 
 /** The executor's own keys: the applied configuration with everything `appliedExecutorConfig` generates taken off. */
 export function ownExecutorKeys(applied: Config, fields: AppliedFields): Config {
-    let own = withoutKey(applied, 'model');
-    if (fields.type === CLAUDE_CODE && isRecord(own.env)) {
-        let env: Config = own.env;
-        for (const name of Object.keys(claudeEnv(fields))) env = withoutKey(env, name);
-        own = Object.keys(env).length > 0 ? { ...own, env } : withoutKey(own, 'env');
-    } else if (fields.type === OPENCODE && isRecord(own.provider)) {
-        const generated = openCodeBlock(fields);
-        const lower = generated === null ? undefined : own.provider[generated.id];
-        if (generated !== null && isRecord(lower)) {
-            let block = lower;
-            if (isRecord(block.options)) {
-                let options = withoutKey(block.options, OPTIONS_API_KEY);
-                if (fields.baseUrl !== null) options = withoutKey(options, OPTIONS_BASE_URL);
-                block = Object.keys(options).length > 0 ? { ...block, options } : withoutKey(block, 'options');
-            }
-            if (fields.provider === 'openai-compatible') {
-                block = withoutKey(withoutKey(block, 'npm'), 'name');
-                const name = customModelName(fields.model);
-                if (name && isRecord(block.models)) {
-                    const models = withoutKey(block.models, name);
-                    block = Object.keys(models).length > 0 ? { ...block, models } : withoutKey(block, 'models');
-                }
-            }
-            const provider =
-                Object.keys(block).length > 0
-                    ? { ...own.provider, [generated.id]: block }
-                    : withoutKey(own.provider, generated.id);
-            own = Object.keys(provider).length > 0 ? { ...own, provider } : withoutKey(own, 'provider');
-        }
+    const own = withoutKey(applied, 'model');
+    if (fields.type === CLAUDE_CODE) {
+        const env = Object.keys(claudeEnv(fields)).reduce(withoutKey, asRecord(own.env));
+        return isRecord(own.env) ? withPruned(own, 'env', env) : own;
     }
-    return own;
+    const generated = fields.type === OPENCODE ? openCodeBlock(fields) : null;
+    const providers = asRecord(own.provider);
+    if (generated === null || !isRecord(providers[generated.id])) return own;
+    const block = ownBlock(asRecord(providers[generated.id]), fields);
+    return withPruned(own, 'provider', withPruned(providers, generated.id, block));
 }
 
 /** Every string value of `config`, at any depth. */

@@ -59,7 +59,7 @@ async function boot() {
         auth,
     });
     track(instance);
-    const post = async (payload: unknown) =>
+    const post = async (payload: Record<string, unknown>) =>
         instance.inject({ method: 'POST', url: URL, headers: { cookie: await signedIn(auth, member) }, payload });
     return { post, envVars, other };
 }

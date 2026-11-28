@@ -187,6 +187,17 @@ async function scopeNames(
     return [org, workspace, repoRows].map((level) => level.map((row) => row.name));
 }
 
+/** `EnvVarStore.namesByScope`, split out of `createEnvVarStore` for its size cap. */
+function scopeNameReads(sql: Sql, orgId: string, gate: () => Promise<unknown>): Pick<EnvVarStore, 'namesByScope'> {
+    return {
+        async namesByScope(userId) {
+            await gate();
+            const [organization = [], workspace = []] = await scopeNames(sql, orgId, { userId, repo: null });
+            return { organization, workspace };
+        },
+    };
+}
+
 /**
  * Which of the three scopes a method call addresses. One shape, so the list and the replace paths
  * share their where-clauses instead of restating them — and so a fourth scope, if one ever lands,
@@ -560,11 +571,7 @@ export function createEnvVarStore({
             return stackEnv(levels.org, levels.workspace, levels.repo);
         },
 
-        async namesByScope(userId) {
-            await gate();
-            const [organization = [], workspace = []] = await scopeNames(sql, orgId, { userId, repo: null });
-            return { organization, workspace };
-        },
+        ...scopeNameReads(sql, orgId, gate),
 
         async namesFor(target, options = {}) {
             await gate();
