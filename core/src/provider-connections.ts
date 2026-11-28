@@ -46,14 +46,41 @@ export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, s
     not_allowed: 'This deployment does not allow this provider for the organization.',
 };
 
+/**
+ * Why a queued task that has never started is held by its executor's provider (docs/jobs.md): carried on the task
+ * beside, never inside, the workflow wait fields. `message` is the sentence a header, a status line or the CLI shows.
+ */
+export interface ProviderHold {
+    readonly reason: ProviderCantRunReason;
+    readonly message: string;
+}
+
+const HOLD_CAUSE: Readonly<Record<ProviderCantRunReason, string>> = {
+    deactivated: 'is deactivated',
+    not_allowed: 'is not allowed',
+};
+
+export const providerHoldOf = (provider: string, reason: ProviderCantRunReason): ProviderHold => ({
+    reason,
+    message: `Waiting: provider ${provider} ${HOLD_CAUSE[reason]}`,
+});
+
 /** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy. */
 export function providerCantRunReason(
     connection: { readonly deactivatedAt: Date | string | null; readonly provider: ModelProvider },
     policy: SubscriptionTokenPolicy,
     orgId: string
 ): ProviderCantRunReason | null {
+    return cantRunUnder(connection, subscriptionTokenAllowed(policy, orgId));
+}
+
+/** `providerCantRunReason` for a caller that already holds the org's `subscriptionTokenAllowed` answer. */
+export function cantRunUnder(
+    connection: { readonly deactivatedAt: Date | string | null; readonly provider: ModelProvider },
+    subscriptionAllowed: boolean
+): ProviderCantRunReason | null {
     if (connection.deactivatedAt !== null) return 'deactivated';
-    return providerAvailable(connection.provider, subscriptionTokenAllowed(policy, orgId)) ? null : 'not_allowed';
+    return providerAvailable(connection.provider, subscriptionAllowed) ? null : 'not_allowed';
 }
 
 /** A bound on one scope's list (a ceiling, not a policy), enforced by the store under the write. */

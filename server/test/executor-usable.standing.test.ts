@@ -53,7 +53,7 @@ describe('modelStanding with a selected connection', () => {
         async (reason) => {
             const standing = await modelStanding(rt(['ANTHROPIC_API_KEY'], { reason }), subject({}));
 
-            expect(standing).toMatchObject({ unavailable: reason, refused: { message: expect.any(String) } });
+            expect(standing).toMatchObject({ kind: 'unavailable', reason, message: expect.any(String) });
         }
     );
 });

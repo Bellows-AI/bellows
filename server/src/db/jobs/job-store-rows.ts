@@ -6,6 +6,8 @@
 
 import {
     USER_SCOPE,
+    providerHoldOf,
+    type ProviderCantRunReason,
     WORKFLOW_MODE,
     type ExecutorScope,
     type JobMode,
@@ -23,7 +25,6 @@ import type {
     JobStoreContext,
 } from './job-store-types.js';
 import { stagedUnderLease } from './job-store-staged.js';
-import { providerCantRun } from './job-store-provider-wait.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
 const interruptionsOf = (row: JobRow): JobInterruption[] => row.interruptions ?? [];
@@ -107,6 +108,9 @@ export interface JobRow {
     task_wall_clock_ms?: string | null;
     /** Only the detail reads (get/thread) join the wait lateral; absent from the lists. */
     wait_reason?: string | null;
+    /** Only the detail reads join the provider hold (`providerHoldJoin`); absent from the lists. */
+    hold_reason?: ProviderCantRunReason | null;
+    hold_name?: string | null;
     waiting_since?: Date | null;
     wait_terminal_reason?: string | null;
     /** Only the detail reads (get/thread) join `job_pr`; absent from the lists. */
@@ -230,6 +234,9 @@ const archiveOf = (row: JobRow): Pick<Job, 'archivedAt' | 'archivedBy'> => ({
     ),
 });
 
+const providerHoldOfRow = (row: JobRow) =>
+    row.hold_reason ? providerHoldOf(row.hold_name ?? '', row.hold_reason) : null;
+
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
@@ -277,6 +284,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         interruptions: interruptionsOf(row),
         taskWallClockMs: row.task_wall_clock_ms == null ? null : Number(row.task_wall_clock_ms),
         waitReason: row.wait_reason ?? null,
+        providerHold: providerHoldOfRow(row),
         waitingSince: row.waiting_since ? row.waiting_since.toISOString() : null,
         waitTerminalReason: row.wait_terminal_reason ?? null,
         // A matched job_pr row is NOT NULL throughout (036), so the repo column's presence is
@@ -515,24 +523,14 @@ export function authorColumnsFragment(sql: Sql): Fragment {
  * else the most recently active terminal one, the rule `listTasksOf()` also applies. Correlated to
  * `job`, so it composes wherever the FROM walks the job table under that alias.
  */
-export function waitLateralFragment(sql: Sql, orgId: string, subscriptionAllowed: boolean): Fragment {
+export function waitLateralFragment(sql: Sql, orgId: string): Fragment {
     return sql`
         left join lateral (
-            select x.wait_reason, x.waiting_since, x.wait_terminal_reason from (
-                -- A queued task whose executor's provider cannot run waits (docs/jobs.md); it reads that, ahead of a
-                -- workflow wait it may also hold, as the reason it is not starting now.
-                select 'provider_' || ${providerCantRun(sql, 'job', subscriptionAllowed)} as wait_reason,
-                       null::timestamptz as waiting_since, null::text as wait_terminal_reason, 0 as rank
-                where job.status = 'queued'
-                union all
-                (select w.reason, w.active_at, w.terminal_reason, 1
-                 from workflow_wait w
-                 where w.org_id = ${orgId} and w.root_job_id = job.root_job_id
-                 order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
-                 limit 1)
-            ) x
-            where x.wait_reason is not null
-            order by x.rank
+            select w.reason as wait_reason, w.active_at as waiting_since,
+                   w.terminal_reason as wait_terminal_reason
+            from workflow_wait w
+            where w.org_id = ${orgId} and w.root_job_id = job.root_job_id
+            order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
             limit 1
         ) wl on true
     `;

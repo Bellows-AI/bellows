@@ -284,6 +284,7 @@ export type {
     ConnectionSelectionRefusal,
     ExecutorConnectionFields,
     ProviderCantRunReason,
+    ProviderHold,
     ProviderConnectionMeta,
     SelectedConnection,
     ProviderConnectionModels,
@@ -295,7 +296,9 @@ export {
     executorConnectionFields,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
     PROVIDER_CANT_RUN_MESSAGE,
+    providerHoldOf,
     providerCantRunReason,
+    cantRunUnder,
 } from './provider-connections.js';
 export type { JobMode } from './job-mode.js';
 export { JOB_MODES, OBJECTIVE_MODE, WORKFLOW_MODE } from './job-mode.js';

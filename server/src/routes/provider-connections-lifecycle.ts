@@ -4,6 +4,7 @@ import type { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad, body as jsonBody, guard } from './helpers.js';
 import {
+    type Context,
     contextOf,
     discover,
     HTTP_CONFLICT,
@@ -67,6 +68,42 @@ function parseMove(raw: unknown): { targetId: string } | { error: string; code: 
     return { targetId: fields.targetId };
 }
 
+/** The move's source and target, or null once the refusal is sent: the right to act on the source comes before any target key is unsealed. */
+async function readMoveEnds(
+    { ctx, request, reply }: { ctx: Context; request: FastifyRequest; reply: FastifyReply },
+    id: string,
+    targetId: string
+) {
+    const viewer = ctx.caller.user.id;
+    const sourceRead = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => ctx.store.forUser(viewer, id)
+    );
+    if (!sourceRead.ok) return null;
+    const source = sourceRead.value;
+    if (!source) {
+        noSuchConnection(reply);
+        return null;
+    }
+    if (source.scope === 'org' && !ctx.admin) {
+        bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
+        return null;
+    }
+    const targetRead = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => ctx.store.credentialFor(viewer, targetId)
+    );
+    if (!targetRead.ok) return null;
+    const target = targetRead.value;
+    if (!target) {
+        noSuchConnection(reply);
+        return null;
+    }
+    return { source, target };
+}
+
 /**
  * Move and remove: the executors selecting this connection move to the target and the connection is deleted, in one
  * transaction. The target's live models are read BEFORE it, through the discovery the models route uses: a failed read
@@ -87,25 +124,14 @@ export async function handleMoveAndRemove(
     if ('error' in parsed) return bad(reply, parsed.code, parsed.error);
     if (parsed.targetId === id) return bad(reply, ERROR_CODES.BAD_BODY, 'the target must be another connection');
     const viewer = ctx.caller.user.id;
-    const read = await guard(
-        reply,
-        (e) => request.log.error({ err: e }),
-        async () => ({
-            source: await ctx.store.forUser(viewer, id),
-            target: await ctx.store.credentialFor(viewer, parsed.targetId),
-        })
-    );
-    if (!read.ok) return reply;
-    const { source, target } = read.value;
-    if (!source || !target) return noSuchConnection(reply);
-    if (source.scope === 'org' && !ctx.admin) {
-        return bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
-    }
+    const ends = await readMoveEnds({ ctx, request, reply }, id, parsed.targetId);
+    if (!ends) return reply;
+    const { source, target } = ends;
     if (target.connection.cantRun) return unavailable(reply, target.connection.cantRun.reason);
     const verdict = limiter.hit(`${ctx.caller.org.id}:${viewer}`);
     if (!verdict.ok) {
         reply.header('retry-after', String(verdict.retryAfterSeconds));
-        return bad(reply, ERROR_CODES.RATE_LIMITED, 'Too many model listings; try again shortly', HTTP_TOO_MANY);
+        return bad(reply, ERROR_CODES.RATE_LIMITED, 'Too many requests; try again shortly', HTTP_TOO_MANY);
     }
     const models = await guard(
         reply,

@@ -125,6 +125,7 @@ function evidenceLines(job: BoardJobRecord): string[] {
             field('pr:', `${job.publication.prUrl} (${job.publication.headBranch} → ${job.publication.baseBranch})`)
         );
     }
+    if (job.providerHold) lines.push(field('waiting:', job.providerHold.message));
     if (job.waitReason) lines.push(field('waiting:', `${job.waitReason} since ${job.waitingSince ?? DASH}`));
     if (job.waitTerminalReason) lines.push(field('wait ended:', job.waitTerminalReason));
     for (const asked of job.questions ?? []) {

@@ -56,7 +56,7 @@ export interface DefaultExecutor {
     scope: ExecutorScope;
     name: string;
     /** Present when a configured default cannot run now: a task naming no executor is refused until it is resumed or replaced. */
-    unusable?: 'suspended' | 'missing';
+    unusable?: 'suspended' | 'missing' | 'provider_deactivated' | 'provider_not_allowed';
 }
 
 /**

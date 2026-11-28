@@ -13,7 +13,7 @@ import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
-    HTTP_CONNECTION_REFUSED,
+    connectionRefusedReply,
     isConnectionRefusal,
     lifecycleRefusal,
     selectionRefusal,
@@ -369,7 +369,7 @@ async function handlePutExecutors(deps: WorkspaceDeps, request: FastifyRequest, 
     if ('refused' in saved.value) {
         const { refused } = saved.value;
         if (isConnectionRefusal(refused)) {
-            return bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONNECTION_REFUSED);
+            return connectionRefusedReply(reply, refused);
         }
         const refusal = lifecycleRefusal(refused)!;
         return bad(reply, refusal.code, refusal.message, refusal.status);
@@ -449,7 +449,7 @@ async function handleSuspendExecutor(deps: WorkspaceDeps, request: FastifyReques
     );
     if (!updated.ok) return reply;
     if (isConnectionRefusal(updated.value)) {
-        return bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, updated.value.message, HTTP_CONNECTION_REFUSED);
+        return connectionRefusedReply(reply, updated.value);
     }
     if (!updated.value) return reply.code(HTTP_NOT_FOUND).send({ error: 'No such executor' });
     return reply.code(HTTP_OK).send(personalRow(updated.value));

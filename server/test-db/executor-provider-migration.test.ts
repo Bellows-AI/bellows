@@ -41,6 +41,7 @@ const secretDeps = () => ({
     secretLog: () => {},
     writeDeadlineMs: 3000,
     cleanupDeadlineMs: 3000,
+    subscriptionAllowed: true,
 });
 
 /** A config with its credentials sealed into the secret store, as a saved profile held them before this step. */

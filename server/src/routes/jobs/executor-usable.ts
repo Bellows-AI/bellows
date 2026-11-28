@@ -1,6 +1,5 @@
 import {
     CLAUDE_CODE,
-    type ConnectionSelectionRefusal,
     connectionSelectionRefusal,
     ERROR_CODES,
     EXECUTOR_TYPES,
@@ -208,12 +207,14 @@ export interface ModelSubject {
     connection?: SelectedProfileConnection | null;
 }
 
-/** A model standing the selected connection refused: stale, foreign or unable to run the agent. */
-export interface ConnectionRefused {
-    refused: ConnectionSelectionRefusal;
-    /** Set when the connection is fine as a selection but cannot run now (deactivated, not allowed): 409 `PROVIDER_UNAVAILABLE`. */
-    unavailable?: ProviderCantRunReason;
-}
+/**
+ * A model standing the selected connection refused: `refused`, a selection the shared rules refuse (stale, foreign or
+ * unable to run the agent), or `unavailable`, a connection that is fine to select but cannot run now (deactivated, not
+ * allowed). Both carry the sentence to show.
+ */
+export type ConnectionRefused =
+    | { kind: 'refused'; message: string }
+    | { kind: 'unavailable'; reason: ProviderCantRunReason; message: string };
 
 /**
  * The selected connection judged by the shared rules (`connectionSelectionRefusal`) on its metadata alone — no key is
@@ -236,13 +237,11 @@ async function connectionStanding(
         owner: connection.scope === ORG_SCOPE ? null : userId,
         agentType: agentType.type ?? CLAUDE_CODE,
     });
-    if (refusal) return { refused: refusal };
+    if (refusal) return { kind: 'refused', message: refusal.message };
     // A queued task waits on such a connection (docs/jobs.md), so a NEW one is refused here, with the reason.
     if (meta!.cantRun) {
-        return {
-            refused: { reason: 'missing', message: PROVIDER_CANT_RUN_MESSAGE[meta!.cantRun.reason] },
-            unavailable: meta!.cantRun.reason,
-        };
+        const { reason } = meta!.cantRun;
+        return { kind: 'unavailable', reason, message: PROVIDER_CANT_RUN_MESSAGE[reason] };
     }
     return meta!.provider;
 }
@@ -293,11 +292,11 @@ export async function refusedAsMissingModelKey(
         return true;
     }
     if (typeof standing.value === 'object') {
-        const { refused, unavailable } = standing.value;
-        if (unavailable) {
+        const refused = standing.value;
+        if (refused.kind === 'unavailable') {
             reply
                 .code(HTTP_CONFLICT)
-                .send({ error: refused.message, code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason: unavailable });
+                .send({ error: refused.message, code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason: refused.reason });
         } else {
             bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONFLICT);
         }

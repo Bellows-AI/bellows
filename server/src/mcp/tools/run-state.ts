@@ -129,6 +129,10 @@ export const BoardRunSchema = z.object({
     summary: text,
     output: text,
     waitReason: text,
+    providerHold: z
+        .object({ reason: z.enum(['deactivated', 'not_allowed']), message: z.string() })
+        .nullish()
+        .transform((v) => v ?? null),
     author: UserRef,
     gates: z.array(z.object({ name: z.string(), status: z.string(), exitCode: z.number().nullish() })).nullish(),
     publication: z

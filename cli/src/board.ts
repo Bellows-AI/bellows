@@ -79,6 +79,8 @@ export interface BoardJobRecord {
     output: string | null;
     /** Since when the thread has been parked on its open workflow wait, else null. */
     waitingSince?: string | null;
+    /** Why a queued, never-started task is held by its executor's provider (its own field, not a workflow wait), else null. */
+    providerHold?: { reason: string; message: string } | null;
     /** Why the thread's last wait ended, else null. */
     waitTerminalReason?: string | null;
     /** The thread's recorded PR, else null — shared by every member of the thread. */

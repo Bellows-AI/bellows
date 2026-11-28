@@ -26,9 +26,31 @@ export function providerCantRun(sql: Sql, alias: string, subscriptionAllowed: bo
 }
 
 /**
- * The claim's wait: a QUEUED task whose executor cannot run is not offered. It has not started, so no attempt is
- * spent; reactivating the provider, or moving the executor to another connection, makes it claimable again with no
- * other action. A running row (a takeover) is never held back — a started task finishes.
+ * The claim's wait: a row that was NEVER claimed (`claim_seq = 0`) whose executor cannot run is not offered. It has not
+ * started, so no attempt is spent; reactivating the provider, or moving the executor to another connection, makes it
+ * claimable again with no other action. A task that already ran (a running takeover, or a released attempt back in the
+ * queue: node loss, drain, block) resumes — a started task finishes. `started_at` cannot say so: a release clears it.
  */
 export const providerUnavailable = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragment =>
-    sql`(${sql(alias)}.status = 'queued' and ${providerCantRun(sql, alias, subscriptionAllowed)} is not null)`;
+    sql`(${sql(alias)}.status = 'queued' and ${sql(alias)}.claim_seq = 0
+         and ${providerCantRun(sql, alias, subscriptionAllowed)} is not null)`;
+
+/**
+ * The detail reads' provider hold (`providerHold` on the task): the reason and the connection's name for a never-claimed
+ * queued row whose executor cannot run, correlated to `job`; `hold_reason` is null otherwise.
+ */
+export const providerHoldJoin = (sql: Sql, subscriptionAllowed: boolean): Fragment => sql`
+    left join lateral (
+        select case when c.deactivated_at is not null then 'deactivated'
+                    when c.provider = 'subscription' and not ${subscriptionAllowed}::boolean then 'not_allowed'
+               end as hold_reason, c.name as hold_name
+        from executor_profile p
+        join provider_connection c on c.org_id = p.org_id and c.id = p.provider_connection_id
+        where job.status = 'queued' and job.claim_seq = 0
+          and p.org_id = job.org_id and p.name = job.executor
+          and p.user_id is not distinct from (
+              case when job.executor_scope = ${ORG_SCOPE} then null
+                   else (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id)
+              end)
+    ) ph on true
+`;

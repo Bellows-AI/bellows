@@ -5,7 +5,7 @@
  * behavior is in the sibling `job-store-*.ts` files, which job-store.ts's header maps.
  */
 
-import type { AttachmentMeta, GateResult } from '@factory-ai/core';
+import type { AttachmentMeta, GateResult, ProviderHold } from '@factory-ai/core';
 import type { ClaimAttachment } from './job-store-attachments.js';
 import type { GateRunStore } from './job-store-gate-runs.js';
 import type { PrOperationStore } from './job-store-pr-operations.js';
@@ -423,6 +423,11 @@ export interface Job {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    /**
+     * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed): its own
+     * field, never a workflow wait. Served by `get()` and `thread()`; null elsewhere and once the task has run.
+     */
+    providerHold: ProviderHold | null;
     /**
      * The thread's recorded publication (036) — the PR identity the publishing verdict
      * landed: repo, PR number and URL, the head branch the task pushed and the base it branched
@@ -1325,6 +1330,8 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     taskPreviewColumns: Fragment;
     /** The thread's wait (036), joined by the detail reads (`get`, `thread`) — one definition. */
     waitLateral: Fragment;
+    /** The provider hold's join (`providerHoldJoin`), the detail reads only. */
+    providerHoldJoin: Fragment;
     /** The thread's publication join (`job_pr`, 036), the same two reads only. */
     publicationJoin: Fragment;
     /** The publication columns that ride beside it, comma-leading like `authorColumns`. */

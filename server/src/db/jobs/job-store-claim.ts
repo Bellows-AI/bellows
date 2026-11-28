@@ -394,7 +394,7 @@ async function acquireCandidate(
         // A row held back — its org suspended or refused meanwhile (a takeover too), or a queued row's required
         // integration with no live binding — is not a claim: checked under the locks and before any admission slot is
         // taken, restoring the reservation's deferral.
-        if (await rowHeld(tx, ctx, locked.status, rootJobId)) {
+        if (await rowHeld(tx, ctx, { id: reserved.id, status: locked.status, rootJobId })) {
             await tx`update job set claim_deferred_until = ${reserved.prior_deferral}
                      where org_id = ${orgId} and id = ${reserved.id}`;
             return NEXT_CANDIDATE;

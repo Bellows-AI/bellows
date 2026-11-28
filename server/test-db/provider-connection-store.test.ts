@@ -13,7 +13,7 @@ import {
 import { failingPoolQuery, spySecrets } from './env-secrets-harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 import { createPostgresSecretStore } from '../src/secrets/postgres-secret-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { expectStillLocked, testOrg, testUser } from './fixtures.js';
 import { useTestDb } from './harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 
@@ -448,6 +448,48 @@ describe.skipIf(!enabled)('deleting a connection executors reference', () => {
             });
             expect(await stored()).toBe(target.id);
             expect(await store.forUser(ALICE, source.id)).toBeNull();
+        });
+
+        it('refuses, changing nothing, when the target is deactivated while the move waits on its row', async () => {
+            const source = await store.create(create({ name: 'from-held' }));
+            const target = await store.create(create({ name: 'to-held' }));
+            await executors().replace(ALICE, [
+                { name: 'mine', type: 'claude-code', config: {}, providerConnectionId: source.id },
+            ]);
+            // Another transaction deactivates the target and holds its row until released.
+            let taken!: () => void;
+            const locked = new Promise<void>((resolve) => {
+                taken = resolve;
+            });
+            let release!: () => void;
+            const held = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const blocker = sql.begin(async (tx) => {
+                await tx`update provider_connection set deactivated_at = now() where org_id = ${ORG} and id = ${target.id}`;
+                taken();
+                await held;
+            });
+            await locked;
+
+            const moving = store.moveAndRemove({
+                owner: ALICE,
+                id: source.id,
+                targetId: target.id,
+                viewer: ALICE,
+                models: listed,
+            });
+            // The move reads the target `for share`: it waits for the deactivation instead of judging the old row.
+            await expectStillLocked(moving);
+            release();
+            await blocker;
+
+            expect(await moving).toEqual({ outcome: 'target-unavailable', reason: 'deactivated' });
+            expect(await store.forUser(ALICE, source.id)).not.toBeNull();
+            const [row] = await sql<
+                { c: string }[]
+            >`select provider_connection_id as c from executor_profile where org_id = ${ORG}`;
+            expect(row!.c).toBe(source.id);
         });
 
         it('leaves no executor without a connection when a write races the move', async () => {

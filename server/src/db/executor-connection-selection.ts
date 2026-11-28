@@ -4,8 +4,12 @@ import {
     type ConnectionRefusalReason,
     connectionModelRefusal,
     connectionSelectionRefusal,
+    cantRunUnder,
+    ERROR_CODES,
     type ExecutorType,
     type ModelProvider,
+    PROVIDER_CANT_RUN_MESSAGE,
+    type ProviderCantRunReason,
 } from '@factory-ai/core';
 
 /**
@@ -15,12 +19,62 @@ import {
  */
 export class ExecutorConnectionRefusedError extends Error {
     constructor(
-        readonly reason: ConnectionRefusalReason,
+        readonly reason: ConnectionRefusalReason | 'unavailable',
         message: string
     ) {
         super(message);
         this.name = 'ExecutorConnectionRefusedError';
     }
+
+    /** The error code a route answers: a provider that cannot run is its own code, the rest are selection refusals. */
+    get code(): typeof ERROR_CODES.PROVIDER_UNAVAILABLE | typeof ERROR_CODES.PROVIDER_CONNECTION_REFUSED {
+        return this.reason === 'unavailable'
+            ? ERROR_CODES.PROVIDER_UNAVAILABLE
+            : ERROR_CODES.PROVIDER_CONNECTION_REFUSED;
+    }
+}
+
+/**
+ * The write is refused because the connection cannot run a task (deactivated, or the deployment refuses its provider):
+ * the same rule move-and-remove applies to its target. `reason` is the provider reason a client shows.
+ */
+export class ExecutorProviderUnavailableError extends ExecutorConnectionRefusedError {
+    constructor(readonly cantRun: ProviderCantRunReason) {
+        super('unavailable', PROVIDER_CANT_RUN_MESSAGE[cantRun]);
+        this.name = 'ExecutorProviderUnavailableError';
+    }
+}
+
+/** Why the connection cannot run a task, or null when it can or does not exist (the selection rule judges that). */
+export async function connectionCantRun(
+    tx: TransactionSql,
+    scope: { orgId: string; subscriptionAllowed: boolean },
+    connectionId: string
+): Promise<ProviderCantRunReason | null> {
+    const [row] = await tx<{ provider: ModelProvider; deactivated_at: Date | null }[]>`
+        select provider, deactivated_at from provider_connection
+        where org_id = ${scope.orgId} and id = ${connectionId}
+    `;
+    return row
+        ? cantRunUnder({ deactivatedAt: row.deactivated_at, provider: row.provider }, scope.subscriptionAllowed)
+        : null;
+}
+
+/**
+ * A new, moved or default-selected executor must not land on a connection that cannot run. An executor already on one
+ * keeps its other edits: only a CHANGED connection (`previousConnectionId` differs) is judged, unless `always` (a
+ * default selection, which is judged whatever changed). A missing connection is the selection rule's refusal, not
+ * this one.
+ */
+export async function assertConnectionAvailable(
+    tx: TransactionSql,
+    scope: { orgId: string; subscriptionAllowed: boolean },
+    selection: { connectionId: string | null; previousConnectionId?: string | null; always?: boolean }
+): Promise<void> {
+    const { connectionId, previousConnectionId = null, always = false } = selection;
+    if (connectionId === null || (!always && connectionId === previousConnectionId)) return;
+    const cantRun = await connectionCantRun(tx, scope, connectionId);
+    if (cantRun !== null) throw new ExecutorProviderUnavailableError(cantRun);
 }
 
 /** What a write or a resume without a connection is refused with: every executor selects one. */
@@ -109,7 +163,12 @@ export async function lockOrgRowForUpdate(
     {
         id,
         patch,
-    }: { id: string; patch: { type?: string; config?: Record<string, unknown>; providerConnectionId?: string } }
+        subscriptionAllowed,
+    }: {
+        id: string;
+        patch: { type?: string; config?: Record<string, unknown>; providerConnectionId?: string };
+        subscriptionAllowed: boolean;
+    }
 ): Promise<{ secret_refs: StoredCredential[]; connectionId: string | null } | null> {
     const [previous] = await tx<
         {
@@ -137,5 +196,10 @@ export async function lockOrgRowForUpdate(
         model: modelOf(patch.config ?? previous.config),
         previousConnectionId: previous.provider_connection_id,
     });
+    await assertConnectionAvailable(
+        tx,
+        { orgId, subscriptionAllowed },
+        { connectionId, previousConnectionId: previous.provider_connection_id }
+    );
     return { secret_refs: previous.secret_refs, connectionId };
 }

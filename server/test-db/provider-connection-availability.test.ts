@@ -188,14 +188,20 @@ describe.skipIf(!enabled)('a deactivated provider connection', () => {
             select status, attempts, claim_deferred_until from job where id = ${queued}
         `;
         expect(row).toMatchObject({ status: 'queued', attempts: 0, claim_deferred_until: null });
-        expect((await (await orgs.for(org))!.jobs!.get(queued))?.waitReason).toBe('provider_deactivated');
+        const held = await (await orgs.for(org))!.jobs!.get(queued);
+        expect(held?.providerHold).toMatchObject({
+            reason: 'deactivated',
+            message: expect.stringMatching(/^Waiting: provider Anthropic \w+ is deactivated$/),
+        });
+        // Its own field: the workflow-wait fields stay untouched.
+        expect(held).toMatchObject({ waitReason: null, waitingSince: null, waitTerminalReason: null });
 
         await reactivate(admin, connectionId);
         const claimed = await claim('w3');
         expect(claimed?.id).toBe(queued);
         expect(claimed?.env?.ANTHROPIC_API_KEY).toBe(KEY);
         expect(await attemptsOf(queued)).toBe(1);
-        expect((await (await orgs.for(org))!.jobs!.get(queued))?.waitReason ?? null).toBeNull();
+        expect((await (await orgs.for(org))!.jobs!.get(queued))?.providerHold).toBeNull();
     });
 
     it('starts a waiting task once its executor moves to another connection', async () => {
@@ -237,6 +243,49 @@ describe.skipIf(!enabled)('a deactivated provider connection', () => {
         expect(takeover?.env?.ANTHROPIC_API_KEY).toBe(KEY);
     });
 
+    it('resumes a released attempt (node loss) on a deactivated provider: a started task finishes', async () => {
+        const { connectionId } = await setup();
+        const running = (await launch(member)).json.id as string;
+        const first = await claim('w1');
+        expect(first?.id).toBe(running);
+        await deactivate(admin, connectionId);
+        const jobs = (await orgs.for(org))!.jobs!;
+        await jobs.interrupt(running, first!.leaseToken, { reason: 'node lost', release: true, nodeLoss: true });
+        expect((await jobs.get(running))?.status).toBe('queued');
+        expect((await jobs.get(running))?.providerHold).toBeNull();
+
+        const resumed = await claim('w2');
+        expect(resumed?.id).toBe(running);
+        expect(resumed?.env?.ANTHROPIC_API_KEY).toBe(KEY);
+    });
+
+    it('re-checks the hold at acquire: a deactivation landing while the claim prepares starts nothing', async () => {
+        const { connectionId } = await setup();
+        const queued = (await launch(member)).json.id as string;
+        const jobs = (await orgs.for(org))!.jobs!;
+        // The reservation saw the provider fine; the deactivation lands while the plan is read, before the acquisition.
+        const rt = await orgs.for(org);
+        const store = createJobStore({
+            sql,
+            orgId: org,
+            ...(rt!.userExecutors ? { executorConfig: rt!.userExecutors } : {}),
+            ...(rt!.providerConnections ? { providerConnections: rt!.providerConnections } : {}),
+            plan: {
+                readFor: async () => {
+                    await deactivate(admin, connectionId);
+                    return { config: null, services: [], revision: 'a'.repeat(40), error: null } as never;
+                },
+            },
+        });
+        expect(await store.claim('w1', LEASE_SECONDS)).toBeNull();
+        const [row] = await sql<
+            { status: string; attempts: number }[]
+        >`select status, attempts from job where id = ${queued}`;
+        expect(row).toEqual({ status: 'queued', attempts: 0 });
+        await reactivate(admin, connectionId);
+        expect((await jobs.claim('w2', LEASE_SECONDS))?.id).toBe(queued);
+    });
+
     it("lets a member deactivate their own connection but not the organization's", async () => {
         const { connectionId } = await setup();
         const refused = await deactivate(member, connectionId);
@@ -272,6 +321,123 @@ describe.skipIf(!enabled)('a deactivated provider connection', () => {
         ).not.toBeNull();
         fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
         expect((await call(admin, 'GET', `${CONNECTIONS}/${connectionId}/models`)).json.state).toBe('listed');
+    });
+});
+
+describe.skipIf(!enabled)('an executor cannot land on, or be made a default on, a provider that cannot run', () => {
+    const UNAVAILABLE = { status: CONFLICT, json: { code: 'PROVIDER_UNAVAILABLE', reason: 'deactivated' } };
+    const entry = (name: string, connection: string, model = 'claude-sonnet-4-5') => ({
+        name,
+        type: 'claude-code',
+        config: { model },
+        providerConnectionId: connection,
+    });
+    const orgBody = (name: string, connection: string, model = 'claude-sonnet-4-5') => ({
+        name,
+        type: 'claude-code',
+        config: { model },
+        providerConnectionId: connection,
+    });
+    /** A second, live organization connection. */
+    const liveConnection = async () =>
+        (
+            await call(admin, 'POST', CONNECTIONS, {
+                scope: 'org',
+                name: `Live ${randomUUID().slice(0, 4)}`,
+                provider: 'anthropic',
+                key: OTHER_KEY,
+            })
+        ).json.id as string;
+    const expectUnavailable = (answer: { status: number; json: { code?: string; reason?: string } }) => {
+        expect(answer.status).toBe(UNAVAILABLE.status);
+        expect(answer.json).toMatchObject(UNAVAILABLE.json);
+    };
+
+    it('refuses a new or moved personal executor, and lets an existing one keep its other edits', async () => {
+        const live = await liveConnection();
+        const dead = await liveConnection();
+        const put = (...entries: object[]) => call(member, 'PUT', '/api/workspace/executors', { executors: entries });
+        expect((await put(entry('mine', live))).status).toBe(OK);
+        const before = await sql`select id from executor_profile where org_id = ${org} and user_id is not null`;
+
+        await deactivate(admin, dead);
+        expectUnavailable(await put(entry('mine', dead)));
+        expectUnavailable(await put(entry('mine', live), entry('another', dead)));
+        // Nothing changed: the refused save left the list as it was.
+        expect(await sql`select id from executor_profile where org_id = ${org} and user_id is not null`).toEqual(
+            before
+        );
+
+        // An executor already on a provider that cannot run keeps its other fields editable.
+        await deactivate(admin, live);
+        expect((await put(entry('mine', live, 'claude-opus-4-5'))).status).toBe(OK);
+        expect(
+            (await sql`select config->>'model' as m from executor_profile where org_id = ${org} and name = 'mine'`)[0]!
+                .m
+        ).toBe('claude-opus-4-5');
+    });
+
+    it('refuses creating or moving an organization executor onto it, and still edits one already there', async () => {
+        const { connectionId, executorId } = await setup();
+        const dead = await liveConnection();
+        await deactivate(admin, dead);
+
+        expectUnavailable(await call(admin, 'POST', '/api/org/executors', orgBody('Second', dead)));
+        expectUnavailable(await call(admin, 'PUT', `/api/org/executors/${executorId}`, orgBody('Claude', dead)));
+        expect(
+            (await sql`select provider_connection_id as c from executor_profile where id = ${executorId}`)[0]!.c
+        ).toBe(connectionId);
+
+        await deactivate(admin, connectionId);
+        const edited = await call(
+            admin,
+            'PUT',
+            `/api/org/executors/${executorId}`,
+            orgBody('Claude', connectionId, 'claude-opus-4-5')
+        );
+        expect(edited.status).toBe(OK);
+    });
+
+    it('refuses making such an executor a default: the personal route, the organization route and the setup', async () => {
+        const { connectionId, executorId } = await setup();
+        const live = await liveConnection();
+        const mine = await call(member, 'PUT', '/api/workspace/executors', {
+            executors: [entry('mine', connectionId)],
+        });
+        expect(mine.status).toBe(OK);
+        const mineId = mine.json.executors[0].id as string;
+        await call(admin, 'DELETE', '/api/org/executors/default');
+        await deactivate(admin, connectionId);
+
+        expectUnavailable(await call(admin, 'PUT', '/api/org/executors/default', { executorId }));
+        expectUnavailable(await call(member, 'PUT', '/api/workspace/executors/default', { executorId: mineId }));
+        // The setup: reusing the dead connection for a new executor, and make-default over an executor already on it.
+        const reuse = { intent: 'reuse', id: connectionId };
+        const setupCall = (over: object) =>
+            call(admin, 'POST', `${CONNECTIONS}/setup`, {
+                scope: 'org',
+                requestId: randomUUID(),
+                connection: reuse,
+                executor: { name: 'Claude', agentType: 'claude-code', model: 'claude-sonnet-4-5' },
+                ...over,
+            });
+        expectUnavailable(
+            await setupCall({ executor: { name: 'Fresh', agentType: 'claude-code', model: 'claude-sonnet-4-5' } })
+        );
+        expectUnavailable(
+            await setupCall({
+                makeDefault: true,
+                executor: { id: executorId, agentType: 'claude-code', model: 'claude-sonnet-4-5' },
+            })
+        );
+        // An edit of the same executor, with no default asked, is still allowed; so is a default on a live connection.
+        const kept = await setupCall({
+            executor: { id: executorId, agentType: 'claude-code', model: 'claude-opus-4-5' },
+        });
+        expect(kept.status).toBe(OK);
+        const moved = await call(admin, 'PUT', `/api/org/executors/${executorId}`, orgBody('Claude', live));
+        expect(moved.status).toBe(OK);
+        expect((await call(admin, 'PUT', '/api/org/executors/default', { executorId })).status).toBe(OK);
     });
 });
 
@@ -325,12 +491,31 @@ describe.skipIf(!enabled)('a provider the deployment does not allow', () => {
         expect((await exempt.connections.forUser(ALICE_USER.id, made.id))?.cantRun).toBeNull();
     });
 
+    it('refuses a default on it with the not_allowed reason', async () => {
+        const made = await seeded();
+        const deps = { sql: own.sql, orgId: ORG, secrets: testSecretStore(own.sql), secretLog: () => {} };
+        const executors = createUserExecutorStore({ ...deps, subscriptionAllowed: false });
+        const [row] = await executors.list(ALICE_USER.id);
+        await expect(executors.selectDefault(ALICE_USER.id, row!.id)).rejects.toMatchObject({
+            reason: 'unavailable',
+            cantRun: 'not_allowed',
+        });
+        await expect(
+            executors.replace(ALICE_USER.id, [
+                { name: 'second', type: 'claude-code', config: {}, providerConnectionId: made.id },
+                { name: row!.name, type: 'claude-code', config: {}, providerConnectionId: made.id, id: row!.id },
+            ])
+        ).rejects.toMatchObject({ cantRun: 'not_allowed' });
+        const exempt = createUserExecutorStore({ ...deps, subscriptionAllowed: true });
+        expect((await exempt.selectDefault(ALICE_USER.id, row!.id)).name).toBe('sub-exec');
+    });
+
     it('holds a queued task on it, and offers it once the org is exempt', async () => {
         await seeded();
         const { jobs } = cloudStores(new Set());
         const queued = await queue(jobs);
         expect(await jobs.claim('w1', LEASE_SECONDS)).toBeNull();
-        expect((await jobs.get(queued.id))?.waitReason).toBe('provider_not_allowed');
+        expect((await jobs.get(queued.id))?.providerHold).toMatchObject({ reason: 'not_allowed' });
         const exempt = cloudStores(new Set([ORG]));
         expect((await exempt.jobs.claim('w2', LEASE_SECONDS))?.id).toBe(queued.id);
     });

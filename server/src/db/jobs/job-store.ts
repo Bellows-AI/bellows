@@ -21,6 +21,7 @@
  */
 
 import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core';
+import { providerHoldJoin } from './job-store-provider-wait.js';
 import { bindConnectionRow, dismissRequirementRow, requireConnectionRow } from './job-store-connections.js';
 import {
     createFollowUpRow,
@@ -266,9 +267,9 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         authorJoin: authorJoinFragment(sql),
         authorColumns: authorColumnsFragment(sql),
         taskPreviewColumns: taskPreviewColumnsFragment(sql),
-        waitLateral: waitLateralFragment(
+        waitLateral: waitLateralFragment(sql, orgId),
+        providerHoldJoin: providerHoldJoin(
             sql,
-            orgId,
             subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
         ),
         publicationJoin: publicationJoinFragment(sql),
