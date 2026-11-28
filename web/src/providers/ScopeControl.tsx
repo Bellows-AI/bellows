@@ -11,15 +11,20 @@ export function ScopeControl({
     admin,
     value,
     onChange,
+    help: helpFor,
 }: {
     ids: string;
     legend: string;
+    /** The sentence under the choice, where the caller is not setting up a key. */
+    help?: (admin: boolean, value: ProviderConnectionScope) => string;
     orgName: string;
     admin: boolean;
     value: ProviderConnectionScope;
     onChange: (scope: ProviderConnectionScope) => void;
 }) {
-    const help = !admin
+    const help = helpFor
+        ? helpFor(admin, value)
+        : !admin
         ? `Only an admin can add a key for everyone in ${orgName}. This one is yours alone.`
         : value === 'org'
           ? 'Members start tasks without a key of their own. Usage is billed to this key.'

@@ -1,0 +1,306 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { type FetchCall, type FetchHandler, renderApp, stubFetch } from './dom.js';
+import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
+
+/**
+ * The providers page's dialogs over the stateful board stub: Add provider (the onboarding parts, setup command), Add and
+ * Edit executor (provider, scope, the shared executor card, Advanced JSON as stored), Edit provider and Replace key. The
+ * list and card are `providers-page.dom.test.tsx`'s.
+ */
+
+const PAGE = '/settings/providers';
+const SETUP_URL = '/api/provider-connections/setup';
+const VERIFY_URL = '/api/provider-connections/verify';
+const MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5'];
+
+/** The board plus the two routes the stub does not model: the key check and the setup command. */
+const withProviderRoutes =
+    (extra: FetchHandler = () => undefined): FetchHandler =>
+    (call) => {
+        if (call.url === VERIFY_URL) return { ok: true, models: MODELS };
+        if (call.method === 'POST' && call.url === SETUP_URL) {
+            return {
+                scope: 'org',
+                executorId: 'e1',
+                executorName: 'x',
+                connectionId: 'c1',
+                connectionName: 'x',
+                replayed: false,
+            };
+        }
+        return extra(call);
+    };
+
+function fixtures() {
+    const anthropic = providerConnection('Anthropic', { provider: 'anthropic', scope: 'org' });
+    const mine = providerConnection('My OpenAI', { provider: 'openai', scope: 'personal' });
+    const sonnet = {
+        ...orgExecutor('Claude Code · Sonnet'),
+        providerConnectionId: anthropic.id,
+        runnerClass: 'builds',
+        gateFixRounds: 5,
+        config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
+    };
+    const gpt = {
+        ...personalExecutor('OpenCode · GPT-5.1', { model: 'openai/gpt-5.1' }),
+        type: 'opencode',
+        providerConnectionId: mine.id,
+        gateFixRounds: 7,
+    };
+    return settingsBoard({ providerConnections: [anthropic, mine], orgExecutors: [sonnet], executors: [gpt] });
+}
+
+const card = (name: string) => screen.findByRole('region', { name });
+const calls = (log: FetchCall[], method: string, url: string) =>
+    log.filter((call) => call.method === method && call.url === url);
+
+async function openRowEdit(user: ReturnType<typeof userEvent.setup>, region: string, row: RegExp) {
+    const scope = await card(region);
+    await user.click(within(within(scope).getByRole('row', { name: row })).getByRole('button', { name: 'Edit' }));
+    return screen.findByRole('dialog');
+}
+
+describe('Add provider', () => {
+    it('saves the connection and its executor in one setup command, naming both and making it the default', async () => {
+        const board = settingsBoard();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
+        await waitFor(() => expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));
+        await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+        await waitFor(() => expect(calls(log, 'POST', SETUP_URL)).toHaveLength(1));
+        expect(calls(log, 'POST', SETUP_URL)[0]?.body).toMatchObject({
+            scope: 'org',
+            connection: { intent: 'create', provider: 'anthropic', name: 'Anthropic' },
+            executor: { name: 'Claude Code · Sonnet', agentType: 'claude-code', model: 'claude-sonnet-5-5' },
+            makeDefault: true,
+        });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(screen.getByRole('status').textContent).toMatch(/Added “Anthropic” and Claude Code · Sonnet/);
+    });
+
+    it('creates only the connection when the executor is unticked', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
+        await waitFor(() => expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));
+        fireEvent.change(within(dialog).getByLabelText('Connection name'), { target: { value: 'Second Anthropic' } });
+        await user.click(within(dialog).getByRole('checkbox', { name: 'Also create an executor on it' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+        await waitFor(() => expect(calls(log, 'POST', '/api/provider-connections')).toHaveLength(1));
+        expect(calls(log, 'POST', '/api/provider-connections')[0]?.body).toEqual({
+            scope: 'org',
+            provider: 'anthropic',
+            name: 'Second Anthropic',
+            key: 'sk-ant-api03-good',
+        });
+        expect(calls(log, 'POST', SETUP_URL)).toEqual([]);
+        expect(await card('Second Anthropic')).toBeTruthy();
+    });
+});
+
+describe('Edit executor', () => {
+    it('sends an organization executor’s runner class, gate repair and other configuration back unchanged', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const dialog = await openRowEdit(user, 'Anthropic', /Claude Code · Sonnet/);
+        const name = await within(dialog).findByLabelText('Executor name');
+        await user.clear(name);
+        await user.type(name, 'Claude Code · Renamed');
+        await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+        const id = board.orgExecutors[0]!.id;
+        await waitFor(() => expect(calls(log, 'PUT', `/api/org/executors/${id}`)).toHaveLength(1));
+        expect(calls(log, 'PUT', `/api/org/executors/${id}`)[0]?.body).toEqual({
+            name: 'Claude Code · Renamed',
+            type: 'claude-code',
+            config: { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(npm test:*)'] } },
+            gateFixRounds: 5,
+            runnerClass: 'builds',
+            providerConnectionId: board.providerConnections[0]!.id,
+        });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('sends a personal executor through the whole-list PUT with its own gate repair and connection', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const dialog = await openRowEdit(user, 'My OpenAI', /OpenCode · GPT-5\.1/);
+        // Advanced shows the stored configuration as JSON; the member adds a key of their own.
+        await user.click(within(dialog).getByText('Advanced'));
+        const json = within(dialog).getByLabelText('Configuration JSON');
+        fireEvent.change(json, {
+            target: { value: JSON.stringify({ model: 'openai/gpt-5.1', permission: { bash: 'ask' } }) },
+        });
+        await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+        await waitFor(() => expect(calls(log, 'PUT', '/api/workspace/executors')).toHaveLength(1));
+        const { executors } = calls(log, 'PUT', '/api/workspace/executors')[0]!.body as {
+            executors: Record<string, unknown>[];
+        };
+        expect(executors).toHaveLength(1);
+        expect(executors[0]).toMatchObject({
+            id: board.executors[0]!.id,
+            name: 'OpenCode · GPT-5.1',
+            type: 'opencode',
+            gateFixRounds: 7,
+            providerConnectionId: board.providerConnections[1]!.id,
+            config: { model: 'openai/gpt-5.1', permission: { bash: 'ask' } },
+        });
+    });
+
+    it('blocks Save with the reason while the configuration is not valid JSON', async () => {
+        stubFetch(boardHandler(fixtures(), withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const dialog = await openRowEdit(user, 'My OpenAI', /OpenCode · GPT-5\.1/);
+        await user.click(within(dialog).getByText('Advanced'));
+        fireEvent.change(within(dialog).getByLabelText('Configuration JSON'), { target: { value: '{ "model": ' } });
+        const save = within(dialog).getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+        expect(within(dialog).getByText('Fix the JSON in Advanced to save.')).toBeTruthy();
+    });
+
+    it('says a failed executor read is an error with Retry, and offers no form over a list it did not read', async () => {
+        let failing = true;
+        stubFetch(
+            boardHandler(
+                fixtures(),
+                withProviderRoutes((call) =>
+                    failing && call.url === '/api/workspace/executors'
+                        ? { status: 503, body: { error: 'The board is unavailable' } }
+                        : undefined
+                )
+            )
+        );
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const scope = await card('Anthropic');
+        await user.click(within(scope).getByRole('button', { name: 'Add executor on Anthropic' }));
+        const dialog = await screen.findByRole('dialog');
+        expect((await within(dialog).findByRole('alert')).textContent).toMatch(/unavailable/);
+        expect(within(dialog).queryByLabelText('Executor name')).toBeNull();
+        failing = false;
+        await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+        expect(await within(dialog).findByLabelText('Executor name')).toBeTruthy();
+    });
+});
+
+describe('Add executor', () => {
+    it('opens on the provider it came from and saves an organization executor on it', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Add executor on Anthropic' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
+        expect(within(dialog).getByRole('button', { name: /^Provider: Anthropic/ })).toBeTruthy();
+        expect(within(dialog).getByRole('radio', { name: /^Everyone in/ }).getAttribute('aria-checked') ?? '').toBeDefined();
+        const name = await within(dialog).findByLabelText('Executor name');
+        // The generated name is the existing executor's: refused until the member picks another.
+        await waitFor(() => expect((name as HTMLInputElement).value).toBe('Claude Code · Sonnet'));
+        expect((within(dialog).getByRole('button', { name: 'Add executor' }) as HTMLButtonElement).disabled).toBe(true);
+        await user.clear(name);
+        await user.type(name, 'Claude Code · Second');
+        await user.click(within(dialog).getByRole('button', { name: 'Add executor' }));
+
+        await waitFor(() => expect(calls(log, 'POST', '/api/org/executors')).toHaveLength(1));
+        expect(calls(log, 'POST', '/api/org/executors')[0]?.body).toMatchObject({
+            name: 'Claude Code · Second',
+            type: 'claude-code',
+            config: { model: 'claude-sonnet-5-5' },
+            gateFixRounds: 3,
+            runnerClass: null,
+            providerConnectionId: board.providerConnections[0]!.id,
+        });
+    });
+
+    it('lists a member only the scope they may add, and refuses a name already in use', async () => {
+        const board = fixtures();
+        board.role = 'member';
+        stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        await user.click(within(await card('My OpenAI')).getByRole('button', { name: 'Add executor on My OpenAI' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
+        expect(within(dialog).queryByRole('radio', { name: /^Everyone in/ })).toBeNull();
+        const name = await within(dialog).findByLabelText('Executor name');
+        await user.clear(name);
+        await user.type(name, 'OpenCode · GPT-5.1');
+        expect(within(dialog).getAllByText(/already exists/).length).toBeGreaterThan(0);
+        expect((within(dialog).getByRole('button', { name: 'Add executor' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+});
+
+describe('Edit provider', () => {
+    it('renames a provider and changes its endpoint, sending only what changed and never a key', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const scope = await card('Anthropic');
+        await user.click(within(scope).getAllByRole('button', { name: 'Edit' })[0]!);
+        const dialog = await screen.findByRole('dialog');
+        expect((within(dialog).getByLabelText('Key') as HTMLInputElement).value).toBe('Key stored');
+        const name = within(dialog).getByLabelText('Name');
+        await user.clear(name);
+        await user.type(name, 'Team Anthropic');
+        fireEvent.change(within(dialog).getByLabelText('Base URL (optional)'), {
+            target: { value: 'https://proxy.example/v1' },
+        });
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+        const id = board.providerConnections[0]!.id;
+        await waitFor(() => expect(calls(log, 'PUT', `/api/provider-connections/${id}`)).toHaveLength(1));
+        expect(calls(log, 'PUT', `/api/provider-connections/${id}`)[0]?.body).toEqual({
+            name: 'Team Anthropic',
+            baseUrl: 'https://proxy.example/v1',
+        });
+        expect(await card('Team Anthropic')).toBeTruthy();
+    });
+
+    it('replaces the key from the menu, checking the new key first', async () => {
+        const board = fixtures();
+        const log = stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+
+        const scope = await card('Anthropic');
+        await user.click(within(scope).getByRole('button', { name: 'Actions for Anthropic' }));
+        await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Replace key' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Replace key' });
+        const save = within(dialog).getByRole('button', { name: 'Replace key' }) as HTMLButtonElement;
+        expect(save.disabled).toBe(true);
+        fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-new' } });
+        await waitFor(() => expect(save.disabled).toBe(false));
+        await user.click(save);
+
+        const id = board.providerConnections[0]!.id;
+        await waitFor(() => expect(calls(log, 'PUT', `/api/provider-connections/${id}`)).toHaveLength(1));
+        expect(calls(log, 'PUT', `/api/provider-connections/${id}`)[0]?.body).toEqual({ key: 'sk-ant-api03-new' });
+    });
+});

@@ -341,7 +341,7 @@ export function CredentialsNote({
 }
 
 /** The settings in the configuration the runner will not honor, by key path — never by value. */
-function RunnerManaged({ keys }: { keys: readonly string[] }) {
+export function RunnerManaged({ keys }: { keys: readonly string[] }) {
     if (keys.length === 0) return null;
     return (
         <div className="banner-warn picker-managed">
