@@ -149,3 +149,21 @@ export function redirectsPlatformCredential(
     }
     return providerRedirectIn(config) ? PROVIDER_BASE_URL : null;
 }
+
+/** Every non-empty string at a credential-shaped key, at any depth, with its path. A value that is
+ * exactly an `{env:NAME}` or `{provider:NAME}` reference is not a credential: the board resolves it at
+ * claim from the member's own scopes, so it stays verbatim in the config row — storing it would pin
+ * nothing (the value it names rotates) and read as a key the store does not hold. */
+export function credentialsIn(config: unknown, path: string[] = []): { path: string[]; value: string }[] {
+    if (Array.isArray(config)) return config.flatMap((item, index) => credentialsIn(item, [...path, String(index)]));
+    if (typeof config !== 'object' || config === null) return [];
+    return Object.entries(config).flatMap(([key, value]) =>
+        typeof value === 'string' &&
+        value !== '' &&
+        !ENV_SUBSTITUTION.test(value) &&
+        !PROVIDER_SUBSTITUTION.test(value) &&
+        isCredentialKey(key)
+            ? [{ path: [...path, key], value }]
+            : credentialsIn(value, [...path, key])
+    );
+}

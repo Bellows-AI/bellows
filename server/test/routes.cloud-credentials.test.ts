@@ -114,7 +114,9 @@ describe('self-hosted mode keeps accepting the OAuth token', () => {
     it('in executor settings and in every env scope', async () => {
         const { send } = await boot('self-hosted');
         expect((await send('PUT', '/api/workspace/executors', personal(NESTED))).statusCode).toBe(HTTP_OK);
-        expect((await send('POST', '/api/org/executors', org(DEEP))).statusCode).toBe(HTTP_CREATED);
+        // A token outside env (DEEP) is refused for another reason: it would be written to a file (executor-fields.config-checks).
+        expect((await send('POST', '/api/org/executors', org(DEEP))).statusCode).toBe(HTTP_BAD_REQUEST);
+        expect((await send('POST', '/api/org/executors', org(NESTED))).statusCode).toBe(HTTP_CREATED);
         expect((await send('PUT', '/api/env/org', vars(TOKEN))).statusCode).toBe(HTTP_OK);
         expect((await send('PUT', '/api/env/workspace', vars(TOKEN))).statusCode).toBe(HTTP_OK);
         const repo = { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) };
@@ -126,10 +128,8 @@ describe('cloud mode, an org the operator lists: every entry point accepts the O
     it('in executor settings, personal and org', async () => {
         const { send, executors } = await boot('cloud', ['test-org']);
         expect((await send('PUT', '/api/workspace/executors', personal(NESTED))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/workspace/executors', personal(DEEP))).statusCode).toBe(HTTP_OK);
         const created = await send('POST', '/api/org/executors', org(NESTED));
         expect(created.statusCode).toBe(HTTP_CREATED);
-        expect((await send('PUT', `/api/org/executors/${created.json().id}`, org(DEEP))).statusCode).toBe(HTTP_OK);
         expect(executors.rows()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'team' })]));
     });
 

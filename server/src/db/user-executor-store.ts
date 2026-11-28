@@ -26,6 +26,7 @@ import {
 } from './executor-default-store.js';
 import {
     convertedGate,
+    credentialsIn,
     type ExecutorCredentialDeps,
     resolveCredentials,
     retireCredentials,
@@ -104,6 +105,8 @@ export interface UserExecutorConfig {
     readonly runnerClass: string | null;
     /** The selected provider connection (docs/env.md); absent — not null — when the profile selects none, so a profile without one reads as it always did. */
     readonly providerConnectionId?: string;
+    /** `claimConfigFor` only: the paths whose stored credential the read resolved into `config`, so the claim can keep them off disk. */
+    readonly storedPaths?: readonly (readonly string[])[];
 }
 
 /** What a task naming no executor runs on (`resolvedDefault`): a profile by scope and name. */
@@ -416,6 +419,7 @@ async function claimConfigRow(
         gateFixRounds: row.gate_fix_rounds,
         suspended: row.suspended,
         runnerClass: row.runner_class,
+        storedPaths: row.suspended ? [] : credentialsIn(row.config).map((credential) => credential.path),
         ...selectedOf(row.provider_connection_id),
     };
 }

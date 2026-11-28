@@ -108,9 +108,16 @@ export const usableAtClaim = (row: { user_id: string | null }, owner: string | n
 /**
  * One named key, fail-closed like `credentialFor`: a read that proves nothing about the secret (unavailable, outcome
  * unknown, a timeout) throws so the claim rolls back; a confirmed bad secret (not found, integrity failure, a row
- * fault) is `unreadable`, an outcome the claim records instead of retrying forever.
+ * fault) is `unreadable`, an outcome the claim records instead of retrying forever — but only when the row still names
+ * the secret it read: the row is read without a lock and a rotation retires the old version right after it commits, so
+ * a confirmed answer about a version the row has since left says nothing about the key, and the claim rolls back.
  */
-async function readNamedKey(secrets: SecretStore, orgId: string, row: SealedRow): Promise<ClaimNamedKey> {
+async function readNamedKey(
+    exec: Sql | TransactionSql,
+    secrets: SecretStore,
+    orgId: string,
+    row: SealedRow
+): Promise<ClaimNamedKey> {
     try {
         const key = await readConnectionCredential(secrets, {
             orgId,
@@ -122,8 +129,14 @@ async function readNamedKey(secrets: SecretStore, orgId: string, row: SealedRow)
         });
         return { key };
     } catch (error) {
-        if (error instanceof EnvSecretError && !isInconclusiveFault(error)) return { unreadable: error.code };
-        throw error;
+        if (!(error instanceof EnvSecretError) || isInconclusiveFault(error)) throw error;
+        const [current] = await (exec as Sql)<{ secret_ref: string; secret_version: string }[]>`
+            select secret_ref, secret_version from provider_connection where org_id = ${orgId} and id = ${row.id}
+        `;
+        if (current?.secret_ref !== row.secret_ref || current.secret_version !== row.secret_version) {
+            throw new EnvSecretError(row.id, 'unavailable', 'stale-version');
+        }
+        return { unreadable: error.code };
     }
 }
 
@@ -491,7 +504,7 @@ export function createProviderConnectionStore({
             for (const row of rows) {
                 // The member's own connection of a name before the organization's: rows arrive personal first.
                 if (answers.has(row.name) || !usableAtClaim(row, owner)) continue;
-                answers.set(row.name, await readNamedKey(secrets, orgId, row));
+                answers.set(row.name, await readNamedKey(exec, secrets, orgId, row));
             }
             return answers;
         },

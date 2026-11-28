@@ -11,6 +11,7 @@ import {
     CLAUDE_CODE,
     claudeEnvNameMessage,
     claudeReferencePlacementMessage,
+    claudeStoredPlacementMessage,
     CONFIG_DEPTH_MESSAGE,
     ConfigDepthError,
     type ExecutorType,
@@ -53,13 +54,15 @@ function unresolvedMessage(input: { missing: ReferencedName[]; unreadable: strin
 /** Claude Code's settings without a secret: what moves to the claim env, or the refusal that says why it cannot. */
 function routedClaude(
     source: Source,
-    fields: AppliedFields
-): { source: Source; refEnv: Record<string, string> } | { refusal: string } {
-    const routed = routeClaudeSecrets(source.config, fields);
+    fields: AppliedFields,
+    storedPaths: readonly (readonly string[])[]
+): { source: Source; refEnv: Record<string, string>; literalEnv: Record<string, string> } | { refusal: string } {
+    const routed = routeClaudeSecrets(source.config, fields, storedPaths);
     if (routed.unroutable.length > 0) return { refusal: claudeEnvNameMessage(routed.unroutable) };
+    if (routed.storedElsewhere.length > 0) return { refusal: claudeStoredPlacementMessage(routed.storedElsewhere) };
     const misplaced = routed.misplaced.filter((reference) => reference.kind !== 'malformed');
     if (misplaced.length > 0) return { refusal: claudeReferencePlacementMessage(misplaced.map((r) => r.name)) };
-    return { source: { ...source, config: routed.settings }, refEnv: routed.refEnv };
+    return { source: { ...source, config: routed.settings }, refEnv: routed.refEnv, literalEnv: routed.literalEnv };
 }
 
 /**
@@ -76,17 +79,20 @@ export async function resolveClaimReferences(
         executorType: ExecutorType | null;
         fields: AppliedFields | null;
         owner: string | null;
+        /** The config paths a stored credential was resolved into: Claude Code's `env` ones ride the claim env. */
+        storedPaths: readonly (readonly string[])[];
     }
 ): Promise<{ source: Source | null; claimEnv: Record<string, string> | undefined; refusal: string | null }> {
-    const { claimEnv, executorType, fields, owner } = input;
+    const { claimEnv, executorType, fields, owner, storedPaths } = input;
     let { source } = input;
     if (source === null) return { source, claimEnv, refusal: null };
     let refEnv: Record<string, string> = {};
+    let literalEnv: Record<string, string> = {};
     try {
         if (executorType === CLAUDE_CODE) {
-            const routed = routedClaude(source, fields ?? { type: CLAUDE_CODE, ...NO_CONNECTION });
+            const routed = routedClaude(source, fields ?? { type: CLAUDE_CODE, ...NO_CONNECTION }, storedPaths);
             if ('refusal' in routed) return { source, claimEnv, refusal: routed.refusal };
-            ({ source, refEnv } = routed);
+            ({ source, refEnv, literalEnv } = routed);
         }
         const providers = [
             ...new Set(
@@ -118,8 +124,8 @@ export async function resolveClaimReferences(
         return {
             source: { ...source, config: config.config },
             claimEnv:
-                Object.keys(refEnv).length > 0
-                    ? { ...claimEnv, ...(secretEnv.config as Record<string, string>) }
+                Object.keys(refEnv).length + Object.keys(literalEnv).length > 0
+                    ? { ...claimEnv, ...literalEnv, ...(secretEnv.config as Record<string, string>) }
                     : claimEnv,
             refusal: null,
         };

@@ -7,7 +7,7 @@
  * hold no secret, so its resolved values ride the claim env instead (`routeClaudeSecrets`).
  */
 
-import { ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTIAL_PREFIX } from './deployment-mode.js';
+import { credentialsIn, ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTIAL_PREFIX } from './deployment-mode.js';
 import { ENV_NAME, isReservedEnvName } from './env.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { type ModelProvider, OPENCODE_PREFIX, PROVIDER_BASE_URL_ENV, PROVIDER_ENV } from './model-providers.js';
@@ -156,11 +156,6 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     return name ? withPruned(own, 'models', withoutKey(asRecord(own.models), name)) : own;
 }
 
-/** Every env name some provider's key is generated under: a `{provider:…}` reference there is a generated slot. */
-const KEY_ENV_NAMES: ReadonlySet<string> = new Set(Object.values(PROVIDER_ENV));
-
-const isProviderReference = (value: unknown): boolean => typeof value === 'string' && PROVIDER_SUBSTITUTION.test(value);
-
 /** A key the member pasted and the secret store holds (a saved row's marker): their own, kept; the generated slot wins at claim. */
 const isStoredMarker = (value: unknown): boolean =>
     typeof value === 'string' && value.startsWith(STORED_CREDENTIAL_PREFIX);
@@ -169,36 +164,30 @@ const isStoredMarker = (value: unknown): boolean =>
 function ownClaude(own: Config, all: readonly AppliedFields[]): Config {
     if (!isRecord(own.env)) return own;
     const generated = new Set(all.flatMap((fields) => Object.keys(claudeEnv(fields))));
-    const kept = Object.entries(own.env).filter(
-        ([name, value]) =>
-            isStoredMarker(value) || (!generated.has(name) && !(KEY_ENV_NAMES.has(name) && isProviderReference(value)))
-    );
+    const kept = Object.entries(own.env).filter(([name, value]) => isStoredMarker(value) || !generated.has(name));
     // Untouched is returned as sent: an `env` the member left empty stays theirs.
     return kept.length === Object.keys(own.env).length ? own : withPruned(own, 'env', Object.fromEntries(kept));
 }
 
-/** OpenCode's `provider` without every block's `apiKey` reference and what the given connections generate in theirs. */
+/** OpenCode's `provider` without what the given connections generate in their blocks; every other block is the member's. */
 function ownOpenCode(own: Config, all: readonly AppliedFields[]): Config {
     if (!isRecord(own.provider)) return own;
+    const ids = new Set(all.flatMap((fields) => openCodeBlock(fields)?.id ?? []));
     let providers: Config = {};
     let touched = false;
     for (const [id, value] of Object.entries(own.provider)) {
-        let block = asRecord(value);
-        const generated = all.some((fields) => openCodeBlock(fields)?.id === id);
-        const keyed = isRecord(block.options) && isProviderReference(block.options[OPTIONS_API_KEY]);
-        if (!isRecord(value) || (!generated && !keyed)) {
+        if (!isRecord(value) || !ids.has(id)) {
             providers = { ...providers, [id]: value };
             continue;
         }
         touched = true;
-        if (keyed) block = withPruned(block, 'options', withoutKey(asRecord(block.options), OPTIONS_API_KEY));
+        let block = value;
         for (const fields of all) {
             if (openCodeBlock(fields)?.id === id) block = ownBlock(block, fields);
         }
         providers = withPruned(providers, id, block);
     }
-    if (!touched) return own;
-    return withPruned(own, 'provider', providers);
+    return touched ? withPruned(own, 'provider', providers) : own;
 }
 
 /**
@@ -279,29 +268,58 @@ export function resolveConfigReferences(
     return { config: walk(config, 0) as Config, missing: [...missing.values()] };
 }
 
+/** The string at `path` in `config`, or undefined. */
+function stringAt(config: Config, path: readonly string[]): string | undefined {
+    let value: unknown = config;
+    for (const key of path)
+        value = isRecord(value) ? value[key] : Array.isArray(value) ? value[Number(key)] : undefined;
+    return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 /**
  * Claude Code's settings land in a file on the task volume (the entrypoint merges them into `settings.json`), so they
- * hold no secret: the generated names (the claim env already carries them) and every `env` entry that is a reference
- * leave the settings, the latter answered as `refEnv` (name → the reference) for the claim to resolve into its env.
- * A reference anywhere else in the settings has no env to ride and is answered as `misplaced`; a name the container env
- * cannot carry (invalid or reserved, as in the Variables editor) is `unroutable`.
+ * hold no secret: the generated names (the claim env already carries them), every `env` entry that is a reference
+ * (answered as `refEnv`: name → the reference, for the claim to resolve) and every `env` entry that is a stored
+ * credential the claim resolved (`storedPaths`, answered as `literalEnv`) leave the settings for the claim env.
+ * A reference anywhere else has no env to ride and is `misplaced`; a stored credential elsewhere is `storedElsewhere`
+ * (paths only); a name the container env cannot carry (invalid or reserved, as in the Variables editor) is `unroutable`.
  */
 export function routeClaudeSecrets(
     applied: Config,
-    fields: AppliedFields
-): { settings: Config; refEnv: Record<string, string>; misplaced: ReferencedName[]; unroutable: string[] } {
+    fields: AppliedFields,
+    storedPaths: readonly (readonly string[])[] = []
+): {
+    settings: Config;
+    refEnv: Record<string, string>;
+    literalEnv: Record<string, string>;
+    misplaced: ReferencedName[];
+    unroutable: string[];
+    storedElsewhere: string[];
+} {
     const generated = new Set(Object.keys(claudeEnv(fields)));
+    const storedEnv = new Set(storedPaths.filter((p) => p.length === 2 && p[0] === 'env').map((p) => p[1]));
     const refEnv: Record<string, string> = {};
+    const literalEnv: Record<string, string> = {};
     const kept: Config = {};
     for (const [name, value] of Object.entries(asRecord(applied.env))) {
         if (generated.has(name)) continue;
         if (typeof value === 'string' && referenceOf(value) !== null) refEnv[name] = value;
+        else if (typeof value === 'string' && value !== '' && storedEnv.has(name)) literalEnv[name] = value;
         else kept[name] = value;
     }
     const settings = isRecord(applied.env) ? withPruned(applied, 'env', kept) : applied;
-    // The names ride the container env the entrypoint starts under, so they follow the Variables editor's own rules.
-    const unroutable = Object.keys(refEnv).filter((name) => !ENV_NAME.test(name) || isReservedEnvName(name));
-    return { settings, refEnv, misplaced: referencedNames(settings), unroutable };
+    const storedElsewhere = storedPaths
+        .filter((p) => !(p.length === 2 && p[0] === 'env') && stringAt(settings, p) !== undefined)
+        .map((p) => p.join('.'));
+    const unroutable = [...Object.keys(refEnv), ...Object.keys(literalEnv)].filter(
+        (name) => !ENV_NAME.test(name) || isReservedEnvName(name)
+    );
+    return { settings, refEnv, literalEnv, misplaced: referencedNames(settings), unroutable, storedElsewhere };
+}
+
+/** The sentence a stored credential outside Claude Code's `env` fails the task with. */
+export function claudeStoredPlacementMessage(paths: readonly string[]): string {
+    return `Claude Code configuration holds a stored credential at ${paths.join(', ')}, where its value would be written to a file. Move it under "env" and start a new task.`;
 }
 
 /** The sentence a Claude Code reference outside `env` fails the task with. */
@@ -310,6 +328,33 @@ export function claudeReferencePlacementMessage(names: readonly string[]): strin
         `Claude Code configuration can reference a secret only under "env": ${names.join(', ')} ` +
         `is set elsewhere, where the value would be written to a file. Move it under "env" and start a new task.`
     );
+}
+
+/**
+ * The checks the claim applies to a config, run when it is SAVED: nesting past the bound, a value opening a reference
+ * without being one, and for Claude Code a reference or stored credential outside `env` (it would be written to a file)
+ * or under a name the container env cannot carry. The reason, or null. The claim keeps its checks for rows saved earlier.
+ */
+export function executorConfigRefusal(type: string, config: Config): string | null {
+    try {
+        const malformed = referencedNames(config).filter((reference) => reference.kind === 'malformed');
+        if (malformed.length > 0) return malformedReferenceMessage(malformed.map((reference) => reference.name));
+        if (type !== CLAUDE_CODE) return null;
+        const credentials = credentialsIn(config).map((credential) => credential.path);
+        const routed = routeClaudeSecrets(
+            config,
+            { type, provider: null, connectionName: null, baseUrl: null, model: null },
+            credentials
+        );
+        if (routed.unroutable.length > 0) return claudeEnvNameMessage(routed.unroutable);
+        if (routed.storedElsewhere.length > 0) return claudeStoredPlacementMessage(routed.storedElsewhere);
+        return routed.misplaced.length > 0
+            ? claudeReferencePlacementMessage(routed.misplaced.map((r) => r.name))
+            : null;
+    } catch (error) {
+        if (error instanceof ConfigDepthError) return CONFIG_DEPTH_MESSAGE;
+        throw error;
+    }
 }
 
 /** The sentence a Claude Code `env` reference under a name the container env cannot carry fails the task with. */

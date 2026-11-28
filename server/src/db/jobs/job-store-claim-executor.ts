@@ -222,7 +222,7 @@ export async function resolveClaimExecutor(
     const subscriptionAllowed = subscriptionTokenAllowed(deps, deps.orgId);
     const claimExecutor = await claimExecutorOf(tx, executorConfig, row);
     let { source } = claimExecutor;
-    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner } = claimExecutor;
+    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner, storedPaths } = claimExecutor;
     // Read once the agent is known: a Claude Code run takes its model names from one scope (`stackClaudeCodeEnv`).
     const resolvedEnv = withoutGithubToken(
         env
@@ -252,6 +252,7 @@ export async function resolveClaimExecutor(
         executorType,
         fields,
         owner,
+        storedPaths,
     });
     if (resolved.refusal !== null) {
         return { claimEnv: undefined, executorType, executorRefusal: resolved.refusal, runModel: null, runnerClass };
@@ -354,11 +355,14 @@ async function claimExecutorOf(
     providerConnectionId: string | null;
     /** The profile's owner for the connection's visibility rule: the author for a personal row, null for an org row. */
     owner: string | null;
+    /** The config paths the read resolved a stored credential into. */
+    storedPaths: readonly (readonly string[])[];
 }> {
     const none = {
         executorRefusal: null,
         providerConnectionId: null,
         owner: null,
+        storedPaths: [],
     };
     if (executorConfig && row.executor === null) {
         // The default is resolved at create, to a profile label. A row without one (a task queued before that, or by a
@@ -388,6 +392,7 @@ async function claimExecutorOf(
         executorType: known ? (configured.type as ExecutorType) : null,
         executorRefusal: null,
         providerConnectionId: configured?.providerConnectionId ?? null,
+        storedPaths: configured?.storedPaths ?? [],
         owner: scope === USER_SCOPE ? row.run_as : null,
         source: withChosenModel(configured, row.agent_model),
         // Resolved here, at claim, like the type: an admin's edit reaches every later claim. The

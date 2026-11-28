@@ -4,6 +4,7 @@ import {
     DEFAULT_GATE_FIX_ROUNDS,
     ERROR_CODES,
     EXECUTOR_TYPES,
+    executorConfigRefusal,
     forbiddenCredentialIn,
     isCredentialRedirectMessage,
     MAX_GATE_FIX_ROUNDS,
@@ -14,6 +15,7 @@ import {
 import type { DeploymentMode, ErrorCode } from '@factory-ai/core';
 import type { FastifyReply } from 'fastify';
 import { ExecutorConnectionRefusedError } from '../db/executor-connection-selection.js';
+import { OwnConfigStaleError } from '../db/executor-own-config.js';
 import {
     type DefaultResolution,
     ExecutorDefaultNotFoundError,
@@ -103,8 +105,15 @@ export function lifecycleRefusal(error: unknown): LifecycleRefusal | null {
     if (error instanceof ExecutorSuspendedError) {
         return { code: ERROR_CODES.EXECUTOR_SUSPENDED, message: error.message, status: HTTP_CONFLICT_STATUS };
     }
+    // The connection or the row moved under a save that kept retrying: the member reloads and saves again.
+    if (error instanceof OwnConfigStaleError) {
+        return { code: ERROR_CODES.EXECUTOR_CHANGED, message: STALE_SAVE_MESSAGE, status: HTTP_CONFLICT_STATUS };
+    }
     return null;
 }
+
+const STALE_SAVE_MESSAGE =
+    'The executor or its provider connection was changed by someone else while you saved; reload and try again.';
 
 /** A runner-class refusal answers 422: the body is well formed, the class is not one this board offers. */
 export const HTTP_UNPROCESSABLE = 422;
@@ -196,6 +205,21 @@ export function personalRunnerClassRefusal(runnerClass: string | null): string |
 }
 
 /**
+ * What a member newly writes into a config, judged at save: cloud's credential rules, then the claim's own config checks
+ * (`executorConfigRefusal`; a row saved before them is still judged at claim). The refusal, or null.
+ */
+function configContentRefusal(
+    item: { name: string; type: string; config: Record<string, unknown> },
+    { deploymentMode, subscriptionAllowed }: { deploymentMode: DeploymentMode; subscriptionAllowed: boolean }
+): string | null {
+    if (!subscriptionAllowed && forbiddenCredentialIn(undefined, item.config) !== null) return CLOUD_CREDENTIAL_MESSAGE;
+    const redirect = deploymentMode === CLOUD ? redirectsPlatformCredential(undefined, item.config, item.type) : null;
+    if (redirect !== null) return credentialRedirectMessage(redirect);
+    const unusable = executorConfigRefusal(item.type, item.config);
+    return unusable === null ? null : `config for "${item.name}": ${unusable}`;
+}
+
+/**
  * The fields every executor payload entry carries: the name/type/config shape, the known type and
  * the round limit — and, in cloud mode, no Claude subscription OAuth token anywhere in `config` unless
  * the org may hold one (`subscriptionAllowed`), and no redirect of the deployment's model credential without the member's own key beside it.
@@ -239,12 +263,13 @@ export function parseExecutorFields(
     // rules are for what a member newly writes, and a row the migration suspended may still hold what they refuse.
     const carried =
         carriedBack && item.providerConnectionId === null && typeof (entry as { id?: unknown }).id === 'string';
-    if (!carried && !subscriptionAllowed && forbiddenCredentialIn(undefined, item.config) !== null) {
-        return CLOUD_CREDENTIAL_MESSAGE;
-    }
-    const redirect =
-        !carried && deploymentMode === CLOUD ? redirectsPlatformCredential(undefined, item.config, item.type) : null;
-    if (redirect !== null) return credentialRedirectMessage(redirect);
+    const unusable = carried
+        ? null
+        : configContentRefusal(item as { name: string; type: string; config: Record<string, unknown> }, {
+              deploymentMode,
+              subscriptionAllowed,
+          });
+    if (unusable !== null) return unusable;
     const gateFixRounds = parseGateFixRounds(item);
     if (typeof gateFixRounds === 'string') return gateFixRounds;
     const optional = parseOptionalFields(

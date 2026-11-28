@@ -228,6 +228,38 @@ else
     fail=$((fail + 1))
 fi
 
+# settings.json outlives a run on the task volume: a stale key from an earlier run must lose to the claim env, a blank
+# included, so the merge drops every env name the container env carries unless this run's own config sets it.
+STALE="$(mktemp -d)"
+cp "$HERE/claude-home/settings.json" "$STALE/settings.json"
+node -e '
+    const f = process.argv[1] + "/settings.json";
+    const c = JSON.parse(require("fs").readFileSync(f, "utf8"));
+    c.env = { ANTHROPIC_API_KEY: "stale-key", ANTHROPIC_AUTH_TOKEN: "stale-token", KEPT: "literal" };
+    require("fs").writeFileSync(f, JSON.stringify(c));
+' "$STALE"
+printf '{"hasCompletedOnboarding":true,"theme":"dark"}\n' > "$STALE/.claude.json"
+chmod -R a+rwX "$STALE"
+docker run --rm \
+    -e CLAUDE_CONFIG_DIR=/claude-stale-test \
+    -e ANTHROPIC_API_KEY=current-key \
+    -e ANTHROPIC_AUTH_TOKEN= \
+    -v "$STALE:/claude-stale-test" \
+    -v "$REPO:/workspace" \
+    --entrypoint sh "$IMAGE" -c 'claude-executor -p seed >/dev/null 2>&1; true'
+stale="$(cat "$STALE/settings.json")"
+rm -rf "$STALE"
+if node -e '
+    const c = JSON.parse(process.argv[1]);
+    process.exit(JSON.stringify(c.env) === JSON.stringify({ KEPT: "literal" }) ? 0 : 1);
+' "$stale" >/dev/null 2>&1; then
+    printf 'ok   %s\n' 'a stale key in settings.json loses to the claim env, blanks included'
+    pass=$((pass + 1))
+else
+    printf 'FAIL %s\n     patched settings: %s\n' 'a stale key in settings.json loses to the claim env, blanks included' "$stale"
+    fail=$((fail + 1))
+fi
+
 # Tools agents reach for in repo scripts.
 if docker run --rm --entrypoint sh "$IMAGE" -c 'command -v python3 && command -v pgrep && command -v pkill && command -v ps' >/dev/null 2>&1; then
     printf 'ok   %s\n' 'python3, ps, pgrep and pkill are on PATH'

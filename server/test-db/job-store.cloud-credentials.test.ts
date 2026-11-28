@@ -164,7 +164,9 @@ describe.skipIf(!enabled)('self-hosted mode: the stored OAuth token still travel
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: { [TOKEN]: VALUE } });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({});
+        // The stored token rides the claim env, never the settings written to the task volume.
+        expect(claim?.env?.[TOKEN]).toBe(VALUE);
     });
 });
 

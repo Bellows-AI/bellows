@@ -164,14 +164,40 @@ describe('ownExecutorKeys after a connection switch', () => {
         baseUrl: 'https://openrouter.test',
     } as const;
 
-    it('drops the previous connection’s generated entries too, and any provider key reference', () => {
+    it('drops the previous connection’s generated entries too', () => {
         const editorSaw = appliedExecutorConfig({ ...OLD, baseUrl: 'https://old.test', own: { env: { FOO: 'bar' } } });
         const own = ownExecutorKeys(editorSaw, NEW, { ...OLD, baseUrl: 'https://old.test' });
         expect(own).toEqual({ env: { FOO: 'bar' } });
-        const stale = {
-            env: { ANTHROPIC_API_KEY: '{provider:Gone}', OPENROUTER_API_KEY: '{provider:Gone}', FOO: 'bar' },
+    });
+
+    it('keeps a hand-written reference: only the connections’ own slots are generated', () => {
+        const claude = {
+            env: { OPENAI_API_KEY: '{provider:Y}', ANTHROPIC_API_KEY: '{provider:Old}', FOO: '{env:F}' },
         };
-        expect(ownExecutorKeys(stale, NEW)).toEqual({ env: { FOO: 'bar' } });
+        expect(ownExecutorKeys(claude, NEW, OLD)).toEqual({ env: { OPENAI_API_KEY: '{provider:Y}', FOO: '{env:F}' } });
+        const opencode = {
+            share: 'disabled',
+            provider: {
+                gateway: { options: { apiKey: '{provider:Gateway}', baseURL: 'https://gw.test/v1' } },
+                openai: { options: { apiKey: '{provider:OpenAI}', timeout: 5 } },
+            },
+        };
+        expect(ownExecutorKeys(opencode, OPENCODE_FIELDS)).toEqual({
+            share: 'disabled',
+            provider: {
+                gateway: { options: { apiKey: '{provider:Gateway}', baseURL: 'https://gw.test/v1' } },
+                openai: { options: { timeout: 5 } },
+            },
+        });
+    });
+
+    it('round-trips a save: the applied config of the editor stores back only the own keys, references included', () => {
+        const own = {
+            env: { OPENAI_API_KEY: '{provider:Y}', FOO: '{env:F}' },
+            permissions: { allow: [] },
+        };
+        const applied = appliedExecutorConfig({ ...CLAUDE, own });
+        expect(ownExecutorKeys(applied, CLAUDE)).toEqual(own);
     });
 
     it('does the same for an OpenCode block of another provider shape', () => {

@@ -308,6 +308,7 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         const cases: [Record<string, unknown>, string][] = [
             [{ ...OWN, mcp: { token: '{env:T}' } }, 'only under "env"'],
             [{ ...OWN, env: { LD_PRELOAD: '{env:T}' } }, 'LD_PRELOAD'],
+            [{ ...OWN, mcp: { apiKey: 'sk-literal-secret' } }, 'mcp.apiKey'],
             [
                 {
                     ...OWN,
@@ -327,7 +328,17 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
             const claim = await jobs.claim(`w-${expected.slice(0, 8)}`, LEASE_SECONDS);
             expect(claim?.executorRefusal, expected).toContain(expected);
             expect(claim?.env).toBeUndefined();
+            expect(JSON.stringify(claim)).not.toContain('sk-literal-secret');
         }
+    });
+
+    it('a stored pasted key under env rides the claim env and never the settings file', async () => {
+        const { jobs } = await setup({ ...OWN, env: { CUSTOM_API_KEY: 'sk-pasted-secret' } });
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        expect(claim?.env?.CUSTOM_API_KEY).toBe('sk-pasted-secret');
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('sk-pasted-secret');
     });
 
     it('never writes a resolved value to the executor row or the job row', async () => {
@@ -431,6 +442,32 @@ describe.skipIf(!enabled)('a reference whose secret cannot be confirmed', () => 
             expect(await jobs.get(id)).toMatchObject({ status: 'queued', attempts: 0 });
         });
     }
+
+    it('a not-found that follows a rotation between the row read and the secret read rolls back, never fails the task', async () => {
+        await testConnection(db.sql, ORG, { name: 'Other', key: 'sk-ant-other' });
+        const ref = await refOf('provider_connection', `name = 'Other'`);
+        const store = testSecretStore(sql);
+        // A rotation commits after the claim read the row and retires the old version before the claim reads it.
+        const rotating = faultySecrets(store, {
+            readActive: async (input) => {
+                if (input.ref !== ref) return store.readActive(input);
+                await sql`update provider_connection set secret_version = secret_version || '-rotated' where name = 'Other'`;
+                return NOT_FOUND as never;
+            },
+        });
+        const { executors, jobs } = stores(ORG, 'self-hosted', rotating);
+        await executors.replace(ALICE, [
+            {
+                providerConnectionId: conn,
+                name: 'main',
+                type: 'claude-code',
+                config: { ...OWN, env: { X: '{provider:Other}' } },
+            },
+        ]);
+        const { id } = await task(jobs);
+        await expect(jobs.claim('w1', LEASE_SECONDS)).rejects.toThrow();
+        expect(await jobs.get(id)).toMatchObject({ status: 'queued', attempts: 0 });
+    });
 
     it('a confirmed not-found stored key is an outcome, not a retry: the task fails naming the connection', async () => {
         await testConnection(db.sql, ORG, { name: 'Other', key: 'sk-ant-other' });
