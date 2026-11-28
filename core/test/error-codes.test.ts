@@ -71,7 +71,7 @@ describe('ERROR_CODES composition', () => {
         const seen = new Map<string, string>();
         for (const file of domainFiles()) {
             const text = readFileSync(new URL(file, DOMAIN_DIR), 'utf8');
-            for (const [, key, value] of text.matchAll(/^\s+(\w+): '(\w+)',$/gm)) {
+            for (const [, key = '', value = ''] of text.matchAll(/^\s+(\w+): '(\w+)',$/gm)) {
                 expect(value, `${file}: ${key}`).toBe(key);
                 expect(seen.get(key), `${key} declared in ${seen.get(key)} and ${file}`).toBeUndefined();
                 seen.set(key, file);
