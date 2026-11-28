@@ -256,6 +256,8 @@ async function retireUnreferenced(deps: ExecutorProviderMigrationDeps, orgId: st
             secretLog: deps.secretLog,
             writeDeadlineMs: 30_000,
             cleanupDeadlineMs: 10_000,
+            // Only retires secrets: no selection is judged here.
+            subscriptionAllowed: true,
         },
         candidates.filter((c) => !still.has(c.ref))
     );

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
-import { ExecutorConnectionRefusedError } from './executor-connection-selection.js';
+import { connectionCantRun, ExecutorConnectionRefusedError } from './executor-connection-selection.js';
 import { readSelection, selectDefaultInTx } from './executor-default-store.js';
 import { ExecutorRevisionError, writeSetupExecutor } from './executor-setup-rows.js';
 import { connectionSecretDeps, insertConnectionRow, replaceConnectionRow } from './provider-connection-store.js';
@@ -209,6 +209,8 @@ interface Run {
     readonly fingerprint: string;
     /** The most executors the command's scope may hold; absent: no limit. */
     readonly limit: number | undefined;
+    /** `subscriptionTokenAllowed` for this org: the executor may not land on a provider the deployment refuses. */
+    readonly subscriptionAllowed: boolean;
 }
 
 /** What the connection step decided: the connection the executor runs on, the provider that names its model, the key it superseded. */
@@ -326,8 +328,16 @@ async function publish(
         model: normalizeModelId(connection.source, executor.agentType, executor.model),
         connectionId: connection.id,
         expectedUpdatedAt: executor.expectedUpdatedAt,
+        subscriptionAllowed: run.subscriptionAllowed,
     });
-    if (await shouldSelectDefault(tx, run)) await selectDefaultInTx(tx, orgId, owner, written.id);
+    if (await shouldSelectDefault(tx, run)) {
+        const scope = { orgId, subscriptionAllowed: run.subscriptionAllowed };
+        // An explicit make-default on a provider that cannot run is refused by the selection; a default the setup
+        // would have chosen on its own is skipped instead, so editing such an executor is not refused for it.
+        const skipped =
+            run.command.makeDefault === undefined && (await connectionCantRun(tx, scope, connection.id)) !== null;
+        if (!skipped) await selectDefaultInTx(tx, scope, owner, written.id);
+    }
     await tx`
         delete from provider_setup_operation
         where org_id = ${orgId} and owner_id is not distinct from ${owner}
@@ -386,6 +396,7 @@ export function createProviderSetupStore({
     writeDeadlineMs = 30_000,
     cleanupDeadlineMs = 10_000,
     executorLimits,
+    subscriptionAllowed = true,
 }: {
     sql: Sql;
     orgId: string;
@@ -397,6 +408,8 @@ export function createProviderSetupStore({
     cleanupDeadlineMs?: number;
     /** The most executors one organization, and one member, may hold; a create past it is refused (`ProviderSetupCapError`). */
     executorLimits?: { org: number; personal: number };
+    /** `subscriptionTokenAllowed` for this org; default allowed. */
+    subscriptionAllowed?: boolean;
 }): ProviderSetupStore {
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
 
@@ -411,6 +424,7 @@ export function createProviderSetupStore({
                 owner,
                 fingerprint: fingerprintOf(command),
                 limit: executorLimits?.[command.scope],
+                subscriptionAllowed,
             };
             // A request this scope already applied answers from its receipt before anything is sealed.
             const earlier = await readReceipt(sql, orgId, owner, command.requestId);

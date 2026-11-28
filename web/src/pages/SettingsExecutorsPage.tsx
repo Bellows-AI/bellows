@@ -23,6 +23,19 @@ import { useSettingsPage } from './SettingsLayout.js';
 /** The personal dialog's state: adding, or editing the row that had this name when it opened. */
 type ExecutorDialogState = { mode: 'add' } | { mode: 'edit'; name: string };
 
+const UNUSABLE_DEFAULT_CAUSE = {
+    suspended: 'suspended',
+    missing: 'not available',
+    provider_deactivated: 'unavailable: its provider connection is deactivated',
+    provider_not_allowed: 'unavailable: its provider is not allowed for this organization',
+} as const;
+const UNUSABLE_DEFAULT_FIX = {
+    suspended: 'you resume it or choose another default',
+    missing: 'you choose another default',
+    provider_deactivated: 'the provider is reactivated or you choose another default',
+    provider_not_allowed: 'you choose another default',
+} as const;
+
 export function SettingsExecutorsPage() {
     const { workspace, session } = useSettingsPage();
     const {
@@ -125,8 +138,8 @@ export function SettingsExecutorsPage() {
             {data?.defaultExecutor?.unusable ? (
                 <StateNote state="error">
                     The default executor "{data.defaultExecutor.name}" is{' '}
-                    {data.defaultExecutor.unusable === 'suspended' ? 'suspended' : 'not available'}: a task that names
-                    no executor is refused until you resume it or choose another default.
+                    {UNUSABLE_DEFAULT_CAUSE[data.defaultExecutor.unusable]}: a task that names no executor is refused
+                    until {UNUSABLE_DEFAULT_FIX[data.defaultExecutor.unusable]}.
                 </StateNote>
             ) : null}
 

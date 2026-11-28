@@ -6,6 +6,8 @@
 
 import {
     USER_SCOPE,
+    providerHoldOf,
+    type ProviderCantRunReason,
     WORKFLOW_MODE,
     type ExecutorScope,
     type JobMode,
@@ -106,6 +108,9 @@ export interface JobRow {
     task_wall_clock_ms?: string | null;
     /** Only the detail reads (get/thread) join the wait lateral; absent from the lists. */
     wait_reason?: string | null;
+    /** Only the detail reads join the provider hold (`providerHoldJoin`); absent from the lists. */
+    hold_reason?: ProviderCantRunReason | null;
+    hold_name?: string | null;
     waiting_since?: Date | null;
     wait_terminal_reason?: string | null;
     /** Only the detail reads (get/thread) join `job_pr`; absent from the lists. */
@@ -229,6 +234,9 @@ const archiveOf = (row: JobRow): Pick<Job, 'archivedAt' | 'archivedBy'> => ({
     ),
 });
 
+const providerHoldOfRow = (row: JobRow) =>
+    row.hold_reason ? providerHoldOf(row.hold_name ?? '', row.hold_reason) : null;
+
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
@@ -276,6 +284,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         interruptions: interruptionsOf(row),
         taskWallClockMs: row.task_wall_clock_ms == null ? null : Number(row.task_wall_clock_ms),
         waitReason: row.wait_reason ?? null,
+        providerHold: providerHoldOfRow(row),
         waitingSince: row.waiting_since ? row.waiting_since.toISOString() : null,
         waitTerminalReason: row.wait_terminal_reason ?? null,
         // A matched job_pr row is NOT NULL throughout (036), so the repo column's presence is

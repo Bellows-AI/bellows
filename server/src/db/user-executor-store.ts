@@ -2,6 +2,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import { DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {
+    assertConnectionAvailable,
     assertConnectionSelection,
     assertMovedSelection,
     ExecutorConnectionRefusedError,
@@ -433,6 +434,11 @@ async function insertOrgRow(
             model: modelOf(input.config),
             previousConnectionId: null,
         });
+        await assertConnectionAvailable(
+            tx,
+            { orgId: deps.orgId, subscriptionAllowed: deps.subscriptionAllowed },
+            { connectionId: input.providerConnectionId }
+        );
         const position = await nextPosition(tx, deps.orgId, null);
         return tx<ConfiguredRow[]>`
             insert into executor_profile
@@ -460,7 +466,11 @@ async function updateOrgRow(
     const { orgId } = deps;
     const { config } = patch;
     const rows = await writeSealed(deps, config ? [config] : [], async (tx, sealedOf) => {
-        const previous = await lockOrgRowForUpdate(tx, orgId, { id, patch });
+        const previous = await lockOrgRowForUpdate(tx, orgId, {
+            id,
+            patch,
+            subscriptionAllowed: deps.subscriptionAllowed,
+        });
         if (!previous) return [];
         const [sealed] = config ? sealedOf(storedOf([previous])) : [];
         return tx<ConfiguredRow[]>`
@@ -491,10 +501,13 @@ export function createUserExecutorStore({
     secretLog,
     writeDeadlineMs = 30_000,
     cleanupDeadlineMs = 10_000,
+    subscriptionAllowed = true,
 }: {
     sql: Sql;
     orgId: string;
     ready?: Promise<unknown>;
+    /** `subscriptionTokenAllowed` for this org: whether a connection on a subscription token may be selected. */
+    subscriptionAllowed?: boolean;
     /** Holds every credential-shaped value of a profile's config (docs/workspace.md). */
     secrets: SecretStore;
     /** The secret store's diagnostic sink: a compensation that could not finish is reported here. */
@@ -503,7 +516,15 @@ export function createUserExecutorStore({
     writeDeadlineMs?: number;
     cleanupDeadlineMs?: number;
 }): UserExecutorStore {
-    const deps: ExecutorCredentialDeps = { sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs };
+    const deps: ExecutorCredentialDeps = {
+        sql,
+        orgId,
+        secrets,
+        secretLog,
+        writeDeadlineMs,
+        cleanupDeadlineMs,
+        subscriptionAllowed,
+    };
     // Rows saved before credentials moved to the store are converted before the first read.
     const gate = convertedGate(deps, ready);
 
@@ -514,7 +535,8 @@ export function createUserExecutorStore({
                 writeSealed(
                     deps,
                     executors.map((executor) => executor.config),
-                    (tx, sealedOf) => replacePersonalRows(tx, { orgId, userId }, executors, sealedOf)
+                    (tx, sealedOf) =>
+                        replacePersonalRows(tx, { orgId, userId, subscriptionAllowed }, executors, sealedOf)
                 )
             );
         },
@@ -673,7 +695,7 @@ export function createUserExecutorStore({
             return rows[0]?.count ?? 0;
         },
 
-        ...selectionMethods(sql, orgId, gate),
+        ...selectionMethods(sql, { orgId, subscriptionAllowed }, gate),
 
         async resolvedDefault(userId) {
             await gate();

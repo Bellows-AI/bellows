@@ -3,6 +3,7 @@ import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
 import { assertUnselected, ExecutorIdentityError } from './executor-default-store.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
+    assertConnectionAvailable,
     assertConnectionSelection,
     ExecutorConnectionRefusedError,
     MIGRATION_PENDING_MESSAGE,
@@ -98,7 +99,7 @@ function carriesMigrationRow(row: PreviousRow | undefined, executor: PersonalExe
  */
 async function assertSelections(
     tx: TransactionSql,
-    { orgId, userId }: { orgId: string; userId: string },
+    { orgId, userId, subscriptionAllowed }: { orgId: string; userId: string; subscriptionAllowed: boolean },
     executors: readonly PersonalExecutorEntry[],
     matched: readonly (PreviousRow | undefined)[]
 ): Promise<void> {
@@ -121,6 +122,11 @@ async function assertSelections(
             model: modelOf(executor.config),
             previousConnectionId: matched[index]?.provider_connection_id ?? null,
         });
+        await assertConnectionAvailable(
+            tx,
+            { orgId, subscriptionAllowed },
+            { connectionId, previousConnectionId: matched[index]?.provider_connection_id ?? null }
+        );
     }
 }
 
@@ -131,7 +137,7 @@ async function assertSelections(
  */
 export async function replacePersonalRows(
     tx: TransactionSql,
-    { orgId, userId }: { orgId: string; userId: string },
+    { orgId, userId, subscriptionAllowed }: { orgId: string; userId: string; subscriptionAllowed: boolean },
     executors: readonly PersonalExecutorEntry[],
     sealedOf: (
         previous: readonly StoredCredential[]
@@ -147,7 +153,7 @@ export async function replacePersonalRows(
         for update
     `;
     const matched = matchPersonalRows(previous, executors);
-    await assertSelections(tx, { orgId, userId }, executors, matched);
+    await assertSelections(tx, { orgId, userId, subscriptionAllowed }, executors, matched);
     const survivors = new Set(matched.filter((row) => row !== undefined).map((row) => row.id));
     const omitted = previous.filter((row) => !survivors.has(row.id));
     await assertUnselected(tx, orgId, omitted, userId);
