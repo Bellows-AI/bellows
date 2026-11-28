@@ -20,7 +20,7 @@
  * of them: the decisions here look simplifiable and mostly are not.
  */
 
-import { SELF_HOSTED } from '@factory-ai/core';
+import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core';
 import { bindConnectionRow, dismissRequirementRow, requireConnectionRow } from './job-store-connections.js';
 import {
     createFollowUpRow,
@@ -266,7 +266,11 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         authorJoin: authorJoinFragment(sql),
         authorColumns: authorColumnsFragment(sql),
         taskPreviewColumns: taskPreviewColumnsFragment(sql),
-        waitLateral: waitLateralFragment(sql, orgId),
+        waitLateral: waitLateralFragment(
+            sql,
+            orgId,
+            subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
+        ),
         publicationJoin: publicationJoinFragment(sql),
         publicationColumns: publicationColumnsFragment(sql),
         admission,

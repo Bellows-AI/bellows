@@ -3,6 +3,7 @@ import {
     type DeploymentMode,
     ERROR_CODES,
     executorConnectionFields,
+    ORG_SCOPE,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
 } from '@factory-ai/core';
@@ -157,6 +158,24 @@ async function resolvedOrUnusable(
     }
 }
 
+/**
+ * The resolved default as the poll names it: also unusable, with the provider's reason, when its profile's connection
+ * cannot run a task (`provider_deactivated`, `provider_not_allowed`) — a task naming no executor is refused then.
+ */
+function defaultWithProviderReason(
+    resolved: ResolvedDefault,
+    rows: readonly ExecutorProfile[],
+    visible: ReadonlyMap<string, ProviderConnectionMeta>
+) {
+    const row = rows.find((candidate) => candidate.name === resolved.name);
+    const cantRun = row ? executorConnectionFields(row.providerConnectionId, visible).cantRun : null;
+    return {
+        scope: resolved.scope,
+        name: resolved.name,
+        ...(cantRun ? { unusable: `provider_${cantRun.reason}` } : {}),
+    };
+}
+
 interface WorkspaceDeps {
     orgs: OrgRegistry;
     runnerClasses: readonly RunnerClassOption[];
@@ -277,7 +296,11 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
         defaultExecutor: unusable
             ? { scope: unusable.scope, name: unusable.executorName, unusable: unusable.reason }
             : resolved
-              ? { scope: resolved.scope, name: resolved.name }
+              ? defaultWithProviderReason(
+                    resolved,
+                    resolved.scope === ORG_SCOPE ? orgExecutorRows : executorRows,
+                    visible
+                )
               : null,
         // False where this board has no executor store: the empty lists above are then "nothing was read",
         // which a client that must not report a confirmed "none" (the MCP list_executors tool) can tell apart.

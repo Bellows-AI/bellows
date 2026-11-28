@@ -12,6 +12,8 @@ import {
     NO_MODEL_MESSAGE,
     ORG_SCOPE,
     noExecutorMessage,
+    PROVIDER_CANT_RUN_MESSAGE,
+    type ProviderCantRunReason,
 } from '@factory-ai/core';
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -209,6 +211,8 @@ export interface ModelSubject {
 /** A model standing the selected connection refused: stale, foreign or unable to run the agent. */
 export interface ConnectionRefused {
     refused: ConnectionSelectionRefusal;
+    /** Set when the connection is fine as a selection but cannot run now (deactivated, not allowed): 409 `PROVIDER_UNAVAILABLE`. */
+    unavailable?: ProviderCantRunReason;
 }
 
 /**
@@ -232,7 +236,15 @@ async function connectionStanding(
         owner: connection.scope === ORG_SCOPE ? null : userId,
         agentType: agentType.type ?? CLAUDE_CODE,
     });
-    return refusal ? { refused: refusal } : meta!.provider;
+    if (refusal) return { refused: refusal };
+    // A queued task waits on such a connection (docs/jobs.md), so a NEW one is refused here, with the reason.
+    if (meta!.cantRun) {
+        return {
+            refused: { reason: 'missing', message: PROVIDER_CANT_RUN_MESSAGE[meta!.cantRun.reason] },
+            unavailable: meta!.cantRun.reason,
+        };
+    }
+    return meta!.provider;
 }
 
 /**
@@ -281,7 +293,14 @@ export async function refusedAsMissingModelKey(
         return true;
     }
     if (typeof standing.value === 'object') {
-        bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, standing.value.refused.message, HTTP_CONFLICT);
+        const { refused, unavailable } = standing.value;
+        if (unavailable) {
+            reply
+                .code(HTTP_CONFLICT)
+                .send({ error: refused.message, code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason: unavailable });
+        } else {
+            bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONFLICT);
+        }
         return true;
     }
     if (standing.value !== 'missing') return false;

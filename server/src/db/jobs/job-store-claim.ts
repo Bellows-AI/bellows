@@ -4,7 +4,8 @@
  * claim/ack pair. See docs/jobs.md for the lease protocol and docs/workflows.md for the publish flag.
  */
 
-import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core';
+import { OBJECTIVE_MODE, type JobMode, subscriptionTokenAllowed } from '@factory-ai/core';
+import { providerUnavailable } from './job-store-provider-wait.js';
 import { type ClaimConnections, claimConnectionsInTx, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';
@@ -248,6 +249,7 @@ async function reserveCandidate(
     takeoverOnly: boolean
 ): Promise<ReservedCandidate | null> {
     const { sql, orgId, admission, batches, deploymentMode } = ctx;
+    const subscriptionAllowed = subscriptionTokenAllowed(ctx, orgId);
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
     const full = await fullScope(sql, admission, orgId);
     if (full === 'global') refusal.global = true;
@@ -278,6 +280,9 @@ async function reserveCandidate(
                   select 1 from job_integration_requirement q
                   where q.org_id = j.org_id and q.root_job_id = j.root_job_id and q.satisfied_at is null
               ))
+              -- A queued task whose executor's provider cannot run (deactivated, not allowed) waits, unreserved and with
+              -- its attempts unchanged; a running row (a takeover) finishes.
+              and not ${providerUnavailable(sql, 'j', subscriptionAllowed)}
               -- Only an active org's rows (cloud; a missing org row is not active), a takeover included: a suspended
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}

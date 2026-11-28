@@ -290,7 +290,7 @@ async function modelCheck(
             subject: 'model',
             name: null,
             status: 'blocked',
-            code: ERROR_CODES.PROVIDER_CONNECTION_REFUSED,
+            code: read.value.unavailable ? ERROR_CODES.PROVIDER_UNAVAILABLE : ERROR_CODES.PROVIDER_CONNECTION_REFUSED,
             detail: read.value.refused.message,
         };
     }

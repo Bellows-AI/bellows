@@ -23,6 +23,7 @@ import type {
     JobStoreContext,
 } from './job-store-types.js';
 import { stagedUnderLease } from './job-store-staged.js';
+import { providerCantRun } from './job-store-provider-wait.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */
 const interruptionsOf = (row: JobRow): JobInterruption[] => row.interruptions ?? [];
@@ -514,14 +515,24 @@ export function authorColumnsFragment(sql: Sql): Fragment {
  * else the most recently active terminal one, the rule `listTasksOf()` also applies. Correlated to
  * `job`, so it composes wherever the FROM walks the job table under that alias.
  */
-export function waitLateralFragment(sql: Sql, orgId: string): Fragment {
+export function waitLateralFragment(sql: Sql, orgId: string, subscriptionAllowed: boolean): Fragment {
     return sql`
         left join lateral (
-            select w.reason as wait_reason, w.active_at as waiting_since,
-                   w.terminal_reason as wait_terminal_reason
-            from workflow_wait w
-            where w.org_id = ${orgId} and w.root_job_id = job.root_job_id
-            order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
+            select x.wait_reason, x.waiting_since, x.wait_terminal_reason from (
+                -- A queued task whose executor's provider cannot run waits (docs/jobs.md); it reads that, ahead of a
+                -- workflow wait it may also hold, as the reason it is not starting now.
+                select 'provider_' || ${providerCantRun(sql, 'job', subscriptionAllowed)} as wait_reason,
+                       null::timestamptz as waiting_since, null::text as wait_terminal_reason, 0 as rank
+                where job.status = 'queued'
+                union all
+                (select w.reason, w.active_at, w.terminal_reason, 1
+                 from workflow_wait w
+                 where w.org_id = ${orgId} and w.root_job_id = job.root_job_id
+                 order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
+                 limit 1)
+            ) x
+            where x.wait_reason is not null
+            order by x.rank
             limit 1
         ) wl on true
     `;
