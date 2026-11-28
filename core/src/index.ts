@@ -234,6 +234,7 @@ export {
     isCredentialKey,
     isCredentialRedirectMessage,
     platformCredentialBlanks,
+    PROVIDER_SUBSTITUTION,
     redirectsPlatformCredential,
     SELF_HOSTED,
     STORED_CREDENTIAL_PREFIX,
@@ -241,12 +242,19 @@ export {
 } from './deployment-mode.js';
 export type { ErrorCode } from './error-codes.js';
 export { ERROR_CODES } from './error-codes.js';
-export type { ConnectionCredential, ModelProvider } from './model-providers.js';
+export type { AppliedFields, ReferencedName } from './applied-executor-config.js';
+export {
+    appliedExecutorConfig,
+    missingProviderKeyMessage,
+    ownExecutorKeys,
+    referencedNames,
+    resolveConfigReferences,
+} from './applied-executor-config.js';
+export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } from './model-providers.js';
 export {
     applyConnectionLayer,
     CLAUDE_CODE_CREDENTIAL_NAMES,
     claimCredentialEnv,
-    connectionOpenCodeProvider,
     claudeCodeCredentialScope,
     currentProvider,
     hasModelKey,
@@ -267,7 +275,6 @@ export {
     providerEnvNames,
     providerRequiresBaseUrl,
     providerSupportsAgent,
-    resolveProviderReferences,
     stackClaudeCodeEnv,
 } from './model-providers.js';
 export type { ExecutorProvider } from './executor-providers.js';

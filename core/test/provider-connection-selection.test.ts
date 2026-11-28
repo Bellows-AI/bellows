@@ -5,7 +5,6 @@ import {
     claimCredentialEnv,
     OPENROUTER_ANTHROPIC_BASE_URL,
     openRouterClaudeWiring,
-    connectionOpenCodeProvider,
     hasModelKey,
     MODEL_PROVIDERS,
     modelFitsProvider,
@@ -131,18 +130,6 @@ describe('applyConnectionLayer', () => {
         const input = { ANTHROPIC_BASE_URL: 'x' };
         applyConnectionLayer(input, CLAUDE_CODE, { provider: 'anthropic', key: 'k', baseUrl: null });
         expect(input).toEqual({ ANTHROPIC_BASE_URL: 'x' });
-    });
-});
-
-describe('connectionOpenCodeProvider', () => {
-    it('renders a provider block referencing the key by env name, only for a custom endpoint', () => {
-        expect(connectionOpenCodeProvider('openai', null)).toBeNull();
-        expect(connectionOpenCodeProvider('openai', 'https://gw.example/v1')).toEqual({
-            provider: { openai: { options: { baseURL: 'https://gw.example/v1', apiKey: '{env:OPENAI_API_KEY}' } } },
-        });
-        expect(connectionOpenCodeProvider('litellm', 'https://gw.example')).toEqual({
-            provider: { anthropic: { options: { baseURL: 'https://gw.example', apiKey: '{env:ANTHROPIC_API_KEY}' } } },
-        });
     });
 });
 

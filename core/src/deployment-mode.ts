@@ -79,6 +79,8 @@ export const PROVIDER_API_KEY = 'apiKey';
 const SUBSTITUTION = /\{(?:env|file):/;
 /** The one board-resolvable reference: `{env:NAME}`, alone in the value. */
 export const ENV_SUBSTITUTION = /^\{env:([^}]+)\}$/;
+/** The other board-resolvable reference: `{provider:<connection name>}`, alone in the value; the claim swaps in that connection's key. */
+export const PROVIDER_SUBSTITUTION = /^\{provider:([^}]+)\}$/;
 
 const REDIRECT_PHRASE = 'would send the deployment model credential to another host';
 
@@ -106,7 +108,7 @@ function providerRedirectIn(value: unknown): boolean {
     if (nonEmpty(value[PROVIDER_BASE_URL])) {
         // A literal key answers the redirect; so does the `{env:NAME}` reference the board resolves
         // itself at claim (never a `{file:…}`, and never a reference embedded in other text).
-        const resolvable = nonEmpty(key) && ENV_SUBSTITUTION.test(key);
+        const resolvable = nonEmpty(key) && (ENV_SUBSTITUTION.test(key) || PROVIDER_SUBSTITUTION.test(key));
         if (!resolvable && !(nonEmpty(key) && !SUBSTITUTION.test(key))) return true;
     }
     return Object.values(value).some(providerRedirectIn);

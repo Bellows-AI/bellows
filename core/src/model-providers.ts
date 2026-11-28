@@ -4,11 +4,10 @@ import {
     type DeploymentMode,
     ENV_SUBSTITUTION,
     platformCredentialBlanks,
-    PROVIDER_API_KEY,
-    PROVIDER_BASE_URL,
+    PROVIDER_SUBSTITUTION,
 } from './deployment-mode.js';
 import { CLAUDE_CODE, type ExecutorType, OPENCODE } from './executors.js';
-import { CUSTOM_PROVIDER_ID, customModelEntry, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
+import { CUSTOM_PROVIDER_ID } from './openai-compatible.js';
 
 /**
  * The model providers a member can bring a key for (docs/api.md, `POST /api/provider-connections/verify`). `subscription` is a
@@ -132,7 +131,7 @@ export function stackClaudeCodeEnv(scopes: readonly Readonly<Record<string, stri
 }
 
 /** OpenCode's provider id for the models each key reaches; LiteLLM is reached as Anthropic. */
-const OPENCODE_PREFIX: Readonly<Record<ModelProvider, string | null>> = {
+export const OPENCODE_PREFIX: Readonly<Record<ModelProvider, string | null>> = {
     anthropic: 'anthropic',
     openrouter: 'openrouter',
     openai: 'openai',
@@ -243,6 +242,11 @@ export interface ConnectionCredential {
     readonly baseUrl: string | null;
 }
 
+/** A connection's credential with the name `{provider:NAME}` references it by: what a claim reads. */
+export interface NamedConnectionCredential extends ConnectionCredential {
+    readonly name: string;
+}
+
 /** Claude Code's provider routing selectors: they send the run to another cloud than the selected key's. */
 const CLAUDE_ROUTING_NAMES = [
     'CLAUDE_CODE_USE_BEDROCK',
@@ -281,35 +285,6 @@ export function applyConnectionLayer(
     return { env: next, blanks: [...replaced].filter((name) => !Object.hasOwn(next, name)) };
 }
 
-/**
- * The OpenCode provider block a connection with a custom endpoint adds beneath the pasted config: `baseURL` and the
- * key by `{env:NAME}`, which the claim resolves from the connection's own key (`resolveProviderReferences`). Null for
- * a provider's default endpoint, which the key's env name already reaches. An OpenAI-compatible endpoint is ONE fixed
- * provider id (`CUSTOM_PROVIDER_ID`, the prefix `normalizeModelId` stores), whatever its host, and declares the
- * executor's `model` (its id with that prefix off) since no catalog carries it.
- */
-export function connectionOpenCodeProvider(
-    provider: ModelProvider,
-    baseUrl: string | null,
-    model?: string
-): { provider: Record<string, unknown> } | null {
-    const id = OPENCODE_PREFIX[provider];
-    if (id === null || baseUrl === null) return null;
-    const options = { [PROVIDER_BASE_URL]: baseUrl, [PROVIDER_API_KEY]: `{env:${PROVIDER_ENV[provider]}}` };
-    if (provider !== 'openai-compatible') return { provider: { [id]: { options } } };
-    const name = model?.startsWith(`${id}/`) ? model.slice(id.length + 1) : model;
-    return {
-        provider: {
-            [id]: {
-                npm: OPENAI_COMPATIBLE_NPM,
-                name: id,
-                options,
-                ...(name ? { models: { [name]: { ...customModelEntry, name } } } : {}),
-            },
-        },
-    };
-}
-
 /** What a task with no model credential is refused with (`NO_MODEL`), at create, in preflight and at claim. */
 export const NO_MODEL_MESSAGE =
     'Connect a model in Settings → Model, or ask an admin to connect one for the organization.';
@@ -332,6 +307,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 function providerKeyPresent(value: unknown, names: ReadonlySet<string>): boolean {
     if (!nonEmpty(value)) return false;
+    // A `{provider:NAME}` reference resolves at claim to the connection's stored key: present by construction.
+    if (PROVIDER_SUBSTITUTION.test(value)) return true;
     const substituted = ENV_SUBSTITUTION.exec(value);
     if (substituted) return names.has(substituted[1] as string);
     return !/\{(?:env|file):/.test(value);
@@ -377,42 +354,7 @@ export function hasModelKey(
     );
 }
 
-/**
- * A custom provider key that names a secret instead of carrying one : exactly `{env:NAME}`
- * beside a `baseURL`. The board resolves it at claim from the member's own scopes — the env the
- * claim already merged — and writes the value into the rendered provider config, so opencode never
- * substitutes it itself: a raw `{env:…}` would read the runner's whole environment, the deployment
- * credential included. Anything the scopes do not hold is unresolved and refuses the task.
- */
-export function resolveProviderReferences(
-    config: Record<string, unknown>,
-    env: Readonly<Record<string, string>> | undefined
-): { config: Record<string, unknown>; missing: string[] } {
-    const missing = new Set<string>();
-    /** One object step: a baseURL provider's `{env:NAME}` apiKey is where a reference can stand. */
-    const step = (value: Record<string, unknown>): unknown => {
-        const out: Record<string, unknown> = {};
-        for (const [key, inner] of Object.entries(value)) out[key] = walk(inner);
-        const apiKey = out[PROVIDER_API_KEY];
-        if (nonEmpty(out[PROVIDER_BASE_URL]) && typeof apiKey === 'string') {
-            const reference = ENV_SUBSTITUTION.exec(apiKey);
-            if (reference) {
-                const name = reference[1] as string;
-                const value = env?.[name];
-                if (nonEmpty(value)) out[PROVIDER_API_KEY] = value;
-                else missing.add(name);
-            }
-        }
-        return out;
-    };
-    const walk = (value: unknown): unknown => {
-        if (Array.isArray(value)) return value.map(walk);
-        return isRecord(value) ? step(value) : value;
-    };
-    return { config: walk(config) as Record<string, unknown>, missing: [...missing] };
-}
-
-/** The sentence an unresolved provider reference fails the task with, naming every missing secret. */
+/** The sentence an unresolved `{env:NAME}` reference fails the task with, naming every missing secret. */
 export function missingProviderSecretMessage(names: readonly string[]): string {
     const list = names.join(', ');
     return (
