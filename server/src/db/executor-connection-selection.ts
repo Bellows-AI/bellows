@@ -54,6 +54,7 @@ export async function connectionCantRun(
     const [row] = await tx<{ provider: ModelProvider; deactivated_at: Date | null }[]>`
         select provider, deactivated_at from provider_connection
         where org_id = ${scope.orgId} and id = ${connectionId}
+        for share
     `;
     return row
         ? cantRunUnder({ deactivatedAt: row.deactivated_at, provider: row.provider }, scope.subscriptionAllowed)

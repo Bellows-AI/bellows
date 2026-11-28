@@ -329,7 +329,7 @@ export function TaskControls({
                 ) : null}
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
-            {latestTask.providerHold !== null ? (
+            {latestTask.providerHold != null ? (
                 <p className="muted task-wait" role="status">
                     {latestTask.providerHold.message}. It starts once the provider is back or its executor moves.
                 </p>
