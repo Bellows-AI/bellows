@@ -35,7 +35,13 @@ export function AddProviderDialog({
             onClose={onClose}
         >
             {(ids) => (
-                <AddProviderForm ids={ids} session={session} hasDefault={hasDefault} onClose={onClose} onSaved={onSaved} />
+                <AddProviderForm
+                    ids={ids}
+                    session={session}
+                    hasDefault={hasDefault}
+                    onClose={onClose}
+                    onSaved={onSaved}
+                />
             )}
         </DialogFrame>
     );
@@ -64,8 +70,8 @@ function AddProviderForm({
     const reason =
         connection.reason ??
         (withExecutor
-            ? (executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
-              (executor.model.trim() === '' ? 'Choose a model to continue.' : null)
+            ? ((executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
+              (executor.model.trim() === '' ? 'Choose a model to continue.' : null))
             : null);
     const busy = setup.busy || plain.busy;
 

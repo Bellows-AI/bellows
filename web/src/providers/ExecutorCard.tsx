@@ -96,7 +96,11 @@ export function ExecutorCard({
             : [{ value: text, label: `Use “${text}”`, highlight: false }];
     };
     return (
-        <fieldset className="executor-card" aria-label={isDefault ? 'Default executor' : 'Executor'} aria-disabled={locked || undefined}>
+        <fieldset
+            className="executor-card"
+            aria-label={isDefault ? 'Default executor' : 'Executor'}
+            aria-disabled={locked || undefined}
+        >
             <div className="executor-card-head">
                 <ProviderMark provider={provider} decorative />
                 <span className="name">{draft.name || 'Unnamed executor'}</span>

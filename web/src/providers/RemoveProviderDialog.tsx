@@ -3,21 +3,14 @@ import { useState } from 'react';
 import { type ConnectionRemoval, removeProviderConnection } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
-import type { ExecutorRowView } from './provider-groups.js';
-import { SCOPE_LABEL } from './provider-groups.js';
+import { type ExecutorRowView, removeBranchOf, SCOPE_LABEL } from './provider-groups.js';
 import { DialogFrame } from './DialogFrame.js';
-
-/**
- * How removing a provider goes: a plain confirmation when no executor runs on it, a refusal naming them when some do.
- * The one place that decides it — the move-and-remove branch for a provider in use extends it.
- */
-export type RemoveBranch = 'confirm' | 'blocked';
-export const removeBranch = (executors: readonly ExecutorRowView[]): RemoveBranch =>
-    executors.length === 0 ? 'confirm' : 'blocked';
 
 /** The removal refusal's sentence: who still selects the connection, only as far as the caller may see them. */
 export function inUseMessage(connection: string, removal: Extract<ConnectionRemoval, { inUse: true }>): string {
-    const names = removal.executors.map((executor) => `${executor.name} (${SCOPE_LABEL[executor.scope].toLowerCase()})`);
+    const names = removal.executors.map(
+        (executor) => `${executor.name} (${SCOPE_LABEL[executor.scope].toLowerCase()})`
+    );
     const visible = names.length > 0 ? ` by ${names.join(', ')}` : '';
     const hidden = removal.otherReferences
         ? ' Executors you cannot see also use it, so ask the owners to switch them first.'
@@ -45,7 +38,7 @@ export function RemoveProviderDialog({
         onClose();
     };
 
-    if (connection !== null && removeBranch(executors) === 'blocked') {
+    if (connection !== null && removeBranchOf(executors) === 'blocked') {
         return (
             <DialogFrame
                 open

@@ -25,10 +25,10 @@ export function ScopeControl({
     const help = helpFor
         ? helpFor(admin, value)
         : !admin
-        ? `Only an admin can add a key for everyone in ${orgName}. This one is yours alone.`
-        : value === 'org'
-          ? 'Members start tasks without a key of their own. Usage is billed to this key.'
-          : 'Only your tasks use this. Other members bring their own, or an admin adds one for everyone.';
+          ? `Only an admin can add a key for everyone in ${orgName}. This one is yours alone.`
+          : value === 'org'
+            ? 'Members start tasks without a key of their own. Usage is billed to this key.'
+            : 'Only your tasks use this. Other members bring their own, or an admin adds one for everyone.';
     return (
         <fieldset className="picker-field" aria-describedby={`${ids}-scope-help`}>
             <legend>{legend}</legend>

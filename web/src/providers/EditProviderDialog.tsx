@@ -63,6 +63,85 @@ export function EditProviderDialog({
     );
 }
 
+/** Why Save waits: the key replacement's own reason, or the name and endpoint the edit needs. */
+function editReason(input: {
+    mode: EditProviderMode;
+    replaceReason: string | null;
+    connection: ProviderConnectionMeta;
+    name: string;
+    endpoint: string;
+}): string | null {
+    const { mode, replaceReason, connection, name, endpoint } = input;
+    if (mode === 'rotate') return replaceReason;
+    if (name.trim() === '') return 'Give the provider a name.';
+    if (providerRequiresBaseUrl(connection.provider) && endpoint.trim() === '') {
+        return `Enter the ${connection.provider === 'litellm' ? 'proxy' : 'endpoint'} URL.`;
+    }
+    return null;
+}
+
+/** The edit view's fields: the name, the endpoint where the provider takes one, and "Key stored · Replace key". */
+function EditFields({
+    ids,
+    connection,
+    name,
+    endpoint,
+    onName,
+    onEndpoint,
+    onReplaceKey,
+}: {
+    ids: string;
+    connection: ProviderConnectionMeta;
+    name: string;
+    endpoint: string;
+    onName: (name: string) => void;
+    onEndpoint: (endpoint: string) => void;
+    onReplaceKey: () => void;
+}) {
+    return (
+        <>
+            <div className="picker-field">
+                <label htmlFor={`${ids}-name`}>Name</label>
+                <input
+                    id={`${ids}-name`}
+                    className="field"
+                    type="text"
+                    value={name}
+                    onChange={(event) => onName(event.target.value)}
+                />
+            </div>
+            {connection.provider === 'subscription' ? null : (
+                <div className="picker-field">
+                    <label htmlFor={`${ids}-endpoint`}>
+                        {providerRequiresBaseUrl(connection.provider) ? 'Endpoint URL' : 'Base URL (optional)'}
+                    </label>
+                    <input
+                        id={`${ids}-endpoint`}
+                        className="field mono"
+                        type="url"
+                        value={endpoint}
+                        onChange={(event) => onEndpoint(event.target.value)}
+                    />
+                </div>
+            )}
+            <div className="picker-field">
+                <label htmlFor={`${ids}-key`}>Key</label>
+                <div className="model-key">
+                    <input
+                        id={`${ids}-key`}
+                        className="field mono"
+                        value={connection.hasKey ? 'Key stored' : 'No key stored'}
+                        disabled
+                    />
+                    <button type="button" onClick={onReplaceKey}>
+                        Replace key
+                    </button>
+                </div>
+            </div>
+        </>
+    );
+}
+
 function EditProviderForm({
     ids,
     connection,
@@ -84,16 +163,7 @@ function EditProviderForm({
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const replace = useReplaceKey(session, connection);
-    const takesEndpoint = connection.provider !== 'subscription';
-
-    const reason =
-        mode === 'rotate'
-            ? replace.reason
-            : name.trim() === ''
-              ? 'Give the provider a name.'
-              : providerRequiresBaseUrl(connection.provider) && endpoint.trim() === ''
-                ? `Enter the ${connection.provider === 'litellm' ? 'proxy' : 'endpoint'} URL.`
-                : null;
+    const reason = editReason({ mode, replaceReason: replace.reason, connection, name, endpoint });
 
     const save = async () => {
         if (reason !== null || busy) return;
@@ -109,11 +179,8 @@ function EditProviderForm({
             return;
         }
         connectionsChanged();
-        onSaved(
-            mode === 'rotate'
-                ? `Replaced the key for “${result.connection.name}”.`
-                : `Saved changes to “${result.connection.name}”.`
-        );
+        const done = mode === 'rotate' ? 'Replaced the key for' : 'Saved changes to';
+        onSaved(`${done} “${result.connection.name}”.`);
         onClose();
     };
 
@@ -132,46 +199,15 @@ function EditProviderForm({
                     onCancel={start === 'rotate' ? onClose : () => setMode('edit')}
                 />
             ) : (
-                <>
-                    <div className="picker-field">
-                        <label htmlFor={`${ids}-name`}>Name</label>
-                        <input
-                            id={`${ids}-name`}
-                            className="field"
-                            type="text"
-                            value={name}
-                            onChange={(event) => setName(event.target.value)}
-                        />
-                    </div>
-                    {takesEndpoint ? (
-                        <div className="picker-field">
-                            <label htmlFor={`${ids}-endpoint`}>
-                                {providerRequiresBaseUrl(connection.provider) ? 'Endpoint URL' : 'Base URL (optional)'}
-                            </label>
-                            <input
-                                id={`${ids}-endpoint`}
-                                className="field mono"
-                                type="url"
-                                value={endpoint}
-                                onChange={(event) => setEndpoint(event.target.value)}
-                            />
-                        </div>
-                    ) : null}
-                    <div className="picker-field">
-                        <label htmlFor={`${ids}-key`}>Key</label>
-                        <div className="model-key">
-                            <input
-                                id={`${ids}-key`}
-                                className="field mono"
-                                value={connection.hasKey ? 'Key stored' : 'No key stored'}
-                                disabled
-                            />
-                            <button type="button" onClick={() => setMode('rotate')}>
-                                Replace key
-                            </button>
-                        </div>
-                    </div>
-                </>
+                <EditFields
+                    ids={ids}
+                    connection={connection}
+                    name={name}
+                    endpoint={endpoint}
+                    onName={setName}
+                    onEndpoint={setEndpoint}
+                    onReplaceKey={() => setMode('rotate')}
+                />
             )}
             <SaveFailure message={failure} />
             <DialogActions

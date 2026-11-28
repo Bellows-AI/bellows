@@ -21,7 +21,7 @@ function DefaultCard({
 }) {
     const runs = row ? [executorTypeLabel(row.type), row.model, connection?.name].filter(Boolean).join(' · ') : null;
     return (
-        <div className="default-card" role="group" aria-label={label}>
+        <fieldset className="default-card" aria-label={label}>
             <span className="default-card-key">{label}</span>
             {row ? (
                 <span className="default-card-value">
@@ -34,7 +34,7 @@ function DefaultCard({
             {runs ? <span className="default-card-note">{runs}</span> : null}
             <span className="default-card-note muted">{note}</span>
             {children}
-        </div>
+        </fieldset>
     );
 }
 

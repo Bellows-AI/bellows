@@ -72,7 +72,9 @@ describe('Add provider', () => {
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
         fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
-        await waitFor(() => expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));
+        await waitFor(() =>
+            expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
+        );
         await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
         await waitFor(() => expect(calls(log, 'POST', SETUP_URL)).toHaveLength(1));
@@ -95,7 +97,9 @@ describe('Add provider', () => {
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
         fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
-        await waitFor(() => expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));
+        await waitFor(() =>
+            expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
+        );
         fireEvent.change(within(dialog).getByLabelText('Connection name'), { target: { value: 'Second Anthropic' } });
         await user.click(within(dialog).getByRole('checkbox', { name: 'Also create an executor on it' }));
         await user.click(within(dialog).getByRole('button', { name: 'Create' }));
@@ -217,7 +221,11 @@ describe('Add executor', () => {
         await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Add executor on Anthropic' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
         expect(within(dialog).getByRole('button', { name: /^Provider: Anthropic/ })).toBeTruthy();
-        expect(within(dialog).getByRole('radio', { name: /^Everyone in/ }).getAttribute('aria-checked') ?? '').toBeDefined();
+        expect(
+            within(dialog)
+                .getByRole('radio', { name: /^Everyone in/ })
+                .getAttribute('aria-checked') ?? ''
+        ).toBeDefined();
         const name = await within(dialog).findByLabelText('Executor name');
         // The generated name is the existing executor's: refused until the member picks another.
         await waitFor(() => expect((name as HTMLInputElement).value).toBe('Claude Code · Sonnet'));

@@ -204,19 +204,20 @@ function ModelsBody({
 function InlineModels({ connection }: { connection: ProviderConnectionMeta }) {
     const { models, retry } = useConnectionModels(connection.id);
     return (
-        <div className="provider-models" role="group" aria-label={`Models from ${connection.name}`}>
+        <fieldset className="provider-models" aria-label={`Models from ${connection.name}`}>
             <ModelsBody connection={connection} models={models} onRetry={retry} />
-        </div>
+        </fieldset>
     );
 }
 
-function providerMenu(
-    connection: ProviderConnectionMeta,
-    viewing: boolean,
-    admin: boolean,
-    onToggleModels: () => void,
-    actions: ProviderActions
-): RowAction[] {
+function providerMenu(input: {
+    connection: ProviderConnectionMeta;
+    viewing: boolean;
+    admin: boolean;
+    onToggleModels: () => void;
+    actions: ProviderActions;
+}): RowAction[] {
+    const { connection, viewing, admin, onToggleModels, actions } = input;
     return [
         { label: viewing ? 'Hide models' : 'Show models', onSelect: onToggleModels },
         ...(canManage(connection.scope, admin)
@@ -285,19 +286,13 @@ export function ProviderCard({
                 <RowActions
                     rowName={connection.name}
                     primary={manage ? { label: 'Edit', onSelect: () => actions.onEditProvider(connection) } : null}
-                    actions={providerMenu(connection, viewing, admin, onToggleModels, actions)}
+                    actions={providerMenu({ connection, viewing, admin, onToggleModels, actions })}
                     disabled={busy}
                 />
             </div>
             {viewing ? <InlineModels connection={connection} /> : null}
             {executors.length > 0 ? (
-                <ExecutorsTable
-                    rows={executors}
-                    label={connection.name}
-                    admin={admin}
-                    busy={busy}
-                    actions={actions}
-                />
+                <ExecutorsTable rows={executors} label={connection.name} admin={admin} busy={busy} actions={actions} />
             ) : (
                 <p className="provider-empty muted">{NO_EXECUTORS_NOTE}</p>
             )}

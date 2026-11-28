@@ -1,6 +1,5 @@
 import {
     ADMIN_ROLE,
-    DEFAULT_GATE_FIX_ROUNDS,
     type ExecutorScope,
     type ExecutorType,
     ORG_SCOPE,
@@ -9,32 +8,20 @@ import {
     USER_SCOPE,
 } from '@factory-ai/core';
 import { useEffect, useState } from 'react';
-import { createOrgExecutor, listOrgExecutorConfigs, type OrgExecutorFull, updateOrgExecutor } from '../api/orgExecutors.js';
+import { listOrgExecutorConfigs, type OrgExecutorFull } from '../api/orgExecutors.js';
+import type { ConnectionModels } from '../api/providerConnections.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';
 import type { Session } from '../api/useSession.js';
 import { listExecutorConfigs, type UseWorkspace, type WorkspaceExecutorFull } from '../api/useWorkspace.js';
-import { FieldError, RunnerManaged } from '../components/executor-dialog-parts.js';
-import { JsonEditor } from '../components/JsonEditor.js';
-import { type SearchRow, SearchSelect } from '../components/SearchSelect.js';
+import { FieldError } from '../components/executor-dialog-parts.js';
+import { SearchSelect } from '../components/SearchSelect.js';
 import { StateNote } from '../components/StateNote.js';
-import { connectionRefusal } from '../workspace/executor-connections.js';
-import {
-    CONFIG_TESTED_NOTE,
-    EXECUTOR_TYPE_META,
-    executorSavedMessage,
-    FORMAT_JSON_LABEL,
-    formatConfig,
-    mergeExecutors,
-    parseExecutorConfig,
-    runnerManagedSettings,
-    validateExecutorName,
-    type ValidExecutor,
-    withModel,
-} from '../workspace/executors.js';
+import { executorSavedMessage, parseExecutorConfig, validateExecutorName, withModel } from '../workspace/executors.js';
 import { DialogActions, DialogFrame, SaveFailure } from './DialogFrame.js';
-import { ExecutorCard, useExecutorDraft } from './ExecutorCard.js';
+import { ExecutorCard, type ExecutorDraft, type ExecutorStart, useExecutorDraft } from './ExecutorCard.js';
+import { ExecutorAdvanced } from './ExecutorAdvanced.js';
+import { connectionRows, saveReason, validExecutor, writeExecutor } from './executor-form.js';
 import { SCOPE_LABEL, type ExecutorRowView } from './provider-groups.js';
-import { PROVIDER_META, providerAgents } from './providers.js';
 import { ScopeControl } from './ScopeControl.js';
 
 /** The two lists the dialog opens with: the member's rows with configs, and the organization's for an admin. */
@@ -77,7 +64,7 @@ const SCOPE_HELP = (admin: boolean, value: ProviderConnectionScope): string =>
           : 'Only you can pick it. It can run on your providers or the organization’s.';
 
 /** The scope an executor takes the SDK rule for: personal is the `user` scope. */
-const executorScopeOf = (scope: ProviderConnectionScope): ExecutorScope => (scope === 'org' ? ORG_SCOPE : USER_SCOPE);
+const _executorScopeOf = (scope: ProviderConnectionScope): ExecutorScope => (scope === 'org' ? ORG_SCOPE : USER_SCOPE);
 
 /**
  * Add or edit an executor: its provider, who uses it, and the executor card (agent, default model, name) the onboarding
@@ -170,115 +157,99 @@ function ExecutorLoader(props: LoaderProps) {
     return <ExecutorForm {...props} admin={admin} lists={read.lists} row={row} />;
 }
 
-function ExecutorForm({
-    ids,
-    connectionId,
-    editing,
-    connections,
-    session,
-    workspace,
-    admin,
-    lists,
-    row,
-    onClose,
-    onSaved,
-}: LoaderProps & { admin: boolean; lists: Lists; row: WorkspaceExecutorFull | OrgExecutorFull | null }) {
-    const isEdit = row !== null;
-    const startConnection =
+type FormProps = LoaderProps & {
+    admin: boolean;
+    lists: Lists;
+    row: WorkspaceExecutorFull | OrgExecutorFull | null;
+};
+
+/** The provider and scope the member has chosen: an edit keeps its scope, an add starts from the provider it came from. */
+function useProviderChoice({ connectionId, editing, connections, admin, row }: FormProps) {
+    const start =
         row?.providerConnectionId ?? connectionId ?? connections.find((c) => c.scope === 'org' && admin)?.id ?? '';
-    const [scope, setScope] = useState<ProviderConnectionScope>(
-        editing?.scope ?? (admin && connections.find((c) => c.id === startConnection)?.scope === 'org' ? 'org' : 'personal')
-    );
-    const [chosen, setChosen] = useState(startConnection);
+    const startScope = admin && connections.find((c) => c.id === start)?.scope === 'org' ? 'org' : 'personal';
+    const [scope, setScope] = useState<ProviderConnectionScope>(editing?.scope ?? startScope);
+    const [chosen, setChosen] = useState(start);
     const connection = connections.find((candidate) => candidate.id === chosen) ?? null;
-    const provider = connection?.provider ?? 'anthropic';
-    const models = useConnectionModels(connection?.id ?? null);
-    const listed = models.models?.state === 'listed' ? models.models.models : undefined;
-    const baseConfig = (row?.config ?? {}) as Record<string, unknown>;
-    const storedModel = typeof baseConfig.model === 'string' ? baseConfig.model : null;
-    const draft = useExecutorDraft(
-        provider,
-        listed,
-        row ? { agent: row.type as ExecutorType, model: storedModel, name: row.name } : undefined
-    );
-    const [text, setText] = useState(() => JSON.stringify(withModel(baseConfig, storedModel), null, 2));
-    const [busy, setBusy] = useState(false);
-    const [failure, setFailure] = useState<string | null>(null);
-
-    const parsed = parseExecutorConfig(text);
-
-    // The card's model and the JSON's `model` are one setting: a model picked in the card is written into the text,
-    // and one typed into the text moves the card.
-    const { model } = draft;
-    useEffect(() => {
-        if (!parsed.ok || model === '' || parsed.value.model === model) return;
-        setText(JSON.stringify(withModel(parsed.value, model), null, 2));
-        // `parsed` is derived from `text`, which this writes: only the card's model re-runs it.
-    }, [model]);
-    const editJson = (next: string) => {
-        setText(next);
-        const result = parseExecutorConfig(next);
-        if (result.ok && typeof result.value.model === 'string' && result.value.model !== model) {
-            draft.setModel(result.value.model);
-        }
-    };
-
-    const existing = (scope === 'org' ? lists.org : lists.personal) ?? [];
-    const refusal = connection ? connectionRefusal(connection, executorScopeOf(scope), draft.agent) : null;
-    const reason =
-        validateExecutorName(draft.name, existing, row?.name ?? null) ??
-        (connection === null ? 'Choose a provider.' : null) ??
-        (scope === 'org' && connection?.scope !== 'org' ? 'An organization executor needs an organization provider.' : null) ??
-        refusal ??
-        (!parsed.ok ? 'Fix the JSON in Advanced to save.' : null) ??
-        (draft.model.trim() === '' ? 'Choose a model.' : null);
-    const nameError = draft.name.trim() === '' ? null : validateExecutorName(draft.name, existing, row?.name ?? null);
-
-    const offered = (candidate: ProviderConnectionMeta): string | null =>
-        connectionRefusal(candidate, executorScopeOf(scope), providerAgents(candidate.provider)[0] ?? draft.agent);
-    const rows: SearchRow[] = connections.map((candidate) => {
-        const why = offered(candidate);
-        return {
-            value: candidate.id,
-            label: `${candidate.name} — ${PROVIDER_META[candidate.provider].label} (${SCOPE_LABEL[candidate.scope].toLowerCase()})${why ? ' · not for this executor' : ''}`,
-            disabled: why !== null,
-        };
-    });
     const pickScope = (next: ProviderConnectionScope) => {
         setScope(next);
         if (next === 'org' && connection?.scope !== 'org') {
             setChosen(connections.find((candidate) => candidate.scope === 'org')?.id ?? '');
         }
     };
+    return { scope, pickScope, chosen, setChosen, connection };
+}
+
+/**
+ * The configuration text, and the one setting it shares with the card: a model picked in the card is written into the
+ * text, and one typed into the text moves the card.
+ */
+function useConfigText(row: FormProps['row'], draft: ExecutorDraft) {
+    const base = (row?.config ?? {}) as Record<string, unknown>;
+    const stored = typeof base.model === 'string' ? base.model : null;
+    const [text, setText] = useState(() => JSON.stringify(withModel(base, stored), null, 2));
+    const parsed = parseExecutorConfig(text);
+    const { model } = draft;
+    useEffect(() => {
+        if (!parsed.ok || model === '' || parsed.value.model === model) return;
+        setText(JSON.stringify(withModel(parsed.value, model), null, 2));
+        // `parsed` is derived from `text`, which this writes: only the card's model re-runs it.
+    }, [model]);
+    const edit = (next: string) => {
+        setText(next);
+        const result = parseExecutorConfig(next);
+        if (result.ok && typeof result.value.model === 'string' && result.value.model !== model) {
+            draft.setModel(result.value.model);
+        }
+    };
+    return { text, setText, parsed, edit, storedModel: stored };
+}
+
+/** What an edit's draft starts from: the row's agent and name, and the model its configuration names. */
+function executorStart(row: FormProps['row']): ExecutorStart | undefined {
+    if (row === null) return undefined;
+    const { model } = row.config as { model?: unknown };
+    return { agent: row.type as ExecutorType, model: typeof model === 'string' ? model : null, name: row.name };
+}
+
+function ExecutorForm(props: FormProps) {
+    const { ids, connections, session, workspace, admin, lists, row, onClose, onSaved } = props;
+    const isEdit = row !== null;
+    const { scope, pickScope, chosen, setChosen, connection } = useProviderChoice(props);
+    const models = useConnectionModels(connection?.id ?? null);
+    const draft = useExecutorDraft(
+        connection?.provider ?? 'anthropic',
+        listedModels(models.models),
+        executorStart(row)
+    );
+    const config = useConfigText(row, draft);
+    const [busy, setBusy] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+
+    const existing = (scope === 'org' ? lists.org : lists.personal) ?? [];
+    const reason = saveReason({
+        name: draft.name,
+        existing,
+        editingName: row?.name ?? null,
+        connection,
+        scope,
+        agent: draft.agent,
+        jsonOk: config.parsed.ok,
+        model: draft.model,
+    });
+    const nameError = draft.name.trim() === '' ? null : validateExecutorName(draft.name, existing, row?.name ?? null);
 
     const save = async () => {
-        if (reason !== null || busy || !parsed.ok || connection === null) return;
-        const valid: ValidExecutor = {
-            name: draft.name.trim(),
-            type: draft.agent,
-            config: withModel(parsed.value, draft.model),
-            // Neither is shown here, so an edit sends the row's own back: the whole-entry writes would reset them.
-            gateFixRounds: row?.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS,
-            runnerClass: scope === 'org' && row && 'runnerClass' in row ? row.runnerClass : null,
-            providerConnectionId: connection.id,
-        };
+        if (reason !== null || busy || !config.parsed.ok || connection === null) return;
+        const valid = validExecutor({ draft, config: config.parsed.value, row, scope, connection });
         setBusy(true);
         setFailure(null);
-        const message = await write(valid);
+        const message = await writeExecutor({ scope, row, lists, valid, saveExecutors: workspace.saveExecutors });
         setBusy(false);
         setFailure(message);
         if (message) return;
         onSaved(executorSavedMessage(valid.name, isEdit));
         onClose();
-    };
-
-    const write = async (valid: ValidExecutor): Promise<string | null> => {
-        if (scope === 'org') {
-            if (row) return updateOrgExecutor(row.id, valid);
-            return createOrgExecutor(valid);
-        }
-        const merged = mergeExecutors(lists.personal, row?.name ?? null, valid);
-        return merged.ok ? workspace.saveExecutors(merged.value) : merged.error;
     };
 
     return (
@@ -290,7 +261,7 @@ function ExecutorForm({
                     icon="key"
                     valueLabel={connection ? connection.name : 'Choose a provider'}
                     value={chosen}
-                    options={rows}
+                    options={connectionRows(connections, scope, draft.agent)}
                     variant="form"
                     onChange={setChosen}
                 />
@@ -315,46 +286,18 @@ function ExecutorForm({
             <ExecutorCard
                 draft={draft}
                 scope={scope}
-                wait={
-                    connection === null
-                        ? 'Choose a provider first.'
-                        : models.models?.state === 'loading'
-                          ? 'Loading the models from the provider…'
-                          : null
-                }
+                wait={cardWait(connection, models.models?.state === 'loading')}
                 isDefault={false}
             />
             <FieldError id={`${ids}-name-error`} error={nameError} />
-            <details className="picker-advanced">
-                <summary>Advanced</summary>
-                <div className="picker-field">
-                    <label htmlFor={`${ids}-config`}>Configuration JSON</label>
-                    <JsonEditor
-                        id={`${ids}-config`}
-                        value={text}
-                        onChange={editJson}
-                        invalid={!parsed.ok}
-                        describedBy={`${ids}-config-help`}
-                    />
-                    <p className="picker-help" id={`${ids}-config-help`}>
-                        {EXECUTOR_TYPE_META[draft.agent].configHelp} {CONFIG_TESTED_NOTE}
-                    </p>
-                    <FieldError id={`${ids}-config-error`} error={parsed.ok ? null : parsed.error} />
-                    <div className="picker-field-actions">
-                        <button
-                            type="button"
-                            disabled={!parsed.ok}
-                            onClick={() => {
-                                const formatted = formatConfig(text);
-                                if (formatted !== null) setText(formatted);
-                            }}
-                        >
-                            {FORMAT_JSON_LABEL}
-                        </button>
-                    </div>
-                </div>
-                <RunnerManaged keys={parsed.ok ? runnerManagedSettings(draft.agent, parsed.value) : []} />
-            </details>
+            <ExecutorAdvanced
+                ids={ids}
+                agent={draft.agent}
+                text={config.text}
+                parsed={config.parsed}
+                onText={config.edit}
+                onFormat={config.setText}
+            />
             <SaveFailure message={failure} />
             <DialogActions
                 ids={ids}
@@ -368,3 +311,13 @@ function ExecutorForm({
         </>
     );
 }
+
+/** The provider's own model list, when its read came back with one. */
+const listedModels = (read: ConnectionModels | null): readonly string[] | undefined =>
+    read?.state === 'listed' ? read.models : undefined;
+
+/** Why the card is inert: no provider yet, or its models still loading; null once it may be edited. */
+const cardWait = (connection: ProviderConnectionMeta | null, loading: boolean): string | null => {
+    if (connection === null) return 'Choose a provider first.';
+    return loading ? 'Loading the models from the provider…' : null;
+};

@@ -13,6 +13,7 @@
     }
 
     .default-card {
+        margin: 0;
         background: var(--surface-soft);
         border: 1px solid var(--line);
         border-radius: var(--radius-xl);
@@ -105,8 +106,10 @@
 
     .provider-models,
     .provider-empty {
+        border: 0;
         border-top: 1px solid var(--line);
         margin: 0;
+        min-width: 0;
         padding: var(--space-3) var(--space-4);
     }
 
@@ -610,13 +613,11 @@
         margin-top: var(--space-1);
     }
 
-    /* The page's one explanation of executors: collapsed, so the lists are what the page opens on. */
-    .executor-about,
+    /* The Skills page's one explanation: collapsed, so the lists are what the page opens on. */
     .skills-about {
         margin-bottom: var(--space-3);
     }
 
-    .executor-about > summary,
     .skills-about > summary {
         cursor: pointer;
         font-size: var(--text-sm);
@@ -1549,8 +1550,6 @@
         .env-raw input,
         .env-raw select,
         .env-raw button,
-        .executor-add,
-        .org-executor-add,
         .skill-add,
         .skill-view-head button,
         .skill-editor-head button,
@@ -1560,7 +1559,6 @@
         button.notification-subscription-add,
         .integration-actions button,
         .picker-advanced > summary,
-        .executor-about > summary,
         .skills-about > summary,
         .picker-field-actions button,
         .picker-actions button {
@@ -1572,7 +1570,6 @@
 
         /* The Advanced summary keeps its native disclosure marker. */
         .picker-advanced > summary,
-        .executor-about > summary,
         .skills-about > summary {
             display: list-item;
         }

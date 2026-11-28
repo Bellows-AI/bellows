@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderApp, stubFetch } from './dom.js';
-import { board, orgDefault, setupCalls, verifyCalls } from './provider-fixtures.js';
+import { board, orgConfigRead, orgDefault, setupCalls, verifyCalls } from './provider-fixtures.js';
 
 /**
  * Setup step 2, Connect a provider: the provider connection (part 1) and the default executor on it (part 2), against a
@@ -227,6 +227,27 @@ describe('an org that is already set up', () => {
         await user.click(primary());
         await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/tools'));
         expect(setupCalls(calls)).toHaveLength(0);
+    });
+
+    it('says a failed configuration read with Retry, and never silently drops the model or Replace the key', async () => {
+        const user = userEvent.setup();
+        let failing = true;
+        board({
+            workspace: set.workspace,
+            connections: { connections: set.connections },
+            get config() {
+                return failing
+                    ? { status: 503, body: { error: 'The board is unavailable' } }
+                    : orgConfigRead('claude-sonnet-5-5');
+            },
+        });
+        mount();
+        expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
+        expect(screen.queryByRole('button', { name: 'Replace the key' })).toBeNull();
+        failing = false;
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByRole('button', { name: 'Replace the key' })).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('Add another provider opens the form', async () => {

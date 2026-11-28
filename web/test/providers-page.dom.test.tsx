@@ -113,7 +113,9 @@ describe('the defaults strip', () => {
                 calls.some((call) => call.method === 'DELETE' && call.url === '/api/workspace/executors/default')
             ).toBe(true)
         );
-        await waitFor(() => expect(within(screen.getByRole('group', { name: 'Your default' })).getByText('None')).toBeTruthy());
+        await waitFor(() =>
+            expect(within(screen.getByRole('group', { name: 'Your default' })).getByText('None')).toBeTruthy()
+        );
     });
 
     it('lets an admin make an organization executor the organization default from its menu', async () => {
@@ -179,6 +181,41 @@ describe('removing', () => {
         expect(dialog.textContent).toMatch(/Make another executor the default first/);
         expect(within(dialog).queryByRole('button', { name: /^Remove|^Delete/ })).toBeNull();
         expect(calls.filter((call) => call.method === 'DELETE')).toEqual([]);
+    });
+
+    it('asks what becomes of other members’ defaults when the board refuses to delete an organization executor', async () => {
+        const board = twoProviders();
+        const opus = board.orgExecutors[1]!;
+        const calls = stubFetch(
+            boardHandler(board, (call) => {
+                if (call.method !== 'DELETE' || !call.url.startsWith(`/api/org/executors/${opus.id}`)) return;
+                return call.url.includes('replaceDefaultsWith')
+                    ? { status: 204 }
+                    : {
+                          status: 409,
+                          body: { error: '2 members have it as their default.', code: 'EXECUTOR_IS_DEFAULT' },
+                      };
+            })
+        );
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        await menuItem(user, anthropic, 'Claude Code · Opus', 'Remove');
+        const dialog = await screen.findByRole('dialog');
+        await user.click(within(dialog).getByRole('button', { name: 'Delete profile' }));
+        expect((await within(dialog).findByRole('alert')).textContent).toMatch(/2 members/);
+        const confirm = within(dialog).getByRole('button', { name: 'Delete profile' }) as HTMLButtonElement;
+        expect(confirm.disabled).toBe(true);
+
+        await user.click(within(dialog).getByRole('button', { name: /^What happens to those defaults/ }));
+        await user.click(await screen.findByRole('option', { name: 'Replace with Claude Code · Sonnet' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Delete profile' }));
+        await waitFor(() =>
+            expect(calls.some((call) => call.url.includes(`replaceDefaultsWith=${board.orgExecutors[0]!.id}`))).toBe(
+                true
+            )
+        );
     });
 
     it('removes a provider with no executors after a confirmation', async () => {
@@ -260,10 +297,14 @@ describe('reads that are not answers', () => {
 });
 
 describe('the admin’s view', () => {
-  it('shows Edit on organization rows', async () => {
+    it('shows Edit on organization rows', async () => {
         stubFetch(boardHandler(twoProviders({ role: ADMIN_ROLE })));
         renderApp(PAGE);
         const anthropic = await card('Anthropic');
-        expect(within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByRole('button', { name: 'Edit' })).toBeTruthy();
+        expect(
+            within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByRole('button', {
+                name: 'Edit',
+            })
+        ).toBeTruthy();
     });
 });

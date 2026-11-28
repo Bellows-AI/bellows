@@ -137,3 +137,11 @@ export function providerStatePills(_connection: ProviderConnectionMeta): readonl
 
 /** How the endpoint reads on a card: the connection's base URL, else the provider's own endpoint. */
 export const endpointLabel = (connection: ProviderConnectionMeta): string => connection.baseUrl ?? 'default endpoint';
+
+/**
+ * How removing a provider goes: a plain confirmation when no executor runs on it, a refusal naming them when some do.
+ * The one place that decides it — the move-and-remove branch for a provider in use extends it.
+ */
+export type RemoveBranch = 'confirm' | 'blocked';
+export const removeBranchOf = (executors: readonly unknown[]): RemoveBranch =>
+    executors.length === 0 ? 'confirm' : 'blocked';

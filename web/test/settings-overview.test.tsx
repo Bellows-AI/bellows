@@ -209,7 +209,10 @@ describe('deriveReadiness — executors', () => {
         expect(JSON.stringify(items.get('executors')?.facts)).toContain('No personal executor rows are required');
         expect(JSON.stringify(items.get('executors')?.facts)).toContain('default executor');
         expect(JSON.stringify(items.get('executors')?.facts)).not.toContain('deployment default');
-        expect(items.get('executors')?.action).toEqual({ label: 'Manage providers and executors', to: '/settings/providers' });
+        expect(items.get('executors')?.action).toEqual({
+            label: 'Manage providers and executors',
+            to: '/settings/providers',
+        });
     });
 
     it('names the personal executor the resolved default picks', () => {
@@ -247,7 +250,10 @@ describe('deriveReadiness — executors', () => {
         expect(JSON.stringify(items.get('executors')?.facts)).toContain(
             'big-box is the default executor for new tasks.'
         );
-        expect(items.get('executors')?.action).toEqual({ label: 'Manage providers and executors', to: '/settings/providers' });
+        expect(items.get('executors')?.action).toEqual({
+            label: 'Manage providers and executors',
+            to: '/settings/providers',
+        });
     });
 
     it('names the organization profile the resolved default picks, by its scope (issue 391)', () => {
