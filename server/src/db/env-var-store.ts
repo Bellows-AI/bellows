@@ -84,8 +84,11 @@ export interface EnvVarStore {
      * create, a batch launch and preflight judge a task's model credential on (`hasModelKey`).
      */
     namesFor(target: { userId: string | null; repo: string | null }, options?: ResolveOptions): Promise<string[]>;
-    /** The organization's names and the member's own workspace names, names only: the executor editor's "names used" read. */
-    namesByScope(userId: string): Promise<{ organization: string[]; workspace: string[] }>;
+    /** Each scope's names for the member (and `repo`, when given), names only: the executor editor's "names used" read. */
+    namesByScope(
+        userId: string,
+        repo: string | null
+    ): Promise<{ organization: string[]; workspace: string[]; repository: string[] }>;
 }
 
 interface Row {
@@ -190,10 +193,10 @@ async function scopeNames(
 /** `EnvVarStore.namesByScope`, split out of `createEnvVarStore` for its size cap. */
 function scopeNameReads(sql: Sql, orgId: string, gate: () => Promise<unknown>): Pick<EnvVarStore, 'namesByScope'> {
     return {
-        async namesByScope(userId) {
+        async namesByScope(userId, repo) {
             await gate();
-            const [organization = [], workspace = []] = await scopeNames(sql, orgId, { userId, repo: null });
-            return { organization, workspace };
+            const [organization = [], workspace = [], repository = []] = await scopeNames(sql, orgId, { userId, repo });
+            return { organization, workspace, repository };
         },
     };
 }

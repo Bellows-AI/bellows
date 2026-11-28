@@ -1,6 +1,7 @@
 import type { JSONValue, TransactionSql } from 'postgres';
 import { CLAUDE_CODE, DEFAULT_GATE_FIX_ROUNDS, type ExecutorType } from '@factory-ai/core';
 import { assertConnectionSelection } from './executor-connection-selection.js';
+import { ownConfigIn } from './executor-own-config.js';
 import { ExecutorIdentityError } from './executor-default-store.js';
 import { CLAUDE_MODEL_ENV } from './jobs/job-store-claim-executor.js';
 
@@ -68,10 +69,18 @@ export async function writeSetupExecutor(
         throw new ExecutorRevisionError();
     }
     await assertSelection(tx, orgId, input);
+    // The own-keys rule of every save (executor-own-config.ts), read in this transaction: the previous connection's
+    // generated slots and the new one's leave the config before the model is laid over it.
+    const own = await ownConfigIn(tx, orgId, {
+        connectionId: input.connectionId,
+        previousRowId: id,
+        type: input.agentType,
+        config: { ...previous.config },
+    });
     const [row] = await tx<{ id: string; name: string }[]>`
         update executor_profile set
             name = coalesce(${input.name ?? null}, name), type = ${input.agentType},
-            config = ${tx.json(configWithModel(previous.config, input.agentType, input.model))},
+            config = ${tx.json(configWithModel(own as Record<string, JSONValue>, input.agentType, input.model))},
             provider_connection_id = ${input.connectionId}, provider_migration_reason = null, provider_migration_pending = false, updated_at = now()
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         returning id, name

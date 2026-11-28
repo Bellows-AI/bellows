@@ -19,12 +19,17 @@ beforeAll(() => {
 });
 
 describe.skipIf(!enabled)('EnvVarStore.namesByScope', () => {
-    it('answers the organization’s names and the member’s own, never another member’s or a repository’s', async () => {
+    it('answers the organization’s names and the member’s own, never another member’s; a repository’s only when asked', async () => {
         const env = createEnvVarStore({ sql, orgId: ORG, secrets: testSecretStore(sql), secretLog: () => {} });
         await env.replaceOrg('admin', [{ name: 'ORG_VAR', value: 'o', isSecret: true }]);
         await env.replaceWorkspace(ALICE_USER.id, [{ name: 'ALICE_VAR', value: 'a', isSecret: true }]);
         await env.replaceWorkspace(BOB_USER.id, [{ name: 'BOB_VAR', value: 'b', isSecret: false }]);
         await env.replaceRepo('admin', 'acme', 'web', [{ name: 'REPO_VAR', value: 'r', isSecret: false }]);
-        expect(await env.namesByScope(ALICE_USER.id)).toEqual({ organization: ['ORG_VAR'], workspace: ['ALICE_VAR'] });
+        expect(await env.namesByScope(ALICE_USER.id, null)).toEqual({
+            organization: ['ORG_VAR'],
+            workspace: ['ALICE_VAR'],
+            repository: [],
+        });
+        expect((await env.namesByScope(ALICE_USER.id, 'acme/web')).repository).toEqual(['REPO_VAR']);
     });
 });

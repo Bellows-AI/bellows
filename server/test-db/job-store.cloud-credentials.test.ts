@@ -164,9 +164,7 @@ describe.skipIf(!enabled)('self-hosted mode: the stored OAuth token still travel
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
-            env: { [TOKEN]: VALUE, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
-        });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: { [TOKEN]: VALUE } });
     });
 });
 
@@ -327,9 +325,9 @@ describe.skipIf(!enabled)('cloud mode: a claim with no model credential is refus
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_API_KEY).toBe(
-            TEST_CONNECTION_KEY
-        );
+        // The key rides the claim env; the settings file never holds it.
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain(TEST_CONNECTION_KEY);
     });
 
     it('a key in the executor profile, or an OpenRouter key for Claude Code, claims', async () => {

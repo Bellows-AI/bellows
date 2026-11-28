@@ -7,6 +7,7 @@
 
 import {
     CLAUDE_CODE,
+    type AppliedFields,
     appliedExecutorConfig,
     applyConnectionLayer,
     claimCredentialEnv,
@@ -20,11 +21,7 @@ import {
     forbiddenCredentialIn,
     GITHUB_ENV_NAMES,
     hasModelKey,
-    missingProviderKeyMessage,
-    missingProviderSecretMessage,
     type NamedConnectionCredential,
-    referencedNames,
-    resolveConfigReferences,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
     noExecutorMessage,
@@ -39,6 +36,8 @@ import {
     type SelectedConnection,
 } from '@factory-ai/core';
 import type { Sql, TransactionSql } from 'postgres';
+import type { ClaimNamedKey } from '../provider-connection-store.js';
+import { resolveClaimReferences } from './job-store-claim-references.js';
 import type { CreateJobStoreDeps } from './job-store-types.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
@@ -59,11 +58,15 @@ export interface ClaimConnectionReader {
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
     ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
     /**
-     * The stored key of the connection a `{provider:NAME}` reference names: the owner's own connection before the
-     * organization's (`owner` null: the organization's only). Null when none is named so; an unconfirmed read throws
-     * and the claim rolls back.
+     * The stored keys of the connections `{provider:NAME}` references name, in ONE read: the owner's own connection of a
+     * name before the organization's (`owner` null: the organization's only). A name no connection answers is absent from
+     * the map; an unconfirmed read throws and the claim rolls back, a confirmed bad stored secret is `unreadable`.
      */
-    claimKeyByName(exec: Sql | TransactionSql, name: string, owner: string | null): Promise<string | null>;
+    claimKeysByName(
+        exec: Sql | TransactionSql,
+        names: readonly string[],
+        owner: string | null
+    ): Promise<Map<string, ClaimNamedKey>>;
 }
 
 export interface ResolvedClaimExecutor {
@@ -132,8 +135,9 @@ function grantedEnv(
  * and below the pasted config merged next. A reviewer's grant filtered the ambient env before and does not filter this:
  * the executor's own model credential is not a member secret the grant withholds. A stale, foreign or incompatible
  * reference is a refusal — never recovered from by ambient credentials — and a failed secret read throws, rolling the
- * claim back. The executor's applied configuration (`appliedExecutorConfig`: the model, the connection's key by
- * `{provider:NAME}` and its endpoint over the executor's own keys) replaces its source here.
+ * claim back. The executor's applied configuration (`appliedExecutorConfig`: the model, the connection's key — the
+ * credential's own, never a reference parsed from its name — and its endpoint over the executor's own keys) replaces
+ * its source here.
  */
 async function layerConnection(
     tx: TransactionSql,
@@ -153,14 +157,14 @@ async function layerConnection(
           blanks: string[];
           /** The selected OpenRouter connection's endpoint, which Claude Code's route to OpenRouter must use. */
           openRouterBaseUrl: string | null;
-          /** The selected connection's name and key: what its own `{provider:NAME}` reference resolves to. */
-          selected: { name: string; key: string } | null;
+          /** What the applied configuration generated from the selected connection; null with none. */
+          fields: AppliedFields | null;
       }
 > {
     const { id, owner, executorType, source } = input;
     // No selection (a frozen agent default never has one, nor an unknown agent): the env is the stacked scopes' alone.
     if (id === null || executorType === null)
-        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null, selected: null };
+        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null, fields: null };
     if (!reader) return { refusal: CONNECTIONS_UNAVAILABLE_MESSAGE };
     const selected = await reader.claimCredentialFor(tx, id, (connection) =>
         connectionSelectionRefusal({ connection, owner, agentType: executorType })
@@ -168,66 +172,22 @@ async function layerConnection(
     if ('refusal' in selected) return { refusal: selected.refusal.message };
     const { credential } = selected;
     const layered = applyConnectionLayer(input.claimEnv, executorType, credential);
+    const fields: AppliedFields = {
+        type: executorType,
+        provider: credential.provider,
+        connectionName: credential.name,
+        baseUrl: credential.baseUrl,
+        model: typeof source?.config.model === 'string' ? source.config.model : null,
+        key: credential.key,
+    };
     return {
         claimEnv: layered.env,
         blanks: layered.blanks,
         openRouterBaseUrl: credential.provider === 'openrouter' ? credential.baseUrl : null,
-        selected: { name: credential.name, key: credential.key },
+        fields,
         source:
-            source === null
-                ? null
-                : {
-                      ...source,
-                      config: appliedExecutorConfig({
-                          type: source.type,
-                          provider: credential.provider,
-                          connectionName: credential.name,
-                          baseUrl: credential.baseUrl,
-                          model: typeof source.config.model === 'string' ? source.config.model : null,
-                          own: source.config,
-                      }),
-                  },
+            source === null ? null : { ...source, config: appliedExecutorConfig({ ...fields, own: source.config }) },
     };
-}
-
-/**
- * The profile's references resolved: `{env:NAME}` from the env that travels (a reviewer's grant applied, never the
- * runner's own environment, so a deployment `RUNNER_ENV` value cannot be named into a member's config) and
- * `{provider:NAME}` from the connection's stored key — the selected connection's own, any other by name (the member's
- * before the organization's). Answers the names no source holds, split by kind.
- */
-async function withResolvedReferences<T extends { config: Record<string, unknown> }>(
-    tx: TransactionSql,
-    reader: ClaimConnectionReader | undefined,
-    input: {
-        source: T | null;
-        env: Record<string, string> | undefined;
-        selected: { name: string; key: string } | null;
-        owner: string | null;
-    }
-): Promise<{ source: T | null; missingEnv: string[]; missingProviders: string[] }> {
-    const { source, env, selected, owner } = input;
-    if (source === null) return { source, missingEnv: [], missingProviders: [] };
-    const keys = new Map<string, string>();
-    if (selected !== null) keys.set(selected.name, selected.key);
-    for (const reference of referencedNames(source.config)) {
-        if (reference.kind !== 'provider' || keys.has(reference.name) || !reader) continue;
-        const key = await reader.claimKeyByName(tx, reference.name, owner);
-        if (key !== null) keys.set(reference.name, key);
-    }
-    const resolved = resolveConfigReferences(source.config, { env, providerKey: (name) => keys.get(name) });
-    return {
-        source: { ...source, config: resolved.config },
-        missingEnv: resolved.missing.filter((m) => m.kind === 'env').map((m) => m.name),
-        missingProviders: resolved.missing.filter((m) => m.kind === 'provider').map((m) => m.name),
-    };
-}
-
-/** The sentence an unresolved reference fails the task with: env names first, then connections; null when none is missing. */
-function missingReferenceMessage(resolved: { missingEnv: string[]; missingProviders: string[] }): string | null {
-    if (resolved.missingEnv.length > 0) return missingProviderSecretMessage(resolved.missingEnv);
-    if (resolved.missingProviders.length > 0) return missingProviderKeyMessage(resolved.missingProviders);
-    return null;
 }
 
 /** What a connection replaced, carried empty beneath the env's own names (`applyConnectionLayer`). */
@@ -282,17 +242,22 @@ export async function resolveClaimExecutor(
     if ('refusal' in layered) {
         return { claimEnv: undefined, executorType, executorRefusal: layered.refusal, runModel: null, runnerClass };
     }
-    const { blanks, openRouterBaseUrl, selected } = layered;
+    const { blanks, openRouterBaseUrl, fields } = layered;
     ({ claimEnv, source } = layered);
-    // Every `{env:NAME}` and `{provider:NAME}` in the config is the board's to resolve (`withResolvedReferences`); an
+    // Every `{env:NAME}` and `{provider:NAME}` in the config is the board's to resolve (`resolveClaimReferences`); an
     // unresolved name fails the task before the agent starts, naming it.
-    const resolved = await withResolvedReferences(tx, providerConnections, { source, env: claimEnv, selected, owner });
-    ({ source } = resolved);
-    const profileConfig: unknown = source?.config;
-    const missingReference = missingReferenceMessage(resolved);
-    if (missingReference !== null) {
-        return { claimEnv: undefined, executorType, executorRefusal: missingReference, runModel: null, runnerClass };
+    const resolved = await resolveClaimReferences(tx, providerConnections, {
+        source,
+        claimEnv,
+        executorType,
+        fields,
+        owner,
+    });
+    if (resolved.refusal !== null) {
+        return { claimEnv: undefined, executorType, executorRefusal: resolved.refusal, runModel: null, runnerClass };
     }
+    ({ source, claimEnv } = resolved);
+    const profileConfig: unknown = source?.config;
     if (source !== null) claimEnv = mergeExecutorConfigEnv(claimEnv, source);
     claimEnv = withClaimCredentials(claimEnv, profileConfig, {
         type: executorType,

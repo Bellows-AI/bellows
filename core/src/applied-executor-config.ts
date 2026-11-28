@@ -1,11 +1,14 @@
 /**
  * The applied executor configuration: what an executor runs with, built by ONE function for the editor and the claim.
- * The generated part (the model, the provider connection's key by `{provider:NAME}` and its endpoint) is laid over the
- * executor's own keys; a save stores only the own keys (`ownExecutorKeys`). The claim resolves every `{env:NAME}` and
- * `{provider:NAME}` in the result (`resolveConfigReferences`), so a name — never a value — is what the config shows.
+ * The generated part (the model, the provider connection's key and its endpoint) is laid over the executor's own keys;
+ * the editor shows the key as `{provider:NAME}`, the claim fills the slot straight from the selected credential (`key`),
+ * never by parsing a reference built from a name. A save stores only the own keys (`ownExecutorKeys`). The claim
+ * resolves every hand-written `{env:NAME}` and `{provider:NAME}` (`resolveConfigReferences`); Claude Code's settings
+ * hold no secret, so its resolved values ride the claim env instead (`routeClaudeSecrets`).
  */
 
-import { ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION } from './deployment-mode.js';
+import { ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTIAL_PREFIX } from './deployment-mode.js';
+import { ENV_NAME, isReservedEnvName } from './env.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { type ModelProvider, OPENCODE_PREFIX, PROVIDER_BASE_URL_ENV, PROVIDER_ENV } from './model-providers.js';
 import { CUSTOM_PROVIDER_ID, customModelEntry, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
@@ -19,16 +22,32 @@ export interface AppliedFields {
     readonly connectionName: string | null;
     readonly baseUrl: string | null;
     readonly model: string | null;
+    /** The claim's literal for the generated key slot; absent, the slot is the reference `{provider:NAME}` the editor shows. */
+    readonly key?: string | undefined;
 }
 
-/** A name a config references, and which kind of source resolves it. */
+/**
+ * A name a config references, and which kind of source resolves it. `malformed` is a value that opens a reference
+ * (`{env:` or `{provider:`) but is not exactly one: it resolves nowhere and is never passed through, and its `name` is
+ * the value itself.
+ */
 export interface ReferencedName {
     readonly name: string;
-    readonly kind: 'env' | 'provider';
+    readonly kind: 'env' | 'provider' | 'malformed';
+}
+
+/** How deep a config may nest before a walk over it refuses (a posted body is bounded in bytes, not in depth). */
+export const MAX_CONFIG_DEPTH = 32;
+
+export class ConfigDepthError extends Error {
+    constructor() {
+        super(`a configuration may nest at most ${MAX_CONFIG_DEPTH} levels deep`);
+        this.name = 'ConfigDepthError';
+    }
 }
 
 /** Where a referenced name resolves for a caller: a variable scope, a provider connection, or nowhere. */
-export const NAME_SOURCES = ['workspace', 'organization', 'provider', 'not set'] as const;
+export const NAME_SOURCES = ['repository', 'workspace', 'organization', 'provider', 'not set'] as const;
 export type NameSource = (typeof NAME_SOURCES)[number];
 
 /** One entry of the editor's "names used" read: a referenced name and where it resolves. Never a value. */
@@ -50,13 +69,16 @@ const customModelName = (model: string | null): string | null =>
           ? model.slice(CUSTOM_PROVIDER_ID.length + 1)
           : model;
 
+/** The generated key slot's value: the claim's literal, else the reference the editor shows. */
+const keySlot = (fields: AppliedFields): string => fields.key ?? `{provider:${fields.connectionName}}`;
+
 /** The OpenCode provider block the connection generates; null when the provider has no OpenCode id. */
 function openCodeBlock(fields: AppliedFields): { id: string; block: Config } | null {
     const { provider, connectionName, baseUrl, model } = fields;
     if (provider === null || connectionName === null) return null;
     const id = OPENCODE_PREFIX[provider];
     if (id === null) return null;
-    const options: Config = { [OPTIONS_API_KEY]: `{provider:${connectionName}}` };
+    const options: Config = { [OPTIONS_API_KEY]: keySlot(fields) };
     if (baseUrl !== null) options[OPTIONS_BASE_URL] = baseUrl;
     if (provider !== 'openai-compatible') return { id, block: { options } };
     const name = customModelName(model);
@@ -75,7 +97,7 @@ function openCodeBlock(fields: AppliedFields): { id: string; block: Config } | n
 function claudeEnv(fields: AppliedFields): Record<string, string> {
     const { provider, connectionName, baseUrl } = fields;
     if (provider === null || connectionName === null) return {};
-    const env: Record<string, string> = { [PROVIDER_ENV[provider]]: `{provider:${connectionName}}` };
+    const env: Record<string, string> = { [PROVIDER_ENV[provider]]: keySlot(fields) };
     const baseName = PROVIDER_BASE_URL_ENV[provider];
     if (baseName !== null && baseUrl !== null) env[baseName] = baseUrl;
     return env;
@@ -124,7 +146,8 @@ export function appliedExecutorConfig(fields: AppliedFields & { readonly own: Co
 
 /** An OpenCode provider block without what the connection generates in it. */
 function ownBlock(block: Config, fields: AppliedFields): Config {
-    let options = withoutKey(asRecord(block.options), OPTIONS_API_KEY);
+    const given = asRecord(block.options);
+    let options = isStoredMarker(given[OPTIONS_API_KEY]) ? given : withoutKey(given, OPTIONS_API_KEY);
     if (fields.baseUrl !== null) options = withoutKey(options, OPTIONS_BASE_URL);
     let own = withPruned(block, 'options', options);
     if (fields.provider !== 'openai-compatible') return own;
@@ -133,33 +156,79 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     return name ? withPruned(own, 'models', withoutKey(asRecord(own.models), name)) : own;
 }
 
-/** The executor's own keys: the applied configuration with everything `appliedExecutorConfig` generates taken off. */
-export function ownExecutorKeys(applied: Config, fields: AppliedFields): Config {
-    const own = withoutKey(applied, 'model');
-    if (fields.type === CLAUDE_CODE) {
-        const env = Object.keys(claudeEnv(fields)).reduce(withoutKey, asRecord(own.env));
-        return isRecord(own.env) ? withPruned(own, 'env', env) : own;
+/** Every env name some provider's key is generated under: a `{provider:…}` reference there is a generated slot. */
+const KEY_ENV_NAMES: ReadonlySet<string> = new Set(Object.values(PROVIDER_ENV));
+
+const isProviderReference = (value: unknown): boolean => typeof value === 'string' && PROVIDER_SUBSTITUTION.test(value);
+
+/** A key the member pasted and the secret store holds (a saved row's marker): their own, kept; the generated slot wins at claim. */
+const isStoredMarker = (value: unknown): boolean =>
+    typeof value === 'string' && value.startsWith(STORED_CREDENTIAL_PREFIX);
+
+/** Claude Code's `env` without every slot a connection generates: the given connections' and any provider key reference. */
+function ownClaude(own: Config, all: readonly AppliedFields[]): Config {
+    if (!isRecord(own.env)) return own;
+    const generated = new Set(all.flatMap((fields) => Object.keys(claudeEnv(fields))));
+    const kept = Object.entries(own.env).filter(
+        ([name, value]) =>
+            isStoredMarker(value) || (!generated.has(name) && !(KEY_ENV_NAMES.has(name) && isProviderReference(value)))
+    );
+    // Untouched is returned as sent: an `env` the member left empty stays theirs.
+    return kept.length === Object.keys(own.env).length ? own : withPruned(own, 'env', Object.fromEntries(kept));
+}
+
+/** OpenCode's `provider` without every block's `apiKey` reference and what the given connections generate in theirs. */
+function ownOpenCode(own: Config, all: readonly AppliedFields[]): Config {
+    if (!isRecord(own.provider)) return own;
+    let providers: Config = {};
+    let touched = false;
+    for (const [id, value] of Object.entries(own.provider)) {
+        let block = asRecord(value);
+        const generated = all.some((fields) => openCodeBlock(fields)?.id === id);
+        const keyed = isRecord(block.options) && isProviderReference(block.options[OPTIONS_API_KEY]);
+        if (!isRecord(value) || (!generated && !keyed)) {
+            providers = { ...providers, [id]: value };
+            continue;
+        }
+        touched = true;
+        if (keyed) block = withPruned(block, 'options', withoutKey(asRecord(block.options), OPTIONS_API_KEY));
+        for (const fields of all) {
+            if (openCodeBlock(fields)?.id === id) block = ownBlock(block, fields);
+        }
+        providers = withPruned(providers, id, block);
     }
-    const generated = fields.type === OPENCODE ? openCodeBlock(fields) : null;
-    const providers = asRecord(own.provider);
-    if (generated === null || !isRecord(providers[generated.id])) return own;
-    const block = ownBlock(asRecord(providers[generated.id]), fields);
-    return withPruned(own, 'provider', withPruned(providers, generated.id, block));
+    if (!touched) return own;
+    return withPruned(own, 'provider', providers);
 }
 
-/** Every string value of `config`, at any depth. */
-function* stringsOf(value: unknown): Generator<string> {
+/**
+ * The executor's own keys: the applied configuration with everything `appliedExecutorConfig` generates taken off — for
+ * `fields` and for every `previous` connection the executor ran on (a switch must not freeze the old one's slots).
+ */
+export function ownExecutorKeys(applied: Config, fields: AppliedFields, ...previous: AppliedFields[]): Config {
+    const own = withoutKey(applied, 'model');
+    const all = [fields, ...previous];
+    return fields.type === CLAUDE_CODE ? ownClaude(own, all) : fields.type === OPENCODE ? ownOpenCode(own, all) : own;
+}
+
+/** Every string value of `config`, to `MAX_CONFIG_DEPTH` levels; deeper throws `ConfigDepthError`. */
+function* stringsOf(value: unknown, depth = 0): Generator<string> {
+    if (depth > MAX_CONFIG_DEPTH) throw new ConfigDepthError();
     if (typeof value === 'string') yield value;
-    else if (Array.isArray(value)) for (const item of value) yield* stringsOf(item);
-    else if (isRecord(value)) for (const item of Object.values(value)) yield* stringsOf(item);
+    else if (Array.isArray(value)) for (const item of value) yield* stringsOf(item, depth + 1);
+    else if (isRecord(value)) for (const item of Object.values(value)) yield* stringsOf(item, depth + 1);
 }
 
+/** The reference a value is, or `malformed` when it opens one it is not exactly; null for any other text. */
 const referenceOf = (value: string): ReferencedName | null => {
     const env = ENV_SUBSTITUTION.exec(value);
     if (env) return { name: env[1] as string, kind: 'env' };
     const provider = PROVIDER_SUBSTITUTION.exec(value);
-    return provider ? { name: provider[1] as string, kind: 'provider' } : null;
+    if (provider) return { name: provider[1] as string, kind: 'provider' };
+    return value.startsWith('{env:') || value.startsWith('{provider:') ? { name: value, kind: 'malformed' } : null;
 };
+
+const keyOfReference = (reference: ReferencedName) => `${reference.kind}:${reference.name}`;
 
 /** Each name the config references, once, in order of first appearance. Names only. */
 export function referencedNames(config: Config): ReferencedName[] {
@@ -167,8 +236,8 @@ export function referencedNames(config: Config): ReferencedName[] {
     const names: ReferencedName[] = [];
     for (const value of stringsOf(config)) {
         const reference = referenceOf(value);
-        if (reference === null || seen.has(`${reference.kind}:${reference.name}`)) continue;
-        seen.add(`${reference.kind}:${reference.name}`);
+        if (reference === null || seen.has(keyOfReference(reference))) continue;
+        seen.add(keyOfReference(reference));
         names.push(reference);
     }
     return names;
@@ -176,8 +245,8 @@ export function referencedNames(config: Config): ReferencedName[] {
 
 /**
  * The config with each exact `{env:NAME}` (from `env`) and `{provider:NAME}` (from `providerKey`) string value replaced
- * by what it names; an empty or absent answer is `missing`, never left in place. Text that merely contains a reference
- * is not one. Never mutates `config`.
+ * by what it names; an empty or absent answer is `missing`, never left in place, and a value that opens a reference
+ * without being one is missing too. Text that merely contains a reference is not one. Never mutates `config`.
  */
 export function resolveConfigReferences(
     config: Config,
@@ -190,25 +259,87 @@ export function resolveConfigReferences(
     const resolve = (value: string): string => {
         const reference = referenceOf(value);
         if (reference === null) return value;
-        const answer = reference.kind === 'env' ? sources.env?.[reference.name] : sources.providerKey(reference.name);
+        const answer =
+            reference.kind === 'env'
+                ? sources.env?.[reference.name]
+                : reference.kind === 'provider'
+                  ? sources.providerKey(reference.name)
+                  : undefined;
         if (typeof answer === 'string' && answer !== '') return answer;
-        missing.set(`${reference.kind}:${reference.name}`, reference);
+        missing.set(keyOfReference(reference), reference);
         return value;
     };
-    const walk = (value: unknown): unknown => {
+    const walk = (value: unknown, depth: number): unknown => {
+        if (depth > MAX_CONFIG_DEPTH) throw new ConfigDepthError();
         if (typeof value === 'string') return resolve(value);
-        if (Array.isArray(value)) return value.map(walk);
-        if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, walk(inner)]));
-        return value;
+        if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1));
+        if (!isRecord(value)) return value;
+        return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, walk(inner, depth + 1)]));
     };
-    return { config: walk(config) as Config, missing: [...missing.values()] };
+    return { config: walk(config, 0) as Config, missing: [...missing.values()] };
 }
 
-/** The sentence an unresolved `{provider:NAME}` reference fails the task with, naming every missing connection. */
+/**
+ * Claude Code's settings land in a file on the task volume (the entrypoint merges them into `settings.json`), so they
+ * hold no secret: the generated names (the claim env already carries them) and every `env` entry that is a reference
+ * leave the settings, the latter answered as `refEnv` (name → the reference) for the claim to resolve into its env.
+ * A reference anywhere else in the settings has no env to ride and is answered as `misplaced`; a name the container env
+ * cannot carry (invalid or reserved, as in the Variables editor) is `unroutable`.
+ */
+export function routeClaudeSecrets(
+    applied: Config,
+    fields: AppliedFields
+): { settings: Config; refEnv: Record<string, string>; misplaced: ReferencedName[]; unroutable: string[] } {
+    const generated = new Set(Object.keys(claudeEnv(fields)));
+    const refEnv: Record<string, string> = {};
+    const kept: Config = {};
+    for (const [name, value] of Object.entries(asRecord(applied.env))) {
+        if (generated.has(name)) continue;
+        if (typeof value === 'string' && referenceOf(value) !== null) refEnv[name] = value;
+        else kept[name] = value;
+    }
+    const settings = isRecord(applied.env) ? withPruned(applied, 'env', kept) : applied;
+    // The names ride the container env the entrypoint starts under, so they follow the Variables editor's own rules.
+    const unroutable = Object.keys(refEnv).filter((name) => !ENV_NAME.test(name) || isReservedEnvName(name));
+    return { settings, refEnv, misplaced: referencedNames(settings), unroutable };
+}
+
+/** The sentence a Claude Code reference outside `env` fails the task with. */
+export function claudeReferencePlacementMessage(names: readonly string[]): string {
+    return (
+        `Claude Code configuration can reference a secret only under "env": ${names.join(', ')} ` +
+        `is set elsewhere, where the value would be written to a file. Move it under "env" and start a new task.`
+    );
+}
+
+/** The sentence a Claude Code `env` reference under a name the container env cannot carry fails the task with. */
+export function claudeEnvNameMessage(names: readonly string[]): string {
+    return `Claude Code env ${names.join(', ')} cannot hold a {env:NAME} or {provider:NAME} reference: the name is reserved or not a valid variable name. Rename it and start a new task.`;
+}
+
+/** The sentence a configuration nested too deeply fails the task with. */
+export const CONFIG_DEPTH_MESSAGE = `The executor configuration nests deeper than ${MAX_CONFIG_DEPTH} levels; flatten it and start a new task.`;
+
+/** The sentence a value that opens a reference without being one fails the task with. */
+export function malformedReferenceMessage(values: readonly string[]): string {
+    return `The executor configuration holds ${values.length === 1 ? 'a value' : 'values'} that start${values.length === 1 ? 's' : ''} a {env:NAME} or {provider:NAME} reference without being one; write exactly {env:NAME} or {provider:NAME}.`;
+}
+
+/** The sentence an unresolved `{provider:NAME}` reference fails the task with, naming every connection no one answers for. */
 export function missingProviderKeyMessage(names: readonly string[]): string {
     const list = names.join(', ');
     return (
-        `The executor references the provider connection ${list}, which this task cannot read a key from. ` +
-        `Check it under Settings → Providers and start a new task.`
+        `The executor references the provider connection ${list}, but no connection by that name is available to this task. ` +
+        `Check it under Settings → Providers and executors and start a new task.`
     );
 }
+
+/** The sentence a `{provider:NAME}` whose stored key is confirmed unreadable fails the task with. */
+export function unreadableProviderKeyMessage(names: readonly string[]): string {
+    return `The stored key of the provider connection ${names.join(', ')} cannot be read. Enter it again under Settings → Providers and executors and start a new task.`;
+}
+
+/** A claim resolves at most this many distinct `{provider:NAME}` references, in one read. */
+export const MAX_PROVIDER_REFERENCES = 16;
+
+export const tooManyProviderReferencesMessage = `The executor references more than ${MAX_PROVIDER_REFERENCES} distinct provider connections; reference fewer and start a new task.`;

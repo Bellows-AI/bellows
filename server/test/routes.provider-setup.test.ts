@@ -244,6 +244,9 @@ describe('POST /api/provider-connections/setup', () => {
             withConnection({ intent: 'create', provider: 'anthropic', key: 'sk-x' }),
             { ...anthropicPersonal, executor: executorOf({ id: '' }) },
             { ...anthropicPersonal, executor: executorOf({ id: 'not-a-uuid' }) },
+            // A config names a connection as `{provider:NAME}`: no braces in a name.
+            withConnection({ intent: 'create', provider: 'anthropic', key: ANTHROPIC_KEY, name: 'a}b' }),
+            withConnection({ intent: 'create', provider: 'anthropic', key: ANTHROPIC_KEY, name: '{provider:x' }),
         ];
         for (const body of refused) {
             const response = await post(b, b.memberCookie, body);

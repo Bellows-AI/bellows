@@ -251,9 +251,7 @@ describe.skipIf(!enabled)('a member redirect never carries the platform Anthropi
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
-            env: { ...config.env, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
-        });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: config.env });
     });
 
     it('self-hosted: a member redirect, in env or a profile, leaves the platform key alone', async () => {
@@ -306,7 +304,7 @@ describe.skipIf(!enabled)('a stored credential the claim cannot confirm', () => 
         await lapseDeferral(sql, id);
         const claim = await stores(ORG, 'self-hosted', store).jobs.claim('w2', LEASE_SECONDS);
         expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
-            env: { ANTHROPIC_AUTH_TOKEN: KEY, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
+            env: { ANTHROPIC_AUTH_TOKEN: KEY },
         });
     });
 });
@@ -322,7 +320,7 @@ describe.skipIf(!enabled)('self-hosted mode: a redirect still travels', () => {
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
         expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({
-            env: { [BASE_URL]: URL, ANTHROPIC_API_KEY: TEST_CONNECTION_KEY },
+            env: { [BASE_URL]: URL },
         });
     });
 });

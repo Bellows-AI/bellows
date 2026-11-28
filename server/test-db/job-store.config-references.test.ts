@@ -1,9 +1,15 @@
 import {
     appliedExecutorConfig,
+    CONFIG_DEPTH_MESSAGE,
     type DeploymentMode,
+    malformedReferenceMessage,
+    MAX_PROVIDER_REFERENCES,
     missingProviderKeyMessage,
     missingProviderSecretMessage,
     resolveConfigReferences,
+    routeClaudeSecrets,
+    tooManyProviderReferencesMessage,
+    unreadableProviderKeyMessage,
 } from '@factory-ai/core';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
@@ -13,14 +19,16 @@ import type { Claim, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
-import { testSecretStore } from './env-secrets-harness.js';
-import { mustCreate, testConnection, testOrg, testUser } from './fixtures.js';
+import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
+import type { SecretStore } from '../src/secrets/secret-store.js';
+import { lapseDeferral, mustCreate, testConnection, testOrg, testUser } from './fixtures.js';
 import { useTestDb } from './harness.js';
 
 /**
- * `{env:NAME}` in any string value of an executor's config, and `{provider:NAME}`, resolve at claim from the scopes the
- * claim merged and the connection's stored key (docs/env.md). The claim's config is the shared applied configuration
- * (`appliedExecutorConfig`) with those references resolved; nothing resolved is ever persisted.
+ * `{env:NAME}` in an executor's config, and `{provider:NAME}`, resolve at claim from the scopes the claim merged and the
+ * connection's stored key (docs/env.md). The claim's config is the shared applied configuration
+ * (`appliedExecutorConfig`) with those references resolved; nothing resolved is ever persisted, and Claude Code's
+ * settings (a file on the task volume) never hold a secret: its resolved values ride the claim env.
  */
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -37,8 +45,11 @@ const REVIEWER: ReviewerSpec = {
 
 let sql: Sql;
 
-function stores(orgId: string, deploymentMode: DeploymentMode = 'self-hosted') {
-    const secrets = testSecretStore(sql);
+function stores(
+    orgId: string,
+    deploymentMode: DeploymentMode = 'self-hosted',
+    secrets: SecretStore = testSecretStore(sql)
+) {
     const executors = createUserExecutorStore({ sql, orgId, secrets, secretLog: () => {} });
     const env = createEnvVarStore({ sql, orgId, secrets, secretLog: () => {} });
     const jobs = createJobStore({
@@ -84,24 +95,70 @@ const claudeConfig = (claim: Claim | null | undefined) =>
     } | null;
 
 const OWN = { model: 'claude-sonnet-5-5', permissions: { allow: ['Bash(ls)'] }, env: { FOO: '{env:FOO_SECRET}' } };
+const CLAUDE_FIELDS = {
+    type: 'claude-code',
+    provider: 'anthropic',
+    connectionName: CONNECTION_NAME,
+    baseUrl: null,
+    model: OWN.model,
+} as const;
+
+/** Every place a claim carries a value: the env map, which is the whole claim as far as a runner sees it. */
+const carries = (claim: Claim | null | undefined, value: string) => JSON.stringify(claim?.env ?? {}).includes(value);
 
 describe.skipIf(!enabled)('config references resolve at claim', () => {
-    const setup = async (config: Record<string, unknown> = OWN, mode: DeploymentMode = 'self-hosted') => {
-        const made = stores(ORG, mode);
+    const setup = async (
+        config: Record<string, unknown> = OWN,
+        mode: DeploymentMode = 'self-hosted',
+        secrets?: SecretStore
+    ) => {
+        const made = stores(ORG, mode, secrets);
         await made.executors.replace(ALICE, [
             { providerConnectionId: conn, name: 'main', type: 'claude-code', config },
         ]);
         return made;
     };
 
-    it('resolves {env:NAME} in a Claude Code env value from the org secret', async () => {
+    it('resolves {env:NAME} in a Claude Code env value from the org secret, through the claim env, not the settings', async () => {
         const { env, jobs } = await setup();
         await env.replaceOrg('env-admin', [{ name: 'FOO_SECRET', value: FOO_VALUE, isSecret: true }]);
         await task(jobs);
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(claudeConfig(claim)?.env?.FOO).toBe(FOO_VALUE);
-        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('{env:');
+        expect(claim?.env?.FOO).toBe(FOO_VALUE);
+        const settings = claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '';
+        expect(settings).not.toContain(FOO_VALUE);
+        expect(settings).not.toContain('{env:');
+    });
+
+    it('never puts the connection key or a resolved secret in CLAUDE_CODE_CONFIG_CONTENT', async () => {
+        const { env, jobs } = await setup({
+            ...OWN,
+            env: { FOO: '{env:FOO_SECRET}', K: `{provider:${CONNECTION_NAME}}` },
+        });
+        await env.replaceOrg('env-admin', [{ name: 'FOO_SECRET', value: FOO_VALUE, isSecret: true }]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        const settings = claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '';
+        for (const secret of [FOO_VALUE, CONNECTION_KEY]) expect(settings).not.toContain(secret);
+        // The values ride the claim env instead (a Secret on kubernetes, an env file on docker).
+        expect(claim?.env).toMatchObject({ FOO: FOO_VALUE, K: CONNECTION_KEY, ANTHROPIC_API_KEY: CONNECTION_KEY });
+    });
+
+    it('a second run on another connection inherits nothing of the first run’s key', async () => {
+        const { executors, jobs } = await setup({ model: OWN.model });
+        await task(jobs);
+        const one = await jobs.claim('w1', LEASE_SECONDS);
+        expect(one?.env?.ANTHROPIC_API_KEY).toBe(CONNECTION_KEY);
+        const other = await testConnection(db.sql, ORG, { name: 'Second', key: 'sk-ant-second-key' });
+        await executors.replace(ALICE, [
+            { providerConnectionId: other, name: 'main', type: 'claude-code', config: { model: OWN.model } },
+        ]);
+        await task(jobs);
+        const two = await jobs.claim('w2', LEASE_SECONDS);
+        expect(two?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-second-key');
+        expect(carries(two, CONNECTION_KEY)).toBe(false);
+        expect(two?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('sk-ant');
     });
 
     it('fails the task naming a missing secret, carrying no env', async () => {
@@ -117,7 +174,7 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         await task(jobs);
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(claudeConfig(claim)?.env?.CUSTOM_KEY).toBe(CONNECTION_KEY);
+        expect(claim?.env?.CUSTOM_KEY).toBe(CONNECTION_KEY);
     });
 
     it('fails the task naming a {provider:NAME} no connection answers', async () => {
@@ -128,12 +185,39 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         expect(claim?.env).toBeUndefined();
     });
 
-    it('a personal {provider:NAME} resolves the member’s own connection before the organization’s', async () => {
-        await testConnection(db.sql, ORG, { owner: ALICE, name: 'Shared', key: 'sk-ant-personal' });
-        await testConnection(db.sql, ORG, { name: 'Shared', key: 'sk-ant-org' });
-        const { jobs } = await setup({ ...OWN, env: { CUSTOM_KEY: '{provider:Shared}' } });
+    it('reports every missing name of every kind in one failure', async () => {
+        const { jobs } = await setup({
+            ...OWN,
+            env: { A: '{env:MISSING}', B: '{provider:Nope}', C: '{provider:a}b}' },
+        });
         await task(jobs);
-        expect(claudeConfig(await jobs.claim('w1', LEASE_SECONDS))?.env?.CUSTOM_KEY).toBe('sk-ant-personal');
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBe(
+            [
+                missingProviderSecretMessage(['MISSING']),
+                missingProviderKeyMessage(['Nope']),
+                malformedReferenceMessage(['{provider:a}b}']),
+            ].join(' ')
+        );
+    });
+
+    it('a personal {provider:NAME} resolves the member’s own connection before the organization’s, even beside an org selection of that name', async () => {
+        const orgShared = await testConnection(db.sql, ORG, { name: 'Shared', key: 'sk-ant-org' });
+        await testConnection(db.sql, ORG, { owner: ALICE, name: 'Shared', key: 'sk-ant-personal' });
+        const { executors, jobs } = stores(ORG);
+        await executors.replace(ALICE, [
+            {
+                providerConnectionId: orgShared,
+                name: 'main',
+                type: 'claude-code',
+                config: { ...OWN, env: { CUSTOM_KEY: '{provider:Shared}' } },
+            },
+        ]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        // The selected org connection supplies the generated key; the hand-written name is the member's own.
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-org');
+        expect(claim?.env?.CUSTOM_KEY).toBe('sk-ant-personal');
     });
 
     it('an organization executor’s {provider:NAME} resolves the organization’s connection only', async () => {
@@ -148,27 +232,102 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
             createdBy: ALICE,
         });
         await mustCreate(jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'org' }));
-        expect(claudeConfig(await jobs.claim('w1', LEASE_SECONDS))?.env?.CUSTOM_KEY).toBe('sk-ant-org');
+        expect((await jobs.claim('w1', LEASE_SECONDS))?.env?.CUSTOM_KEY).toBe('sk-ant-org');
     });
 
-    it('the claim’s config is the applied configuration with its references resolved', async () => {
+    it('a connection named with a brace still runs on its own key, and a hand-written reference to it is malformed', async () => {
+        // Rows older than the name rule can hold one; the generated slot never parses a name.
+        const odd = await testConnection(db.sql, ORG, { name: 'a}b', key: 'sk-ant-odd-name' });
+        const { executors, jobs } = stores(ORG);
+        await executors.replace(ALICE, [
+            { providerConnectionId: odd, name: 'main', type: 'claude-code', config: { model: OWN.model } },
+        ]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-odd-name');
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('{provider:');
+
+        await executors.replace(ALICE, [
+            {
+                providerConnectionId: odd,
+                name: 'main',
+                type: 'claude-code',
+                config: { env: { X: '{provider:a}b}' } },
+            },
+        ]);
+        await task(jobs);
+        const refused = await jobs.claim('w2', LEASE_SECONDS);
+        expect(refused?.executorRefusal).toBe(malformedReferenceMessage(['{provider:a}b}']));
+        expect(carries(refused, '{provider:a}b}')).toBe(false);
+    });
+
+    it('OpenCode carries the resolved key in its inline config env, which is the pinned applied config', async () => {
+        const { executors, env, jobs } = stores(ORG);
+        const openai = await testConnection(db.sql, ORG, { name: 'OpenAI', provider: 'openai', key: 'sk-openai-key' });
+        const own = {
+            share: 'disabled',
+            provider: { gateway: { options: { apiKey: '{env:GW_KEY}', baseURL: 'https://gw.test/v1' } } },
+        };
+        await executors.replace(ALICE, [
+            { providerConnectionId: openai, name: 'main', type: 'opencode', config: { model: 'openai/gpt-x', ...own } },
+        ]);
+        await env.replaceOrg('env-admin', [{ name: 'GW_KEY', value: 'gw-secret', isSecret: true }]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        const expected = resolveConfigReferences(
+            appliedExecutorConfig({
+                type: 'opencode',
+                provider: 'openai',
+                connectionName: 'OpenAI',
+                baseUrl: null,
+                model: 'openai/gpt-x',
+                key: 'sk-openai-key',
+                own: { model: 'openai/gpt-x', ...own },
+            }),
+            { env: { GW_KEY: 'gw-secret' }, providerKey: () => undefined }
+        );
+        expect(expected.missing).toEqual([]);
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual(expected.config);
+    });
+
+    it('the claim’s Claude settings are the applied configuration with its secrets routed to the env', async () => {
         const { env, jobs } = await setup();
         await env.replaceOrg('env-admin', [{ name: 'FOO_SECRET', value: FOO_VALUE, isSecret: true }]);
         await task(jobs);
         const claim = await jobs.claim('w1', LEASE_SECONDS);
-        const expected = resolveConfigReferences(
-            appliedExecutorConfig({
-                type: 'claude-code',
-                provider: 'anthropic',
-                connectionName: CONNECTION_NAME,
-                baseUrl: null,
-                model: OWN.model,
-                own: OWN,
-            }),
-            { env: { FOO_SECRET: FOO_VALUE }, providerKey: () => CONNECTION_KEY }
-        );
-        expect(expected.missing).toEqual([]);
-        expect(claudeConfig(claim)).toEqual(expected.config);
+        const applied = appliedExecutorConfig({ ...CLAUDE_FIELDS, key: CONNECTION_KEY, own: OWN });
+        const routed = routeClaudeSecrets(applied, CLAUDE_FIELDS);
+        expect(claudeConfig(claim)).toEqual(routed.settings);
+        expect(routed.refEnv).toEqual({ FOO: '{env:FOO_SECRET}' });
+        expect(claim?.env?.FOO).toBe(FOO_VALUE);
+    });
+
+    it('refuses a reference outside env, an unroutable env name, too many connections, and a config nested too deep', async () => {
+        const cases: [Record<string, unknown>, string][] = [
+            [{ ...OWN, mcp: { token: '{env:T}' } }, 'only under "env"'],
+            [{ ...OWN, env: { LD_PRELOAD: '{env:T}' } }, 'LD_PRELOAD'],
+            [
+                {
+                    ...OWN,
+                    env: Object.fromEntries(
+                        Array.from({ length: MAX_PROVIDER_REFERENCES + 1 }, (_, i) => [`K${i}`, `{provider:N${i}}`])
+                    ),
+                },
+                tooManyProviderReferencesMessage,
+            ],
+        ];
+        let deep: Record<string, unknown> = { v: 'x' };
+        for (let i = 0; i < 40; i += 1) deep = { next: deep };
+        cases.push([{ ...OWN, deep }, CONFIG_DEPTH_MESSAGE]);
+        for (const [config, expected] of cases) {
+            const { jobs } = await setup(config);
+            await task(jobs);
+            const claim = await jobs.claim(`w-${expected.slice(0, 8)}`, LEASE_SECONDS);
+            expect(claim?.executorRefusal, expected).toContain(expected);
+            expect(claim?.env).toBeUndefined();
+        }
     });
 
     it('never writes a resolved value to the executor row or the job row', async () => {
@@ -207,5 +366,87 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         expect(reviewer?.executorRefusal).toBe(missingProviderSecretMessage(['FOO_SECRET']));
         expect(reviewer?.env).toBeUndefined();
         expect(JSON.stringify(reviewer)).not.toContain(FOO_VALUE);
+    });
+});
+
+/**
+ * A read that proves nothing about a secret (unavailable, a timeout, an unknown outcome) rolls the claim back with the
+ * attempt unburned — never "missing". Only a confirmed absent name, or a confirmed bad stored secret, is an outcome.
+ */
+describe.skipIf(!enabled)('a reference whose secret cannot be confirmed', () => {
+    const UNAVAILABLE = { ok: false, error: { code: 'unavailable', reason: 'provider-unavailable' } } as const;
+    const TIMEOUT = { ok: false, error: { code: 'unavailable', reason: 'provider-timeout' } } as const;
+    const OUTCOME_UNKNOWN = { ok: false, error: { code: 'outcome-unknown', reason: 'provider-timeout' } } as const;
+    const NOT_FOUND = { ok: false, error: { code: 'not-found', reason: 'reference-not-found' } } as const;
+
+    /** The real store, except that the secret at `ref` answers `answer`. */
+    const failingAt = (ref: string, answer: object) => {
+        const store = testSecretStore(sql);
+        return faultySecrets(store, {
+            readActive: async (input) => (input.ref === ref ? (answer as never) : store.readActive(input)),
+        });
+    };
+    const refOf = async (table: 'provider_connection' | 'env_var', where: string) => {
+        const [row] = await sql.unsafe(`select secret_ref from ${table} where org_id = '${ORG}' and ${where}`);
+        return row!.secret_ref as string;
+    };
+
+    for (const [label, answer] of [
+        ['unavailable', UNAVAILABLE],
+        ['timed out', TIMEOUT],
+        ['outcome unknown', OUTCOME_UNKNOWN],
+    ] as const) {
+        it(`${label}: a {provider:Other} read rolls the claim back and leaves the task queued`, async () => {
+            await testConnection(db.sql, ORG, { name: 'Other', key: 'sk-ant-other' });
+            const secrets = failingAt(await refOf('provider_connection', `name = 'Other'`), answer);
+            const { executors, jobs } = stores(ORG, 'self-hosted', secrets);
+            await executors.replace(ALICE, [
+                {
+                    providerConnectionId: conn,
+                    name: 'main',
+                    type: 'claude-code',
+                    config: { ...OWN, env: { X: '{provider:Other}' } },
+                },
+            ]);
+            const { id } = await task(jobs);
+            await expect(jobs.claim('w1', LEASE_SECONDS)).rejects.toThrow();
+            expect(await jobs.get(id)).toMatchObject({ status: 'queued', attempts: 0 });
+            // The same claim on a store that answers succeeds: nothing was recorded against the task.
+            await lapseDeferral(sql, id);
+            const claim = await stores(ORG).jobs.claim('w2', LEASE_SECONDS);
+            expect(claim?.executorRefusal).toBeNull();
+            expect(claim?.env?.X).toBe('sk-ant-other');
+        });
+
+        it(`${label}: an {env:} secret read rolls the claim back and leaves the task queued`, async () => {
+            const { env } = stores(ORG);
+            await env.replaceOrg('env-admin', [{ name: 'FOO_SECRET', value: FOO_VALUE, isSecret: true }]);
+            const secrets = failingAt(await refOf('env_var', `name = 'FOO_SECRET'`), answer);
+            const { executors, jobs } = stores(ORG, 'self-hosted', secrets);
+            await executors.replace(ALICE, [
+                { providerConnectionId: conn, name: 'main', type: 'claude-code', config: OWN },
+            ]);
+            const { id } = await task(jobs);
+            await expect(jobs.claim('w1', LEASE_SECONDS)).rejects.toThrow();
+            expect(await jobs.get(id)).toMatchObject({ status: 'queued', attempts: 0 });
+        });
+    }
+
+    it('a confirmed not-found stored key is an outcome, not a retry: the task fails naming the connection', async () => {
+        await testConnection(db.sql, ORG, { name: 'Other', key: 'sk-ant-other' });
+        const secrets = failingAt(await refOf('provider_connection', `name = 'Other'`), NOT_FOUND);
+        const { executors, jobs } = stores(ORG, 'self-hosted', secrets);
+        await executors.replace(ALICE, [
+            {
+                providerConnectionId: conn,
+                name: 'main',
+                type: 'claude-code',
+                config: { ...OWN, env: { X: '{provider:Other}' } },
+            },
+        ]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBe(unreadableProviderKeyMessage(['Other']));
+        expect(claim?.env).toBeUndefined();
     });
 });

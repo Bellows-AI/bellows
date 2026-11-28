@@ -97,7 +97,8 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_API_KEY).not.toBe('');
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBeTruthy();
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('ANTHROPIC_API_KEY');
     });
 
     it('two executors use different supported providers, and two share one connection', async () => {

@@ -58,4 +58,59 @@ describe.skipIf(!enabled)('a save stores only the executor’s own keys', () => 
         const edited = await executors.updateOrg(made.id, { config: { ...SENT, model: 'claude-opus-5-5' } });
         expect(edited?.config).toEqual({ ...OWN, model: 'claude-opus-5-5' });
     });
+
+    it('a connection switch drops the old connection’s generated entries as well as the new one’s', async () => {
+        const executors = store();
+        const old = await testConnection(db.sql, ORG, { name: 'Old', provider: 'openrouter' });
+        await executors.replace(ALICE, [
+            { providerConnectionId: old, name: 'main', type: 'claude-code', config: { model: 'm' } },
+        ]);
+        const [saved] = await sql<{ id: string }[]>`select id from executor_profile where org_id = ${ORG}`;
+        // The editor read the applied config on the old connection, the member switched to another and saved.
+        const editorSaw = {
+            model: 'm',
+            env: { FOO: 'bar', OPENROUTER_API_KEY: '{provider:Old}', ANTHROPIC_API_KEY: '{provider:Older}' },
+        };
+        await executors.replace(ALICE, [
+            { id: saved!.id, providerConnectionId: conn, name: 'main', type: 'claude-code', config: editorSaw },
+        ]);
+        expect((await executors.configFor(ALICE, 'main', 'user', sql))?.config).toEqual({
+            model: 'm',
+            env: { FOO: 'bar' },
+        });
+    });
+
+    it('a save that raced a rename of its connection is recomputed, never stored stale', async () => {
+        const executors = store();
+        const editorSaw = { model: 'm', env: { FOO: 'bar', ANTHROPIC_API_KEY: '{provider:Anthropic}' } };
+        // Renaming between the read and the write makes the first attempt's snapshot stale; the retry reads the new name.
+        const before = sql;
+        let renamed = false;
+        const racing = new Proxy(sql, {
+            get(target, prop, receiver) {
+                if (prop === 'begin' && !renamed) {
+                    renamed = true;
+                    return async (...args: unknown[]) => {
+                        await target`update provider_connection set name = 'Renamed' where id = ${conn}`;
+                        return (target.begin as (...a: unknown[]) => unknown)(...args);
+                    };
+                }
+                return Reflect.get(target, prop, receiver);
+            },
+        });
+        const racer = createUserExecutorStore({
+            sql: racing as Sql,
+            orgId: ORG,
+            secrets: testSecretStore(sql),
+            secretLog: () => {},
+        });
+        await racer.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'claude-code', config: editorSaw },
+        ]);
+        expect(renamed).toBe(true);
+        expect((await executors.configFor(ALICE, 'main', 'user', before))?.config).toEqual({
+            model: 'm',
+            env: { FOO: 'bar' },
+        });
+    });
 });

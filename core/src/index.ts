@@ -245,11 +245,21 @@ export { ERROR_CODES } from './error-codes.js';
 export type { AppliedFields, NameSource, ReferencedName, UsedName } from './applied-executor-config.js';
 export {
     appliedExecutorConfig,
+    claudeEnvNameMessage,
+    claudeReferencePlacementMessage,
+    CONFIG_DEPTH_MESSAGE,
+    ConfigDepthError,
+    malformedReferenceMessage,
+    MAX_CONFIG_DEPTH,
+    MAX_PROVIDER_REFERENCES,
     missingProviderKeyMessage,
     NAME_SOURCES,
     ownExecutorKeys,
     referencedNames,
     resolveConfigReferences,
+    routeClaudeSecrets,
+    tooManyProviderReferencesMessage,
+    unreadableProviderKeyMessage,
 } from './applied-executor-config.js';
 export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } from './model-providers.js';
 export {

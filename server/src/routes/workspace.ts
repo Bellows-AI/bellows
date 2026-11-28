@@ -2,17 +2,15 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import {
     type DeploymentMode,
     ERROR_CODES,
-    type NameSource,
-    type ReferencedName,
-    referencedNames,
-    type UsedName,
+    ConfigDepthError,
     executorConnectionFields,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
 } from '@factory-ai/core';
 import { isBridged } from '../auth/bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { ORG_NAMES_NOTE, usedNames } from './executor-names.js';
+import { bad, badSegment, body as jsonBody, guard, repoReason } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
@@ -391,67 +389,47 @@ async function personalExecutorContext(deps: WorkspaceDeps, request: FastifyRequ
 
 const NAMES_SCOPES = ['personal', 'org'] as const;
 
-/** Where each referenced name resolves for `userId` (`handlePostExecutorNames`); a store it needs but lacks throws. */
-async function usedNames(input: {
-    referenced: readonly ReferencedName[];
-    scope: 'personal' | 'org';
-    userId: string;
-    envVars: EnvVarStore | undefined;
-    connections: ProviderConnectionStore | undefined;
-}): Promise<UsedName[]> {
-    const { referenced, scope, userId, envVars, connections } = input;
-    const needs = (kind: ReferencedName['kind']) => referenced.some((ref) => ref.kind === kind);
-    if ((needs('env') && !envVars) || (needs('provider') && !connections)) {
-        throw new Error('the store the names resolve from is not configured');
-    }
-    const vars = needs('env') && envVars ? await envVars.namesByScope(userId) : null;
-    const visible =
-        needs('provider') && connections
-            ? new Set(
-                  (await connections.listFor(userId))
-                      .filter((connection) => scope === 'personal' || connection.scope === 'org')
-                      .map((connection) => connection.name)
-              )
-            : null;
-    const sourceOf = (ref: ReferencedName): NameSource => {
-        if (ref.kind === 'provider') return visible?.has(ref.name) ? 'provider' : 'not set';
-        if (scope === 'personal' && vars?.workspace.includes(ref.name)) return 'workspace';
-        return vars?.organization.includes(ref.name) ? 'organization' : 'not set';
-    };
-    return referenced.map((ref) => ({ ...ref, resolvesIn: sourceOf(ref) }));
-}
-
 /**
  * The editor's "names used" read: each `{env:NAME}` and `{provider:NAME}` the posted config references and where it
- * resolves for the caller — a personal executor reads the member's workspace, then the organization's variables and the
- * connections the member can see; an organization executor the organization's alone. Names only, never a value; an
- * unreadable store answers 503, never `not set`.
+ * resolves for the caller (`usedNames`). Names only, never a value; an unreadable or missing store answers 503, never
+ * `not set`, and a config nested past `MAX_CONFIG_DEPTH` is refused 400. `repo` (optional) adds the repository scope the
+ * claim reads for a task on that repository.
  */
 async function handlePostExecutorNames(deps: WorkspaceDeps, request: FastifyRequest, reply: FastifyReply) {
     const ctx = await personalExecutorContext(deps, request, reply);
     if (!ctx) return reply;
-    const { scope, config } = jsonBody(request.body) as { scope?: unknown; config?: unknown };
+    const { scope, config, repo } = jsonBody(request.body) as { scope?: unknown; config?: unknown; repo?: unknown };
     if (scope !== 'personal' && scope !== 'org') {
         return bad(reply, ERROR_CODES.BAD_BODY, `scope must be one of: ${NAMES_SCOPES.join(', ')}`);
     }
     if (typeof config !== 'object' || config === null || Array.isArray(config)) {
         return bad(reply, ERROR_CODES.BAD_BODY, 'config must be an object');
     }
-    const referenced = referencedNames(config as Record<string, unknown>);
+    const repoReasonText =
+        repo === undefined || repo === null
+            ? null
+            : typeof repo === 'string'
+              ? repoReason(repo)
+              : 'repo must be a string';
+    if (repoReasonText !== null) return bad(reply, ERROR_CODES.BAD_BODY, repoReasonText);
     const answered = await guard(
         reply,
         (e) => request.log.error({ err: e }),
         () =>
             usedNames({
-                referenced,
+                config: config as Record<string, unknown>,
                 scope,
+                repo: typeof repo === 'string' ? repo : null,
                 userId: ctx.userId,
                 envVars: ctx.envVars,
                 connections: ctx.providerConnections,
             })
     );
     if (!answered.ok) return reply;
-    return reply.code(HTTP_OK).send({ names: answered.value });
+    const outcome = answered.value;
+    if (outcome.kind === 'too-deep') return bad(reply, ERROR_CODES.BAD_BODY, new ConfigDepthError().message);
+    if (outcome.kind === 'unconfigured') return reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
+    return reply.code(HTTP_OK).send({ names: outcome.names, ...(scope === 'org' ? { note: ORG_NAMES_NOTE } : {}) });
 }
 
 /**

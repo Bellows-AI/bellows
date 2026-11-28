@@ -79,6 +79,8 @@ variable set under **Settings → Environment** in any scope (organization, work
 For an **OpenAI-compatible** endpoint, choose **Use a secret by name** and enter the variable's name.
 Write `{provider:NAME}` to use the stored key of a provider connection by its name (your own
 connection first, then the organization's; an organization executor reads the organization's only).
+In a Claude Code configuration a reference works under `env` only, because Claude Code's settings
+are written to a file; connection names cannot contain `{` or `}`.
 Bellows writes the secret's value into the configuration when a task starts, so **rotating the secret applies to the next task with no edit
 here**. A name no scope holds fails the task before the agent starts, with a message naming the
 missing variable. The deployment's own model credential is never a source for it: a reference

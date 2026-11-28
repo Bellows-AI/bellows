@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
     appliedExecutorConfig,
+    ConfigDepthError,
+    MAX_CONFIG_DEPTH,
     missingProviderKeyMessage,
     ownExecutorKeys,
     referencedNames,
     resolveConfigReferences,
+    routeClaudeSecrets,
 } from '../src/applied-executor-config.js';
 
 const CLAUDE = {
@@ -129,5 +132,95 @@ describe('resolveConfigReferences', () => {
 
     it('names the missing connection without echoing a value', () => {
         expect(missingProviderKeyMessage(['Anthropic'])).toContain('Anthropic');
+    });
+});
+
+describe('the claim fills the key slot from the credential, never from a parsed name', () => {
+    it('puts the literal key in the slot, whatever the connection is called', () => {
+        const key = 'sk-ant-literal';
+        const odd = { ...CLAUDE, connectionName: 'a}b', key, own: {} };
+        expect(appliedExecutorConfig(odd)).toEqual({ model: CLAUDE.model, env: { ANTHROPIC_API_KEY: key } });
+        const code = appliedExecutorConfig({ ...OPENCODE_FIELDS, connectionName: 'x{y', key, own: {} }) as {
+            provider: { openai: { options: { apiKey: string } } };
+        };
+        expect(code.provider.openai.options.apiKey).toBe(key);
+    });
+
+    it('a value that opens a reference without being one is missing, never passed through', () => {
+        const config = { env: { A: '{provider:a}b}', B: '{env:x}y', C: 'text {env:IN_TEXT}' } };
+        const out = resolveConfigReferences(config, { env: { x: '1' }, providerKey: () => 'k' });
+        expect(out.missing.map((m) => m.kind)).toEqual(['malformed', 'malformed']);
+        expect(referencedNames(config).map((r) => r.kind)).toEqual(['malformed', 'malformed']);
+        expect(out.config).toEqual(config);
+    });
+});
+
+describe('ownExecutorKeys after a connection switch', () => {
+    const OLD = { ...CLAUDE, connectionName: 'Old' };
+    const NEW = {
+        ...CLAUDE,
+        provider: 'openrouter',
+        connectionName: 'Router',
+        baseUrl: 'https://openrouter.test',
+    } as const;
+
+    it('drops the previous connection’s generated entries too, and any provider key reference', () => {
+        const editorSaw = appliedExecutorConfig({ ...OLD, baseUrl: 'https://old.test', own: { env: { FOO: 'bar' } } });
+        const own = ownExecutorKeys(editorSaw, NEW, { ...OLD, baseUrl: 'https://old.test' });
+        expect(own).toEqual({ env: { FOO: 'bar' } });
+        const stale = {
+            env: { ANTHROPIC_API_KEY: '{provider:Gone}', OPENROUTER_API_KEY: '{provider:Gone}', FOO: 'bar' },
+        };
+        expect(ownExecutorKeys(stale, NEW)).toEqual({ env: { FOO: 'bar' } });
+    });
+
+    it('does the same for an OpenCode block of another provider shape', () => {
+        const editorSaw = appliedExecutorConfig({ ...OPENCODE_FIELDS, own: { share: 'disabled' } });
+        const switched = { ...CUSTOM };
+        expect(ownExecutorKeys(editorSaw, switched, OPENCODE_FIELDS)).toEqual({ share: 'disabled' });
+    });
+});
+
+describe('routeClaudeSecrets', () => {
+    it('keeps every secret out of the settings: generated names and reference entries leave env', () => {
+        const applied = appliedExecutorConfig({
+            ...CLAUDE,
+            key: 'sk-ant-literal',
+            own: { env: { FOO: '{env:FOO_SECRET}', PLAIN: 'x' }, permissions: { allow: [] } },
+        });
+        const routed = routeClaudeSecrets(applied, CLAUDE);
+        expect(routed.refEnv).toEqual({ FOO: '{env:FOO_SECRET}' });
+        expect(routed.settings).toEqual({ model: CLAUDE.model, env: { PLAIN: 'x' }, permissions: { allow: [] } });
+        expect(JSON.stringify(routed.settings)).not.toContain('sk-ant-literal');
+        expect(routed.misplaced).toEqual([]);
+        expect(routed.unroutable).toEqual([]);
+    });
+
+    it('reports a reference under an env name the container env cannot carry', () => {
+        const applied = appliedExecutorConfig({
+            ...CLAUDE,
+            own: { env: { LD_PRELOAD: '{env:X}', 'BAD NAME': '{env:Y}', OK: '{env:Z}' } },
+        });
+        expect(routeClaudeSecrets(applied, CLAUDE).unroutable).toEqual(['LD_PRELOAD', 'BAD NAME']);
+    });
+
+    it('reports a reference outside env, which has no env to ride', () => {
+        const applied = appliedExecutorConfig({ ...CLAUDE, own: { mcp: { token: '{env:T}' } } });
+        expect(routeClaudeSecrets(applied, CLAUDE).misplaced).toEqual([{ name: 'T', kind: 'env' }]);
+    });
+});
+
+describe('depth', () => {
+    const deep = (levels: number) => {
+        let value: unknown = '{env:X}';
+        for (let i = 0; i < levels; i += 1) value = { next: value };
+        return value as Record<string, unknown>;
+    };
+    it('refuses a config nested past the bound, everywhere it is walked', () => {
+        expect(() => referencedNames(deep(MAX_CONFIG_DEPTH + 1))).toThrow(ConfigDepthError);
+        expect(() =>
+            resolveConfigReferences(deep(MAX_CONFIG_DEPTH + 1), { env: {}, providerKey: () => undefined })
+        ).toThrow(ConfigDepthError);
+        expect(referencedNames(deep(MAX_CONFIG_DEPTH - 1))).toEqual([{ name: 'X', kind: 'env' }]);
     });
 });
