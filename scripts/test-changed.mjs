@@ -7,10 +7,10 @@
 // migrations, charts and skills by path. `npm test` and `npm run test:db` on CI stay the merge gate.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { writeSection } from './gate-report.mjs';
 import { inputMatches } from './spawn-inputs.mjs';
+import { importEdges, relativeCandidates } from './import-edges.mjs';
 
 const DEFAULT_BASE = 'origin/main';
 /** The label prefix of the plan step that runs every project. */
@@ -122,7 +122,9 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
             const readers = namedBy([baseName(file)]);
             const loaders = namedInSource([baseName(file)]);
             loaded.push(...loaders);
-            if (classify(readers) + loaders.length + declaredBy.length === 0) widen('all', `${file}: nothing in the tests or sources names it`);
+            // Only an exact declaration is a positive mapping: a directory or glob entry selects its suite and still widens.
+            const exact = declaredBy.filter(([, inputs]) => inputs.includes(file)).length;
+            if (classify(readers) + loaders.length + exact === 0) widen('all', `${file}: nothing in the tests or sources names it`);
         }
     }
     // A source that loads a changed file by name is as good as changed: its importers' suites run.
@@ -135,6 +137,8 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
         ...throughLoaders,
     ].filter((file) => TEST_TREE.test(file) && !UNIT_TEST.test(file));
     if (reaching.length > 0) classify(namedBy([...new Set(reaching.map(baseName))]));
+
+    if (spawnInputs && reached.size > 0) named.add(SPAWN_INPUTS_TEST); // a helper that adds a read is pinned here
 
     const coreChanged = changed.some((file) => file.startsWith('core/src/'));
     const steps = [];
@@ -262,15 +266,17 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
     return full.length > 0 ? { full } : { tests: [...tests].sort() };
 }
 
-/** `importers` over `texts` ({ path: source }): the relative imports of TypeScript files, reversed. */
+/**
+ * `importers` over `texts` ({ path: source }): the relative imports of TypeScript files, reversed. Type-only
+ * edges count: this selects tests, and a type change must still reach its importers.
+ */
 export function reverseImports(texts) {
     const paths = new Set(Object.keys(texts));
     const importedBy = new Map();
     for (const [file, text] of Object.entries(texts)) {
-        const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '';
-        for (const [, specifier] of text.matchAll(/(?:from|import\()\s*['"](\.[^'"]*)['"]/g)) {
-            const target = posix.normalize(posix.join(dir, specifier.replace(/\.[cm]?jsx?$/, '')));
-            for (const candidate of [`${target}.ts`, `${target}.tsx`, `${target}/index.ts`]) {
+        for (const { specifier } of importEdges(file, text)) {
+            if (!specifier.startsWith('.')) continue;
+            for (const candidate of relativeCandidates(file, specifier)) {
                 if (paths.has(candidate)) importedBy.set(candidate, [...(importedBy.get(candidate) ?? []), file]);
             }
         }

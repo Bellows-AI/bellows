@@ -372,16 +372,20 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
         expect(mentions(steps, LOCAL)).toBe(false);
     });
 
-    it('matches a declared directory and a glob', () => {
+    it('selects a suite for a file under a declared directory or glob', () => {
         const manifest = { [GATE]: ['driver/test/fixtures/'], [LOCAL]: ['scripts/*.mjs'] };
-        expect(vitestArgs(manifestRun(['driver/test/fixtures/a/b.txt'], { spawnInputs: manifest })).at(-1)).toEqual([
-            'run',
-            GATE,
-        ]);
-        expect(vitestArgs(manifestRun(['scripts/other.mjs'], { spawnInputs: manifest })).at(-1)).toEqual([
-            'run',
-            LOCAL,
-        ]);
+        const dir = manifestRun(['driver/test/fixtures/a/b.txt'], {
+            spawnInputs: manifest,
+            namedBy: () => ['core/test/x.test.ts'],
+        });
+        expect(vitestArgs(dir)).toContainEqual(['run', GATE]);
+        expect(mentions(dir, LOCAL)).toBe(false);
+        const glob = manifestRun(['scripts/other.mjs'], {
+            spawnInputs: manifest,
+            namedBy: () => ['core/test/x.test.ts'],
+        });
+        expect(vitestArgs(glob)).toContainEqual(['run', LOCAL]);
+        expect(mentions(glob, GATE)).toBe(false);
     });
 
     it('runs a manifest suite that changed itself', () => {
@@ -422,6 +426,22 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
         const steps = manifestRun(['scripts/local-origin-plan.mjs'], { namedBy: none });
         expect(steps.some((step) => step.label.startsWith(WIDENED))).toBe(false);
         expect(vitestArgs(steps).at(-1)).toEqual(['run', LOCAL]);
+    });
+
+    it('selects the suites declaring a directory, glob or core entry, and still widens a file nothing else names', () => {
+        const manifest = { [GATE]: ['scripts/*'], [LOCAL]: ['core/src/'] };
+        const stray = manifestRun(['scripts/lanes/x.sh'], { spawnInputs: manifest });
+        expect(stray.at(-1)?.label).toContain(WIDENED);
+        expect(vitestArgs(stray).flat()).not.toContain(GATE);
+        const core = manifestRun(['core/src/batch-plan.ts'], { spawnInputs: manifest });
+        expect(vitestArgs(core)).toContainEqual(['run', LOCAL]);
+        expect(vitestArgs(core).flat()).not.toContain(GATE);
+    });
+
+    it('adds the manifest pin test whenever a manifest suite is reached', () => {
+        expect(vitestArgs(manifestRun(['driver/src/scripts/gate-loop.sh'])).flat()).toContain(
+            'core/test/spawn-inputs.test.ts'
+        );
     });
 
     it('still runs everything for a shared file', () => {

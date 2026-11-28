@@ -1,14 +1,16 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** Where a script named by bare file name (`containerScript('x.cjs')`) lives. */
 const SCRIPT_DIRS = ['driver/src/scripts', 'scripts'];
-/** What `@factory-ai/core` resolves to for a source reader: core/dist, built from core/src. */
-const CORE_ENTRY = 'core/src/index.ts';
+/** What `@factory-ai/core` resolves to for a reader: core/dist, which bundles all of core/src. */
+const CORE_ENTRY = 'core/src/';
 const SCRIPT_NAME = /^[\w.-]+\.(?:sh|cjs|mjs)$/;
 const LITERAL = /(['"])((?:\\.|(?!\1)[^\\\n])+)\1/g;
+const TEMPLATE = /`((?:\\.|[^`\\])*)`/g;
+const EXPRESSION = /\$\{[^}]*\}/;
 const CALL = /\b(?:join|resolve)\(((?:[^()]|\([^()]*\))*)\)/g;
 /** What a path literal can look like: no spaces, quotes or regexp syntax. */
 const PATHLIKE = /^[\w@.+/-]{1,200}$/;
@@ -30,7 +32,9 @@ const isFile = (path: string) => kindOf(path) === 'file';
 /** The files a relative import, `require` or `import()` specifier of `file` can resolve to. */
 function importTargets(file: string, text: string): string[] {
     const found: string[] = [];
-    for (const [, specifier = ''] of text.matchAll(/(?:from|import\(|require\()\s*['"](\.[^'"]*)['"]/g)) {
+    const specifiers =
+        /(?:\bfrom|\bimport\s*\(?|require\(|vi\.(?:mock|doMock|importActual|importMock|unmock)\()\s*['"](\.[^'"]*)['"]/g;
+    for (const [, specifier = ''] of text.matchAll(specifiers)) {
         const target = resolve(dirname(file), specifier.replace(/\.js$/, ''));
         for (const candidate of [
             `${target}.ts`,
@@ -91,6 +95,18 @@ function stringsOf(text: string): Spelled[] {
     const out: Spelled[] = [];
     for (const [, , body = ''] of text.matchAll(LITERAL))
         if (!body.includes('${')) out.push({ value: body, rooted: false });
+    for (const [, body = ''] of text.matchAll(TEMPLATE)) {
+        const parts = body.split(EXPRESSION);
+        const [head = '', next = ''] = parts;
+        if (parts.length === 1) out.push({ value: body, rooted: false });
+        else if (head.includes('/')) out.push({ value: head.slice(0, head.lastIndexOf('/') + 1), rooted: false });
+        else if (head === '' && next.startsWith('/')) {
+            // `${ROOT}/x.sh` is one file; `${ROOT}/dir/${name}` reads the directory of its static prefix.
+            const tail = next.slice(1);
+            if (parts.length === 2) out.push({ value: tail, rooted: true });
+            else if (tail.includes('/')) out.push({ value: tail.slice(0, tail.lastIndexOf('/') + 1), rooted: true });
+        }
+    }
     for (const [, args = ''] of text.matchAll(CALL)) {
         const parts = [...args.matchAll(LITERAL)].map(([, , body = '']) => body);
         if (parts.some((part) => part.includes('${')) || parts.length === 0) continue;
@@ -100,7 +116,7 @@ function stringsOf(text: string): Spelled[] {
     return out;
 }
 
-/** The existing repo paths one string could name when read from `file`; a directory expands to its files. */
+/** The existing repo paths one string could name when read from `file`; a directory is reported as `dir/`, whole. */
 function pathsNamedBy({ value, rooted }: Spelled, file: string): string[] {
     if (!PATHLIKE.test(value)) return [];
     const candidates: string[] = [];
@@ -117,10 +133,7 @@ function pathsNamedBy({ value, rooted }: Spelled, file: string): string[] {
             !join(ROOT, rel(file)).startsWith(`${path}/`) &&
             path !== ROOT.replace(/\/$/, '')
         ) {
-            for (const name of readdirSync(path, { recursive: true, withFileTypes: true })) {
-                if (name.isFile() && inRepo(join(name.parentPath, name.name)))
-                    out.push(rel(join(name.parentPath, name.name)));
-            }
+            out.push(`${rel(path)}/`);
         }
     }
     return out;
@@ -138,7 +151,10 @@ function sourcedBy(script: string): string[] {
 /** The module closure of a suite, as repo-relative paths: what its imports load. */
 export const closureFiles = (suite: string): string[] => closureOf(suite).map(rel).sort();
 
-/** Every repo path a suite, its helpers and the sources it loads read by literal path, and the scripts those source. */
+/**
+ * Every repo path a suite, its helpers and the sources it loads read by literal path, and the scripts those source.
+ * A directory read is `dir/`, never the files present today: a file added later is read too.
+ */
 export function readsOf(suite: string): string[] {
     const reads = new Set<string>();
     for (const file of closureOf(suite)) for (const path of namedFrom(file)) reads.add(path);

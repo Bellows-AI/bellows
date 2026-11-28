@@ -17,7 +17,13 @@ const { loadSpawnInputs } = (await scripts('test-changed.mjs')) as {
 const spawnSuites = (JSON.parse(readFileSync(join(ROOT, 'vitest.spawn-tests.json'), 'utf8')) as { tests: string[] })
     .tests;
 const manifest = JSON.parse(readFileSync(join(ROOT, 'vitest.spawn-inputs.json'), 'utf8')) as Record<string, string[]>;
-const declaredBy = (suite: string, path: string) => (manifest[suite] ?? []).some((p) => inputMatches(p, path));
+/** Whether `inputs` cover a read: a file by a match, a `dir/` read by an entry matching any depth beneath it. */
+const covered = (inputs: string[], read: string) =>
+    inputs.some((p) =>
+        read.endsWith('/') ? inputMatches(p, `${read}x`) && inputMatches(p, `${read}x/y`) : inputMatches(p, read)
+    );
+const undeclared = (suite: string, reads: string[], inputs = manifest[suite] ?? []) =>
+    reads.filter((read) => read !== suite && !covered(inputs, read));
 
 describe('spawn inputs manifest', () => {
     it('declares a non-empty input list for every spawn suite and nothing else', () => {
@@ -34,10 +40,10 @@ describe('spawn inputs manifest', () => {
     });
 
     it.each(spawnSuites)('%s declares every repo path it reads by literal', (suite) => {
-        const undeclared = [...readsOf(suite), ...closureFiles(suite)].filter(
-            (path) => path !== suite && !declaredBy(suite, path)
-        );
-        expect(undeclared, `${suite} reads these paths without declaring them`).toEqual([]);
+        expect(
+            undeclared(suite, [...readsOf(suite), ...closureFiles(suite)]),
+            `${suite} reads these paths without declaring them`
+        ).toEqual([]);
     });
 });
 
@@ -50,11 +56,25 @@ describe('the scan', () => {
         );
     });
 
-    it('fails a suite whose declared inputs miss a read path', () => {
-        const without = (manifest['driver/test/scripts-checkpoint.test.ts'] ?? []).filter(
-            (p) => !p.endsWith('checkpoint.cjs')
-        );
-        expect(without.some((p) => inputMatches(p, 'driver/src/scripts/checkpoint.cjs'))).toBe(false);
+    it('fails a suite whose declared inputs miss a read path or only list a directory read as files', () => {
+        const reads = ['driver/src/scripts/checkpoint.cjs', 'docker/skills/'];
+        expect(undeclared('x', reads, ['driver/src/scripts/checkpoint.cjs', 'docker/skills/a/SKILL.md'])).toEqual([
+            'docker/skills/',
+        ]);
+        expect(undeclared('x', reads, ['driver/src/scripts/'])).toEqual(['docker/skills/']);
+        expect(undeclared('x', reads, ['driver/src/scripts/checkpoint.cjs', 'docker/skills/'])).toEqual([]);
+    });
+
+    it('reports a directory read, a template literal prefix and the core bundle as reads', () => {
+        const scan = readsOf('driver/test/executor-images.test.ts');
+        expect(scan).toContain('docker/skills/');
+        expect(readsOf('server/test/local-origin-plan.test.ts')).toContain('core/src/');
+    });
+
+    it('declares the whole of core/src for every suite that loads @factory-ai/core', () => {
+        for (const suite of spawnSuites.filter((name) => readsOf(name).includes('core/src/'))) {
+            expect(covered(manifest[suite] ?? [], 'core/src/'), suite).toBe(true);
+        }
     });
 });
 
