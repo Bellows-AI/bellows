@@ -4,6 +4,7 @@ import { ERROR_CODES } from '../src/error-codes.js';
 
 const SRC = new URL('../src/', import.meta.url);
 const DOMAIN_DIR = new URL('error-codes/', SRC);
+/** Frozen at the split: never edited for a new code, so adding a code touches only its domain file. */
 const SNAPSHOT: Record<string, string> = JSON.parse(
     readFileSync(new URL('./fixtures/error-codes.json', import.meta.url), 'utf8')
 );
@@ -63,15 +64,20 @@ describe('ERROR_CODES composition', () => {
         }
     });
 
-    it('equals the set declared before the split', () => {
-        expect(Object.fromEntries(Object.entries(ERROR_CODES).sort(([a], [b]) => (a < b ? -1 : 1)))).toEqual(SNAPSHOT);
+    it('keeps every code declared before the split, spelled as it was', () => {
+        for (const [key, value] of Object.entries(SNAPSHOT)) {
+            expect(ERROR_CODES[key as keyof typeof ERROR_CODES], key).toBe(value);
+        }
     });
 
-    it('declares every code once across the domain files, each keyed by its own spelling', () => {
+    it('declares every code once across the domain modules, each keyed by its own spelling', async () => {
         const seen = new Map<string, string>();
         for (const file of domainFiles()) {
-            const text = readFileSync(new URL(file, DOMAIN_DIR), 'utf8');
-            for (const [, key = '', value = ''] of text.matchAll(/^\s+(\w+): '(\w+)',$/gm)) {
+            const mod = (await import(`../src/error-codes/${file.replace(/\.ts$/, '.js')}`)) as Record<
+                string,
+                Record<string, string>
+            >;
+            for (const [key, value] of Object.entries(Object.values(mod)[0] ?? {})) {
                 expect(value, `${file}: ${key}`).toBe(key);
                 expect(seen.get(key), `${key} declared in ${seen.get(key)} and ${file}`).toBeUndefined();
                 seen.set(key, file);

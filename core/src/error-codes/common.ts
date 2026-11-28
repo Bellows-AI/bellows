@@ -1,4 +1,7 @@
-/** Error codes of the cross-cutting (validation, availability, generic refusals) domain; composed into ERROR_CODES by ../error-codes.ts. */
+/**
+ * Error codes of the cross-cutting domain (validation, availability, generic refusals); composed into
+ * ERROR_CODES by ../error-codes.ts.
+ */
 export const COMMON_ERROR_CODES = {
     BAD_BODY: 'BAD_BODY',
     BAD_BOUND: 'BAD_BOUND',
@@ -32,4 +35,9 @@ export const COMMON_ERROR_CODES = {
     UNKNOWN_REPO: 'UNKNOWN_REPO',
     UNREACHABLE: 'UNREACHABLE',
     WORKSPACE_UNAVAILABLE: 'WORKSPACE_UNAVAILABLE',
+    NOT_FOUND: 'NOT_FOUND',
+    NAME_TAKEN: 'NAME_TAKEN',
+    FORBIDDEN: 'FORBIDDEN',
+    UNAUTHENTICATED: 'UNAUTHENTICATED',
+    RATE_LIMITED: 'RATE_LIMITED',
 } as const;
