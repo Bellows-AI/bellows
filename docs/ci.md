@@ -43,3 +43,7 @@ token, and `core/test/ci-workflows.test.ts` pins every claim below.
 - CI cannot pull `ghcr.io/bellows-ai/postgres:17` until `mirror-images.yml` has run once; a fork pull request reads it only while the package grants this repository access.
 - `driver/test/executor-images.test.ts` and `driver/test/review-reply-script.test.ts` spawn real processes and can time out on a contended runner; re-run the job.
 - No lane runs a real cloud cluster ([eks-runbook.md](eks-runbook.md)); pull-request CI runs only the offline chart phase of `npm run test:k8s`, and the kind and docker lanes run nightly. The nightly docker lane leaves out the compose-driver and question-round-trip phases of `scripts/test-jobs.sh`: on ubuntu-latest 9 checks need host networking to reach the loopback-only open board ([executor-testing.md](executor-testing.md)).
+- **A migration runs the whole DB suite; it is not mapped to the suites of the tables it touches.** Measured at 03aef6eb
+  over the last 200 commits: 114 of the 181 migrations changed carry a view, policy, trigger, function, foreign key or
+  grant, and every suite's template database runs all of them (`server/test-db/harness.ts`). `DB_FULL` in
+  `scripts/test-changed.mjs` stays.
