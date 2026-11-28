@@ -27,6 +27,7 @@ import {
 import { ProviderConnectionCapError } from '../db/provider-connection-store.js';
 import type { OrgRegistry } from '../orgs.js';
 import { MAX_AGENT_MODEL_LENGTH } from './jobs/job-limits.js';
+import { ExecutorProviderUnavailableError } from '../db/executor-connection-selection.js';
 import { HTTP_CONNECTION_REFUSED, isConnectionRefusal, lifecycleRefusal, UUID } from './executor-fields.js';
 import { bad, body as jsonBody, guard } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
@@ -222,7 +223,7 @@ const savedView = (result: SetupResult) => ({
     replayed: result.replayed,
 });
 
-type Refused = { status: number; error: string; code: string };
+type Refused = { status: number; error: string; code: string; reason?: string };
 
 /** What a refused setup answers: the closed set of domain refusals the store raises; any other error is an outage. */
 function refusedSetup(error: unknown): Refused | null {
@@ -239,7 +240,12 @@ function refusedSetup(error: unknown): Refused | null {
         return { status: 400, error: error.message, code: ERROR_CODES.TOO_MANY_EXECUTORS };
     }
     if (isConnectionRefusal(error)) {
-        return { status: HTTP_CONNECTION_REFUSED, error: error.message, code: ERROR_CODES.PROVIDER_CONNECTION_REFUSED };
+        return {
+            status: HTTP_CONNECTION_REFUSED,
+            error: error.message,
+            code: error.code,
+            ...(error instanceof ExecutorProviderUnavailableError ? { reason: error.cantRun } : {}),
+        };
     }
     if (error instanceof ProviderConnectionCapError) {
         return { status: 400, error: error.message, code: ERROR_CODES.TOO_MANY_CONNECTIONS };
@@ -293,8 +299,8 @@ async function handleSetup(
     );
     if (!saved.ok) return reply;
     if ('refused' in saved.value) {
-        const { status, code, error } = saved.value.refused;
-        return bad(reply, code, error, status);
+        const { status, ...refused } = saved.value.refused;
+        return reply.code(status).send(refused);
     }
     return reply.code(HTTP_OK).send(savedView(saved.value.result));
 }

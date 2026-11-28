@@ -121,6 +121,9 @@ export function providerStatePills(_connection: ProviderConnectionMeta): readonl
     return [];
 }
 
+/** What a row without a configured model says: it runs on the agent's own default. */
+export const AGENT_DEFAULT_LABEL = 'Agent default';
+
 /** How the endpoint reads on a card: the connection's base URL, else the provider's own endpoint. */
 export const endpointLabel = (connection: ProviderConnectionMeta): string => connection.baseUrl ?? 'default endpoint';
 
@@ -131,3 +134,20 @@ export const endpointLabel = (connection: ProviderConnectionMeta): string => con
 export type RemoveBranch = 'confirm' | 'blocked';
 export const removeBranchOf = (executors: readonly unknown[]): RemoveBranch =>
     executors.length === 0 ? 'confirm' : 'blocked';
+
+const UNUSABLE_DEFAULT_CAUSE = {
+    suspended: 'suspended',
+    missing: 'not available',
+    provider_deactivated: 'unavailable: its provider is deactivated',
+    provider_not_allowed: 'unavailable: its provider is not allowed for this organization',
+} as const;
+const UNUSABLE_DEFAULT_FIX = {
+    suspended: 'you resume it or choose another default',
+    missing: 'you choose another default',
+    provider_deactivated: 'the provider is reactivated or you choose another default',
+    provider_not_allowed: 'you choose another default',
+} as const;
+
+/** Why a configured default cannot run, in words: the executor's own state or its provider's, and what fixes it. */
+export const unusableDefaultNote = (name: string, unusable: keyof typeof UNUSABLE_DEFAULT_CAUSE): string =>
+    `The default executor “${name}” is ${UNUSABLE_DEFAULT_CAUSE[unusable]}: a task that names no executor is refused until ${UNUSABLE_DEFAULT_FIX[unusable]}.`;

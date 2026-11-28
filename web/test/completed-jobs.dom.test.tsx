@@ -56,6 +56,7 @@ const job = (id: string): Job => ({
     waitReason: null,
     waitingSince: null,
     waitTerminalReason: null,
+    providerHold: null,
     questions: [],
     connections: [],
     bindingRevision: 0,

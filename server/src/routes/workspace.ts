@@ -3,6 +3,7 @@ import {
     type DeploymentMode,
     ERROR_CODES,
     executorConnectionFields,
+    ORG_SCOPE,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
 } from '@factory-ai/core';
@@ -12,7 +13,7 @@ import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
-    HTTP_CONNECTION_REFUSED,
+    connectionRefusedReply,
     isConnectionRefusal,
     lifecycleRefusal,
     selectionRefusal,
@@ -158,6 +159,24 @@ async function resolvedOrUnusable(
     }
 }
 
+/**
+ * The resolved default as the poll names it: also unusable, with the provider's reason, when its profile's connection
+ * cannot run a task (`provider_deactivated`, `provider_not_allowed`) — a task naming no executor is refused then.
+ */
+function defaultWithProviderReason(
+    resolved: ResolvedDefault,
+    rows: readonly ExecutorProfile[],
+    visible: ReadonlyMap<string, ProviderConnectionMeta>
+) {
+    const row = rows.find((candidate) => candidate.name === resolved.name);
+    const cantRun = row ? executorConnectionFields(row.providerConnectionId, visible).cantRun : null;
+    return {
+        scope: resolved.scope,
+        name: resolved.name,
+        ...(cantRun ? { unusable: `provider_${cantRun.reason}` } : {}),
+    };
+}
+
 interface WorkspaceDeps {
     orgs: OrgRegistry;
     runnerClasses: readonly RunnerClassOption[];
@@ -281,7 +300,11 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
         defaultExecutor: unusable
             ? { scope: unusable.scope, name: unusable.executorName, unusable: unusable.reason }
             : resolved
-              ? { scope: resolved.scope, name: resolved.name }
+              ? defaultWithProviderReason(
+                    resolved,
+                    resolved.scope === ORG_SCOPE ? orgExecutorRows : executorRows,
+                    visible
+                )
               : null,
         // The configured defaults by profile id, apart from the resolved one above: the resolved default falls back to the
         // organization's, so only these say whether the member chose a profile themselves, even the organization's own.
@@ -353,7 +376,7 @@ async function handlePutExecutors(deps: WorkspaceDeps, request: FastifyRequest, 
     if ('refused' in saved.value) {
         const { refused } = saved.value;
         if (isConnectionRefusal(refused)) {
-            return bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONNECTION_REFUSED);
+            return connectionRefusedReply(reply, refused);
         }
         const refusal = lifecycleRefusal(refused)!;
         return bad(reply, refusal.code, refusal.message, refusal.status);
@@ -433,7 +456,7 @@ async function handleSuspendExecutor(deps: WorkspaceDeps, request: FastifyReques
     );
     if (!updated.ok) return reply;
     if (isConnectionRefusal(updated.value)) {
-        return bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, updated.value.message, HTTP_CONNECTION_REFUSED);
+        return connectionRefusedReply(reply, updated.value);
     }
     if (!updated.value) return reply.code(HTTP_NOT_FOUND).send({ error: 'No such executor' });
     return reply.code(HTTP_OK).send(personalRow(updated.value));

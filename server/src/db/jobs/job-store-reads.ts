@@ -148,7 +148,16 @@ export interface JobReadStore {
 }
 
 export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] | null> {
-    const { sql, orgId, authorJoin, authorColumns, waitLateral, publicationJoin, publicationColumns } = ctx;
+    const {
+        sql,
+        orgId,
+        authorJoin,
+        authorColumns,
+        waitLateral,
+        providerHoldJoin,
+        publicationJoin,
+        publicationColumns,
+    } = ctx;
     // The named row's root_job_id is the whole resolution (022): every member of the
     // conversation carries the same value, so the chain is one indexed read, oldest
     // first. If two adjustments ever landed on one parent, both come back in creation
@@ -163,7 +172,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
                -- them. A sum over all-null banks is null — nothing measurable, never zero.
                sum(wall_clock_ms) over () as task_wall_clock_ms,
                wall_clock_ms, agent_turns, setup_ms, interruptions, summary, failure_kind, failure_cause,
-               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
+               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch,
                ${threadTitleColumnsFragment(sql)}
                ${publicationColumns}
@@ -172,6 +181,7 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
         -- The thread's wait (036), carried on every member alike — the open wait first, else
         -- the most recently active terminal one, the same rule listTasksOf() applies.
         ${waitLateral}
+        ${providerHoldJoin}
         -- The thread's publication (036), the same thread-wide rule: one row at most.
         ${publicationJoin}
         where org_id = ${orgId}
@@ -255,7 +265,16 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
 }
 
 export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | null> {
-    const { sql, orgId, authorJoin, authorColumns, waitLateral, publicationJoin, publicationColumns } = ctx;
+    const {
+        sql,
+        orgId,
+        authorJoin,
+        authorColumns,
+        waitLateral,
+        providerHoldJoin,
+        publicationJoin,
+        publicationColumns,
+    } = ctx;
     const rows = await sql<JobRow[]>`
         select job.id, command, status, attempts, max_attempts, claimed_by, created_by,
                session_id, exit_code, output, gates, runtime, repo, executor, executor_scope, agent_model, run_model,
@@ -263,13 +282,14 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
                summary, wall_clock_ms, agent_turns, setup_ms, interruptions, failure_kind, failure_cause,
                -- The thread's wait (036) and publication, served by the detail reads on
                -- the same thread-wide rule thread() follows — the per-run lists answer null.
-               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason,
+               wl.wait_reason, wl.waiting_since, wl.wait_terminal_reason, ph.hold_reason, ph.hold_name,
                ${threadBaseBranchFragment(sql)} as base_branch, job.skill_hidden,
                ${threadTitleColumnsFragment(sql)}
                ${publicationColumns}
                ${authorColumns}
         from job ${authorJoin}
         ${waitLateral}
+        ${providerHoldJoin}
         ${publicationJoin}
         where org_id = ${orgId} and job.id = ${id}
     `;

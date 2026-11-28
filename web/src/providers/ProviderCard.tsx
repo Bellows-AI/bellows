@@ -9,6 +9,7 @@ import { ScrollRegion } from '../components/ScrollRegion.js';
 import { StateNote } from '../components/StateNote.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 import {
+    AGENT_DEFAULT_LABEL,
     canManage,
     endpointLabel,
     type ExecutorRowView,
@@ -98,7 +99,7 @@ function ExecutorRow({
                 <span className="pill">{executorTypeLabel(row.type)}</span>
             </td>
             <td data-label="Model" className="mono">
-                {row.model ?? <span className="muted">Agent default</span>}
+                {row.model ?? <span className="muted">{AGENT_DEFAULT_LABEL}</span>}
             </td>
             <td data-label={manage || menu.length > 0 ? 'Actions' : undefined}>
                 <RowActions

@@ -18,6 +18,7 @@ const connection = (id: string, scope: 'org' | 'personal'): ProviderConnectionMe
     scope,
     baseUrl: null,
     hasKey: true,
+    cantRun: null,
 });
 const CREATED = '2026-01-01T00:00:00.000Z';
 const personal = (id: string, providerConnectionId: string | null) => ({

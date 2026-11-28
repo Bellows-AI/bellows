@@ -301,7 +301,7 @@ describe('Add provider: Make it the default', () => {
         expect(calls(log, 'POST', SETUP_URL)[0]?.body).toMatchObject({ scope: 'org', makeDefault: true });
     });
 
-    it('follows the scope radio: a personal executor is not forced when the member has one, and is when they have none', async () => {
+    it('follows the scope radio: the personal box is free for a member with an executor, the organization one is forced', async () => {
         const board = adminWithPersonalDefault();
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
@@ -319,7 +319,7 @@ describe('Add provider: Make it the default', () => {
         ).toBe(true);
     });
 
-    it('forces a member’s first personal executor, and leaves the box free once they have one', async () => {
+    it('forces a member’s first personal executor and says they have none yet', async () => {
         const board = settingsBoard({ role: 'member' });
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
@@ -328,6 +328,34 @@ describe('Add provider: Make it the default', () => {
         const first = within(dialog).getByRole('checkbox', { name: /^Make it my default/ }) as HTMLInputElement;
         expect([first.checked, first.disabled]).toEqual([true, true]);
         expect(first.closest('label')?.textContent).toBe('Make it my default (you have none yet)');
+    });
+
+    it('leaves the personal box free for a member who pinned an organization executor as their own default', async () => {
+        const board = fixtures();
+        board.role = 'member';
+        board.executors = [];
+        board.myDefaultId = board.orgExecutors[0]!.id;
+        stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const dialog = await openAdd(user);
+        const box = within(dialog).getByRole('checkbox', { name: 'Make it my default' }) as HTMLInputElement;
+        expect([box.checked, box.disabled]).toEqual([false, false]);
+    });
+
+    it('leaves the organization box free when the organization already has a configured default, suspended or not', async () => {
+        const board = fixtures();
+        board.executors = [];
+        board.orgExecutors[0]!.suspended = true;
+        board.orgDefaultId = board.orgExecutors[0]!.id;
+        stubFetch(boardHandler(board, withProviderRoutes()));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const dialog = await openAdd(user);
+        const box = within(dialog).getByRole('checkbox', {
+            name: 'Make it the organization default',
+        }) as HTMLInputElement;
+        expect([box.checked, box.disabled]).toEqual([false, false]);
     });
 });
 

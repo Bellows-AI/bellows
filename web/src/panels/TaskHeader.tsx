@@ -329,6 +329,11 @@ export function TaskControls({
                 ) : null}
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
+            {latestTask.providerHold != null ? (
+                <p className="muted task-wait" role="status">
+                    {latestTask.providerHold.message}. It starts once the provider is back or its executor moves.
+                </p>
+            ) : null}
             {waiting ? (
                 <p className="muted task-wait">
                     {PRODUCT_NAME} is waiting for review — no executor is occupied while it waits. Waiting since{' '}

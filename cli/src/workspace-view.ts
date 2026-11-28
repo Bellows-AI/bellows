@@ -12,11 +12,12 @@ export interface ExecutorConnectionView {
 
 /** The slice of the workspace read discovery shows: executor selection metadata. */
 export interface WorkspaceView {
-    executors: ({ name: string; type: string; suspended?: boolean } & ExecutorConnectionView)[];
+    executors: ({ name: string; type: string; model?: string | null; suspended?: boolean } & ExecutorConnectionView)[];
     /** `runnerClass`: the named runner class the org profile's tasks run on; null or absent means the default. */
     orgExecutors: ({
         name: string;
         type: string;
+        model?: string | null;
         runnerClass?: string | null;
         suspended?: boolean;
     } & ExecutorConnectionView)[];

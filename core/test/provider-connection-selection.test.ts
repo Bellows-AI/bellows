@@ -12,7 +12,11 @@ import {
     PROVIDER_AGENTS,
     providerSupportsAgent,
 } from '../src/model-providers.js';
-import { connectionModelRefusal, connectionSelectionRefusal } from '../src/provider-connections.js';
+import {
+    connectionModelRefusal,
+    connectionSelectionRefusal,
+    providerCantRunReason,
+} from '../src/provider-connections.js';
 
 describe('providerSupportsAgent', () => {
     it('is exactly the PROVIDER_AGENTS matrix, for every provider and executor type', () => {
@@ -215,5 +219,27 @@ describe('hasModelKey judges the env the connection layer leaves', () => {
         });
         expect(Object.keys(env)).toEqual(['ANTHROPIC_API_KEY']);
         expect(hasModelKey(names, { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(false);
+    });
+});
+
+describe('providerCantRunReason', () => {
+    const cloud = { deploymentMode: 'cloud', cloudSubscriptionOrgIds: new Set(['exempt']) } as const;
+    const selfHosted = { deploymentMode: 'self-hosted', cloudSubscriptionOrgIds: new Set<string>() } as const;
+    const live = { deactivatedAt: null, provider: 'subscription' } as const;
+
+    it('is null for a provider that can run', () => {
+        expect(providerCantRunReason({ deactivatedAt: null, provider: 'anthropic' }, cloud, 'o')).toBeNull();
+        expect(providerCantRunReason(live, selfHosted, 'o')).toBeNull();
+        expect(providerCantRunReason(live, cloud, 'exempt')).toBeNull();
+    });
+
+    it('names a subscription in a non-exempt cloud org as not allowed', () => {
+        expect(providerCantRunReason(live, cloud, 'o')).toBe('not_allowed');
+    });
+
+    it('names a deactivated connection, ahead of the policy', () => {
+        const off = { deactivatedAt: '2026-11-28T00:00:00Z', provider: 'subscription' } as const;
+        expect(providerCantRunReason({ ...off, provider: 'anthropic' }, selfHosted, 'o')).toBe('deactivated');
+        expect(providerCantRunReason(off, cloud, 'o')).toBe('deactivated');
     });
 });

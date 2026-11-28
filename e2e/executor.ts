@@ -121,9 +121,10 @@ export async function withExecutor(page: Page): Promise<void> {
             response,
             json: {
                 ...body,
-                executors: [E2E_EXECUTOR],
+                executors: [mockRow(E2E_EXECUTOR)],
                 orgExecutors: [],
                 defaultExecutor: E2E_DEFAULT_EXECUTOR,
+                defaults: { userExecutorId: mockRowId(E2E_EXECUTOR.name), orgExecutorId: null },
             },
         });
     });
@@ -170,12 +171,18 @@ export interface MockExecutor {
 }
 
 /** A mocked row as the board carries it: a stable id, and the one org connection every mocked executor runs on. */
-const mockRow = <T extends { name: string }>(row: T) => ({
-    id: `e2e-row-${row.name}`,
+const mockRow = <T extends { name: string; config?: object }>({ config, ...row }: T) => ({
+    id: mockRowId(row.name),
     suspended: false,
     providerConnectionId: E2E_CONNECTION_ID,
+    // The poll carries the configured model, never the configuration.
+    model:
+        typeof (config as { model?: unknown } | undefined)?.model === 'string'
+            ? (config as { model: string }).model
+            : null,
     ...row,
 });
+const mockRowId = (name: string) => `e2e-row-${name}`;
 
 /**
  * A workspace whose executor list the test owns: a mutable list, served to the poll, the dialog's
@@ -202,6 +209,7 @@ export async function mockExecutors(
                               scope: 'org',
                               baseUrl: null,
                               hasKey: true,
+                              cantRun: null,
                           },
                       ],
                   },
@@ -221,7 +229,7 @@ export async function mockExecutors(
             throw error;
         }
         const body = (await response.json()) as Record<string, unknown>;
-        const executors = held.executors.map(({ config: _config, ...row }) => mockRow(row));
+        const executors = held.executors.map((row) => mockRow(row));
         await route.fulfill({
             response,
             json: {
@@ -233,6 +241,11 @@ export async function mockExecutors(
                 // answer a default the list no longer carries.
                 defaultExecutor:
                     held.executors.length > 0 ? { scope: 'user' as const, name: held.executors[0]!.name } : null,
+                // Configured defaults by id: the member's is that first row, the organization has none.
+                defaults: {
+                    userExecutorId: held.executors.length > 0 ? mockRowId(held.executors[0]!.name) : null,
+                    orgExecutorId: null,
+                },
             },
         });
     });

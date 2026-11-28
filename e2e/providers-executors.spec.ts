@@ -380,3 +380,23 @@ test('the page fits a phone: no horizontal scroll, and the row controls are fing
         await cleanUp(page);
     }
 });
+
+test('the page’s Retry is a finger target at phone width', async ({ page }) => {
+    test.setTimeout(60_000);
+    await asAdmin(page);
+    await page.route('**/api/provider-connections', (route) =>
+        route.request().method() === 'GET'
+            ? route.fulfill({ status: 503, json: { error: 'The board is unavailable' } })
+            : route.fallback()
+    );
+    await page.setViewportSize(PHONE);
+    try {
+        await page.goto('/settings/providers');
+        const retry = page.getByRole('button', { name: 'Retry' });
+        await expect(retry).toBeVisible();
+        const box = (await retry.boundingBox())!;
+        expect(Math.min(box.width, box.height), 'Retry under 44px at 390').toBeGreaterThanOrEqual(44);
+    } finally {
+        await page.setViewportSize(DESKTOP);
+    }
+});

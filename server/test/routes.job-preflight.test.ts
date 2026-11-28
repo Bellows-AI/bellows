@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE, noExecutorMessage, PROVIDER_CANT_RUN_MESSAGE } from '@factory-ai/core';
 import type { ProviderConnectionMeta } from '@factory-ai/core';
 import { buildApp } from '../src/app.js';
 import type { OrgRuntime } from '../src/orgs.js';
@@ -213,7 +213,15 @@ const connectionsAnswering = (
     answer: (userId: string, id: string) => Promise<ProviderConnectionMeta | null>
 ): OrgRuntime['providerConnections'] => ({ forUser: answer }) as unknown as OrgRuntime['providerConnections'];
 const metaOf = (provider: ProviderConnectionMeta['provider'], scope: 'org' | 'personal' = 'personal') =>
-    ({ id: CONNECTION_ID, name: 'main', provider, scope, baseUrl: null, hasKey: true }) as ProviderConnectionMeta;
+    ({
+        id: CONNECTION_ID,
+        name: 'main',
+        provider,
+        scope,
+        baseUrl: null,
+        hasKey: true,
+        cantRun: null,
+    }) as ProviderConnectionMeta;
 
 describe('POST /api/jobs/preflight provider connection', () => {
     const task = { repo: 'acme/web', executor: 'main' };
@@ -261,6 +269,26 @@ describe('POST /api/jobs/preflight provider connection', () => {
         expect(check).toMatchObject({ status: 'blocked', code: 'PROVIDER_CONNECTION_REFUSED' });
         expect(body.ready).toBe(false);
     });
+
+    it.each(['deactivated', 'not_allowed'] as const)(
+        'blocks a %s provider with PROVIDER_UNAVAILABLE and the reason sentence, on a self-hosted board too',
+        async (reason) => {
+            const booted = await boot({
+                connection: { id: CONNECTION_ID },
+                providerConnections: connectionsAnswering(async () => ({
+                    ...metaOf('anthropic'),
+                    cantRun: { reason },
+                })),
+            });
+            const { check, body } = await verdict(booted, task, 'model');
+            expect(check).toMatchObject({
+                status: 'blocked',
+                code: 'PROVIDER_UNAVAILABLE',
+                detail: PROVIDER_CANT_RUN_MESSAGE[reason],
+            });
+            expect(body.ready).toBe(false);
+        }
+    );
 
     it('is ok on a self-hosted board when the selected connection can run the executor', async () => {
         const booted = await boot({

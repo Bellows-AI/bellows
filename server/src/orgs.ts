@@ -1,5 +1,5 @@
 import type { Sql } from 'postgres';
-import { modelKeyRequired } from '@factory-ai/core';
+import { modelKeyRequired, subscriptionTokenAllowed } from '@factory-ai/core';
 import { orgSql } from './db/org-sql.js';
 import { createArtifactStore, type ArtifactStore } from './artifacts/artifact-store.js';
 import { createAttachmentRows } from './attachments/attachment-rows.js';
@@ -214,14 +214,15 @@ function buildOrgStores({
     const envVars = createEnvVarStore({ sql, orgId, ready, secrets, secretLog });
     const connections = createConnectionStore({ sql, orgId, ready });
     const connectionGrants = createConnectionGrants({ sql, orgId, ready });
-    const providerConnections = createProviderConnectionStore({ sql, orgId, ready, secrets, secretLog });
-    const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog });
+    const { deploymentMode, cloudSubscriptionOrgIds } = config;
+    const subscriptionAllowed = subscriptionTokenAllowed(config, orgId);
+    const providerConnections = createProviderConnectionStore({
+        ...{ sql, orgId, ready, secrets, secretLog },
+        ...{ deploymentMode, cloudSubscriptionOrgIds },
+    });
+    const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog, subscriptionAllowed });
     const providerSetup = createProviderSetupStore({
-        sql,
-        orgId,
-        ready,
-        secrets,
-        secretLog,
+        ...{ sql, orgId, ready, secrets, secretLog, subscriptionAllowed },
         executorLimits: { org: MAX_EXECUTORS_PER_ORG, personal: MAX_EXECUTORS_PER_USER },
     });
     const notificationSubscriptions = createNotificationSubscriptionStore({ sql, orgId, ready, secrets, secretLog });

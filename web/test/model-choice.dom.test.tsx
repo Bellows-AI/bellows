@@ -76,7 +76,7 @@ const executorOn = (
             defaultExecutor: { scope: 'user', name },
             defaults: { userExecutorId: null, orgExecutorId: null },
         },
-        connections: [{ ...connection, baseUrl: null, hasKey: true }],
+        connections: [{ ...connection, baseUrl: null, hasKey: true, cantRun: null }],
     };
 };
 const setup = executorOn('anthropic', 'claude-code');

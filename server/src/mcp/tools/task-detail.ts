@@ -107,6 +107,8 @@ export const getTask = defineTool({
         startedAt: z.string().nullable(),
         finishedAt: z.string().nullable(),
         waitReason: z.string().nullable(),
+        /** Why a queued, never-started task is held by its executor's provider; its own field, not a workflow wait. */
+        providerHold: z.object({ reason: z.enum(['deactivated', 'not_allowed']), message: z.string() }).nullable(),
         pullRequest: PullRequestView.nullable(),
         openQuestions: z.number(),
         integrationRequirements: z.array(RequirementView),
@@ -159,6 +161,7 @@ export const getTask = defineTool({
             startedAt: head.startedAt,
             finishedAt: head.finishedAt,
             waitReason: head.waitReason,
+            providerHold: head.providerHold,
             pullRequest: pullRequestOf(head),
             openQuestions: (head.questions ?? []).filter((q) => q.status === 'pending' && q.answerable).length,
             integrationRequirements: requirementsOf(own),

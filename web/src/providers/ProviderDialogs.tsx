@@ -15,6 +15,17 @@ export type ProviderDialog =
     | { kind: 'remove-provider'; connection: ProviderConnectionMeta }
     | { kind: 'executor'; connectionId?: string; editing?: ExecutorRowView };
 
+/**
+ * Whether a scope already has a default to keep: a (not suspended) executor, or a configured default — a member may have
+ * pinned the organization's executor as their own, which leaves their personal scope with none of its own.
+ */
+function scopeHasDefault(data: WorkspacePayload | null, scope: 'org' | 'personal'): boolean {
+    if (data === null) return false;
+    const rows = scope === 'org' ? data.orgExecutors : data.executors;
+    const configured = scope === 'org' ? data.defaults.orgExecutorId : data.defaults.userExecutorId;
+    return configured !== null || rows.some((row) => !row.suspended);
+}
+
 /** Every dialog the page opens, each mounted open or closed from the single `dialog` state. */
 export function ProviderDialogs({
     dialog,
@@ -48,11 +59,7 @@ export function ProviderDialogs({
             <AddProviderDialog
                 open={dialog?.kind === 'add-provider'}
                 session={session}
-                scopeHasExecutor={(scope) =>
-                    (scope === 'org' ? (data?.orgExecutors ?? []) : (data?.executors ?? [])).some(
-                        (row) => !row.suspended
-                    )
-                }
+                scopeHasExecutor={(scope) => scopeHasDefault(data, scope)}
                 onClose={onClose}
                 onSaved={onSaved}
             />

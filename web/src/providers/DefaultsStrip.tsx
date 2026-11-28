@@ -2,7 +2,7 @@ import type { ProviderConnectionMeta } from '@factory-ai/core';
 import type { ReactNode } from 'react';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { executorTypeLabel } from '../workspace/executors.js';
-import type { ExecutorRowView } from './provider-groups.js';
+import { AGENT_DEFAULT_LABEL, type ExecutorRowView } from './provider-groups.js';
 
 /** One default as the strip shows it: the executor, and the connection it runs on when the member may see it. */
 function DefaultCard({
@@ -20,7 +20,7 @@ function DefaultCard({
     children?: ReactNode;
 }) {
     const runs = row
-        ? [executorTypeLabel(row.type), row.model ?? 'agent default', connection?.name].filter(Boolean).join(' · ')
+        ? [executorTypeLabel(row.type), row.model ?? AGENT_DEFAULT_LABEL, connection?.name].filter(Boolean).join(' · ')
         : null;
     return (
         <fieldset className="default-card" aria-label={label}>

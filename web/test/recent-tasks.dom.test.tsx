@@ -59,6 +59,7 @@ const job = (over: Partial<Job> = {}): Job => ({
     waitReason: null,
     waitingSince: null,
     waitTerminalReason: null,
+    providerHold: null,
     questions: [],
     connections: [],
     bindingRevision: 0,

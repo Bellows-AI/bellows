@@ -1,10 +1,8 @@
 import {
-    ADMIN_ROLE,
     CLOUD_CREDENTIAL_MESSAGE,
     ERROR_CODES,
     isModelProvider,
     type ModelProvider,
-    type ProviderConnectionModels,
     type ProviderConnectionScope,
     providerAvailable,
     providerRequiresBaseUrl,
@@ -12,19 +10,27 @@ import {
 } from '@factory-ai/core';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import type { Caller } from '../auth/store.js';
-import {
-    ProviderConnectionCapError,
-    ProviderConnectionReferencedError,
-    type ProviderConnectionStore,
-} from '../db/provider-connection-store.js';
+import { ProviderConnectionCapError, ProviderConnectionReferencedError } from '../db/provider-connection-store.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
-import type { ProviderKeys, VerifyAnswer } from '../provider-keys/verify.js';
-import type { AppConfig } from '../config.js';
 import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
+import { handleDeactivation, handleMoveAndRemove } from './provider-connections-lifecycle.js';
 import { refuseUnparsedBody } from './provider-connections-verify.js';
+import {
+    CONTROL_BODY_LIMIT,
+    contextOf,
+    discover,
+    HTTP_CONFLICT,
+    HTTP_CREATED,
+    HTTP_FORBIDDEN,
+    HTTP_OK,
+    HTTP_TOO_MANY,
+    idParam,
+    noSuchConnection,
+    type ProviderConnectionRoutesDeps,
+    refusal,
+} from './provider-connections-shared.js';
 
 /**
  * Provider connections (docs/api.md): the named model-provider credentials a member brings and an
@@ -36,17 +42,6 @@ import { refuseUnparsedBody } from './provider-connections-verify.js';
 
 const PATH = '/api/provider-connections';
 const BODY_LIMIT = 8192;
-/** No payload past an id needs more than a control route's headroom. */
-const CONTROL_BODY_LIMIT = 4096;
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
-const HTTP_TOO_MANY = 429;
-
 /** What a refusal calls a provider whose connection must carry a base URL. */
 const PROVIDER_LABEL: Readonly<Partial<Record<ModelProvider, string>>> = {
     litellm: 'LiteLLM',
@@ -59,11 +54,6 @@ const WINDOW_MS = 60_000;
 const NAME_MAX = 200;
 const CREATE_FIELDS = new Set(['scope', 'name', 'provider', 'key', 'baseUrl']);
 const EDIT_FIELDS = new Set(['name', 'baseUrl', 'key']);
-
-const refusal = (error: string, code: string = ERROR_CODES.BAD_BODY): { error: string; code: string } => ({
-    error,
-    code,
-});
 
 /** The name rules a connection name follows — the same segment rules an executor name does. */
 export const badConnectionName = (name: unknown): string | null => {
@@ -148,45 +138,6 @@ function baseUrlRefusal(provider: ModelProvider, patch: { baseUrl?: string | nul
     return null;
 }
 
-interface Context {
-    readonly store: ProviderConnectionStore;
-    readonly caller: Caller;
-    readonly admin: boolean;
-}
-
-/** The store and caller every route needs — or null once the refusal is sent. */
-async function contextOf(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply): Promise<Context | null> {
-    const caller = callerOf(request);
-    if (!caller) {
-        bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
-        return null;
-    }
-    const rt = await orgs.for(orgOf(request));
-    if (!rt?.providerConnections) {
-        bad(
-            reply,
-            ERROR_CODES.PROVIDER_CONNECTIONS_UNAVAILABLE,
-            'No provider connection store for this organization',
-            HTTP_UNAVAILABLE
-        );
-        return null;
-    }
-    return { store: rt.providerConnections, caller, admin: caller.role === ADMIN_ROLE };
-}
-
-const noSuchConnection = (reply: FastifyReply) =>
-    reply.code(HTTP_NOT_FOUND).send({ error: 'No such provider connection' });
-
-/** The `:id` path segment, or null once the BAD_ID refusal is sent. */
-function idParam(request: FastifyRequest, reply: FastifyReply): string | null {
-    const { id } = request.params as { id?: string };
-    if (typeof id !== 'string' || !id) {
-        bad(reply, ERROR_CODES.BAD_ID, 'id must be a string');
-        return null;
-    }
-    return id;
-}
-
 /** Whether the error is the unique violation the per-scope name index raises — anything else rethrows. */
 function isNameTaken(error: unknown): boolean {
     if ((error as { code?: string }).code === '23505') return true;
@@ -218,17 +169,6 @@ async function writeOrRefuse<T>(
     );
     if (!guarded.ok) return { failed: true };
     return guarded.value;
-}
-
-/** Discovery's answer from the check's verdict: the catalog, the credit-only providers, or the failure. */
-function discoveryOf(verdict: VerifyAnswer): ProviderConnectionModels {
-    if (!verdict.ok) return { state: 'failed', code: verdict.code, message: verdict.message };
-    if (verdict.models !== undefined) return { state: 'listed', models: verdict.models };
-    return {
-        state: 'unsupported',
-        ...(verdict.creditUsd !== undefined ? { creditUsd: verdict.creditUsd } : {}),
-        ...(verdict.budget ? { budget: verdict.budget } : {}),
-    };
 }
 
 async function handleList(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
@@ -388,39 +328,7 @@ async function handleModels(
     );
     if (!found.ok) return reply;
     if (!found.value) return noSuchConnection(reply);
-    const { connection, key } = found.value;
-    // A subscription token has no read to make with it: no discovery, no provider call.
-    if (connection.provider === 'subscription') return reply.code(HTTP_OK).send({ state: 'unsupported' });
-    // The member going away ends the check: the signal reaches the lookup and the request.
-    const abort = new AbortController();
-    reply.raw.once('close', () => {
-        if (!reply.raw.writableFinished) abort.abort();
-    });
-    const checked = await deps.providerKeys!.verify(
-        {
-            provider: connection.provider,
-            key,
-            baseUrl: connection.baseUrl ?? undefined,
-            subscriptionAllowed: subscriptionTokenAllowed(deps, orgOf(request)),
-        },
-        abort.signal
-    );
-    return reply.code(HTTP_OK).send(discoveryOf(checked));
-}
-
-/**
- * Provider connection routes: the metadata list every member reads (own + org), the writes the
- * scope gates (personal any member, org an admin), and — with a checker wired — the discovery read
- * that spends a stored key against its provider.
- */
-interface ProviderConnectionRoutesDeps {
-    readonly orgs: OrgRegistry;
-    /** Cloud refuses a `subscription` connection at create, unless the org is in `cloudSubscriptionOrgIds`. */
-    readonly deploymentMode: AppConfig['deploymentMode'];
-    readonly cloudSubscriptionOrgIds: AppConfig['cloudSubscriptionOrgIds'];
-    /** The provider key check behind discovery; absent, the models route does not exist. */
-    readonly providerKeys: ProviderKeys | undefined;
-    readonly now?: (() => number) | undefined;
+    return reply.code(HTTP_OK).send(await discover(deps, request, reply, found.value));
 }
 
 export function providerConnectionRoutes(deps: ProviderConnectionRoutesDeps): FastifyPluginAsync {
@@ -439,9 +347,19 @@ export function providerConnectionRoutes(deps: ProviderConnectionRoutesDeps): Fa
         app.delete(`${PATH}/:id`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleDelete(deps.orgs, request, reply)
         );
+        app.post(`${PATH}/:id/deactivation`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+            handleDeactivation(deps.orgs, request, reply, true)
+        );
+        app.delete(`${PATH}/:id/deactivation`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+            handleDeactivation(deps.orgs, request, reply, false)
+        );
         if (deps.providerKeys) {
             app.get(`${PATH}/:id/models`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
                 handleModels(deps, limiter, request, reply)
+            );
+            // Beside the models route: the move's reset needs the same live read.
+            app.post(`${PATH}/:id/move-and-remove`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+                handleMoveAndRemove(deps, limiter, request, reply)
             );
         }
     };

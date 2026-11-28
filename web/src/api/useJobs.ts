@@ -275,6 +275,11 @@ export interface Job {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    /**
+     * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed) — its own
+     * field, never a PR-review wait. `message` is the sentence to show. Null elsewhere, and once the task has run.
+     */
+    providerHold: { reason: 'deactivated' | 'not_allowed'; message: string } | null;
     /** The run's agent questions, oldest first; empty on list responses and runs that asked none. */
     questions: JobQuestion[];
     /** The thread root's connection bindings, oldest first; empty on list responses. */

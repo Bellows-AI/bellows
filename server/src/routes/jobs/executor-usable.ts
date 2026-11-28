@@ -1,6 +1,5 @@
 import {
     CLAUDE_CODE,
-    type ConnectionSelectionRefusal,
     connectionSelectionRefusal,
     ERROR_CODES,
     EXECUTOR_TYPES,
@@ -12,6 +11,8 @@ import {
     NO_MODEL_MESSAGE,
     ORG_SCOPE,
     noExecutorMessage,
+    PROVIDER_CANT_RUN_MESSAGE,
+    type ProviderCantRunReason,
 } from '@factory-ai/core';
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -206,10 +207,14 @@ export interface ModelSubject {
     connection?: SelectedProfileConnection | null;
 }
 
-/** A model standing the selected connection refused: stale, foreign or unable to run the agent. */
-export interface ConnectionRefused {
-    refused: ConnectionSelectionRefusal;
-}
+/**
+ * A model standing the selected connection refused: `refused`, a selection the shared rules refuse (stale, foreign or
+ * unable to run the agent), or `unavailable`, a connection that is fine to select but cannot run now (deactivated, not
+ * allowed). Both carry the sentence to show.
+ */
+export type ConnectionRefused =
+    | { kind: 'refused'; message: string }
+    | { kind: 'unavailable'; reason: ProviderCantRunReason; message: string };
 
 /**
  * The selected connection judged by the shared rules (`connectionSelectionRefusal`) on its metadata alone — no key is
@@ -232,7 +237,13 @@ async function connectionStanding(
         owner: connection.scope === ORG_SCOPE ? null : userId,
         agentType: agentType.type ?? CLAUDE_CODE,
     });
-    return refusal ? { refused: refusal } : meta!.provider;
+    if (refusal) return { kind: 'refused', message: refusal.message };
+    // A queued task waits on such a connection (docs/jobs.md), so a NEW one is refused here, with the reason.
+    if (meta!.cantRun) {
+        const { reason } = meta!.cantRun;
+        return { kind: 'unavailable', reason, message: PROVIDER_CANT_RUN_MESSAGE[reason] };
+    }
+    return meta!.provider;
 }
 
 /**
@@ -281,7 +292,14 @@ export async function refusedAsMissingModelKey(
         return true;
     }
     if (typeof standing.value === 'object') {
-        bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, standing.value.refused.message, HTTP_CONFLICT);
+        const refused = standing.value;
+        if (refused.kind === 'unavailable') {
+            reply
+                .code(HTTP_CONFLICT)
+                .send({ error: refused.message, code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason: refused.reason });
+        } else {
+            bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONFLICT);
+        }
         return true;
     }
     if (standing.value !== 'missing') return false;

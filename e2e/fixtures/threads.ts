@@ -140,6 +140,7 @@ export interface ThreadJob {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    providerHold: { reason: 'deactivated' | 'not_allowed'; message: string } | null;
     /** The matched `job_pr` row (036), null unless the run published one. */
     publication: ThreadPublication | null;
     /** The run's agent questions, `asked_at` order; empty on every fixture that asked none. */
@@ -177,7 +178,7 @@ export interface ThreadRequirement {
     createdAt: string;
 }
 
-type Wait = Pick<ThreadJob, 'waitReason' | 'waitingSince' | 'waitTerminalReason'>;
+type Wait = Pick<ThreadJob, 'waitReason' | 'waitingSince' | 'waitTerminalReason' | 'providerHold'>;
 
 /** The stand-in account AUTH_MODE=none attributes every action to (server/src/db/migrate.ts). */
 export const LOCAL_AUTHOR: ThreadUser = {
@@ -204,9 +205,10 @@ const OPEN_REVIEW_WAIT: Wait = {
     waitReason: 'review',
     waitingSince: '2026-09-01T12:30:00.000Z',
     waitTerminalReason: null,
+    providerHold: null,
 };
 
-const NO_WAIT: Wait = { waitReason: null, waitingSince: null, waitTerminalReason: null };
+const NO_WAIT: Wait = { waitReason: null, waitingSince: null, waitTerminalReason: null, providerHold: null };
 
 const publishLine = (branch: string, pr: number) =>
     `[driver] published ${branch} — https://github.com/${REPO}/pull/${pr}`;

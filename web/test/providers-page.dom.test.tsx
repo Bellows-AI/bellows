@@ -170,6 +170,32 @@ describe('a member', () => {
     });
 });
 
+describe('an unusable default', () => {
+    it.each([
+        [
+            'provider_deactivated',
+            /is unavailable: its provider is deactivated: a task that names no executor is refused until the provider is reactivated/,
+        ],
+        ['provider_not_allowed', /is unavailable: its provider is not allowed for this organization/],
+        ['suspended', /is suspended: a task that names no executor is refused until you resume it/],
+    ])('says why in words: %s', async (unusable, expected) => {
+        const board = twoProviders();
+        stubFetch(
+            boardHandler(board, (call) => {
+                if (call.url !== '/api/workspace') return;
+                return {
+                    executors: [],
+                    orgExecutors: [],
+                    defaults: { userExecutorId: null, orgExecutorId: null },
+                    defaultExecutor: { scope: 'org', name: 'Claude Code · Sonnet', unusable },
+                };
+            })
+        );
+        renderApp(PAGE);
+        expect((await screen.findByRole('alert')).textContent).toMatch(expected);
+    });
+});
+
 describe('a member pinning the organization default', () => {
     it('shows it as their own pick: the pill, the strip’s way back, and no second Make my default', async () => {
         const board = twoProviders({ role: MEMBER_ROLE });

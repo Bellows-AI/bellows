@@ -10,6 +10,7 @@ import {
     orgDefaultId,
     providerGroups,
     SCOPE_FILTERS,
+    unusableDefaultNote,
     type ScopeFilter,
 } from './provider-groups.js';
 import { type ProviderActions, ProviderCard } from './ProviderCard.js';
@@ -43,11 +44,7 @@ export function ProvidersBody({
     return (
         <>
             {unusable ? (
-                <StateNote state="error">
-                    The default executor “{data.defaultExecutor?.name}” is{' '}
-                    {unusable === 'suspended' ? 'suspended' : 'not available'}: a task that names no executor is refused
-                    until you resume it or choose another default.
-                </StateNote>
+                <StateNote state="error">{unusableDefaultNote(data.defaultExecutor?.name ?? '', unusable)}</StateNote>
             ) : null}
             <DefaultsStrip
                 mine={defaultRow(myDefaultId(data))}

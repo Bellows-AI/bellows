@@ -50,7 +50,7 @@ export function orgDefault(
             defaultExecutor: { scope: 'org', name },
             defaults: { userExecutorId: null, orgExecutorId: null },
         },
-        connections: [{ ...connection, hasKey: true }],
+        connections: [{ ...connection, hasKey: true, cantRun: null }],
     };
 }
 

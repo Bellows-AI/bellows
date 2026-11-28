@@ -21,7 +21,8 @@ export function defaultLabel(scope: ProviderConnectionScope, first: boolean): st
 
 /**
  * Add provider: the two parts onboarding runs — the connection, then an executor on it — in a dialog, with the
- * executor optional and "Make it the default" beside it. The connection and executor are saved by the one setup
+ * executor optional and its default box beside it ("Make it my default" / "Make it the organization default", forced on, with
+ * "(you have none yet)" / "(the organization has none yet)", while that scope has no executor and no configured default). The connection and executor are saved by the one setup
  * command (`useSetupSubmit`); a connection alone is the plain create.
  */
 export function AddProviderDialog({
