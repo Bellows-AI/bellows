@@ -7,17 +7,16 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - AI usage covers only sessions after the plugin was installed, on machines that have it, and the branch is sampled, not
   tracked — [plugins/agent-telemetry/README.md](../plugins/agent-telemetry/README.md).
 - Token and line counts are what the agent wrote, not what survived: no SHA is in the attribute allowlist
-  (`server/src/telemetry/otlp.ts`), so no "AI share of this diff" is possible.
-- **Null is unmeasured, never zero** across the payload: the workspace checkout total stays null until every included
-  checkout has a size (`server/test/routes.workspace.test.ts`).
-- Seeded data is deterministic but not stable across changes to `server/src/seed/synthetic.ts`, so `e2e/dashboard.spec.ts` asserts structure, not figures.
+  (`server/src/telemetry/otlp.ts`), so no "AI share of this diff".
+- **Null is unmeasured, never zero**: the workspace checkout total stays null until every checkout has a size
+  (`server/test/routes.workspace.test.ts`).
+- Seeded data is not stable across changes to `server/src/seed/synthetic.ts`; `e2e/dashboard.spec.ts` asserts structure.
 
 ## Capabilities that are absent
 
 - `POST /api/otlp/v1/logs` accepts and discards (`server/src/routes/ingest.ts`).
-- No cost (currency) allowance: the plan's spend allowance counts tokens (`server/src/db/plan-allowances.ts`).
-- Telemetry needs the executor image to reach a collector — off the compose network, opencode runs go unrecorded
-  ([telemetry.md](telemetry.md)).
+- No currency allowance: the plan's spend allowance counts tokens (`server/src/db/plan-allowances.ts`).
+- Off the compose network, opencode runs go unrecorded: no collector is reachable ([telemetry.md](telemetry.md)).
 
 ## Known defects
 
@@ -57,4 +56,5 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - Request limits (`server/src/config-limits.ts`) are per replica and derived, not load-tested: 600/min per credential is
   six tabs at the SPA's fastest polls (2 to 3 s, about 100/min a tab, `web/src/api/useJobs.ts`). The org rate, 16 MCP
   streams per org and the 60 s statement timeout are ceilings; no production timing was read to set them.
-- Test reach, `node scripts/import-graph.mjs --replay 100` on `main` at e87fe252 (950 tests, value imports only, `@factory-ai/core` followed to `core/src/index.ts`): tests reaching a source file, median / p75 / p90: core 530 / 533 / 535, server 124 / 138 / 192, web 56 / 67 / 75, driver 48 / 126 / 144, cli 18 / 19 / 20. Top hub `core/src/executors.ts` (538 tests); every package's areas form one cycle. Replaying the last 100 commits against that graph selects a median 4, p75 200, p90 533 tests; 12% select more than half. The replay reads graph reach only, so it ignores the by-path and widening rules of `scripts/test-changed.mjs`; it is a sample of one repository state, not a bound.
+- Tests reaching a source file (value imports), `node scripts/import-graph.mjs --json` on `main` at e87fe252: median
+  core 530, server 124, web 56, driver 48, cli 18 of 951; a 200-commit replay selects a median 74 (graph only).

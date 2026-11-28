@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -100,9 +99,7 @@ describe('importEdges', () => {
     });
 
     it('finds every edge the old regex found that resolves to a tracked file', () => {
-        const tracked = execFileSync('git', ['-C', ROOT, 'ls-files', '*.ts', '*.tsx'], { encoding: 'utf8' })
-            .split('\n')
-            .filter(Boolean);
+        const tracked = Object.keys(readTexts(ROOT));
         const trackedSet = new Set(tracked);
         // The regex also matched import text inside strings and comments; those name no file.
         // A file naming itself in a comment is no edge either.
@@ -208,6 +205,23 @@ describe('analyze', () => {
         ];
         const { replay } = analyze(tree, { commits });
         expect(replay).toEqual({ commits: 4, totalTests: 6, median: 2, p75: 3, p90: 4, shareOverHalf: 0.25 });
+    });
+
+    it('selects the importers of a changed test helper, and a changed test itself', () => {
+        const helperTree = fixture({
+            'server/test/helpers.ts': `export const h = 1;`,
+            'server/test/fixtures/f.ts': `import { h } from '../helpers.js'; export const f = h;`,
+            'server/test/a.test.ts': `import { h } from './helpers.js';`,
+            'server/test/b.test.ts': `import { f } from './fixtures/f.js';`,
+            'server/test/c.test.ts': `export {};`,
+        });
+        const commits = [
+            { sha: '1', files: ['server/test/helpers.ts'] },
+            { sha: '2', files: ['server/test/c.test.ts'] },
+        ];
+        const { replay, packages } = analyze(helperTree, { commits });
+        expect(replay).toMatchObject({ totalTests: 3, median: 1, p90: 2 });
+        expect(packages).toEqual({}); // helpers are not sources: the per-package reach stays source-only
     });
 
     it('rank-orders percentiles on the nearest rank', () => {

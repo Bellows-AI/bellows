@@ -2,7 +2,7 @@
 // `node scripts/import-graph.mjs [--json] [--replay <n>] [--ref <ref>] [--root <dir>] [--hubs <n>]` — how
 // many tests reach each source file through VALUE imports (type-only edges are stripped before a test runs),
 // the files with the most dependent tests, and the area-level cycles. `--replay <n>` selects, for each of the
-// last n commits on `--ref` (default `main`), the tests reaching the files it changed, against today's graph.
+// last n commits on `--ref` (default `origin/main`), the tests reaching the files it changed, against today's graph.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -14,7 +14,7 @@ const SRC_FILE = new RegExp(`^(${PACKAGES.join('|')})/src/`);
 const TEST_FILE = new RegExp(`^(${PACKAGES.join('|')})/(test|test-db)/.*\\.test\\.tsx?$`);
 const SKIPPED_DIRS = new Set(['node_modules', 'dist']);
 const DEFAULT_HUBS = 10;
-const DEFAULT_REF = 'main';
+const DEFAULT_REF = 'origin/main';
 
 const packageOf = (file) => file.split('/')[0];
 
@@ -68,11 +68,11 @@ function reachers(graph, file) {
     return seen;
 }
 
-/** The test files reaching each source file: `Map<source, Set<test>>`. */
+/** The test files reaching each file that is not itself a test (sources, test helpers, fixtures): `Map<file, Set<test>>`. */
 function testsReaching(graph) {
     const reach = new Map();
     for (const file of graph.files) {
-        if (!SRC_FILE.test(file)) continue;
+        if (TEST_FILE.test(file)) continue;
         reach.set(file, new Set([...reachers(graph, file)].filter((hit) => TEST_FILE.test(hit))));
     }
     return reach;
@@ -128,7 +128,7 @@ export function areaCycles(graph) {
 
 /**
  * Selected tests per commit: `commits` is `[{ sha, files }]`. A changed test selects itself, a changed
- * source the tests reaching it; a path outside the graph selects nothing.
+ * source or test helper the tests reaching it; a path outside the graph selects nothing.
  */
 export function replayStats(graph, commits) {
     const reach = testsReaching(graph);
@@ -154,7 +154,7 @@ export function replayStats(graph, commits) {
 /** The report as data: per-package reach, the top `hubs`, the area cycles, and the replay when given. */
 export function analyze(texts, { hubs = DEFAULT_HUBS, commits } = {}) {
     const graph = buildGraph(texts);
-    const reach = testsReaching(graph);
+    const reach = new Map([...testsReaching(graph)].filter(([file]) => SRC_FILE.test(file)));
     const packages = {};
     for (const pkg of PACKAGES) {
         const counts = [...reach].filter(([file]) => packageOf(file) === pkg).map(([, tests]) => tests.size);
