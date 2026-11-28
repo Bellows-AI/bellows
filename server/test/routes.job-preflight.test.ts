@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
+import { noExecutorMessage } from '@factory-ai/core';
 import type { ProviderConnectionMeta } from '@factory-ai/core';
 import { buildApp } from '../src/app.js';
 import type { OrgRuntime } from '../src/orgs.js';
@@ -183,15 +183,15 @@ const verdict = async (booted: Booted, payload: unknown, subject: string, name?:
 const CONNECTION_ID = '44444444-4444-4444-8444-444444444444';
 
 describe('POST /api/jobs/preflight model', () => {
-    it('is blocked with the fix in cloud when the profile clears the key its connection would give', async () => {
+    it('is ok in cloud when the profile clears the key its connection gives: the key is generated over it', async () => {
         const booted = await boot({
             cloudEnv: memoryEnvVarStore(),
             providerConnections: connectionsAnswering(async () => metaOf('anthropic')),
             config: { env: { ANTHROPIC_API_KEY: '' } },
         });
         const { check, body } = await verdict(booted, { repo: 'acme/web', executor: 'main' }, 'model');
-        expect(check).toMatchObject({ status: 'blocked', code: 'NO_MODEL', detail: NO_MODEL_MESSAGE });
-        expect(body.ready).toBe(false);
+        expect(check).toMatchObject({ status: 'ok' });
+        expect(body.ready).toBe(true);
     });
 
     it('is unverified, never blocked, when the env cannot be read', async () => {

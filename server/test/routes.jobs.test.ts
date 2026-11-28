@@ -1,4 +1,4 @@
-import { NO_MODEL_MESSAGE, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
@@ -4917,13 +4917,11 @@ describe('POST /api/jobs in cloud: a task needs a model credential (NO_MODEL)', 
         return { instance, executors, envVars, userId, created, create };
     }
 
-    it('refuses with 409 NO_MODEL and the fix, and queues nothing, when the profile clears its connection key', async () => {
+    it('creates when the profile clears its connection key: the key is generated over the clearing env', async () => {
         const b = await bootCloud({}, { type: 'claude-code', config: { env: { ANTHROPIC_API_KEY: '' } } });
         await b.envVars.replaceOrg('admin', [{ name: 'ANTHROPIC_BASE_URL', value: 'https://x.test', isSecret: false }]);
-        const response = await b.create();
-        expect(response.statusCode).toBe(409);
-        expect(response.json()).toMatchObject({ code: 'NO_MODEL', error: NO_MODEL_MESSAGE });
-        expect(b.created).toEqual([]);
+        expect((await b.create()).statusCode).toBe(201);
+        expect(b.created).toEqual(['echo hi']);
     });
 
     it('creates on the profile connection alone, with no key in any env scope', async () => {
@@ -4966,11 +4964,11 @@ describe('POST /api/jobs in cloud: a task needs a model credential (NO_MODEL)', 
         expect((await opencode.create()).statusCode).toBe(201);
     });
 
-    it('refuses NO_MODEL when the profile holds only what the run will not have', async () => {
+    it('creates whatever the profile holds, the connection supplying the key', async () => {
         const opencode = (options: Record<string, unknown>) => ({ provider: { custom: { options } } });
-        // The selected connection supplies OpenCode's key too, so only Claude Code's clearing env can leave none.
+        // The selected connection supplies the key for both agents, so no profile can leave the run with none.
         const cases: [string, Record<string, unknown>, number][] = [
-            ['claude-code', { env: { ANTHROPIC_API_KEY: '' } }, 409],
+            ['claude-code', { env: { ANTHROPIC_API_KEY: '' } }, 201],
             ['opencode', opencode({ password: 'p' }), 201],
             ['opencode', opencode({ apiKey: '{env:GATEWAY_KEY}' }), 201],
             ['opencode', opencode({ apiKey: 'sk-literal' }), 201],
