@@ -91,6 +91,9 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(roleOf('GET', '/api/provider-connections')).toBe('member');
         expect(classOf('GET', '/api/provider-connections/:id/models')).toBe('none');
         expect(classOf('POST', '/api/provider-connections')).toBe('none');
+        expect(classOf('POST', '/api/provider-connections/:id/deactivation')).toBe('none');
+        expect(classOf('DELETE', '/api/provider-connections/:id/deactivation')).toBe('none');
+        expect(classOf('POST', '/api/provider-connections/:id/move-and-remove')).toBe('none');
         expect(classOf('PUT', '/api/provider-connections/:id')).toBe('none');
         expect(classOf('DELETE', '/api/provider-connections/:id')).toBe('none');
         expect(roleOf('POST', '/api/provider-connections')).toBe('member');
