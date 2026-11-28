@@ -370,14 +370,14 @@ function providerConnectionRoutes(
     }
     if (match[2] === '/move-and-remove') {
         const { targetId } = body as { targetId: string };
-        let moved = 0;
+        const moved: { name: string; scope: 'org' | 'personal' }[] = [];
         for (const row of [...board.executors, ...board.orgExecutors]) {
             if (row.providerConnectionId !== rowId) continue;
             row.providerConnectionId = targetId;
-            moved += 1;
+            moved.push({ name: row.name, scope: board.orgExecutors.includes(row as never) ? 'org' : 'personal' });
         }
         board.providerConnections.splice(index, 1);
-        return { id: rowId, removed: true, targetId, moved, otherMoved: 0 };
+        return { id: rowId, removed: true, targetId, moved, otherMoved: false };
     }
     if (method === 'PUT') {
         const { key, ...patch } = body as { name?: string; baseUrl?: string | null; key?: string };

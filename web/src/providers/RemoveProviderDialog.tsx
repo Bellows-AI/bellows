@@ -84,8 +84,9 @@ function MoveAndRemove({
             return;
         }
         connectionsChanged();
-        const count = `${result.moved} ${result.moved === 1 ? 'executor' : 'executors'}`;
-        onRemoved(`Moved ${count} to “${target.name}” and removed “${connection.name}”.`);
+        const count = `${result.moved.length} ${result.moved.length === 1 ? 'executor' : 'executors'}`;
+        const hidden = result.otherMoved ? ' Executors you cannot see moved too.' : '';
+        onRemoved(`Moved ${count} to “${target.name}” and removed “${connection.name}”.${hidden}`);
     };
 
     return (

@@ -225,7 +225,7 @@ test('defaults, Suspend and Remove: a default cannot be removed, and an executor
     }
 });
 
-test('a provider with executors names them and stays; one with none is removed after a confirmation', async ({
+test('a provider with executors offers to move them and stays on Cancel; one with none is removed after a confirmation', async ({
     page,
 }) => {
     test.setTimeout(120_000);
@@ -240,11 +240,11 @@ test('a provider with executors names them and stays; one with none is removed a
 
         await menuAction(page, `provider ${NAMES.org}`, 'Remove');
         const refused = page.getByRole('dialog');
-        await expect(refused).toContainText('Move or remove those executors first');
+        await expect(refused).toContainText('Every executor needs a provider, so move them first');
         await expect(refused).toContainText(EXEC.sonnet);
         await expect(refused.getByRole('button', { name: 'Remove provider' })).toHaveCount(0);
         await page.screenshot({ path: `${SHOTS}/settings-providers-remove-refused.png` });
-        await refused.getByRole('button', { name: 'OK' }).click();
+        await refused.getByRole('button', { name: 'Cancel' }).click();
         await expect(card(page, NAMES.org)).toBeVisible();
 
         await menuAction(page, `provider ${NAMES.spare}`, 'Remove');

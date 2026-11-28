@@ -135,20 +135,23 @@ export async function setProviderDeactivation(id: string, deactivate: boolean): 
 }
 
 /** What a move-and-remove came to. `retry` marks a 503: the target's models could not be read, so nothing was moved. */
-export type ConnectionMove = { ok: true; moved: number } | { ok: false; error: string; retry: boolean };
+export type ConnectionMove =
+    | { ok: true; moved: ReferencingExecutor[]; otherMoved: boolean }
+    | { ok: false; error: string; retry: boolean };
 
 /** `POST /:id/move-and-remove {targetId}`: the executors on the connection move to the target and it is deleted, in one transaction. */
 export async function moveAndRemoveConnection(id: string, targetId: string): Promise<ConnectionMove> {
-    const result = await request<{ moved: number }>(
+    const result = await request<{ moved: ReferencingExecutor[]; otherMoved: boolean }>(
         `${PROVIDER_CONNECTIONS_URL}/${encodeURIComponent(id)}/move-and-remove`,
         {
             method: 'POST',
             body: { targetId },
             verb: 'Could not move and remove the provider',
-            guard: (body): body is { moved: number } => typeof (body as { moved?: unknown } | null)?.moved === 'number',
+            guard: (body): body is { moved: ReferencingExecutor[]; otherMoved: boolean } =>
+                Array.isArray((body as { moved?: unknown } | null)?.moved),
         }
     );
-    if (result.ok) return { ok: true, moved: result.value.moved };
+    if (result.ok) return { ok: true, moved: result.value.moved, otherMoved: result.value.otherMoved === true };
     return { ok: false, error: result.error, retry: result.status === HTTP_UNAVAILABLE };
 }
 
