@@ -2044,7 +2044,10 @@ describe('the test-iteration discipline in the agent instructions', () => {
             const text = read(path).replace(/\s+/g, ' ');
             expect(text).toContain('## Context discipline');
             expect(text).toContain('Run only the tests you changed until the change is done.');
-            expect(text).toMatch(/Widen once, at the end: with gates, finishing runs them in full for you/);
+            expect(text).toMatch(/Widen once, at the end: finishing runs the declared gates in full for you/);
+            expect(text).toMatch(
+                /`on_demand` ones, which never run at finish — run each one your change touches once yourself, unfiltered/
+            );
             expect(text).toMatch(/fix it in isolation: rerun only that test until it passes alone, then widen again/);
             expect(text).toContain('Run tests through the gates, not around them.');
             expect(text).toMatch(/goes through `factory-gate` — filtered to your tests when the gate accepts a filter/);
@@ -2080,6 +2083,7 @@ describe('the test-iteration discipline in the agent instructions', () => {
         const text = read('docker/skills/factory-fix/SKILL.md').replace(/\s+/g, ' ');
         expect(text).toContain('Iterate tests out of your context.');
         expect(text).toMatch(/run only the tests you changed; the full suite runs once, at the end/);
+        expect(text).toMatch(/except `on_demand` ones — run each one your change touches once yourself, unfiltered/);
         expect(text).toMatch(/A failing test is fixed in isolation — rerun only it until it passes alone/);
         expect(text).toMatch(/go through the declared gates whenever the repository has them/);
         expect(text).toMatch(/its test runs through the gates where the repository declares them/);
