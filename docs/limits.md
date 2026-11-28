@@ -17,14 +17,13 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 
 - `POST /api/otlp/v1/logs` accepts and discards (`server/src/routes/ingest.ts`).
 - No cost (currency) allowance: the plan's spend allowance counts tokens (`server/src/db/plan-allowances.ts`).
-- Telemetry needs the executor image to reach a collector — off the compose network, opencode runs go unrecorded
+- Telemetry needs the executor image to reach a collector: off the compose network, opencode runs go unrecorded
   ([telemetry.md](telemetry.md)).
 
 ## Known defects
 
-- **`session_branch.branch` is nullable but sits in the primary key**, so detached-HEAD rows are rejected;
-  `server/test/routes.ingest.test.ts` asserts against a stub and cannot catch it. The repair and its scope are stated at
-  the key in `server/migrations/005_organizations.sql`.
+- **`session_branch.branch` is nullable but sits in the primary key**, so detached-HEAD rows are rejected; a stub in
+  `server/test/routes.ingest.test.ts` cannot catch it. Repair and scope: `server/migrations/005_organizations.sql`.
 
 ## Measured versus assumed
 
@@ -58,3 +57,4 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
 - Request limits (`server/src/config-limits.ts`) are per replica and derived, not load-tested: 600/min per credential is
   six tabs at the SPA's fastest polls (2 to 3 s, about 100/min a tab, `web/src/api/useJobs.ts`). The org rate, 16 MCP
   streams per org and the 60 s statement timeout are ceilings; no production timing was read to set them.
+- Test reach at e87fe252, `node scripts/import-graph.mjs --json`: server median 124 tests; 200-commit replay median 74.
