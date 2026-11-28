@@ -104,6 +104,9 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
             if (!row) return null;
             return { connection: metaOf(row), key: row.key };
         },
+        async claimKeysByName() {
+            throw new Error('claimKeysByName is not part of the route contract');
+        },
         async claimCredentialFor() {
             // The route contract never claims; the claim's read is covered against PostgreSQL.
             throw new Error('claimCredentialFor is not part of the route contract');
@@ -147,6 +150,29 @@ async function boot(overrides: Partial<AppConfig> = {}, checker: ProviderKeys | 
 }
 
 describe('POST /api/provider-connections', () => {
+    it('refuses a name with a brace, on create and on rename: a config names a connection as {provider:NAME}', async () => {
+        const { member, inject } = await boot();
+        for (const name of ['a}b', 'x{y', '{provider:z}']) {
+            const created = await inject(member, 'POST', BASE, {
+                scope: 'personal',
+                name,
+                provider: 'anthropic',
+                key: KEY,
+            });
+            expect(created.statusCode, name).toBe(HTTP_BAD_REQUEST);
+            expect(created.json()).toMatchObject({ code: 'BAD_NAME' });
+        }
+        const ok = await inject(member, 'POST', BASE, {
+            scope: 'personal',
+            name: 'fine',
+            provider: 'anthropic',
+            key: KEY,
+        });
+        const { id } = ok.json() as { id: string };
+        const renamed = await inject(member, 'PUT', `${BASE}/${id}`, { name: 'a}b' });
+        expect(renamed.statusCode).toBe(HTTP_BAD_REQUEST);
+    });
+
     it('a member creates a personal connection; an org write is admin-gated', async () => {
         const { member, admin, inject } = await boot();
         const personal = await inject(member, 'POST', BASE, {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
-    type ConnectionCredential,
+    type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
     type ModelProvider,
@@ -9,6 +9,8 @@ import {
     type ProviderConnectionScope,
     type SelectedConnection,
 } from '@factory-ai/core';
+import { EnvSecretError } from './env-secrets.js';
+import { isInconclusiveFault } from './executor-provider-resolve.js';
 import { waitAdvisoryXactLock } from './pool.js';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {
@@ -82,7 +84,60 @@ export interface ProviderConnectionStore {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: ConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    /** The stored keys of the connections `{provider:NAME}` references name (`ClaimConnectionReader.claimKeysByName`). */
+    claimKeysByName(
+        exec: Sql | TransactionSql,
+        names: readonly string[],
+        owner: string | null
+    ): Promise<Map<string, ClaimNamedKey>>;
+}
+
+/** What a `{provider:NAME}` reference reads: the key, or `unreadable` when the stored secret is confirmed bad. */
+export type ClaimNamedKey = { readonly key: string } | { readonly unreadable: string };
+
+/**
+ * Whether a connection row can answer a claim for `owner` (null: an organization executor): the organization's rows
+ * always, a personal row only its owner's. The one place the claim's by-name read judges a row.
+ * TODO(BEL-639): the deactivation and not-allowed state joins here once that slice merges, and the selected-connection
+ * read (`claimCredentialFor`) takes the same check.
+ */
+export const usableAtClaim = (row: { user_id: string | null }, owner: string | null): boolean =>
+    row.user_id === null || row.user_id === owner;
+
+/**
+ * One named key, fail-closed like `credentialFor`: a read that proves nothing about the secret (unavailable, outcome
+ * unknown, a timeout) throws so the claim rolls back; a confirmed bad secret (not found, integrity failure, a row
+ * fault) is `unreadable`, an outcome the claim records instead of retrying forever — but only when the row still names
+ * the secret it read: the row is read without a lock and a rotation retires the old version right after it commits, so
+ * a confirmed answer about a version the row has since left says nothing about the key, and the claim rolls back.
+ */
+async function readNamedKey(
+    exec: Sql | TransactionSql,
+    secrets: SecretStore,
+    orgId: string,
+    row: SealedRow
+): Promise<ClaimNamedKey> {
+    try {
+        const key = await readConnectionCredential(secrets, {
+            orgId,
+            userId: row.user_id,
+            connectionId: row.id,
+            name: row.name,
+            ref: row.secret_ref,
+            version: row.secret_version,
+        });
+        return { key };
+    } catch (error) {
+        if (!(error instanceof EnvSecretError) || isInconclusiveFault(error)) throw error;
+        const [current] = await (exec as Sql)<{ secret_ref: string; secret_version: string }[]>`
+            select secret_ref, secret_version from provider_connection where org_id = ${orgId} and id = ${row.id}
+        `;
+        if (current?.secret_ref !== row.secret_ref || current.secret_version !== row.secret_version) {
+            throw new EnvSecretError(row.id, 'unavailable', 'stale-version');
+        }
+        return { unreadable: error.code };
+    }
 }
 
 /** The per-scope cap is full. The routes answer `TOO_MANY_CONNECTIONS`. */
@@ -433,7 +488,25 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { credential: { provider: row.provider, key, baseUrl: row.base_url } };
+            return { credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url } };
+        },
+
+        async claimKeysByName(exec, names, owner) {
+            if (ready) await ready;
+            const answers = new Map<string, ClaimNamedKey>();
+            if (names.length === 0) return answers;
+            const rows = await (exec as Sql)<SealedRow[]>`
+                select id, name, provider, user_id, base_url, secret_ref, secret_version
+                from provider_connection
+                where org_id = ${orgId} and name = any(${[...names]}) and (user_id = ${owner} or user_id is null)
+                order by name, user_id nulls last
+            `;
+            for (const row of rows) {
+                // The member's own connection of a name before the organization's: rows arrive personal first.
+                if (answers.has(row.name) || !usableAtClaim(row, owner)) continue;
+                answers.set(row.name, await readNamedKey(exec, secrets, orgId, row));
+            }
+            return answers;
         },
 
         async credentialFor(userId, id) {

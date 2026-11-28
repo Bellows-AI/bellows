@@ -1211,6 +1211,8 @@ export interface CreateJobStoreDeps {
             suspended: boolean;
             runnerClass: string | null;
             providerConnectionId?: string;
+            /** The paths whose stored credential the read resolved into `config` (kept off disk by the claim). */
+            storedPaths?: readonly (readonly string[])[];
         } | null>;
     };
     /** The provider connection store's claim-time reader (`ClaimConnectionReader`); absent, a profile naming a connection is refused at claim. */

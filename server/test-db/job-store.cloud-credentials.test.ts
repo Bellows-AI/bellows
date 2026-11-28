@@ -2,7 +2,7 @@ import {
     CLOUD_CREDENTIAL_MESSAGE,
     credentialRedirectMessage,
     type DeploymentMode,
-    NO_MODEL_MESSAGE,
+    missingProviderSecretMessage,
     STORED_CREDENTIAL_PREFIX,
 } from '@factory-ai/core';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -164,7 +164,9 @@ describe.skipIf(!enabled)('self-hosted mode: the stored OAuth token still travel
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ env: { [TOKEN]: VALUE } });
+        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({});
+        // The stored token rides the claim env, never the settings written to the task volume.
+        expect(claim?.env?.[TOKEN]).toBe(VALUE);
     });
 });
 
@@ -317,17 +319,17 @@ describe.skipIf(!enabled)('cloud mode: a claim with no model credential is refus
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
     });
 
-    it('a profile env clearing the connection key fails the task with the fix, sending no env', async () => {
+    it('a profile env clearing the connection key cannot: the connection key is generated over it', async () => {
         const { executors, jobs } = stores(ORG, 'cloud');
         const config = { env: { ANTHROPIC_API_KEY: '' } };
         await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'claude-code', config }]);
         await mustCreate(jobs.create('echo hi', ALICE, { repo: 'acme/web', executor: 'main', executorScope: 'user' }));
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
-        expect(claim?.executorRefusal).toBe(NO_MODEL_MESSAGE);
-        expect(claim?.env).toBeUndefined();
-        // Leased to the driver that fails it, never handed out again.
-        expect(await jobs.claim('w2', LEASE_SECONDS)).toBeNull();
+        expect(claim?.executorRefusal).toBeNull();
+        // The key rides the claim env; the settings file never holds it.
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain(TEST_CONNECTION_KEY);
     });
 
     it('a key in the executor profile, or an OpenRouter key for Claude Code, claims', async () => {
@@ -349,7 +351,7 @@ describe.skipIf(!enabled)('cloud mode: a claim with no model credential is refus
         expect((await jobs.claim('w2', LEASE_SECONDS))?.executorRefusal).toBeNull();
     });
 
-    it('a profile env clearing the connection key is not counted; a non-key option or a missing `{env:}` leaves it', async () => {
+    it('a non-key option leaves OpenCode with the connection key, a missing `{env:}` names the secret, and a cleared Claude Code env cannot remove the key', async () => {
         const { executors, env, jobs } = stores(ORG, 'cloud');
         await env.replaceWorkspace(ALICE, [{ name: 'ANTHROPIC_API_KEY', value: 'sk-ant-member', isSecret: true }]);
         const opencode = (options: Record<string, unknown>) => ({ provider: { custom: { options } } });
@@ -373,7 +375,7 @@ describe.skipIf(!enabled)('cloud mode: a claim with no model credential is refus
                 config: opencode({ apiKey: '{env:MISSING_KEY}' }),
             },
         ]);
-        const expected = { cleared: NO_MODEL_MESSAGE, password: null, missing: null };
+        const expected = { cleared: null, password: null, missing: missingProviderSecretMessage(['MISSING_KEY']) };
         for (const [executor, refusal] of Object.entries(expected)) {
             // OpenCode reads no Anthropic key off a profile: only the connection's key travels for it here.
             if (executor !== 'cleared') await env.replaceWorkspace(ALICE, []);

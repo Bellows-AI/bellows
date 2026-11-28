@@ -86,7 +86,8 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
         // with the runner-managed keys already stripped, per the standing claim contract.
         const merged = claim?.env?.CLAUDE_CODE_CONFIG_CONTENT;
         expect(merged).toBeDefined();
-        expect(JSON.parse(merged!)).toEqual({ model: 'shared-model' });
+        // The connection's key rides beside it, by the applied configuration (`appliedExecutorConfig`).
+        expect(JSON.parse(merged!)).toMatchObject({ model: 'shared-model' });
     });
 
     it('resolves the personal row when the selection stamps the personal scope', async () => {
@@ -96,7 +97,7 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
         const claim = await store.claim('w2', LEASE_SECONDS);
 
         expect(claim?.executorType).toBe('opencode');
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({ model: 'personal-model' });
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject({ model: 'personal-model' });
     });
 
     it('a scope with no matching row stays null — no cross-scope fallback', async () => {
@@ -426,7 +427,7 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
             const claim = await store.claim('w1', LEASE_SECONDS);
 
             expect(claim?.executorType).toBe(type);
-            expect(configOf(claim, type)).toEqual({ model: 'B', provider: { p: 1 } });
+            expect(configOf(claim, type)).toMatchObject({ model: 'B', provider: { p: 1 } });
             expect(await store.get(id)).toMatchObject({ agentModel: 'B', resolvedModel: 'B' });
         });
     }
@@ -437,10 +438,10 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
         await finish(id, 'w1');
 
         const second = await followUp(id, 'C');
-        expect(configOf(await finish(second, 'w2'), 'opencode')).toEqual({ model: 'C' });
+        expect(configOf(await finish(second, 'w2'), 'opencode')).toMatchObject({ model: 'C' });
         const third = await followUp(second);
 
-        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toEqual({ model: 'C' });
+        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toMatchObject({ model: 'C' });
         expect(await store.get(third)).toMatchObject({ agentModel: 'C', resolvedModel: 'C' });
     });
 
@@ -450,13 +451,13 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
         await store.claim('w1', LEASE_SECONDS);
         await expireLease(sql, id);
         const takeover = await store.claim('w2', LEASE_SECONDS);
-        expect(configOf(takeover, 'opencode')).toEqual({ model: 'B' });
+        expect(configOf(takeover, 'opencode')).toMatchObject({ model: 'B' });
         await store.complete(id, takeover!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
 
         const retry = await store.createRetry(id, ALICE);
         if (typeof retry === 'string') throw new Error(`createRetry refused: ${retry}`);
 
-        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toEqual({ model: 'B' });
+        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toMatchObject({ model: 'B' });
         expect(await store.get(retry.id)).toMatchObject({ agentModel: 'B', resolvedModel: 'B' });
     });
 

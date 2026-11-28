@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, NO_MODEL_MESSAGE } from '@factory-ai/core';
+import { CLAUDE_CODE } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
 import { modelStanding } from '../src/routes/jobs/executor-usable.js';
 import type { OrgRuntime } from '../src/orgs.js';
@@ -33,11 +33,8 @@ const subject = (config: unknown) => ({
 });
 
 describe('modelStanding with a selected connection', () => {
-    it('is missing when the settings clear the connection key and only a replaced ambient key remains', async () => {
-        expect(NO_MODEL_MESSAGE).toBeTruthy();
-        expect(await modelStanding(rt(['OPENROUTER_API_KEY']), subject({ env: { ANTHROPIC_API_KEY: '' } }))).toBe(
-            'missing'
-        );
+    it('is ok when the settings clear the connection key: it is generated over them', async () => {
+        expect(await modelStanding(rt(['OPENROUTER_API_KEY']), subject({ env: { ANTHROPIC_API_KEY: '' } }))).toBe('ok');
     });
 
     it('is ok when nothing clears the connection key', async () => {

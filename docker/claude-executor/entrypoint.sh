@@ -191,25 +191,34 @@ unset JIRA_API
 # runner's fence — the baked hooks, and no plugin the image does not bake — the board
 # already strips them before this env var is set; stripped again here in case a value ever
 # arrives some other way.
-if [ -n "${CLAUDE_CODE_CONFIG_CONTENT:-}" ]; then
-    SETTINGS="$CLAUDE_CONFIG_DIR/settings.json"
-    if [ -f "$SETTINGS" ]; then
-        SETTINGS="$SETTINGS" node -e "
-            const fs = require('fs');
-            const f = process.env.SETTINGS;
-            const c = JSON.parse(fs.readFileSync(f, 'utf8'));
-            const member = JSON.parse(process.env.CLAUDE_CODE_CONFIG_CONTENT);
-            delete member.hooks;
-            delete member.enabledPlugins;
-            delete member.extraKnownMarketplaces;
-            const { env: memberEnv, ...rest } = member;
-            Object.assign(c, rest);
-            if (memberEnv && typeof memberEnv === 'object') {
-                c.env = { ...(c.env || {}), ...memberEnv };
+#
+# settings.json lives on the persistent task volume and `env` is merged additively, so an earlier run's entry would
+# outlive it. The board never writes a secret into this config (a key rides the claim env, which is this container's
+# env), and every name the container env carries — a key, a deliberate blank — is dropped from the merged `env` unless
+# THIS run's config sets it itself: a stale key from an earlier run never outranks the current claim.
+SETTINGS="$CLAUDE_CONFIG_DIR/settings.json"
+if [ -f "$SETTINGS" ]; then
+    SETTINGS="$SETTINGS" node -e "
+        const fs = require('fs');
+        const f = process.env.SETTINGS;
+        const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+        const member = JSON.parse(process.env.CLAUDE_CODE_CONFIG_CONTENT || '{}');
+        delete member.hooks;
+        delete member.enabledPlugins;
+        delete member.extraKnownMarketplaces;
+        const { env: memberEnv, ...rest } = member;
+        Object.assign(c, rest);
+        if (memberEnv && typeof memberEnv === 'object') {
+            c.env = { ...(c.env || {}), ...memberEnv };
+        }
+        if (c.env && typeof c.env === 'object') {
+            for (const name of Object.keys(c.env)) {
+                const current = memberEnv && typeof memberEnv === 'object' && Object.hasOwn(memberEnv, name);
+                if (Object.hasOwn(process.env, name) && !current) delete c.env[name];
             }
-            fs.writeFileSync(f, JSON.stringify(c, null, 4) + '\n');
-        " || echo "claude-executor: could not merge CLAUDE_CODE_CONFIG_CONTENT into settings.json" >&2
-    fi
+        }
+        fs.writeFileSync(f, JSON.stringify(c, null, 4) + '\n');
+    " || echo "claude-executor: could not merge CLAUDE_CODE_CONFIG_CONTENT into settings.json" >&2
 fi
 
 # The baked Stop hook is a prompt hook, and one without a usable model fails OPEN —

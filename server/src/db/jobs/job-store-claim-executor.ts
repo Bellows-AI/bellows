@@ -7,12 +7,12 @@
 
 import {
     CLAUDE_CODE,
+    type AppliedFields,
+    appliedExecutorConfig,
     applyConnectionLayer,
     claimCredentialEnv,
     CLOUD,
-    type ConnectionCredential,
     type ConnectionSelectionRefusal,
-    connectionOpenCodeProvider,
     connectionSelectionRefusal,
     CLOUD_CREDENTIAL_MESSAGE,
     credentialRedirectMessage,
@@ -21,7 +21,7 @@ import {
     forbiddenCredentialIn,
     GITHUB_ENV_NAMES,
     hasModelKey,
-    missingProviderSecretMessage,
+    type NamedConnectionCredential,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
     noExecutorMessage,
@@ -31,26 +31,17 @@ import {
     type ExecutorType,
     OPENCODE,
     redirectsPlatformCredential,
-    resolveProviderReferences,
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
 } from '@factory-ai/core';
 import type { Sql, TransactionSql } from 'postgres';
+import type { ClaimNamedKey } from '../provider-connection-store.js';
+import { resolveClaimReferences } from './job-store-claim-references.js';
 import type { CreateJobStoreDeps } from './job-store-types.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
 const CONNECTIONS_UNAVAILABLE_MESSAGE = 'Provider connections are unavailable on this board; the executor cannot run.';
-
-/** `over` laid on `base`, plain objects merged key by key and anything else taken from `over`: pasted config wins. */
-function mergeUnder(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
-    const merged: Record<string, unknown> = { ...base };
-    for (const [key, value] of Object.entries(over)) {
-        const lower = merged[key];
-        merged[key] = isRecord(lower) && isRecord(value) ? mergeUnder(lower, value) : value;
-    }
-    return merged;
-}
 
 /** The env name Claude Code reads its model from, over its settings' `model`; OpenCode reads none. */
 export const CLAUDE_MODEL_ENV = 'ANTHROPIC_MODEL';
@@ -65,7 +56,17 @@ export interface ClaimConnectionReader {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: ConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    /**
+     * The stored keys of the connections `{provider:NAME}` references name, in ONE read: the owner's own connection of a
+     * name before the organization's (`owner` null: the organization's only). A name no connection answers is absent from
+     * the map; an unconfirmed read throws and the claim rolls back, a confirmed bad stored secret is `unreadable`.
+     */
+    claimKeysByName(
+        exec: Sql | TransactionSql,
+        names: readonly string[],
+        owner: string | null
+    ): Promise<Map<string, ClaimNamedKey>>;
 }
 
 export interface ResolvedClaimExecutor {
@@ -134,7 +135,9 @@ function grantedEnv(
  * and below the pasted config merged next. A reviewer's grant filtered the ambient env before and does not filter this:
  * the executor's own model credential is not a member secret the grant withholds. A stale, foreign or incompatible
  * reference is a refusal — never recovered from by ambient credentials — and a failed secret read throws, rolling the
- * claim back. A custom OpenCode endpoint's provider options go BENEATH the pasted config (`mergeUnder`).
+ * claim back. The executor's applied configuration (`appliedExecutorConfig`: the model, the connection's key — the
+ * credential's own, never a reference parsed from its name — and its endpoint over the executor's own keys) replaces
+ * its source here.
  */
 async function layerConnection(
     tx: TransactionSql,
@@ -154,12 +157,14 @@ async function layerConnection(
           blanks: string[];
           /** The selected OpenRouter connection's endpoint, which Claude Code's route to OpenRouter must use. */
           openRouterBaseUrl: string | null;
+          /** What the applied configuration generated from the selected connection; null with none. */
+          fields: AppliedFields | null;
       }
 > {
     const { id, owner, executorType, source } = input;
     // No selection (a frozen agent default never has one, nor an unknown agent): the env is the stacked scopes' alone.
     if (id === null || executorType === null)
-        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null };
+        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null, fields: null };
     if (!reader) return { refusal: CONNECTIONS_UNAVAILABLE_MESSAGE };
     const selected = await reader.claimCredentialFor(tx, id, (connection) =>
         connectionSelectionRefusal({ connection, owner, agentType: executorType })
@@ -167,30 +172,22 @@ async function layerConnection(
     if ('refusal' in selected) return { refusal: selected.refusal.message };
     const { credential } = selected;
     const layered = applyConnectionLayer(input.claimEnv, executorType, credential);
-    const block =
-        executorType === OPENCODE
-            ? connectionOpenCodeProvider(
-                  credential.provider,
-                  credential.baseUrl,
-                  typeof source?.config.model === 'string' ? source.config.model : undefined
-              )
-            : null;
+    const fields: AppliedFields = {
+        type: executorType,
+        provider: credential.provider,
+        connectionName: credential.name,
+        baseUrl: credential.baseUrl,
+        model: typeof source?.config.model === 'string' ? source.config.model : null,
+        key: credential.key,
+    };
     return {
         claimEnv: layered.env,
         blanks: layered.blanks,
         openRouterBaseUrl: credential.provider === 'openrouter' ? credential.baseUrl : null,
-        source: block !== null && source !== null ? { ...source, config: mergeUnder(block, source.config) } : source,
+        fields,
+        source:
+            source === null ? null : { ...source, config: appliedExecutorConfig({ ...fields, own: source.config }) },
     };
-}
-
-/** The profile's `{env:NAME}` provider keys resolved from the env that travels (`resolveProviderReferences`); the names it lacks. */
-function withResolvedReferences<T extends { config: Record<string, unknown> }>(
-    source: T | null,
-    env: Record<string, string> | undefined
-): { source: T | null; missing: string[] } {
-    if (source === null) return { source, missing: [] };
-    const resolved = resolveProviderReferences(source.config, env ?? {});
-    return { source: { ...source, config: resolved.config }, missing: resolved.missing };
 }
 
 /** What a connection replaced, carried empty beneath the env's own names (`applyConnectionLayer`). */
@@ -225,7 +222,7 @@ export async function resolveClaimExecutor(
     const subscriptionAllowed = subscriptionTokenAllowed(deps, deps.orgId);
     const claimExecutor = await claimExecutorOf(tx, executorConfig, row);
     let { source } = claimExecutor;
-    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner } = claimExecutor;
+    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner, storedPaths } = claimExecutor;
     // Read once the agent is known: a Claude Code run takes its model names from one scope (`stackClaudeCodeEnv`).
     const resolvedEnv = withoutGithubToken(
         env
@@ -245,24 +242,23 @@ export async function resolveClaimExecutor(
     if ('refusal' in layered) {
         return { claimEnv: undefined, executorType, executorRefusal: layered.refusal, runModel: null, runnerClass };
     }
-    const { blanks, openRouterBaseUrl } = layered;
+    const { blanks, openRouterBaseUrl, fields } = layered;
     ({ claimEnv, source } = layered);
-    // A custom provider's `{env:NAME}` key is the board's to resolve: the value comes from the scopes
-    // the claim merged — the env that travels, a reviewer's grant applied — never from the runner's
-    // own environment, so a deployment `RUNNER_ENV` value cannot be named into a member endpoint. An
-    // unresolved reference fails the task before the agent starts, naming the missing secret.
-    const resolved = withResolvedReferences(source, claimEnv);
-    ({ source } = resolved);
-    const profileConfig: unknown = source?.config;
-    if (resolved.missing.length > 0) {
-        return {
-            claimEnv: undefined,
-            executorType,
-            executorRefusal: missingProviderSecretMessage(resolved.missing),
-            runModel: null,
-            runnerClass,
-        };
+    // Every `{env:NAME}` and `{provider:NAME}` in the config is the board's to resolve (`resolveClaimReferences`); an
+    // unresolved name fails the task before the agent starts, naming it.
+    const resolved = await resolveClaimReferences(tx, providerConnections, {
+        source,
+        claimEnv,
+        executorType,
+        fields,
+        owner,
+        storedPaths,
+    });
+    if (resolved.refusal !== null) {
+        return { claimEnv: undefined, executorType, executorRefusal: resolved.refusal, runModel: null, runnerClass };
     }
+    ({ source, claimEnv } = resolved);
+    const profileConfig: unknown = source?.config;
     if (source !== null) claimEnv = mergeExecutorConfigEnv(claimEnv, source);
     claimEnv = withClaimCredentials(claimEnv, profileConfig, {
         type: executorType,
@@ -359,11 +355,14 @@ async function claimExecutorOf(
     providerConnectionId: string | null;
     /** The profile's owner for the connection's visibility rule: the author for a personal row, null for an org row. */
     owner: string | null;
+    /** The config paths the read resolved a stored credential into. */
+    storedPaths: readonly (readonly string[])[];
 }> {
     const none = {
         executorRefusal: null,
         providerConnectionId: null,
         owner: null,
+        storedPaths: [],
     };
     if (executorConfig && row.executor === null) {
         // The default is resolved at create, to a profile label. A row without one (a task queued before that, or by a
@@ -393,6 +392,7 @@ async function claimExecutorOf(
         executorType: known ? (configured.type as ExecutorType) : null,
         executorRefusal: null,
         providerConnectionId: configured?.providerConnectionId ?? null,
+        storedPaths: configured?.storedPaths ?? [],
         owner: scope === USER_SCOPE ? row.run_as : null,
         source: withChosenModel(configured, row.agent_model),
         // Resolved here, at claim, like the type: an admin's edit reaches every later claim. The

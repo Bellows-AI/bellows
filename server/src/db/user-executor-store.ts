@@ -11,6 +11,7 @@ import {
     modelOf,
     selectedOf,
 } from './executor-connection-selection.js';
+import { assertSnapshotCurrent, ownConfigsFor, retryingStale } from './executor-own-config.js';
 import { type PersonalExecutorEntry, replacePersonalRows } from './executor-personal-replace.js';
 import {
     assertUnselected,
@@ -25,6 +26,7 @@ import {
 } from './executor-default-store.js';
 import {
     convertedGate,
+    credentialsIn,
     type ExecutorCredentialDeps,
     resolveCredentials,
     retireCredentials,
@@ -103,6 +105,8 @@ export interface UserExecutorConfig {
     readonly runnerClass: string | null;
     /** The selected provider connection (docs/env.md); absent — not null — when the profile selects none, so a profile without one reads as it always did. */
     readonly providerConnectionId?: string;
+    /** `claimConfigFor` only: the paths whose stored credential the read resolved into `config`, so the claim can keep them off disk. */
+    readonly storedPaths?: readonly (readonly string[])[];
 }
 
 /** What a task naming no executor runs on (`resolvedDefault`): a profile by scope and name. */
@@ -415,8 +419,35 @@ async function claimConfigRow(
         gateFixRounds: row.gate_fix_rounds,
         suspended: row.suspended,
         runnerClass: row.runner_class,
+        storedPaths: row.suspended ? [] : credentialsIn(row.config).map((credential) => credential.path),
         ...selectedOf(row.provider_connection_id),
     };
+}
+
+/** A personal save's entries for `ownConfigsFor`: each with the member's stored row it replaces (by id, else by name). */
+async function personalEntries(
+    sql: Sql,
+    orgId: string,
+    userId: string,
+    executors: readonly {
+        id?: string | undefined;
+        name: string;
+        type: string;
+        providerConnectionId: string | null;
+        config: Record<string, unknown>;
+    }[]
+) {
+    const stored = await sql<{ id: string; name: string }[]>`
+        select id, name from executor_profile where org_id = ${orgId} and user_id = ${userId}
+    `;
+    return executors.map((executor) => ({
+        connectionId: executor.providerConnectionId,
+        previousRowId: (
+            stored.find((row) => row.id === executor.id) ?? stored.find((row) => row.name === executor.name)
+        )?.id,
+        type: executor.type,
+        config: executor.config,
+    }));
 }
 
 /** `createOrg`'s write: a new org row, its config sealed (executor-credentials.ts). */
@@ -424,7 +455,11 @@ async function insertOrgRow(
     deps: ExecutorCredentialDeps,
     input: Parameters<UserExecutorStore['createOrg']>[0]
 ): Promise<ConfiguredRow> {
-    const rows = await writeSealed(deps, [input.config], async (tx, sealedOf) => {
+    const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
+        { connectionId: input.providerConnectionId, type: input.type, config: input.config },
+    ]);
+    const rows = await writeSealed(deps, configs, async (tx, sealedOf) => {
+        await assertSnapshotCurrent(tx, deps.orgId, snapshot);
         const [sealed] = sealedOf([]);
         await assertConnectionSelection(tx, deps.orgId, {
             owner: null,
@@ -451,6 +486,29 @@ async function insertOrgRow(
     return row;
 }
 
+/** The patch's config as its own keys, for the connection it names (else the row's) and the one the row ran on. */
+async function ownPatchConfig(
+    deps: ExecutorCredentialDeps,
+    id: string,
+    patch: Parameters<UserExecutorStore['updateOrg']>[1],
+    config: Record<string, unknown>
+) {
+    const [current] = await deps.sql<{ type: string; provider_connection_id: string | null }[]>`
+        select type, provider_connection_id from executor_profile
+        where org_id = ${deps.orgId} and id = ${id} and user_id is null
+    `;
+    if (!current) return null;
+    const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
+        {
+            connectionId: patch.providerConnectionId ?? current.provider_connection_id,
+            previousRowId: id,
+            type: patch.type ?? current.type,
+            config,
+        },
+    ]);
+    return { config: configs[0]!, snapshot };
+}
+
 /** `updateOrg`'s write: the org row edited in place, a new config sealed against the row's own credentials. */
 async function updateOrgRow(
     deps: ExecutorCredentialDeps,
@@ -458,10 +516,12 @@ async function updateOrgRow(
     patch: Parameters<UserExecutorStore['updateOrg']>[1]
 ): Promise<ConfiguredRow | null> {
     const { orgId } = deps;
-    const { config } = patch;
+    const own = patch.config ? await ownPatchConfig(deps, id, patch, patch.config) : null;
+    const config = own?.config ?? patch.config;
     const rows = await writeSealed(deps, config ? [config] : [], async (tx, sealedOf) => {
         const previous = await lockOrgRowForUpdate(tx, orgId, { id, patch });
         if (!previous) return [];
+        if (own) await assertSnapshotCurrent(tx, orgId, own.snapshot);
         const [sealed] = config ? sealedOf(storedOf([previous])) : [];
         return tx<ConfiguredRow[]>`
             update executor_profile set
@@ -510,13 +570,19 @@ export function createUserExecutorStore({
     return {
         async replace(userId, executors) {
             await gate();
-            await refusingSelected(() =>
-                writeSealed(
-                    deps,
-                    executors.map((executor) => executor.config),
-                    (tx, sealedOf) => replacePersonalRows(tx, { orgId, userId }, executors, sealedOf)
-                )
-            );
+            await retryingStale(async () => {
+                const { configs, snapshot } = await ownConfigsFor(
+                    sql,
+                    orgId,
+                    await personalEntries(sql, orgId, userId, executors)
+                );
+                await refusingSelected(() =>
+                    writeSealed(deps, configs, async (tx, sealedOf) => {
+                        await assertSnapshotCurrent(tx, orgId, snapshot);
+                        return replacePersonalRows(tx, { orgId, userId }, executors, sealedOf);
+                    })
+                );
+            });
         },
 
         async removePersonal(userId, id) {
@@ -600,13 +666,13 @@ export function createUserExecutorStore({
 
         async createOrg(input) {
             await gate();
-            const row = await insertOrgRow(deps, input);
+            const row = await retryingStale(() => insertOrgRow(deps, input));
             return { ...toExecutorProfile(row), config: row.config };
         },
 
         async updateOrg(id, patch) {
             await gate();
-            const row = await updateOrgRow(deps, id, patch);
+            const row = await retryingStale(() => updateOrgRow(deps, id, patch));
             return row ? { ...toExecutorProfile(row), config: row.config } : null;
         },
 

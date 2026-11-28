@@ -63,13 +63,13 @@ const recordExists = async (stored: StoredCredential) => {
 describe.skipIf(!enabled)('executor settings never read back a provider key', () => {
     it('the personal and admin reads and the raw row hold a marker; the claim read resolves the key', async () => {
         const executors = store();
-        const opencode = { provider: { anthropic: { options: { apiKey: KEY, baseURL: 'https://a.example.test' } } } };
+        const opencode = { provider: { gateway: { options: { apiKey: KEY, baseURL: 'https://a.example.test' } } } };
         await executors.replace(ALICE, [
             {
                 providerConnectionId: conn,
                 name: 'claude',
                 type: 'claude-code',
-                config: { model: 'sonnet', env: { ANTHROPIC_API_KEY: KEY } },
+                config: { model: 'sonnet', env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             },
             { providerConnectionId: conn, name: 'open', type: 'opencode', config: opencode },
         ]);
@@ -77,7 +77,7 @@ describe.skipIf(!enabled)('executor settings never read back a provider key', ()
             providerConnectionId: conn,
             name: 'team',
             type: 'claude-code',
-            config: { env: { ANTHROPIC_API_KEY: KEY } },
+            config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             createdBy: ALICE,
         });
 
@@ -86,11 +86,11 @@ describe.skipIf(!enabled)('executor settings never read back a provider key', ()
         const [claude] = await executors.listWithConfigs(ALICE);
         expect(claude?.config).toEqual({
             model: 'sonnet',
-            env: { ANTHROPIC_API_KEY: expect.stringMatching(/^stored-credential:/) },
+            env: { ANTHROPIC_AUTH_TOKEN: expect.stringMatching(/^stored-credential:/) },
         });
         expect((await rawRows()).find((row) => row.name === 'open')?.secret_refs).toEqual([
             {
-                path: ['provider', 'anthropic', 'options', 'apiKey'],
+                path: ['provider', 'gateway', 'options', 'apiKey'],
                 ref: expect.any(String),
                 version: expect.any(String),
             },
@@ -98,11 +98,11 @@ describe.skipIf(!enabled)('executor settings never read back a provider key', ()
 
         expect((await executors.claimConfigFor(ALICE, 'claude', 'user', sql))?.config).toEqual({
             model: 'sonnet',
-            env: { ANTHROPIC_API_KEY: KEY },
+            env: { ANTHROPIC_AUTH_TOKEN: KEY },
         });
         expect((await executors.claimConfigFor(ALICE, 'open', 'user', sql))?.config).toEqual(opencode);
         expect((await executors.claimConfigFor(ALICE, 'team', 'org', sql))?.config).toEqual({
-            env: { ANTHROPIC_API_KEY: KEY },
+            env: { ANTHROPIC_AUTH_TOKEN: KEY },
         });
     });
 });
@@ -154,7 +154,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                 providerConnectionId: conn,
                 name: 'main',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: KEY } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             },
         ]);
         const [row] = await executors.listWithConfigs(ALICE);
@@ -162,13 +162,13 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
             { providerConnectionId: conn, name: 'renamed', type: 'claude-code', config: row!.config },
         ]);
         expect((await executors.claimConfigFor(ALICE, 'renamed', 'user', sql))?.config).toEqual({
-            env: { ANTHROPIC_API_KEY: KEY },
+            env: { ANTHROPIC_AUTH_TOKEN: KEY },
         });
 
         const [renamed] = await executors.list(ALICE);
         await executors.changeScope(renamed!.id, 'org', ALICE);
         expect((await executors.claimConfigFor(ALICE, 'renamed', 'org', sql))?.config).toEqual({
-            env: { ANTHROPIC_API_KEY: KEY },
+            env: { ANTHROPIC_AUTH_TOKEN: KEY },
         });
     });
 
@@ -179,7 +179,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                 providerConnectionId: conn,
                 name: 'main',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: KEY } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             },
         ]);
         const [before] = (await rawRows())[0]!.secret_refs;
@@ -188,13 +188,13 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                 providerConnectionId: conn,
                 name: 'main',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: OTHER } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: OTHER } },
             },
         ]);
 
         expect(await recordExists(before!)).toBe(false);
         expect((await executors.claimConfigFor(ALICE, 'main', 'user', sql))?.config).toEqual({
-            env: { ANTHROPIC_API_KEY: OTHER },
+            env: { ANTHROPIC_AUTH_TOKEN: OTHER },
         });
     });
 
@@ -205,11 +205,11 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                 providerConnectionId: conn,
                 name: 'bob',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: KEY } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             },
         ]);
         const [bob] = await executors.listWithConfigs(BOB);
-        const stolen = markerAt(bob!.config, 'env', 'ANTHROPIC_API_KEY');
+        const stolen = markerAt(bob!.config, 'env', 'ANTHROPIC_AUTH_TOKEN');
         expect(stolen.startsWith(STORED_CREDENTIAL_PREFIX)).toBe(true);
 
         await executors.replace(ALICE, [
@@ -217,7 +217,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                 providerConnectionId: conn,
                 name: 'mine',
                 type: 'claude-code',
-                config: { env: { ANTHROPIC_API_KEY: stolen } },
+                config: { env: { ANTHROPIC_AUTH_TOKEN: stolen } },
             },
         ]);
         expect((await executors.claimConfigFor(ALICE, 'mine', 'user', sql))?.config).toEqual({ env: {} });
@@ -238,7 +238,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
             providerConnectionId: conn,
             name: 'team',
             type: 'claude-code',
-            config: { env: { ANTHROPIC_API_KEY: KEY } },
+            config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
             createdBy: ALICE,
         });
         const [stored] = (await rawRows())[0]!.secret_refs;
@@ -258,7 +258,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
                     providerConnectionId: conn,
                     name: 'main',
                     type: 'claude-code',
-                    config: { env: { ANTHROPIC_API_KEY: KEY } },
+                    config: { env: { ANTHROPIC_AUTH_TOKEN: KEY } },
                 },
             ])
         ).rejects.toThrow();
@@ -268,7 +268,7 @@ describe.skipIf(!enabled)('a save keeps, replaces or drops a stored key', () => 
 
 describe.skipIf(!enabled)('migration 136: a key saved before the store held them', () => {
     it('moves to the secret store before the first read; the row keeps only the reference', async () => {
-        const config = { model: 'sonnet', env: { ANTHROPIC_API_KEY: KEY } };
+        const config = { model: 'sonnet', env: { ANTHROPIC_AUTH_TOKEN: KEY } };
         await sql`
             insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
             values (${ORG}, ${ALICE}, 'legacy', 'claude-code', ${sql.json(config)}, 0, ${conn})
@@ -280,9 +280,9 @@ describe.skipIf(!enabled)('migration 136: a key saved before the store held them
         const [row] = await rawRows();
         expect(JSON.stringify(row?.config)).not.toContain(KEY);
         expect(row?.secret_refs).toEqual([
-            { path: ['env', 'ANTHROPIC_API_KEY'], ref: expect.any(String), version: expect.any(String) },
+            { path: ['env', 'ANTHROPIC_AUTH_TOKEN'], ref: expect.any(String), version: expect.any(String) },
         ]);
-        expect(markerAt(row?.config, 'env', 'ANTHROPIC_API_KEY')).toBe(
+        expect(markerAt(row?.config, 'env', 'ANTHROPIC_AUTH_TOKEN')).toBe(
             `${STORED_CREDENTIAL_PREFIX}${row?.secret_refs[0]?.ref}`
         );
         expect((await executors.claimConfigFor(ALICE, 'legacy', 'user', sql))?.config).toEqual(config);
@@ -291,7 +291,7 @@ describe.skipIf(!enabled)('migration 136: a key saved before the store held them
     it('a failed conversion fails the read and is retried by the next', async () => {
         await sql`
             insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
-            values (${ORG}, ${ALICE}, 'legacy', 'claude-code', ${sql.json({ env: { ANTHROPIC_API_KEY: KEY } })}, 0, ${conn})
+            values (${ORG}, ${ALICE}, 'legacy', 'claude-code', ${sql.json({ env: { ANTHROPIC_AUTH_TOKEN: KEY } })}, 0, ${conn})
         `;
         let fail = true;
         const flaky = faultySecrets(secrets, {

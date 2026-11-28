@@ -20,7 +20,7 @@ const enabled = Boolean(process.env.DATABASE_URL);
 const LEASE_SECONDS = 300;
 const KEY = 'sk-ant-api03-saved-before-the-store';
 const CONNECTION_KEY = `sk-ant-api03-${randomUUID()}`;
-const PLAINTEXT = { env: { ANTHROPIC_API_KEY: KEY } };
+const PLAINTEXT = { env: { ANTHROPIC_AUTH_TOKEN: KEY } };
 const REVIEWER: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 const DEADLINE_MS = 5000;
 
@@ -66,7 +66,10 @@ async function seedPlaintext() {
 /** The pasted key is resolved from the secret store into the claim's config; the connection's key rides as the env key. */
 async function expectConvertedAndKeyed(env: Record<string, string> | undefined): Promise<void> {
     expect(env?.ANTHROPIC_API_KEY).toBe(CONNECTION_KEY);
-    expect(JSON.parse(env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual(PLAINTEXT);
+    expect(JSON.parse(env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({});
+    // The pasted key rides the claim env; the settings file on the task volume never holds it.
+    expect(env?.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
+    expect(env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain(KEY);
     const [row] = await db.sql<{ config: string }[]>`
         select config::text as config from executor_profile where org_id = ${ORG} and user_id = ${ALICE}
     `;

@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE } from '@factory-ai/core';
 import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
@@ -588,7 +587,7 @@ describe('preflight_task', () => {
         expect(data).toMatchObject({ verdict: 'ready', ready: true, integrationRequired: [] });
     });
 
-    it('in cloud, blocks on the model check with its fix when the profile clears its connection key', async () => {
+    it('in cloud, is ready when the profile clears its connection key: the key is generated over it', async () => {
         const { data } = await call(
             await boot({
                 cloudEnv: memoryEnvVarStore(),
@@ -599,14 +598,7 @@ describe('preflight_task', () => {
             'preflight_task',
             selection
         );
-        expect(data).toMatchObject({ verdict: 'blocked', ready: false });
-        expect(data.checks).toContainEqual({
-            subject: 'model',
-            name: null,
-            status: 'blocked',
-            code: 'NO_MODEL',
-            detail: NO_MODEL_MESSAGE,
-        });
+        expect(data).toMatchObject({ verdict: 'ready', ready: true });
     });
 
     it('keeps blocked apart: an untracked repo is blocked, not integration_required', async () => {
