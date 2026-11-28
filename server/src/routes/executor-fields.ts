@@ -13,7 +13,10 @@ import {
 } from '@factory-ai/core';
 import type { DeploymentMode, ErrorCode } from '@factory-ai/core';
 import type { FastifyReply } from 'fastify';
-import { ExecutorConnectionRefusedError } from '../db/executor-connection-selection.js';
+import {
+    ExecutorConnectionRefusedError,
+    ExecutorProviderUnavailableError,
+} from '../db/executor-connection-selection.js';
 import { ExecutorConfigRefusedError, OwnConfigStaleError } from '../db/executor-own-config.js';
 import {
     type DefaultResolution,
@@ -285,6 +288,15 @@ export async function visibleConnections(
     return new Map((await store.listFor(userId)).map((connection) => [connection.id, connection]));
 }
 
+/**
+ * The 409 a refused connection selection answers: `PROVIDER_CONNECTION_REFUSED`, or `PROVIDER_UNAVAILABLE` with the
+ * provider `reason` when the connection cannot run (deactivated, not allowed).
+ */
+export function connectionRefusedReply(reply: FastifyReply, error: ExecutorConnectionRefusedError): FastifyReply {
+    const reason = error instanceof ExecutorProviderUnavailableError ? { reason: error.cantRun } : {};
+    return reply.code(HTTP_CONNECTION_REFUSED).send({ error: error.message, code: error.code, ...reason });
+}
+
 /** The answer for a selection the store refused: a target the owner may not select is a 404, a suspended one a 409. */
 export function selectionRefusal(reply: FastifyReply, error: unknown, what: string): FastifyReply | null {
     if (error instanceof ExecutorSuspendedError) {
@@ -295,6 +307,7 @@ export function selectionRefusal(reply: FastifyReply, error: unknown, what: stri
             HTTP_CONFLICT_STATUS
         );
     }
+    if (isConnectionRefusal(error)) return connectionRefusedReply(reply, error);
     if (error instanceof ExecutorDefaultNotFoundError) {
         return bad(reply, ERROR_CODES.NOT_FOUND, `${what} is not available to you`, HTTP_NOT_FOUND_STATUS);
     }

@@ -113,6 +113,7 @@ export const providerConnection = (
     scope: 'org',
     baseUrl: null,
     hasKey: true,
+    cantRun: null,
     ...overrides,
 });
 

@@ -1,6 +1,6 @@
 import type { JSONValue, TransactionSql } from 'postgres';
 import { CLAUDE_CODE, DEFAULT_GATE_FIX_ROUNDS, type ExecutorType } from '@factory-ai/core';
-import { assertConnectionSelection } from './executor-connection-selection.js';
+import { assertConnectionAvailable, assertConnectionSelection } from './executor-connection-selection.js';
 import { ownConfigIn } from './executor-own-config.js';
 import { ExecutorIdentityError } from './executor-default-store.js';
 import { CLAUDE_MODEL_ENV } from './jobs/job-store-claim-executor.js';
@@ -35,6 +35,8 @@ export interface SetupExecutorInput {
     readonly connectionId: string | null;
     /** The `updatedAt` the caller last read; a different stored one refuses the edit. */
     readonly expectedUpdatedAt?: string | undefined;
+    /** `subscriptionTokenAllowed` for the org: the executor may not land on a provider the deployment refuses. */
+    readonly subscriptionAllowed: boolean;
 }
 
 export interface SetupExecutor {
@@ -52,10 +54,13 @@ export async function writeSetupExecutor(
     if (id === undefined) {
         if (input.name === undefined) throw new Error('a new executor needs a name');
         await assertSelection(tx, orgId, input);
+        await assertAvailable(tx, orgId, input, null);
         return insertRow(tx, orgId, { ...input, name: input.name });
     }
-    const [previous] = await tx<{ updated_at: Date; config: Record<string, JSONValue> | null }[]>`
-        select updated_at, config from executor_profile
+    const [previous] = await tx<
+        { updated_at: Date; config: Record<string, JSONValue> | null; provider_connection_id: string | null }[]
+    >`
+        select updated_at, config, provider_connection_id from executor_profile
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
     `;
@@ -77,6 +82,8 @@ export async function writeSetupExecutor(
         type: input.agentType,
         config: { ...previous.config },
     });
+    // An edit that keeps a connection which cannot run now is still an edit of its other fields.
+    await assertAvailable(tx, orgId, input, previous.provider_connection_id);
     const [row] = await tx<{ id: string; name: string }[]>`
         update executor_profile set
             name = coalesce(${input.name ?? null}, name), type = ${input.agentType},
@@ -115,6 +122,13 @@ const assertSelection = (tx: TransactionSql, orgId: string, input: SetupExecutor
         model: input.model,
         previousConnectionId: null,
     });
+
+const assertAvailable = (tx: TransactionSql, orgId: string, input: SetupExecutorInput, previous: string | null) =>
+    assertConnectionAvailable(
+        tx,
+        { orgId, subscriptionAllowed: input.subscriptionAllowed },
+        { connectionId: input.connectionId, previousConnectionId: previous }
+    );
 
 async function insertRow(
     tx: TransactionSql,

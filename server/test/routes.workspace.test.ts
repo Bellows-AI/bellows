@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { githubAuth, harness, memoryAuthStore, memoryUserExecutorStore, signedIn } from './helpers.js';
+import type { ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
 import {
     HTTP_BAD_REQUEST,
@@ -20,13 +21,31 @@ const REPOS = [
     { owner: 'acme', name: 'api' },
 ];
 
-async function boot(runnerClasses: { name: string; docker: boolean }[] = []) {
+/** A connection store that lists one connection, with the reason it cannot run (the rest is the real store's). */
+function listingStore(cantRun: { reason: 'deactivated' | 'not_allowed' } | null): ProviderConnectionStore {
+    const meta = {
+        id: ORG_CONNECTION,
+        name: 'Team key',
+        provider: 'anthropic',
+        scope: 'org',
+        baseUrl: null,
+        hasKey: true,
+        cantRun,
+    } as const;
+    return { listFor: async () => [meta] } as unknown as ProviderConnectionStore;
+}
+
+async function boot(
+    runnerClasses: { name: string; docker: boolean }[] = [],
+    providerConnections?: ProviderConnectionStore
+) {
     const auth = memoryAuthStore();
     const caller = auth.seedMember('test-org', 'octocat');
     const executors = memoryUserExecutorStore();
     const h = await harness({
         auth,
         userExecutors: executors,
+        providerConnections,
         repos: REPOS,
         // github mode, so the cookie is what identifies the caller. Under `none` the resolver
         // returns the stand-in local account regardless of what cookie arrives, and a test
@@ -66,6 +85,37 @@ describe('GET /api/workspace', () => {
 
         await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
         expect(await poll()).toMatchObject({ defaultExecutor: { scope: 'user', name: 'main' } });
+    });
+});
+
+describe('GET /api/workspace: a provider that cannot run', () => {
+    it.each([
+        ['deactivated', 'provider_deactivated'],
+        ['not_allowed', 'provider_not_allowed'],
+    ] as const)('names the %s reason on the executor row and on the unusable default', async (reason, unusable) => {
+        const { app, cookie, caller, executors } = await boot([], listingStore({ reason }));
+        await executors.replace(caller.user.id, [
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
+        await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
+
+        const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
+
+        expect(poll.executors[0]).toMatchObject({ name: 'main', cantRun: { reason } });
+        expect(poll.defaultExecutor).toEqual({ scope: 'user', name: 'main', unusable });
+    });
+
+    it('leaves a runnable default as it was, with no cantRun', async () => {
+        const { app, cookie, caller, executors } = await boot([], listingStore(null));
+        await executors.replace(caller.user.id, [
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
+        await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
+
+        const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
+
+        expect(poll.executors[0].cantRun).toBeNull();
+        expect(poll.defaultExecutor).toEqual({ scope: 'user', name: 'main' });
     });
 });
 

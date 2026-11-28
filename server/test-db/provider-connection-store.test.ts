@@ -13,7 +13,7 @@ import {
 import { failingPoolQuery, spySecrets } from './env-secrets-harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 import { createPostgresSecretStore } from '../src/secrets/postgres-secret-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { expectStillLocked, testOrg, testUser } from './fixtures.js';
 import { useTestDb } from './harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 
@@ -85,6 +85,7 @@ describe.skipIf(!enabled)('the provider connection store', () => {
             scope: 'personal',
             baseUrl: null,
             hasKey: true,
+            cantRun: null,
         });
         const row = (await rowOf(made.id))!;
         expect(row.secret_ref).toMatch(/^sec_[0-9a-f-]{36}$/);
@@ -408,5 +409,121 @@ describe.skipIf(!enabled)('deleting a connection executors reference', () => {
             await executors().replace(ALICE, []);
             await store.remove(ALICE, conn.id, ALICE).catch(() => undefined);
         }
+    });
+
+    describe('moveAndRemove', () => {
+        const listed = { state: 'unsupported' } as const;
+
+        it('answers the refusal by name when the target vanished, is deactivated or the source is missing, moving nothing', async () => {
+            const source = await store.create(create({ name: 'src' }));
+            const target = await store.create(create({ name: 'dst' }));
+            await executors().replace(ALICE, [
+                { name: 'mine', type: 'claude-code', config: {}, providerConnectionId: source.id },
+            ]);
+            const input = { owner: ALICE, id: source.id, targetId: target.id, viewer: ALICE, models: listed };
+            const stored = async () =>
+                (
+                    await sql<
+                        { c: string }[]
+                    >`select provider_connection_id as c from executor_profile where org_id = ${ORG}`
+                )[0]!.c;
+
+            expect(await store.moveAndRemove({ ...input, targetId: randomUUID() })).toEqual({
+                outcome: 'target-missing',
+            });
+            // Another member's personal connection is not a visible target.
+            const bobs = await store.create(create({ name: 'bobs', userId: BOB }));
+            expect(await store.moveAndRemove({ ...input, targetId: bobs.id })).toEqual({ outcome: 'target-missing' });
+            await store.setDeactivated(ALICE, target.id, ALICE);
+            expect(await store.moveAndRemove(input)).toEqual({ outcome: 'target-unavailable', reason: 'deactivated' });
+            expect(await store.moveAndRemove({ ...input, id: randomUUID() })).toEqual({ outcome: 'source-missing' });
+            expect(await stored()).toBe(source.id);
+            expect(await store.forUser(ALICE, source.id)).not.toBeNull();
+
+            await store.setDeactivated(ALICE, target.id, null);
+            expect(await store.moveAndRemove(input)).toMatchObject({
+                outcome: 'removed',
+                moved: [{ name: 'mine', scope: 'personal' }],
+                otherMoved: false,
+            });
+            expect(await stored()).toBe(target.id);
+            expect(await store.forUser(ALICE, source.id)).toBeNull();
+        });
+
+        it('refuses, changing nothing, when the target is deactivated while the move waits on its row', async () => {
+            const source = await store.create(create({ name: 'from-held' }));
+            const target = await store.create(create({ name: 'to-held' }));
+            await executors().replace(ALICE, [
+                { name: 'mine', type: 'claude-code', config: {}, providerConnectionId: source.id },
+            ]);
+            // Another transaction deactivates the target and holds its row until released.
+            let taken!: () => void;
+            const locked = new Promise<void>((resolve) => {
+                taken = resolve;
+            });
+            let release!: () => void;
+            const held = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            const blocker = sql.begin(async (tx) => {
+                await tx`update provider_connection set deactivated_at = now() where org_id = ${ORG} and id = ${target.id}`;
+                taken();
+                await held;
+            });
+            await locked;
+
+            const moving = store.moveAndRemove({
+                owner: ALICE,
+                id: source.id,
+                targetId: target.id,
+                viewer: ALICE,
+                models: listed,
+            });
+            // The move reads the target `for share`: it waits for the deactivation instead of judging the old row.
+            await expectStillLocked(moving);
+            release();
+            await blocker;
+
+            expect(await moving).toEqual({ outcome: 'target-unavailable', reason: 'deactivated' });
+            expect(await store.forUser(ALICE, source.id)).not.toBeNull();
+            const [row] = await sql<
+                { c: string }[]
+            >`select provider_connection_id as c from executor_profile where org_id = ${ORG}`;
+            expect(row!.c).toBe(source.id);
+        });
+
+        it('leaves no executor without a connection when a write races the move', async () => {
+            for (let round = 0; round < 8; round += 1) {
+                const source = await store.create(create({ name: `from-${round}` }));
+                const target = await store.create(create({ name: `to-${round}` }));
+                await executors().replace(ALICE, [
+                    { name: 'racer', type: 'claude-code', config: {}, providerConnectionId: source.id },
+                ]);
+                await Promise.allSettled([
+                    store.moveAndRemove({
+                        owner: ALICE,
+                        id: source.id,
+                        targetId: target.id,
+                        viewer: ALICE,
+                        models: listed,
+                    }),
+                    executors().replace(ALICE, [
+                        { name: 'racer', type: 'claude-code', config: {}, providerConnectionId: source.id },
+                        { name: 'late', type: 'claude-code', config: {}, providerConnectionId: source.id },
+                    ]),
+                ]);
+                const stranded = await sql`
+                    select 1 from executor_profile e
+                    where e.org_id = ${ORG}
+                      and (e.provider_connection_id is null or not exists (
+                          select 1 from provider_connection c
+                          where c.org_id = e.org_id and c.id = e.provider_connection_id))
+                `;
+                expect(stranded).toHaveLength(0);
+                await executors().replace(ALICE, []);
+                await store.remove(ALICE, source.id, ALICE).catch(() => undefined);
+                await store.remove(ALICE, target.id, ALICE).catch(() => undefined);
+            }
+        });
     });
 });

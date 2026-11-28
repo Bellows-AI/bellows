@@ -1,16 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
+    type CantRun,
     type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
     type ModelProvider,
+    type ProviderCantRunReason,
+    providerCantRunReason,
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
+    SELF_HOSTED,
     type SelectedConnection,
+    type SubscriptionTokenPolicy,
 } from '@factory-ai/core';
 import { EnvSecretError } from './env-secrets.js';
 import { isInconclusiveFault } from './executor-provider-resolve.js';
+import { moveInTransaction } from './provider-connection-move.js';
 import { waitAdvisoryXactLock } from './pool.js';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {
@@ -91,19 +97,45 @@ export interface ProviderConnectionStore {
         names: readonly string[],
         owner: string | null
     ): Promise<Map<string, ClaimNamedKey>>;
+    /**
+     * Deactivates (`by` a member's id) or reactivates (`by` null) the row `owner` owns, keeping its key. Deactivating a
+     * deactivated row keeps the first stamp. Null when no such row.
+     */
+    setDeactivated(owner: string | null, id: string, by: string | null): Promise<ProviderConnectionMeta | null>;
+    /**
+     * Moves every executor selecting the connection `owner` owns onto the target, then deletes it, in one transaction
+     * under the scope's lock (docs/workspace.md). `models` is the target's live model list read BEFORE this call: a
+     * `listed` list resets a model it does not hold to its first entry, `unsupported` keeps every model — never read
+     * from a failed check. The answer names what refused, so nothing has moved.
+     */
+    moveAndRemove(input: MoveAndRemoveInput): Promise<MoveAndRemoveResult>;
 }
 
-/** What a `{provider:NAME}` reference reads: the key, or `unreadable` when the stored secret is confirmed bad. */
-export type ClaimNamedKey = { readonly key: string } | { readonly unreadable: string };
+/**
+ * What a `{provider:NAME}` reference reads: the key; `unreadable` when the stored secret is confirmed bad; or
+ * `unavailable` when the connection cannot run (deactivated, or its provider not allowed here), so no key is read.
+ */
+export type ClaimNamedKey =
+    | { readonly key: string }
+    | { readonly unreadable: string }
+    | { readonly unavailable: ProviderCantRunReason };
 
 /**
- * Whether a connection row can answer a claim for `owner` (null: an organization executor): the organization's rows
- * always, a personal row only its owner's. The one place the claim's by-name read judges a row.
- * TODO(BEL-639): the deactivation and not-allowed state joins here once that slice merges, and the selected-connection
- * read (`claimCredentialFor`) takes the same check.
+ * Whether a connection row can answer a claim for `owner` (null: an organization executor), and why not. The one place
+ * the claim's by-name read judges a row: the organization's rows are visible to all, a personal row only to its owner
+ * (`'not_visible'`); then the same cant-run state submission, listing and the claim's wait share (`providerCantRunReason`:
+ * deactivated, provider not allowed). A reference to such a connection fails the claim naming it, never reads its key
+ * and never falls through to another connection of that name.
  */
-export const usableAtClaim = (row: { user_id: string | null }, owner: string | null): boolean =>
-    row.user_id === null || row.user_id === owner;
+export function unusableAtClaim(
+    row: Pick<Row, 'user_id' | 'provider' | 'deactivated_at'>,
+    owner: string | null,
+    policy: SubscriptionTokenPolicy,
+    orgId: string
+): 'not_visible' | ProviderCantRunReason | null {
+    if (row.user_id !== null && row.user_id !== owner) return 'not_visible';
+    return providerCantRunReason({ deactivatedAt: row.deactivated_at ?? null, provider: row.provider }, policy, orgId);
+}
 
 /**
  * One named key, fail-closed like `credentialFor`: a read that proves nothing about the secret (unavailable, outcome
@@ -139,6 +171,35 @@ async function readNamedKey(
         return { unreadable: error.code };
     }
 }
+
+export interface MoveAndRemoveInput {
+    /** The source row's owner (null: the organization's). */
+    readonly owner: string | null;
+    readonly id: string;
+    readonly targetId: string;
+    /** The member acting: the target must be their own or the organization's. */
+    readonly viewer: string;
+    readonly models:
+        | { readonly state: 'listed'; readonly models: readonly string[] }
+        | { readonly state: 'unsupported' };
+}
+
+export type MoveAndRemoveResult =
+    | {
+          readonly outcome: 'removed';
+          /** The moved executors `viewer` can see; `otherMoved` says others moved too, without naming them. */
+          readonly moved: readonly ReferencingExecutor[];
+          readonly otherMoved: boolean;
+      }
+    | { readonly outcome: 'source-missing' }
+    | { readonly outcome: 'target-missing' }
+    | { readonly outcome: 'target-unavailable'; readonly reason: ProviderCantRunReason }
+    | {
+          readonly outcome: 'refused';
+          /** The refused executor, named only when `viewer` can see it. */
+          readonly executor: ReferencingExecutor | null;
+          readonly refusal: ConnectionSelectionRefusal;
+      };
 
 /** The per-scope cap is full. The routes answer `TOO_MANY_CONNECTIONS`. */
 export class ProviderConnectionCapError extends Error {
@@ -189,6 +250,7 @@ interface Row {
     base_url: string | null;
     secret_ref: string | null;
     secret_version: string | null;
+    deactivated_at?: Date | null;
 }
 
 /** The sealed row a superseding write or a fail-closed read starts from: the reference is not null. */
@@ -199,23 +261,27 @@ interface SealedRow extends Row {
 
 /** The columns a metadata answer is built from: never `secret_ref` or `secret_version` unguarded. */
 const META_COLUMNS = (exec: Sql | TransactionSql) =>
-    exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key`;
+    exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key, deactivated_at`;
 
-const toMeta = (row: {
-    id: string;
-    name: string;
-    provider: ModelProvider;
-    user_id: string | null;
-    base_url: string | null;
-    has_key?: boolean | null;
-    secret_ref?: string | null;
-}): ProviderConnectionMeta => ({
+const toMeta = (
+    row: {
+        id: string;
+        name: string;
+        provider: ModelProvider;
+        user_id: string | null;
+        base_url: string | null;
+        has_key?: boolean | null;
+        secret_ref?: string | null;
+    },
+    cantRun: CantRun | null
+): ProviderConnectionMeta => ({
     id: row.id,
     name: row.name,
     provider: row.provider,
     scope: row.user_id === null ? 'org' : 'personal',
     baseUrl: row.base_url,
     hasKey: row.has_key === undefined ? row.secret_ref !== null : Boolean(row.has_key),
+    cantRun,
 });
 
 /** The refusal a claim reads a missing row as; the shared rule words it the same (`connectionSelectionRefusal`). */
@@ -268,7 +334,7 @@ export async function replaceConnectionRow(
     }
 ): Promise<{ row: Row; superseded: ReturnType<typeof retiredConnectionSecret> | undefined } | null> {
     const [current] = await tx<SealedRow[]>`
-        select id, name, provider, user_id, base_url, secret_ref, secret_version
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
         from provider_connection
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
@@ -281,7 +347,7 @@ export async function replaceConnectionRow(
             name = ${name}, base_url = ${baseUrl}, updated_at = now()
             ${made ? tx`, secret_ref = ${made.ref}, secret_version = ${made.version}` : tx``}
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
-        returning id, name, provider, user_id, base_url, secret_ref
+        returning id, name, provider, user_id, base_url, secret_ref, deactivated_at
     `;
     if (!row) return null;
     return {
@@ -326,7 +392,8 @@ export async function insertConnectionRow(
         )
         returning id, name, provider, user_id, base_url, secret_ref
     `;
-    return toMeta(rows[0]!);
+    // A create is refused for a provider the deployment does not allow, and a fresh row is never deactivated.
+    return toMeta(rows[0]!, null);
 }
 
 /** The secret helpers' dependencies for one organization, with the compensation's fresh read of its references. */
@@ -358,6 +425,19 @@ export function connectionSecretDeps({
     };
 }
 
+const cantRunOf = (
+    row: Pick<Row, 'provider' | 'deactivated_at'>,
+    policy: SubscriptionTokenPolicy,
+    orgId: string
+): CantRun | null => {
+    const reason = providerCantRunReason(
+        { deactivatedAt: row.deactivated_at ?? null, provider: row.provider },
+        policy,
+        orgId
+    );
+    return reason === null ? null : { reason };
+};
+
 export function createProviderConnectionStore({
     sql,
     orgId,
@@ -366,6 +446,8 @@ export function createProviderConnectionStore({
     secretLog,
     writeDeadlineMs = 30_000,
     cleanupDeadlineMs = 10_000,
+    deploymentMode = SELF_HOSTED,
+    cloudSubscriptionOrgIds = new Set<string>(),
 }: {
     sql: Sql;
     orgId: string;
@@ -376,7 +458,11 @@ export function createProviderConnectionStore({
     secretLog: (diagnostic: SecretDiagnostic) => void;
     writeDeadlineMs?: number;
     cleanupDeadlineMs?: number;
+    /** With `cloudSubscriptionOrgIds`, which providers this org may run (`providerCantRunReason`); default self-hosted. */
+    deploymentMode?: SubscriptionTokenPolicy['deploymentMode'];
+    cloudSubscriptionOrgIds?: SubscriptionTokenPolicy['cloudSubscriptionOrgIds'];
 }): ProviderConnectionStore {
+    const policy: SubscriptionTokenPolicy = { deploymentMode, cloudSubscriptionOrgIds };
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
     const gate = async () => {
         if (ready) await ready;
@@ -384,6 +470,7 @@ export function createProviderConnectionStore({
     /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
     const visibleTo = (userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
     const identityOf = (id: string, owner: string | null) => providerConnectionSecretIdentity(orgId, id, owner);
+    const metaOf = (row: Row) => toMeta(row, cantRunOf(row, policy, orgId));
 
     return {
         async listFor(userId) {
@@ -393,7 +480,7 @@ export function createProviderConnectionStore({
                 where org_id = ${orgId} and ${visibleTo(userId)}
                 order by (user_id is not null) desc, created_at, id
             `;
-            return rows.map(toMeta);
+            return rows.map(metaOf);
         },
 
         async forUser(userId, id) {
@@ -402,7 +489,7 @@ export function createProviderConnectionStore({
                 select ${META_COLUMNS(sql)} from provider_connection
                 where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
             `;
-            return rows[0] ? toMeta(rows[0]) : null;
+            return rows[0] ? metaOf(rows[0]) : null;
         },
 
         async count(scope, userId) {
@@ -441,7 +528,7 @@ export function createProviderConnectionStore({
                     return null;
                 }
                 if (replaced.superseded) await retireConnectionSecrets(deps, [replaced.superseded]);
-                return toMeta(replaced.row);
+                return metaOf(replaced.row);
             } catch (error) {
                 await dropMade();
                 throw error;
@@ -464,6 +551,33 @@ export function createProviderConnectionStore({
                 return true;
             }
             return false;
+        },
+
+        async setDeactivated(owner, id, by) {
+            await gate();
+            const rows = await sql<Row[]>`
+                update provider_connection set
+                    deactivated_at = ${by === null ? null : sql`coalesce(deactivated_at, now())`},
+                    deactivated_by = ${by === null ? null : sql`coalesce(deactivated_by, ${by}::uuid)`},
+                    updated_at = now()
+                where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
+                returning ${META_COLUMNS(sql)}
+            `;
+            return rows[0] ? metaOf(rows[0]) : null;
+        },
+
+        async moveAndRemove(input) {
+            await gate();
+            const removed = await moveInTransaction(
+                sql,
+                { orgId, policy, lockKey: scopeLockKey(orgId, input.owner) },
+                input
+            );
+            if (removed.outcome === 'removed') {
+                await retireConnectionSecrets(deps, [removed.retired]);
+                return { outcome: 'removed', moved: removed.moved, otherMoved: removed.otherMoved };
+            }
+            return removed;
         },
 
         async claimCredentialFor(exec, id, check) {
@@ -496,15 +610,19 @@ export function createProviderConnectionStore({
             const answers = new Map<string, ClaimNamedKey>();
             if (names.length === 0) return answers;
             const rows = await (exec as Sql)<SealedRow[]>`
-                select id, name, provider, user_id, base_url, secret_ref, secret_version
+                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
                 from provider_connection
                 where org_id = ${orgId} and name = any(${[...names]}) and (user_id = ${owner} or user_id is null)
                 order by name, user_id nulls last
             `;
             for (const row of rows) {
                 // The member's own connection of a name before the organization's: rows arrive personal first.
-                if (answers.has(row.name) || !usableAtClaim(row, owner)) continue;
-                answers.set(row.name, await readNamedKey(exec, secrets, orgId, row));
+                const unusable = answers.has(row.name) ? 'not_visible' : unusableAtClaim(row, owner, policy, orgId);
+                if (unusable === 'not_visible') continue;
+                answers.set(
+                    row.name,
+                    unusable === null ? await readNamedKey(exec, secrets, orgId, row) : { unavailable: unusable }
+                );
             }
             return answers;
         },
@@ -512,7 +630,7 @@ export function createProviderConnectionStore({
         async credentialFor(userId, id) {
             await gate();
             const rows = await sql<SealedRow[]>`
-                select id, name, provider, user_id, base_url, secret_ref, secret_version
+                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
                 from provider_connection
                 where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
             `;
@@ -526,7 +644,7 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { connection: toMeta(row), key };
+            return { connection: metaOf(row), key };
         },
     };
 }

@@ -24,6 +24,7 @@ import {
     resolveConfigReferences,
     routeClaudeSecrets,
     tooManyProviderReferencesMessage,
+    unavailableProviderKeyMessage,
     unreadableProviderKeyMessage,
 } from '@factory-ai/core';
 import type { TransactionSql } from 'postgres';
@@ -37,14 +38,19 @@ const PROVIDERS_UNAVAILABLE_MESSAGE =
 const NO_CONNECTION: Omit<AppliedFields, 'type'> = { provider: null, connectionName: null, baseUrl: null, model: null };
 
 /** The sentence for everything unresolved, all kinds in one failure (env first, then connections, then malformed). */
-function unresolvedMessage(input: { missing: ReferencedName[]; unreadable: string[] }): string | null {
+function unresolvedMessage(input: {
+    missing: ReferencedName[];
+    unreadable: string[];
+    unavailable: { name: string; reason: 'deactivated' | 'not_allowed' }[];
+}): string | null {
     const names = (kind: ReferencedName['kind']) => input.missing.filter((m) => m.kind === kind).map((m) => m.name);
-    const unreadable = new Set(input.unreadable);
+    const unreadable = new Set([...input.unreadable, ...input.unavailable.map((entry) => entry.name)]);
     const absent = names('provider').filter((name) => !unreadable.has(name));
     const parts = [
         names('env').length > 0 ? missingProviderSecretMessage(names('env')) : null,
         absent.length > 0 ? missingProviderKeyMessage(absent) : null,
         input.unreadable.length > 0 ? unreadableProviderKeyMessage(input.unreadable) : null,
+        input.unavailable.length > 0 ? unavailableProviderKeyMessage(input.unavailable) : null,
         names('malformed').length > 0 ? malformedReferenceMessage(names('malformed')) : null,
     ];
     const present = parts.filter((part): part is string => part !== null);
@@ -119,7 +125,15 @@ export async function resolveClaimReferences(
             const answer = answers.get(name);
             return answer !== undefined && 'unreadable' in answer;
         });
-        const refusal = unresolvedMessage({ missing: [...config.missing, ...secretEnv.missing], unreadable });
+        const unavailable = providers.flatMap((name) => {
+            const answer = answers.get(name);
+            return answer !== undefined && 'unavailable' in answer ? [{ name, reason: answer.unavailable }] : [];
+        });
+        const refusal = unresolvedMessage({
+            missing: [...config.missing, ...secretEnv.missing],
+            unreadable,
+            unavailable,
+        });
         if (refusal !== null) return { source, claimEnv, refusal };
         return {
             source: { ...source, config: config.config },

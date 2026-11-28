@@ -52,6 +52,7 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
         scope: row.userId === null ? 'org' : 'personal',
         baseUrl: row.baseUrl,
         hasKey: true,
+        cantRun: null,
     });
     const visible = (userId: string) => rows.filter((row) => row.userId === null || row.userId === userId);
     const owned = (owner: string | null, id: string) => rows.find((row) => row.id === id && row.userId === owner);
@@ -106,6 +107,12 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
         },
         async claimKeysByName() {
             throw new Error('claimKeysByName is not part of the route contract');
+        },
+        async setDeactivated() {
+            throw new Error('setDeactivated is not part of this mirror');
+        },
+        async moveAndRemove() {
+            throw new Error('moveAndRemove is not part of this mirror');
         },
         async claimCredentialFor() {
             // The route contract never claims; the claim's read is covered against PostgreSQL.
@@ -330,6 +337,7 @@ describe('PUT and DELETE /api/provider-connections/:id', () => {
                 scope: 'personal',
                 baseUrl: 'https://proxy.example.test',
                 hasKey: true,
+                cantRun: null,
             },
         ]);
     });

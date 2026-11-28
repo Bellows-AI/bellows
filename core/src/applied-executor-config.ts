@@ -387,6 +387,15 @@ export function unreadableProviderKeyMessage(names: readonly string[]): string {
     return `The stored key of the provider connection ${names.join(', ')} cannot be read. Enter it again under Settings → Providers and executors and start a new task.`;
 }
 
+/** The sentence a `{provider:NAME}` naming a connection that cannot run fails the task with (deactivated, or its provider not allowed). */
+export function unavailableProviderKeyMessage(
+    entries: readonly { name: string; reason: 'deactivated' | 'not_allowed' }[]
+): string {
+    const describe = ({ name, reason }: { name: string; reason: 'deactivated' | 'not_allowed' }) =>
+        `${name} (${reason === 'deactivated' ? 'deactivated' : 'its provider is not allowed here'})`;
+    return `The executor references a provider connection that cannot run: ${entries.map(describe).join(', ')}. Reactivate it or reference another under Settings → Providers and executors, then start a new task.`;
+}
+
 /** A claim resolves at most this many distinct `{provider:NAME}` references, in one read. */
 export const MAX_PROVIDER_REFERENCES = 16;
 

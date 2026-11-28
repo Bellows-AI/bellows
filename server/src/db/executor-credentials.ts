@@ -110,6 +110,8 @@ export interface ExecutorCredentialDeps {
     secretLog: (diagnostic: SecretDiagnostic) => void;
     writeDeadlineMs: number;
     cleanupDeadlineMs: number;
+    /** `subscriptionTokenAllowed` for this org: a profile may not select a provider the deployment refuses. */
+    subscriptionAllowed: boolean;
 }
 
 /** Each stored credential of the organization's profiles, as the compensation's fresh read sees them. */

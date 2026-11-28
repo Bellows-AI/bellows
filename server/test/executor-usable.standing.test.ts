@@ -8,7 +8,10 @@ import type { OrgRuntime } from '../src/orgs.js';
  * connection beside settings that clear its own key is `missing` here exactly as the claim refuses it
  * (server/test-db/job-store.provider-connections.test.ts).
  */
-const rt = (names: string[]): Pick<OrgRuntime, 'envVars' | 'modelRequired' | 'providerConnections'> =>
+const rt = (
+    names: string[],
+    cantRun: { reason: 'deactivated' | 'not_allowed' } | null = null
+): Pick<OrgRuntime, 'envVars' | 'modelRequired' | 'providerConnections'> =>
     ({
         modelRequired: true,
         envVars: { namesFor: async () => names },
@@ -20,6 +23,7 @@ const rt = (names: string[]): Pick<OrgRuntime, 'envVars' | 'modelRequired' | 'pr
                 scope: 'personal',
                 baseUrl: null,
                 hasKey: true,
+                cantRun,
             }),
         },
     }) as unknown as Pick<OrgRuntime, 'envVars' | 'modelRequired' | 'providerConnections'>;
@@ -40,4 +44,13 @@ describe('modelStanding with a selected connection', () => {
     it('is ok when nothing clears the connection key', async () => {
         expect(await modelStanding(rt(['OPENROUTER_API_KEY']), subject({}))).toBe('ok');
     });
+
+    it.each(['deactivated', 'not_allowed'] as const)(
+        'is refused as unavailable, with the reason, when the connection is %s',
+        async (reason) => {
+            const standing = await modelStanding(rt(['ANTHROPIC_API_KEY'], { reason }), subject({}));
+
+            expect(standing).toMatchObject({ kind: 'unavailable', reason, message: expect.any(String) });
+        }
+    );
 });
