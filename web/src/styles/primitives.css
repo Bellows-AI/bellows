@@ -702,6 +702,37 @@
         width: 36px;
     }
 
+    /* An action row: a button or link label never wraps — the button grows to fit it. The
+       row's text (a hint, a dirty marker) takes the width left and wraps, and drops onto its
+       own line above the buttons once it would get less than 16rem. Rows adopt it by class
+       beside their own (`wizard-actions action-row`); region rules keep only what differs. */
+    .action-row {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+    }
+
+    .action-row > :is(button, a) {
+        flex: none;
+        white-space: nowrap;
+    }
+
+    .action-row > :is(p, span) {
+        flex: 1 1 16rem;
+        min-width: 0;
+    }
+
+    /* Text for assistive technology only: out of view, still in the accessibility tree. */
+    .visually-hidden {
+        clip-path: inset(50%);
+        height: 1px;
+        overflow: hidden;
+        position: absolute;
+        white-space: nowrap;
+        width: 1px;
+    }
+
     /* Narrow widths reflow a row into a labeled card instead of pushing the table off the screen:
         the header row steps aside and each cell names
         itself through its `data-label`. An opt-in class, so a table that wants the behavior asks

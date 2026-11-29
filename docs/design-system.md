@@ -24,6 +24,7 @@ never utilities, and every color it renders resolves through a token.
 | Page content widths: `--page-dense` (`.page`), `--page-standard` (settings), `--page-form` (composer); `--measure-wide`, `--measure-narrow` (task stats, onboarding) | `web/src/styles/tokens.css`, `web/src/styles/primitives.css` | `web/test/styles.test.ts` |
 | One-`h1` page heading contract | `web/src/components/PageHeader.tsx` | `web/test/page-header.test.tsx` |
 | Table sorting, row actions, ≤640px card reflow | `web/src/components/DataTable.tsx`, `RowActions.tsx` | `web/test/data-table.test.tsx`, `web/test/dashboard.dom.test.tsx`, `web/test/row-actions.render.test.tsx` |
+| Action rows (`action-row`: a button label never wraps, the row's text wraps and drops above the buttons below 16rem) and `visually-hidden` text | `web/src/styles/primitives.css` | `web/test/styles.test.ts`, `e2e/onboarding.spec.ts` |
 | Shell, sidenav, drawer; no model banner: a task with no executor is refused with `NO_EXECUTOR`, which the composer shows | `web/src/components/AppShell.tsx`, `SideNav.tsx`, `MobileNavDialog.tsx` | `web/test/shell.test.tsx`, `web/test/navigation.dom.test.tsx`, `web/test/sidenav.test.tsx`, `e2e/navigation.spec.ts` |
 | Component interaction under jsdom + Testing Library (the `dom` project) | `web/test/dom.tsx`, `vitest.config.ts` | `web/test/*.dom.test.tsx` |
 | Primitive-state reference sheet | `e2e/specimen/main.tsx`, `e2e/specimen/specimen.css` | `e2e/specimen.spec.ts` (`npm run verify:ui:nightly`) |
@@ -55,7 +56,7 @@ never utilities, and every color it renders resolves through a token.
 
 - The specimen sheet is test-only: it is served by `e2e/specimen/vite.config.ts` and never built into `web/dist`. `npm run verify:ui:nightly` writes its shots to `artifacts/ui/` (gitignored); none are committed.
 - A popover never flips above its trigger unless it asked to open `up` — `useDownwardAnchor` omits floating-ui's `flip` deliberately and caps the panel to the space below; `useSideAnchor('up')` opens above and flips below only for want of room.
-- `visually-hidden`, `token-once`, `mobile-nav-org` and the per-section hooks panels carry beside `panel` are markup hooks with no stylesheet rule. Do not style one without a row here.
+- `token-once`, `mobile-nav-org` and the per-section hooks panels carry beside `panel` are markup hooks with no stylesheet rule. Do not style one without a row here.
 
 ## Shared classes
 
@@ -68,7 +69,7 @@ Shell and navigation: `shell-main`, `page-header-eyebrow`, `page-header-leading`
 `sidenav-dot-failed`, `sidenav-dot-done`, `sidenav-dot-review`, `mobile-nav-head`,
 `mobile-nav-title`, `mobile-nav-close`, `mobile-nav-count`, `is-active`.
 
-Controls and overlays: `primary`, `tertiary`, `icon-button`, `danger`, `tabs`, `select-trigger`, `in-form`, `popover-option`, `popover-separator`,
+Controls and overlays: `action-row`, `visually-hidden`, `primary`, `tertiary`, `icon-button`, `danger`, `tabs`, `select-trigger`, `in-form`, `popover-option`, `popover-separator`,
 `popover-search-select`, `popover-head`, `popover-search`, `popover-search-input`, `popover-list`, `popover-match`,
 `popover-prefix`, `popover-action`, `popover-error`,
 `theme-field`, `theme-label`, `org-selector`, `org-select-name`, `user-menu-button`, `user-menu-login`,

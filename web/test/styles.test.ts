@@ -1110,6 +1110,40 @@ describe('the design-system inventory', () => {
         expect(preludes.some((p) => p.includes('.state-note'))).toBe(true);
         expect(preludes.some((p) => p.includes('.state-note.error'))).toBe(true);
     });
+
+    it('hides .visually-hidden text from view but not from the accessibility tree', () => {
+        const css = stripComments(readFileSync(join(webSrc, 'styles/primitives.css'), 'utf8'));
+        const body = (prelude: string) => rules(css).find(([p]) => p.trim() === prelude)?.[1] ?? '';
+        expect(body('.visually-hidden')).toMatch(/clip-path:\s*inset\(50%\)/);
+        expect(body('.visually-hidden')).toMatch(/height:\s*1px/);
+        expect(body('.visually-hidden')).toMatch(/width:\s*1px/);
+        expect(body('.visually-hidden')).toMatch(/overflow:\s*hidden/);
+        expect(body('.visually-hidden')).toMatch(/position:\s*absolute/);
+        expect(body('.visually-hidden')).toMatch(/white-space:\s*nowrap/);
+    });
+
+    it('lays an action row out so a button label never wraps and its text wraps instead', () => {
+        const css = stripComments(readFileSync(join(webSrc, 'styles/primitives.css'), 'utf8'));
+        const body = (prelude: string) => rules(css).find(([p]) => p.trim() === prelude)?.[1] ?? '';
+        expect(body('.action-row')).toMatch(/display:\s*flex/);
+        expect(body('.action-row')).toMatch(/flex-wrap:\s*wrap/);
+        expect(body('.action-row > :is(button, a)')).toMatch(/flex:\s*none/);
+        expect(body('.action-row > :is(button, a)')).toMatch(/white-space:\s*nowrap/);
+        expect(body('.action-row > :is(p, span)')).toMatch(/flex:\s*1 1 16rem/);
+        expect(body('.action-row > :is(p, span)')).toMatch(/min-width:\s*0/);
+        for (const rel of ['styles/regions/entry.css', 'styles/regions/settings.css']) {
+            const preludes = rules(stripComments(readFileSync(join(webSrc, rel), 'utf8'))).map(([p]) =>
+                p.replace(/\s+/g, ' ').trim()
+            );
+            expect(preludes).not.toContain('.setup-actions .tertiary');
+            expect(preludes).not.toContain('.env-savebar-actions button');
+            expect(preludes).not.toContain('.settings-actions button, .repo-table button');
+        }
+        const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
+        expect(
+            settings.find(([prelude]) => prelude.replace(/\s+/g, ' ').trim() === '.repo-table button')?.[1]
+        ).toMatch(/white-space:\s*nowrap/);
+    });
 });
 
 describe('the inline variables editor', () => {
