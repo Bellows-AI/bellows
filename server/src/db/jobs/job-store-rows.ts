@@ -6,9 +6,10 @@
 
 import {
     USER_SCOPE,
+    providerHoldOf,
+    type ProviderCantRunReason,
     WORKFLOW_MODE,
     type ExecutorScope,
-    type ExecutorType,
     type JobMode,
     type TaskTitleOrigin,
     type UserRef,
@@ -77,7 +78,6 @@ export interface JobRow {
     executor: string | null;
     /** Null on rows stamped before 047; reads as 'user' — the pre-391 meaning. */
     executor_scope: string | null;
-    agent_type: string | null;
     agent_model: string | null;
     /** 159: the model the latest claim handed the runner; absent from a select that does not read it. */
     run_model?: string | null;
@@ -108,6 +108,9 @@ export interface JobRow {
     task_wall_clock_ms?: string | null;
     /** Only the detail reads (get/thread) join the wait lateral; absent from the lists. */
     wait_reason?: string | null;
+    /** Only the detail reads join the provider hold (`providerHoldJoin`); absent from the lists. */
+    hold_reason?: ProviderCantRunReason | null;
+    hold_name?: string | null;
     waiting_since?: Date | null;
     wait_terminal_reason?: string | null;
     /** Only the detail reads (get/thread) join `job_pr`; absent from the lists. */
@@ -231,6 +234,9 @@ const archiveOf = (row: JobRow): Pick<Job, 'archivedAt' | 'archivedBy'> => ({
     ),
 });
 
+const providerHoldOfRow = (row: JobRow) =>
+    row.hold_reason ? providerHoldOf(row.hold_name ?? '', row.hold_reason) : null;
+
 export function toJob(orgId: string, row: JobRow): Job {
     return {
         id: row.id,
@@ -257,7 +263,6 @@ export function toJob(orgId: string, row: JobRow): Job {
         repo: row.repo,
         executor: row.executor,
         executorScope: (row.executor_scope ?? USER_SCOPE) as ExecutorScope,
-        agentType: row.agent_type as ExecutorType | null,
         agentModel: row.agent_model,
         resolvedModel: resolvedModelOf(row),
         followUpTo: row.parent_job_id,
@@ -279,6 +284,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         interruptions: interruptionsOf(row),
         taskWallClockMs: row.task_wall_clock_ms == null ? null : Number(row.task_wall_clock_ms),
         waitReason: row.wait_reason ?? null,
+        providerHold: providerHoldOfRow(row),
         waitingSince: row.waiting_since ? row.waiting_since.toISOString() : null,
         waitTerminalReason: row.wait_terminal_reason ?? null,
         // A matched job_pr row is NOT NULL throughout (036), so the repo column's presence is
@@ -347,8 +353,7 @@ export interface WorkflowSuccessorInput {
     repo: string | null;
     executor: string | null;
     executorScope: ExecutorScope;
-    /** The agent default frozen on the thread, copied from the completed run; absent is none. */
-    agentType?: string | null;
+    /** The model chosen for the thread, copied from the completed run; absent is none. */
     agentModel?: string | null;
     parentJobId: string;
     sessionId: string | null;
@@ -360,9 +365,9 @@ export interface WorkflowSuccessorInput {
 
 export async function insertWorkflowSuccessor(tx: TransactionSql, input: WorkflowSuccessorInput): Promise<string> {
     const rows = await tx<{ id: string }[]>`
-        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_type, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden)
+        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden)
         select ${input.orgId}, ${input.command}, ${input.createdBy}, ${input.repo},
-               ${input.executor}, ${input.executorScope}, ${input.agentType ?? null}, ${input.agentModel ?? null},
+               ${input.executor}, ${input.executorScope}, ${input.agentModel ?? null},
                ${input.parentJobId}, ${input.sessionId}, ${input.rootJobId},
                ${input.workflowId}, ${input.workflowName}, ${input.workflowNode}, ${WORKFLOW_MODE},
                -- The predecessor's pin: a successor continues the same run with the same skill versions.

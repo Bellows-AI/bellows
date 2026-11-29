@@ -168,3 +168,54 @@ describe('the claude-code turn count: summary and error paths', () => {
         expect(JSON.parse(stdout.trim()).turns).toBeNull();
     });
 });
+
+/** The provider's auth refusal (docs/jobs.md): only an explicit 401/403 or invalid-key error that ends the run counts. */
+describe('the claude-code close-time provider auth refusal', () => {
+    const fx = claudeTurnsFixture();
+    const error = (text: string, extra: Record<string, unknown> = {}) =>
+        JSON.stringify({
+            type: 'assistant',
+            isApiErrorMessage: true,
+            message: { role: 'assistant', content: [{ type: 'text', text }] },
+            ...extra,
+        });
+    const refusalOf = (...lines: string[]) => {
+        writeSessionJsonl(fx.dir(), SESSION_ID, lines);
+        return fx.run(fx.dir()).answer.providerAuthRefusal;
+    };
+
+    it('reads a final 401 authentication_error as the refusal, with the provider message', () => {
+        expect(
+            refusalOf(
+                error(
+                    'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'
+                )
+            )
+        ).toEqual({ status: 401, message: 'invalid x-api-key' });
+    });
+
+    it('reads a 403 and the CLI invalid-key error as refusals', () => {
+        expect(refusalOf(error('API Error: 403 forbidden for this key'))).toMatchObject({ status: 403 });
+        expect(
+            refusalOf(error('Invalid API key · Fix external API key', { error: 'authentication_failed' }))
+        ).toMatchObject({
+            status: 401,
+        });
+    });
+
+    it('is none for a 5xx, an overload, a timeout or an unparseable error', () => {
+        expect(refusalOf(error('API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}'))).toBeNull();
+        expect(refusalOf(error('API Error: 500 internal'))).toBeNull();
+        expect(refusalOf(error('Request timed out'))).toBeNull();
+        expect(refusalOf(error('something went wrong'))).toBeNull();
+    });
+
+    it('is none when the run went on after the refusal, or when the entry is not an API error', () => {
+        const refused = error('API Error: 401 {"error":{"message":"invalid x-api-key"}}');
+        const spoke = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'done' } });
+        expect(refusalOf(refused, spoke)).toBeNull();
+        expect(
+            refusalOf(JSON.stringify({ type: 'assistant', message: { content: 'API Error: 401 in the agent text' } }))
+        ).toBeNull();
+    });
+});

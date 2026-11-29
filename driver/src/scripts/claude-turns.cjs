@@ -46,6 +46,38 @@ const blockedOf = (text) => {
         : null;
 };
 
+// The provider's auth refusal: an API-error assistant entry (the CLI writes the failure of a model call as one) that
+// names HTTP 401/403 or the provider's invalid-key error. It counts only as the run's LAST entry — a refusal the run
+// retried past and recovered from is not evidence. A timeout, a 5xx or an unparseable error is none: an explicit auth
+// signal is required. The message is the provider's own sentence, capped; the board strips names before storing it.
+const AUTH_STATUS = /\bAPI Error:?\s*(401|403)\b/;
+const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key/i;
+/** @param {string} text */
+const refusalMessage = (text) => {
+    const json = text.slice(text.indexOf('{'));
+    try {
+        const message = JSON.parse(json)?.error?.message;
+        if (typeof message === 'string' && message) return message.slice(0, SUMMARY_MAX_CHARS);
+    } catch {
+        // Not JSON: the text itself is the message.
+    }
+    return text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
+};
+/**
+ * @param {any} entry
+ * @param {string} text
+ * @returns {{ status: number, message: string } | null}
+ */
+const authRefusalOf = (entry, text) => {
+    if (entry.isApiErrorMessage !== true) return null;
+    const status = AUTH_STATUS.exec(text);
+    if (status) return { status: Number(status[1]), message: refusalMessage(text) };
+    if (entry.error === 'authentication_failed' || INVALID_KEY.test(text)) {
+        return { status: 401, message: refusalMessage(text) };
+    }
+    return null;
+};
+
 try {
     const dir = process.env.CLAUDE_TRANSCRIPT_DIR;
     const sessionId = process.env.CLAUDE_SESSION_ID;
@@ -64,6 +96,7 @@ try {
     let turns = 0;
     let summary = null;
     let blocked = null;
+    let providerAuthRefusal = null;
     for (const line of fs.readFileSync(found, 'utf8').split('\n')) {
         if (!line.trim()) continue;
         const entry = JSON.parse(line);
@@ -92,14 +125,21 @@ try {
                         .map((block) => block.text)
                         .join('\n')
                   : '';
+        providerAuthRefusal = authRefusalOf(entry, text);
         if (text && text.trim()) {
             summary = text.replace(/\s+/g, ' ').trim().slice(0, SUMMARY_MAX_CHARS);
             blocked = blockedOf(text);
         }
     }
-    console.log(JSON.stringify({ turns, summary, blocked }));
+    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal }));
 } catch (e) {
     console.log(
-        JSON.stringify({ turns: null, summary: null, blocked: null, error: e instanceof Error ? e.message : String(e) })
+        JSON.stringify({
+            turns: null,
+            summary: null,
+            blocked: null,
+            providerAuthRefusal: null,
+            error: e instanceof Error ? e.message : String(e),
+        })
     );
 }

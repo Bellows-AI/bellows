@@ -2,17 +2,20 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import {
     type DeploymentMode,
     ERROR_CODES,
+    ConfigDepthError,
     executorConnectionFields,
+    ORG_SCOPE,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
 } from '@factory-ai/core';
 import { isBridged } from '../auth/bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { ORG_NAMES_NOTE, usedNames } from './executor-names.js';
+import { bad, badSegment, body as jsonBody, guard, repoReason } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
-    HTTP_CONNECTION_REFUSED,
+    connectionRefusedReply,
     isConnectionRefusal,
     lifecycleRefusal,
     selectionRefusal,
@@ -29,10 +32,10 @@ import {
     type ResolvedDefault,
 } from '../db/user-executor-store.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';
+import type { EnvVarStore } from '../db/env-var-store.js';
 import type { ProviderConnectionStore } from '../db/provider-connection-store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';
 import type { OrgRegistry } from '../orgs.js';
-import { agentDefaultRoutes } from './agent-default.js';
 
 const HTTP_OK = 200;
 const HTTP_UNAUTHORIZED = 401;
@@ -69,7 +72,7 @@ function parseExecutorEntry(
     if (item?.isDefault !== undefined) {
         return 'isDefault is set through PUT /api/workspace/executors/default, not on the row';
     }
-    const fields = parseExecutorFields(entry, deploymentMode, subscriptionAllowed);
+    const fields = parseExecutorFields(entry, deploymentMode, subscriptionAllowed, true);
     if (typeof fields === 'string') return fields;
     const id = parseExecutorId(entry);
     if (typeof id === 'object') return id.refusal;
@@ -115,7 +118,7 @@ type ExecutorEntry = {
     config: Record<string, unknown>;
     gateFixRounds: number;
     suspended?: boolean;
-    providerConnectionId?: string | null;
+    providerConnectionId: string | null;
 };
 
 /**
@@ -139,6 +142,8 @@ function personalRow(row: ExecutorProfile, visible?: ReadonlyMap<string, Provide
         createdAt: row.createdAt,
         gateFixRounds: row.gateFixRounds,
         suspended: row.suspended,
+        suspendedReason: row.suspendedReason,
+        model: row.model ?? null,
         providerConnectionId: row.providerConnectionId,
         ...connectionFields(row, visible),
     };
@@ -157,6 +162,24 @@ async function resolvedOrUnusable(
     }
 }
 
+/**
+ * The resolved default as the poll names it: also unusable, with the provider's reason, when its profile's connection
+ * cannot run a task (`provider_deactivated`, `provider_not_allowed`, `provider_key_rejected`) — a task naming no executor is refused then.
+ */
+function defaultWithProviderReason(
+    resolved: ResolvedDefault,
+    rows: readonly ExecutorProfile[],
+    visible: ReadonlyMap<string, ProviderConnectionMeta>
+) {
+    const row = rows.find((candidate) => candidate.name === resolved.name);
+    const cantRun = row ? executorConnectionFields(row.providerConnectionId, visible).cantRun : null;
+    return {
+        scope: resolved.scope,
+        name: resolved.name,
+        ...(cantRun ? { unusable: `provider_${cantRun.reason}` } : {}),
+    };
+}
+
 interface WorkspaceDeps {
     orgs: OrgRegistry;
     runnerClasses: readonly RunnerClassOption[];
@@ -169,7 +192,11 @@ async function runtimeOf(
     orgs: OrgRegistry,
     request: Parameters<typeof callerOf>[0]
 ): Promise<
-    | { userExecutors: UserExecutorStore | undefined; providerConnections: ProviderConnectionStore | undefined }
+    | {
+          userExecutors: UserExecutorStore | undefined;
+          providerConnections: ProviderConnectionStore | undefined;
+          envVars: EnvVarStore | undefined;
+      }
     | { error: string; code: string; status: number }
 > {
     const rt = await orgs.for(orgOf(request));
@@ -180,7 +207,7 @@ async function runtimeOf(
             status: HTTP_UNAVAILABLE,
         };
     }
-    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return { userExecutors: rt.userExecutors, providerConnections: rt.providerConnections, envVars: rt.envVars };
 }
 
 /** `list`'s per-entry name-shape and duplicate-name checks, in one place. */
@@ -236,18 +263,20 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
                       resolvedOrUnusable(executors, caller.user.id),
                       visibleConnections(rt.providerConnections, caller.user.id),
                       executors.selectedDefault(null),
+                      executors.selectedDefault(caller.user.id),
                   ])
-                : ([[], [], null, new Map(), null] as [
+                : ([[], [], null, new Map(), null, null] as [
                       ExecutorProfile[],
                       ExecutorProfile[],
                       ResolvedDefault | ConfiguredDefaultUnusableError | null,
                       ReadonlyMap<string, ProviderConnectionMeta>,
                       DefaultSelection | null,
+                      DefaultSelection | null,
                   ])
     );
     if (!loaded.ok) return reply;
 
-    const [executorRows, orgExecutorRows, resolvedOrRefused, visible, orgDefault] = loaded.value;
+    const [executorRows, orgExecutorRows, resolvedOrRefused, visible, orgDefault, userDefault] = loaded.value;
     const unusable = resolvedOrRefused instanceof ConfiguredDefaultUnusableError ? resolvedOrRefused : null;
     const resolved = resolvedOrRefused instanceof ConfiguredDefaultUnusableError ? null : resolvedOrRefused;
 
@@ -263,26 +292,30 @@ async function handleGetWorkspace(deps: WorkspaceDeps, request: FastifyRequest, 
             type: row.type,
             createdAt: row.createdAt,
             suspended: row.suspended,
+            suspendedReason: row.suspendedReason,
+            model: row.model ?? null,
             runnerClass: row.runnerClass,
             // Whether the organization's configured default names this row: the admin's Clear action reads it.
             orgDefault: orgDefault?.executorId === row.id,
             providerConnectionId: row.providerConnectionId,
             ...connectionFields(row, visible),
         })),
-        // The member's resolved default: their stored preference while it still resolves, else the
-        // deterministic fallback the store computes — what a new task draft autoselects. When an agent default wins,
-        // no profile is the default: `agentDefault` names the agent, the model and whose row it is.
+        // The member's resolved default: their configured default, else the organization's, else none — what a new
+        // task draft autoselects.
         // A configured default that cannot run now (suspended) is still named, with the reason: the poll never invents
         // another default in its place.
         defaultExecutor: unusable
             ? { scope: unusable.scope, name: unusable.executorName, unusable: unusable.reason }
-            : resolved?.kind === 'profile'
-              ? { scope: resolved.scope, name: resolved.name }
+            : resolved
+              ? defaultWithProviderReason(
+                    resolved,
+                    resolved.scope === ORG_SCOPE ? orgExecutorRows : executorRows,
+                    visible
+                )
               : null,
-        agentDefault:
-            resolved?.kind === 'agent'
-                ? { agentType: resolved.agentType, model: resolved.model, from: resolved.from }
-                : null,
+        // The configured defaults by profile id, apart from the resolved one above: the resolved default falls back to the
+        // organization's, so only these say whether the member chose a profile themselves, even the organization's own.
+        defaults: { userExecutorId: userDefault?.executorId ?? null, orgExecutorId: orgDefault?.executorId ?? null },
         // False where this board has no executor store: the empty lists above are then "nothing was read",
         // which a client that must not report a confirmed "none" (the MCP list_executors tool) can tell apart.
         executorsAvailable: executors !== undefined,
@@ -350,7 +383,7 @@ async function handlePutExecutors(deps: WorkspaceDeps, request: FastifyRequest, 
     if ('refused' in saved.value) {
         const { refused } = saved.value;
         if (isConnectionRefusal(refused)) {
-            return bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, refused.message, HTTP_CONNECTION_REFUSED);
+            return connectionRefusedReply(reply, refused);
         }
         const refusal = lifecycleRefusal(refused)!;
         return bad(reply, refusal.code, refusal.message, refusal.status);
@@ -376,7 +409,57 @@ async function personalExecutorContext(deps: WorkspaceDeps, request: FastifyRequ
         reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
         return null;
     }
-    return { userId: caller.user.id, executors: rt.userExecutors, providerConnections: rt.providerConnections };
+    return {
+        userId: caller.user.id,
+        executors: rt.userExecutors,
+        providerConnections: rt.providerConnections,
+        envVars: rt.envVars,
+    };
+}
+
+const NAMES_SCOPES = ['personal', 'org'] as const;
+
+/**
+ * The editor's "names used" read: each `{env:NAME}` and `{provider:NAME}` the posted config references and where it
+ * resolves for the caller (`usedNames`). Names only, never a value; an unreadable or missing store answers 503, never
+ * `not set`, and a config nested past `MAX_CONFIG_DEPTH` is refused 400. `repo` (optional) adds the repository scope the
+ * claim reads for a task on that repository.
+ */
+async function handlePostExecutorNames(deps: WorkspaceDeps, request: FastifyRequest, reply: FastifyReply) {
+    const ctx = await personalExecutorContext(deps, request, reply);
+    if (!ctx) return reply;
+    const { scope, config, repo } = jsonBody(request.body) as { scope?: unknown; config?: unknown; repo?: unknown };
+    if (scope !== 'personal' && scope !== 'org') {
+        return bad(reply, ERROR_CODES.BAD_BODY, `scope must be one of: ${NAMES_SCOPES.join(', ')}`);
+    }
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+        return bad(reply, ERROR_CODES.BAD_BODY, 'config must be an object');
+    }
+    const repoReasonText =
+        repo === undefined || repo === null
+            ? null
+            : typeof repo === 'string'
+              ? repoReason(repo)
+              : 'repo must be a string';
+    if (repoReasonText !== null) return bad(reply, ERROR_CODES.BAD_BODY, repoReasonText);
+    const answered = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () =>
+            usedNames({
+                config: config as Record<string, unknown>,
+                scope,
+                repo: typeof repo === 'string' ? repo : null,
+                userId: ctx.userId,
+                envVars: ctx.envVars,
+                connections: ctx.providerConnections,
+            })
+    );
+    if (!answered.ok) return reply;
+    const outcome = answered.value;
+    if (outcome.kind === 'too-deep') return bad(reply, ERROR_CODES.BAD_BODY, new ConfigDepthError().message);
+    if (outcome.kind === 'unconfigured') return reply.code(HTTP_UNAVAILABLE).send(NO_EXECUTOR_STORE);
+    return reply.code(HTTP_OK).send({ names: outcome.names, ...(scope === 'org' ? { note: ORG_NAMES_NOTE } : {}) });
 }
 
 /**
@@ -422,9 +505,16 @@ async function handleSuspendExecutor(deps: WorkspaceDeps, request: FastifyReques
     const updated = await guard(
         reply,
         (e) => request.log.error({ err: e }),
-        () => ctx.executors.setPersonalSuspended(ctx.userId, id, suspended)
+        () =>
+            ctx.executors.setPersonalSuspended(ctx.userId, id, suspended).catch((error: unknown) => {
+                if (isConnectionRefusal(error)) return error;
+                throw error;
+            })
     );
     if (!updated.ok) return reply;
+    if (isConnectionRefusal(updated.value)) {
+        return connectionRefusedReply(reply, updated.value);
+    }
     if (!updated.value) return reply.code(HTTP_NOT_FOUND).send({ error: 'No such executor' });
     return reply.code(HTTP_OK).send(personalRow(updated.value));
 }
@@ -497,9 +587,10 @@ export const workspaceRoutes =
             handleClearDefaultExecutor(deps, request, reply)
         );
         app.delete('/api/workspace/executors/:id', (request, reply) => handleDeleteExecutor(deps, request, reply));
+        app.post('/api/workspace/executors/names', { bodyLimit: BODY_LIMIT }, (request, reply) =>
+            handlePostExecutorNames(deps, request, reply)
+        );
         app.post('/api/workspace/executors/:id/suspension', { bodyLimit: BODY_LIMIT }, (request, reply) =>
             handleSuspendExecutor(deps, request, reply)
         );
-        // The agent default sits beside the executor profiles it is resolved with.
-        await app.register(agentDefaultRoutes({ orgs }));
     };

@@ -1,8 +1,10 @@
+import { renderHook } from '@testing-library/react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useStaleModelReset } from '../src/components/ModelCombobox.js';
+import type { ProviderConnectionMeta } from '@factory-ai/core';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
-import type { ModelSetupView } from '../src/api/useModelSetup.js';
 import { readReadyDraft, writeReadyDraft } from '../src/onboarding/ready-draft.js';
 import { initialComposerState } from '../src/task-composer.js';
 import { queuedTask } from '../src/use-composer-draft.js';
@@ -13,6 +15,7 @@ import {
     mockedActivityOf,
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
+import { workspaceReads } from './provider-fixtures.js';
 import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
 
 /**
@@ -43,28 +46,47 @@ const profileWorkspace: WorkspacePayload = {
     ],
     orgExecutors: [],
     defaultExecutor: { scope: 'user', name: 'e2e-executor' },
+    defaults: { userExecutorId: null, orgExecutorId: null },
 };
 
-const agentDefaultWorkspace: WorkspacePayload = {
-    executors: [],
-    orgExecutors: [],
-    defaultExecutor: null,
-    agentDefault: { agentType: 'claude-code', model: 'claude-sonnet-5-5', from: 'personal' },
+/** A default executor of the member's on a connection of `provider`: what the composer derives the curated models from. */
+const executorOn = (
+    provider: 'anthropic' | 'openrouter',
+    agentType: 'claude-code' | 'opencode'
+): { workspace: WorkspacePayload; connections: ProviderConnectionMeta[] } => {
+    const connection = { id: `${provider}-connection`, name: provider, provider, scope: 'personal' as const };
+    const name = `${provider}-default`;
+    return {
+        workspace: {
+            executors: [
+                {
+                    id: '55555555-5555-4555-8555-555555555555',
+                    name,
+                    type: agentType,
+                    createdAt: CREATED,
+                    suspended: false,
+                    gateFixRounds: 3,
+                    providerConnectionId: connection.id,
+                    providerConnectionName: connection.name,
+                    providerConnectionProvider: connection.provider,
+                    providerConnectionScope: connection.scope,
+                },
+            ],
+            orgExecutors: [],
+            defaultExecutor: { scope: 'user', name },
+            defaults: { userExecutorId: null, orgExecutorId: null },
+        },
+        connections: [{ ...connection, baseUrl: null, hasKey: true, cantRun: null }],
+    };
 };
-
-const setup: ModelSetupView = {
-    platform: false,
-    org: null,
-    personal: { provider: 'anthropic', agentType: 'claude-code', model: 'claude-sonnet-5-5', keyNames: [] },
-    effective: 'personal',
-};
+const setup = executorOn('anthropic', 'claude-code');
 
 function openComposer(workspace: WorkspacePayload) {
     const calls = stubFetch((call) => {
-        if (call.url === '/api/workspace') return workspace;
+        const read = workspaceReads(call, workspace);
+        if (read !== undefined) return read;
         if (call.url === '/api/repos') return repos;
         if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
-        if (call.url === '/api/model-setup') return setup;
         if (call.method === 'POST' && call.url === '/api/jobs') {
             return { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
         }
@@ -100,22 +122,6 @@ describe('the new-task Model control', () => {
         await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${LAUNCHED_ID}`));
         expect(launched()).toHaveLength(1);
         expect(launched()[0]).not.toHaveProperty('model');
-    });
-
-    it("is prefilled from the agent default's model and offers the provider's models", async () => {
-        const user = userEvent.setup();
-        const { launched } = openComposer(agentDefaultWorkspace);
-        await screen.findByLabelText('What should the agent do?');
-        await waitFor(() =>
-            expect(modelPicker().getAttribute('aria-label')).toBe('Model: Default (claude-sonnet-5-5)')
-        );
-        await user.click(modelPicker());
-        const list = await screen.findByRole('listbox');
-        await user.click(await within(list).findByRole('option', { name: 'claude-opus-5-5' }));
-        expect(modelPicker().getAttribute('aria-label')).toBe('Model: claude-opus-5-5');
-        await launch(user, 'fix the login crash');
-        await waitFor(() => expect(launched()).toHaveLength(1));
-        expect((launched()[0] as { model?: string }).model).toBe('claude-opus-5-5');
     });
 
     it('takes a typed model name the list does not offer', async () => {
@@ -158,12 +164,12 @@ describe('the follow-up Model control', () => {
         stubObjectUrls();
     });
 
-    function thread(over: Partial<ThreadJob>, answers: { setup?: ModelSetupView; workspace?: WorkspacePayload } = {}) {
+    function thread(over: Partial<ThreadJob>) {
         const jobs = authoredBy(missingSummaryThread, LOCAL_AUTHOR).map((j) => ({ ...j, ...over }));
         const calls = stubFetch((call: FetchCall) => {
             if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
-            if (call.url === '/api/model-setup') return answers.setup ?? setup;
-            if (call.url === '/api/workspace' && answers.workspace) return answers.workspace;
+            const read = workspaceReads(call, setup.workspace, setup.connections);
+            if (read !== undefined) return read;
             if (call.method === 'POST' && /\/follow-up$/.test(call.url)) return { status: 201, body: { id: SENT_ID } };
             const match = /\/api\/jobs\/([^/]+)\/(thread|activity)/.exec(call.url);
             if (match && jobs.some((j) => j.id === match[1]))
@@ -194,54 +200,19 @@ describe('the follow-up Model control', () => {
         await screen.findByLabelText('Ask for a follow-up');
         expect(modelPicker().getAttribute('aria-label')).toBe('Model: claude-haiku-5-5');
         await user.click(modelPicker());
-        await user.click(
-            await within(await screen.findByRole('listbox')).findByRole('option', { name: 'claude-opus-5-5' })
-        );
+        await user.type(await screen.findByRole('combobox', { name: 'Search model' }), 'claude-opus-5-5{Enter}');
         await send(user);
         await waitFor(() => expect(sent()).toHaveLength(1));
         expect((sent()[0] as { model?: string }).model).toBe('claude-opus-5-5');
     });
 
-    /** An OpenRouter key: Claude Code runs its Anthropic models only, OpenCode any. */
-    const openRouter: ModelSetupView = {
-        ...setup,
-        personal: {
-            provider: 'openrouter',
-            agentType: 'claude-code',
-            model: 'anthropic/claude-sonnet-5.5',
-            keyNames: [],
-        },
-    };
-    const offered = async (user: ReturnType<typeof userEvent.setup>) => {
+    it('offers no curated models on a thread without a connection', async () => {
+        const user = userEvent.setup();
+        thread({ executor: null, agentModel: 'claude-sonnet-5-5' });
         await screen.findByLabelText('Ask for a follow-up');
         await user.click(modelPicker());
-        const options = within(await screen.findByRole('listbox')).getAllByRole('option');
-        return options.map((option) => option.textContent);
-    };
-
-    it("offers only the thread's agent's models: a Claude Code agent default on OpenRouter", async () => {
-        const user = userEvent.setup();
-        thread(
-            { executor: null, agentType: 'claude-code', agentModel: 'anthropic/claude-sonnet-5.5' },
-            { setup: openRouter }
-        );
-        const models = await offered(user);
-        expect(models).toContain('anthropic/claude-opus-5.5');
-        expect(models).not.toContain('openai/gpt-5.1');
-    });
-
-    it("offers only the profile's agent's models on a profile thread", async () => {
-        const user = userEvent.setup();
-        thread(
-            { executor: 'e2e-executor', executorScope: 'user', agentType: null, agentModel: null },
-            { setup: openRouter, workspace: profileWorkspace }
-        );
-        await screen.findByLabelText('Ask for a follow-up');
-        await user.click(modelPicker());
-        const list = await screen.findByRole('listbox');
-        await within(list).findByRole('option', { name: 'anthropic/claude-opus-5.5' });
-        // The profile's type lands with the workspace poll; the open list follows it.
-        await waitFor(() => expect(within(list).queryByRole('option', { name: 'openai/gpt-5.1' })).toBeNull());
+        const options = within(await screen.findByRole('listbox')).queryAllByRole('option');
+        expect(options.map((option) => option.textContent)).not.toContain('claude-opus-5-5');
     });
 });
 
@@ -261,14 +232,15 @@ describe('the Model chip follows the selected executor connection', () => {
         ],
         orgExecutors: [],
         defaultExecutor: { scope: 'user', name: 'plain' },
+        defaults: { userExecutorId: null, orgExecutorId: null },
     };
 
     function board(models: unknown, workspace: WorkspacePayload = routedWorkspace) {
         const calls = stubFetch((call) => {
-            if (call.url === '/api/workspace') return workspace;
+            const read = workspaceReads(call, workspace);
+            if (read !== undefined) return read;
             if (call.url === '/api/repos') return repos;
             if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
-            if (call.url === '/api/model-setup') return setup;
             if (call.url === `/api/provider-connections/${CONNECTION}/models`) return models;
             if (call.method === 'POST' && call.url === '/api/jobs') {
                 return { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
@@ -303,8 +275,8 @@ describe('the Model chip follows the selected executor connection', () => {
         renderApp('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
 
-        // The default executor has no connection: today's curated list, and no connection read at all.
-        expect(await offeredModels(user)).toContain('claude-opus-5-5');
+        // The default executor has no connection: typing only, no curated list, and no connection read at all.
+        expect(await offeredModels(user)).toEqual(['Default']);
         expect(modelReads()).toHaveLength(0);
         await user.keyboard('{Escape}');
 
@@ -320,6 +292,16 @@ describe('the Model chip follows the selected executor connection', () => {
             expect(models).not.toContain('claude-opus-5-5');
         });
         expect(modelReads()).toHaveLength(1);
+    });
+
+    it('offers no curated models without a connection, only typing', async () => {
+        const user = userEvent.setup();
+        board({ state: 'listed', models: [] });
+        renderApp('/tasks/new');
+        await screen.findByLabelText('What should the agent do?');
+        expect(await offeredModels(user)).toEqual(['Default']);
+        await user.type(screen.getByRole('combobox', { name: 'Search model' }), 'typed-model');
+        expect(await screen.findByRole('option', { name: 'Use “typed-model”' })).toBeTruthy();
     });
 
     it('manual model entry survives unsupported or failed discovery', async () => {
@@ -356,6 +338,94 @@ describe('the Model chip follows the selected executor connection', () => {
         await user.keyboard('{Escape}');
     });
 
+    describe('switching to an executor on another connection', () => {
+        const OTHER = '55555555-5555-4555-8555-555555555555';
+        const other = {
+            providerConnectionId: OTHER,
+            providerConnectionName: 'Other key',
+            providerConnectionProvider: 'anthropic' as const,
+            providerConnectionScope: 'org' as const,
+            configOverridesConnection: false,
+        };
+        const twoConnections: WorkspacePayload = {
+            ...routedWorkspace,
+            executors: [
+                ...routedWorkspace.executors,
+                {
+                    ...profileWorkspace.executors[0]!,
+                    id: '66666666-6666-4666-8666-666666666666',
+                    name: 'other',
+                    ...other,
+                },
+            ],
+        };
+        const answers = (lists: Record<string, unknown>) => {
+            const calls = stubFetch((call) => {
+                if (call.url === '/api/workspace') return twoConnections;
+                if (call.url === '/api/repos') return repos;
+                if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
+                for (const [id, body] of Object.entries(lists)) {
+                    if (call.url === `/api/provider-connections/${id}/models`) return body;
+                }
+                if (call.method === 'POST' && call.url === '/api/jobs') {
+                    return { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
+                }
+            });
+            return () => calls.filter((c) => c.method === 'POST' && c.url === '/api/jobs').map((c) => c.body);
+        };
+        const pickOn = async (user: ReturnType<typeof userEvent.setup>, executor: string, model: string) => {
+            await pickExecutor(user, executor);
+            await user.click(modelPicker());
+            await user.type(screen.getByRole('combobox', { name: 'Search model' }), `${model}{Enter}`);
+            expect(modelPicker().getAttribute('aria-label')).toBe(`Model: ${model}`);
+        };
+
+        it('resets to Default when the new connection does not list the picked model', async () => {
+            const user = userEvent.setup();
+            const launched = answers({
+                [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
+                [OTHER]: { state: 'listed', models: ['claude-other-1'] },
+            });
+            renderApp('/tasks/new');
+            await screen.findByLabelText('What should the agent do?');
+            await pickOn(user, 'routed', 'claude-live-1');
+            await pickExecutor(user, 'other');
+            await waitFor(() => expect(modelPicker().getAttribute('aria-label')).toBe('Model: Default'));
+            await launch(user, 'fix the login crash');
+            await waitFor(() => expect(launched()).toHaveLength(1));
+            expect(launched()[0]).not.toHaveProperty('model');
+        });
+
+        it('keeps the model when the new connection lists it too', async () => {
+            const user = userEvent.setup();
+            answers({
+                [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
+                [OTHER]: { state: 'listed', models: ['claude-live-1', 'claude-other-1'] },
+            });
+            renderApp('/tasks/new');
+            await screen.findByLabelText('What should the agent do?');
+            await pickOn(user, 'routed', 'claude-live-1');
+            await pickExecutor(user, 'other');
+            await screen.findByRole('button', { name: /^Executor.*other/ });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(modelPicker().getAttribute('aria-label')).toBe('Model: claude-live-1');
+        });
+
+        it('keeps a typed model when the new connection does not list models', async () => {
+            const user = userEvent.setup();
+            answers({
+                [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
+                [OTHER]: { state: 'unsupported' },
+            });
+            renderApp('/tasks/new');
+            await screen.findByLabelText('What should the agent do?');
+            await pickOn(user, 'routed', 'my-hand-typed-model');
+            await pickExecutor(user, 'other');
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(modelPicker().getAttribute('aria-label')).toBe('Model: my-hand-typed-model');
+        });
+    });
+
     it('offers a follow-up on a connection thread that connection’s models', async () => {
         const user = userEvent.setup();
         board({ state: 'listed', models: ['claude-live-1'] });
@@ -368,8 +438,8 @@ describe('the Model chip follows the selected executor connection', () => {
         }));
         stubFetch((call: FetchCall) => {
             if (call.url === '/api/auth/me') return OPEN_BOARD_SESSION;
-            if (call.url === '/api/model-setup') return setup;
-            if (call.url === '/api/workspace') return routedWorkspace;
+            const read = workspaceReads(call, routedWorkspace);
+            if (read !== undefined) return read;
             if (call.url === `/api/provider-connections/${CONNECTION}/models`) {
                 return { state: 'listed', models: ['claude-live-1'] };
             }
@@ -389,5 +459,40 @@ describe('the Model chip follows the selected executor connection', () => {
                     .map((option) => option.textContent)
             ).toContain('claude-live-1')
         );
+    });
+});
+
+describe('the stale-model reset the follow-up shares with the composer', () => {
+    const listed = (...models: string[]) => ({ connectionId: 'b', listed: models });
+    const run = (initial: { connectionId: string | null; listed: readonly string[] | null }, picked: string) => {
+        const reset = vi.fn();
+        const hook = renderHook(({ choices }) => useStaleModelReset(choices, picked, reset), {
+            initialProps: { choices: initial },
+        });
+        return { reset, change: (choices: typeof initial) => hook.rerender({ choices }) };
+    };
+
+    it('resets once the new connection’s confirmed list lacks the pick, not while it loads', () => {
+        const { reset, change } = run({ connectionId: 'a', listed: ['m1'] }, 'm1');
+        change({ connectionId: 'b', listed: null });
+        expect(reset).not.toHaveBeenCalled();
+        change(listed('m2'));
+        expect(reset).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a pick the new list has, and one never judged on the same connection', () => {
+        const kept = run({ connectionId: 'a', listed: ['m1'] }, 'm1');
+        kept.change({ connectionId: 'b', listed: null });
+        kept.change(listed('m1', 'm2'));
+        const same = run({ connectionId: 'a', listed: ['m2'] }, 'm1');
+        same.change({ connectionId: 'a', listed: ['m3'] });
+        expect(kept.reset).not.toHaveBeenCalled();
+        expect(same.reset).not.toHaveBeenCalled();
+    });
+
+    it('treats a read that failed or is unsupported as unconfirmed', () => {
+        const { reset, change } = run({ connectionId: 'a', listed: ['m1'] }, 'typed');
+        change({ connectionId: 'b', listed: null });
+        expect(reset).not.toHaveBeenCalled();
     });
 });

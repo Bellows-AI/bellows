@@ -1,5 +1,5 @@
 import type { Sql } from 'postgres';
-import { modelKeyRequired } from '@factory-ai/core';
+import { modelKeyRequired, subscriptionTokenAllowed } from '@factory-ai/core';
 import { orgSql } from './db/org-sql.js';
 import { createArtifactStore, type ArtifactStore } from './artifacts/artifact-store.js';
 import { createAttachmentRows } from './attachments/attachment-rows.js';
@@ -23,7 +23,7 @@ import { createJobStore } from './db/jobs/job-store.js';
 import type { ClaimObserver } from './db/jobs/job-store-admission.js';
 import type { JobStore } from './db/jobs/job-store-types.js';
 import { storedRepoNames } from './db/stored-repos.js';
-import { createModelSetupStore, type ModelSetupStore } from './db/model-setup-store.js';
+import { createProviderSetupStore, type ProviderSetupStore } from './db/provider-setup-store.js';
 import { MAX_EXECUTORS_PER_ORG, MAX_EXECUTORS_PER_USER } from './routes/executor-fields.js';
 import { createUserExecutorStore, type UserExecutorStore } from './db/user-executor-store.js';
 import {
@@ -107,8 +107,8 @@ export interface OrgRuntime {
     /** The org's installation mint, behind the runner GitHub credential route; absent offline or uninstalled. */
     githubToken?: InstallationTokenProvider | undefined;
     userExecutors?: UserExecutorStore | undefined;
-    /** The model setup command (170): a connection, its executor and the default in one transaction; present with the other stores. */
-    modelSetup?: ModelSetupStore | undefined;
+    /** The provider setup command (170, 173): a connection, its executor and the default in one transaction; present with the other stores. */
+    providerSetup?: ProviderSetupStore | undefined;
     /** The org's notification subscriptions (103); present with the other stores. */
     notificationSubscriptions?: NotificationSubscriptionStore | undefined;
     /** The org's notification outbox (104); present with the other stores. */
@@ -202,7 +202,7 @@ function buildOrgStores({
     connectionGrants: ConnectionGrants;
     providerConnections: ProviderConnectionStore;
     userExecutors: UserExecutorStore;
-    modelSetup: ModelSetupStore;
+    providerSetup: ProviderSetupStore;
     notificationSubscriptions: NotificationSubscriptionStore;
     notificationOutbox: NotificationOutboxStore;
     prs: PrLifecycleStore;
@@ -214,14 +214,15 @@ function buildOrgStores({
     const envVars = createEnvVarStore({ sql, orgId, ready, secrets, secretLog });
     const connections = createConnectionStore({ sql, orgId, ready });
     const connectionGrants = createConnectionGrants({ sql, orgId, ready });
-    const providerConnections = createProviderConnectionStore({ sql, orgId, ready, secrets, secretLog });
-    const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog });
-    const modelSetup = createModelSetupStore({
-        sql,
-        orgId,
-        ready,
-        secrets,
-        secretLog,
+    const { deploymentMode, cloudSubscriptionOrgIds } = config;
+    const subscriptionAllowed = subscriptionTokenAllowed(config, orgId);
+    const providerConnections = createProviderConnectionStore({
+        ...{ sql, orgId, ready, secrets, secretLog },
+        ...{ deploymentMode, cloudSubscriptionOrgIds },
+    });
+    const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog, subscriptionAllowed });
+    const providerSetup = createProviderSetupStore({
+        ...{ sql, orgId, ready, secrets, secretLog, subscriptionAllowed },
         executorLimits: { org: MAX_EXECUTORS_PER_ORG, personal: MAX_EXECUTORS_PER_USER },
     });
     const notificationSubscriptions = createNotificationSubscriptionStore({ sql, orgId, ready, secrets, secretLog });
@@ -252,7 +253,6 @@ function buildOrgStores({
         batches: config.batches.enabled,
         deploymentMode: config.deploymentMode,
         cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
-        platformModelProvided: config.platformModelProvided,
         ...(claimMetrics ? { metrics: claimMetrics } : {}),
         ...(orgKey ? { orgKey } : {}),
     });
@@ -320,14 +320,14 @@ function buildOrgStores({
         connectionGrants,
         providerConnections,
         userExecutors,
-        modelSetup,
+        providerSetup,
         notificationSubscriptions,
         notificationOutbox,
         prs,
         jobs,
         workflows,
         commerce: config.commerce.enabled ? createCommerceStore({ sql, orgId, ready }) : undefined,
-        modelRequired: modelKeyRequired(config.deploymentMode, config.platformModelProvided),
+        modelRequired: modelKeyRequired(config.deploymentMode),
     };
 }
 
@@ -342,7 +342,7 @@ async function attachOrgStores(runtime: OrgRuntime, stores: Awaited<ReturnType<t
     runtime.connectionGrants = stores.connectionGrants;
     runtime.providerConnections = stores.providerConnections;
     runtime.userExecutors = stores.userExecutors;
-    runtime.modelSetup = stores.modelSetup;
+    runtime.providerSetup = stores.providerSetup;
     runtime.notificationSubscriptions = stores.notificationSubscriptions;
     runtime.notificationOutbox = stores.notificationOutbox;
     runtime.jobs = stores.jobs;

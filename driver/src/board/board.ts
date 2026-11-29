@@ -104,6 +104,11 @@ export interface BoardJob extends ClaimSkills {
      */
     executorRefusal: string | null;
     /**
+     * Whether the key in the agent's auth slot came from exactly one provider connection: only then is a provider's
+     * auth refusal of it handed back as a key-rejected interruption; otherwise it is an ordinary failure.
+     */
+    providerKeyFromConnection: boolean;
+    /**
      * The runner class this task runs in (`runner-classes.ts`); null (or absent) is the driver's
      * default. A name the driver does not declare fails the task `config` before anything launches,
      * unless a surviving group is adopted or taken over.

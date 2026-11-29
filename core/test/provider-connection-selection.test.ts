@@ -5,14 +5,18 @@ import {
     claimCredentialEnv,
     OPENROUTER_ANTHROPIC_BASE_URL,
     openRouterClaudeWiring,
-    connectionOpenCodeProvider,
     hasModelKey,
     MODEL_PROVIDERS,
     modelFitsProvider,
     PROVIDER_AGENTS,
     providerSupportsAgent,
 } from '../src/model-providers.js';
-import { connectionModelRefusal, connectionSelectionRefusal } from '../src/provider-connections.js';
+import {
+    connectionModelRefusal,
+    connectionSelectionRefusal,
+    providerCantRunReason,
+    keyRejectedMessageOf,
+} from '../src/provider-connections.js';
 
 describe('providerSupportsAgent', () => {
     it('is exactly the PROVIDER_AGENTS matrix, for every provider and executor type', () => {
@@ -134,18 +138,6 @@ describe('applyConnectionLayer', () => {
     });
 });
 
-describe('connectionOpenCodeProvider', () => {
-    it('renders a provider block referencing the key by env name, only for a custom endpoint', () => {
-        expect(connectionOpenCodeProvider('openai', null)).toBeNull();
-        expect(connectionOpenCodeProvider('openai', 'https://gw.example/v1')).toEqual({
-            provider: { openai: { options: { baseURL: 'https://gw.example/v1', apiKey: '{env:OPENAI_API_KEY}' } } },
-        });
-        expect(connectionOpenCodeProvider('litellm', 'https://gw.example')).toEqual({
-            provider: { anthropic: { options: { baseURL: 'https://gw.example', apiKey: '{env:ANTHROPIC_API_KEY}' } } },
-        });
-    });
-});
-
 describe('hasModelKey with a connection', () => {
     it('counts a compatible connection as the model key', () => {
         expect(hasModelKey([], {}, CLAUDE_CODE, 'anthropic')).toBe(true);
@@ -157,8 +149,9 @@ describe('hasModelKey with a connection', () => {
         expect(hasModelKey([], {}, OPENCODE, null)).toBe(false);
     });
 
-    it('lets a pasted Claude Code settings env clear the connection key', () => {
-        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(false);
+    it('does not let a pasted Claude Code settings env clear the connection key: it is generated over it', () => {
+        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(true);
+        expect(hasModelKey([], { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, null)).toBe(false);
     });
 });
 
@@ -199,9 +192,9 @@ describe('OpenRouter wiring on a selected connection endpoint', () => {
 });
 
 describe('hasModelKey judges the env the connection layer leaves', () => {
-    it('does not count an ambient key the connection replaces when the settings clear the connection key', () => {
+    it('does not count an ambient key the connection replaces; the connection key itself stays', () => {
         const config = { env: { ANTHROPIC_API_KEY: '' } };
-        expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, 'anthropic')).toBe(false);
+        expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, 'anthropic')).toBe(true);
         // Without a connection the ambient OpenRouter key is a model key, as before.
         expect(hasModelKey(['OPENROUTER_API_KEY'], config, CLAUDE_CODE, null)).toBe(true);
     });
@@ -214,6 +207,54 @@ describe('hasModelKey judges the env the connection layer leaves', () => {
             baseUrl: null,
         });
         expect(Object.keys(env)).toEqual(['ANTHROPIC_API_KEY']);
-        expect(hasModelKey(names, { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(false);
+        expect(hasModelKey(names, { env: { ANTHROPIC_API_KEY: '' } }, CLAUDE_CODE, 'anthropic')).toBe(true);
+    });
+});
+
+describe('providerCantRunReason', () => {
+    const cloud = { deploymentMode: 'cloud', cloudSubscriptionOrgIds: new Set(['exempt']) } as const;
+    const selfHosted = { deploymentMode: 'self-hosted', cloudSubscriptionOrgIds: new Set<string>() } as const;
+    const live = { deactivatedAt: null, provider: 'subscription' } as const;
+
+    it('is null for a provider that can run', () => {
+        expect(providerCantRunReason({ deactivatedAt: null, provider: 'anthropic' }, cloud, 'o')).toBeNull();
+        expect(providerCantRunReason(live, selfHosted, 'o')).toBeNull();
+        expect(providerCantRunReason(live, cloud, 'exempt')).toBeNull();
+    });
+
+    it('names a subscription in a non-exempt cloud org as not allowed', () => {
+        expect(providerCantRunReason(live, cloud, 'o')).toBe('not_allowed');
+    });
+
+    it('names a deactivated connection, ahead of the policy', () => {
+        const off = { deactivatedAt: '2026-11-28T00:00:00Z', provider: 'subscription' } as const;
+        expect(providerCantRunReason({ ...off, provider: 'anthropic' }, selfHosted, 'o')).toBe('deactivated');
+        expect(providerCantRunReason(off, cloud, 'o')).toBe('deactivated');
+    });
+
+    it('names a rejected key, behind deactivation and the policy', () => {
+        const rejected = { deactivatedAt: null, provider: 'anthropic', keyRejectedAt: '2026-11-28T00:00:00Z' } as const;
+        expect(providerCantRunReason(rejected, selfHosted, 'o')).toBe('key_rejected');
+        expect(providerCantRunReason({ ...rejected, deactivatedAt: '2026-11-28T00:00:00Z' }, selfHosted, 'o')).toBe(
+            'deactivated'
+        );
+        expect(providerCantRunReason({ ...rejected, provider: 'subscription' }, cloud, 'o')).toBe('not_allowed');
+        expect(providerCantRunReason({ ...rejected, keyRejectedAt: null }, selfHosted, 'o')).toBeNull();
+    });
+});
+
+describe('keyRejectedMessageOf', () => {
+    it('keeps the provider sentence, one line, capped', () => {
+        expect(keyRejectedMessageOf('invalid x-api-key\n')).toBe('invalid x-api-key');
+        expect(keyRejectedMessageOf('x'.repeat(500)).length).toBeLessThanOrEqual(200);
+    });
+
+    it('redacts an echoed key, an email and an organization id, and falls back when nothing is left', () => {
+        const out = keyRejectedMessageOf(
+            'Incorrect API key provided: sk-proj-abc123***xyz9 for ana@example.com in org-AbC123 (aaaaaaaaaaaaaaaaaaaaaaaaaaaa)'
+        );
+        expect(out).not.toMatch(/sk-proj|ana@|org-AbC|aaaaaaaa/);
+        expect(out).toContain('Incorrect API key provided');
+        expect(keyRejectedMessageOf('   ')).toBe('The provider refused the key.');
     });
 });

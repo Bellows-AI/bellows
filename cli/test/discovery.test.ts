@@ -74,8 +74,24 @@ describe('bellows executor list', () => {
         expect(await run(['executor', 'list', '--json'], io)).toBe(0);
 
         expect(JSON.parse(out.join('')).data.executors).toEqual([
-            { scope: 'user', name: 'mine', type: 'claude', runnerClass: null, suspended: false, default: true },
-            { scope: 'org', name: 'team', type: 'claude', runnerClass: null, suspended: true, default: false },
+            {
+                scope: 'user',
+                name: 'mine',
+                type: 'claude',
+                model: null,
+                runnerClass: null,
+                suspended: false,
+                default: true,
+            },
+            {
+                scope: 'org',
+                name: 'team',
+                type: 'claude',
+                model: null,
+                runnerClass: null,
+                suspended: true,
+                default: false,
+            },
         ]);
     });
 
@@ -90,6 +106,27 @@ describe('bellows executor list', () => {
         expect(human.out.join('')).toBe(
             'user  mine  claude  active  default\norg  team  claude  class builds  active\n'
         );
+    });
+
+    it('shows each profile’s configured model, and nothing for one that names none', async () => {
+        const fixture = workspace({ orgExecutors: [{ name: 'team', type: 'claude', model: 'claude-sonnet-5-5' }] });
+        const human = harness({ '/api/workspace': () => json(fixture) });
+        expect(await run(['executor', 'list'], human.io)).toBe(0);
+        expect(human.out.join('')).toContain('org  team  claude  model claude-sonnet-5-5  active');
+        expect(human.out.join('')).toContain('user  mine  claude  active');
+    });
+
+    it('shows why the provider migration suspended a row', async () => {
+        const reason = 'No provider could be determined for this executor.';
+        const fixture = workspace({
+            orgExecutors: [{ name: 'team', type: 'claude', suspended: true, suspendedReason: reason }],
+        });
+        const human = harness({ '/api/workspace': () => json(fixture) });
+        expect(await run(['executor', 'list'], human.io)).toBe(0);
+        expect(human.out.join('')).toContain(`org  team  claude  suspended  reason: ${reason}`);
+        const machine = harness({ '/api/workspace': () => json(fixture) });
+        expect(await run(['executor', 'list', '--json'], machine.io)).toBe(0);
+        expect(JSON.parse(machine.out.join('')).data.executors[1]).toMatchObject({ suspendedReason: reason });
     });
 
     it('renders the human form and an empty state', async () => {

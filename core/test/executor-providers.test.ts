@@ -3,12 +3,13 @@ import { CLAUDE_CODE, OPENCODE } from '../src/executors.js';
 import {
     EXECUTOR_PROVIDER_AGENTS,
     EXECUTOR_PROVIDERS,
-    customProviderId,
     guidedExecutorConfig,
     isExecutorProvider,
     type ExecutorProvider,
 } from '../src/executor-providers.js';
-import { missingProviderSecretMessage, resolveProviderReferences } from '../src/model-providers.js';
+import { customProviderId } from '../src/openai-compatible.js';
+import { resolveConfigReferences } from '../src/applied-executor-config.js';
+import { missingProviderSecretMessage } from '../src/model-providers.js';
 
 /**
  * The executor guided setup's provider catalog and the config it generates : one list the
@@ -17,7 +18,7 @@ import { missingProviderSecretMessage, resolveProviderReferences } from '../src/
  */
 
 describe('the executor provider catalog', () => {
-    it('offers the model-setup providers a profile can carry, plus the OpenAI-compatible endpoint', () => {
+    it('offers the provider-step providers a profile can carry, plus the OpenAI-compatible endpoint', () => {
         expect(EXECUTOR_PROVIDERS).toEqual(['anthropic', 'openrouter', 'openai', 'litellm', 'openai-compatible']);
     });
 
@@ -197,7 +198,7 @@ describe('guidedExecutorConfig', () => {
     });
 });
 
-describe('resolveProviderReferences', () => {
+describe('resolveConfigReferences on a custom provider key', () => {
     const endpoint = {
         provider: {
             'vllm-internal': {
@@ -208,9 +209,12 @@ describe('resolveProviderReferences', () => {
         },
         model: 'vllm-internal/llama-3',
     };
+    const resolve = (config: Record<string, unknown>, env: Record<string, string> | undefined) =>
+        resolveConfigReferences(config, { env, providerKey: () => undefined });
+    const names = (missing: { name: string }[]) => missing.map((m) => m.name);
 
     it('replaces a custom provider key that names an env value with the value itself', () => {
-        const { config, missing } = resolveProviderReferences(endpoint, { GATEWAY_KEY: 'sk-org-secret' });
+        const { config, missing } = resolve(endpoint, { GATEWAY_KEY: 'sk-org-secret' });
         expect(missing).toEqual([]);
         expect((config as typeof endpoint).provider['vllm-internal'].options).toEqual({
             baseURL: 'https://vllm.internal/v1',
@@ -220,29 +224,28 @@ describe('resolveProviderReferences', () => {
 
     it('stacks like the claim does: a higher scope wins the name', () => {
         // One env, already stacked by the caller — the same map `stackEnv` produced.
-        const { config } = resolveProviderReferences(endpoint, { GATEWAY_KEY: 'repo-value' });
+        const { config } = resolve(endpoint, { GATEWAY_KEY: 'repo-value' });
         expect((config as typeof endpoint).provider['vllm-internal'].options.apiKey).toBe('repo-value');
     });
 
     it('reports a name no scope holds, and leaves the config for the refusal', () => {
-        const { missing } = resolveProviderReferences(endpoint, { OTHER: 'x' });
-        expect(missing).toEqual(['GATEWAY_KEY']);
-        const { missing: withNone } = resolveProviderReferences(endpoint, undefined);
-        expect(withNone).toEqual(['GATEWAY_KEY']);
+        expect(names(resolve(endpoint, { OTHER: 'x' }).missing)).toEqual(['GATEWAY_KEY']);
+        expect(names(resolve(endpoint, undefined).missing)).toEqual(['GATEWAY_KEY']);
     });
 
-    it('treats an empty value as unresolved, and leaves everything but a baseURL provider alone', () => {
-        const { missing, config } = resolveProviderReferences(endpoint, { GATEWAY_KEY: '' });
-        expect(missing).toEqual(['GATEWAY_KEY']);
+    it('treats an empty value as unresolved', () => {
+        const { missing, config } = resolve(endpoint, { GATEWAY_KEY: '' });
+        expect(names(missing)).toEqual(['GATEWAY_KEY']);
         expect(config).toEqual(endpoint);
+    });
 
-        const builtin = {
-            provider: { anthropic: { options: { apiKey: '{env:MY_KEY}' } } },
+    it('resolves a reference on a built-in provider too, not only beside a baseURL', () => {
+        const builtin = { provider: { anthropic: { options: { apiKey: '{env:MY_KEY}' } } }, model: 'anthropic/sonnet' };
+        expect(names(resolve(builtin, {}).missing)).toEqual(['MY_KEY']);
+        expect(resolve(builtin, { MY_KEY: 'k' }).config).toEqual({
+            provider: { anthropic: { options: { apiKey: 'k' } } },
             model: 'anthropic/sonnet',
-        };
-        const untouched = resolveProviderReferences(builtin, {});
-        expect(untouched.config).toEqual(builtin);
-        expect(untouched.missing).toEqual([]);
+        });
     });
 
     it('walks arrays and several providers, naming each missing secret once', () => {
@@ -253,8 +256,7 @@ describe('resolveProviderReferences', () => {
                 c: { options: { baseURL: 'https://c.example/v1', apiKey: '{env:FIRST}' } },
             },
         };
-        const { missing } = resolveProviderReferences(two, { FIRST: 'f' });
-        expect(missing).toEqual(['SECOND']);
+        expect(names(resolve(two, { FIRST: 'f' }).missing)).toEqual(['SECOND']);
     });
 });
 

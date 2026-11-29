@@ -517,7 +517,7 @@ async function concludeRunEnd(ctx: AttemptCtx, outcome: RunOutcome): Promise<boo
     const { gateLoss } = ctx.state;
     const decision =
         gateLoss === null
-            ? unreportedDecision(outcome)
+            ? unreportedDecision(outcome, ctx.job.providerKeyFromConnection)
             : interruptDecision(`infrastructure loss: ${gateLoss}`, outcome.exitCode, false, {
                   nodeLoss: outcome.infraNodeLoss === true,
               });

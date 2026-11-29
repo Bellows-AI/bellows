@@ -111,7 +111,7 @@ test('no settings action word wraps at 1024px', async ({ page }) => {
     for (const [path, ready] of [
         ['/settings/organization', 'Organization variables'],
         ['/settings/workspace', 'Workspace variables'],
-        ['/settings/executors', 'My workspace'],
+        ['/settings/providers', 'Providers and executors'],
     ] as const) {
         await page.goto(path);
         await expect(page.getByRole('heading', { name: ready }).first()).toBeVisible({ timeout: 60_000 });

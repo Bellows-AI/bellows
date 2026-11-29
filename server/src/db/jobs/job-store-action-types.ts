@@ -22,7 +22,7 @@ import type {
     UnarchiveResult,
 } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope, ExecutorType } from '@factory-ai/core';
+import type { ExecutorScope } from '@factory-ai/core';
 
 /** The job and thread transitions the board writes: create, follow up, retry, edit, done, stop, remove, waits, reopen, and the worker-initiated suspend and interrupt. */
 export interface JobActionStore {
@@ -51,11 +51,7 @@ export interface JobActionStore {
              * refuses anything outside the pair, and the store stamps the resolved value.
              */
             executorScope?: ExecutorScope;
-            /**
-             * The agent default frozen on a task naming no profile: the agent the claim runs and the model
-             * its config carries. Absent is none. Copied wherever `executor` is; never re-resolved after create.
-             */
-            agentType?: ExecutorType | null;
+            /** The model chosen for the task, over the profile's `config.model`. Absent is none. */
             agentModel?: string | null;
             /**
              * The skills the task selects, names the route validated against the
@@ -314,7 +310,7 @@ export interface JobActionStore {
      * driver, an evicted runner) — queued, or stopped when a Stop got there first — with the
      * segment banked; without it the claim is an adopter's and keeps its lease, `claimSeq` naming
      * the earlier attempt it adopted; the adopting claim's launch becomes `adopted`, linked to that
-     * claim. `refused` says the runner never started. `blocked` (a release only) says the claim waits on a leftover still terminating: it spends no budget, is accepted past a spent one, and defers the next claim `BLOCKED_RETRY_SECONDS`. `requirement` (a release only) says the task waits on a connection it asked for: no budget, accepted past a spent one, no deferral (the open requirement holds the claim). `nodeLoss` (a release only) says the platform took the attempt away (a drained driver, an evicted runner): it spends no `INTERRUPTION_BUDGET`, is accepted past a spent one, and counts against `NODE_LOSS_BUDGET` per `NODE_LOSS_WINDOW_MS` instead. `orgSuspended` (a release only) says the attempt was handed back because its organization is suspended (the heartbeat's `release`): no budget, accepted past a spent one, no deferral (the claim holds a suspended org's rows). `daemonLoss` (a release only) is a dockerd lost under a failed gate: the third consecutive one on is recorded without `nodeLoss` and unrefunded, spending an attempt and `INTERRUPTION_BUDGET` (`REPEATED_DAEMON_LOSS_NOTE`). `exhausted` once `INTERRUPTION_BUDGET` (or, for a node loss, that bound) is spent: nothing
+     * claim. `refused` says the runner never started. `blocked` (a release only) says the claim waits on a leftover still terminating: it spends no budget, is accepted past a spent one, and defers the next claim `BLOCKED_RETRY_SECONDS`. `requirement` (a release only) says the task waits on a connection it asked for: no budget, accepted past a spent one, no deferral (the open requirement holds the claim). `nodeLoss` (a release only) says the platform took the attempt away (a drained driver, an evicted runner): it spends no `INTERRUPTION_BUDGET`, is accepted past a spent one, and counts against `NODE_LOSS_BUDGET` per `NODE_LOSS_WINDOW_MS` instead. `orgSuspended` (a release only) says the attempt was handed back because its organization is suspended (the heartbeat's `release`): no budget, accepted past a spent one, no deferral (the claim holds a suspended org's rows). `providerKeyRejected` (a release only) says the run ended on the provider's auth refusal of its key: the connection its executor selects is marked key-rejected with the message (sanitized), the attempt spends no budget and the task waits queued until the key is replaced or checked; when the board cannot name that connection (or the key was replaced since the run began) it records as an ordinary release. `daemonLoss` (a release only) is a dockerd lost under a failed gate: the third consecutive one on is recorded without `nodeLoss` and unrefunded, spending an attempt and `INTERRUPTION_BUDGET` (`REPEATED_DAEMON_LOSS_NOTE`). `exhausted` once `INTERRUPTION_BUDGET` (or, for a node loss, that bound) is spent: nothing
      * changed, and the caller reports or leaves the attempt as before.
      */
     interrupt(
@@ -330,6 +326,7 @@ export interface JobActionStore {
             nodeLoss?: boolean;
             daemonLoss?: boolean;
             orgSuspended?: boolean;
+            providerKeyRejected?: { message: string };
         }
     ): Promise<SuspendResult | { result: 'exhausted' }>;
 }

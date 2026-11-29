@@ -228,12 +228,14 @@ export {
     CLOUD_CREDENTIAL_MESSAGE,
     CREDENTIAL_REDIRECTS,
     credentialRedirectMessage,
+    credentialsIn,
     DEPLOYMENT_MODES,
     ENV_SUBSTITUTION,
     forbiddenCredentialIn,
     isCredentialKey,
     isCredentialRedirectMessage,
     platformCredentialBlanks,
+    PROVIDER_SUBSTITUTION,
     redirectsPlatformCredential,
     SELF_HOSTED,
     STORED_CREDENTIAL_PREFIX,
@@ -241,18 +243,37 @@ export {
 } from './deployment-mode.js';
 export type { ErrorCode } from './error-codes.js';
 export { ERROR_CODES } from './error-codes.js';
-export type { AgentProvider, ConnectionCredential, ModelProvider } from './model-providers.js';
+export type { AppliedFields, NameSource, ReferencedName, UsedName } from './applied-executor-config.js';
 export {
-    AGENT_PROVIDERS,
+    appliedExecutorConfig,
+    claudeEnvNameMessage,
+    claudeReferencePlacementMessage,
+    claudeStoredPlacementMessage,
+    CONFIG_DEPTH_MESSAGE,
+    ConfigDepthError,
+    executorConfigRefusal,
+    malformedReferenceMessage,
+    MAX_CONFIG_DEPTH,
+    MAX_PROVIDER_REFERENCES,
+    missingProviderKeyMessage,
+    NAME_SOURCES,
+    ownExecutorKeys,
+    referencedNames,
+    resolveConfigReferences,
+    routeClaudeSecrets,
+    tooManyProviderReferencesMessage,
+    unavailableProviderKeyMessage,
+    unreadableProviderKeyMessage,
+} from './applied-executor-config.js';
+export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } from './model-providers.js';
+export {
     applyConnectionLayer,
     CLAUDE_CODE_CREDENTIAL_NAMES,
     claimCredentialEnv,
-    connectionOpenCodeProvider,
     claudeCodeCredentialScope,
     currentProvider,
     hasModelKey,
     inferProvider,
-    isAgentProvider,
     isModelProvider,
     missingProviderSecretMessage,
     MODEL_PROVIDERS,
@@ -262,29 +283,30 @@ export {
     normalizeModelId,
     OPENROUTER_ANTHROPIC_BASE_URL,
     openRouterClaudeWiring,
-    PLATFORM_PROVIDER,
     PROVIDER_AGENTS,
     PROVIDER_BASE_URL_ENV,
     PROVIDER_ENV,
     providerAvailable,
     providerEnvNames,
+    providerRequiresBaseUrl,
     providerSupportsAgent,
-    resolveProviderReferences,
     stackClaudeCodeEnv,
 } from './model-providers.js';
 export type { ExecutorProvider } from './executor-providers.js';
 export {
-    customProviderId,
     EXECUTOR_PROVIDER_AGENTS,
     EXECUTOR_PROVIDERS,
     guidedExecutorConfig,
     isExecutorProvider,
-    OPENAI_COMPATIBLE_NPM,
 } from './executor-providers.js';
+export { customProviderId, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
 export type {
     ConnectionRefusalReason,
+    CantRun,
     ConnectionSelectionRefusal,
     ExecutorConnectionFields,
+    ProviderCantRunReason,
+    ProviderHold,
     ProviderConnectionMeta,
     SelectedConnection,
     ProviderConnectionModels,
@@ -295,6 +317,13 @@ export {
     connectionSelectionRefusal,
     executorConnectionFields,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
+    PROVIDER_CANT_RUN_MESSAGE,
+    providerHoldOf,
+    providerCantRunReason,
+    keyRejectedMessageOf,
+    KEY_REJECTED_FALLBACK_MESSAGE,
+    KEY_REJECTED_MESSAGE_MAX,
+    cantRunUnder,
 } from './provider-connections.js';
 export type { JobMode } from './job-mode.js';
 export { JOB_MODES, OBJECTIVE_MODE, WORKFLOW_MODE } from './job-mode.js';

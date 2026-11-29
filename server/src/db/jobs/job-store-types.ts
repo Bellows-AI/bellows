@@ -5,7 +5,7 @@
  * behavior is in the sibling `job-store-*.ts` files, which job-store.ts's header maps.
  */
 
-import type { AttachmentMeta, GateResult } from '@factory-ai/core';
+import type { AttachmentMeta, GateResult, ProviderHold } from '@factory-ai/core';
 import type { ClaimAttachment } from './job-store-attachments.js';
 import type { GateRunStore } from './job-store-gate-runs.js';
 import type { PrOperationStore } from './job-store-pr-operations.js';
@@ -308,13 +308,8 @@ export interface Job {
      */
     executorScope: ExecutorScope;
     /**
-     * The agent default frozen on a task naming no profile: the agent the claim runs. Null on a profile task. Copied
-     * wherever `executor` is, and never re-resolved after create.
-     */
-    agentType: ExecutorType | null;
-    /**
-     * The model requested for the task: one chosen at create or on a follow-up (on a profile task too, where it
-     * overrides the profile's), else the agent default's. Null when none was requested. Copied like `agentType`.
+     * The model requested for the task: one chosen at create or on a follow-up, over the profile's `config.model`.
+     * Null when none was requested. Copied wherever `executor` is.
      */
     agentModel: string | null;
     /**
@@ -428,6 +423,11 @@ export interface Job {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    /**
+     * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed): its own
+     * field, never a workflow wait. Served by `get()` and `thread()`; null elsewhere and once the task has run.
+     */
+    providerHold: ProviderHold | null;
     /**
      * The thread's recorded publication (036) — the PR identity the publishing verdict
      * landed: repo, PR number and URL, the head branch the task pushed and the base it branched
@@ -635,6 +635,11 @@ export interface Claim {
      * before any runner starts; a removed profile stays the plain null `executorType`.
      */
     executorRefusal: string | null;
+    /**
+     * Whether the key in the agent's auth slot came from exactly one provider connection (`keySourceOf`): only then
+     * may a provider's auth refusal be handed back as a key-rejected hand-back; otherwise it is an ordinary failure.
+     */
+    providerKeyFromConnection: boolean;
     /**
      * The runner class the stamped profile names, resolved at claim; null runs in the driver's default.
      * The driver is the authority on the name: one it does not declare fails the task `config`.
@@ -1151,8 +1156,6 @@ export interface CreateJobStoreDeps {
     deploymentMode?: DeploymentMode;
     /** `config.cloudSubscriptionOrgIds`, default none: the cloud orgs whose claims may carry that token. */
     cloudSubscriptionOrgIds?: ReadonlySet<string>;
-    /** `config.platformModelProvided`, default false. Cloud without it refuses a claim with no model credential. */
-    platformModelProvided?: boolean;
     ready?: Promise<unknown>;
     /**
      * The env-var store's resolver, when the deployment stores runner environment. Present in
@@ -1218,6 +1221,8 @@ export interface CreateJobStoreDeps {
             suspended: boolean;
             runnerClass: string | null;
             providerConnectionId?: string;
+            /** The paths whose stored credential the read resolved into `config` (kept off disk by the claim). */
+            storedPaths?: readonly (readonly string[])[];
         } | null>;
     };
     /** The provider connection store's claim-time reader (`ClaimConnectionReader`); absent, a profile naming a connection is refused at claim. */
@@ -1318,8 +1323,6 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     deploymentMode: DeploymentMode;
     /** `CreateJobStoreDeps.cloudSubscriptionOrgIds`, defaulted. */
     cloudSubscriptionOrgIds: ReadonlySet<string>;
-    /** `CreateJobStoreDeps.platformModelProvided`, defaulted. */
-    platformModelProvided: boolean;
     env: CreateJobStoreDeps['env'];
     githubApp: boolean;
     planReader: CreateJobStoreDeps['plan'];
@@ -1334,6 +1337,8 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     taskPreviewColumns: Fragment;
     /** The thread's wait (036), joined by the detail reads (`get`, `thread`) — one definition. */
     waitLateral: Fragment;
+    /** The provider hold's join (`providerHoldJoin`), the detail reads only. */
+    providerHoldJoin: Fragment;
     /** The thread's publication join (`job_pr`, 036), the same two reads only. */
     publicationJoin: Fragment;
     /** The publication columns that ride beside it, comma-leading like `authorColumns`. */

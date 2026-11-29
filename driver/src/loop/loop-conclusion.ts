@@ -255,6 +255,21 @@ async function park(ctx: AttemptCtx, decision: Extract<EndDecision, { kind: 'par
     );
 }
 
+/** The closed kind the log names for a hand-back: the narrowest flag it carries. */
+function interruptionKindOf(decision: Extract<EndDecision, { kind: 'interrupt' }>): string {
+    const { refused, blocked, requirement, providerKeyRejected, nodeLoss, daemonLoss, orgSuspended } = decision;
+    return (
+        (refused && 'refused') ||
+        (blocked && 'blocked') ||
+        (requirement && 'requirement') ||
+        (providerKeyRejected && 'provider key rejected') ||
+        (nodeLoss && 'node loss') ||
+        (daemonLoss && 'daemon loss') ||
+        (orgSuspended && 'organization suspended') ||
+        'interrupted'
+    );
+}
+
 /**
  * Hands the attempt back as an interruption, retried for the lease like a verdict. One that does not land (the board unreachable, a refused
  * token) keeps the runner; that and a spent budget leave it to the lease, where the last attempt
@@ -266,20 +281,23 @@ async function interrupt(
     after: Promise<void>
 ): Promise<LeaseState | null> {
     const { rt, job, state } = ctx;
-    const { reason, exitCode, refused, blocked, requirement, nodeLoss, daemonLoss, orgSuspended, beforeInterrupt } =
-        decision;
+    const {
+        reason,
+        exitCode,
+        refused,
+        blocked,
+        requirement,
+        nodeLoss,
+        daemonLoss,
+        orgSuspended,
+        providerKeyRejected,
+        beforeInterrupt,
+    } = decision;
     await beforeInterrupt?.().catch((e: Error) =>
         rt.log(`job ${job.id}: the work before the hand-back failed, handing back anyway: ${describeError(e)}`)
     );
     // The reason is the board's record and may name a repository or a path: the log keeps the closed kind.
-    const interruptionKind =
-        (refused && 'refused') ||
-        (blocked && 'blocked') ||
-        (requirement && 'requirement') ||
-        (nodeLoss && 'node loss') ||
-        (daemonLoss && 'daemon loss') ||
-        (orgSuspended && 'organization suspended') ||
-        'interrupted';
+    const interruptionKind = interruptionKindOf(decision);
     const recorded =
         reason.length > INTERRUPTION_REASON_MAX ? `${reason.slice(0, INTERRUPTION_REASON_MAX - 1)}…` : reason;
     const answer = await withBoardRetry(
@@ -295,6 +313,7 @@ async function interrupt(
                 ...(nodeLoss ? { nodeLoss } : {}),
                 ...(daemonLoss ? { daemonLoss } : {}),
                 ...(orgSuspended ? { orgSuspended } : {}),
+                ...(providerKeyRejected ? { providerKeyRejected } : {}),
             }),
         { budgetMs: rt.config.leaseSeconds * MS_PER_SECOND, leaseLapsed: state.leaseExpiry.signal }
     ).catch((e: Error) => {

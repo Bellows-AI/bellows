@@ -18,6 +18,7 @@ import { listingClient } from './helpers-app-client.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
 
 const track = trackApps();
+const CONNECTION_ID = '77777777-7777-4777-8777-777777777777';
 type Reader = NonNullable<NonNullable<Parameters<typeof staticRegistry>[0]>['repoSkills']>;
 
 async function boot(repoSkills?: Reader) {
@@ -161,8 +162,8 @@ describe('GET /api/repos/:owner/:name/skills follows the executor', () => {
         const member = auth.seedMember('test-org', 'octocat');
         const executors = memoryUserExecutorStore();
         await executors.replace(member.user.id, [
-            { name: 'main', type: 'claude-code', config: {} },
-            { name: 'oc', type: 'opencode', config: {} },
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: CONNECTION_ID },
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: CONNECTION_ID },
         ]);
         const config = testConfig({ auth: githubAuth() });
         const client = listingClient(async () => ({
@@ -225,7 +226,8 @@ describe('GET /api/repos/:owner/:name/skills follows the executor', () => {
 
     it("no executor named uses the caller's default profile's CLI", async () => {
         const b = await bootWithExecutors(dirAware());
-        b.executors.seedLegacyDefault(b.member.user.id, { scope: 'user', name: 'oc' });
+        const oc = (await b.executors.list(b.member.user.id)).find((p) => p.name === 'oc')!;
+        await b.executors.selectDefault(b.member.user.id, oc.id);
         expect(names((await asMember(b, '')).json())).toEqual(['oc-only']);
     });
 

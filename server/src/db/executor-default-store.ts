@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core';
+import { assertConnectionAvailable } from './executor-connection-selection.js';
 
 /**
  * The scoped, stable default-executor selection (migration 169): one row per owner — a member, or the organization —
@@ -133,12 +134,14 @@ export async function readSelection(exec: Exec, orgId: string, owner: string | n
  */
 export async function selectDefaultInTx(
     tx: TransactionSql,
-    orgId: string,
+    { orgId, subscriptionAllowed }: { orgId: string; subscriptionAllowed: boolean },
     owner: string | null,
     executorId: string
 ): Promise<DefaultSelection> {
-    const [target] = await tx<{ name: string; user_id: string | null; suspended: boolean }[]>`
-        select name, user_id, suspended from executor_profile
+    const [target] = await tx<
+        { name: string; user_id: string | null; suspended: boolean; provider_connection_id: string | null }[]
+    >`
+        select name, user_id, suspended, provider_connection_id from executor_profile
         where org_id = ${orgId} and id = ${executorId}
           and (user_id is null or user_id is not distinct from ${owner})
         for share
@@ -147,6 +150,12 @@ export async function selectDefaultInTx(
         throw new ExecutorDefaultNotFoundError(`No executor ${executorId} is available to select as a default`);
     const scope = target.user_id === null ? ORG_SCOPE : USER_SCOPE;
     if (target.suspended) throw new ExecutorSuspendedError(`The ${scope} executor "${target.name}" is suspended`);
+    // An executor whose provider cannot run cannot be a default: a task naming no executor would be refused on it.
+    await assertConnectionAvailable(
+        tx,
+        { orgId, subscriptionAllowed },
+        { connectionId: target.provider_connection_id, always: true }
+    );
     await tx`
         insert into executor_default_selection (org_id, owner_id, executor_id)
         values (${orgId}, ${owner}, ${executorId})
@@ -167,8 +176,8 @@ export async function clearSelection(exec: Exec, orgId: string, owner: string | 
 }
 
 /**
- * What a task naming no executor resolves to before the legacy chain: the member's configured default, else the
- * organization's, else null. A configured default whose profile is suspended refuses (`ConfiguredDefaultUnusableError`)
+ * What a task naming no executor resolves to: the member's configured default, else the organization's, else null
+ * (there is no fallback to a profile nobody chose). A configured default whose profile is suspended refuses (`ConfiguredDefaultUnusableError`)
  * instead of falling through, and so does a selection naming a profile the member can no longer reach.
  */
 export async function resolveConfiguredDefault(
@@ -288,7 +297,12 @@ export async function resolveOrphanedSelections(
 }
 
 /** The configured-default methods `UserExecutorStore` exposes, bound to one organization behind the store's gate. */
-export function selectionMethods(sql: Sql, orgId: string, gate: () => Promise<void>) {
+export function selectionMethods(
+    sql: Sql,
+    scope: { orgId: string; subscriptionAllowed: boolean },
+    gate: () => Promise<void>
+) {
+    const { orgId } = scope;
     return {
         async selectedDefault(owner: string | null) {
             await gate();
@@ -297,11 +311,11 @@ export function selectionMethods(sql: Sql, orgId: string, gate: () => Promise<vo
 
         async selectDefault(owner: string | null, executorId: string) {
             await gate();
-            return sql.begin((tx) => selectDefaultInTx(tx, orgId, owner, executorId));
+            return sql.begin((tx) => selectDefaultInTx(tx, scope, owner, executorId));
         },
 
         async selectDefaultInTx(tx: TransactionSql, owner: string | null, executorId: string) {
-            return selectDefaultInTx(tx, orgId, owner, executorId);
+            return selectDefaultInTx(tx, scope, owner, executorId);
         },
 
         async clearDefault(owner: string | null) {

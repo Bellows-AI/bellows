@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { ERROR_CODES } from '@factory-ai/core';
 import { buildApp } from '../src/app.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore } from '../src/auth/store.js';
@@ -197,6 +198,40 @@ describe.skipIf(!enabled)('the provider connection routes', () => {
         expect(connections.every((c) => c.hasKey)).toBe(true);
         expect(list.body).not.toContain(KEY);
         expect(list.body).not.toContain('sec_');
-        expect(Object.keys(connections[0]!).sort()).toEqual(['baseUrl', 'hasKey', 'id', 'name', 'provider', 'scope']);
+        expect(Object.keys(connections[0]!).sort()).toEqual([
+            'baseUrl',
+            'cantRun',
+            'hasKey',
+            'id',
+            'name',
+            'provider',
+            'scope',
+        ]);
+    });
+    it('a workspace save sends a legacy row back as stored, and refuses a newly written bad config', async () => {
+        await boot();
+        const made = await createConnection(member, { name: 'legacy-conn' });
+        const [owner] = await db.sql<{ org_id: string; user_id: string }[]>`
+            select org_id, user_id from provider_connection where id = ${made.json.id!}
+        `;
+        // A value that opens a reference without being one: refused when newly written, never rewritten once stored.
+        const legacy = { model: 'sonnet', note: '{env:not a name}' };
+        await db.sql`
+            insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
+            values (${owner!.org_id}, ${owner!.user_id}, 'legacy', 'claude-code', ${db.sql.json(legacy)}, 0, ${made.json.id!})
+        `;
+        const entry = (config: Record<string, unknown>) => ({
+            executors: [{ name: 'legacy', type: 'claude-code', config, providerConnectionId: made.json.id }],
+        });
+        const sentBack = await call(member, 'PUT', '/api/workspace/executors', entry(legacy));
+        expect(sentBack.status).toBe(OK);
+        const edited = await call(
+            member,
+            'PUT',
+            '/api/workspace/executors',
+            entry({ ...legacy, note: '{env:also bad}' })
+        );
+        expect(edited.status).toBe(400);
+        expect(edited.json.code).toBe(ERROR_CODES.BAD_BODY);
     });
 });

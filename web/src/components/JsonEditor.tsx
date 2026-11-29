@@ -33,6 +33,8 @@ export interface JsonEditorProps {
     onChange: (value: string) => void;
     invalid: boolean;
     describedBy: string;
+    /** Told when the text gains or loses focus. */
+    onFocusChange?: (focused: boolean) => void;
 }
 
 /** The leading whitespace of the caret's line, up to the caret — the indent Enter carries. */
@@ -41,7 +43,7 @@ export function indentAt(value: string, caret: number): string {
     return /^[ \t]*/.exec(value.slice(lineStart, caret))![0];
 }
 
-export function JsonEditor({ id, value, onChange, invalid, describedBy }: JsonEditorProps) {
+export function JsonEditor({ id, value, onChange, invalid, describedBy, onFocusChange }: JsonEditorProps) {
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const gutterRef = useRef<HTMLDivElement>(null);
     const highlightRef = useRef<HTMLPreElement>(null);
@@ -122,6 +124,8 @@ export function JsonEditor({ id, value, onChange, invalid, describedBy }: JsonEd
                     aria-describedby={describedBy}
                     onChange={(event) => onChange(event.target.value)}
                     onKeyDown={keepIndent}
+                    onFocus={() => onFocusChange?.(true)}
+                    onBlur={() => onFocusChange?.(false)}
                     onScroll={syncScroll}
                 />
             </div>

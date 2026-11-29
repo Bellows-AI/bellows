@@ -2,22 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { CLOUD, DEPLOYMENT_MODES, SELF_HOSTED } from '../src/deployment-mode.js';
 import { CLAUDE_CODE, OPENCODE } from '../src/executors.js';
 import {
-    AGENT_PROVIDERS,
     CLAUDE_CODE_CREDENTIAL_NAMES,
     claimCredentialEnv,
     claudeCodeCredentialScope,
     currentProvider,
     hasModelKey,
     inferProvider,
-    isAgentProvider,
     isModelProvider,
     MODEL_PROVIDERS,
+    modelFitsProvider,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
     normalizeModelId,
     OPENROUTER_ANTHROPIC_BASE_URL,
+    providerSupportsAgent,
     openRouterClaudeWiring,
-    PLATFORM_PROVIDER,
     PROVIDER_AGENTS,
     PROVIDER_BASE_URL_ENV,
     PROVIDER_ENV,
@@ -28,7 +27,14 @@ import {
 
 describe('MODEL_PROVIDERS', () => {
     it('lists the providers a member can bring a key for, in display order', () => {
-        expect(MODEL_PROVIDERS).toEqual(['anthropic', 'openrouter', 'openai', 'litellm', 'subscription']);
+        expect(MODEL_PROVIDERS).toEqual([
+            'anthropic',
+            'openrouter',
+            'openai',
+            'litellm',
+            'openai-compatible',
+            'subscription',
+        ]);
     });
 
     it('recognizes exactly the listed ids', () => {
@@ -44,6 +50,7 @@ describe('provider env, agents and availability', () => {
             openrouter: 'OPENROUTER_API_KEY',
             openai: 'OPENAI_API_KEY',
             litellm: 'ANTHROPIC_API_KEY',
+            'openai-compatible': 'OPENAI_COMPATIBLE_API_KEY',
             subscription: 'CLAUDE_CODE_OAUTH_TOKEN',
         });
     });
@@ -54,6 +61,7 @@ describe('provider env, agents and availability', () => {
             openrouter: 'OPENROUTER_BASE_URL',
             openai: 'OPENAI_BASE_URL',
             litellm: 'ANTHROPIC_BASE_URL',
+            'openai-compatible': null,
             subscription: null,
         });
         expect(providerEnvNames('openrouter')).toEqual(['OPENROUTER_API_KEY', 'OPENROUTER_BASE_URL']);
@@ -66,6 +74,7 @@ describe('provider env, agents and availability', () => {
             openrouter: [OPENCODE, CLAUDE_CODE],
             openai: [OPENCODE],
             litellm: [CLAUDE_CODE, OPENCODE],
+            'openai-compatible': [OPENCODE],
             subscription: [CLAUDE_CODE],
         });
     });
@@ -73,16 +82,9 @@ describe('provider env, agents and availability', () => {
     it('offers a subscription only where the subscription token is allowed', () => {
         expect(providerAvailable('subscription', true)).toBe(true);
         expect(providerAvailable('subscription', false)).toBe(false);
-        for (const provider of ['anthropic', 'openrouter', 'openai', 'litellm'] as const) {
+        for (const provider of ['anthropic', 'openrouter', 'openai', 'litellm', 'openai-compatible'] as const) {
             for (const allowed of [true, false]) expect(providerAvailable(provider, allowed)).toBe(true);
         }
-    });
-
-    it('records the key providers plus the platform', () => {
-        expect(AGENT_PROVIDERS).toEqual([...MODEL_PROVIDERS, PLATFORM_PROVIDER]);
-        expect(PLATFORM_PROVIDER).toBe('platform');
-        expect(isAgentProvider('platform')).toBe(true);
-        expect(isAgentProvider('existing')).toBe(false);
     });
 });
 
@@ -99,21 +101,14 @@ describe('inferProvider', () => {
 });
 
 describe('currentProvider', () => {
-    it('trusts the recorded provider only while its credential names are in the scope', () => {
-        expect(currentProvider(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'], 'anthropic')).toBe('anthropic');
-        expect(currentProvider(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'], 'litellm')).toBe('litellm');
-        expect(currentProvider(['ANTHROPIC_API_KEY'], 'litellm')).toBe('anthropic');
-        // The key was replaced by hand: the names win over the record.
-        expect(currentProvider(['OPENAI_API_KEY'], 'anthropic')).toBe('openai');
-        expect(currentProvider([], 'anthropic')).toBeNull();
-        expect(currentProvider(['OPENROUTER_API_KEY'], 'platform')).toBe('openrouter');
-        expect(currentProvider(['OPENROUTER_API_KEY'], undefined)).toBe('openrouter');
-    });
-
-    it('infers in provider order when nothing is recorded', () => {
-        expect(currentProvider(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY'], undefined)).toBe('anthropic');
-        expect(currentProvider(['OPENAI_API_KEY', 'OPENROUTER_API_KEY'], undefined)).toBe('openrouter');
-        expect(currentProvider(['CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY'], undefined)).toBe('openai');
+    it('reads the provider from the names a scope holds, in provider order', () => {
+        expect(currentProvider(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'])).toBe('litellm');
+        expect(currentProvider(['ANTHROPIC_API_KEY'])).toBe('anthropic');
+        expect(currentProvider(['OPENROUTER_API_KEY'])).toBe('openrouter');
+        expect(currentProvider([])).toBeNull();
+        expect(currentProvider(['OPENAI_API_KEY', 'ANTHROPIC_API_KEY'])).toBe('anthropic');
+        expect(currentProvider(['OPENAI_API_KEY', 'OPENROUTER_API_KEY'])).toBe('openrouter');
+        expect(currentProvider(['CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY'])).toBe('openai');
     });
 });
 
@@ -172,7 +167,6 @@ describe('normalizeModelId', () => {
         expect(normalizeModelId('openrouter', CLAUDE_CODE, 'anthropic/claude-sonnet-4.5')).toBe(
             'anthropic/claude-sonnet-4.5'
         );
-        expect(normalizeModelId('platform', OPENCODE, 'big-pickle')).toBe('big-pickle');
     });
 });
 
@@ -277,12 +271,33 @@ describe('hasModelKey', () => {
         expect(hasModelKey([], withKey({ accessToken: 't' }), OPENCODE)).toBe(false);
     });
 
-    it('is required in cloud only, and not when the platform supplies the model', () => {
-        expect(modelKeyRequired(CLOUD, false)).toBe(true);
-        expect(modelKeyRequired(CLOUD, true)).toBe(false);
-        expect(modelKeyRequired(SELF_HOSTED, false)).toBe(false);
+    it('is required in cloud only', () => {
+        expect(modelKeyRequired(CLOUD)).toBe(true);
+        expect(modelKeyRequired(SELF_HOSTED)).toBe(false);
         expect(NO_MODEL_MESSAGE).toBe(
-            'Connect a model in Settings → Model, or ask an admin to connect one for the organization.'
+            'Connect a provider in Settings → Providers and executors, or ask an admin to connect one for the organization.'
         );
+    });
+});
+
+describe('openai-compatible provider', () => {
+    it('is a model provider that only OpenCode can run', () => {
+        expect(isModelProvider('openai-compatible')).toBe(true);
+        expect(providerSupportsAgent('openai-compatible', OPENCODE)).toBe(true);
+        expect(providerSupportsAgent('openai-compatible', CLAUDE_CODE)).toBe(false);
+    });
+
+    it("counts as the OpenCode run's model key when selected", () => {
+        expect(hasModelKey([], {}, OPENCODE, 'openai-compatible')).toBe(true);
+        expect(hasModelKey([], {}, OPENCODE)).toBe(false);
+    });
+
+    it('accepts any model id, a known vendor prefix included', () => {
+        expect(modelFitsProvider('openai-compatible', OPENCODE, 'anthropic/claude-x')).toBe(true);
+    });
+
+    it('prefixes a stored OpenCode model id with the fixed custom provider id, once', () => {
+        expect(normalizeModelId('openai-compatible', OPENCODE, 'local-a')).toBe('custom/local-a');
+        expect(normalizeModelId('openai-compatible', OPENCODE, 'custom/local-a')).toBe('custom/local-a');
     });
 });

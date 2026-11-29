@@ -23,6 +23,32 @@ const SIGNAL_EXIT_BASE = 128;
 const DEFAULT_POLL_MS = 1000;
 const ASK_TOOL = 'AskUserQuestion';
 
+// The provider's auth refusal of the run's key, printed once to stderr (the output the driver collects) when the final
+// `result` is an error naming HTTP 401/403 or the invalid-key error. The driver reads it from the output tail when the
+// close-time session read is unavailable (driver/src/loop/loop-ledger.ts, PROVIDER_AUTH_MARKER). A timeout, a 5xx or
+// an error with no explicit auth signal prints nothing.
+const AUTH_MARKER = 'FACTORY_PROVIDER_AUTH_REFUSED:';
+const AUTH_MESSAGE_MAX = 300;
+const AUTH_STATUS = /\bAPI Error:?\s*(401|403)\b/;
+const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key/i;
+
+/** The refusal a `result` event states, as `<status> <message>`, or null. */
+function authRefusalLine(event) {
+    if (event.is_error !== true) return null;
+    const text = typeof event.result === 'string' ? event.result : '';
+    const fromText = AUTH_STATUS.exec(text);
+    const reported = Number(event.api_error_status);
+    const status = reported === 401 || reported === 403 ? reported : fromText ? Number(fromText[1]) : INVALID_KEY.test(text) ? 401 : null;
+    if (status === null) return null;
+    let message = text;
+    try {
+        message = JSON.parse(text.slice(text.indexOf('{')))?.error?.message ?? text;
+    } catch {
+        // Not JSON: the text is the message.
+    }
+    return `${status} ${String(message).replace(/\s+/g, ' ').trim().slice(0, AUTH_MESSAGE_MAX)}`;
+}
+
 const MSG_TOOL_DENIED = "Not pre-approved by the runner's allowlist, and nobody can approve it in this run.";
 // The CLI asks about a compound command whose every part is allowlisted when it cannot match the
 // whole, so a Bash denial is not a verdict on its parts.
@@ -161,6 +187,7 @@ function main() {
     // requests fail "Stream closed". So stdin stays open while a subagent runs. A background
     // shell does not count: the CLI kills shells at end of input instead of waiting for them.
     let subagentsRunning = false;
+    let refusalReported = false;
     let inputOpen = true;
     const send = (message) => {
         if (inputOpen) cli.stdin.write(`${JSON.stringify(message)}\n`);
@@ -184,6 +211,11 @@ function main() {
         if (event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
             subagentsRunning = event.tasks.some((task) => task?.task_type === 'local_agent');
         } else if (event.type === 'result') {
+            const refusal = authRefusalLine(event);
+            if (refusal !== null && !refusalReported) {
+                refusalReported = true;
+                process.stderr.write(`${AUTH_MARKER} ${refusal}\n`);
+            }
             if (subagentsRunning) return;
             inputOpen = false;
             cli.stdin.end();

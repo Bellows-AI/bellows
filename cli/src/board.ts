@@ -79,6 +79,8 @@ export interface BoardJobRecord {
     output: string | null;
     /** Since when the thread has been parked on its open workflow wait, else null. */
     waitingSince?: string | null;
+    /** Why a queued, never-started task is held by its executor's provider (its own field, not a workflow wait), else null. */
+    providerHold?: { reason: string; message: string } | null;
     /** Why the thread's last wait ended, else null. */
     waitTerminalReason?: string | null;
     /** The thread's recorded PR, else null — shared by every member of the thread. */
@@ -317,7 +319,7 @@ export interface BoardClient extends BatchRoutes, OperatorRoutes {
         baseBranch?: string | undefined;
         /** The task's own title, sent verbatim: the board normalizes it. Absent leaves the derived title. */
         title?: string | undefined;
-        /** The model the agent runs, over the profile's or the agent default's; absent sends none. */
+        /** The model the agent runs, over the executor's; absent sends none. */
         model?: string | undefined;
         /** The skills the task selects; absent selects none. */
         skills?: string[] | undefined;

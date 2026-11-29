@@ -25,10 +25,26 @@ function releaseFlagsOf(raw: Record<string, unknown>, release: boolean): Release
     return flags;
 }
 
+/** `providerKeyRejected: { message }`: the run's provider auth refusal, a release's flag; the message is sanitized when stored. */
+function providerKeyRejectedOf(raw: unknown, release: boolean): { message: string } | null | string {
+    if (raw === undefined || raw === null) return null;
+    if (!release) return 'providerKeyRejected applies to a release';
+    const message = (raw as { message?: unknown }).message;
+    if (typeof raw !== 'object' || typeof message !== 'string' || message.length > INTERRUPTION_REASON_MAX) {
+        return `providerKeyRejected must be { message } with a message of at most ${INTERRUPTION_REASON_MAX} characters`;
+    }
+    return { message };
+}
+
 /** The interruption body's fields, or the refusal message for the first bad one. */
-export function interruptionOf(
-    raw: Record<string, unknown>
-): ({ reason: string; release: boolean; claimSeq: number | null } & ReleaseFlags) | string {
+export function interruptionOf(raw: Record<string, unknown>):
+    | ({
+          reason: string;
+          release: boolean;
+          claimSeq: number | null;
+          providerKeyRejected?: { message: string };
+      } & ReleaseFlags)
+    | string {
     const { reason, release, claimSeq } = raw;
     if (typeof reason !== 'string' || !reason.trim() || reason.length > INTERRUPTION_REASON_MAX) {
         return `reason must be a non-empty string of at most ${INTERRUPTION_REASON_MAX} characters`;
@@ -42,5 +58,13 @@ export function interruptionOf(
         return 'an adoption (release false) names its claimSeq';
     const flagged = releaseFlagsOf(raw, release);
     if (typeof flagged === 'string') return flagged;
-    return { reason, release, claimSeq: (claimSeq as number | null | undefined) ?? null, ...flagged };
+    const rejected = providerKeyRejectedOf(raw.providerKeyRejected, release);
+    if (typeof rejected === 'string') return rejected;
+    return {
+        reason,
+        release,
+        claimSeq: (claimSeq as number | null | undefined) ?? null,
+        ...flagged,
+        ...(rejected ? { providerKeyRejected: rejected } : {}),
+    };
 }

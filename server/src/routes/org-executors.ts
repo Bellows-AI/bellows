@@ -15,12 +15,13 @@ import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';
 import type { OrgRegistry } from '../orgs.js';
+import type { ExecutorConnectionRefusedError } from '../db/executor-connection-selection.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';
 import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
-    HTTP_CONNECTION_REFUSED,
+    connectionRefusedReply,
     isConnectionRefusal,
     type LifecycleRefusal,
     lifecycleRefusal,
@@ -104,11 +105,13 @@ function saveOrTaken<T>(request: FastifyRequest, reply: FastifyReply, write: () 
     return guard(
         reply,
         (e) => request.log.error({ err: e }),
-        async (): Promise<{ ok: T } | { taken: true } | { refused: string } | { blocked: LifecycleRefusal }> => {
+        async (): Promise<
+            { ok: T } | { taken: true } | { refused: ExecutorConnectionRefusedError } | { blocked: LifecycleRefusal }
+        > => {
             try {
                 return { ok: await write() };
             } catch (error) {
-                if (isConnectionRefusal(error)) return { refused: error.message };
+                if (isConnectionRefusal(error)) return { refused: error };
                 const refusal = lifecycleRefusal(error);
                 if (refusal) return { blocked: refusal };
                 if (isNameTaken(error)) return { taken: true };
@@ -121,10 +124,6 @@ function saveOrTaken<T>(request: FastifyRequest, reply: FastifyReply, write: () 
 /** The refusal a write answers when a default still names the executor (or its id is not the caller's). */
 const blocked = (reply: FastifyReply, refusal: LifecycleRefusal) =>
     bad(reply, refusal.code, refusal.message, refusal.status);
-
-/** The 409 a refused connection selection answers, once the write's answer says so. */
-const connectionRefused = (reply: FastifyReply, message: string) =>
-    bad(reply, ERROR_CODES.PROVIDER_CONNECTION_REFUSED, message, HTTP_CONNECTION_REFUSED);
 
 /**
  * The route-level name rules for an org profile, restating the row check the way the personal PUT
@@ -160,6 +159,7 @@ function selectionMetadata(
         type: string;
         createdAt: string;
         suspended: boolean;
+        suspendedReason: string | null;
         runnerClass: string | null;
         providerConnectionId: string | null;
         configOverridesConnection?: boolean;
@@ -172,6 +172,7 @@ function selectionMetadata(
         type: row.type,
         createdAt: row.createdAt,
         suspended: row.suspended,
+        suspendedReason: row.suspendedReason,
         runnerClass: row.runnerClass,
         providerConnectionId: row.providerConnectionId,
         ...connectionFields(row, visible),
@@ -221,6 +222,7 @@ function adminRow(
         gateFixRounds: number;
         createdBy: string | null;
         suspended: boolean;
+        suspendedReason: string | null;
         runnerClass: string | null;
         providerConnectionId: string | null;
         configOverridesConnection?: boolean;
@@ -235,6 +237,7 @@ function adminRow(
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         suspended: row.suspended,
+        suspendedReason: row.suspendedReason,
         gateFixRounds: row.gateFixRounds,
         createdBy: row.createdBy,
         runnerClass: row.runnerClass,
@@ -299,7 +302,7 @@ async function handleCreateOrgExecutor(deps: OrgExecutorRoutesDeps, request: Fas
 
     const saved = await saveOrTaken(request, reply, () => store.createOrg({ ...fields, createdBy: caller.user.id }));
     if (!saved.ok) return reply;
-    if ('refused' in saved.value) return connectionRefused(reply, saved.value.refused);
+    if ('refused' in saved.value) return connectionRefusedReply(reply, saved.value.refused);
     if ('blocked' in saved.value) return blocked(reply, saved.value.blocked);
     if ('taken' in saved.value) {
         return bad(
@@ -330,7 +333,7 @@ async function handleUpdateOrgExecutor(deps: OrgExecutorRoutesDeps, request: Fas
 
     const saved = await saveOrTaken(request, reply, () => store.updateOrg(id, fields));
     if (!saved.ok) return reply;
-    if ('refused' in saved.value) return connectionRefused(reply, saved.value.refused);
+    if ('refused' in saved.value) return connectionRefusedReply(reply, saved.value.refused);
     if ('blocked' in saved.value) return blocked(reply, saved.value.blocked);
     if ('taken' in saved.value) {
         return bad(
@@ -385,9 +388,14 @@ async function handleSuspendOrgExecutor(orgs: OrgRegistry, request: FastifyReque
     const updated = await guard(
         reply,
         (e) => request.log.error({ err: e }),
-        () => store.setOrgSuspended(id, suspended)
+        () =>
+            store.setOrgSuspended(id, suspended).catch((error: unknown) => {
+                if (isConnectionRefusal(error)) return error;
+                throw error;
+            })
     );
     if (!updated.ok) return reply;
+    if (isConnectionRefusal(updated.value)) return connectionRefusedReply(reply, updated.value);
     if (!updated.value) return reply.code(HTTP_NOT_FOUND).send({ error: 'No such organization executor' });
     return reply.code(HTTP_OK).send(selectionMetadata(updated.value));
 }
@@ -480,7 +488,7 @@ async function handleChangeOrgExecutorScope(orgs: OrgRegistry, request: FastifyR
     if (resolution && 'refusal' in resolution) return bad(reply, ERROR_CODES.BAD_BODY, resolution.refusal);
     const moved = await saveOrTaken(request, reply, () => store.changeScope(id, scope, caller.user.id, resolution));
     if (!moved.ok) return reply;
-    if ('refused' in moved.value) return connectionRefused(reply, moved.value.refused);
+    if ('refused' in moved.value) return connectionRefusedReply(reply, moved.value.refused);
     if ('blocked' in moved.value) return blocked(reply, moved.value.blocked);
     if ('taken' in moved.value) {
         return bad(

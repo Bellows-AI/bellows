@@ -100,6 +100,8 @@ interface StatePayload {
     o?: string;
     /** Set when the sign-in explicitly asked to re-open the selection screen (`?reselect=1`). */
     x?: 1;
+    /** Set when the sign-in restarts after GitHub's install-request flow (`?install=requested`). */
+    i?: 1;
 }
 
 /**
@@ -119,12 +121,18 @@ interface StatePayload {
 /** CSPRNG bytes minted into the state nonce, before base64url encoding. */
 const STATE_NONCE_BYTES = 16;
 
-export function encodeState(returnTo: string, secret: string, org?: string, reselect = false): string {
+export function encodeState(
+    returnTo: string,
+    secret: string,
+    org?: string,
+    flags: { reselect?: boolean; installRequested?: boolean } = {}
+): string {
     const payload: StatePayload = {
         n: b64url(randomBytes(STATE_NONCE_BYTES)),
         r: safeReturnPath(returnTo, PATH_CHECK_ORIGIN),
         ...(org ? { o: org } : {}),
-        ...(reselect ? { x: 1 as const } : {}),
+        ...(flags.reselect ? { x: 1 as const } : {}),
+        ...(flags.installRequested ? { i: 1 as const } : {}),
     };
     return sign(b64url(Buffer.from(JSON.stringify(payload))), secret);
 }
@@ -132,7 +140,7 @@ export function encodeState(returnTo: string, secret: string, org?: string, rese
 export function decodeState(
     signed: string | undefined,
     secret: string
-): { returnTo: string; org: string | null; reselect: boolean } | null {
+): { returnTo: string; org: string | null; reselect: boolean; installRequested: boolean } | null {
     const value = unsign(signed, secret);
     if (!value) return null;
     try {
@@ -140,7 +148,12 @@ export function decodeState(
         // The org is a decimal installation id, not a free-form string; anything else decodes as
         // "no preference" and the callback falls back to the first reported installation.
         const org = payload.o && /^\d+$/.test(payload.o) ? payload.o : null;
-        return { returnTo: safeReturnPath(payload.r, PATH_CHECK_ORIGIN), org, reselect: payload.x === 1 };
+        return {
+            returnTo: safeReturnPath(payload.r, PATH_CHECK_ORIGIN),
+            org,
+            reselect: payload.x === 1,
+            installRequested: payload.i === 1,
+        };
     } catch {
         return null;
     }

@@ -1,12 +1,12 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { NO_MODEL_MESSAGE, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
+import { normalizeModelId, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createProviderConnectionStore, type ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { expireLease, lapseDeferral, mustCreate, testOrg, testUser } from './fixtures.js';
+import { expireLease, lapseDeferral, mustCreate, testConnection, testOrg, testUser } from './fixtures.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { useTestDb } from './harness.js';
 
@@ -67,6 +67,13 @@ beforeAll(() => {
     if (enabled) sql = db.sql;
 });
 
+/** The organization's provider connection every executor in a test selects; the reset empties the table. */
+let conn: string;
+
+beforeEach(async () => {
+    if (process.env.DATABASE_URL) conn = await testConnection(db.sql, ORG);
+});
+
 describe.skipIf(!enabled)('a profile provider connection at claim', () => {
     it('a connection alone satisfies the model requirement and the claim', async () => {
         const { executors, connections, jobs } = stores({ mode: 'cloud' });
@@ -82,12 +89,16 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
     });
 
-    it('without a connection or a key the same cloud claim is NO_MODEL (the layer is the difference)', async () => {
+    it('a profile clearing the connection key cannot: the connection key is generated over it, so the cloud claim runs', async () => {
         const { executors, jobs } = stores({ mode: 'cloud' });
-        await executors.replace(ALICE, [{ name: 'bare', type: 'claude-code', config: {} }]);
+        const config = { env: { ANTHROPIC_API_KEY: '' } };
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'bare', type: 'claude-code', config }]);
         await queue(jobs, 'bare');
 
-        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBe(NO_MODEL_MESSAGE);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        expect(claim?.env?.ANTHROPIC_API_KEY).toBeTruthy();
+        expect(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain('ANTHROPIC_API_KEY');
     });
 
     it('two executors use different supported providers, and two share one connection', async () => {
@@ -243,13 +254,14 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         const cc = claims.find((c) => c?.executorType === 'claude-code');
         const oc = claims.find((c) => c?.executorType === 'opencode');
 
-        // The pasted settings travel last and still win inside the CLI; the connection supplied the key beneath.
+        // A pasted setting the connection does not generate still wins inside the CLI; the connection supplied the key.
         expect(JSON.parse(cc?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_BASE_URL).toBe(
             'https://deliberate.example.test'
         );
         expect(cc?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
         const options = JSON.parse(oc?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.openai.options;
-        expect(options).toEqual({ baseURL: 'https://deliberate.example.test', apiKey: 'pasted-literal' });
+        // The connection's own endpoint and key are generated over a pasted copy of either (`appliedExecutorConfig`).
+        expect(options).toEqual({ baseURL: CONN_URL, apiKey: 'sk-openai-conn' });
     });
 
     it('connection participates in Claude single-scope credentials', async () => {
@@ -314,6 +326,36 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         });
     });
 
+    it('an OpenCode executor on an openai-compatible connection resolves its stored model, and keeps resolving after an endpoint edit', async () => {
+        const { executors, connections, jobs } = stores();
+        const url = 'https://models.example.test/v1';
+        const conn = await connect(connections, { provider: 'openai-compatible', key: 'sk-compat-key', baseUrl: url });
+        // The id the endpoint listed, stored through the real normalize path.
+        const model = normalizeModelId('openai-compatible', 'opencode', 'local-a');
+        await executors.replace(ALICE, [
+            { name: 'oc', type: 'opencode', config: { model }, providerConnectionId: conn.id },
+        ]);
+
+        const claimed = async (worker: string) => {
+            await queue(jobs, 'oc');
+            const claim = await jobs.claim(worker, LEASE_SECONDS);
+            expect(claim?.executorRefusal ?? null).toBeNull();
+            expect(claim?.env?.OPENCODE_CONFIG_CONTENT).not.toContain('{env:');
+            return JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}');
+        };
+        const config = await claimed('w1');
+        expect(config.model).toBe('custom/local-a');
+        expect(config.provider.custom.options).toEqual({ baseURL: url, apiKey: 'sk-compat-key' });
+        expect(Object.keys(config.provider.custom.models)).toEqual(['local-a']);
+
+        const moved = 'https://other.example.test/v1';
+        await connections.update(ALICE, conn.id, { baseUrl: moved });
+        const after = await claimed('w2');
+        expect(after.model).toBe('custom/local-a');
+        expect(after.provider.custom.options.baseURL).toBe(moved);
+        expect(Object.keys(after.provider.custom.models)).toEqual(['local-a']);
+    });
+
     it('secret read failure rolls back the claim', async () => {
         const healthy = stores();
         const conn = await connect(healthy.connections);
@@ -365,23 +407,6 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         expect(JSON.stringify(claims)).not.toContain('sk-ant-connection-key');
     });
 
-    it('frozen legacy agent tasks retain their original configuration', async () => {
-        const { executors, connections, env, jobs } = stores();
-        await env.replaceOrg('admin', [{ name: 'ANTHROPIC_API_KEY', value: 'sk-ant-ambient', isSecret: true }]);
-        const conn = await connect(connections);
-        await executors.replace(ALICE, [
-            { name: 'cc', type: 'claude-code', config: {}, providerConnectionId: conn.id },
-        ]);
-        await mustCreate(
-            jobs.create('echo hi', ALICE, { repo: null, executor: null, agentType: 'claude-code', agentModel: 'm-1' })
-        );
-
-        const claim = await jobs.claim('w1', LEASE_SECONDS);
-
-        expect(claim?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-ambient');
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({ model: 'm-1' });
-    });
-
     it('an OpenRouter connection with a custom endpoint routes Claude Code to that endpoint, for every deployment mode', async () => {
         for (const mode of ['self-hosted', 'cloud'] as const) {
             const { executors, connections, jobs } = stores({ mode });
@@ -405,7 +430,7 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         }
     });
 
-    it('the claim refuses NO_MODEL for a cleared connection key beside an ambient key the connection replaced', async () => {
+    it('a cleared connection key beside an ambient key the connection replaced still runs on the connection key', async () => {
         const { executors, connections, env, jobs } = stores({ mode: 'cloud' });
         await env.replaceOrg('admin', [{ name: 'OPENROUTER_API_KEY', value: 'sk-or-ambient', isSecret: true }]);
         const conn = await connect(connections);
@@ -419,6 +444,6 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         ]);
         await queue(jobs, 'cleared');
 
-        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBe(NO_MODEL_MESSAGE);
+        expect((await jobs.claim('w1', LEASE_SECONDS))?.executorRefusal).toBeNull();
     });
 });

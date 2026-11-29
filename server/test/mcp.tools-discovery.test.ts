@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE } from '@factory-ai/core';
 import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
@@ -66,6 +65,14 @@ const view = (id: string, extra: Partial<ConnectionView> = {}): ConnectionView =
 });
 
 const ORG_CONNECTION = '66666666-6666-4666-8666-666666666666';
+const TEAM_KEY = {
+    id: ORG_CONNECTION,
+    name: 'Team key',
+    provider: 'anthropic',
+    scope: 'org',
+    baseUrl: null,
+    hasKey: true,
+};
 
 interface Scenario {
     repos?: { owner: string; name: string }[];
@@ -85,6 +92,8 @@ interface Scenario {
     opencodeExecutor?: boolean;
     /** Alice's `mine` and the org's `shared` run on this org connection, which the registry lists. */
     connected?: boolean;
+    /** Alice's `mine` profile config; absent is a token only. */
+    mineConfig?: Record<string, unknown>;
     /** Bellows Cloud: the task's model credential is judged on this env store. */
     cloudEnv?: EnvVarStore;
 }
@@ -140,28 +149,29 @@ async function boot(scenario: Scenario = {}) {
         },
     } as unknown as ConnectionStore;
     const executors = memoryUserExecutorStore();
-    const connectionId = scenario.connected ? ORG_CONNECTION : undefined;
     await executors.replace(people.alice.user.id, [
         {
             name: 'mine',
             type: 'claude-code',
-            config: { token: 'SECRET' },
-            ...(connectionId ? { providerConnectionId: connectionId } : {}),
+            config: scenario.mineConfig ?? { token: 'SECRET' },
+            providerConnectionId: ORG_CONNECTION,
         },
     ]);
+    await executors.selectDefault(people.alice.user.id, (await executors.list(people.alice.user.id))[0]!.id);
     await executors.createOrg({
         name: 'shared',
         type: 'claude-code',
         config: { token: 'ORG-SECRET' },
         runnerClass: 'builds',
         createdBy: people.alice.user.id,
-        ...(connectionId ? { providerConnectionId: connectionId } : {}),
+        providerConnectionId: ORG_CONNECTION,
     });
     if (scenario.opencodeExecutor) {
         await executors.createOrg({
             name: 'oc',
             type: 'opencode',
             config: {},
+            providerConnectionId: ORG_CONNECTION,
             createdBy: people.alice.user.id,
         });
     }
@@ -176,16 +186,8 @@ async function boot(scenario: Scenario = {}) {
         ...(scenario.connected
             ? {
                   providerConnections: {
-                      listFor: async () => [
-                          {
-                              id: ORG_CONNECTION,
-                              name: 'Team key',
-                              provider: 'anthropic',
-                              scope: 'org',
-                              baseUrl: null,
-                              hasKey: true,
-                          },
-                      ],
+                      listFor: async () => [TEAM_KEY],
+                      forUser: async () => TEAM_KEY,
                   } as never,
               }
             : {}),
@@ -368,7 +370,11 @@ describe('list_executors', () => {
             { scope: 'org', providerConnectionName: 'Team key', providerConnectionScope: 'org' },
         ]);
         const plain = await call(await boot(), 'alice', 'list_executors');
-        expect(plain.data.executors[0]).toMatchObject({ providerConnectionId: null, providerConnectionName: null });
+        expect(plain.data.executors[0]).toMatchObject({
+            providerConnectionId: ORG_CONNECTION,
+            providerConnectionName: null,
+            suspendedReason: null,
+        });
         expect(JSON.stringify({ data, rest })).not.toMatch(/SECRET|hasKey|secretRef/);
     });
 
@@ -581,21 +587,18 @@ describe('preflight_task', () => {
         expect(data).toMatchObject({ verdict: 'ready', ready: true, integrationRequired: [] });
     });
 
-    it('in cloud, blocks on the model check with its fix when the task has no model credential', async () => {
+    it('in cloud, is ready when the profile clears its connection key: the key is generated over it', async () => {
         const { data } = await call(
-            await boot({ cloudEnv: memoryEnvVarStore() }),
+            await boot({
+                cloudEnv: memoryEnvVarStore(),
+                connected: true,
+                mineConfig: { env: { ANTHROPIC_API_KEY: '' } },
+            }),
             'alice',
             'preflight_task',
             selection
         );
-        expect(data).toMatchObject({ verdict: 'blocked', ready: false });
-        expect(data.checks).toContainEqual({
-            subject: 'model',
-            name: null,
-            status: 'blocked',
-            code: 'NO_MODEL',
-            detail: NO_MODEL_MESSAGE,
-        });
+        expect(data).toMatchObject({ verdict: 'ready', ready: true });
     });
 
     it('keeps blocked apart: an untracked repo is blocked, not integration_required', async () => {

@@ -17,7 +17,7 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testConnection, testOrg } from './fixtures.js';
 
 /**
  * The CLI's scripting contract against the real board: the CLI's own `run` over HTTP to a
@@ -70,12 +70,15 @@ beforeEach(async () => {
         tokenHash: hashToken(token),
     });
     // A task naming no executor runs on the caller's default; the org's one profile is it.
-    await createUserExecutorStore({ sql, orgId, ...testSecretDeps(sql) }).createOrg({
+    const executors = createUserExecutorStore({ sql, orgId, ...testSecretDeps(sql) });
+    const main = await executors.createOrg({
         name: 'main',
         type: 'claude-code',
         config: {},
         createdBy: caller.user.id,
+        providerConnectionId: await testConnection(sql, orgId),
     });
+    await executors.selectDefault(null, main.id);
     // The board refuses a create whose repo it does not track; offline the tracked list is the stored sessions' repos.
     const name = `repo-${randomUUID().slice(0, 8)}`;
     repo = `cli-owner/${name}`;

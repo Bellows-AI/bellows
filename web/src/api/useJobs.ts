@@ -1,11 +1,4 @@
-import type {
-    AttachmentMeta,
-    ExecutorScope,
-    ExecutorType,
-    GateResult,
-    JobMode,
-    TaskTitleOrigin,
-} from '@factory-ai/core';
+import type { AttachmentMeta, ExecutorScope, GateResult, JobMode, TaskTitleOrigin } from '@factory-ai/core';
 import { usePoll } from './usePoll.js';
 
 /**
@@ -198,9 +191,7 @@ export interface Job {
     executor: string | null;
     /** Whose profile `executor` names: the author's own or the organization's. */
     executorScope: ExecutorScope;
-    /** The agent default frozen on a task naming no profile; null on a profile task (its profile's type is the agent). */
-    agentType: ExecutorType | null;
-    /** The model requested for the run (a chosen one, else the agent default's); null when none was. */
+    /** The model requested for the run; null when none was. */
     agentModel: string | null;
     /** The model the latest claim handed the runner; null before a claim or when the profile sets none. */
     resolvedModel: string | null;
@@ -284,6 +275,12 @@ export interface Job {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    /**
+     * Why this queued task is held by its executor's provider, its own field, never a PR-review wait. `message` is the
+     * sentence to show. A deactivated or not-allowed hold lasts only while the task has never started; a key-rejected one
+     * also holds a task a run handed back. Null elsewhere.
+     */
+    providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The run's agent questions, oldest first; empty on list responses and runs that asked none. */
     questions: JobQuestion[];
     /** The thread root's connection bindings, oldest first; empty on list responses. */

@@ -1,8 +1,9 @@
 import { CLAUDE_CODE, type ExecutorType, OPENCODE } from './executors.js';
 import { PROVIDER_AGENTS } from './model-providers.js';
+import { customModelEntry, customProviderId, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
 
 /**
- * The providers an executor profile's guided setup offers : the model-setup's key providers
+ * The providers an executor profile's guided setup offers : the provider step's key providers
  * a profile can carry its own credential for, plus the OpenAI-compatible custom endpoint, which is
  * an OpenCode provider block (`npm: @ai-sdk/openai-compatible`) rather than a stored env name. The
  * guided setup renders this list and `guidedExecutorConfig` generates the config from a pick, so a
@@ -15,7 +16,7 @@ export type ExecutorProvider = (typeof EXECUTOR_PROVIDERS)[number];
 export const isExecutorProvider = (value: unknown): value is ExecutorProvider =>
     typeof value === 'string' && (EXECUTOR_PROVIDERS as readonly string[]).includes(value);
 
-/** The agents each provider's credential runs, the first preselected — the model-setup's own answers, plus the custom endpoint. */
+/** The agents each provider's credential runs, the first preselected — the provider step's own answers, plus the custom endpoint. */
 export const EXECUTOR_PROVIDER_AGENTS: Readonly<Record<ExecutorProvider, readonly ExecutorType[]>> = {
     anthropic: PROVIDER_AGENTS.anthropic,
     openrouter: PROVIDER_AGENTS.openrouter,
@@ -33,9 +34,6 @@ const OPENCODE_PROVIDER_ID: Readonly<Record<ExecutorProvider, string>> = {
     litellm: 'anthropic',
     'openai-compatible': 'custom',
 };
-
-/** The npm package an OpenAI-compatible endpoint's block loads: the generic OpenAI-wire SDK. */
-export const OPENAI_COMPATIBLE_NPM = '@ai-sdk/openai-compatible';
 
 /** The OpenCode model prefix each provider's model id carries; the custom endpoint takes its own id. */
 const OPENCODE_PROVIDER_PREFIX: Readonly<Record<ExecutorProvider, string | null>> = {
@@ -64,28 +62,6 @@ const CLAUDE_BASE_ENV: Readonly<Record<ExecutorProvider, string | null>> = {
     'openai-compatible': null,
 };
 
-/** The opencode provider id a custom endpoint's block is keyed under: its host, slugified, else `custom`. */
-export function customProviderId(baseUrl: string): string {
-    let host = '';
-    try {
-        host = new URL(baseUrl).hostname;
-    } catch {
-        return 'custom';
-    }
-    const slug = host
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-    return slug || 'custom';
-}
-
-/** The declared model entry opencode needs for an id no catalog carries (the lane's own shape). */
-const customModelEntry = {
-    name: '',
-    tool_call: true,
-    limit: { context: 200_000, output: 8192 },
-};
-
 export interface GuidedExecutorInput {
     provider: ExecutorProvider;
     agent: ExecutorType;
@@ -94,7 +70,7 @@ export interface GuidedExecutorInput {
     /**
      * The credential the profile carries: a pasted key, a `stored-credential:` marker kept from the
      * row, or the `{env:NAME}` reference the board resolves at claim. Empty: the config carries no
-     * key, and the run uses the key connected in Settings → Model.
+     * key, and the run uses the key of the provider the executor runs on.
      */
     key: string;
     /** The endpoint's base URL, where the provider takes one. */
@@ -147,7 +123,7 @@ export function guidedExecutorConfig(input: GuidedExecutorInput): Record<string,
     // stands even when empty and the save refuses it.
     if (provider === 'openai-compatible') return guidedCompatibleConfig(model, key, baseUrl, modelId);
     const id = OPENCODE_PROVIDER_ID[provider];
-    // Without a key the run uses the one connected in Settings → Model; a base URL still travels, so
+    // Without a key the run uses the one of the provider the executor runs on; a base URL still travels, so
     // a member's own gateway works on it (cloud refuses the redirect until a key of theirs stands
     // with it, as it would for a hand-written one).
     if (key === '')

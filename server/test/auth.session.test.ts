@@ -102,14 +102,26 @@ describe('oauth state', () => {
             returnTo: '/reports',
             org: null,
             reselect: false,
+            installRequested: false,
         });
     });
 
     it('carries the reselect flag through the signature (#125)', () => {
-        expect(decodeState(encodeState('/', SECRET, undefined, true), SECRET)).toEqual({
+        expect(decodeState(encodeState('/', SECRET, undefined, { reselect: true }), SECRET)).toEqual({
             returnTo: '/',
             org: null,
             reselect: true,
+            installRequested: false,
+        });
+    });
+
+    it('carries the install-request flag through the signature', () => {
+        const state = encodeState('/', SECRET, undefined, { reselect: true, installRequested: true });
+        expect(decodeState(state, SECRET)).toEqual({
+            returnTo: '/',
+            org: null,
+            reselect: true,
+            installRequested: true,
         });
     });
 
@@ -178,6 +190,7 @@ describe('return paths', () => {
             returnTo: '/',
             org: null,
             reselect: false,
+            installRequested: false,
         });
     });
 
@@ -186,12 +199,14 @@ describe('return paths', () => {
             returnTo: '/',
             org: '999999',
             reselect: false,
+            installRequested: false,
         });
         // Anything else decodes as "no preference" — the shape is the installation id's, or nothing.
         expect(decodeState(encodeState('/', SECRET, 'other-org'), SECRET)).toEqual({
             returnTo: '/',
             org: null,
             reselect: false,
+            installRequested: false,
         });
     });
 });

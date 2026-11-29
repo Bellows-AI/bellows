@@ -125,6 +125,7 @@ function evidenceLines(job: BoardJobRecord): string[] {
             field('pr:', `${job.publication.prUrl} (${job.publication.headBranch} → ${job.publication.baseBranch})`)
         );
     }
+    if (job.providerHold) lines.push(field('waiting:', job.providerHold.message));
     if (job.waitReason) lines.push(field('waiting:', `${job.waitReason} since ${job.waitingSince ?? DASH}`));
     if (job.waitTerminalReason) lines.push(field('wait ended:', job.waitTerminalReason));
     for (const asked of job.questions ?? []) {
@@ -320,7 +321,7 @@ function connectionCell(row: ExecutorRow): string[] {
     return [`connection ${label}`, ...(row.configOverridesConnection ? ['config overrides connection'] : [])];
 }
 
-/** Executor discovery: scope, name, type, runner class and provider connection when set, and the flags a selection cares about. */
+/** Executor discovery: scope, name, type, model, runner class and provider connection, and the flags a selection cares about. */
 export function renderExecutors(executors: readonly ExecutorRow[]): string {
     if (executors.length === 0) return 'no executors';
     return executors
@@ -329,9 +330,11 @@ export function renderExecutors(executors: readonly ExecutorRow[]): string {
                 row.scope,
                 row.name,
                 row.type,
+                ...(row.model === null ? [] : [`model ${row.model}`]),
                 ...(row.runnerClass === null ? [] : [`class ${row.runnerClass}`]),
                 ...connectionCell(row),
                 row.suspended ? 'suspended' : 'active',
+                ...(row.suspendedReason ? [`reason: ${row.suspendedReason}`] : []),
                 ...(row.default ? ['default'] : []),
             ].join('  ')
         )

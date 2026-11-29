@@ -103,7 +103,7 @@ export const SETTINGS_SHOTS: readonly Shot[] = [
     onOpenBoard('settings-organization', '/settings/organization', 'Organization'),
     onOpenBoard('settings-workspace', '/settings/workspace', 'Workspace'),
     onOpenBoard('settings-repos', '/settings/repos', 'Repositories'),
-    onOpenBoard('settings-executors', '/settings/executors', 'Executors'),
+    onOpenBoard('settings-providers', '/settings/providers', 'Providers and executors'),
     onOpenBoard('settings-integrations', '/settings/integrations', 'Integrations'),
     onOpenBoard('settings-skills', '/settings/skills', 'Skills'),
     onOpenBoard('settings-integrations-available', '/settings/integrations/available', 'Browse integrations'),

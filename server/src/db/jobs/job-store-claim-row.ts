@@ -3,11 +3,11 @@ import type { TransactionSql } from 'postgres';
 import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
 import type { Claim } from './job-store-types.js';
-import type { FrozenAgentColumns } from './job-store-claim-executor.js';
 
 /** The claimed row as the acquisition's RETURNING reads it (`job-store-claim.ts`): what `buildClaimResult` turns into a `Claim`. */
-export interface ClaimCandidateRow extends FrozenAgentColumns {
+export interface ClaimCandidateRow {
     id: string;
+    agent_model: string | null;
     command: string;
     attempts: number;
     max_attempts: number;
@@ -15,6 +15,8 @@ export interface ClaimCandidateRow extends FrozenAgentColumns {
     lease_token: string;
     ingest_token: string;
     lease_expires_at: Date;
+    /** Whether this claim adopts a running attempt (a takeover), whose runner still holds the earlier claim's key. */
+    takeover: boolean;
     /** The thread root's `execution_user_id`: who the row runs as, whoever queued it. */
     run_as: string | null;
     session_id: string | null;

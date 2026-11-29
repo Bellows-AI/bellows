@@ -1,14 +1,18 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { DEFAULT_GATE_FIX_ROUNDS, ORG_SCOPE, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
+import { credentialsIn, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
-import { type AgentDefault, type AgentDefaults, agentDefaultMethods } from './agent-default-sql.js';
 import {
+    assertConnectionAvailable,
     assertConnectionSelection,
     assertMovedSelection,
+    ExecutorConnectionRefusedError,
     lockOrgRowForUpdate,
+    MIGRATION_PENDING_MESSAGE,
+    MISSING_CONNECTION_MESSAGE,
     modelOf,
     selectedOf,
 } from './executor-connection-selection.js';
+import { assertNewConfigUsable, assertSnapshotCurrent, ownConfigsFor, retryingStale } from './executor-own-config.js';
 import { type PersonalExecutorEntry, replacePersonalRows } from './executor-personal-replace.js';
 import {
     assertUnselected,
@@ -31,7 +35,6 @@ import {
     writeSealed,
 } from './executor-credentials.js';
 
-export type { AgentDefault, AgentDefaults } from './agent-default-sql.js';
 export {
     ConfiguredDefaultUnusableError,
     ExecutorDefaultNotFoundError,
@@ -78,16 +81,24 @@ export interface ExecutorProfile {
      */
     readonly runnerClass: string | null;
     /**
-     * The provider connection the profile runs its model on (docs/workspace.md), or null for the stacked env and
-     * the pasted config alone. An id, never a credential: the claim resolves the key from the secret store.
+     * The provider connection the profile runs its model on (docs/workspace.md): an id, never a credential — the
+     * claim resolves the key from the secret store. Null only on a row the provider migration suspended
+     * (`suspendedReason`), which cannot be resumed or edited until it selects one.
      */
     readonly providerConnectionId: string | null;
+    /** Why the provider migration suspended the row (docs/persistence.md); null on every other row. */
+    readonly suspendedReason: string | null;
     /**
      * Whether the pasted config carries its own credential, endpoint or `{env:NAME}` reference, which the claim
      * keeps above the connection's (docs/workspace.md). Read from the stored markers and the config text, never by
      * decrypting a key; only the list reads answer it, so a write's echo omits it.
      */
     readonly configOverridesConnection?: boolean;
+    /**
+     * The configured `model` (not a secret), read by the poll's lists so a member sees an organization profile's model
+     * without the configuration; null when it names none. Absent on reads that carry the whole configuration.
+     */
+    readonly model?: string | null;
 }
 
 /** What `configFor` answers: the row's type, the raw config the member pasted, its round limit, whether it is suspended and its runner class. */
@@ -99,25 +110,15 @@ export interface UserExecutorConfig {
     readonly runnerClass: string | null;
     /** The selected provider connection (docs/env.md); absent — not null — when the profile selects none, so a profile without one reads as it always did. */
     readonly providerConnectionId?: string;
+    /** `claimConfigFor` only: the paths whose stored credential the read resolved into `config`, so the claim can keep them off disk. */
+    readonly storedPaths?: readonly (readonly string[])[];
 }
 
-/**
- * A member's legacy default-executor preference (issue 391): names a profile by scope and name. It applies only while no
- * configured default does (`selectDefault`, which names the profile by stable id), and `resolvedDefault`'s chain covers
- * a preference whose profile was removed.
- */
-export interface ExecutorDefault {
+/** What a task naming no executor runs on (`resolvedDefault`): a profile by scope and name. */
+export interface ResolvedDefault {
     readonly scope: ExecutorScope;
     readonly name: string;
 }
-
-/**
- * What a task naming no executor runs on (`resolvedDefault`): a profile by scope and name, or an agent default the task
- * is frozen with — its agent type and model, and whether the member's own row or the organization's won.
- */
-export type ResolvedDefault =
-    | ({ readonly kind: 'profile' } & ExecutorDefault)
-    | ({ readonly kind: 'agent'; readonly from: 'personal' | 'org' } & AgentDefault);
 
 export interface UserExecutorStore {
     /**
@@ -186,7 +187,7 @@ export interface UserExecutorStore {
         config: Record<string, unknown>;
         gateFixRounds?: number;
         runnerClass?: string | null;
-        providerConnectionId?: string | null;
+        providerConnectionId: string;
         createdBy: string;
     }): Promise<ExecutorProfile & { config: Record<string, unknown> }>;
     /**
@@ -202,8 +203,8 @@ export interface UserExecutorStore {
             config?: Record<string, unknown>;
             gateFixRounds?: number;
             runnerClass?: string | null;
-            /** Omitted keeps the row's connection; null clears it. */
-            providerConnectionId?: string | null;
+            /** Omitted keeps the row's connection; a row with none (migration-suspended) must name one. */
+            providerConnectionId?: string;
         }
     ): Promise<(ExecutorProfile & { config: Record<string, unknown> }) | null>;
     /**
@@ -229,8 +230,6 @@ export interface UserExecutorStore {
     /** How many org-scope rows the organization holds — the cap check's read. */
     orgCount(): Promise<number>;
 
-    /** The member's legacy name-keyed preference, verbatim — a read only; nothing writes it any more. Null when unset. */
-    defaultOf(userId: string): Promise<ExecutorDefault | null>;
     /** The configured default `owner` holds (a member's id; null: the organization's), by stable id. Null when none. */
     selectedDefault(owner: string | null): Promise<DefaultSelection | null>;
     /**
@@ -244,27 +243,11 @@ export interface UserExecutorStore {
     /** Clears `owner`'s configured default. False when there was none. */
     clearDefault(owner: string | null): Promise<boolean>;
     /**
-     * What a task naming no executor runs on: the member's configured default, then the organization's, each by stable id
-     * — and one that is suspended refuses (`ConfiguredDefaultUnusableError`) instead of falling through. Without a
-     * configured default, the legacy chain: the stored preference
-     * while it still resolves to an ACTIVE row, then the member's agent default, then the
-     * organization's agent default, then the first active personal row by position, then the first
-     * active org row by position, then null. A removed or suspended profile's preference falls
-     * through — it is never silently re-pointed at another row, and a suspended one stays stored so
-     * resuming restores it. A failed read throws; it is never "no default".
+     * What a task naming no executor runs on: the member's configured default, then the organization's, each by stable id,
+     * else null — there is no fallback to a profile nobody chose. A configured default that is suspended refuses
+     * (`ConfiguredDefaultUnusableError`) instead of falling through. A failed read throws; it is never "no default".
      */
     resolvedDefault(userId: string): Promise<ResolvedDefault | null>;
-
-    /** The organization's agent default and the member's own, each null when unset. */
-    agentDefaults(userId: string): Promise<AgentDefaults>;
-    /** Writes the agent default `owner` names — a member's id, or null for the organization's. */
-    setAgentDefault(owner: string | null, value: AgentDefault): Promise<void>;
-    /** `setAgentDefault` inside a transaction the caller holds, so a save can write it beside other rows. */
-    setAgentDefaultInTx(tx: TransactionSql, owner: string | null, value: AgentDefault): Promise<void>;
-    /** The agent default `owner` names, read and locked inside a transaction the caller holds; null when unset. */
-    agentDefaultInTx(tx: TransactionSql, owner: string | null): Promise<AgentDefault | null>;
-    /** Removes the agent default `owner` names (null: the organization's). False when there was none. */
-    deleteAgentDefault(owner: string | null): Promise<boolean>;
 }
 
 interface Row {
@@ -278,7 +261,9 @@ interface Row {
     suspended: boolean;
     runner_class: string | null;
     provider_connection_id: string | null;
+    provider_migration_reason: string | null;
     overrides_connection?: boolean;
+    model?: string | null;
 }
 
 const toExecutorProfile = (row: Row): ExecutorProfile => ({
@@ -292,7 +277,9 @@ const toExecutorProfile = (row: Row): ExecutorProfile => ({
     suspended: row.suspended,
     runnerClass: row.runner_class,
     providerConnectionId: row.provider_connection_id,
+    suspendedReason: row.provider_migration_reason,
     ...(row.overrides_connection === undefined ? {} : { configOverridesConnection: row.overrides_connection }),
+    ...(row.model === undefined ? {} : { model: row.model }),
 });
 
 /**
@@ -341,12 +328,24 @@ async function setSuspendedRow(
     sql: Sql,
     { orgId, id, owner, suspended }: { orgId: string; id: string; owner: string | null; suspended: boolean }
 ): Promise<ExecutorProfile | null> {
+    // A row the provider migration has not reached (pending) is left to it, and a row with no connection (the migration
+    // suspended it) cannot be resumed until it selects one.
     const rows = await sql<Row[]>`
         update executor_profile set suspended = ${suspended}, updated_at = now()
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
-        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id
+            and not provider_migration_pending and (${suspended} or provider_connection_id is not null)
+        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
     `;
-    return rows[0] ? toExecutorProfile(rows[0]) : null;
+    if (rows[0]) return toExecutorProfile(rows[0]);
+    const [held] = await sql<{ pending: boolean }[]>`
+        select provider_migration_pending as pending from executor_profile
+        where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
+    `;
+    if (!held) return null;
+    throw new ExecutorConnectionRefusedError(
+        'missing',
+        held.pending ? MIGRATION_PENDING_MESSAGE : MISSING_CONNECTION_MESSAGE
+    );
 }
 
 /**
@@ -368,7 +367,7 @@ async function readConfig(
             provider_connection_id: string | null;
         }[]
     >`
-        select type, config, gate_fix_rounds, suspended, runner_class, provider_connection_id
+        select type, config, gate_fix_rounds, suspended, runner_class, provider_connection_id, provider_migration_reason
         from executor_profile
         where org_id = ${orgId} and user_id is not distinct from ${owner} and name = ${name}
     `;
@@ -411,7 +410,7 @@ async function claimConfigRow(
             secret_refs: StoredCredential[];
         })[]
     >`
-        select type, config, secret_refs, gate_fix_rounds, suspended, runner_class, provider_connection_id
+        select type, config, secret_refs, gate_fix_rounds, suspended, runner_class, provider_connection_id, provider_migration_reason
         from executor_profile
         where org_id = ${deps.orgId} and user_id is not distinct from ${owner} and name = ${name}
     `;
@@ -427,8 +426,39 @@ async function claimConfigRow(
         gateFixRounds: row.gate_fix_rounds,
         suspended: row.suspended,
         runnerClass: row.runner_class,
+        storedPaths: row.suspended ? [] : credentialsIn(row.config).map((credential) => credential.path),
         ...selectedOf(row.provider_connection_id),
     };
+}
+
+/** A personal save's entries for `ownConfigsFor`: each with the member's stored row it replaces (by id, else by name). */
+async function personalEntries(
+    sql: Sql,
+    orgId: string,
+    userId: string,
+    executors: readonly {
+        id?: string | undefined;
+        name: string;
+        type: string;
+        providerConnectionId: string | null;
+        config: Record<string, unknown>;
+    }[]
+) {
+    const stored = await sql<{ id: string; name: string; type: string; config: unknown }[]>`
+        select id, name, type, config from executor_profile where org_id = ${orgId} and user_id = ${userId}
+    `;
+    return executors.map((executor) => {
+        const previous =
+            stored.find((row) => row.id === executor.id) ?? stored.find((row) => row.name === executor.name);
+        // Only what the member newly wrote is judged: a row sent back as stored is left to the claim.
+        assertNewConfigUsable(executor, previous);
+        return {
+            connectionId: executor.providerConnectionId,
+            previousRowId: previous?.id,
+            type: executor.type,
+            config: executor.config,
+        };
+    });
 }
 
 /** `createOrg`'s write: a new org row, its config sealed (executor-credentials.ts). */
@@ -436,15 +466,25 @@ async function insertOrgRow(
     deps: ExecutorCredentialDeps,
     input: Parameters<UserExecutorStore['createOrg']>[0]
 ): Promise<ConfiguredRow> {
-    const rows = await writeSealed(deps, [input.config], async (tx, sealedOf) => {
+    assertNewConfigUsable(input, undefined);
+    const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
+        { connectionId: input.providerConnectionId, type: input.type, config: input.config },
+    ]);
+    const rows = await writeSealed(deps, configs, async (tx, sealedOf) => {
+        await assertSnapshotCurrent(tx, deps.orgId, snapshot);
         const [sealed] = sealedOf([]);
         await assertConnectionSelection(tx, deps.orgId, {
             owner: null,
-            connectionId: input.providerConnectionId ?? null,
+            connectionId: input.providerConnectionId,
             type: input.type,
             model: modelOf(input.config),
             previousConnectionId: null,
         });
+        await assertConnectionAvailable(
+            tx,
+            { orgId: deps.orgId, subscriptionAllowed: deps.subscriptionAllowed },
+            { connectionId: input.providerConnectionId }
+        );
         const position = await nextPosition(tx, deps.orgId, null);
         return tx<ConfiguredRow[]>`
             insert into executor_profile
@@ -453,14 +493,41 @@ async function insertOrgRow(
             values (
                 ${deps.orgId}, null, ${input.name}, ${input.type}, ${tx.json(sealed!.config as never)},
                 ${tx.json(sealed!.secretRefs as never)}, ${input.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS},
-                ${position}, ${input.createdBy}, ${input.runnerClass ?? null}, ${input.providerConnectionId ?? null}
+                ${position}, ${input.createdBy}, ${input.runnerClass ?? null}, ${input.providerConnectionId}
             )
-            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, config
+            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config
         `;
     });
     const row = rows[0];
     if (!row) throw new Error('createOrg returned no row');
     return row;
+}
+
+/** The patch's config as its own keys, for the connection it names (else the row's) and the one the row ran on. */
+async function ownPatchConfig(
+    deps: ExecutorCredentialDeps,
+    id: string,
+    patch: Parameters<UserExecutorStore['updateOrg']>[1],
+    config: Record<string, unknown>
+) {
+    const [current] = await deps.sql<
+        { name: string; type: string; config: unknown; provider_connection_id: string | null }[]
+    >`
+        select name, type, config, provider_connection_id from executor_profile
+        where org_id = ${deps.orgId} and id = ${id} and user_id is null
+    `;
+    if (!current) return null;
+    // An update that sends the stored config back (a rename, a runner class) is never refused for legacy content.
+    assertNewConfigUsable({ name: patch.name ?? current.name, type: patch.type ?? current.type, config }, current);
+    const { configs, snapshot } = await ownConfigsFor(deps.sql, deps.orgId, [
+        {
+            connectionId: patch.providerConnectionId ?? current.provider_connection_id,
+            previousRowId: id,
+            type: patch.type ?? current.type,
+            config,
+        },
+    ]);
+    return { config: configs[0]!, snapshot };
 }
 
 /** `updateOrg`'s write: the org row edited in place, a new config sealed against the row's own credentials. */
@@ -470,10 +537,16 @@ async function updateOrgRow(
     patch: Parameters<UserExecutorStore['updateOrg']>[1]
 ): Promise<ConfiguredRow | null> {
     const { orgId } = deps;
-    const { config } = patch;
+    const own = patch.config ? await ownPatchConfig(deps, id, patch, patch.config) : null;
+    const config = own?.config ?? patch.config;
     const rows = await writeSealed(deps, config ? [config] : [], async (tx, sealedOf) => {
-        const previous = await lockOrgRowForUpdate(tx, orgId, { id, patch });
+        const previous = await lockOrgRowForUpdate(tx, orgId, {
+            id,
+            patch,
+            subscriptionAllowed: deps.subscriptionAllowed,
+        });
         if (!previous) return [];
+        if (own) await assertSnapshotCurrent(tx, orgId, own.snapshot);
         const [sealed] = config ? sealedOf(storedOf([previous])) : [];
         return tx<ConfiguredRow[]>`
             update executor_profile set
@@ -484,39 +557,14 @@ async function updateOrgRow(
                 gate_fix_rounds = coalesce(${patch.gateFixRounds ?? null}, gate_fix_rounds),
                 runner_class = case when ${patch.runnerClass !== undefined} then ${patch.runnerClass ?? null}
                                     else runner_class end,
-                provider_connection_id = ${previous.connectionId},
+                provider_connection_id = ${previous.connectionId}, provider_migration_reason = null,
+                provider_migration_pending = false,
                 updated_at = now()
             where org_id = ${orgId} and id = ${id} and user_id is null
-            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, config
+            returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config
         `;
     });
     return rows[0] ?? null;
-}
-
-/** `resolvedDefault`'s chain over the store's own reads, in the order the interface documents. */
-async function resolveDefault(
-    store: Pick<UserExecutorStore, 'defaultOf' | 'configFor' | 'agentDefaults' | 'list' | 'listOrg'>,
-    userId: string,
-    configuredOf: () => Promise<DefaultSelection | null>
-): Promise<ResolvedDefault | null> {
-    const selected = await configuredOf();
-    if (selected) return { kind: 'profile', scope: selected.scope, name: selected.name };
-    const stored = await store.defaultOf(userId);
-    const configured = stored ? await store.configFor(userId, stored.name, stored.scope) : null;
-    if (stored && configured && !configured.suspended) {
-        return { kind: 'profile', ...stored };
-    }
-    // An agent default comes before any profile the member never chose: the member's own, then the org's.
-    const agents = await store.agentDefaults(userId);
-    if (agents.personal) return { kind: 'agent', ...agents.personal, from: 'personal' };
-    if (agents.org) return { kind: 'agent', ...agents.org, from: 'org' };
-    // The fallback chain, deterministic: first active personal row by position, then first
-    // active org row. A member who never chose keeps "selected first on new tasks" semantics.
-    const personal = (await store.list(userId)).find((row) => !row.suspended);
-    if (personal) return { kind: 'profile', scope: USER_SCOPE, name: personal.name };
-    const orgRow = (await store.listOrg()).find((row) => !row.suspended);
-    if (orgRow) return { kind: 'profile', scope: ORG_SCOPE, name: orgRow.name };
-    return null;
 }
 
 /** The organization is bound at construction: one store serves one organization. */
@@ -528,10 +576,13 @@ export function createUserExecutorStore({
     secretLog,
     writeDeadlineMs = 30_000,
     cleanupDeadlineMs = 10_000,
+    subscriptionAllowed = true,
 }: {
     sql: Sql;
     orgId: string;
     ready?: Promise<unknown>;
+    /** `subscriptionTokenAllowed` for this org: whether a connection on a subscription token may be selected. */
+    subscriptionAllowed?: boolean;
     /** Holds every credential-shaped value of a profile's config (docs/workspace.md). */
     secrets: SecretStore;
     /** The secret store's diagnostic sink: a compensation that could not finish is reported here. */
@@ -540,20 +591,34 @@ export function createUserExecutorStore({
     writeDeadlineMs?: number;
     cleanupDeadlineMs?: number;
 }): UserExecutorStore {
-    const deps: ExecutorCredentialDeps = { sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs };
+    const deps: ExecutorCredentialDeps = {
+        sql,
+        orgId,
+        secrets,
+        secretLog,
+        writeDeadlineMs,
+        cleanupDeadlineMs,
+        subscriptionAllowed,
+    };
     // Rows saved before credentials moved to the store are converted before the first read.
     const gate = convertedGate(deps, ready);
 
     return {
         async replace(userId, executors) {
             await gate();
-            await refusingSelected(() =>
-                writeSealed(
-                    deps,
-                    executors.map((executor) => executor.config),
-                    (tx, sealedOf) => replacePersonalRows(tx, { orgId, userId }, executors, sealedOf)
-                )
-            );
+            await retryingStale(async () => {
+                const { configs, snapshot } = await ownConfigsFor(
+                    sql,
+                    orgId,
+                    await personalEntries(sql, orgId, userId, executors)
+                );
+                await refusingSelected(() =>
+                    writeSealed(deps, configs, async (tx, sealedOf) => {
+                        await assertSnapshotCurrent(tx, orgId, snapshot);
+                        return replacePersonalRows(tx, { orgId, userId, subscriptionAllowed }, executors, sealedOf);
+                    })
+                );
+            });
         },
 
         async removePersonal(userId, id) {
@@ -576,8 +641,9 @@ export function createUserExecutorStore({
             // `config` is deliberately not selected: the routes echo these rows on every poll, and
             // pasted config may hold credentials.
             const rows = await sql<Row[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id,
-                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
+                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
+                    case when jsonb_typeof(config->'model') = 'string' then nullif(config->>'model', '') end as model
                 from executor_profile
                 where org_id = ${orgId} and user_id = ${userId}
                 order by position asc, name asc
@@ -588,7 +654,7 @@ export function createUserExecutorStore({
         async listWithConfigs(userId) {
             await gate();
             const rows = await sql<(Row & { config: Record<string, unknown> })[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, config,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
                 from executor_profile
                 where org_id = ${orgId} and user_id = ${userId}
@@ -614,8 +680,9 @@ export function createUserExecutorStore({
         async listOrg() {
             await gate();
             const rows = await sql<Row[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id,
-                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason,
+                    (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection,
+                    case when jsonb_typeof(config->'model') = 'string' then nullif(config->>'model', '') end as model
                 from executor_profile
                 where org_id = ${orgId} and user_id is null
                 order by position asc, name asc
@@ -626,7 +693,7 @@ export function createUserExecutorStore({
         async listOrgWithConfigs() {
             await gate();
             const rows = await sql<(Row & { config: Record<string, unknown> })[]>`
-                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, config,
+                select id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason, config,
                     (jsonb_array_length(secret_refs) > 0 or config::text ~* '[{]env:|"[a-z_]*base_?url"') as overrides_connection
                 from executor_profile
                 where org_id = ${orgId} and user_id is null
@@ -637,13 +704,13 @@ export function createUserExecutorStore({
 
         async createOrg(input) {
             await gate();
-            const row = await insertOrgRow(deps, input);
+            const row = await retryingStale(() => insertOrgRow(deps, input));
             return { ...toExecutorProfile(row), config: row.config };
         },
 
         async updateOrg(id, patch) {
             await gate();
-            const row = await updateOrgRow(deps, id, patch);
+            const row = await retryingStale(() => updateOrgRow(deps, id, patch));
             return row ? { ...toExecutorProfile(row), config: row.config } : null;
         },
 
@@ -677,7 +744,7 @@ export function createUserExecutorStore({
                             user_id = ${userId}, position = ${position}, created_by = null, runner_class = null,
                             updated_at = now()
                         where org_id = ${orgId} and id = ${id} and user_id is null
-                        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id
+                        returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
                     `;
                     })
                 );
@@ -694,7 +761,7 @@ export function createUserExecutorStore({
                     update executor_profile set
                         user_id = null, position = ${position}, created_by = ${userId}, updated_at = now()
                     where org_id = ${orgId} and id = ${id} and user_id = ${userId}
-                    returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id
+                    returning id, name, type, created_at, updated_at, gate_fix_rounds, created_by, suspended, runner_class, provider_connection_id, provider_migration_reason
                 `;
             });
             const row = rows[0];
@@ -710,23 +777,12 @@ export function createUserExecutorStore({
             return rows[0]?.count ?? 0;
         },
 
-        async defaultOf(userId) {
-            await gate();
-            const rows = await sql<{ scope: ExecutorScope; name: string }[]>`
-                select scope, name from user_executor_default
-                where org_id = ${orgId} and user_id = ${userId}
-            `;
-            const row = rows[0];
-            return row ? { scope: row.scope, name: row.name } : null;
-        },
-
-        ...selectionMethods(sql, orgId, gate),
+        ...selectionMethods(sql, { orgId, subscriptionAllowed }, gate),
 
         async resolvedDefault(userId) {
             await gate();
-            return resolveDefault(this, userId, () => resolveConfiguredDefault(sql, orgId, userId));
+            const selected = await resolveConfiguredDefault(sql, orgId, userId);
+            return selected ? { scope: selected.scope, name: selected.name } : null;
         },
-
-        ...agentDefaultMethods(sql, orgId, gate),
     };
 }

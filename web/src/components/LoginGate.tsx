@@ -16,6 +16,8 @@ const REASONS: Record<string, string> = {
     install:
         'This dashboard is organized by GitHub App installation, and none were found for your account. Install the App, then sign in again.',
     install_cancelled: 'You returned without installing the App. Install it, then sign in again.',
+    install_requested:
+        "Your request to install the App was sent to the organization's owners. Sign in again once they approve it.",
 };
 
 /** A sign-in problem — the session check failing, or the callback's reason — as the shared error line. */

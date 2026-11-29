@@ -33,6 +33,36 @@ describe('the task page header', () => {
         expect(html).not.toContain('More task actions');
     });
 
+    it('says a rejected key as Provider key rejected, linking to the providers page', () => {
+        const held = {
+            status: 'queued' as const,
+            finishedAt: null,
+            exitCode: null,
+            providerHold: { reason: 'key_rejected' as const, message: 'Waiting: provider Team key refused its key' },
+        };
+        const html = renderHeader({ jobs: [job(held)] });
+
+        expect(html).toContain('Provider key rejected.');
+        expect(html).toContain('Waiting: provider Team key refused its key');
+        expect(html).toMatch(/<a [^>]*href="\/settings\/providers"[^>]*>Providers and executors<\/a>/);
+    });
+
+    it('says a provider hold in its own line, not as a review wait', () => {
+        const held = {
+            status: 'queued' as const,
+            finishedAt: null,
+            exitCode: null,
+            providerHold: { reason: 'deactivated' as const, message: 'Waiting: provider Team key is deactivated' },
+        };
+        const html = renderHeader({ jobs: [job(held)] });
+
+        expect(html).toContain('Waiting: provider Team key is deactivated. It starts once the provider is back');
+        expect(html).not.toContain('is waiting for review');
+        expect(renderHeader({ jobs: [job({ status: 'queued', finishedAt: null, exitCode: null })] })).not.toContain(
+            'Waiting: provider'
+        );
+    });
+
     it('shows the status in the controls tile as the shared label in its tone', () => {
         const html = renderHeader({ jobs: [job()] });
         expect(html).toContain('<section class="panel task-controls" aria-label="Task controls">');

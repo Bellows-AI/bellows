@@ -42,7 +42,7 @@ export function SettingsOrganizationPage() {
             )}
 
             {/* The roster and its role writes (issue 410): the section owns its state and CRUD,
-                the way OrgExecutorsSection does — the page composes. */}
+                the page composes. */}
             <MembersSection session={session} />
 
             <NotificationSubscriptionsSection session={session} scope="org" />

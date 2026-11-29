@@ -129,6 +129,10 @@ export const BoardRunSchema = z.object({
     summary: text,
     output: text,
     waitReason: text,
+    providerHold: z
+        .object({ reason: z.enum(['deactivated', 'not_allowed', 'key_rejected']), message: z.string() })
+        .nullish()
+        .transform((v) => v ?? null),
     author: UserRef,
     gates: z.array(z.object({ name: z.string(), status: z.string(), exitCode: z.number().nullish() })).nullish(),
     publication: z
@@ -190,6 +194,7 @@ export function runView(run: BoardRun, detail: boolean) {
         failureKind: run.failureKind,
         failureCause: run.failureCause,
         waitReason: run.waitReason,
+        providerHold: run.providerHold,
         summary: summary.text,
         ...(detail
             ? {
@@ -231,6 +236,9 @@ export const RunViewSchema = z.object({
     failureKind: z.string().nullable(),
     failureCause: z.string().nullable(),
     waitReason: z.string().nullable(),
+    providerHold: z
+        .object({ reason: z.enum(['deactivated', 'not_allowed', 'key_rejected']), message: z.string() })
+        .nullable(),
     summary: z.string().nullable(),
     output: z.string().nullable().optional(),
     outputTruncated: z.boolean().optional(),
