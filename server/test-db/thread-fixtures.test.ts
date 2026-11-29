@@ -4,7 +4,7 @@ import { authoredBy, interruptedThread, nullAuthorThread, type ThreadJob } from 
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 /**
  * The thread fixtures the e2e specs and the web DOM tests render through a mocked thread route

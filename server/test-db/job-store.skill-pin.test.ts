@@ -17,7 +17,7 @@ import { createSkillCollector, findReferencedVersions } from '../src/skills/skil
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

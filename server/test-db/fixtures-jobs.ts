@@ -1,53 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import { expect } from 'vitest';
-import { createConnectionGrants } from '../src/db/connection-grants.js';
-import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store.js';
-import type { TestUser } from './harness.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
 
-/**
- * Helpers the db suites used to copy file by file. Each is the verbatim body those copies shared;
- * a suite with a genuinely different shape keeps its own.
- */
+/** Job rows in a chosen state, lease and interruption controls, and timing assertions for the db suites. Each is the verbatim body the suites used to copy; a suite with a genuinely different shape keeps its own. */
 
 /** A create that must succeed: kept as the one place a suite names it, so a refusal returning later is one edit. */
 export const mustCreate = (p: Promise<{ id: string }>): Promise<{ id: string }> => p;
-
-/**
- * Turns a slice of a uuid into a plausible github id — hex digits, parsed as base 16 — never one
- * already handed out in this process: a 32-bit draw can repeat, and a repeat is a duplicate key.
- */
-const HEX_RADIX = 16;
-const UUID_HEX_SLICE_LENGTH = 8;
-const issuedGithubIds = new Set<number>();
-export const randomGithubId = (): number => {
-    let id: number;
-    do {
-        id = Number.parseInt(randomUUID().slice(0, UUID_HEX_SLICE_LENGTH), HEX_RADIX);
-    } while (issuedGithubIds.has(id));
-    issuedGithubIds.add(id);
-    return id;
-};
-
-/**
- * A generated identity for `useTestDb({ users })`, never a literal: integration tests do not
- * hardcode ids, and a random one cannot collide with a real backfilled user the way a memorable
- * constant eventually would.
- */
-export const testUser = (login: string): TestUser => ({ id: randomUUID(), githubUserId: randomGithubId(), login });
-
-/** A generated org id for `useTestDb({ orgs })` — numeric, because a real org id is an installation id. */
-export const testOrg = (): string => String(randomGithubId());
-
-/** Upserts an account by github id and answers its row id. */
-export const account = async (sql: Sql, githubUserId: number, login: string): Promise<string> => {
-    const [row] = await sql<{ id: string }[]>`
-        insert into app_user (github_user_id, github_login) values (${githubUserId}, ${login})
-        on conflict (github_user_id) do update set github_login = excluded.github_login
-        returning id
-    `;
-    return row!.id;
-};
 
 /**
  * Moves a queued row to `running`, the only way into a verdict (084's transition graph); a row
@@ -102,73 +61,9 @@ export const recordInterruptions = (sql: Sql, id: string, count: number, { nodeL
         where id = ${id}
     `;
 
-/**
- * Holds a lock on `id` in another transaction until `release()` — the per-thread advisory lock
- * (claim, remove, reopen, done all take it) or the job row's own lock. `beforeCommit` runs inside
- * that transaction after the release, for a racing write that commits with the lock.
- */
-export const holdLock = async (
-    sql: Sql,
-    lock: 'thread' | 'row',
-    id: string,
-    beforeCommit?: (tx: TransactionSql) => Promise<unknown>
-): Promise<{ release: () => Promise<void> }> => {
-    let lockTaken: (() => void) | null = null;
-    const locked = new Promise<void>((resolve) => {
-        lockTaken = resolve;
-    });
-    let release: (() => void) | null = null;
-    const held = new Promise<void>((resolve) => {
-        release = resolve;
-    });
-    const blocker = sql.begin(async (tx) => {
-        if (lock === 'thread') await tx`select pg_advisory_xact_lock(hashtextextended(${id}::text, 0))`;
-        else await tx`select id from job where id = ${id} for update`;
-        lockTaken!();
-        await held;
-        await beforeCommit?.(tx);
-    });
-    blocker.catch(() => {});
-    await locked;
-    return {
-        release: async () => {
-            release!();
-            await blocker;
-        },
-    };
-};
-
 /** Lapses the claim reservation a failed or abandoned preparation left, as waiting it out would. */
 export const lapseDeferral = (sql: Sql, id: string) =>
     sql`update job set claim_deferred_until = now() - interval '1 second' where id = ${id}`;
-
-/**
- * The inverse of `expectStillLocked`: the write must land while another claim is still preparing,
- * because nothing it waits on is held. Answers what the write answered.
- */
-export const expectUnblocked = async <T>(pending: Promise<T>): Promise<T> => {
-    const UNBLOCKED_TIMEOUT_MS = 2000;
-    const blocked = Symbol('blocked');
-    const outcome = await Promise.race([
-        pending,
-        new Promise<typeof blocked>((resolve) => setTimeout(() => resolve(blocked), UNBLOCKED_TIMEOUT_MS)),
-    ]);
-    expect(outcome).not.toBe(blocked);
-    return outcome as T;
-};
-
-/**
- * The timer is the assertion device: the write must still be waiting when it fires, not deciding
- * against a snapshot taken before the lock was even taken.
- */
-export const expectStillLocked = async (pending: Promise<unknown>): Promise<void> => {
-    const STILL_LOCKED_TIMEOUT_MS = 450;
-    const outcome = await Promise.race([
-        pending,
-        new Promise<string>((resolve) => setTimeout(() => resolve('still_locked'), STILL_LOCKED_TIMEOUT_MS)),
-    ]);
-    expect(outcome).toBe('still_locked');
-};
 
 /** Asserts a banked wall clock of `minutes` whole minutes, with a second's slack below and a minute above. */
 export const expectMinutes = (wall: number | null, minutes: number): void => {
@@ -247,49 +142,4 @@ export const craftJob = async (
         )
     `;
     return id;
-};
-
-/**
- * An OAuth Jira connection the way the authorization flow leaves one: a grant and its connection, owned by `userId`.
- * `account` is the Atlassian account id (and the connection's account label); a fresh one per call unless named.
- */
-export const oauthConnection = async (
-    sql: Sql,
-    orgId: string,
-    userId: string,
-    options: { account?: string; cloudId?: string; access?: 'read' | 'write'; site?: string } = {}
-): Promise<{ id: string; grantId: string }> => {
-    const result = await createConnectionGrants({ sql, orgId }).attachGrantConnection({
-        principal: { kind: 'user', userId },
-        provider: 'jira',
-        externalAccountId: options.account ?? `acct-${randomUUID()}`,
-        authority: { scopes: ['read:jira-work'] },
-        resource: { id: options.cloudId ?? `cloud-${randomUUID()}`, label: options.site ?? 'example.atlassian.net' },
-        access: options.access ?? 'read',
-    });
-    if (!result.ok) throw new Error(`oauth connection refused: ${result.reason}`);
-    return { id: result.connectionId, grantId: result.grant.id };
-};
-
-/**
- * A legacy API-token Jira connection as migrations 051/094 left them (`ownerUserId` null is an org-wide one). Written
- * by SQL: no code path creates one any more, and no code path may list, bind or serve one.
- */
-export const legacyConnection = async (
-    sql: Sql,
-    orgId: string,
-    ownerUserId: string | null,
-    options: { status?: 'active' | 'disconnected'; email?: string } = {}
-): Promise<string> => {
-    const email = options.email ?? `legacy-${randomUUID()}@example.com`;
-    const [row] = await sql<{ id: string }[]>`
-        insert into connector_connection
-            (org_id, owner_user_id, site, cloud_id, email, api_token, access, provider, credential,
-             principal_user_id, external_account_id, status)
-        values (${orgId}, ${ownerUserId}, 'example.atlassian.net', ${`cloud-${randomUUID()}`}, ${email},
-                'legacy-secret-token', 'read', 'jira', 'legacy_api_token', ${ownerUserId}, ${email},
-                ${options.status ?? 'active'})
-        returning id
-    `;
-    return row!.id;
 };

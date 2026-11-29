@@ -16,7 +16,8 @@ import type { SecretStore } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 
 /**
  * An org admin's follow-up, retry, wait poke or wait cancel on another member's task emits one

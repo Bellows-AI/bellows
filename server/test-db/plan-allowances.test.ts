@@ -15,7 +15,8 @@ import { PlanLimitError, type PlanLimits } from '../src/db/plan-limits.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
 import { batchPlan, prTask } from './batch-fixtures.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

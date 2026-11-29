@@ -4,7 +4,7 @@ import type { Sql } from 'postgres';
 import { createEnvVarStore, EnvScopeRefusal, stackEnv, type EnvVarStore } from '../src/db/env-var-store.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { faultySecrets, seedEncryptedRow, testSecretStore } from './env-secrets-harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 

@@ -95,3 +95,16 @@ export async function readPhaseCheckpoints(
         })),
     };
 }
+
+/** The phase-checkpoint slice of the store. */
+export function phaseCheckpointMethods(ctx: JobStoreContext): PhaseCheckpointStore {
+    return {
+        async writePhaseCheckpoint(id, leaseToken, checkpoint) {
+            return writePhaseCheckpoint(ctx, { id, leaseToken }, checkpoint);
+        },
+
+        async readPhaseCheckpoints(id, leaseToken, runClaimSeq) {
+            return readPhaseCheckpoints(ctx, { id, leaseToken }, runClaimSeq);
+        },
+    };
+}

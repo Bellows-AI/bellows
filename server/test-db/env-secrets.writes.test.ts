@@ -8,7 +8,7 @@ import { MAX_SECRET_BYTES } from '../src/secrets/secret-input.js';
 import { ProviderFault } from '../src/secrets/secret-payloads.js';
 import type { SecretDiagnostic, SecretStore } from '../src/secrets/secret-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import {
     captureDiagnostics,
     failingPoolQuery,

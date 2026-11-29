@@ -7,7 +7,9 @@ import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * A running task that needs a connection asks the board for it (`requireConnection`). The

@@ -9,7 +9,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
-import { craftJob, mustCreate, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { craftJob, mustCreate } from './fixtures-jobs.js';
 
 /**
  * every committed job.status change to a settled verdict records one durable

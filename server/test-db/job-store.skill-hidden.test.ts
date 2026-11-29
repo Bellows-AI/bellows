@@ -14,7 +14,9 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createSkillStore, type SkillStore } from '../src/db/skill-store.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
-import { expireLease, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

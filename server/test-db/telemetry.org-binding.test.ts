@@ -9,7 +9,7 @@ import { backfillMetricPointOrgs } from '../src/telemetry/org-backfill.js';
 import { createPostgresStore, type SessionClaimant } from '../src/telemetry/store.js';
 import { readUsageFacts } from '../src/telemetry/usage-facts.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 /**
  * Telemetry bound to the organization: every point carries the org of the credential that wrote it, a session id

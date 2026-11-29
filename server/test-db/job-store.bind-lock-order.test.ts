@@ -10,7 +10,9 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes, wakeOneRound } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
-import { expireLease, oauthConnection, spendInterruptionBudget, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { DEADLINE_MS, holder, pool, settledWithin, value, waitForLockWait } from './lock-order-harness.js';
 

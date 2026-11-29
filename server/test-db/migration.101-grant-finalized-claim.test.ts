@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { finalizeLineage } from '../src/db/connection-grants.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 
 /** 101 adds the marker of the last reconsent claim that finalized a grant, expand only. */
 const enabled = Boolean(process.env.DATABASE_URL);

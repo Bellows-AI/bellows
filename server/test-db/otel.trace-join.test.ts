@@ -20,7 +20,9 @@ import type { SecretStore } from '../src/secrets/secret-store.js';
 import { metricsHarness } from '../test/helpers-metrics.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from '../test/helpers-config.js';
 import { seedEncryptedRow, testSecretStore } from './env-secrets-harness.js';
-import { account, craftJob, legacyConnection, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { legacyConnection } from './fixtures-connections.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

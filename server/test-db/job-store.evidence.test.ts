@@ -5,7 +5,7 @@ import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

@@ -12,7 +12,7 @@ import {
     type UserExecutorStore,
 } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);

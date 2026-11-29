@@ -18,7 +18,8 @@ import { createSecretRepo } from '../src/secrets/postgres-secret-repo.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import { type PayloadStore, ProviderFault } from '../src/secrets/secret-payloads.js';
 import type { SecretIdentity, SecretRef } from '../src/secrets/secret-store.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 

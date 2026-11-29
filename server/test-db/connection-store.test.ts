@@ -4,7 +4,8 @@ import { createConnectionStore, type ConnectionStore } from '../src/db/connectio
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { legacyConnection, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { legacyConnection, oauthConnection } from './fixtures-connections.js';
 
 /** The managed connections (051, 094, 097): scoping and the generic view, on a real database. */
 const enabled = Boolean(process.env.DATABASE_URL);

@@ -9,7 +9,8 @@ import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, spendInterruptionBudget, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 
 /**
  * Issue #845: every claim leaves a durable `job_execution` row, written in the claim's own

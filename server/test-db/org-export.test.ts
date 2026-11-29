@@ -23,7 +23,8 @@ import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { createOrgRegistry, type OrgRuntime } from '../src/orgs.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { craftJob, randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

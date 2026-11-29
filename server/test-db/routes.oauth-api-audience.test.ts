@@ -11,7 +11,7 @@ import { signedIn } from '../test/helpers-identity.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
 import { storeOutage } from '../test/helpers-outage.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import {
     API_RESOURCE,

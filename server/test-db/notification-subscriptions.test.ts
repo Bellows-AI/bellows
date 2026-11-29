@@ -21,7 +21,7 @@ import {
 } from './env-secrets-harness.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 
 /**
  * an org's notification subscriptions — org-bound CRUD (the outbox fans an event out to them

@@ -14,7 +14,8 @@ import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
-import { oauthConnection, randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
 import { useTestDb } from './harness.js';
 import { buildWorld } from './oauth-rig.js';
 

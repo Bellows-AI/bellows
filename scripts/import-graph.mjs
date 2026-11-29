@@ -40,7 +40,7 @@ export function buildGraph(texts) {
     const imports = new Map();
     for (const [file, text] of Object.entries(texts)) {
         const targets = new Set();
-        for (const { specifier, typeOnly } of importEdges(file, text)) {
+        for (const { specifier, typeOnly } of importEdges(file, text, { runtime: true })) {
             if (typeOnly) continue;
             if (specifier === CORE_PACKAGE && paths.has(CORE_INDEX)) targets.add(CORE_INDEX);
             else if (specifier.startsWith('.')) {

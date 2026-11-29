@@ -9,7 +9,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { boardMetrics, countOf, type MetricsHarness } from '../test/helpers-metrics.js';
 import { captureLogs } from '../test/helpers-log.js';
-import { account, expireLease, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

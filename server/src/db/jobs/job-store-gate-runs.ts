@@ -153,3 +153,16 @@ export async function readGateRuns(
         })),
     };
 }
+
+/** The gate-run slice of the store. */
+export function gateRunMethods(ctx: JobStoreContext): Pick<GateRunStore, 'writeGateRun' | 'readGateRuns'> {
+    return {
+        async writeGateRun(id, leaseToken, run) {
+            return writeGateRun(ctx, { id, leaseToken }, run);
+        },
+
+        async readGateRuns(id, leaseToken) {
+            return readGateRuns(ctx, { id, leaseToken });
+        },
+    };
+}

@@ -21,7 +21,8 @@ import { signedIn } from '../test/helpers-identity.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
 import { BATCH_REPO, batchPlan, headOf, prTask, rootOf, startBatch } from './batch-fixtures.js';
-import { oauthConnection, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
 import { useTestDb } from './harness.js';
 import { buildWorld } from './oauth-rig.js';
 

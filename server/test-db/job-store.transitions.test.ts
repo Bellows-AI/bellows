@@ -5,7 +5,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStatus } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { craftJob, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 
 /**
  * Issue #821: the board's status transitions are explicit. Storage refuses any `job.status` move

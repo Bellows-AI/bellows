@@ -17,7 +17,8 @@ import { createOrgRegistry } from '../src/orgs.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
-import { expireLease, startRow, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease, startRow } from './fixtures-jobs.js';
 import {
     batchPlan,
     headOf as sharedHeadOf,

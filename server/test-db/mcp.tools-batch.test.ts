@@ -19,7 +19,7 @@ import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
 import { BATCH_REPO, jobCount, prTask, rootOf, setSucceeded } from './batch-fixtures.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { buildWorld } from './oauth-rig.js';
 

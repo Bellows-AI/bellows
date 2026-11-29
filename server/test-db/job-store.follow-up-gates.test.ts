@@ -7,7 +7,8 @@ import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 
 /** A follow-up after a gate-failed run carries the failed gate's report; `lastGateReports` serves `factory-gate --last`. */
 const enabled = Boolean(process.env.DATABASE_URL);

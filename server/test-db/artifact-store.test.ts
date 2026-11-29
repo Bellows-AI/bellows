@@ -12,7 +12,8 @@ import { chunkKey, type StreamRef } from '../src/artifacts/keys.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
-import { mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /** The artifact index (070) over each backend: idempotency, conflict, scoping and finalization, on a real database. */

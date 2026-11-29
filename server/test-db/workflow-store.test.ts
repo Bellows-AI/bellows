@@ -5,7 +5,7 @@ import type { Sql } from 'postgres';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { checkWorkflowParams } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

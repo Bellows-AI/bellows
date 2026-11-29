@@ -10,7 +10,8 @@ import {
     type IdempotentOperation,
 } from '../src/db/jobs/job-store-idempotency.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg, withoutTransitionGuard } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

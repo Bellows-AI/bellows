@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { type LaneRig, laneRig } from './lane-rows.js';
 import { useTestDb } from './harness.js';
 

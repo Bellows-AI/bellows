@@ -13,16 +13,9 @@ import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { fingerprintOf } from '../src/db/jobs/job-store-receipts.js';
-import {
-    account,
-    expectStillLocked,
-    expireLease,
-    holdLock,
-    mustCreate,
-    randomGithubId,
-    spendInterruptionBudget,
-    testOrg,
-} from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { captureLogs } from '../test/helpers-log.js';
 
 /**

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createConnectionGrants } from '../src/db/connection-grants.js';
 import { createOperationReceipts, type BeginInput, type ReceiptStatus } from '../src/db/operation-receipts.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { attachJira, bindConnections, newRoot } from './integration-store-faults.js';
 
