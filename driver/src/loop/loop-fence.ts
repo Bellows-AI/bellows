@@ -9,7 +9,8 @@ import { describeError } from '../log.js';
 import { down, type JobState, raceStep } from './loop-attempt.js';
 import { lostOf, ORG_SUSPENDED_REASON } from './loop-phase.js';
 import type { BoardJob } from '../board/board.js';
-import { type GroupTakenAway, LeftoverTerminating, type RunOutcome } from '../runner.js';
+import { type GroupTakenAway, LeftoverTerminating, type ProviderAuthRefusal, type RunOutcome } from '../runner.js';
+import { providerAuthRefusalOf } from './loop-ledger.js';
 import { SYNC_FAILURE_KINDS, withConflictContext, type SyncResult } from '../publish/publish.js';
 import type { AttemptCtx, EndDecision, LoopRuntime, SetupHalt, VerdictBody } from './loop-types.js';
 import { type StartupCause, StartupRefused, transientStartup } from '../startup-cause.js';
@@ -312,8 +313,26 @@ export function unreportedDecision(outcome: RunOutcome): EndDecision | null {
             nodeLoss: outcome.infraNodeLoss === true,
         });
     }
-    return why === null ? null : interruptDecision(why, outcome.exitCode, true);
+    if (why !== null) return interruptDecision(why, outcome.exitCode, true);
+    // Only a run that reached the provider can be refused by it: the agent ran, and its key was turned away.
+    const refusal = providerAuthRefusalOf(outcome);
+    return refusal === null ? null : providerKeyRejectedDecision(refusal, outcome.exitCode);
 }
+
+/** Why a run's key refusal is handed back: the board marks the connection, the task waits for a new key. */
+export const providerKeyRejectedReason = (refusal: ProviderAuthRefusal): string =>
+    `Provider key rejected: the provider refused the run's key (HTTP ${refusal.status})`;
+
+/**
+ * The hand-back of a run whose key the provider refused (docs/jobs.md): released outside the interruption budget,
+ * the board marks the connection key-rejected and holds the task queued until the key is replaced or checked.
+ */
+export const providerKeyRejectedDecision = (refusal: ProviderAuthRefusal, exitCode: number | null): EndDecision => ({
+    kind: 'interrupt',
+    reason: providerKeyRejectedReason(refusal),
+    exitCode,
+    providerKeyRejected: { message: refusal.message },
+});
 
 /**
  * `leaveDecision`'s conclusion, as data: left to the lease, or reported failed on the last attempt —

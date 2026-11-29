@@ -27,4 +27,10 @@ export interface Interruption {
      * loss, and held by the board's claim until the organization is reactivated.
      */
     orgSuspended?: boolean;
+    /**
+     * The run ended on the provider's auth refusal of its key (docs/jobs.md): the board marks the connection its
+     * executor selects as key-rejected with this message and holds the task queued, spending no attempt. Sent only on
+     * explicit 401/403 evidence, never for a timeout or a 5xx.
+     */
+    providerKeyRejected?: { message: string };
 }

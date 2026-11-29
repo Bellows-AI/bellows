@@ -266,8 +266,18 @@ async function interrupt(
     after: Promise<void>
 ): Promise<LeaseState | null> {
     const { rt, job, state } = ctx;
-    const { reason, exitCode, refused, blocked, requirement, nodeLoss, daemonLoss, orgSuspended, beforeInterrupt } =
-        decision;
+    const {
+        reason,
+        exitCode,
+        refused,
+        blocked,
+        requirement,
+        nodeLoss,
+        daemonLoss,
+        orgSuspended,
+        providerKeyRejected,
+        beforeInterrupt,
+    } = decision;
     await beforeInterrupt?.().catch((e: Error) =>
         rt.log(`job ${job.id}: the work before the hand-back failed, handing back anyway: ${describeError(e)}`)
     );
@@ -276,6 +286,7 @@ async function interrupt(
         (refused && 'refused') ||
         (blocked && 'blocked') ||
         (requirement && 'requirement') ||
+        (providerKeyRejected && 'provider key rejected') ||
         (nodeLoss && 'node loss') ||
         (daemonLoss && 'daemon loss') ||
         (orgSuspended && 'organization suspended') ||
@@ -295,6 +306,7 @@ async function interrupt(
                 ...(nodeLoss ? { nodeLoss } : {}),
                 ...(daemonLoss ? { daemonLoss } : {}),
                 ...(orgSuspended ? { orgSuspended } : {}),
+                ...(providerKeyRejected ? { providerKeyRejected } : {}),
             }),
         { budgetMs: rt.config.leaseSeconds * MS_PER_SECOND, leaseLapsed: state.leaseExpiry.signal }
     ).catch((e: Error) => {

@@ -231,6 +231,9 @@ try {
         let tokens = 0;
         let cost = 0;
         let error = null;
+        // The provider's auth refusal that ENDED the run: HTTP 401/403 (or opencode's provider-auth error) on an
+        // assistant message, cleared by any later message that went through. A timeout or 5xx is none.
+        let authRefusal = null;
         // The agent-turn count: assistant messages of the ROOT session only. Subagent
         // conversations are child sessions under a parent_id, and the session selection above
         // already excluded them — what is left here is exactly the run's own conversation.
@@ -258,6 +261,11 @@ try {
             // history, and only the final rejection explains how the run ended.
             const message = d.error && (d.error.data?.message ?? d.error.message);
             if (typeof message === 'string' && message) error = message;
+            const status = d.error ? Number(d.error.data?.statusCode ?? d.error.statusCode) : null;
+            authRefusal =
+                d.error && (status === 401 || status === 403 || d.error.name === 'ProviderAuthError')
+                    ? { status: status === 403 ? 403 : 401, message: String(message ?? '').slice(0, SUMMARY_MAX_CHARS) }
+                    : null;
         }
         let summary = null;
         let blocked = null;
@@ -281,7 +289,7 @@ try {
             blocked = null;
         }
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
-        console.log(JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error }));
+        console.log(JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error, authRefusal }));
     } else {
         console.log(JSON.stringify({ error: `no session ran in ${dir}` }));
     }

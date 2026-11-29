@@ -13,7 +13,7 @@ import type { PublishResult } from '../publish/publish.js';
 import { serviceHint } from '../runner.js';
 import { SPOOL_FULL_CAUSE } from '../transcript-export.js';
 import { MISSING_SERVICE_STATE } from '../services.js';
-import type { DeadService, RunOutcome } from '../runner.js';
+import type { DeadService, ProviderAuthRefusal, RunOutcome } from '../runner.js';
 
 /** One terminal condition of the attempt. */
 export interface Fault {
@@ -89,6 +89,29 @@ function blockedReason(outcome: RunOutcome): string | null {
         .slice(-BLOCKED_TAIL_LINES);
     const marker = lines.findLast((line) => line.startsWith(BLOCKED_MARKER));
     return marker === undefined ? null : blockedText(marker.slice(BLOCKED_MARKER.length));
+}
+
+/** The line the claude bridge prints when the run's final model call was refused for its key: `<status> <message>`. */
+export const PROVIDER_AUTH_MARKER = 'FACTORY_PROVIDER_AUTH_REFUSED:';
+const MARKER_BODY = /^(401|403)\s+(.*)$/;
+
+/**
+ * The provider's refusal of the run's key, or null. The close-time session read settles it when it ran
+ * (`providerAuthRefusal`: the run's LAST model call, never an error the run retried past); only a run with no such read
+ * falls back to a marker line among the output tail's last lines. An explicit 401/403 is required either way: a
+ * timeout, a 5xx or a line the parser cannot read is no refusal.
+ */
+export function providerAuthRefusalOf(outcome: RunOutcome): ProviderAuthRefusal | null {
+    if (outcome.providerAuthRefusal !== undefined) return outcome.providerAuthRefusal;
+    if (outcome.summary) return null;
+    const lines = outcome.output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(-BLOCKED_TAIL_LINES);
+    const marker = lines.findLast((line) => line.startsWith(PROVIDER_AUTH_MARKER));
+    const body = marker === undefined ? null : MARKER_BODY.exec(marker.slice(PROVIDER_AUTH_MARKER.length).trim());
+    return body === null ? null : { status: Number(body[1]), message: body[2]! };
 }
 
 const skips = (kind: FailureKind, note: string | null, skipWhy: string): Fault => ({
