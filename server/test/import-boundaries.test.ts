@@ -43,10 +43,10 @@ const AREA_BOUNDARIES: [string, string, string[]][] = [
     ['server', 'github', [...ROUTE_LAYER, 'db']],
     ['server', 'workspace', ROUTE_LAYER],
     ['server', 'skills', ROUTE_LAYER],
-    ['web', 'api', ['panels', 'components', 'pages', 'onboarding', 'model-setup', 'settings']],
+    ['web', 'api', ['panels', 'components', 'pages', 'onboarding', 'providers', 'settings']],
     ['web', 'settings', ['panels', 'components', 'pages']],
-    ['web', 'charts', ['api', 'panels', 'components', 'pages', 'onboarding', 'model-setup', 'workspace']],
-    ['web', 'workspace', ['api', 'panels', 'components', 'pages', 'onboarding']],
+    ['web', 'charts', ['api', 'panels', 'components', 'pages', 'onboarding', 'providers', 'workspace']],
+    ['web', 'workspace', ['api', 'panels', 'components', 'pages', 'onboarding', 'providers']],
 ];
 
 describe('area boundaries', () => {

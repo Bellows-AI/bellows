@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildApp as buildWholeApp } from '../src/app.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerProviderSetupArea } from '../src/areas/provider-setup.js';
 import type { AppConfig } from '../src/config.js';
 import { ExecutorConnectionRefusedError } from '../src/db/executor-connection-selection.js';
 import {
@@ -23,6 +25,7 @@ import {
     HTTP_SERVICE_UNAVAILABLE,
     trackApps,
 } from './helpers-http.js';
+import { forAreas } from './helpers-harness-area.js';
 import { storeOutage } from './helpers-outage.js';
 
 /**
@@ -32,6 +35,7 @@ import { storeOutage } from './helpers-outage.js';
  * server/test-db/provider-setup.routes.test.ts.
  */
 const track = trackApps();
+const { buildApp } = forAreas([registerAuthArea, registerProviderSetupArea]);
 
 const ANTHROPIC_KEY = 'sk-ant-test-value';
 
@@ -59,7 +63,8 @@ function recordingSetup() {
     return double;
 }
 
-async function boot(overrides: Partial<AppConfig> = {}) {
+/** `build` is the area harness; the removed-routes suite passes the whole app, the only build in which a 404 says a route is gone. */
+async function boot(overrides: Partial<AppConfig> = {}, build: typeof buildApp = buildApp) {
     const auth = memoryAuthStore();
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
@@ -67,7 +72,7 @@ async function boot(overrides: Partial<AppConfig> = {}) {
     const executors = memoryUserExecutorStore();
     const setup = recordingSetup();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await buildApp({
+    const app = await build({
         config,
         orgs: staticRegistry({ config, envVars, userExecutors: executors, providerSetup: setup.store }),
         auth,
@@ -308,7 +313,7 @@ describe('the model setup routes are gone', () => {
         ['PUT', '/api/model-setup'],
         ['POST', '/api/model-setup/verify'],
     ] as const)('%s %s answers 404', async (method, url) => {
-        const b = await boot();
+        const b = await boot({}, buildWholeApp);
         expect((await removed(b, method, url)).statusCode).toBe(HTTP_NOT_FOUND);
     });
 });

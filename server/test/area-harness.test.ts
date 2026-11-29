@@ -28,11 +28,10 @@ describe('per-area harness reach', () => {
     it('the jobs area harness reaches neither app.ts nor another area’s route modules', () => {
         const closure = closureOf('server/test/harness-area.ts');
         expect(closure.has(APP)).toBe(false);
-        // Every route module the app registers, however it is reached, but the jobs area's own. One stays, a shared
-        // helper living in another area's module (`MAX_AGENT_MODEL_LENGTH`).
+        // Every route module the app registers, however it is reached, but the jobs area's own: none.
         const registered = [...closure].filter((file) => appRouteModules.has(file));
         const foreign = registered.filter((file) => !JOBS_AREA_ROUTES.includes(file) && !file.startsWith(JOBS_ROUTES));
-        expect(foreign).toEqual(['server/src/routes/agent-default.ts']);
+        expect(foreign).toEqual([]);
         expect([...closure].some((file) => file.startsWith(JOBS_ROUTES))).toBe(true);
     });
 

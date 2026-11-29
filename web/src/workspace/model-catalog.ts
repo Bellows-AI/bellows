@@ -1,6 +1,42 @@
-import { type ExecutorType, type ModelProvider, normalizeModelId, type ProviderConnectionMeta } from '@factory-ai/core/contract';
+import {
+    CLAUDE_CODE,
+    type ExecutorType,
+    type ModelProvider,
+    normalizeModelId,
+    OPENCODE,
+    type ProviderConnectionMeta,
+} from '@factory-ai/core/contract';
 import type { ConnectionModels } from '../api/providerConnections.js';
-import { modelOptions } from '../providers/providers.js';
+
+const ANTHROPIC_CLAUDE = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'];
+const OPENROUTER_CLAUDE = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5'];
+
+/** The suggestions offered before a check lists the key's own models; the first is preselected. */
+const CURATED: Readonly<Record<ModelProvider, Readonly<Record<ExecutorType, readonly string[]>>>> = {
+    anthropic: {
+        [CLAUDE_CODE]: ANTHROPIC_CLAUDE,
+        [OPENCODE]: ['anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5'],
+    },
+    openrouter: {
+        [CLAUDE_CODE]: OPENROUTER_CLAUDE,
+        [OPENCODE]: [...OPENROUTER_CLAUDE, 'openai/gpt-5.1', 'google/gemini-3-pro', 'moonshotai/kimi-k2'],
+    },
+    openai: { [CLAUDE_CODE]: [], [OPENCODE]: ['openai/gpt-5.1', 'openai/gpt-5.1-codex', 'openai/gpt-5-mini'] },
+    litellm: { [CLAUDE_CODE]: [], [OPENCODE]: [] },
+    'openai-compatible': { [CLAUDE_CODE]: [], [OPENCODE]: [] },
+    subscription: { [CLAUDE_CODE]: ['claude-sonnet-5-5', 'claude-opus-5-5'], [OPENCODE]: [] },
+};
+
+/**
+ * The models offered for a source and agent: the ones the key check returned, else the curated list. Claude Code on
+ * OpenRouter runs Anthropic models only, so the check's list is cut to those.
+ */
+export function modelOptions(source: ModelProvider, agent: ExecutorType, checked: readonly string[] | undefined) {
+    const fromCheck = (checked ?? []).filter(
+        (id) => source !== 'openrouter' || agent !== CLAUDE_CODE || id.startsWith('anthropic/')
+    );
+    return fromCheck.length > 0 ? fromCheck : [...CURATED[source][agent]];
+}
 
 /**
  * What a selected connection's model read means for the Model control and the model chips (docs/workspace.md): the five

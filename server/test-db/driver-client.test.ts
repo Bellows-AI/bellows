@@ -16,7 +16,7 @@ import { testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 
 /**
  * The driver's real board client (`driver/src/board/board.ts`) against the real app and store on a

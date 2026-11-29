@@ -6,7 +6,7 @@
 
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobActionStore } from './job-store-action-types.js';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import { requiredProviders } from '@factory-ai/core/integrations';
 import { providerUnavailable } from './job-store-provider-wait.js';
@@ -210,6 +210,10 @@ export async function markRequirementAmbiguousRow(
     `;
 }
 
+/** The SQL for whether job row `alias` is held by its executor's provider (deactivated, not allowed) for this org. */
+export const heldByProvider = (ctx: JobStoreContext, sql: Sql, alias: string): Fragment =>
+    providerUnavailable(sql, alias, subscriptionTokenAllowed(ctx, ctx.orgId));
+
 /**
  * Whether a candidate is held back at its acquisition: its org no longer active (cloud, `org-status.ts`) — a
  * takeover too — or a queued row's unbound requirement (`recordUnboundRequirements`), which a takeover is never asked.
@@ -222,9 +226,8 @@ export async function rowHeld(
     if (!(await orgActiveForClaim(tx, ctx.orgId, ctx.deploymentMode))) return true;
     if (row.status !== 'queued') return false;
     // The reservation's provider wait, again under the row lock: a deactivation that landed while the claim prepared.
-    const allowed = subscriptionTokenAllowed(ctx, ctx.orgId);
     const [held] = await tx<{ held: boolean }[]>`
-        select ${providerUnavailable(tx as unknown as Sql, 'j', allowed)} as held
+        select ${heldByProvider(ctx, tx as unknown as Sql, 'j')} as held
         from job j where j.org_id = ${ctx.orgId} and j.id = ${row.id}`;
     if (held?.held) return true;
     return recordUnboundRequirements(tx, ctx.orgId, row.rootJobId);

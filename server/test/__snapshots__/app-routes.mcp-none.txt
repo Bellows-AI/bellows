@@ -214,28 +214,10 @@
 │           /content (HEAD)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","sandbox()","headRouteOnSendHandler()"]
-├── /api/agent-default (GET)
-│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│   /api/agent-default (HEAD)
-│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
-│   ├── /org (PUT, DELETE)
-│   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│   └── /personal (PUT, DELETE)
-│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/mcp (POST, GET, DELETE)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   /api/mcp (HEAD)
-│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
-├── /api/model-setup (GET, PUT)
-│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
-│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│   /api/model-setup (HEAD)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/skills (GET)
@@ -296,6 +278,9 @@
 │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 │   │   ├── /default (PUT, DELETE)
+│   │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   │   ├── /names (POST)
 │   │   │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   │   │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │   │   └── /:id (DELETE)
@@ -589,6 +574,12 @@
     /api/provider-connections (HEAD)
     • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
     • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+    ├── /setup (POST)
+    │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+    │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
     └── /:id (PUT, DELETE)
         • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
         • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+        └── /deactivation (POST, DELETE)
+            • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+            • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

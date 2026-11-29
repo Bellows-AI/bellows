@@ -32,7 +32,8 @@
         "core/src/deployment-mode.ts",
         "core/src/executor-providers.ts",
         "core/src/executors.ts",
-        "core/src/model-providers.ts"
+        "core/src/model-providers.ts",
+        "core/src/openai-compatible.ts"
     ],
     "core/test/release-script.test.ts": [
         "package.json",
@@ -69,6 +70,12 @@
     "driver/test/claude-bridge.test.ts": [
         "docker/claude-executor/claude-bridge.cjs",
         "driver/test/fixtures/repo-files.ts"
+    ],
+    "driver/test/claude-settings-merge.test.ts": [
+        "docker/claude-executor/claude-bridge.cjs",
+        "docker/claude-executor/claude-progress.cjs",
+        "docker/claude-executor/entrypoint.sh",
+        "docker/claude-executor/stop-hook.cjs"
     ],
     "driver/test/credential-broker.test.ts": [
         ".claude/skills/",
@@ -242,6 +249,7 @@
     "driver/test/lane-pipefail.test.ts": [
         "docker/claude-executor/stop-hook.cjs",
         "docker/claude-executor/test.sh",
+        "docker/opencode-executor/auth-refusal-tail.cjs",
         "docker/opencode-executor/rate-limit-watch.cjs",
         "docker/opencode-executor/test.sh",
         "docker/tool-isolation-checks.sh",
@@ -262,6 +270,14 @@
     "driver/test/merge-conflict-probe-script.test.ts": [
         "driver/src/scripts/*",
         "driver/test/fixtures/git-worktree-support.ts"
+    ],
+    "driver/test/opencode-auth-refusal-tail.test.ts": [
+        "docker/opencode-executor/Dockerfile",
+        "docker/opencode-executor/auth-refusal-tail.cjs",
+        "docker/opencode-executor/entrypoint.sh",
+        "docker/opencode-executor/otel-credential.cjs",
+        "docker/opencode-executor/rate-limit-watch.cjs",
+        "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/pr-land-status-script.test.ts": [
         "docker/skills/factory-pr-land/pr-status.sh"

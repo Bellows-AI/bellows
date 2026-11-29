@@ -8,7 +8,7 @@ import { createProviderConnectionStore } from '../src/db/provider-connection-sto
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 import { jobSlices } from './job-slices.js';

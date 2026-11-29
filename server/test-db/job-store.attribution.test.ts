@@ -8,7 +8,7 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { seedEncryptedRow, testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
-import { TEST_CONNECTION_KEY, testConnection } from './fixtures-connections.js';
+import { TEST_CONNECTION_KEY, testConnection } from './fixtures-provider-connections.js';
 import { lapseDeferral, mustCreate, startRow } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';

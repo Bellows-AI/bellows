@@ -10,7 +10,7 @@ import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.j
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';

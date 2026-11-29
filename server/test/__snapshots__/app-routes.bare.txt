@@ -172,6 +172,9 @@
 │   │   ├── /default (PUT, DELETE)
 │   │   │   • (onRequest) ["anonymous()"]
 │   │   │   • (onSend) ["anonymous()"]
+│   │   ├── /names (POST)
+│   │   │   • (onRequest) ["anonymous()"]
+│   │   │   • (onSend) ["anonymous()"]
 │   │   └── /:id (DELETE)
 │   │       • (onRequest) ["anonymous()"]
 │   │       • (onSend) ["anonymous()"]
@@ -397,18 +400,6 @@
 │           /content (HEAD)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()","sandbox()","headRouteOnSendHandler()"]
-├── /api/agent-default (GET)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/agent-default (HEAD)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│   ├── /org (PUT, DELETE)
-│   │   • (onRequest) ["anonymous()"]
-│   │   • (onSend) ["anonymous()"]
-│   └── /personal (PUT, DELETE)
-│       • (onRequest) ["anonymous()"]
-│       • (onSend) ["anonymous()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -490,18 +481,18 @@
 │   └── /:id (DELETE)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()"]
-├── /api/provider-connections (GET, POST)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()"]
-│   /api/provider-connections (HEAD)
-│   • (onRequest) ["anonymous()"]
-│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│   └── /:id (PUT, DELETE)
-│       • (onRequest) ["anonymous()"]
-│       • (onSend) ["anonymous()"]
-└── /api/model-setup (GET, PUT)
+└── /api/provider-connections (GET, POST)
     • (onRequest) ["anonymous()"]
     • (onSend) ["anonymous()"]
-    /api/model-setup (HEAD)
+    /api/provider-connections (HEAD)
     • (onRequest) ["anonymous()"]
     • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+    ├── /setup (POST)
+    │   • (onRequest) ["anonymous()"]
+    │   • (onSend) ["anonymous()"]
+    └── /:id (PUT, DELETE)
+        • (onRequest) ["anonymous()"]
+        • (onSend) ["anonymous()"]
+        └── /deactivation (POST, DELETE)
+            • (onRequest) ["anonymous()"]
+            • (onSend) ["anonymous()"]

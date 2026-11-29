@@ -6,7 +6,7 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretRef, SecretStore } from '../src/secrets/secret-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

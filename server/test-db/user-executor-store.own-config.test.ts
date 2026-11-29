@@ -3,7 +3,7 @@ import type { Sql } from 'postgres';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

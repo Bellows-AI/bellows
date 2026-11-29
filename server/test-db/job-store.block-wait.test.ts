@@ -7,7 +7,6 @@ import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { testSecretDeps } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';

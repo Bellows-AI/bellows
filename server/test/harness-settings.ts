@@ -113,7 +113,7 @@ export async function buildConnectionJobsApp(
     return app;
 }
 
-/** The model-setup routes with the auth area, whose `/api/auth/me` reports the platform model. */
+/** The provider setup routes with the auth area, whose `/api/auth/me` reports the member's setup progress. */
 export async function buildProviderSetupAuthApp(
     deps: AreaDeps<'orgs' | 'providerKeys' | 'identity' | 'appSlug' | 'installationListing'>
 ): Promise<FastifyInstance> {

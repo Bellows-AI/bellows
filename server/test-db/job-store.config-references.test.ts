@@ -28,11 +28,12 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, readMethods, reviewMethods, titleMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, titleMethods);
 
 /**
  * `{env:NAME}` in an executor's config, and `{provider:NAME}`, resolve at claim from the scopes the claim merged and the

@@ -11,7 +11,7 @@ import {
 } from '../src/db/user-executor-store.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

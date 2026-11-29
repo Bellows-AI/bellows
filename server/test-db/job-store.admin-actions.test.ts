@@ -10,7 +10,8 @@ import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.j
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { oauthConnection, testConnection } from './fixtures-connections.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 import { jobSlices } from './job-slices.js';

@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import {
     createProviderSetupStore,
     ProviderSetupEndpointRefusal,
@@ -21,6 +23,9 @@ import { faultySecrets, spySecrets, testSecretStore } from './env-secrets-harnes
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, titleMethods);
 
 /**
  * The provider setup's atomic command against Postgres (docs/persistence.md): one sealed connection, one executor
@@ -51,7 +56,7 @@ function stores(secrets: SecretStore = healthy, executorLimits?: { org: number; 
     const executors = createUserExecutorStore(deps);
     const connections = createProviderConnectionStore(deps);
     const setup = createProviderSetupStore({ ...deps, ...(executorLimits ? { executorLimits } : {}) });
-    const jobs = createJobStore({
+    const jobs = jobStoreOf({
         sql,
         orgId: ORG,
         env: createEnvVarStore(deps),

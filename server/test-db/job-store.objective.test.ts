@@ -6,7 +6,7 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
-import { testConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';

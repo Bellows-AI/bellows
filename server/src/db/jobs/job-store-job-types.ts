@@ -3,7 +3,6 @@
 import type {
     AttachmentMeta,
     ExecutorScope,
-    ExecutorType,
     GateResult,
     JobMode,
     ProviderHold,

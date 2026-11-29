@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { generatedExecutorName, modelFamily } from '../src/providers/executor-name.js';
+import { modelOptions } from '../src/workspace/model-catalog.js';
 import {
     agentLock,
     checkLine,
     detectProvider,
     keyRefusal,
-    modelOptions,
     providerChoices,
     providerAgents,
     connectionReason,

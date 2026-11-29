@@ -5,16 +5,16 @@
             "max": 527
         },
         "server": {
-            "median": 72,
-            "max": 337
+            "median": 79,
+            "max": 352
         },
         "web": {
-            "median": 12,
+            "median": 13,
             "max": 104
         },
         "driver": {
-            "median": 41,
-            "max": 176
+            "median": 42,
+            "max": 177
         },
         "cli": {
             "median": 18,

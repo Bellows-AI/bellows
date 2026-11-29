@@ -268,7 +268,10 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         authorColumns: authorColumnsFragment(sql),
         taskPreviewColumns: taskPreviewColumnsFragment(sql),
         waitLateral: waitLateralFragment(sql, orgId),
-        providerHoldJoin: providerHoldJoin(sql, subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)),
+        providerHoldJoin: providerHoldJoin(
+            sql,
+            subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
+        ),
         publicationJoin: publicationJoinFragment(sql),
         publicationColumns: publicationColumnsFragment(sql),
         admission,
