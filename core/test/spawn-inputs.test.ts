@@ -97,9 +97,18 @@ describe('the scan', () => {
 });
 
 describe('stripComments', () => {
-    it('blanks line and block comments and keeps comment markers inside literals', () => {
-        const text = 'a // b\n/* c\nd */ e \'f // g\' "h /* i */" `j // k`';
-        expect(stripComments(text)).toBe('a \n    \n     e \'f // g\' "h /* i */" `j // k`');
+    it('blanks whole-line comments, and keeps comment markers inside literals', () => {
+        const text = "// a\n  /* b\n * c\n */ d\ne 'f // g' `h // i`";
+        expect(stripComments(text)).toBe("\n\n\n d\ne 'f // g' `h // i`");
+    });
+
+    it('never strips from mid-line: a trailing comment, a regexp and a stray backtick keep their code', () => {
+        expect(stripComments('foo(); // server/x.ts')).toContain('server/x.ts');
+        expect(stripComments("/https?:\\/\\//.test(x); read('a/b.md')")).toContain("read('a/b.md')");
+        const tick = "const r = /`/;\nconst t = `${root}/a/b.md`;\n/** doc */\nread('c/d.md');";
+        expect(stripComments(tick)).toContain('a/b.md');
+        expect(stripComments(tick)).toContain("read('c/d.md')");
+        expect(stripComments('// see server/x.ts')).not.toContain('server/x.ts');
     });
 });
 

@@ -18,31 +18,27 @@ function patternOf(pattern) {
 export const inputMatches = (pattern, file) => patternOf(pattern).test(file);
 
 /**
- * `text` with its line and block comments blanked (newlines kept). String and template literals are walked so a
- * `//` or `/*` inside one stays; a quote inside a regexp literal can only leave a comment unstripped, never drop code.
+ * `text` with its WHOLE-LINE comments blanked (line count kept): a line starting `//`, or a block comment starting
+ * a line, through its closing `*` + `/`. Never strips from mid-line: without a real parser a regexp or template literal
+ * could be mistaken for a comment and swallow code, so a trailing comment stays text. That over-selects, never under.
  */
 export function stripComments(text) {
-    let out = '';
-    let i = 0;
-    while (i < text.length) {
-        const char = text[i];
-        const next = text[i + 1];
-        if (char === '/' && next === '/') {
-            while (i < text.length && text[i] !== '\n') i++;
-        } else if (char === '/' && next === '*') {
-            const end = text.indexOf('*/', i + 2);
-            const stop = end === -1 ? text.length : end + 2;
-            out += text.slice(i, stop).replace(/[^\n]/g, ' ');
-            i = stop;
-        } else if (char === '"' || char === "'" || char === '`') {
-            let j = i + 1;
-            while (j < text.length && text[j] !== char && (char === '`' || text[j] !== '\n')) j += text[j] === '\\' ? 2 : 1;
-            out += text.slice(i, j + 1);
-            i = j + 1;
-        } else {
-            out += char;
-            i++;
-        }
-    }
-    return out;
+    let inBlock = false;
+    return text
+        .split('\n')
+        .map((line) => {
+            let rest = line;
+            if (!inBlock) {
+                const head = line.trimStart();
+                if (head.startsWith('//')) return '';
+                if (!head.startsWith('/*')) return line;
+                inBlock = true;
+                rest = head.slice(2);
+            }
+            const end = rest.indexOf('*/');
+            if (end === -1) return '';
+            inBlock = false;
+            return rest.slice(end + 2);
+        })
+        .join('\n');
 }
