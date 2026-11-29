@@ -7,16 +7,23 @@ import {
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, titleMethods);
 
 /**
  * The claim's half of the redirect refusal: in cloud mode the check runs once on the EFFECTIVE
@@ -38,7 +45,7 @@ let sql: Sql;
 function stores(orgId: string, deploymentMode: DeploymentMode, secrets: SecretStore = testSecretStore(sql)) {
     const executors = createUserExecutorStore({ sql, orgId, secrets, secretLog: () => {} });
     const env = createEnvVarStore({ sql, orgId, secrets, secretLog: () => {} });
-    const jobs = createJobStore({
+    const jobs = jobStoreOf({
         sql,
         orgId,
         deploymentMode,

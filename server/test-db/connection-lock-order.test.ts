@@ -4,12 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bindingsOf, requirementsOf } from '../src/db/connection-bindings.js';
 import { createConnectionGrants } from '../src/db/connection-grants.js';
 import { createConnectionStore, type ConnectionStore } from '../src/db/connection-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
+import { bindConnectionRow, connectionMethods } from '../src/db/jobs/job-store-connections.js';
 import { createGrantLineage } from '../src/integrations/grant-lineage.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
@@ -24,6 +22,25 @@ import {
     value,
     waitForLockWait,
 } from './lock-order-harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        connectionMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The lock order: thread root row (no key update) -> thread advisory lock -> grant -> connection -> child
@@ -43,20 +60,20 @@ const db = useTestDb({ orgs: [ORG], users: [ALICE], max: 8 });
 let sql: Sql;
 let claimPool: Sql;
 let binderPool: Sql;
-let plain: JobStore;
+let plain: JobSlices;
 let connections: ConnectionStore;
 let binderConnections: ConnectionStore;
-let binderJobs: JobStore;
+let binderJobs: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     claimPool = pool(CLAIMER);
     binderPool = pool(BINDER);
-    plain = createJobStore({ sql, orgId: ORG });
+    plain = jobStoreOf({ sql, orgId: ORG });
     connections = createConnectionStore({ sql, orgId: ORG });
     binderConnections = createConnectionStore({ sql: binderPool, orgId: ORG });
-    binderJobs = createJobStore({ sql: binderPool, orgId: ORG });
+    binderJobs = jobStoreOf({ sql: binderPool, orgId: ORG });
 });
 
 afterAll(async () => {
@@ -75,8 +92,8 @@ const create = async (target: { skills?: string[]; connectionIds?: string[] } = 
 const revisionOf = async (id: string): Promise<number> =>
     (await sql<{ rev: number }[]>`select binding_revision as rev from job where id = ${id}`)[0]!.rev;
 
-const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobStore =>
-    createJobStore({ sql: claimPool, orgId: ORG, plan: { readFor } });
+const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobSlices =>
+    jobStoreOf({ sql: claimPool, orgId: ORG, plan: { readFor } });
 
 describe.skipIf(!enabled)('connection lock order — database', () => {
     /** Parks the real claim at its plan read, then makes its acquire wait on the root's tuple behind a share lock. */
@@ -299,7 +316,7 @@ describe.skipIf(!enabled)('connection lock order — database', () => {
             );
             const fresh = await connect();
             const [asked, bound, dismissed] = await settledWithin([
-                createJobStore({ sql: claimPool, orgId: ORG }).requireConnection(root, lease, 'jira'),
+                jobStoreOf({ sql: claimPool, orgId: ORG }).requireConnection(root, lease, 'jira'),
                 bindConnectionRow(binderPool, {
                     orgId: ORG,
                     id: root,
@@ -307,7 +324,7 @@ describe.skipIf(!enabled)('connection lock order — database', () => {
                     bindingRevision: await revisionOf(root),
                     userId: ALICE.id,
                 }),
-                createJobStore({ sql: binderPool, orgId: ORG }).dismissRequirement(root, 'jira', ALICE.id),
+                jobStoreOf({ sql: binderPool, orgId: ORG }).dismissRequirement(root, 'jira', ALICE.id),
             ]);
             expect(value(asked)).toMatchObject({ result: 'ok' });
             expect(value(bound)).toBeDefined();

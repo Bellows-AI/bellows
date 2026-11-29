@@ -2,15 +2,20 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 /** A lease long enough that nothing in this suite outlives it by accident. */
@@ -21,7 +26,7 @@ const db = useTestDb({ max: 8, orgs: [ORG] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 /**

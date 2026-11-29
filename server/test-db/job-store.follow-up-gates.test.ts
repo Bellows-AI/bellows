@@ -1,14 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /** A follow-up after a gate-failed run carries the failed gate's report; `lastGateReports` serves `factory-gate --last`. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -17,12 +25,12 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 8, orgs: [ORG] });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 const gate = (name: string, status: GateReport['status'], output: string | null, exitCode = 1): GateReport => ({

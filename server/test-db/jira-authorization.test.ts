@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createIntegrationRuntime } from '../src/integrations/integration-recovery.js';
 import { jiraRegistration } from '../src/integrations/providers/jira.js';
@@ -23,6 +22,15 @@ import {
     script,
     WRITE_SCOPE,
 } from './jira-rig.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { connectionMethods } from '../src/db/jobs/job-store-connections.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, connectionMethods, titleMethods, workerMethods);
 
 /**
  * The Jira connect flow end to end on a database. The real runtime is composed as main.ts does it,
@@ -363,7 +371,7 @@ describe.skipIf(!enabled)('jira authorization', () => {
 
     it('a queued root with an open jira requirement is bound by the existing bind route, not by the callback', async () => {
         const tag = newTag();
-        const jobs = createJobStore({ sql: db.sql, orgId: ORG });
+        const jobs = jobStoreOf({ sql: db.sql, orgId: ORG });
         const created = await jobs.create('do the work', CAROL.id, {
             repo: null,
             executor: null,
@@ -401,7 +409,7 @@ describe.skipIf(!enabled)('jira authorization', () => {
         expect(await drain()).toContain(created.id);
     });
     describe('with a jobId', () => {
-        const jobs = () => createJobStore({ sql: db.sql, orgId: ORG });
+        const jobs = () => jobStoreOf({ sql: db.sql, orgId: ORG });
         /** A running root of `userId` that asked for Jira with nothing to bind: an open runtime requirement. */
         const askedRoot = async (userId: string, target?: string) => {
             const created = await jobs().create('do the work', userId, { repo: null, executor: null });

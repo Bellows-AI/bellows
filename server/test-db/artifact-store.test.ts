@@ -10,11 +10,19 @@ import {
 } from '../src/artifacts/artifact-store.js';
 import { chunkKey, type StreamRef } from '../src/artifacts/keys.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, titleMethods, workerMethods);
 
 /** The artifact index (070) over each backend: idempotency, conflict, scoping and finalization, on a real database. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -311,7 +319,7 @@ describe.skipIf(!enabled).each(BACKENDS)('artifact index over $name', ({ make, p
         it.skipIf(skip)('keeps artifact finalization independent of the task verdict', async () => {
             const { build } = await setup();
             const store = build(ORG);
-            const jobs = createJobStore({ sql, orgId: ORG });
+            const jobs = jobStoreOf({ sql, orgId: ORG });
             const finish = async (status: 'succeeded' | 'failed') => {
                 const { id } = await mustCreate(
                     jobs.create(`echo ${status}`, AUTHOR.id, { repo: null, executor: null })

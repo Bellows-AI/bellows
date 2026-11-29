@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The long-poll settle read: `waitForSettle` holds until the named job's THREAD
@@ -18,7 +27,7 @@ import { testOrg } from './fixtures-accounts.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let prs: ReturnType<typeof createPrLifecycleStore>;
 
 const ORG = testOrg();
@@ -35,7 +44,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = createJobStore({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -137,7 +146,7 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
 
     it('answers a foreign org\u2019s id as unknown', async () => {
         const { id } = await queue('work');
-        const foreign = createJobStore({ sql, orgId: testOrg() });
+        const foreign = jobStoreOf({ sql, orgId: testOrg() });
         expect(await foreign.waitForSettle(id, 5_000)).toBeNull();
     });
 
@@ -163,7 +172,7 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
         const { id } = await queue('work');
         const pending = store.waitForSettle(id, 10_000);
         await sleep(150);
-        const other = createJobStore({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
+        const other = jobStoreOf({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
         const claim = await other.claim('worker-2', LEASE_SECONDS);
         await other.session(id, claim!.leaseToken, SESSION);
         await other.complete(id, claim!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });

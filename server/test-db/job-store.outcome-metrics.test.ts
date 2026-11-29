@@ -1,17 +1,25 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { fingerprintOf } from '../src/db/jobs/job-store-receipts.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { boardMetrics, countOf, type MetricsHarness } from '../test/helpers-metrics.js';
 import { captureLogs } from '../test/helpers-log.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { conclusionMethods } from '../src/db/jobs/job-store-conclusions.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, conclusionMethods, reviewMethods, runControlMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The board's attempt-outcome counters: every interruption a committed transaction appended and every verdict or dead
@@ -44,9 +52,9 @@ const SECURITY: ReviewerSpec = {
 };
 
 /** A store reporting into a fresh in-memory meter, its plan answering `plan`. */
-const counted = (plan: Partial<Plan> = {}): { store: JobStore; harness: MetricsHarness } => {
+const counted = (plan: Partial<Plan> = {}): { store: JobSlices; harness: MetricsHarness } => {
     const { metrics, harness } = boardMetrics();
-    const store = createJobStore({
+    const store = jobStoreOf({
         sql,
         orgId: ORG,
         metrics: metrics.claim,
@@ -56,7 +64,7 @@ const counted = (plan: Partial<Plan> = {}): { store: JobStore; harness: MetricsH
     return { store, harness };
 };
 
-async function queued(store: JobStore, repo: string | null = null): Promise<string> {
+async function queued(store: JobSlices, repo: string | null = null): Promise<string> {
     const job = await store.create('do the thing', await account(sql, randomGithubId(), 'outcome-cat'), {
         repo,
         executor: null,
@@ -65,7 +73,7 @@ async function queued(store: JobStore, repo: string | null = null): Promise<stri
     return job.id;
 }
 
-async function claim(store: JobStore): Promise<Claim> {
+async function claim(store: JobSlices): Promise<Claim> {
     const c = await store.claim(WORKER, LEASE_SECONDS);
     if (!c) throw new Error('nothing was claimable');
     return c;

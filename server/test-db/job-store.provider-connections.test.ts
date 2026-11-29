@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { NO_MODEL_MESSAGE, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createProviderConnectionStore, type ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
@@ -10,6 +9,13 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, readMethods, titleMethods);
 
 /**
  * A profile's selected provider connection at claim (docs/env.md): its key and endpoint are ONE layer above
@@ -36,7 +42,7 @@ function stores(over: { secrets?: SecretStore; mode?: 'cloud' | 'self-hosted' } 
     const executors = createUserExecutorStore(deps);
     const connections = createProviderConnectionStore(deps);
     const env = createEnvVarStore(deps);
-    const jobs = createJobStore({
+    const jobs = jobStoreOf({
         sql,
         orgId: ORG,
         env,
