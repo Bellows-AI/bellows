@@ -90,7 +90,7 @@ const failure = (returnTo: string, reason: string): string => {
     return `${url.pathname}${url.search}${url.hash}`;
 };
 
-type DecodedState = { returnTo: string; org: string | null; reselect: boolean };
+type DecodedState = { returnTo: string; org: string | null; reselect: boolean; installRequested: boolean };
 
 async function redirectToInstallPage(
     ctx: Pick<CallbackCtx, 'appSlug' | 'secret'>,
@@ -128,6 +128,7 @@ interface PendingParkInfo {
     reported: InstallationRef[];
     returnTo: string;
     orgPreference: string | null;
+    installRequested: boolean;
 }
 
 async function parkPendingSignIn(ctx: CallbackCtx, reply: FastifyReply, info: PendingParkInfo): Promise<void> {
@@ -141,7 +142,7 @@ async function parkPendingSignIn(ctx: CallbackCtx, reply: FastifyReply, info: Pe
         expiresAt: new Date(Date.now() + OAUTH_TTL_SECONDS * MS_PER_SECOND),
     });
     reply.setCookie(PENDING_COOKIE, sign(token, ctx.secret), pendingCookieOptions(ctx.cookieSecure));
-    reply.redirect('/onboarding', HTTP_FOUND);
+    reply.redirect(info.installRequested ? '/onboarding?install=requested' : '/onboarding', HTTP_FOUND);
 }
 
 interface CallbackInput {
@@ -171,6 +172,11 @@ async function resolveCallbackCaller(
     // truncated one is as corrosive as ever (see github.ts's page cap).
     const installations = await ctx.identity.installations(accessToken);
     if (installations.length === 0) {
+        // A request is waiting on an owner; the install page would only offer the same request again.
+        if (decoded.installRequested) {
+            reply.redirect(failure(returnTo, 'install_requested'), HTTP_FOUND);
+            return { kind: 'handled' };
+        }
         await redirectToInstallPage(ctx, request, reply, { returnTo });
         return { kind: 'handled' };
     }
@@ -187,7 +193,13 @@ async function resolveCallbackCaller(
     // `tracked_repo`, since completion is the only production writer of it. A first sign-in with
     // one installation has nothing to choose, whatever was asked.
     if ((remembered.length === 0 && reported.length >= 2) || decoded.reselect) {
-        await parkPendingSignIn(ctx, reply, { who, reported, returnTo, orgPreference: decoded.org });
+        await parkPendingSignIn(ctx, reply, {
+            who,
+            reported,
+            returnTo,
+            orgPreference: decoded.org,
+            installRequested: decoded.installRequested,
+        });
         return { kind: 'handled' };
     }
 
@@ -440,7 +452,7 @@ export const authRoutes =
         const callbackCtx: CallbackCtx = { identity, appSlug, store, secret, cookieSecure: auth.cookieSecure };
 
         app.get('/api/auth/github', async (request, reply) => {
-            const query = request.query as { returnTo?: string; org?: string; reselect?: string };
+            const query = request.query as { returnTo?: string; org?: string; reselect?: string; install?: string };
             const returnTo = safeReturnPath(query.returnTo, auth.publicUrl);
             // A deep link can ask to land in a specific organization. It rides the signed state —
             // one signature covers destination and org — and is only a preference: the callback
@@ -450,7 +462,12 @@ export const authRoutes =
             // has a stored choice — the only surface for changing it, because the GitHub
             // user token that enumerated the installations is discarded at sign-in and cannot be
             // re-asked outside an OAuth round trip.
-            const state = encodeState(returnTo, secret, org, { reselect: query.reselect === '1' });
+            // `install=requested` marks a restart after GitHub's install-request flow: the selection
+            // screen then says the request went to the organization's owners (BEL-643).
+            const state = encodeState(returnTo, secret, org, {
+                reselect: query.reselect === '1',
+                installRequested: query.install === 'requested',
+            });
             // The same signed value goes to GitHub and into the cookie; the callback requires both
             // and that they match. GitHub echoes the one it was given, so an attacker who starts a
             // flow in their own browser cannot make a victim's browser complete it — the victim's
@@ -491,15 +508,24 @@ export const authRoutes =
          * real identity and the membership materialization happen. Arriving WITHOUT an
          * installation id means the person came back without installing, which the sign-in screen
          * reports as its own outcome rather than as a failure.
+         * `setup_action=request` without an id is GitHub's request flow: the request went to the owners, so the selection screen reopens with a note instead.
          */
         app.get('/api/auth/github/setup', async (request, reply) => {
-            const query = request.query as { installation_id?: string; state?: string };
+            const query = request.query as { installation_id?: string; setup_action?: string; state?: string };
             const returnTo = decodeState(query.state, secret)?.returnTo ?? '/';
             if (query.installation_id && INSTALLATION_ID.test(query.installation_id)) {
                 // The org rides along as the sign-in's preference, and reselect makes an existing
                 // account reopen the choice instead of silently reusing the membership set from
                 // before this installation existed. Completion still decides what to materialize.
                 const restart = new URLSearchParams({ org: query.installation_id, reselect: '1' });
+                if (returnTo !== '/') restart.set('returnTo', returnTo);
+                return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
+            }
+            if (query.setup_action === 'request') {
+                // GitHub's request flow: a member who cannot install asked the organization's owners to.
+                // Nothing is installed yet, and nothing was cancelled — reopen the selection screen, which
+                // says the request was sent.
+                const restart = new URLSearchParams({ reselect: '1', install: 'requested' });
                 if (returnTo !== '/') restart.set('returnTo', returnTo);
                 return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
             }
