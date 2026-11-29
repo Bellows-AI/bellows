@@ -14,7 +14,8 @@ import { artifactsFor } from './job-context.js';
 import { registerAttachmentContentRoute } from './job-handlers-attachment-content.js';
 import { registerSkillContentRoute } from './job-handlers-skill-content.js';
 import { CONTROL_BODY_LIMIT, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAVAILABLE, leaseLost, notFoundJob } from './job-limits.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute } from '../route-guards.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 

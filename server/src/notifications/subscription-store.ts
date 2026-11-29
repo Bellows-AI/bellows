@@ -127,7 +127,7 @@ export function createNotificationSubscriptionStore({
         );
         if (failure || !created[0]) {
             await release(owner, id, [...created, ...unknown]);
-            // A secret-store failure is an outage the route answers 503 (server/src/routes/error-handler.ts).
+            // A secret-store failure is an outage the route answers 503 (server/src/error-handler.ts).
             if (failure) throw new EnvSecretError(id, failure.code, failure.reason);
             throw new Error('notification credential unavailable: not created');
         }

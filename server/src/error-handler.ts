@@ -1,9 +1,9 @@
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentUnavailableError } from '../attachments/attachment-store.js';
-import { EnvSecretError } from '../db/env-secrets.js';
-import { SkillUnavailableError } from '../db/skill-store.js';
-import { DeadlineError } from '../secrets/secret-call.js';
+import { AttachmentUnavailableError } from './attachments/attachment-store.js';
+import { EnvSecretError } from './db/env-secrets.js';
+import { SkillUnavailableError } from './db/skill-store.js';
+import { DeadlineError } from './secrets/secret-call.js';
 
 const HTTP_INTERNAL = 500;
 const HTTP_UNAVAILABLE = 503;
@@ -87,4 +87,26 @@ export function errorHandler(error: FastifyError, request: FastifyRequest, reply
     if (status !== undefined && status < HTTP_FIRST_SERVER_ERROR) return reply.send(error);
     request.log.error({ err: error }, 'request failed');
     return sendFailure(reply, request, error);
+}
+
+/**
+ * Every store call funnels through here: a failure is answered by `sendFailure` (a generic 503 for an
+ * outage, a 500 with a request id for anything else), matching the ingest routes.
+ *
+ * The result is wrapped rather than nullable because several store methods return null for a
+ * perfectly good answer — no work waiting, no such job — and a bare null could not tell that from
+ * a database that is down.
+ */
+export async function guard<T>(
+    reply: FastifyReply,
+    log: (e: Error) => void,
+    run: () => Promise<T>
+): Promise<{ ok: true; value: T } | { ok: false }> {
+    try {
+        return { ok: true, value: await run() };
+    } catch (e) {
+        log(e as Error);
+        await sendFailure(reply, reply.request, e);
+        return { ok: false };
+    }
 }

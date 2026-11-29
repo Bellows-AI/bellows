@@ -3,7 +3,7 @@ import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } f
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { ProviderKeys, VerifyInput } from '../provider-keys/verify.js';
-import { errorHandler } from './error-handler.js';
+import { errorHandler } from '../error-handler.js';
 import { bad, body as jsonBody } from './helpers.js';
 
 /**

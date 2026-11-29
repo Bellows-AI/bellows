@@ -1,60 +1,22 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { APP, ROOT, closureOf, sourceDir, valueImportsOf } from './helpers-reach.js';
 
 /**
- * The value-import closure of the per-area harness and of the jobs suites: a test for one area must not load the
- * whole app, so none of them may reach `app.ts` or another area's route modules.
+ * The value-import closure of the per-area harnesses: a test for one area must not load the whole app, so none of
+ * them may reach `app.ts`, and the jobs one no other area's route modules. The suites are pinned by
+ * `area-reach.offline.test.ts`.
  */
 
-const { importEdges } = (await import(new URL('../../scripts/import-edges.mjs', import.meta.url).href)) as {
-    importEdges: (path: string, text: string) => { specifier: string; typeOnly: boolean }[];
-};
-
-const SERVER = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ROOT = resolve(SERVER, '..');
-const APP = 'server/src/app.ts';
 const JOBS_ROUTES = 'server/src/routes/jobs/';
-
-function resolveSpecifier(from: string, specifier: string): string | null {
-    const base = resolve(ROOT, dirname(from), specifier.replace(/\.js$/, ''));
-    for (const candidate of [`${base}.ts`, `${base}.tsx`, resolve(base, 'index.ts')]) {
-        if (existsSync(candidate)) return relative(ROOT, candidate);
-    }
-    return null;
-}
-
-function closureOf(entry: string): Set<string> {
-    const seen = new Set<string>();
-    const queue = [entry];
-    while (queue.length > 0) {
-        const file = queue.pop()!;
-        if (seen.has(file)) continue;
-        seen.add(file);
-        for (const { specifier, typeOnly } of importEdges(file, readFileSync(resolve(ROOT, file), 'utf8'))) {
-            if (typeOnly || !specifier.startsWith('.')) continue;
-            const target = resolveSpecifier(file, specifier);
-            if (target) queue.push(target);
-        }
-    }
-    return seen;
-}
 
 const JOBS_AREA_ROUTES = ['server/src/routes/attachments.ts'];
 
 // A route module is one `app.ts` imports from `routes/` or `mcp/` (whatever helper then registers it) or one that
 // declares a route itself: shared helpers beside them (the error handler, the guards) are not areas.
 const ROUTE_DECLARATION = /\bapp\.(get|post|put|patch|delete|route|all)\(/;
-const sourceDir = (dir: string): string[] =>
-    readdirSync(resolve(ROOT, dir), { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
-        .map((entry) => relative(ROOT, resolve(entry.parentPath, entry.name)));
 const AREAS = sourceDir('server/src/areas');
-const valueImportsOf = (file: string): string[] =>
-    importEdges(file, readFileSync(resolve(ROOT, file), 'utf8'))
-        .filter(({ specifier, typeOnly }) => !typeOnly && specifier.startsWith('.'))
-        .flatMap(({ specifier }) => resolveSpecifier(file, specifier) ?? []);
 const appRouteModules = new Set([
     ...[APP, ...AREAS].flatMap(valueImportsOf).filter((file) => /^server\/src\/(routes|mcp)\//.test(file)),
     ...['server/src/routes', 'server/src/mcp']
@@ -74,14 +36,16 @@ describe('per-area harness reach', () => {
         expect([...closure].some((file) => file.startsWith(JOBS_ROUTES))).toBe(true);
     });
 
-    const suites = sourceDir('server/test').filter((file) => /\/routes\.jobs.*\.test\.ts$/.test(file));
+    const harnesses = sourceDir('server/test').filter(
+        (file) => /\/harness-[^/]*\.ts$/.test(file) && !file.endsWith('/harness-app.ts')
+    );
 
-    it('finds the routes.jobs suites', () => {
-        expect(suites.length).toBeGreaterThanOrEqual(7);
+    it('finds the per-area harnesses', () => {
+        expect(harnesses.length).toBeGreaterThanOrEqual(3);
     });
 
-    it.each(suites)('%s does not reach app.ts', (suite) => {
-        expect(closureOf(suite).has(APP)).toBe(false);
+    it.each(harnesses)('%s does not reach app.ts', (harness) => {
+        expect(closureOf(harness).has(APP)).toBe(false);
     });
 });
 
@@ -97,7 +61,7 @@ describe('every area registers itself', () => {
     });
 
     it('the helpers re-export barrel is gone', () => {
-        expect(existsSync(resolve(SERVER, 'test/helpers.ts'))).toBe(false);
+        expect(existsSync(resolve(ROOT, 'server/test/helpers.ts'))).toBe(false);
     });
 
     const helpers = sourceDir('server/test').filter(

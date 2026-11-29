@@ -5,7 +5,8 @@ import type { GitHubAccount, MembershipReader } from '../auth/membership.js';
 import type { AuthStore } from '../auth/store.js';
 import type { AuthConfig } from '../config.js';
 import { UUID } from '../identifiers.js';
-import { bad, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 const HTTP_OK = 200;
 const HTTP_UNAUTHORIZED = 401;

@@ -3,7 +3,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import { SETUP_ACTIONS, SETUP_STEPS, type SetupAction, type SetupStep } from '../auth/setup-store.js';
 import type { AuthStore } from '../auth/store.js';
-import { bad, guard, body as jsonBody } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The member's onboarding progress (docs/auth.md): a step done or skipped, and the flow completed. Each write lands on

@@ -8,7 +8,8 @@ import {
     type RotateOutcome,
 } from '../auth/driver-credentials.js';
 import { callerOf } from '../auth/plugin.js';
-import { bad, body, guard } from './helpers.js';
+import { bad, body } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The board operator's driver credentials (docs/auth.md): `GET /api/operator/driver-credentials` lists them (never a

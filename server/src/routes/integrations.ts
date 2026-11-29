@@ -5,7 +5,8 @@ import { safeReturnPath } from '../auth/session.js';
 import type { AuthorizationFlow, StartAuthorizationInput } from '../integrations/authorization-flow.js';
 import { INTEGRATIONS_RETURN_PATH } from '../integrations/authorization-types.js';
 import { contextOfSession } from '../integrations/trusted-context.js';
-import { bad, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The outbound OAuth connect (docs/connections.md): where a signed-in person starts a connection to a provider and

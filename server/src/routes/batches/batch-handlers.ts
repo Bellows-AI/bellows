@@ -26,7 +26,8 @@ import {
     withStanding,
     type Context,
 } from './batch-http.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { validateWaitQuery } from '../jobs/job-field-validation.js';
 import { guardKeyed, IDEMPOTENCY_REPLAYED_HEADER, idempotencyOf } from '../jobs/job-idempotency.js';
 import { HTTP_CONFLICT, HTTP_CREATED, HTTP_NOT_FOUND, HTTP_OK } from '../jobs/job-limits.js';
