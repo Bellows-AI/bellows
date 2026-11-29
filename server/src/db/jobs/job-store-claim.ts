@@ -5,7 +5,7 @@
  */
 
 import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
-import { type ClaimConnections, claimConnectionsInTx, rowHeld } from './job-store-connections.js';
+import { type ClaimConnections, claimConnectionsInTx, heldByProvider, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';
 import type { ServiceSpec } from '../../workspace/bellows-services.js';
@@ -22,7 +22,7 @@ import {
     orgAdmission,
     repoRoom,
 } from './job-store-admission.js';
-import { type ResolvedClaimExecutor, recordRunModel, resolveClaimExecutor } from './job-store-claim-executor.js';
+import { type ResolvedClaimExecutor, recordClaimedExecutor, resolveClaimExecutor } from './job-store-claim-executor.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -272,7 +272,7 @@ async function reserveCandidate(
               and not (j.status = 'queued' and exists (
                   select 1 from job_integration_requirement q
                   where q.org_id = j.org_id and q.root_job_id = j.root_job_id and q.satisfied_at is null
-              ))
+              )) and not ${heldByProvider(ctx, sql, 'j')} -- a provider that cannot run holds a queued task: unreserved, attempts unchanged
               -- Only an active org's rows (cloud; a missing org row is not active), a takeover included: a suspended
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}
@@ -384,7 +384,7 @@ async function acquireCandidate(
         // A row held back — its org suspended or refused meanwhile (a takeover too), or a queued row's required
         // integration with no live binding — is not a claim: checked under the locks and before any admission slot is
         // taken, restoring the reservation's deferral.
-        if (await rowHeld(tx, ctx, locked.status, rootJobId)) {
+        if (await rowHeld(tx, ctx, { id: reserved.id, status: locked.status, rootJobId })) {
             await tx`update job set claim_deferred_until = ${reserved.prior_deferral}
                      where org_id = ${orgId} and id = ${reserved.id}`;
             return NEXT_CANDIDATE;
@@ -465,7 +465,7 @@ async function acquireCandidate(
             -- stopped, and is never claimed again.
             returning id, command, attempts, max_attempts, claim_seq, lease_token, ingest_token, lease_expires_at,
                       (select r.execution_user_id from job r where r.org_id = job.org_id and r.id = job.root_job_id) as run_as,
-                      session_id, repo, parent_job_id, executor, executor_scope, agent_type, agent_model, workflow_node, workflow_name, mode,
+                      session_id, repo, parent_job_id, executor, executor_scope, agent_model, workflow_node, workflow_name, mode,
                       -- The post-update row: whether this attempt's loss would retire the job.
                       ${exhausted} as last_attempt,
                       extract(epoch from clock_timestamp() - ${locked.queued_since}::timestamptz)::float8 as queue_age,
@@ -488,7 +488,7 @@ async function acquireCandidate(
                           as live_providers,
                       ${baseBranch} as base_branch,
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
-                      (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded
+                      (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
         // Moved while this claim prepared — claimed, stopped, its lease renewed, its thread busy: the
@@ -563,8 +563,7 @@ async function assembleClaim(
 ): Promise<Omit<Claim, 'attachments'>> {
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
-    const executor = await resolveClaimExecutor(tx, ctx, row);
-    await recordRunModel(tx, orgId, row.id, executor.runModel);
+    const executor = await recordClaimedExecutor(tx, orgId, row, await resolveClaimExecutor(tx, ctx, row));
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
     const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);
@@ -944,6 +943,7 @@ export function buildClaimResult(
         leaseExpiresAt: row.lease_expires_at.toISOString(),
         executorType,
         executorRefusal,
+        providerKeyFromConnection: resolved.keySource !== null,
         runnerClass: resolved.runnerClass,
         skillRefusal,
         skillPin: row.skill_pin,

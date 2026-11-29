@@ -7,12 +7,13 @@
 
 import {
     CLAUDE_CODE,
+    type AppliedFields,
+    appliedExecutorConfig,
     applyConnectionLayer,
     claimCredentialEnv,
+    credentialsIn,
     CLOUD,
-    type ConnectionCredential,
     type ConnectionSelectionRefusal,
-    connectionOpenCodeProvider,
     connectionSelectionRefusal,
     CLOUD_CREDENTIAL_MESSAGE,
     credentialRedirectMessage,
@@ -21,35 +22,28 @@ import {
     forbiddenCredentialIn,
     GITHUB_ENV_NAMES,
     hasModelKey,
-    missingProviderSecretMessage,
+    type NamedConnectionCredential,
     modelKeyRequired,
     NO_MODEL_MESSAGE,
+    noExecutorMessage,
     executorSuspendedMessage,
     USER_SCOPE,
     type ExecutorScope,
     type ExecutorType,
     OPENCODE,
     redirectsPlatformCredential,
-    resolveProviderReferences,
+    referencedNames,
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
 } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
+import type { ClaimNamedKey } from '../provider-connection-store.js';
+import { resolveClaimReferences } from './job-store-claim-references.js';
 import type { CreateJobStoreDeps } from './job-store-context.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
 const CONNECTIONS_UNAVAILABLE_MESSAGE = 'Provider connections are unavailable on this board; the executor cannot run.';
-
-/** `over` laid on `base`, plain objects merged key by key and anything else taken from `over`: pasted config wins. */
-function mergeUnder(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
-    const merged: Record<string, unknown> = { ...base };
-    for (const [key, value] of Object.entries(over)) {
-        const lower = merged[key];
-        merged[key] = isRecord(lower) && isRecord(value) ? mergeUnder(lower, value) : value;
-    }
-    return merged;
-}
 
 /** The env name Claude Code reads its model from, over its settings' `model`; OpenCode reads none. */
 export const CLAUDE_MODEL_ENV = 'ANTHROPIC_MODEL';
@@ -64,7 +58,17 @@ export interface ClaimConnectionReader {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: ConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential; keyVersion: string }>;
+    /**
+     * The stored keys of the connections `{provider:NAME}` references name, in ONE read: the owner's own connection of a
+     * name before the organization's (`owner` null: the organization's only). A name no connection answers is absent from
+     * the map; an unconfirmed read throws and the claim rolls back, a confirmed bad stored secret is `unreadable`.
+     */
+    claimKeysByName(
+        exec: Sql | TransactionSql,
+        names: readonly string[],
+        owner: string | null
+    ): Promise<Map<string, ClaimNamedKey>>;
 }
 
 export interface ResolvedClaimExecutor {
@@ -75,6 +79,16 @@ export interface ResolvedClaimExecutor {
     runModel: string | null;
     /** The stamped profile's runner class; null for the driver's default, a suspended or a missing profile. */
     runnerClass: string | null;
+    /**
+     * The one connection whose key this claim put in the agent's auth slot, with that key's version; null when the key
+     * did not come from exactly one connection (`keySourceOf`). Recorded on the row (`recordKeySource`).
+     */
+    keySource: KeySource | null;
+}
+
+export interface KeySource {
+    connectionId: string;
+    keyVersion: string;
 }
 
 /**
@@ -133,7 +147,9 @@ function grantedEnv(
  * and below the pasted config merged next. A reviewer's grant filtered the ambient env before and does not filter this:
  * the executor's own model credential is not a member secret the grant withholds. A stale, foreign or incompatible
  * reference is a refusal — never recovered from by ambient credentials — and a failed secret read throws, rolling the
- * claim back. A custom OpenCode endpoint's provider options go BENEATH the pasted config (`mergeUnder`).
+ * claim back. The executor's applied configuration (`appliedExecutorConfig`: the model, the connection's key — the
+ * credential's own, never a reference parsed from its name — and its endpoint over the executor's own keys) replaces
+ * its source here.
  */
 async function layerConnection(
     tx: TransactionSql,
@@ -153,12 +169,23 @@ async function layerConnection(
           blanks: string[];
           /** The selected OpenRouter connection's endpoint, which Claude Code's route to OpenRouter must use. */
           openRouterBaseUrl: string | null;
+          /** What the applied configuration generated from the selected connection; null with none. */
+          fields: AppliedFields | null;
+          /** The selected connection's id and the key version this claim read; null with none. */
+          selectedKey: KeySource | null;
       }
 > {
     const { id, owner, executorType, source } = input;
     // No selection (a frozen agent default never has one, nor an unknown agent): the env is the stacked scopes' alone.
     if (id === null || executorType === null)
-        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null };
+        return {
+            claimEnv: input.claimEnv,
+            source,
+            blanks: [],
+            openRouterBaseUrl: null,
+            fields: null,
+            selectedKey: null,
+        };
     if (!reader) return { refusal: CONNECTIONS_UNAVAILABLE_MESSAGE };
     const selected = await reader.claimCredentialFor(tx, id, (connection) =>
         connectionSelectionRefusal({ connection, owner, agentType: executorType })
@@ -166,24 +193,23 @@ async function layerConnection(
     if ('refusal' in selected) return { refusal: selected.refusal.message };
     const { credential } = selected;
     const layered = applyConnectionLayer(input.claimEnv, executorType, credential);
-    const block =
-        executorType === OPENCODE ? connectionOpenCodeProvider(credential.provider, credential.baseUrl) : null;
+    const fields: AppliedFields = {
+        type: executorType,
+        provider: credential.provider,
+        connectionName: credential.name,
+        baseUrl: credential.baseUrl,
+        model: typeof source?.config.model === 'string' ? source.config.model : null,
+        key: credential.key,
+    };
     return {
         claimEnv: layered.env,
         blanks: layered.blanks,
         openRouterBaseUrl: credential.provider === 'openrouter' ? credential.baseUrl : null,
-        source: block !== null && source !== null ? { ...source, config: mergeUnder(block, source.config) } : source,
+        fields,
+        selectedKey: { connectionId: id, keyVersion: selected.keyVersion },
+        source:
+            source === null ? null : { ...source, config: appliedExecutorConfig({ ...fields, own: source.config }) },
     };
-}
-
-/** The profile's `{env:NAME}` provider keys resolved from the env that travels (`resolveProviderReferences`); the names it lacks. */
-function withResolvedReferences<T extends { config: Record<string, unknown> }>(
-    source: T | null,
-    env: Record<string, string> | undefined
-): { source: T | null; missing: string[] } {
-    if (source === null) return { source, missing: [] };
-    const resolved = resolveProviderReferences(source.config, env ?? {});
-    return { source: { ...source, config: resolved.config }, missing: resolved.missing };
 }
 
 /** What a connection replaced, carried empty beneath the env's own names (`applyConnectionLayer`). */
@@ -205,8 +231,6 @@ export async function resolveClaimExecutor(
         orgId: string;
         deploymentMode: DeploymentMode;
         cloudSubscriptionOrgIds: ReadonlySet<string>;
-        /** The operator supplies the model: cloud claims need no member model credential. */
-        platformModelProvided?: boolean;
         /**
          * Set for a reviewer's claim: ONLY these member env names reach it. The
          * executor config (the agent's own runtime settings) still travels — a reviewer needs to
@@ -216,11 +240,11 @@ export async function resolveClaimExecutor(
     },
     row: ClaimExecutorRow
 ): Promise<ResolvedClaimExecutor> {
-    const { env, executorConfig, providerConnections, deploymentMode, platformModelProvided = false, grant } = deps;
+    const { env, executorConfig, providerConnections, deploymentMode, grant } = deps;
     const subscriptionAllowed = subscriptionTokenAllowed(deps, deps.orgId);
     const claimExecutor = await claimExecutorOf(tx, executorConfig, row);
     let { source } = claimExecutor;
-    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner } = claimExecutor;
+    const { executorType, executorRefusal, runnerClass, providerConnectionId, owner, storedPaths } = claimExecutor;
     // Read once the agent is known: a Claude Code run takes its model names from one scope (`stackClaudeCodeEnv`).
     const resolvedEnv = withoutGithubToken(
         env
@@ -238,26 +262,40 @@ export async function resolveClaimExecutor(
         source,
     });
     if ('refusal' in layered) {
-        return { claimEnv: undefined, executorType, executorRefusal: layered.refusal, runModel: null, runnerClass };
-    }
-    const { blanks, openRouterBaseUrl } = layered;
-    ({ claimEnv, source } = layered);
-    // A custom provider's `{env:NAME}` key is the board's to resolve: the value comes from the scopes
-    // the claim merged — the env that travels, a reviewer's grant applied — never from the runner's
-    // own environment, so a deployment `RUNNER_ENV` value cannot be named into a member endpoint. An
-    // unresolved reference fails the task before the agent starts, naming the missing secret.
-    const resolved = withResolvedReferences(source, claimEnv);
-    ({ source } = resolved);
-    const profileConfig: unknown = source?.config;
-    if (resolved.missing.length > 0) {
         return {
             claimEnv: undefined,
             executorType,
-            executorRefusal: missingProviderSecretMessage(resolved.missing),
+            executorRefusal: layered.refusal,
             runModel: null,
             runnerClass,
+            keySource: null,
         };
     }
+    const { blanks, openRouterBaseUrl, fields, selectedKey } = layered;
+    const ownConfig = source?.config;
+    ({ claimEnv, source } = layered);
+    // Every `{env:NAME}` and `{provider:NAME}` in the config is the board's to resolve (`resolveClaimReferences`); an
+    // unresolved name fails the task before the agent starts, naming it.
+    const resolved = await resolveClaimReferences(tx, providerConnections, {
+        source,
+        claimEnv,
+        executorType,
+        fields,
+        owner,
+        storedPaths,
+    });
+    if (resolved.refusal !== null) {
+        return {
+            claimEnv: undefined,
+            executorType,
+            executorRefusal: resolved.refusal,
+            runModel: null,
+            runnerClass,
+            keySource: null,
+        };
+    }
+    ({ source, claimEnv } = resolved);
+    const profileConfig: unknown = source?.config;
     if (source !== null) claimEnv = mergeExecutorConfigEnv(claimEnv, source);
     claimEnv = withClaimCredentials(claimEnv, profileConfig, {
         type: executorType,
@@ -272,13 +310,11 @@ export async function resolveClaimExecutor(
     // Cloud checks the EFFECTIVE env — member env, a reviewer's grant and the profile merged — so a
     // token (unless the operator lists the org), or a redirect of the deployment's model credential with no member key, saved before
     // cloud mode or split across scopes and profile, never travels; nor does a run with no model key
-    // (`NO_MODEL`, unless the operator supplies the model). The driver fails the task with the
+    // (`NO_MODEL`). The driver fails the task with the
     // sentence before anything spawns; a throw here would roll the claim back and re-claim it forever.
     const refusal =
         (deploymentMode === CLOUD ? cloudRefusal(claimEnv, profileConfig, executorType, subscriptionAllowed) : null) ??
-        (modelKeyRequired(deploymentMode, platformModelProvided)
-            ? noModelRefusal(claimEnv, profileConfig, executorType)
-            : null);
+        (modelKeyRequired(deploymentMode) ? missingModelKeyRefusal(claimEnv, profileConfig, executorType) : null);
     if (refusal !== null)
         return {
             claimEnv: undefined,
@@ -286,6 +322,7 @@ export async function resolveClaimExecutor(
             executorRefusal: refusal,
             runModel: null,
             runnerClass,
+            keySource: null,
         };
     // What the connection replaced travels EMPTY, judged only now so the checks above never see a blank as a member's
     // credential: the driver forwards its own `RUNNER_ENV` under these names, and the claim's name wins over it.
@@ -294,7 +331,28 @@ export async function resolveClaimExecutor(
     // And whatever resolved is pinned there, so the model recorded is the one the CLI runs: the claim env wins over an
     // `ANTHROPIC_MODEL` the driver forwards (RUNNER_ENV), which the board cannot see. Nothing resolved sends nothing.
     if (executorType === CLAUDE_CODE && runModel !== null) claimEnv = { ...claimEnv, [CLAUDE_MODEL_ENV]: runModel };
-    return { claimEnv, executorType, executorRefusal, runModel, runnerClass };
+    return {
+        claimEnv,
+        executorType,
+        executorRefusal,
+        runModel,
+        runnerClass,
+        keySource: keySourceOf(selectedKey, ownConfig),
+    };
+}
+
+/**
+ * The connection to blame when the provider refuses this run's key: the selected connection's key is generated into
+ * the agent's auth slot and wins there (`appliedExecutorConfig`), so it is the source UNLESS the executor's own config
+ * brings a key of its own — a `{provider:NAME}` or `{env:NAME}` reference, or a pasted or stored credential — which may
+ * be what the provider refused. Then no connection is evidence, and none is blamed: the run fails as an ordinary failure.
+ * `credentialsIn` matches ANY credential-named key (an MCP token, say), so such an executor is ineligible for a free
+ * hand-back too: conservative on purpose, never a mark without evidence.
+ */
+function keySourceOf(selected: KeySource | null, own: Record<string, unknown> | undefined): KeySource | null {
+    if (selected === null) return null;
+    if (own === undefined) return selected;
+    return referencedNames(own).length === 0 && credentialsIn(own).length === 0 ? selected : null;
 }
 
 /**
@@ -332,7 +390,31 @@ export async function recordRunModel(tx: TransactionSql, orgId: string, jobId: s
 }
 
 /**
- * The executor a claim runs: the profile the task names, or the agent default frozen on it.
+ * Records on the claimed row what its runner got: the model, and which connection's key it holds (`provider_key_*`).
+ * A takeover adopts a runner that still holds the ORIGINAL claim's key, so it keeps the recorded pair (a key replaced
+ * since then must never be blamed for the old key's refusal) and answers it; a claim that starts a runner records its own.
+ */
+export async function recordClaimedExecutor(
+    tx: TransactionSql,
+    orgId: string,
+    row: { id: string; takeover: boolean },
+    executor: ResolvedClaimExecutor
+): Promise<ResolvedClaimExecutor> {
+    const [kept] = await tx<{ id: string | null; version: string | null }[]>`
+        update job set run_model = ${executor.runModel},
+                       provider_key_connection_id = case when ${row.takeover} then provider_key_connection_id
+                           else ${executor.keySource?.connectionId ?? null}::uuid end,
+                       provider_key_version = case when ${row.takeover} then provider_key_version
+                           else ${executor.keySource?.keyVersion ?? null} end
+        where org_id = ${orgId} and id = ${row.id}
+        returning provider_key_connection_id as id, provider_key_version as version
+    `;
+    const keySource = kept?.id && kept.version ? { connectionId: kept.id, keyVersion: kept.version } : null;
+    return { ...executor, keySource };
+}
+
+/**
+ * The executor a claim runs: the profile the task names. A task naming none has nothing to run on and is refused.
  *
  * The executor label a task was queued with names a row in the STAMPED SCOPE's list (issue
  * 391): the author's own rows when the stamp is 'user' — null reads as 'user', the pre-391
@@ -352,24 +434,24 @@ async function claimExecutorOf(
     executorRefusal: string | null;
     source: { type: string; config: Record<string, unknown> } | null;
     runnerClass: string | null;
-    /** The connection the profile selects; always null for a frozen agent default, which never acquires one. */
+    /** The connection the profile selects; null when the task names no profile. */
     providerConnectionId: string | null;
     /** The profile's owner for the connection's visibility rule: the author for a personal row, null for an org row. */
     owner: string | null;
+    /** The config paths the read resolved a stored credential into. */
+    storedPaths: readonly (readonly string[])[];
 }> {
     const none = {
         executorRefusal: null,
         providerConnectionId: null,
         owner: null,
+        storedPaths: [],
     };
-    const agent = frozenAgentOf(row);
-    if (agent !== null)
-        return {
-            ...none,
-            executorType: agent.type,
-            source: agent,
-            runnerClass: null,
-        };
+    if (executorConfig && row.executor === null) {
+        // The default is resolved at create, to a profile label. A row without one (a task queued before that, or by a
+        // caller with no default) is refused here, so the driver fails it with a reason before any runner starts.
+        return { ...none, executorType: null, executorRefusal: noExecutorMessage, source: null, runnerClass: null };
+    }
     if (!executorConfig || row.executor === null || row.run_as === null) {
         return { ...none, executorType: null, source: null, runnerClass: null };
     }
@@ -393,6 +475,7 @@ async function claimExecutorOf(
         executorType: known ? (configured.type as ExecutorType) : null,
         executorRefusal: null,
         providerConnectionId: configured?.providerConnectionId ?? null,
+        storedPaths: configured?.storedPaths ?? [],
         owner: scope === USER_SCOPE ? row.run_as : null,
         source: withChosenModel(configured, row.agent_model),
         // Resolved here, at claim, like the type: an admin's edit reaches every later claim. The
@@ -421,33 +504,13 @@ function withChosenModel<T extends { type: string; config: Record<string, unknow
     return { ...configured, config };
 }
 
-/** The agent default frozen on a job row. */
-export interface FrozenAgentColumns {
-    agent_type: string | null;
-    agent_model: string | null;
-}
-
 /** The job row columns the claim's executor resolution reads. */
-export interface ClaimExecutorRow extends FrozenAgentColumns {
+export interface ClaimExecutorRow {
+    agent_model: string | null;
     run_as: string | null;
     repo: string | null;
     executor: string | null;
     executor_scope: string | null;
-}
-
-/**
- * The agent default frozen on a task naming no profile: its agent is the runner type and its model (the chosen one when
- * the task picked one, which create and a follow-up write over the default's) the whole config, merged exactly as a
- * profile's would be. Read off the row only — the agent default as it reads now is never
- * consulted, so a retry, a follow-up or a takeover runs what the task was created with. Null for a profile task.
- */
-function frozenAgentOf(row: ClaimExecutorRow): { type: ExecutorType; config: Record<string, unknown> } | null {
-    if (row.executor !== null || row.agent_type === null) return null;
-    if (!EXECUTOR_TYPES.includes(row.agent_type as ExecutorType)) return null;
-    return {
-        type: row.agent_type as ExecutorType,
-        config: row.agent_model === null ? {} : { model: row.agent_model },
-    };
 }
 
 /**
@@ -482,7 +545,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * so a Claude Code `env` value of "" clears a key; null otherwise. An agent the claim does not know is not judged: the
  * driver fails it on its own. The create's verdict is never trusted here: the env is read at claim.
  */
-function noModelRefusal(env: Record<string, string> | undefined, config: unknown, type: ExecutorType | null) {
+function missingModelKeyRefusal(env: Record<string, string> | undefined, config: unknown, type: ExecutorType | null) {
     if (type === null) return null;
     const names = Object.entries(env ?? {}).flatMap(([name, value]) => (value === '' ? [] : [name]));
     return hasModelKey(names, config, type) ? null : NO_MODEL_MESSAGE;

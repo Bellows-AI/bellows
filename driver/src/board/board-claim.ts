@@ -157,6 +157,7 @@ export function claimOf(wire: Partial<BoardJob>): BoardJob {
         rootJobId: claimed.rootJobId ?? null,
         executorType: isExecutorType(claimed.executorType) ? claimed.executorType : null,
         executorRefusal: textOrNull(claimed.executorRefusal),
+        providerKeyFromConnection: claimed.providerKeyFromConnection === true,
         runnerClass: claimed.runnerClass ?? null,
         skillRefusal: textOrNull(claimed.skillRefusal),
         planRefusal: plan.refusal ?? textOrNull(claimed.planRefusal),

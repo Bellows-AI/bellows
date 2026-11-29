@@ -28,6 +28,7 @@ const workspaceData = (over: Partial<WorkspacePayload> = {}): WorkspacePayload =
     executors: [],
     orgExecutors: [],
     defaultExecutor: null,
+    defaults: { userExecutorId: null, orgExecutorId: null },
     ...over,
 });
 
@@ -202,14 +203,17 @@ describe('deriveReadiness — repositories come from the tracked list', () => {
 });
 
 describe('deriveReadiness — executors', () => {
-    it('reads zero rows as no executor profile, not an error, pointing at the agent default', () => {
+    it('reads zero rows as no executor profile, not an error', () => {
         const items = byId(...deriveReadiness(input({ workspace: { data: workspaceData() } })));
         expect(items.get('executors')?.status).toBe('No executor profile');
         expect(items.get('executors')?.tone).toBe('info');
         expect(JSON.stringify(items.get('executors')?.facts)).toContain('No personal executor rows are required');
-        expect(JSON.stringify(items.get('executors')?.facts)).toContain('agent default');
+        expect(JSON.stringify(items.get('executors')?.facts)).toContain('default executor');
         expect(JSON.stringify(items.get('executors')?.facts)).not.toContain('deployment default');
-        expect(items.get('executors')?.action).toEqual({ label: 'Manage executors', to: '/settings/executors' });
+        expect(items.get('executors')?.action).toEqual({
+            label: 'Manage providers and executors',
+            to: '/settings/providers',
+        });
     });
 
     it('names the personal executor the resolved default picks', () => {
@@ -247,7 +251,10 @@ describe('deriveReadiness — executors', () => {
         expect(JSON.stringify(items.get('executors')?.facts)).toContain(
             'big-box is the default executor for new tasks.'
         );
-        expect(items.get('executors')?.action).toEqual({ label: 'Manage executors', to: '/settings/executors' });
+        expect(items.get('executors')?.action).toEqual({
+            label: 'Manage providers and executors',
+            to: '/settings/providers',
+        });
     });
 
     it('names the organization profile the resolved default picks, by its scope (issue 391)', () => {
@@ -455,7 +462,7 @@ describe('SettingsOverviewPage (render) — identity and headings', () => {
             '>Organization</h3>',
             '>Workspace</h3>',
             '>Repositories</h3>',
-            '>Executors</h3>',
+            '>Providers and executors</h3>',
             '>Environment</h3>',
         ];
         let at = -1;
@@ -497,6 +504,7 @@ describe('SettingsOverviewPage (render) — readiness states', () => {
                     ],
                     orgExecutors: [],
                     defaultExecutor: { scope: 'user', name: 'fast-box' },
+                    defaults: { userExecutorId: null, orgExecutorId: null },
                 },
             },
             repos: { loading: false, data: reposData(['web']) },
@@ -506,7 +514,7 @@ describe('SettingsOverviewPage (render) — readiness states', () => {
         expect(html).not.toContain('Review ');
         expect(html).toContain('href="/settings/workspace"');
         expect(html).toContain('href="/settings/repos"');
-        expect(html).toContain('href="/settings/executors"');
+        expect(html).toContain('href="/settings/providers"');
         expect(html).toContain('Workspace available');
         expect(html).toContain('1 repository tracked');
         expect(html).toContain('1 personal executor available');

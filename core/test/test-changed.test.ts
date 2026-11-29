@@ -102,6 +102,46 @@ describe('test:changed plan', () => {
         expect(steps).toHaveLength(2);
     });
 
+    it('runs the site-docs suite, and does not widen, for a user-docs page', () => {
+        const steps = run(['site/guides/connections.mdx']);
+        expect(steps.some((step) => step.label.startsWith('widened to everything'))).toBe(false);
+        expect(vitestArgs(steps).at(-1)).toEqual(['run', 'server/test/site-docs.test.ts']);
+        expect(steps).toHaveLength(2);
+    });
+
+    it('adds the suites that name a user-docs page beside the site-docs suite', () => {
+        const steps = run(['site/self-host/kubernetes.mdx'], {
+            namedBy: (names) => (names.includes('kubernetes.mdx') ? ['driver/test/k8s-docs.test.ts'] : []),
+        });
+        expect(vitestArgs(steps).at(-1)).toEqual([
+            'run',
+            'driver/test/k8s-docs.test.ts',
+            'server/test/site-docs.test.ts',
+        ]);
+    });
+
+    it('keeps a user-docs page from widening a branch that also changes a server source', () => {
+        const steps = run(['site/guides/connections.mdx', 'server/src/routes/auth.ts']);
+        expect(steps.some((step) => step.label.startsWith('widened to everything'))).toBe(false);
+        expect(vitestArgs(steps).at(-1)).toEqual([
+            'run',
+            'core/test/blast-radius.test.ts',
+            'core/test/polling-authority.test.ts',
+            'core/test/test-changed.db-reach.test.ts',
+            'core/test/test-changed.test.ts',
+            'server/test/area-harness.test.ts',
+            'server/test/area-reach.offline.test.ts',
+            'server/test/import-boundaries.test.ts',
+            'server/test/site-docs.test.ts',
+        ]);
+    });
+
+    it('still runs everything for the docs README, a shared name', () => {
+        const steps = run(['site/README.md']);
+        expect(steps.at(-1)?.label.startsWith('widened to everything')).toBe(true);
+        expect(steps.at(-1)?.label).toContain('site/README.md: shared by every package');
+    });
+
     it('builds core and runs every server and web suite, spawn ones included, when core/src changed', () => {
         const steps = run(['core/src/metrics.ts']);
         expect(steps[0]?.run).toEqual(['npm', 'run', 'build', '-w', 'core']);

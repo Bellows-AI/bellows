@@ -4,8 +4,16 @@ import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
 import { signedIn } from './helpers-identity.js';
 import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
+import type { ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
-import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNPROCESSABLE, trackApps } from './helpers-http.js';
+import {
+    HTTP_BAD_REQUEST,
+    HTTP_CONFLICT,
+    HTTP_NOT_FOUND,
+    HTTP_OK,
+    HTTP_UNPROCESSABLE,
+    trackApps,
+} from './helpers-http.js';
 import { registerWorkspaceArea } from '../src/areas/executors.js';
 import { forAreas } from './helpers-harness-area.js';
 
@@ -20,13 +28,31 @@ const REPOS = [
     { owner: 'acme', name: 'api' },
 ];
 
-async function boot(runnerClasses: { name: string; docker: boolean }[] = []) {
+/** A connection store that lists one connection, with the reason it cannot run (the rest is the real store's). */
+function listingStore(cantRun: { reason: 'deactivated' | 'not_allowed' } | null): ProviderConnectionStore {
+    const meta = {
+        id: ORG_CONNECTION,
+        name: 'Team key',
+        provider: 'anthropic',
+        scope: 'org',
+        baseUrl: null,
+        hasKey: true,
+        cantRun,
+    } as const;
+    return { listFor: async () => [meta] } as unknown as ProviderConnectionStore;
+}
+
+async function boot(
+    runnerClasses: { name: string; docker: boolean }[] = [],
+    providerConnections?: ProviderConnectionStore
+) {
     const auth = memoryAuthStore();
     const caller = auth.seedMember('test-org', 'octocat');
     const executors = memoryUserExecutorStore();
     const h = await harness({
         auth,
         userExecutors: executors,
+        providerConnections,
         repos: REPOS,
         // github mode, so the cookie is what identifies the caller. Under `none` the resolver
         // returns the stand-in local account regardless of what cookie arrives, and a test
@@ -37,36 +63,107 @@ async function boot(runnerClasses: { name: string; docker: boolean }[] = []) {
     return { app: h.app, caller, cookie: await signedIn(auth, caller), executors };
 }
 
+const ORG_CONNECTION = '66666666-6666-4666-8666-666666666666';
+
 describe('GET /api/workspace', () => {
-    it('keys are exactly executors, orgExecutors, defaultExecutor, agentDefault, executorsAvailable', async () => {
+    it('keys are exactly defaultExecutor, defaults, executors, executorsAvailable, orgExecutors', async () => {
         const { app, cookie } = await boot();
         const response = await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } });
 
         expect(response.statusCode).toBe(HTTP_OK);
         expect(Object.keys(response.json()).sort()).toEqual([
-            'agentDefault',
             'defaultExecutor',
+            'defaults',
             'executors',
             'executorsAvailable',
             'orgExecutors',
         ]);
     });
 
-    it('answers the agent default with no default executor when it wins over a profile the member never chose', async () => {
+    it('carries each row’s configured model, and the member’s own configured default apart from the resolved one', async () => {
         const { app, cookie, caller, executors } = await boot();
-        await executors.replace(caller.user.id, [{ name: 'main', type: 'claude-code', config: {} }]);
+        await executors.replace(caller.user.id, [
+            { name: 'mine', type: 'claude-code', config: { model: 'm-1' }, providerConnectionId: ORG_CONNECTION },
+            // An empty model reads as none.
+            { name: 'bare', type: 'claude-code', config: { model: '' }, providerConnectionId: ORG_CONNECTION },
+        ]);
+        const org = await executors.createOrg({
+            name: 'shared',
+            type: 'claude-code',
+            config: { model: 'm-org' },
+            providerConnectionId: ORG_CONNECTION,
+            createdBy: caller.user.id,
+        });
+        const poll = async () =>
+            (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json() as {
+                executors: { name: string; model: string | null }[];
+                orgExecutors: { name: string; model: string | null }[];
+                defaultExecutor: unknown;
+                defaults: { userExecutorId: string | null; orgExecutorId: string | null };
+            };
+        const first = await poll();
+        expect(first.executors.map((row) => [row.name, row.model])).toEqual([
+            ['mine', 'm-1'],
+            ['bare', null],
+        ]);
+        expect(first.orgExecutors.map((row) => [row.name, row.model])).toEqual([['shared', 'm-org']]);
+        expect(first.defaults).toEqual({ userExecutorId: null, orgExecutorId: null });
+
+        // The organization's default, and the member pinning that same row: resolved alike, told apart by `defaults`.
+        await executors.selectDefault(null, org.id);
+        const fallback = await poll();
+        expect(fallback.defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
+        expect(fallback.defaults).toEqual({ userExecutorId: null, orgExecutorId: org.id });
+        await executors.selectDefault(caller.user.id, org.id);
+        const pinned = await poll();
+        expect(pinned.defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
+        expect(pinned.defaults).toEqual({ userExecutorId: org.id, orgExecutorId: org.id });
+    });
+
+    it('answers no default executor until one is configured, never the first profile', async () => {
+        const { app, cookie, caller, executors } = await boot();
+        await executors.replace(caller.user.id, [
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
         const poll = async () =>
             (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json() as {
                 defaultExecutor: unknown;
-                agentDefault: unknown;
             };
-        expect(await poll()).toMatchObject({ defaultExecutor: { scope: 'user', name: 'main' }, agentDefault: null });
+        expect(await poll()).toMatchObject({ defaultExecutor: null });
 
-        await executors.setAgentDefault(null, { agentType: 'opencode', model: 'anthropic/claude-sonnet-4-5' });
-        expect(await poll()).toMatchObject({
-            defaultExecutor: null,
-            agentDefault: { agentType: 'opencode', model: 'anthropic/claude-sonnet-4-5', from: 'org' },
-        });
+        await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
+        expect(await poll()).toMatchObject({ defaultExecutor: { scope: 'user', name: 'main' } });
+    });
+});
+
+describe('GET /api/workspace: a provider that cannot run', () => {
+    it.each([
+        ['deactivated', 'provider_deactivated'],
+        ['not_allowed', 'provider_not_allowed'],
+    ] as const)('names the %s reason on the executor row and on the unusable default', async (reason, unusable) => {
+        const { app, cookie, caller, executors } = await boot([], listingStore({ reason }));
+        await executors.replace(caller.user.id, [
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
+        await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
+
+        const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
+
+        expect(poll.executors[0]).toMatchObject({ name: 'main', cantRun: { reason } });
+        expect(poll.defaultExecutor).toEqual({ scope: 'user', name: 'main', unusable });
+    });
+
+    it('leaves a runnable default as it was, with no cantRun', async () => {
+        const { app, cookie, caller, executors } = await boot([], listingStore(null));
+        await executors.replace(caller.user.id, [
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
+        await executors.selectDefault(caller.user.id, (await executors.list(caller.user.id))[0]!.id);
+
+        const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
+
+        expect(poll.executors[0].cantRun).toBeNull();
+        expect(poll.defaultExecutor).toEqual({ scope: 'user', name: 'main' });
     });
 });
 
@@ -98,25 +195,33 @@ const putExecutors = (app: FastifyInstance, cookie: string, executors: unknown) 
         payload: { executors },
     });
 
-const CLAUDE_CODE = { name: 'main', type: 'claude-code', config: { model: 'sonnet' } };
+const CLAUDE_CODE = {
+    name: 'main',
+    type: 'claude-code',
+    config: { model: 'sonnet' },
+    providerConnectionId: ORG_CONNECTION,
+};
 
 describe('executors: listing and replacing', () => {
     it('lists executors in the GET payload, without their config', async () => {
         // The config may hold credentials the member pasted, and this payload is a poll that can
-        // run every two seconds.
+        // run every two seconds: only its `model`, which is not a secret, travels.
         const { app, cookie, executors } = await boot();
         await putExecutors(app, cookie, [CLAUDE_CODE]);
 
         const body = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
         expect(body.executors).toEqual([expect.objectContaining({ name: 'main', type: 'claude-code' })]);
-        expect(JSON.stringify(body)).not.toContain('sonnet');
+        expect(body.executors[0]).not.toHaveProperty('config');
+        expect(body.executors[0].model).toBe('sonnet');
         expect(executors.rows()[0]?.config).toEqual({ model: 'sonnet' });
     });
 
     it('replaces the whole list, so replaying the same body changes nothing', async () => {
         const { app, cookie, executors } = await boot();
         await putExecutors(app, cookie, [CLAUDE_CODE]);
-        await putExecutors(app, cookie, [{ name: 'second', type: 'claude-code', config: {} }]);
+        await putExecutors(app, cookie, [
+            { name: 'second', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
 
         expect(executors.rows().map((row) => row.name)).toEqual(['second']);
     });
@@ -153,7 +258,10 @@ describe('executors: listing and replacing', () => {
 
     it('persists the default by id and echoes it on the poll; rows carry no default flag', async () => {
         const { app, cookie } = await boot();
-        await putExecutors(app, cookie, [CLAUDE_CODE, { name: 'oc', type: 'opencode', config: {} }]);
+        await putExecutors(app, cookie, [
+            CLAUDE_CODE,
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
         const put = await putDefault(app, cookie, { executorId: await idOf(app, cookie, 'oc') });
         expect(put.statusCode).toBe(HTTP_OK);
         expect(put.json().defaultExecutor).toEqual({ scope: 'user', name: 'oc' });
@@ -175,18 +283,21 @@ describe('executors: listing and replacing', () => {
         ]);
     });
 
-    it('a row sent without a default resolves the first row on the poll', async () => {
+    it('a row sent without a default leaves the poll with no default executor', async () => {
         const { app, cookie } = await boot();
         const put = await putExecutors(app, cookie, [CLAUDE_CODE]);
         expect(put.json().executors).toEqual([expect.objectContaining({ name: 'main' })]);
 
         const poll = (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
-        expect(poll.defaultExecutor).toEqual({ scope: 'user', name: 'main' });
+        expect(poll.defaultExecutor).toBeNull();
     });
 
     it('a later selection re-points the default', async () => {
         const { app, cookie } = await boot();
-        await putExecutors(app, cookie, [CLAUDE_CODE, { name: 'oc', type: 'opencode', config: {} }]);
+        await putExecutors(app, cookie, [
+            CLAUDE_CODE,
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
         await putDefault(app, cookie, { executorId: await idOf(app, cookie, 'main') });
         const second = await putDefault(app, cookie, { executorId: await idOf(app, cookie, 'oc') });
         expect(second.json().defaultExecutor).toEqual({ scope: 'user', name: 'oc' });
@@ -194,7 +305,10 @@ describe('executors: listing and replacing', () => {
 
     it('refuses a name-only body with 400 and leaves the resolved default alone', async () => {
         const { app, cookie } = await boot();
-        await putExecutors(app, cookie, [CLAUDE_CODE, { name: 'oc', type: 'opencode', config: {} }]);
+        await putExecutors(app, cookie, [
+            CLAUDE_CODE,
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
         await putDefault(app, cookie, { executorId: await idOf(app, cookie, 'main') });
 
         const refused = await putDefault(app, cookie, { executor: 'oc', executorScope: 'user' });
@@ -209,16 +323,21 @@ describe('executors: listing and replacing', () => {
         expect(missing.statusCode).toBe(HTTP_NOT_FOUND);
     });
 
-    it('reads a legacy name-keyed preference, and dropping its row falls back to the first remaining row', async () => {
+    it('refuses to drop the configured default row and keeps it as the default', async () => {
         const { app, cookie, caller, executors } = await boot();
-        await putExecutors(app, cookie, [CLAUDE_CODE, { name: 'oc', type: 'opencode', config: {} }]);
-        executors.seedLegacyDefault(caller.user.id, { scope: 'user', name: 'oc' });
+        await putExecutors(app, cookie, [
+            CLAUDE_CODE,
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
+        const oc = (await executors.list(caller.user.id)).find((p) => p.name === 'oc')!;
+        await executors.selectDefault(caller.user.id, oc.id);
         const poll = async () =>
             (await app.inject({ method: 'GET', url: '/api/workspace', headers: { cookie } })).json();
         expect((await poll()).defaultExecutor).toEqual({ scope: 'user', name: 'oc' });
 
-        await putExecutors(app, cookie, [CLAUDE_CODE]);
-        expect((await poll()).defaultExecutor).toEqual({ scope: 'user', name: 'main' });
+        const dropped = await putExecutors(app, cookie, [CLAUDE_CODE]);
+        expect(dropped.statusCode).toBe(HTTP_CONFLICT);
+        expect((await poll()).defaultExecutor).toEqual({ scope: 'user', name: 'oc' });
     });
 
     it('persists gateFixRounds and echoes it on the PUT response, the poll and the config read', async () => {
@@ -251,7 +370,9 @@ describe('executors: listing and replacing', () => {
 describe('executors: validation', () => {
     it('refuses an unknown type', async () => {
         const { app, cookie } = await boot();
-        const response = await putExecutors(app, cookie, [{ name: 'x', type: 'codex', config: {} }]);
+        const response = await putExecutors(app, cookie, [
+            { name: 'x', type: 'codex', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
 
         expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
         expect(response.json().code).toBe('BAD_EXECUTOR_TYPE');
@@ -259,7 +380,9 @@ describe('executors: validation', () => {
 
     it('accepts an opencode executor', async () => {
         const { app, cookie, executors } = await boot();
-        const response = await putExecutors(app, cookie, [{ name: 'oc', type: 'opencode', config: {} }]);
+        const response = await putExecutors(app, cookie, [
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION },
+        ]);
 
         expect(response.statusCode).toBe(HTTP_OK);
         expect(executors.rows()).toEqual([expect.objectContaining({ name: 'oc', type: 'opencode' })]);
@@ -269,7 +392,9 @@ describe('executors: validation', () => {
         const { app, cookie } = await boot();
         const NON_OBJECT_NUMBER = 7;
         for (const config of [[], 'text', NON_OBJECT_NUMBER, null]) {
-            const response = await putExecutors(app, cookie, [{ name: 'x', type: 'claude-code', config }]);
+            const response = await putExecutors(app, cookie, [
+                { name: 'x', type: 'claude-code', config, providerConnectionId: ORG_CONNECTION },
+            ]);
             expect(response.statusCode, String(config)).toBe(HTTP_BAD_REQUEST);
         }
     });
@@ -278,7 +403,7 @@ describe('executors: validation', () => {
         const { app, cookie } = await boot();
         const response = await putExecutors(app, cookie, [
             CLAUDE_CODE,
-            { name: 'main', type: 'claude-code', config: {} },
+            { name: 'main', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
         ]);
 
         expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
@@ -288,7 +413,9 @@ describe('executors: validation', () => {
     it('refuses a name that cannot become a directory, by name', async () => {
         const { app, cookie } = await boot();
         for (const name of ['-x', '.', '..', 'a/b', '']) {
-            const response = await putExecutors(app, cookie, [{ name, type: 'claude-code', config: {} }]);
+            const response = await putExecutors(app, cookie, [
+                { name, type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
+            ]);
             expect(response.statusCode, name).toBe(HTTP_BAD_REQUEST);
             expect(response.json().code, name).toBe('BAD_EXECUTOR_NAME');
         }
@@ -300,6 +427,7 @@ describe('executors: validation', () => {
             name: `e${i}`,
             type: 'claude-code',
             config: {},
+            providerConnectionId: ORG_CONNECTION,
         }));
         const response = await putExecutors(app, cookie, many);
 
@@ -315,11 +443,22 @@ describe('executors: validation', () => {
         );
     });
 
+    it('refuses an entry without a provider connection id, or with a null one, as BAD_BODY', async () => {
+        const { app, cookie, executors } = await boot();
+        const { providerConnectionId: _omitted, ...bare } = CLAUDE_CODE;
+        for (const entry of [bare, { ...CLAUDE_CODE, providerConnectionId: null }]) {
+            const response = await putExecutors(app, cookie, [entry]);
+            expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(response.json().code).toBe('BAD_BODY');
+        }
+        expect(executors.rows()).toEqual([]);
+    });
+
     it('refuses two defaults as BAD_BODY, not TOO_MANY_EXECUTORS', async () => {
         const { app, cookie, executors } = await boot();
         const response = await putExecutors(app, cookie, [
             { ...CLAUDE_CODE, isDefault: true },
-            { name: 'oc', type: 'opencode', config: {}, isDefault: true },
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: ORG_CONNECTION, isDefault: true },
         ]);
 
         expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
@@ -464,7 +603,6 @@ describe('executors: GET /api/workspace/executors', () => {
 });
 
 describe('executor rows: safe provider connection metadata', () => {
-    const ORG_CONNECTION = '66666666-6666-4666-8666-666666666666';
     const OWN_CONNECTION = '77777777-7777-4777-8777-777777777777';
     const SECRET = 'sk-never-in-a-payload';
     const visible = [
@@ -485,7 +623,6 @@ describe('executor rows: safe provider connection metadata', () => {
         });
         track(h.app);
         await executors.replace(caller.user.id, [
-            { name: 'plain', type: 'claude-code', config: {} },
             { name: 'shared', type: 'claude-code', config: {}, providerConnectionId: ORG_CONNECTION },
             {
                 name: 'pasted',
@@ -496,6 +633,12 @@ describe('executor rows: safe provider connection metadata', () => {
                 providerConnectionId: OWN_CONNECTION,
             },
         ]);
+        executors.seedMigrationSuspended({
+            userId: caller.user.id,
+            name: 'plain',
+            type: 'claude-code',
+            reason: 'no connection',
+        });
         await executors.createOrg({
             name: 'team',
             type: 'claude-code',

@@ -10,20 +10,19 @@ import { DashboardPage } from './pages/DashboardPage.js';
 import { UPLOAD_PAGE_ROUTE } from './upload-route.js';
 import { AttachmentUploadPage } from './pages/AttachmentUploadPage.js';
 import { OAuthConsentPage } from './pages/OAuthConsentPage.js';
-import { OnboardingModelPage } from './pages/OnboardingModelPage.js';
+import { OnboardingProviderPage } from './pages/OnboardingProviderPage.js';
 import { OnboardingPage } from './pages/OnboardingPage.js';
 import { OnboardingReadyPage } from './pages/OnboardingReadyPage.js';
 import { OnboardingToolsPage } from './pages/OnboardingToolsPage.js';
 import { SetupRedirect } from './onboarding/SetupRedirect.js';
 import { SettingsSkillsPage } from './pages/SettingsSkillsPage.js';
-import { SettingsExecutorsPage } from './pages/SettingsExecutorsPage.js';
 import { SettingsIntegrationsCatalogPage } from './pages/SettingsIntegrationsCatalogPage.js';
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
 import { SettingsIntegrationsPage } from './pages/SettingsIntegrationsPage.js';
 import { SettingsLayout } from './pages/SettingsLayout.js';
-import { SettingsModelPage } from './pages/SettingsModelPage.js';
 import { SettingsOrganizationPage } from './pages/SettingsOrganizationPage.js';
 import { SettingsOverviewPage } from './pages/SettingsOverviewPage.js';
+import { SettingsProvidersPage } from './pages/SettingsProvidersPage.js';
 import { SettingsRepositoriesPage } from './pages/SettingsRepositoriesPage.js';
 import { SettingsWorkspacePage } from './pages/SettingsWorkspacePage.js';
 import { TaskComposerPage } from './pages/TaskComposerPage.js';
@@ -60,7 +59,7 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
         <Route path="onboarding" element={<OnboardingPage />} />
         {/* The setup steps after sign-in: signed in (the gate holds them), outside the
             shell like the selection screen they continue. */}
-        <Route path="onboarding/model" element={<OnboardingModelPage />} />
+        <Route path="onboarding/provider" element={<OnboardingProviderPage />} />
         <Route path="onboarding/tools" element={<OnboardingToolsPage />} />
         <Route path="onboarding/ready" element={<OnboardingReadyPage />} />
         {/* The MCP consent screen: signed-in only (the gate holds it), and outside the shell,
@@ -85,7 +84,7 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 <Route index element={<SettingsOverviewPage />} />
                 <Route path="organization" element={<SettingsOrganizationPage />} />
                 <Route path="workspace" element={<SettingsWorkspacePage />} />
-                <Route path="model" element={<SettingsModelPage />} />
+                <Route path="providers" element={<SettingsProvidersPage />} />
                 <Route path="integrations">
                     <Route index element={<SettingsIntegrationsPage />} />
                     <Route path="available" element={<SettingsIntegrationsCatalogPage />} />
@@ -93,7 +92,6 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 </Route>
                 <Route path="repos" element={<SettingsRepositoriesPage />} />
                 <Route path="skills" element={<SettingsSkillsPage />} />
-                <Route path="executors" element={<SettingsExecutorsPage />} />
                 {/* Workflows are dormant: no route, no nav entry, no composer selector. The API,
                     the engine and SettingsWorkflowsPage stay for when they come back. */}
             </Route>

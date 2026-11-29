@@ -375,6 +375,7 @@ describe('the token cache and the runner env, on both executors', () => {
         leaseExpiresAt: '2026-10-16T12:05:00.000Z',
         executorType: 'claude-code',
         executorRefusal: null,
+        providerKeyFromConnection: false,
         planRefusal: null,
         skillRefusal: null,
         masterPrompt:

@@ -10,6 +10,7 @@ import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.j
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
@@ -82,8 +83,8 @@ const workflowOf = (definition: WorkflowDefinition) => ({
 
 async function profile(name: string, rounds: number): Promise<void> {
     await sql`
-        insert into executor_profile (org_id, user_id, name, type, config, gate_fix_rounds, position)
-        values (${ORG}, null, ${name}, 'claude-code', '{}'::jsonb, ${rounds}, 0)`;
+        insert into executor_profile (org_id, user_id, name, type, config, gate_fix_rounds, position, provider_connection_id)
+        values (${ORG}, null, ${name}, 'claude-code', '{}'::jsonb, ${rounds}, 0, ${await testConnection(sql, ORG)})`;
 }
 
 async function create(target: Partial<CreateTarget> = {}): Promise<string> {

@@ -63,7 +63,7 @@ Flags for `job create`:
 | `--executor-scope user\|org` | Which scope the executor profile is looked up in. |
 | `--base-branch <branch>` | Branch to start from. |
 | `--title <text>` | Task title. |
-| `--model <name>` | Model the agent runs, instead of the profile's or your agent default's model. Up to 200 characters. |
+| `--model <name>` | Model the agent runs, instead of the profile's model. Up to 200 characters. |
 | `--skill <name>` | Skill to use. Repeat for several. See [Skills](/guides/skills). |
 | `--connection <id>` | Managed connection to use. Repeat for several. See [Connections](/guides/connections). |
 | `--attach <path>` | Attach a file. Repeat for several. |
@@ -145,7 +145,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | Command | What it lists |
 | --- | --- |
 | `bellows repo list` | Repositories Bellows tracks. |
-| `bellows executor list` | Executor profiles by scope, with any runner class and the provider connection each uses (name, provider and scope; the id alone when you cannot see it), and a note when its own configuration overrides it. |
+| `bellows executor list` | Executor profiles by scope, with each one's model, any runner class and the provider connection each uses (name, provider and scope; the id alone when you cannot see it), and a note when its own configuration overrides it. |
 | `bellows skill list` | Skills a task can select with `--skill`. |
 | `bellows connection list` | Managed connections you can select with `--connection`. |
 

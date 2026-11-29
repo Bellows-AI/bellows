@@ -141,6 +141,20 @@ export function memoryEnvVarStore(): MemoryEnvVarStore {
             );
         },
 
+        async namesByScope(userId, repo) {
+            if (store.broken) throw storeOutage('database is unreachable');
+            const [owner, name] = repo ? repo.split('/') : [null, null];
+            return {
+                organization: rows
+                    .filter((r) => r.userId === null && r.owner === null)
+                    .map((r) => ({ name: r.name, secret: r.isSecret })),
+                workspace: rows.filter((r) => r.userId === userId).map((r) => ({ name: r.name, secret: r.isSecret })),
+                repository: rows
+                    .filter((r) => owner !== null && r.owner === owner && r.repoName === name)
+                    .map((r) => ({ name: r.name, secret: r.isSecret })),
+            };
+        },
+
         async namesFor({ userId, repo }, options = {}) {
             if (store.broken) throw storeOutage('database is unreachable');
             const [owner, name] = repo ? repo.split('/') : [null, null];

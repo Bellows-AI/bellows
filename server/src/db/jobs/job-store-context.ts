@@ -3,7 +3,7 @@
  * the context. It value-imports no slice: a suite builds one context and spreads only the `<slice>Methods` it calls.
  */
 
-import { SELF_HOSTED } from '@factory-ai/core/contract';
+import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { DeploymentMode, ExecutorScope } from '@factory-ai/core/contract';
 import type { BellowsConfig } from '../../workspace/bellows.js';
@@ -14,7 +14,7 @@ import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 import type { AdmissionBudgets, ClaimObserver } from './job-store-admission.js';
 import type { PlanLimits } from '../plan-limits.js';
 import type { PublicationState, WaitState } from '../pr-lifecycle-store.js';
-import { wallTickFragment } from './job-store-sql-fragments.js';
+import { providerHoldJoin, wallTickFragment } from './job-store-sql-fragments.js';
 import {
     authorJoinFragment,
     authorColumnsFragment,
@@ -40,8 +40,6 @@ export interface CreateJobStoreDeps {
     deploymentMode?: DeploymentMode;
     /** `config.cloudSubscriptionOrgIds`, default none: the cloud orgs whose claims may carry that token. */
     cloudSubscriptionOrgIds?: ReadonlySet<string>;
-    /** `config.platformModelProvided`, default false. Cloud without it refuses a claim with no model credential. */
-    platformModelProvided?: boolean;
     ready?: Promise<unknown>;
     /**
      * The env-var store's resolver, when the deployment stores runner environment. Present in
@@ -107,6 +105,8 @@ export interface CreateJobStoreDeps {
             suspended: boolean;
             runnerClass: string | null;
             providerConnectionId?: string;
+            /** The paths whose stored credential the read resolved into `config` (kept off disk by the claim). */
+            storedPaths?: readonly (readonly string[])[];
         } | null>;
     };
     /** The provider connection store's claim-time reader (`ClaimConnectionReader`); absent, a profile naming a connection is refused at claim. */
@@ -207,8 +207,6 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     deploymentMode: DeploymentMode;
     /** `CreateJobStoreDeps.cloudSubscriptionOrgIds`, defaulted. */
     cloudSubscriptionOrgIds: ReadonlySet<string>;
-    /** `CreateJobStoreDeps.platformModelProvided`, defaulted. */
-    platformModelProvided: boolean;
     env: CreateJobStoreDeps['env'];
     githubApp: boolean;
     planReader: CreateJobStoreDeps['plan'];
@@ -223,6 +221,8 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     taskPreviewColumns: Fragment;
     /** The thread's wait (036), joined by the detail reads (`get`, `thread`) — one definition. */
     waitLateral: Fragment;
+    /** The provider hold's join (`providerHoldJoin`), the detail reads only. */
+    providerHoldJoin: Fragment;
     /** The thread's publication join (`job_pr`, 036), the same two reads only. */
     publicationJoin: Fragment;
     /** The publication columns that ride beside it, comma-leading like `authorColumns`. */
@@ -248,7 +248,6 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         batches = true,
         deploymentMode = SELF_HOSTED,
         cloudSubscriptionOrgIds = new Set<string>(),
-        platformModelProvided = false,
         metrics,
         orgKey,
     } = deps;
@@ -268,6 +267,10 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         authorColumns: authorColumnsFragment(sql),
         taskPreviewColumns: taskPreviewColumnsFragment(sql),
         waitLateral: waitLateralFragment(sql, orgId),
+        providerHoldJoin: providerHoldJoin(
+            sql,
+            subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
+        ),
         publicationJoin: publicationJoinFragment(sql),
         publicationColumns: publicationColumnsFragment(sql),
         admission,
@@ -275,6 +278,5 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         batches,
         deploymentMode,
         cloudSubscriptionOrgIds,
-        platformModelProvided,
     };
 }

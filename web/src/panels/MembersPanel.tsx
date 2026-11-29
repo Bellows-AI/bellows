@@ -5,7 +5,7 @@ import { commitDate } from '../format.js';
 
 /**
  * The members table (issue 410): one row per membership of the organization, with a role control
- * per row. Presentational, like `OrgExecutorsPanel` — the section owns the roster's state and
+ * per row. Presentational — the section owns the roster's state and
  * the write, this owns the shape. `saving` freezes every control while a write is in flight, and
  * a sole admin's Member option and Remove button render disabled: the last-admin refusal is
  * visible before the click that would meet it.

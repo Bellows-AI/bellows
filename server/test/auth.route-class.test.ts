@@ -34,14 +34,12 @@ describe('the route classes (what a scoped caller may do)', () => {
 
     // The whole admin surface, pinned: a state-changing org route reachable by a plain member is the class this
     // guards against, so a new org-wide write must be added here on purpose, never by default.
-    it('admin is exactly the org-wide administration: tokens, org env, members, executors, agent default, skills, subscriptions', () => {
+    it('admin is exactly the org-wide administration: tokens, org env, members, executors, skills, subscriptions', () => {
         const admin = ROUTE_CLASSES.filter((row) => row[3] === 'admin').map(
             ([method, pattern]) => `${method} ${pattern}`
         );
         expect(admin.sort()).toEqual(
             [
-                'DELETE /api/agent-default/org',
-                'PUT /api/agent-default/org',
                 'DELETE /api/org/executors/:id',
                 'DELETE /api/org/executors/default',
                 'DELETE /api/org/notification-subscriptions/:id',
@@ -78,12 +76,12 @@ describe('the route classes (what a scoped caller may do)', () => {
         );
     });
 
-    // The model setup names its scope in the body: the class admits a member, the handler refuses a member's org save.
-    it('the model setup reads as a member and saves as a browser act', () => {
-        expect(classOf('GET', '/api/model-setup')).toBe('read');
-        expect(roleOf('GET', '/api/model-setup')).toBe('member');
-        expect(classOf('PUT', '/api/model-setup')).toBe('none');
-        expect(roleOf('PUT', '/api/model-setup')).toBe('member');
+    // The provider setup names its scope in the body: the class admits a member, the handler refuses a member's org save.
+    it('the provider setup and the key check are browser acts a member may make', () => {
+        for (const path of ['/api/provider-connections/setup', '/api/provider-connections/verify']) {
+            expect(classOf('POST', path)).toBe('none');
+            expect(roleOf('POST', path)).toBe('member');
+        }
     });
 
     // Provider connections hold a stored provider key: the list is metadata (a read), every write
@@ -93,6 +91,9 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(roleOf('GET', '/api/provider-connections')).toBe('member');
         expect(classOf('GET', '/api/provider-connections/:id/models')).toBe('none');
         expect(classOf('POST', '/api/provider-connections')).toBe('none');
+        expect(classOf('POST', '/api/provider-connections/:id/deactivation')).toBe('none');
+        expect(classOf('DELETE', '/api/provider-connections/:id/deactivation')).toBe('none');
+        expect(classOf('POST', '/api/provider-connections/:id/move-and-remove')).toBe('none');
         expect(classOf('PUT', '/api/provider-connections/:id')).toBe('none');
         expect(classOf('DELETE', '/api/provider-connections/:id')).toBe('none');
         expect(roleOf('POST', '/api/provider-connections')).toBe('member');

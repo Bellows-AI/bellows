@@ -69,6 +69,27 @@ const STREAM_NORMALIZED = 'normalized';
 const rawReplacer = (_key, value) =>
     value instanceof Uint8Array ? { $blob: Buffer.from(value).toString('base64') } : value;
 
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key|incorrect api key/i;
+/**
+ * The provider's auth refusal an assistant message's error states: an explicit HTTP 401/403, or the provider's
+ * invalid-key error type (a 401). Nothing else counts — an error with no status or invalid-key signal is no refusal.
+ * @param {any} error
+ * @param {unknown} message
+ */
+const authRefusalOf = (error, message) => {
+    if (!error) return null;
+    const text = String(message ?? '');
+    const status = Number(error.data?.statusCode ?? error.statusCode);
+    const explicit = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+    if (!explicit && !INVALID_KEY.test(text)) return null;
+    return {
+        status: explicit ? status : HTTP_UNAUTHORIZED,
+        message: text.slice(0, SUMMARY_MAX_CHARS),
+    };
+};
+
 /** @param {string} text */
 const parseJson = (text) => {
     try {
@@ -231,6 +252,9 @@ try {
         let tokens = 0;
         let cost = 0;
         let error = null;
+        // The provider's auth refusal that ENDED the run: HTTP 401/403 (or opencode's provider-auth error) on an
+        // assistant message, cleared by any later message that went through. A timeout or 5xx is none.
+        let authRefusal = null;
         // The agent-turn count: assistant messages of the ROOT session only. Subagent
         // conversations are child sessions under a parent_id, and the session selection above
         // already excluded them — what is left here is exactly the run's own conversation.
@@ -258,6 +282,7 @@ try {
             // history, and only the final rejection explains how the run ended.
             const message = d.error && (d.error.data?.message ?? d.error.message);
             if (typeof message === 'string' && message) error = message;
+            authRefusal = authRefusalOf(d.error, message);
         }
         let summary = null;
         let blocked = null;
@@ -281,7 +306,7 @@ try {
             blocked = null;
         }
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
-        console.log(JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error }));
+        console.log(JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error, authRefusal }));
     } else {
         console.log(JSON.stringify({ error: `no session ran in ${dir}` }));
     }

@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
+import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
@@ -24,7 +27,8 @@ const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, r
 const enabled = Boolean(process.env.DATABASE_URL);
 const LEASE_SECONDS = 300;
 const KEY = 'sk-ant-api03-saved-before-the-store';
-const PLAINTEXT = { env: { ANTHROPIC_API_KEY: KEY } };
+const CONNECTION_KEY = `sk-ant-api03-${randomUUID()}`;
+const PLAINTEXT = { env: { ANTHROPIC_AUTH_TOKEN: KEY } };
 const REVIEWER: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 const DEADLINE_MS = 5000;
 
@@ -44,16 +48,13 @@ afterAll(async () => {
 
 /** A fresh process's stores over the one-connection pool; the secret store keeps its own pool, as in main.ts. */
 function boot() {
-    const executors = createUserExecutorStore({
-        sql: one,
-        orgId: ORG,
-        secrets: testSecretStore(db.sql),
-        secretLog: () => {},
-    });
+    const deps = { sql: one, orgId: ORG, secrets: testSecretStore(db.sql), secretLog: () => {} };
+    const executors = createUserExecutorStore(deps);
     const jobs = jobStoreOf({
         sql: one,
         orgId: ORG,
         executorConfig: executors,
+        providerConnections: createProviderConnectionStore(deps),
         githubApp: true,
         plan: {
             readFor: async () => ({ config: null, error: null, services: [], revision: null, reviewers: [REVIEWER] }),
@@ -65,9 +66,22 @@ function boot() {
 async function seedPlaintext() {
     await db.sql`delete from executor_profile where org_id = ${ORG} and user_id = ${ALICE}`;
     await db.sql`
-        insert into executor_profile (org_id, user_id, name, type, config, position)
-        values (${ORG}, ${ALICE}, 'main', 'claude-code', ${db.sql.json(PLAINTEXT)}, 0)
+        insert into executor_profile (org_id, user_id, name, type, config, position, provider_connection_id)
+        values (${ORG}, ${ALICE}, 'main', 'claude-code', ${db.sql.json(PLAINTEXT)}, 0, ${await testConnection(db.sql, ORG, { key: CONNECTION_KEY })})
     `;
+}
+
+/** The pasted key is resolved from the secret store into the claim's config; the connection's key rides as the env key. */
+async function expectConvertedAndKeyed(env: Record<string, string> | undefined): Promise<void> {
+    expect(env?.ANTHROPIC_API_KEY).toBe(CONNECTION_KEY);
+    expect(JSON.parse(env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual({});
+    // The pasted key rides the claim env; the settings file on the task volume never holds it.
+    expect(env?.ANTHROPIC_AUTH_TOKEN).toBe(KEY);
+    expect(env?.CLAUDE_CODE_CONFIG_CONTENT).not.toContain(KEY);
+    const [row] = await db.sql<{ config: string }[]>`
+        select config::text as config from executor_profile where org_id = ${ORG} and user_id = ${ALICE}
+    `;
+    expect(row?.config).not.toContain(KEY);
 }
 
 function withinDeadline<T>(work: Promise<T>): Promise<T> {
@@ -86,7 +100,7 @@ describe.skipIf(!enabled)('an unconverted profile on a one-connection pool', () 
         await mustCreate(jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user' }));
 
         const claim = await withinDeadline(jobs.claim('w1', LEASE_SECONDS));
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual(PLAINTEXT);
+        await expectConvertedAndKeyed(claim?.env);
     });
 
     it('a review claim converts it first and carries the key', async () => {
@@ -110,6 +124,6 @@ describe.skipIf(!enabled)('an unconverted profile on a one-connection pool', () 
         );
         expect(review.result).toBe('created');
         const claim = 'claim' in review ? review.claim : undefined;
-        expect(JSON.parse(claim?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}')).toEqual(PLAINTEXT);
+        await expectConvertedAndKeyed(claim?.env);
     });
 });

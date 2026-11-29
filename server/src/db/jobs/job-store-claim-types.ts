@@ -67,6 +67,11 @@ export interface Claim {
      */
     executorRefusal: string | null;
     /**
+     * Whether the key in the agent's auth slot came from exactly one provider connection (`keySourceOf`): only then
+     * may a provider's auth refusal be handed back as a key-rejected hand-back; otherwise it is an ordinary failure.
+     */
+    providerKeyFromConnection: boolean;
+    /**
      * The runner class the stamped profile names, resolved at claim; null runs in the driver's default.
      * The driver is the authority on the name: one it does not declare fails the task `config`.
      */

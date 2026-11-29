@@ -9,7 +9,7 @@
 import type { BoardJob } from './board/board.js';
 import { UUID } from './claim.js';
 import { pollFor, type Sleep } from './poll.js';
-import { CLOSE_READ_DEADLINE_MS, type RunOutcome, type RunSession } from './runner.js';
+import { CLOSE_READ_DEADLINE_MS, type ProviderAuthRefusal, type RunOutcome, type RunSession } from './runner.js';
 import { CLAUDE_CODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
 
@@ -28,6 +28,8 @@ export interface OpencodeRunOutcome {
     summary: string | null;
     /** `RunOutcome.blockedLine`: the final text's last line's blocked reason, or null. */
     blocked: string | null;
+    /** `RunOutcome.providerAuthRefusal`: the run's final model call refused for its key; absent when none. */
+    authRefusal?: ProviderAuthRefusal;
     /**
      * What the readout says went wrong, when it says anything. The script prints one on every
      * failure it can name; a readout that answers nothing at all parses with this null.
@@ -135,6 +137,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         summary?: unknown;
         blocked?: unknown;
         error?: unknown;
+        authRefusal?: unknown;
     } | null>(stdout, () => null);
     if (parsed === null) return nothing;
     const sessionId = typeof parsed.id === 'string' && /^ses_[A-Za-z0-9._-]+$/.test(parsed.id) ? parsed.id : null;
@@ -146,7 +149,9 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
     const summary = nonEmptyString(parsed.summary);
     const blocked = typeof parsed.blocked === 'string' ? parsed.blocked : null;
     const error = nonEmptyString(parsed.error);
+    const authRefusal = authRefusalOf(parsed.authRefusal);
     return {
+        ...(authRefusal ? { authRefusal } : {}),
         sessionId,
         finishReason,
         contextTokens,
@@ -239,6 +244,7 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
     if (scraped.agentTurns !== null) outcome.agentTurns = scraped.agentTurns;
     if (scraped.summary) outcome.summary = scraped.summary;
     if (scraped.blocked !== null) outcome.blockedLine = scraped.blocked;
+    if (scraped.authRefusal) outcome.providerAuthRefusal = scraped.authRefusal;
     if (scraped.error) outcome.providerError = scraped.error;
     // The export rode the same read, so it is the same snapshot as every figure above.
     if (scraped.exported?.normalized) {
@@ -256,18 +262,34 @@ export interface ClaudeCloseRead {
     turns: number | null;
     summary: string | null;
     blocked: string | null;
+    providerAuthRefusal?: ProviderAuthRefusal;
+}
+
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+
+/** A readout's refusal field, or none: an explicit 401/403 and a string message are required, nothing is guessed. */
+function authRefusalOf(raw: unknown): ProviderAuthRefusal | null {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const { status, message } = raw as { status?: unknown; message?: unknown };
+    if ((status !== HTTP_UNAUTHORIZED && status !== HTTP_FORBIDDEN) || typeof message !== 'string') return null;
+    return { status, message };
 }
 
 /** The claude close-time read that answered nothing — every field unmeasured. */
 export const CLAUDE_READ_NONE: ClaudeCloseRead = { turns: null, summary: null, blocked: null };
 
 export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
-    const parsed = parseLastJsonLine<{ turns?: unknown; summary?: unknown; blocked?: unknown } | null>(
-        stdout,
-        () => null
-    );
+    const parsed = parseLastJsonLine<{
+        turns?: unknown;
+        summary?: unknown;
+        blocked?: unknown;
+        providerAuthRefusal?: unknown;
+    } | null>(stdout, () => null);
     if (parsed === null) return CLAUDE_READ_NONE;
+    const providerAuthRefusal = authRefusalOf(parsed.providerAuthRefusal);
     return {
+        ...(providerAuthRefusal ? { providerAuthRefusal } : {}),
         turns:
             typeof parsed.turns === 'number' && Number.isInteger(parsed.turns) && parsed.turns >= 0
                 ? parsed.turns
@@ -282,6 +304,7 @@ export function mergeClaudeCloseRead(outcome: RunOutcome, read: ClaudeCloseRead)
     outcome.agentTurns = read.turns;
     if (read.summary) outcome.summary = read.summary;
     if (read.blocked !== null) outcome.blockedLine = read.blocked;
+    if (read.providerAuthRefusal) outcome.providerAuthRefusal = read.providerAuthRefusal;
 }
 
 /**

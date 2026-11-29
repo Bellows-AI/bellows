@@ -47,11 +47,10 @@ export const SETTINGS_SECTIONS: readonly NavItem[] = [
     { to: '/settings', label: 'Overview', end: true },
     { to: '/settings/organization', label: 'Organization' },
     { to: '/settings/workspace', label: 'Workspace' },
-    { to: '/settings/model', label: 'Model' },
+    { to: '/settings/providers', label: 'Providers and executors' },
     { to: '/settings/integrations', label: 'Integrations' },
     { to: '/settings/repos', label: 'Repositories' },
     { to: '/settings/skills', label: 'Skills' },
-    { to: '/settings/executors', label: 'Executors' },
 ];
 
 /**

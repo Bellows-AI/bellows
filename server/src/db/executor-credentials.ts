@@ -1,4 +1,4 @@
-import { ENV_SUBSTITUTION, isCredentialKey, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
+import { credentialsIn, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type {
     SecretDiagnostic,
@@ -49,20 +49,6 @@ export function executorCredentialIdentity(orgId: string, path: readonly string[
 const pathKey = (path: readonly string[]) => JSON.stringify(path);
 const isMarker = (value: string) => value.startsWith(STORED_CREDENTIAL_PREFIX);
 const markerOf = (ref: string) => `${STORED_CREDENTIAL_PREFIX}${ref}`;
-
-/** Every non-empty string at a credential-shaped key, at any depth, with its path. A value that is
- * exactly opencode's `{env:NAME}` reference  is not a credential: the board resolves it at
- * claim from the member's own scopes, so it stays verbatim in the config row — storing it would pin
- * nothing (the value it names rotates) and read as a key the store does not hold. */
-export function credentialsIn(config: unknown, path: string[] = []): { path: string[]; value: string }[] {
-    if (Array.isArray(config)) return config.flatMap((item, index) => credentialsIn(item, [...path, String(index)]));
-    if (typeof config !== 'object' || config === null) return [];
-    return Object.entries(config).flatMap(([key, value]) =>
-        typeof value === 'string' && value !== '' && !ENV_SUBSTITUTION.test(value) && isCredentialKey(key)
-            ? [{ path: [...path, key], value }]
-            : credentialsIn(value, [...path, key])
-    );
-}
 
 /** A copy of `value` with each listed path set to its new string, or removed when it maps to undefined. */
 function rewrite(value: unknown, at: ReadonlyMap<string, string | undefined>, path: string[] = []): unknown {
@@ -124,6 +110,8 @@ export interface ExecutorCredentialDeps {
     secretLog: (diagnostic: SecretDiagnostic) => void;
     writeDeadlineMs: number;
     cleanupDeadlineMs: number;
+    /** `subscriptionTokenAllowed` for this org: a profile may not select a provider the deployment refuses. */
+    subscriptionAllowed: boolean;
 }
 
 /** Each stored credential of the organization's profiles, as the compensation's fresh read sees them. */

@@ -1,4 +1,5 @@
 import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core/contract';
+import { MIGRATION_PENDING_MESSAGE } from '../src/db/executor-connection-selection.js';
 import { describe, expect, it } from 'vitest';
 import { buildExecutorLifecycleApp } from './harness-settings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
@@ -30,10 +31,14 @@ const track = trackApps();
 
 const READY_REPO = { owner: 'acme', name: 'web' };
 
+/** The memory store judges no connection id, so any well-formed one selects. */
+const CONNECTION_ID = '33333333-3333-4333-8333-333333333333';
+
 const entry = (name: string, extra: Record<string, unknown> = {}) => ({
     name,
     type: 'claude-code',
     config: { model: 'sonnet' },
+    providerConnectionId: CONNECTION_ID,
     ...extra,
 });
 
@@ -52,18 +57,17 @@ async function boot(repoSkills?: RepoSkills, overrides: Parameters<typeof testCo
         command: string;
         executor: string | null;
         scope: string | undefined;
-        agentType?: string | null | undefined;
         agentModel?: string | null | undefined;
     }[] = [];
     const jobs = jobStoreSlice<JobActionStore>({
         async create(command: string, _by: string | null, target: Parameters<JobActionStore['create']>[2]) {
-            const { agentType, agentModel } = target;
+            const { agentModel } = target;
             queued.push({
                 command,
                 executor: target.executor ?? null,
                 scope: target.executorScope,
-                // Recorded only when create stamps an agent default, so the profile cases keep their exact shape.
-                ...(agentType || agentModel ? { agentType, agentModel } : {}),
+                // Recorded only when the task carries a model, so the plain cases keep their exact shape.
+                ...(agentModel ? { agentModel } : {}),
             });
             return { id: '11111111-1111-4111-8111-111111111111' };
         },
@@ -242,7 +246,9 @@ describe('organization profiles: suspend and resume', () => {
         expect(response.statusCode).toBe(HTTP_OK);
         const seen = await poll(b, b.memberCookie);
         expect(seen.orgExecutors).toEqual([expect.objectContaining({ name: 'shared', suspended: true })]);
-        expect(JSON.stringify(seen)).not.toContain('sonnet');
+        // Only the model (not a secret) travels beside the selection metadata, never the configuration.
+        expect(seen.orgExecutors[0]).not.toHaveProperty('config');
+        expect(seen.orgExecutors[0].model).toBe('sonnet');
         const list = (
             await b.instance.inject({ method: 'GET', url: '/api/org/executors', headers: { cookie: b.memberCookie } })
         ).json();
@@ -286,24 +292,25 @@ describe('defaults and the fallback chain', () => {
         expect(await b.executors.selectedDefault(b.memberId)).toBeNull();
     });
 
-    it('falls back past suspended rows, personal before org, and restores a legacy preference on resume', async () => {
+    it('resolves personal before org, flags a suspended default as unusable instead of falling back, and answers it again on resume', async () => {
         const b = await boot();
         const orgId = await createOrg(b, 'shared');
         await putPersonal(b, b.memberCookie, [entry('first'), entry('second')]);
-        b.executors.seedLegacyDefault(b.memberId, { scope: 'user', name: 'second' });
         const secondId = await personalId(b, 'second', b.memberCookie);
-        const firstId = await personalId(b, 'first', b.memberCookie);
-
-        await suspend(b, `/api/workspace/executors/${secondId}/suspension`, b.memberCookie, true);
-        expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({ scope: 'user', name: 'first' });
-
-        await suspend(b, `/api/workspace/executors/${firstId}/suspension`, b.memberCookie, true);
-        expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
-
-        await suspend(b, `/api/org/executors/${orgId}/suspension`, b.adminCookie, true);
         expect((await poll(b, b.memberCookie)).defaultExecutor).toBeNull();
 
-        // The stored preference was never rewritten, so resuming restores it.
+        await b.executors.selectDefault(null, orgId);
+        expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({ scope: 'org', name: 'shared' });
+        await b.executors.selectDefault(b.memberId, secondId);
+        expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({ scope: 'user', name: 'second' });
+
+        // A suspended default is never swapped for another row; resuming restores it.
+        await suspend(b, `/api/workspace/executors/${secondId}/suspension`, b.memberCookie, true);
+        expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({
+            scope: 'user',
+            name: 'second',
+            unusable: 'suspended',
+        });
         await suspend(b, `/api/workspace/executors/${secondId}/suspension`, b.memberCookie, false);
         expect((await poll(b, b.memberCookie)).defaultExecutor).toEqual({ scope: 'user', name: 'second' });
     });
@@ -363,92 +370,45 @@ describe('POST /api/jobs naming no executor', () => {
             payload: { command: 'echo hi', repo: `${READY_REPO.owner}/${READY_REPO.name}`, ...extra },
         });
 
-    it("stamps the caller's resolved default, so the claim has a profile to run", async () => {
+    const selectOrgDefault = async (b: Booted, name: string) =>
+        b.executors.selectDefault(null, await createOrg(b, name));
+
+    const selectPersonalDefault = async (b: Booted, name: string) =>
+        b.executors.selectDefault(b.memberId, await personalId(b, name, b.memberCookie));
+
+    it("stamps the caller's configured default, so the claim has a profile to run", async () => {
         const b = await boot();
-        await createOrg(b, 'Main');
+        await selectOrgDefault(b, 'Main');
         const response = await queueBare(b, b.memberCookie);
         expect(response.statusCode).toBe(HTTP_CREATED);
         expect(b.queued).toEqual([{ command: 'echo hi', executor: 'Main', scope: 'org' }]);
     });
 
-    it('prefers a personal profile over the org one, as the fallback chain does', async () => {
+    it('prefers the personal default over the org one', async () => {
         const b = await boot();
-        await createOrg(b, 'Main');
+        await selectOrgDefault(b, 'Main');
         await putPersonal(b, b.memberCookie, [entry('mine')]);
+        await selectPersonalDefault(b, 'mine');
         expect((await queueBare(b, b.memberCookie)).statusCode).toBe(HTTP_CREATED);
         expect(b.queued).toEqual([{ command: 'echo hi', executor: 'mine', scope: 'user' }]);
     });
 
-    const putAgentDefault = (b: Booted, cookie: string, owner: 'personal' | 'org', model: string) =>
-        b.instance.inject({
-            method: 'PUT',
-            url: `/api/agent-default/${owner}`,
-            headers: { cookie },
-            payload: { agentType: 'opencode', model },
-        });
-
-    it("freezes the caller's agent default on the task when no profile exists: no executor, the agent and its model", async () => {
+    it('refuses with 409 NO_EXECUTOR when profiles exist but none is the configured default', async () => {
         const b = await boot();
-        expect((await putAgentDefault(b, b.memberCookie, 'personal', 'mine-model')).statusCode).toBe(200);
-
+        await createOrg(b, 'Main');
+        await putPersonal(b, b.memberCookie, [entry('mine')]);
         const response = await queueBare(b, b.memberCookie);
-
-        expect(response.statusCode).toBe(HTTP_CREATED);
-        expect(b.queued).toEqual([
-            { command: 'echo hi', executor: null, scope: 'user', agentType: 'opencode', agentModel: 'mine-model' },
-        ]);
+        expect(response.statusCode).toBe(HTTP_CONFLICT);
+        expect(response.json().code).toBe('NO_EXECUTOR');
+        expect(b.queued).toEqual([]);
     });
 
-    it("a chosen model wins over the agent default's model and keeps its agent", async () => {
+    it('a chosen model rides a default-profile task: the profile is stamped and the model kept', async () => {
         const b = await boot();
-        expect((await putAgentDefault(b, b.memberCookie, 'personal', 'mine-model')).statusCode).toBe(200);
+        await selectOrgDefault(b, 'Main');
 
         expect((await queueBare(b, b.memberCookie, { model: 'picked' })).statusCode).toBe(HTTP_CREATED);
-        expect(b.queued).toEqual([
-            { command: 'echo hi', executor: null, scope: 'user', agentType: 'opencode', agentModel: 'picked' },
-        ]);
-    });
-
-    it('a chosen model rides a profile task alone: the profile stays, no agent is frozen', async () => {
-        const b = await boot();
-        await createOrg(b, 'Main');
-
-        expect((await queueBare(b, b.memberCookie, { model: 'picked' })).statusCode).toBe(HTTP_CREATED);
-        expect(b.queued).toStrictEqual([
-            { command: 'echo hi', executor: 'Main', scope: 'org', agentType: undefined, agentModel: 'picked' },
-        ]);
-    });
-
-    it("the organization's agent default outranks a profile, as the resolution order says", async () => {
-        const b = await boot();
-        await createOrg(b, 'Main');
-        expect((await putAgentDefault(b, b.adminCookie, 'org', 'team-model')).statusCode).toBe(200);
-
-        expect((await queueBare(b, b.memberCookie)).statusCode).toBe(HTTP_CREATED);
-        expect(b.queued).toEqual([
-            { command: 'echo hi', executor: null, scope: 'user', agentType: 'opencode', agentModel: 'team-model' },
-        ]);
-    });
-
-    it('runs on the platform model once an agent default is saved on it: no profile, no key, no NO_EXECUTOR', async () => {
-        const b = await boot(undefined, { platformModelProvided: true });
-        // The setup no longer writes an agent default (it creates an executor); a saved legacy one keeps resolving.
-        await b.executors.setAgentDefault(b.memberId, {
-            agentType: 'claude-code',
-            model: 'claude-sonnet-4-5',
-            provider: 'platform',
-        });
-
-        expect((await queueBare(b, b.memberCookie)).statusCode).toBe(HTTP_CREATED);
-        expect(b.queued).toEqual([
-            {
-                command: 'echo hi',
-                executor: null,
-                scope: 'user',
-                agentType: 'claude-code',
-                agentModel: 'claude-sonnet-4-5',
-            },
-        ]);
+        expect(b.queued).toStrictEqual([{ command: 'echo hi', executor: 'Main', scope: 'org', agentModel: 'picked' }]);
     });
 
     it('refuses with 409 NO_EXECUTOR, naming where to configure one, when the caller has no usable profile', async () => {
@@ -784,5 +744,171 @@ describe('configured default executors', () => {
             ).statusCode
         ).toBe(HTTP_OK);
         expect(await b.executors.selectedDefault(b.memberId)).toBeNull();
+    });
+});
+
+describe('every executor needs a provider connection', () => {
+    const MIGRATION_REASON = 'the scope holds keys for several providers';
+
+    it('refuses a personal list entry without one, and so an entry with a null one', async () => {
+        const b = await boot();
+        for (const providerConnectionId of [undefined, null]) {
+            const res = await putPersonal(b, b.memberCookie, [entry('mine', { providerConnectionId })]);
+            expect(res.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(res.json().code).toBe('BAD_BODY');
+        }
+        expect(b.executors.rows()).toEqual([]);
+    });
+
+    it('refuses an org create and an org edit without one', async () => {
+        const b = await boot();
+        const created = await b.instance.inject({
+            method: 'POST',
+            url: '/api/org/executors',
+            headers: { cookie: b.adminCookie },
+            payload: entry('shared', { providerConnectionId: undefined }),
+        });
+        expect(created.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(created.json().code).toBe('BAD_BODY');
+
+        const id = await createOrg(b, 'shared');
+        const edited = await b.instance.inject({
+            method: 'PUT',
+            url: `/api/org/executors/${id}`,
+            headers: { cookie: b.adminCookie },
+            payload: entry('shared', { providerConnectionId: undefined }),
+        });
+        expect(edited.statusCode).toBe(HTTP_BAD_REQUEST);
+    });
+
+    it('refuses to resume a migration-suspended executor until it selects a connection', async () => {
+        const b = await boot();
+        const personal = b.executors.seedMigrationSuspended({
+            userId: b.memberId,
+            name: 'legacy',
+            type: 'claude-code',
+            reason: MIGRATION_REASON,
+        });
+        const org = b.executors.seedMigrationSuspended({
+            userId: null,
+            name: 'legacy-org',
+            type: 'claude-code',
+            reason: MIGRATION_REASON,
+        });
+        const mine = await suspend(b, `/api/workspace/executors/${personal}/suspension`, b.memberCookie, false);
+        expect(mine.statusCode).toBe(HTTP_CONFLICT);
+        expect(mine.json().code).toBe('PROVIDER_CONNECTION_REFUSED');
+        const shared = await suspend(b, `/api/org/executors/${org}/suspension`, b.adminCookie, false);
+        expect(shared.statusCode).toBe(HTTP_CONFLICT);
+        expect(b.executors.rows().every((row) => row.suspended)).toBe(true);
+    });
+
+    it('lets a personal list save carry a migration-suspended row back while other executors are added, edited and removed', async () => {
+        const b = await boot();
+        const id = b.executors.seedMigrationSuspended({
+            userId: b.memberId,
+            name: 'legacy',
+            type: 'claude-code',
+            reason: MIGRATION_REASON,
+        });
+        const carried = {
+            id,
+            name: 'legacy',
+            type: 'claude-code',
+            config: {},
+            suspended: true,
+            providerConnectionId: null,
+        };
+        const added = await putPersonal(b, b.memberCookie, [carried, entry('fresh')]);
+        expect(added.statusCode).toBe(HTTP_OK);
+        const edited = await putPersonal(b, b.memberCookie, [carried, entry('fresh', { gateFixRounds: 1 })]);
+        expect(edited.statusCode).toBe(HTTP_OK);
+        const removed = await putPersonal(b, b.memberCookie, [carried]);
+        expect(removed.statusCode).toBe(HTTP_OK);
+        expect(b.executors.rows().map((row) => row.name)).toEqual(['legacy']);
+        // Without its id, or edited, it is not the carried-back row.
+        const nameless = await putPersonal(b, b.memberCookie, [{ ...carried, id: undefined }]);
+        expect(nameless.statusCode).toBe(HTTP_BAD_REQUEST);
+        const changed = await putPersonal(b, b.memberCookie, [{ ...carried, config: { model: 'opus' } }]);
+        expect(changed.statusCode).toBe(HTTP_CONFLICT);
+    });
+
+    it('carries back a row the cloud content rules would refuse, while new content is still judged', async () => {
+        const b = await boot(undefined, { deploymentMode: 'cloud' });
+        const config = { env: { CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token-value' } };
+        const id = b.executors.seedMigrationSuspended({
+            userId: b.memberId,
+            name: 'subscription',
+            type: 'claude-code',
+            reason: 'a Claude subscription connection is not available to this organization',
+            config,
+        });
+        const carried = {
+            id,
+            name: 'subscription',
+            type: 'claude-code',
+            config,
+            suspended: true,
+            providerConnectionId: null,
+        };
+        expect((await putPersonal(b, b.memberCookie, [carried, entry('fresh')])).statusCode).toBe(HTTP_OK);
+        expect((await putPersonal(b, b.memberCookie, [carried, entry('fresh', { gateFixRounds: 2 })])).statusCode).toBe(
+            HTTP_OK
+        );
+        expect((await putPersonal(b, b.memberCookie, [carried])).statusCode).toBe(HTTP_OK);
+        const added = await putPersonal(b, b.memberCookie, [carried, entry('token', { config })]);
+        expect(added.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(added.json().code).toBe('CLOUD_CREDENTIAL_REFUSED');
+    });
+
+    it('refuses a carried-back row that changes its type, which the cloud redirect rule depends on', async () => {
+        const b = await boot(undefined, { deploymentMode: 'cloud' });
+        const id = b.executors.seedMigrationSuspended({
+            userId: b.memberId,
+            name: 'legacy',
+            type: 'opencode',
+            reason: MIGRATION_REASON,
+        });
+        const same = { id, name: 'legacy', type: 'opencode', config: {}, suspended: true, providerConnectionId: null };
+        expect((await putPersonal(b, b.memberCookie, [same])).statusCode).toBe(HTTP_OK);
+        const switched = await putPersonal(b, b.memberCookie, [{ ...same, type: 'claude-code' }]);
+        expect(switched.statusCode).toBe(HTTP_CONFLICT);
+        expect(b.executors.rows()[0]!.type).toBe('opencode');
+    });
+
+    it('names the pending migration when a row the migration has not reached is edited, suspended or changed', async () => {
+        const b = await boot();
+        const personal = b.executors.seedMigrationPending({ userId: b.memberId, name: 'waiting', type: 'claude-code' });
+        const org = b.executors.seedMigrationPending({ userId: null, name: 'waiting-org', type: 'claude-code' });
+        const carried = { id: personal, name: 'waiting', type: 'claude-code', config: {}, providerConnectionId: null };
+        // Carried back unchanged it passes, like a suspended row.
+        expect((await putPersonal(b, b.memberCookie, [carried, entry('fresh')])).statusCode).toBe(HTTP_OK);
+        const changed = await putPersonal(b, b.memberCookie, [{ ...carried, config: { model: 'opus' } }]);
+        expect(changed.statusCode).toBe(HTTP_CONFLICT);
+        expect(changed.json().error).toBe(MIGRATION_PENDING_MESSAGE);
+        const suspended = await suspend(b, `/api/workspace/executors/${personal}/suspension`, b.memberCookie, true);
+        expect(suspended.json().error).toBe(MIGRATION_PENDING_MESSAGE);
+        const orgSuspended = await suspend(b, `/api/org/executors/${org}/suspension`, b.adminCookie, true);
+        expect(orgSuspended.statusCode).toBe(HTTP_CONFLICT);
+        expect(orgSuspended.json().error).toBe(MIGRATION_PENDING_MESSAGE);
+        const edited = await b.instance.inject({
+            method: 'PUT',
+            url: `/api/org/executors/${org}`,
+            headers: { cookie: b.adminCookie },
+            payload: entry('waiting-org', { providerConnectionId: CONNECTION_ID }),
+        });
+        expect(edited.statusCode).toBe(HTTP_OK);
+    });
+
+    it('answers the reason a migration suspended the executor on the workspace poll', async () => {
+        const b = await boot();
+        b.executors.seedMigrationSuspended({
+            userId: b.memberId,
+            name: 'legacy',
+            type: 'claude-code',
+            reason: MIGRATION_REASON,
+        });
+        const row = (await poll(b, b.memberCookie)).executors[0];
+        expect(row).toMatchObject({ name: 'legacy', suspended: true, suspendedReason: MIGRATION_REASON });
     });
 });

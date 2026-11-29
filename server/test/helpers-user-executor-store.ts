@@ -1,14 +1,17 @@
-import { ExecutorConnectionRefusedError } from '../src/db/executor-connection-selection.js';
+import { isDeepStrictEqual } from 'node:util';
+import {
+    ExecutorConnectionRefusedError,
+    MIGRATION_PENDING_MESSAGE,
+    MISSING_CONNECTION_MESSAGE,
+} from '../src/db/executor-connection-selection.js';
 import { type DefaultResolution, selectedMessage } from '../src/db/executor-default-store.js';
 import {
-    type AgentDefault,
     ConfiguredDefaultUnusableError,
     type DefaultSelection,
     ExecutorDefaultNotFoundError,
     ExecutorDefaultProtectedError,
     ExecutorIdentityError,
     ExecutorSuspendedError,
-    type ExecutorDefault,
     type ExecutorProfile,
     type UserExecutorStore,
 } from '../src/db/user-executor-store.js';
@@ -30,8 +33,16 @@ export interface MemoryUserExecutorStore extends UserExecutorStore {
         suspended: boolean;
         runnerClass: string | null;
     }[];
-    /** Plants a legacy name-keyed preference, which the store only reads: the old row a deployment may still hold. */
-    seedLegacyDefault(userId: string, def: ExecutorDefault): void;
+    /** A row the provider migration suspended (docs/persistence.md): no connection, the reason recorded. */
+    seedMigrationSuspended(input: {
+        userId: string | null;
+        name: string;
+        type: string;
+        reason: string;
+        config?: Record<string, unknown>;
+    }): string;
+    /** A row the provider migration has not reached yet: no connection, pending. */
+    seedMigrationPending(input: { userId: string | null; name: string; type: string }): string;
 }
 
 /**
@@ -50,7 +61,7 @@ export function memoryUserExecutorStore(
     }) => ConnectionSelectionRefusal | null = () => null
 ): MemoryUserExecutorStore {
     const judge = (owner: string | null, connectionId: string | null, type: string, config: unknown) => {
-        if (connectionId === null) return;
+        if (connectionId === null) throw new ExecutorConnectionRefusedError('missing', MISSING_CONNECTION_MESSAGE);
         const model = typeof config === 'object' && config !== null ? (config as { model?: unknown }).model : undefined;
         const refusal = refuseSelection({ owner, connectionId, type, model });
         if (refusal) throw new ExecutorConnectionRefusedError(refusal.reason, refusal.message);
@@ -66,14 +77,13 @@ export function memoryUserExecutorStore(
         suspended: boolean;
         runnerClass: string | null;
         providerConnectionId: string | null;
+        suspendedReason?: string;
+        pending?: boolean;
         position: number;
         createdAt: string;
         updatedAt: string;
     }
     const rows: Row[] = [];
-    const preferences = new Map<string, ExecutorDefault>();
-    /** Agent defaults keyed by owner: a member's id, or `''` for the organization's row. */
-    const agentDefaults = new Map<string, AgentDefault>();
     const ownerKey = (owner: string | null) => owner ?? '';
     /** The configured defaults (migration 169) by owner: the executor id each names. */
     const selections = new Map<string, string>();
@@ -114,12 +124,6 @@ export function memoryUserExecutorStore(
         if (next.suspended) throw new ExecutorSuspendedError(`The organization executor "${next.name}" is suspended`);
         for (const [owner] of held) selections.set(owner, next.id);
     };
-    /** The SQL's upsert: a write without a provider keeps the one the row recorded. */
-    const writeAgentDefault = (owner: string | null, value: AgentDefault) => {
-        const provider = value.provider ?? agentDefaults.get(ownerKey(owner))?.provider;
-        const row = { agentType: value.agentType, model: value.model };
-        agentDefaults.set(ownerKey(owner), provider === undefined ? row : { ...row, provider });
-    };
     let nextId = 1;
     const at = () => new Date().toISOString();
     const uuid = () => {
@@ -158,7 +162,9 @@ export function memoryUserExecutorStore(
         suspended: r.suspended,
         runnerClass: r.runnerClass,
         providerConnectionId: r.providerConnectionId,
+        suspendedReason: r.suspendedReason ?? null,
         configOverridesConnection: overridesConnection(r.config),
+        model: typeof r.config.model === 'string' && r.config.model !== '' ? r.config.model : null,
     });
 
     return {
@@ -175,8 +181,46 @@ export function memoryUserExecutorStore(
                 runnerClass: r.runnerClass,
             })),
 
-        seedLegacyDefault: (userId, def) => {
-            preferences.set(userId, { ...def });
+        seedMigrationPending({ userId, name, type }) {
+            const id = uuid();
+            rows.push({
+                id,
+                userId,
+                name,
+                type,
+                config: {},
+                gateFixRounds: DEFAULT_GATE_FIX_ROUNDS,
+                createdBy: null,
+                suspended: false,
+                runnerClass: null,
+                providerConnectionId: null,
+                pending: true,
+                position: byScope(userId).length,
+                createdAt: at(),
+                updatedAt: at(),
+            });
+            return id;
+        },
+
+        seedMigrationSuspended({ userId, name, type, reason, config = {} }) {
+            const id = uuid();
+            rows.push({
+                id,
+                userId,
+                name,
+                type,
+                config,
+                gateFixRounds: DEFAULT_GATE_FIX_ROUNDS,
+                createdBy: null,
+                suspended: true,
+                runnerClass: null,
+                providerConnectionId: null,
+                suspendedReason: reason,
+                position: byScope(userId).length,
+                createdAt: at(),
+                updatedAt: at(),
+            });
+            return id;
         },
 
         async replace(userId, executors) {
@@ -197,12 +241,25 @@ export function memoryUserExecutorStore(
                 claimed.add(row.id);
                 matched[index] = row;
             }
-            const connectionOf = (executor: (typeof executors)[number], index: number) =>
-                executor.providerConnectionId === undefined
-                    ? (matched[index]?.providerConnectionId ?? null)
-                    : executor.providerConnectionId;
             for (const [index, executor] of executors.entries()) {
-                judge(userId, connectionOf(executor, index), executor.type, executor.config);
+                if (executor.providerConnectionId !== null) {
+                    judge(userId, executor.providerConnectionId, executor.type, executor.config);
+                    continue;
+                }
+                // Only the carried-back migration-suspended row, by id, unchanged, keeps no connection.
+                const row = matched[index];
+                const carried =
+                    row !== undefined &&
+                    executor.id === row.id &&
+                    executor.type === row.type &&
+                    row.providerConnectionId === null &&
+                    (row.pending === true || (row.suspendedReason !== undefined && row.suspended)) &&
+                    (executor.suspended ?? row.suspended) === row.suspended &&
+                    isDeepStrictEqual(row.config, executor.config);
+                if (!carried) {
+                    const message = row?.pending ? MIGRATION_PENDING_MESSAGE : MISSING_CONNECTION_MESSAGE;
+                    throw new ExecutorConnectionRefusedError('missing', message);
+                }
             }
             const omitted = own.filter((r) => !claimed.has(r.id));
             assertUnselected(omitted, userId);
@@ -216,11 +273,17 @@ export function memoryUserExecutorStore(
                     config: structuredClone(executor.config),
                     gateFixRounds: executor.gateFixRounds ?? DEFAULT_GATE_FIX_ROUNDS,
                     suspended: executor.suspended ?? row?.suspended ?? false,
-                    providerConnectionId: connectionOf(executor, index),
+                    providerConnectionId: executor.providerConnectionId,
                     position: index,
                     updatedAt: at(),
                 };
-                if (row) Object.assign(row, fields);
+                if (row) {
+                    Object.assign(row, fields);
+                    if (fields.providerConnectionId !== null) {
+                        delete row.suspendedReason;
+                        delete row.pending;
+                    }
+                }
                 kept.push(
                     row ?? { id: uuid(), userId, createdBy: null, runnerClass: null, createdAt: at(), ...fields }
                 );
@@ -241,6 +304,10 @@ export function memoryUserExecutorStore(
         async setPersonalSuspended(userId, id, suspended) {
             const row = rows.find((r) => r.id === id && r.userId === userId);
             if (!row) return null;
+            if (row.pending) throw new ExecutorConnectionRefusedError('missing', MIGRATION_PENDING_MESSAGE);
+            if (!suspended && row.providerConnectionId === null) {
+                throw new ExecutorConnectionRefusedError('missing', MISSING_CONNECTION_MESSAGE);
+            }
             row.suspended = suspended;
             row.updatedAt = at();
             return toProfile(row);
@@ -249,6 +316,10 @@ export function memoryUserExecutorStore(
         async setOrgSuspended(id, suspended) {
             const row = rows.find((r) => r.id === id && r.userId === null);
             if (!row) return null;
+            if (row.pending) throw new ExecutorConnectionRefusedError('missing', MIGRATION_PENDING_MESSAGE);
+            if (!suspended && row.providerConnectionId === null) {
+                throw new ExecutorConnectionRefusedError('missing', MISSING_CONNECTION_MESSAGE);
+            }
             row.suspended = suspended;
             row.updatedAt = at();
             return toProfile(row);
@@ -293,7 +364,7 @@ export function memoryUserExecutorStore(
 
         async createOrg(input) {
             assertFree(null, input.name);
-            judge(null, input.providerConnectionId ?? null, input.type, input.config);
+            judge(null, input.providerConnectionId, input.type, input.config);
             const row: Row = {
                 id: uuid(),
                 userId: null,
@@ -304,7 +375,7 @@ export function memoryUserExecutorStore(
                 createdBy: input.createdBy,
                 suspended: false,
                 runnerClass: input.runnerClass ?? null,
-                providerConnectionId: input.providerConnectionId ?? null,
+                providerConnectionId: input.providerConnectionId,
                 position: byScope(null).length,
                 createdAt: at(),
                 updatedAt: at(),
@@ -316,9 +387,12 @@ export function memoryUserExecutorStore(
         async updateOrg(id, patch) {
             const row = rows.find((r) => r.id === id && r.userId === null);
             if (!row) return null;
+            if (row.pending && patch.providerConnectionId === undefined) {
+                throw new ExecutorConnectionRefusedError('missing', MIGRATION_PENDING_MESSAGE);
+            }
             judge(
                 null,
-                patch.providerConnectionId === undefined ? row.providerConnectionId : patch.providerConnectionId,
+                patch.providerConnectionId ?? row.providerConnectionId,
                 patch.type ?? row.type,
                 patch.config ?? row.config
             );
@@ -331,6 +405,8 @@ export function memoryUserExecutorStore(
             if (patch.gateFixRounds !== undefined) row.gateFixRounds = patch.gateFixRounds;
             if (patch.runnerClass !== undefined) row.runnerClass = patch.runnerClass;
             if (patch.providerConnectionId !== undefined) row.providerConnectionId = patch.providerConnectionId;
+            delete row.suspendedReason;
+            if (patch.providerConnectionId !== undefined) delete row.pending;
             row.updatedAt = at();
             return { ...toProfile(row), config: structuredClone(row.config) };
         },
@@ -373,10 +449,6 @@ export function memoryUserExecutorStore(
             return rows.filter((r) => r.userId === null).length;
         },
 
-        async defaultOf(userId) {
-            return preferences.get(userId) ?? null;
-        },
-
         async selectedDefault(owner) {
             return selectionOf(owner);
         },
@@ -414,42 +486,9 @@ export function memoryUserExecutorStore(
                         `The default ${configured.scope} executor "${configured.name}" is suspended`
                     );
                 }
-                return { kind: 'profile', scope: configured.scope, name: configured.name };
+                return { scope: configured.scope, name: configured.name };
             }
-            const stored = preferences.get(userId);
-            if (stored) {
-                const owner = stored.scope === USER_SCOPE ? userId : null;
-                if (rows.some((r) => r.userId === owner && r.name === stored.name && !r.suspended))
-                    return { kind: 'profile', ...stored };
-            }
-            const { personal: personalAgent, org: orgAgent } = await this.agentDefaults(userId);
-            if (personalAgent) return { kind: 'agent', ...personalAgent, from: 'personal' };
-            if (orgAgent) return { kind: 'agent', ...orgAgent, from: 'org' };
-            const personal = byScope(userId).find((r) => !r.suspended);
-            if (personal) return { kind: 'profile', scope: USER_SCOPE, name: personal.name };
-            const orgRow = byScope(null).find((r) => !r.suspended);
-            if (orgRow) return { kind: 'profile', scope: 'org', name: orgRow.name };
             return null;
-        },
-
-        async agentDefaults(userId) {
-            return { org: agentDefaults.get(ownerKey(null)) ?? null, personal: agentDefaults.get(userId) ?? null };
-        },
-
-        async setAgentDefault(owner, value) {
-            writeAgentDefault(owner, value);
-        },
-
-        async setAgentDefaultInTx(_tx, owner, value) {
-            writeAgentDefault(owner, value);
-        },
-
-        async agentDefaultInTx(_tx, owner) {
-            return agentDefaults.get(ownerKey(owner)) ?? null;
-        },
-
-        async deleteAgentDefault(owner) {
-            return agentDefaults.delete(ownerKey(owner));
         },
     };
 }

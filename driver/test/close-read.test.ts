@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+    mergeClaudeCloseRead,
     mergeOpencodeOutcome,
     type OpencodeRunOutcome,
     opencodeReadFailed,
+    parseClaudeCloseRead,
     parseOpencodeRunOutcome,
     readOpencodeWithRetries,
 } from '../src/close-read.js';
@@ -149,5 +151,43 @@ describe('merging the readout onto the outcome', () => {
         mergeOpencodeOutcome(outcome, opencodeReadFailed('the readout container failed: refused'), 'refused');
 
         expect(outcome).toEqual({ exitCode: 0, started: true, readoutError: 'refused' });
+    });
+});
+
+/** The provider auth refusal both close-time reads lift: an explicit 401/403 with a message, nothing guessed. */
+describe('the close-time provider auth refusal', () => {
+    const base: RunOutcome = { exitCode: 1, output: '', timedOut: false, started: true };
+    const claude = (providerAuthRefusal: unknown) =>
+        parseClaudeCloseRead(JSON.stringify({ turns: 3, summary: 'x', blocked: null, providerAuthRefusal }));
+
+    it('reads a 401 or 403 with a message from the claude read, and merges it onto the outcome', () => {
+        const outcome = { ...base };
+        mergeClaudeCloseRead(outcome, claude({ status: 403, message: 'forbidden' }));
+        expect(outcome.providerAuthRefusal).toEqual({ status: 403, message: 'forbidden' });
+    });
+
+    it('reads nothing for any other status, a missing message or a null field', () => {
+        for (const bad of [
+            { status: 500, message: 'x' },
+            { status: 401 },
+            { status: '401', message: 'x' },
+            null,
+            'x',
+        ]) {
+            const outcome = { ...base };
+            mergeClaudeCloseRead(outcome, claude(bad));
+            expect(outcome).not.toHaveProperty('providerAuthRefusal');
+        }
+    });
+
+    it('carries the opencode readout refusal through the merge, and nothing without one', () => {
+        const line = (authRefusal: unknown) =>
+            JSON.stringify({ id: 'ses_abc', finish: 'stop', tokens: 1, cost: 0, turns: 1, authRefusal });
+        const refused = { ...base };
+        mergeOpencodeOutcome(refused, parseOpencodeRunOutcome(line({ status: 401, message: 'bad key' })), null);
+        expect(refused.providerAuthRefusal).toEqual({ status: 401, message: 'bad key' });
+        const clean = { ...base };
+        mergeOpencodeOutcome(clean, parseOpencodeRunOutcome(line(null)), null);
+        expect(clean).not.toHaveProperty('providerAuthRefusal');
     });
 });

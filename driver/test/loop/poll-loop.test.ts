@@ -1458,6 +1458,7 @@ describe('the poll loop', () => {
                 repo: 'Bellows-AI/bellows',
                 executorType: 'claude-code',
                 executorRefusal: null,
+                providerKeyFromConnection: false,
                 planRefusal: null,
                 skillRefusal: null,
                 masterPrompt: null,

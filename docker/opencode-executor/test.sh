@@ -364,6 +364,28 @@ case "$got" in
 *) bad 'a run that keeps logging past the 429 is left alone' "$got" ;;
 esac
 
+# The auth-refusal marker, behaviourally against a fabricated member log: a run whose last word is a stream error naming
+# HTTP 401 prints the one marker line the driver reads; a 5xx, or a run that kept logging after the refusal, prints nothing.
+check_refusal() { # check_refusal <name> <error message> <extra log line or ''> <expected stdout>
+    ART="$(mktemp -d)"
+    mkdir -p "$ART/opencode/log"
+    {
+        echo 'timestamp=2026-09-13T11:03:30.293Z level=INFO run=arf0run1 message="creating instance" directory=/workspace'
+        echo "timestamp=2026-09-13T11:03:59.049Z level=ERROR run=arf0run1 message=stream error providerID=anthropic error.error=\"$2\""
+        [ -z "$3" ] || echo "$3"
+    } > "$ART/opencode/log/opencode.log"
+    chmod -R a+rwX "$ART"
+    got="$(docker run --rm --entrypoint sh -v "$ART:/data" "$IMAGE" -c \
+        'WORKDIR=/workspace XDG_DATA_HOME=/data node /usr/local/bin/auth-refusal-tail.cjs' 2>&1)"
+    rm -rf "$ART"
+    if [ "$got" = "$4" ]; then ok "$1"; else bad "$1" "$got"; fi
+}
+check_refusal 'a 401 as the last word prints the auth-refusal marker' 'API Error 401 invalid x-api-key' '' \
+    'FACTORY_PROVIDER_AUTH_REFUSED: 401 API Error 401 invalid x-api-key'
+check_refusal 'a 5xx prints no auth-refusal marker' 'API Error 502 bad gateway' '' ''
+check_refusal 'a run that kept logging after the 401 prints no auth-refusal marker' 'API Error 401 invalid x-api-key' \
+    'timestamp=2026-09-13T11:04:00.000Z level=INFO run=arf0run1 message=loop step=1' ''
+
 # The driver's exact argv shape, through the wrapper: `run <prompt>`. Relies on opencode's
 # anonymous free tier, since no credential is baked (checked above). Bounded by timeout(1) where
 # the host has one — stock macOS does not — and skipped rather than hung where it does not.

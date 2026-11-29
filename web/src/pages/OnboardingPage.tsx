@@ -18,6 +18,7 @@ import {
     type RepoMode,
     type SummaryRow,
 } from '../onboarding.js';
+import { InstallAppLink } from '../components/InstallAppLink.js';
 import { Icon } from '../components/Icon.js';
 import { OnboardingOrganization } from '../components/OnboardingOrganization.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
@@ -31,6 +32,10 @@ import { ERROR_CODES, JSON_HEADERS } from '@factory-ai/core/contract';
 /** The board's session-expired status — the same recovery (Start again) as everywhere on this
  * screen. */
 const HTTP_STATUS_UNAUTHORIZED = 401;
+
+/** Shown when the sign-in came back from GitHub's install-request flow (`/onboarding?install=requested`). */
+const INSTALL_REQUESTED_NOTE =
+    "Your request to install the App was sent to the organization's owners. It appears here once they approve it.";
 
 /**
  * The expired-pending state: the one recovery is restarting the OAuth round trip. Rendered
@@ -180,6 +185,7 @@ function OnboardingShell({ children }: { children: ReactNode }) {
  */
 function OnboardingMainContent({
     payload,
+    installRequested,
     selected,
     drafts,
     rows,
@@ -198,6 +204,7 @@ function OnboardingMainContent({
     onAttempt,
 }: {
     payload: PendingSignInPayload;
+    installRequested: boolean;
     selected: ReadonlySet<string>;
     drafts: ReadonlyMap<string, OrgDraft>;
     rows: readonly SummaryRow[];
@@ -247,6 +254,12 @@ function OnboardingMainContent({
                     />
                 ))}
             </ul>
+            <InstallAppLink returnTo={payload.returnTo} />
+            {installRequested ? (
+                <p className="onboarding-note" role="status">
+                    {INSTALL_REQUESTED_NOTE}
+                </p>
+            ) : null}
             <p className="onboarding-note">
                 GitHub sign-in provides your identity and organization membership. Repository names come from the
                 installed GitHub App. This choice changes what {PRODUCT_NAME} tracks, not your GitHub permissions.
@@ -599,6 +612,9 @@ export function OnboardingPage({
     /** The listings seam, beside `payload`: initial per-org listings, so a render test can reach the repo checkboxes. */
     listings?: Record<string, RepoListing | 'loading'>;
 }) {
+    // `window` is absent under the server-side render suite, which never shows the note.
+    const installRequested =
+        typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('install') === 'requested';
     const load = useOnboardingLoad(initial, initialListings);
     const { payload, expired, setExpired, loadFailed, selected, drafts, setDrafts } = load;
     const { fetchListing, toggleOrg, changeMode, toggleRepo, retryListing } = useOrgDraftActions({
@@ -637,6 +653,7 @@ export function OnboardingPage({
     return page(
         <OnboardingMainContent
             payload={payload}
+            installRequested={installRequested}
             selected={selected}
             drafts={drafts}
             rows={rows}

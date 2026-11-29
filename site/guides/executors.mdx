@@ -22,40 +22,30 @@ A profile lives in one of two scopes.
 
 | | Personal | Organization |
 | --- | --- | --- |
-| Shown in Settings as | **My workspace** | **Organization** |
+| Shown on the page as | **Personal** | **Organization** |
 | Who can use it | You | Every member |
 | Who can add or edit it | You | Organization admins |
 | Limit | 10 profiles | 10 profiles |
 
-In the task picker, personal profiles come first. Organization profiles are labelled `— organization`.
+**Settings → Providers and executors** lists both in one place, grouped by the provider each runs on; the **All / Organization / Personal** filter above the list narrows it. In the task picker, personal profiles come first. Organization profiles are labelled `— organization`.
 
 ## Add a profile
 
 <Steps>
-  <Step title="Open Settings → Executors">
-    The page is titled **Executors**.
+  <Step title="Open Settings → Providers and executors">
+    Every executor runs on a provider, so the page lists providers, and each provider card lists the executors on it.
   </Step>
   <Step title="Click Add executor">
-    Use it under **My workspace**. Organization admins see an add button under **Organization** too.
+    Use the button at the top of the page, or **Add executor on** a provider in that provider's card, which starts the dialog on it.
   </Step>
-  <Step title="Fill in the form">
-    Give it a **Name**, such as `Code review`. The name appears in the task picker. Choose the **Agent**.
+  <Step title="Choose the provider and who uses the executor">
+    Pick the **Provider** from the list: it offers the providers this executor may run on and greys out the rest. An organization executor can run on an organization provider only; a personal one can run on yours or the organization's. Admins choose **Everyone in** the organization or **Only me**; a member's executors are personal. Add a provider first under **Add provider** if you have none.
   </Step>
-  <Step title="Connect a provider — optional">
-    Open **Connect a provider** to give the profile its own key, endpoint and model: pick a provider
-    (Anthropic, OpenRouter, OpenAI, LiteLLM — or, for OpenCode, **OpenAI-compatible** for your own
-    endpoint such as vLLM, LiteLLM or a gateway), paste a key, set the base URL where the provider
-    takes one, and name the model. The key is stored in the secret store — the configuration keeps
-    only a reference to it. Bellows builds the agent configuration from what you pick; it stays
-    visible and editable under **Advanced configuration**.
-  </Step>
-  <Step title="Or leave the provider out">
-    Without a provider, keep **Use runner default** or choose **Custom model identifier** under
-    **Model**. The task then runs on the key connected in [Settings → Model](/guides/env-and-secrets#saving-a-model-key-from-the-model-setup), in
-    your own or the organization's environment.
+  <Step title="Choose the agent and model">
+    The agent is fixed when the provider runs only one. **Default model** lists the provider's own models, and you can type any model name it serves. The executor's **name** follows the agent and model, such as `Claude Code · Sonnet`, until you edit it. The name appears in the task picker.
   </Step>
   <Step title="Save">
-    Save the profile. It now shows in the task picker.
+    Choose **Add executor**. It now shows in its provider's card and in the task picker.
   </Step>
 </Steps>
 
@@ -66,80 +56,65 @@ Saving checks the form only. It doesn't test your credentials or whether the mod
 you leave unset is inherited from the runner's default configuration.
 </Note>
 
-### The key a provider profile carries
+### Where the key lives
 
-A key you paste through **Connect a provider** — or any key-shaped setting in the configuration — is
-moved into the secret store. The configuration shows `stored-credential:` followed by a reference;
-leave that text as it is to keep the key, or replace it with a new one. The task's agent receives
-the real value when it starts.
+A provider holds the key, and an executor runs on a provider, so the key never sits in the executor itself. A key-shaped setting you add to the configuration JSON under **Advanced** is moved into the secret store: the configuration then shows `stored-credential:` followed by a reference. Leave that text as it is to keep the key, or replace it with a new one. The task's agent receives the real value when it starts.
 
-For an **OpenAI-compatible** endpoint you can name a secret instead of pasting a key: choose
-**Use a secret by name** and enter the variable's name — one set under **Settings → Environment** in
-any scope (organization, workspace, or repository). Bellows writes the secret's value into the
-configuration when a task starts, so **rotating the secret applies to the next task with no edit
-here**. A name no scope holds fails the task before the agent starts, with a message naming the
+You can name a secret instead of pasting a value, in any text setting of the configuration (a Claude
+Code `env` value, an OpenCode provider's `apiKey`): write exactly `{env:NAME}`, where `NAME` is a
+variable set in any scope (organization, workspace, or repository).
+Write `{provider:NAME}` to use the stored key of a provider connection by its name (your own
+connection first, then the organization's; an organization executor reads the organization's only).
+In a Claude Code configuration a reference works under `env` only, because Claude Code's settings
+are written to a file; connection names cannot contain `{` or `}`.
+Saving refuses a configuration that holds a reference or a pasted key outside `env` (Claude Code), a
+value that starts a reference without being one, more than 16 distinct `{provider:NAME}` names, or
+nesting past 32 levels. Only what you newly write is checked: an executor saved earlier is sent back
+unchanged without error, and fails at task start with the same reason.
+When a task starts, Bellows hands the value to the agent through its environment — for Claude Code never
+in the configuration file — so **rotating the secret applies to the next task with no edit here**. A name no scope holds fails the task before the agent starts, with a message naming the
 missing variable. The deployment's own model credential is never a source for it: a reference
 resolves only from your own scopes.
 
 ### Setting up the default executor
 
-**Connect a model**, during setup or under **Settings → Model**, creates the executor for you: it seals the key in a provider connection, creates an executor that runs on it with the agent and model you chose, and makes it the default for you (**Only me**) or for the organization (**Everyone in**, admins only). The executor appears under **Settings → Executors** and survives a reload; the first task you start runs on it, and so does every task that names no executor until you choose another default. Naming an executor yourself always wins.
+**Connect a provider**, during setup, and **Add provider** on **Settings → Providers and executors** do the same thing: they seal the key in a provider, create an executor that runs on it with the agent and default model you chose, and, with **Make it the default** ticked, make it the default for you (**Only me**) or for the organization (**Everyone in**, admins only). In **Add provider** the executor is optional: untick **Also create an executor on it** to add the provider alone. The executor appears under **Settings → Providers and executors** and survives a reload; the first task you start runs on it, and so does every task that names no executor until you choose another default. Naming an executor yourself always wins.
 
 - Using an existing connection, or changing only the agent or model, never touches the key. **Replace the key** swaps the key of that executor's own connection; tasks already running keep the key they started with.
-- **Connect another provider** adds a second connection and executor and makes it the default. The first executor, its connection and tasks already queued are unchanged.
-- A save made from an older tab than the latest change to that executor is refused with a message to reload, so it never restores older values; after a **Connect another provider** or a key replacement the form returns to the executor summary with the key cleared. A member who connects another provider always creates a personal connection; only an admin can choose **Everyone in**.
+- **Add another provider** adds a second connection and executor and makes it the default. The first executor, its connection and tasks already queued are unchanged.
+- A save made from an older tab than the latest change to that executor is refused with a message to reload, so it never restores older values; after a key replacement the step moves on with the key cleared. A member who adds another provider always creates a personal connection; only an admin can choose **Everyone in**.
 - Changing the model on a Claude Code executor also updates a model pinned through `ANTHROPIC_MODEL` in its environment, so the model shown is the model that runs.
-- A setup that came before this step, with a key in **Settings → Environment** or an agent default, keeps running as it was. **Continue** on it creates a real executor that runs on those same credentials and leaves them in place; nothing is moved or deleted for you. On a deployment that provides the model, the executor uses no connection.
 - The default executor of an organization is usable by every member without seeing its key. A member cannot create or change it, or use another member's personal connection.
 - Deleting a connection an executor selects, or an executor that is a default, is refused until you choose another default or remove the reference.
 
-### Run an executor on a provider connection
+### Run an executor on a provider
 
-A profile can select one **provider connection** — a named model key with its endpoint, set up under
-**Settings → Model** — instead of relying on keys set in the environment. In the executor dialog, choose
-it in the **Provider connection** field beside **Agent**; **None (environment keys)** is the default
-and keeps a profile exactly as it was. This is separate from **Connect a provider** under it, which
-writes a key and endpoint into this one profile's own configuration. Several profiles can share
-one connection, and each profile picks its own connection and model, so one connection's key
-rotation reaches every profile that selects it on its next task, while a task already running keeps
-the key it started with. Switching one profile to another connection changes nothing about the other
-profiles or the connection itself.
+Every profile runs on one **provider** — a named model key with its endpoint, shown as a card on **Settings → Providers and executors**. In the executor dialog, choose it in the **Provider** field; there is no option to run on keys set in the environment. An executor that could not be matched to a key or provider when Bellows moved to providers is suspended: its **Suspended** badge shows the reason, and it stays suspended until you choose a provider for it and resume it. Several profiles can share one provider, and each profile picks its own provider and model, so one provider's key rotation reaches every profile that selects it on its next task, while a task already running keeps the key it started with. Switching one profile to another provider changes nothing about the other profiles or the provider itself.
 
-- The field lists only the connections this profile's scope and agent can use, with each one's name,
-  provider and whether it is yours or the organization's, and says why the others are not offered. The
-  server checks the same rules when you save, so the list is a convenience, not the guard.
-- The **Model** control lists the selected connection's own models when its provider can list them.
-  It says apart a list still loading, a list with nothing in it, a provider that does not list its
-  models, and a listing that failed; in the last two it offers suggestions and you can always type a
-  model name. Switching connection reloads the list, and a model that clearly belongs to another
-  provider is cleared so you choose again. The composer's and a follow-up's **Model** chip follow the
-  executor's connection the same way.
-- When the profile's own configuration sets a key or endpoint, a note beside the field says it takes
-  precedence over the connection. The note never shows the value; remove it from the configuration to
-  run on the connection.
-- An organization profile can use organization connections only. A personal profile can use your own
-  connections or the organization's. Promoting a personal profile to the organization is refused while
-  it selects a personal connection.
-- The connection's provider must be able to run the profile's agent: Anthropic, OpenRouter and LiteLLM
-  run Claude Code and OpenCode, OpenAI runs OpenCode, and a Claude subscription runs Claude Code.
-  A save, a task preflight and the task's start all refuse a pair that does not fit, and a connection
-  that was deleted or is no longer yours is refused the same way — a task never falls back to a key from
-  the environment.
-- Switching a profile to another connection checks its model: a model that clearly belongs to another
-  provider (for example `anthropic/…` on an OpenAI connection) is refused until you choose a model for
-  the new connection. A model Bellows cannot place is kept; an unreachable model list never rejects one.
-- A connection alone is a model credential: a profile that selects one needs no model key in the
-  environment, in Bellows Cloud too.
-- A connection's key and endpoint travel together. A connection on its provider's default endpoint
-  never picks up a custom endpoint set elsewhere, and the keys, endpoints and routing settings it
-  replaces are not passed to the task. Settings you paste into the profile's configuration are applied
-  last and still win; that is deliberate, so a pasted endpoint or key overrides the connection.
-- A connection that executors still select cannot be deleted. The refusal names the executors you can
-  see and says only that others exist when you can't see them; remove or switch the executors first.
+- **Provider** lists only the providers this profile's scope can use, with each one's name, provider and whether it is yours or the organization's, and greys out the others. The server checks the same rules when you save, so the list is a convenience, not the guard.
+- **Default model** lists the selected provider's own models when it can list them. A provider that does not list its models, or a listing that failed, offers suggestions, and you can always type a model name. Switching provider reloads the list. The composer's and a follow-up's **Model** chip follow the executor's provider the same way.
+- An organization profile can use organization providers only. A personal profile can use your own providers or the organization's.
+- The provider must be able to run the profile's agent: Anthropic, OpenRouter and LiteLLM run Claude Code and OpenCode, OpenAI and an OpenAI-compatible custom endpoint (which needs its base URL) run OpenCode, and a Claude subscription runs Claude Code. A save, a task preflight and the task's start all refuse a pair that does not fit, and a provider that was deleted or is no longer yours is refused the same way — a task never falls back to a key from the environment.
+- Saving a profile on another provider checks its model: a model that clearly belongs to another provider (for example `anthropic/…` on an OpenAI provider) is refused until you choose a model for the new provider. A model Bellows cannot place is kept; an unreachable model list never rejects one.
+- A provider alone is a model credential: a profile that runs on one needs no model key in the environment, in Bellows Cloud too.
+- A provider's key and endpoint travel together. A provider on its default endpoint never picks up a custom endpoint set elsewhere, and the keys, endpoints and routing settings it replaces are not passed to the task. Settings you paste into the profile's configuration are applied last and still win; that is deliberate, so a pasted endpoint or key overrides the provider.
+- **Remove** on a provider that executors still run on lists them (your default and the organization default are marked) and offers **Move them to**: another provider that can run, that your executors' scope may use (an organization executor needs an organization provider) and that runs every one of their agents. **Move and remove** moves them and deletes the provider in one step, and an executor whose model the new provider does not list takes its first model, so review them after. With no such provider the dialog says so and offers only **Cancel**. If Bellows cannot read the target's models it moves nothing, says so and offers **Retry**. Executors you can't see that also use the provider move with them.
+
+### A provider that can't run
+
+A provider can stop running tasks while keeping its key. Its card shows a warning pill and a sentence:
+
+- **Deactivated**: its owner, or an admin for an organization provider, chose **Deactivate** in the provider's actions. The confirmation names the executors that stop and warns when a default is among them. **Reactivate**, in the card or the actions, gives everything back; the key is kept throughout.
+- **Not allowed**: this deployment refuses the provider for your organization, for example a Claude subscription token where subscriptions are not accepted. There is nothing to reactivate; move its executors to an API-key provider.
+- **Key rejected**: the provider refused the key. The card says "NAME refused this key on DATE: MESSAGE." and offers **Replace key**. Bellows marks a key rejected only on explicit proof: a run whose model call came back as an authentication refusal (HTTP 401 or 403), or a live check of the stored key (`POST /api/provider-connections/:id/verify`) that the provider refuses. A timeout, a network error or a server error never marks one, and running out of credit is a warning, not a rejection. A run that hits the refusal is handed back, not failed: it spends no attempt and waits. **Replace key**, or a later live check that passes, clears the state and the waiting tasks start.
+
+The executors on it stay listed, greyed out with a **Can't run** pill, and **Make my default** and **Make organization default** are disabled with the reason. A new task that names one is refused, a queued one waits ("Waiting: provider … is deactivated" on the task, or **Provider key rejected** with a link to this page) until the provider is back, the key is replaced or the executor moves, and a running one finishes. If a default is on the provider, its card turns amber: tasks that name no executor are refused until you fix the provider or pick another default. **Edit** on such an executor explains why and asks for another provider; the **Provider** list shows unavailable providers greyed out with their reason, and saving moves the executor.
 
 ### Advanced configuration
 
-Open **Advanced configuration** to edit the **Configuration JSON** directly. It must be a JSON object up to 32 KiB. A blank configuration is the same as `{}`. **Format JSON** tidies it.
+Open **Advanced** in the executor dialog to see the configuration the runner will get: the model and the provider's key (shown as `{provider:NAME}`, never the value) laid over the settings you add. It follows the provider, agent and default model you pick, and a `model` you type here moves the **Default model** field. It must be a JSON object up to 32 KiB. **Format JSON** tidies it, and **Reset to generated** drops the settings you added. Invalid JSON is explained under the box and holds **Save**; a save stores only your own settings.
+
+**Names used** lists every `{env:NAME}` and `{provider:NAME}` the JSON references and where it resolves: ✓ a secret or variable, in your repository, your workspace or the organization (with the scope it hides, such as "over organization"), ✓ a provider key, or an amber "not set: add it in Workspace or Organization variables". It is a check, not an editor, and it never shows a value. If the check itself fails it says so rather than reporting a name as not set.
 
 The JSON is merged into the agent's own settings in the runner. Some keys are managed by Bellows and have no effect. The form lists any you set.
 
@@ -148,23 +123,20 @@ The JSON is merged into the agent's own settings in the runner. Some keys are ma
 | Claude Code | `hooks`, `enabledPlugins`, `extraKnownMarketplaces`, and the telemetry variables `CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*` under `env` |
 | OpenCode | `permission` |
 
-The same section has **gate repair rounds**: how many times the agent in a task on this executor gets a gate that failed at its finish back to fix, inside the same run. The default is 3, the maximum is 10, and `0` turns repair off. The value is fixed when the task is created. See [Gates](/guides/gates).
+**Gate repair rounds** are not shown in the dialog. A profile keeps the value it has (3 for a new one), and an edit saves it back unchanged. See [Gates](/guides/gates).
 
 ### Runner class
 
-An organization profile can choose a **Runner class**: the kind of runner its tasks run on, such as one with more memory or one with Docker. The list holds the classes your deployment declares, and says for each whether it comes with Docker. **Deployment default** runs tasks on the deployment's usual runner. The **Organization** list shows the class beside the agent.
+An organization profile can run on a **runner class**: the kind of runner its tasks run on, such as one with more memory or one with Docker. The dialog does not show the class: a profile you add runs on the deployment default, and an edit keeps the class the profile already has. The class is read when a task starts, so a change applies to tasks that start afterwards.
 
-- Only organization profiles have a class. Personal profiles always run on the deployment default, and **Make personal** clears the class.
-- Saving an edit saves the class shown in the form, so leaving it on **Deployment default** clears it.
-- The class is read when a task starts, so a change applies to tasks that start afterwards.
-- A class your deployment doesn't declare is refused when you save.
+- Only organization profiles have a class. Personal profiles always run on the deployment default.
+- A class your deployment doesn't declare is refused when the profile is saved.
 
 A class **with Docker** gives each task its own Docker daemon. Your gates get `DOCKER_HOST` pointing at it, so a gate command can run `docker` or `docker compose` when the `image` in your `.bellows.yaml` has the Docker CLI. The agent's own executor image has no Docker CLI, so the agent uses Docker through your gates, not directly. The daemon starts empty on every attempt. If it restarts while a gate fails, the attempt is interrupted and redone instead of counting as a failure. Docker classes exist only on Kubernetes.
 
 <Warning>
-A profile's own key is fine — the guided provider step stores it in the secret store, and the
-configuration keeps only a reference. What the configuration must not carry is a key in plain text
-you typed straight into the JSON: paste it through the guided fields instead, or set it as an
+A key lives on the provider, not in the profile. What the configuration must not carry is a key in
+plain text you typed straight into the JSON: add it to a provider instead, or set it as an
 environment variable under **Settings → Workspace** (your own) or **Settings → Organization**
 (shared).
 </Warning>
@@ -174,7 +146,7 @@ key-shaped setting, such as `ANTHROPIC_API_KEY` under `env` or an OpenCode provi
 the secret store. The configuration then shows `stored-credential:` followed by a reference. Leave
 that text as it is to keep the key, or replace it with a new key. The task's agent still receives
 the real value. Environment variables under **Settings → Workspace** (your own) or **Settings →
-Organization** (shared) remain the other way to bring a key — the guided provider step links there.
+Organization** (shared) remain the other way to bring a key.
 
 <Note>
 On Bellows Cloud, a configuration can't point the deployment's model credential at another host.
@@ -196,32 +168,29 @@ In the **New task** composer, the **Executor** chip next to **Repository** lists
 
 If you don't pick one, Bellows uses the first of these that exists:
 
-1. Your default executor, if you chose one with **Make default** or by connecting a model (see [Setting up the default executor](#setting-up-the-default-executor)).
+1. Your default executor, if you chose one with **Make my default** or by connecting a provider (see [Setting up the default executor](#setting-up-the-default-executor)).
 2. Your organization's default executor, if an admin chose one.
-3. Your older name-based default preference, if you still have one and its profile is usable. It is only read; **Make default** replaces it.
-4. Your agent default: an agent and a model, with no profile. Only boards set up before the model step created executors have one; it keeps working until you choose a default executor.
-5. Your organization's agent default, which an admin sets.
-6. Your first usable personal profile.
-7. Your organization's first usable profile.
 
 A default executor that is suspended is not skipped: Bellows refuses a task that names no executor until you resume it or choose another default. Naming an executor yourself always works.
 
-With none of these, Bellows refuses the task and links to **Add an executor in Settings**. A task on an agent default keeps that agent and model: changing the default later doesn't change a queued task, its retry or its follow-up.
+With none of these, Bellows refuses the task and links to **Add an executor in Settings**. A task keeps the executor it started on: changing the default later doesn't change a queued task, its retry or its follow-up.
 
 ### Choosing the model for one task
 
-You can pick the model when you start a task, and again on a follow-up. It replaces the model of the profile or the agent default for that task only; the agent stays the same. Leave it empty to use the default. A follow-up without a model keeps the one the task last ran with, and so do a retry and a run that resumes after an interruption. Each run records the model it actually got.
+You can pick the model when you start a task, and again on a follow-up. It replaces the model of the executor for that task only; the agent stays the same. Leave it empty to use the default. A follow-up without a model keeps the one the task last ran with, and so do a retry and a run that resumes after an interruption. Each run records the model it actually got.
 
-In the composer, the **Model** chip sits next to the executor. It reads **Default**, or **Default (model)** when your agent default runs the task; leave it there to send no model. Open it to pick one of your provider's models, or type any model name and press Enter. The follow-up composer has the same chip, starting at the model the task is using; change it only to switch. The task page's **Execution** facts show the **Model** the latest run got, or **profile default** when the profile chose it.
+In the composer, the **Model** chip sits next to the executor. It reads **Default**; leave it there to send no model. Open it to pick one of your provider's models, or type any model name and press Enter. The follow-up composer has the same chip, starting at the model the task is using; change it only to switch. The task page's **Execution** facts show the **Model** the latest run got, or **profile default** when the profile chose it.
 
 From the CLI, pass `--model <name>` to `bellows job create` or `bellows job follow-up`. From an assistant, pass `model` to `create_task` or `follow_up_task`. A model name is 1 to 200 characters.
 
 ## Defaults and suspending
 
-- **Make default** in a row's actions saves your own default. The default row shows a **Default** tag, and the composer selects it for you. Each member chooses their own default, including among organization profiles. Renaming a profile keeps it the default.
-- **Make organization default** (admins, in an organization row's actions) sets the default for every member who has not chosen their own; the row shows an **Organization default** tag. **Clear organization default** removes it. Only organization profiles can be the organization default.
+The top of **Settings → Providers and executors** shows **Your default** and the **Organization default**.
+
+- **Make my default** in an executor's actions saves your own default. The row shows a **Your default** tag, and the composer selects it for you. Each member chooses their own default, including among organization profiles. Renaming a profile keeps it the default. **Use the organization default instead** clears yours.
+- **Make organization default** (admins, in an organization row's actions) sets the default for every member who has not chosen their own; the row shows an **Org default** tag. **Clear organization default** removes it. Only organization profiles can be the organization default.
 - **Suspend** stops a profile from launching tasks. A suspended profile can't be chosen as a default. **Resume** brings it back.
-- **Remove** deletes a personal profile. Admins can **Delete** an organization profile, or **Make personal** to move it into their own list. A default is never removed or moved out from under its setting: choose another default first. When an admin deletes or makes personal an organization profile that is the organization default or a member's default, Bellows says how many selections name it and asks whether to clear them or replace them with another organization profile.
+- **Remove** deletes a profile: yours, or, for admins, an organization profile. A default is never removed from under its setting: **Remove** on a default says to make another executor the default first. When an admin deletes an organization profile that a member has chosen as their default, Bellows says how many selections name it and asks whether to clear them or replace them with another organization profile.
 
 Follow-ups and retries keep the executor of the original task.
 

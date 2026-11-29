@@ -73,7 +73,7 @@ export function staticRegistry(
         githubToken?: OrgRuntime['githubToken'];
         userExecutors?: OrgRuntime['userExecutors'];
         /** Present when the org's board applies the model setup command. */
-        modelSetup?: OrgRuntime['modelSetup'];
+        providerSetup?: OrgRuntime['providerSetup'];
         skills?: OrgRuntime['skills'];
         /** When set, `for()` answers null for every id not in it. */
         orgsFor?: readonly string[];
@@ -90,7 +90,7 @@ export function staticRegistry(
         workflows: parts.workflows,
         prs: parts.prs,
         envVars: parts.envVars,
-        modelRequired: modelKeyRequired(config.deploymentMode, config.platformModelProvided),
+        modelRequired: modelKeyRequired(config.deploymentMode),
         batches: parts.batches,
         batchObserver: parts.batchObserver,
         batchMerger: parts.batchMerger,
@@ -101,7 +101,7 @@ export function staticRegistry(
         providerConnections: parts.providerConnections,
         githubToken: parts.githubToken,
         userExecutors: parts.userExecutors,
-        modelSetup: parts.modelSetup,
+        providerSetup: parts.providerSetup,
         skills: parts.skills,
     };
     return {

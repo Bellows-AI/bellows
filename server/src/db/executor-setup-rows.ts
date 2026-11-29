@@ -1,11 +1,12 @@
 import type { JSONValue, TransactionSql } from 'postgres';
 import { CLAUDE_CODE, DEFAULT_GATE_FIX_ROUNDS, type ExecutorType } from '@factory-ai/core/contract';
-import { assertConnectionSelection } from './executor-connection-selection.js';
+import { assertConnectionAvailable, assertConnectionSelection } from './executor-connection-selection.js';
+import { ownConfigIn } from './executor-own-config.js';
 import { ExecutorIdentityError } from './executor-default-store.js';
 import { CLAUDE_MODEL_ENV } from './jobs/job-store-claim-executor.js';
 
 /**
- * The model setup's executor write, as a transaction body (model-setup-store.ts): one profile created or edited by its
+ * The provider setup's executor write, as a transaction body (provider-setup-store.ts): one profile created or edited by its
  * stable id, carrying a connection id and a model and no credential of its own, so nothing here seals a secret. It
  * is the same row the executor routes write — `assertConnectionSelection` judges the pair — composed into the setup's
  * transaction instead of opening its own.
@@ -34,6 +35,8 @@ export interface SetupExecutorInput {
     readonly connectionId: string | null;
     /** The `updatedAt` the caller last read; a different stored one refuses the edit. */
     readonly expectedUpdatedAt?: string | undefined;
+    /** `subscriptionTokenAllowed` for the org: the executor may not land on a provider the deployment refuses. */
+    readonly subscriptionAllowed: boolean;
 }
 
 export interface SetupExecutor {
@@ -51,10 +54,13 @@ export async function writeSetupExecutor(
     if (id === undefined) {
         if (input.name === undefined) throw new Error('a new executor needs a name');
         await assertSelection(tx, orgId, input);
+        await assertAvailable(tx, orgId, input, null);
         return insertRow(tx, orgId, { ...input, name: input.name });
     }
-    const [previous] = await tx<{ updated_at: Date; config: Record<string, JSONValue> | null }[]>`
-        select updated_at, config from executor_profile
+    const [previous] = await tx<
+        { updated_at: Date; config: Record<string, JSONValue> | null; provider_connection_id: string | null }[]
+    >`
+        select updated_at, config, provider_connection_id from executor_profile
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
     `;
@@ -68,11 +74,21 @@ export async function writeSetupExecutor(
         throw new ExecutorRevisionError();
     }
     await assertSelection(tx, orgId, input);
+    // The own-keys rule of every save (executor-own-config.ts), read in this transaction: the previous connection's
+    // generated slots and the new one's leave the config before the model is laid over it.
+    const own = await ownConfigIn(tx, orgId, {
+        connectionId: input.connectionId,
+        previousRowId: id,
+        type: input.agentType,
+        config: { ...previous.config },
+    });
+    // An edit that keeps a connection which cannot run now is still an edit of its other fields.
+    await assertAvailable(tx, orgId, input, previous.provider_connection_id);
     const [row] = await tx<{ id: string; name: string }[]>`
         update executor_profile set
             name = coalesce(${input.name ?? null}, name), type = ${input.agentType},
-            config = ${tx.json(configWithModel(previous.config, input.agentType, input.model))},
-            provider_connection_id = ${input.connectionId}, updated_at = now()
+            config = ${tx.json(configWithModel(own as Record<string, JSONValue>, input.agentType, input.model))},
+            provider_connection_id = ${input.connectionId}, provider_migration_reason = null, provider_migration_pending = false, updated_at = now()
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         returning id, name
     `;
@@ -106,6 +122,13 @@ const assertSelection = (tx: TransactionSql, orgId: string, input: SetupExecutor
         model: input.model,
         previousConnectionId: null,
     });
+
+const assertAvailable = (tx: TransactionSql, orgId: string, input: SetupExecutorInput, previous: string | null) =>
+    assertConnectionAvailable(
+        tx,
+        { orgId, subscriptionAllowed: input.subscriptionAllowed },
+        { connectionId: input.connectionId, previousConnectionId: previous }
+    );
 
 async function insertRow(
     tx: TransactionSql,

@@ -19,6 +19,9 @@ export interface SettingsBoard {
     installationRepos: InstallationRepo[];
     executors: WorkspaceExecutorFull[];
     orgExecutors: (OrgExecutorFull & { suspended: boolean })[];
+    /** The member's configured default executor (by id, either scope), and the organization's; null is none. */
+    myDefaultId: string | null;
+    orgDefaultId: string | null;
     /** The runner classes the board declares, as `GET /api/workspace/executors` answers them. */
     runnerClasses: RunnerClassOption[];
     connections: ConnectionView[];
@@ -51,6 +54,8 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
         installationRepos: [],
         executors: [],
         orgExecutors: [],
+        myDefaultId: null,
+        orgDefaultId: null,
         runnerClasses: [],
         connections: [],
         providerConnections: [],
@@ -69,7 +74,12 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
 /** A loaded workspace read with nothing configured: no executors of either scope. */
 export const emptyWorkspace = (): { loading: false; data: WorkspacePayload } => ({
     loading: false,
-    data: { executors: [], orgExecutors: [], defaultExecutor: null },
+    data: {
+        executors: [],
+        orgExecutors: [],
+        defaultExecutor: null,
+        defaults: { userExecutorId: null, orgExecutorId: null },
+    },
 });
 
 export const installationRepo = (owner: string, name: string): InstallationRepo => ({
@@ -113,6 +123,7 @@ export const providerConnection = (
     scope: 'org',
     baseUrl: null,
     hasKey: true,
+    cantRun: null,
     ...overrides,
 });
 
@@ -157,32 +168,71 @@ function session(board: SettingsBoard): Session {
         batches: false,
         deploymentMode: board.deploymentMode,
         subscriptionToken: board.subscriptionToken,
-        platformModel: false,
     };
 }
 
-/** The server's fallback: the first active personal profile, else the first active org one. */
+/** `unusable` for a configured default whose provider cannot run, as the poll words it. */
+function unusableOf(board: SettingsBoard, row: { providerConnectionId?: string | null }) {
+    const reason = board.providerConnections.find((c) => c.id === row.providerConnectionId)?.cantRun?.reason;
+    return reason ? { unusable: `provider_${reason}` as const } : {};
+}
+
+/** The configured default (the member's, else the organization's), else the server's fallback: the first active personal profile, else the first active org one. */
 function defaultExecutor(board: SettingsBoard) {
+    for (const id of [board.myDefaultId, board.orgDefaultId]) {
+        const personal = board.executors.find((row) => row.id === id);
+        if (personal) return { scope: 'user' as const, name: personal.name, ...unusableOf(board, personal) };
+        const org = board.orgExecutors.find((row) => row.id === id);
+        if (org) return { scope: 'org' as const, name: org.name, ...unusableOf(board, org) };
+    }
     const personal = board.executors.find((row) => !row.suspended);
     if (personal) return { scope: 'user' as const, name: personal.name };
     const org = board.orgExecutors.find((row) => !row.suspended);
     return org ? { scope: 'org' as const, name: org.name } : null;
 }
 
+/** The configured model the poll carries; null when the configuration names none. */
+const modelOf = (config: object): string | null => {
+    const { model } = config as { model?: unknown };
+    return typeof model === 'string' ? model : null;
+};
+
+/** The safe connection fields a row carries when the caller may see its connection. */
+function connectionFields(board: SettingsBoard, providerConnectionId: string | null | undefined) {
+    const found = board.providerConnections.find((row) => row.id === providerConnectionId);
+    return found
+        ? {
+              providerConnectionName: found.name,
+              providerConnectionProvider: found.provider,
+              providerConnectionScope: found.scope,
+              cantRun: found.cantRun,
+          }
+        : {};
+}
+
 function workspace(board: SettingsBoard) {
     return {
-        executors: board.executors.map(({ config: _config, ...row }) => row),
+        executors: board.executors.map(({ config, ...row }) => ({
+            ...row,
+            model: modelOf(config),
+            ...connectionFields(board, row.providerConnectionId),
+        })),
         orgExecutors: board.orgExecutors.map(
-            ({ name, type, createdAt, suspended, runnerClass, providerConnectionId }) => ({
+            ({ id, name, type, createdAt, suspended, runnerClass, providerConnectionId, config }) => ({
+                id,
+                model: modelOf(config),
                 name,
                 type,
                 createdAt,
                 suspended,
                 runnerClass,
+                orgDefault: board.orgDefaultId === id,
                 ...(providerConnectionId === undefined ? {} : { providerConnectionId }),
+                ...connectionFields(board, providerConnectionId),
             })
         ),
         defaultExecutor: defaultExecutor(board),
+        defaults: { userExecutorId: board.myDefaultId, orgExecutorId: board.orgDefaultId },
     };
 }
 
@@ -213,6 +263,14 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
             suspended: row.suspended ?? false,
         }));
         return {};
+    }
+    if (path === '/api/workspace/executors/default') {
+        board.myDefaultId = method === 'PUT' ? (body as { executorId: string }).executorId : null;
+        return { status: 204 };
+    }
+    if (path === '/api/org/executors/default') {
+        board.orgDefaultId = method === 'PUT' ? (body as { executorId: string }).executorId : null;
+        return { status: 204 };
     }
     if (path.startsWith('/api/workspace/executors/')) {
         const index = byId(board.executors);
@@ -269,7 +327,7 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
     return subscriptionRoutes(board, path, method, body);
 }
 
-const CONNECTION_PATH = /^\/api\/provider-connections(?:\/([^/]+)(\/models)?)?$/;
+const CONNECTION_PATH = /^\/api\/provider-connections(?:\/([^/]+)(\/models|\/deactivation|\/move-and-remove)?)?$/;
 
 /** The provider connection routes: the safe list, the models read, and writes that change what the next read answers. */
 function providerConnectionRoutes(
@@ -301,7 +359,26 @@ function providerConnectionRoutes(
     }
     const index = board.providerConnections.findIndex((row) => row.id === rowId);
     if (index < 0) return { status: 404, body: { error: 'No such provider connection' } };
-    if (match[2] !== undefined) return board.connectionModels[rowId] ?? listedModels();
+    if (match[2] === '/models') return board.connectionModels[rowId] ?? listedModels();
+    if (match[2] === '/deactivation') {
+        const current = board.providerConnections[index]!;
+        board.providerConnections[index] = {
+            ...current,
+            cantRun: method === 'POST' ? { reason: 'deactivated' } : null,
+        };
+        return board.providerConnections[index];
+    }
+    if (match[2] === '/move-and-remove') {
+        const { targetId } = body as { targetId: string };
+        const moved: { name: string; scope: 'org' | 'personal' }[] = [];
+        for (const row of [...board.executors, ...board.orgExecutors]) {
+            if (row.providerConnectionId !== rowId) continue;
+            row.providerConnectionId = targetId;
+            moved.push({ name: row.name, scope: board.orgExecutors.includes(row as never) ? 'org' : 'personal' });
+        }
+        board.providerConnections.splice(index, 1);
+        return { id: rowId, removed: true, targetId, moved, otherMoved: false };
+    }
     if (method === 'PUT') {
         const { key, ...patch } = body as { name?: string; baseUrl?: string | null; key?: string };
         if (key !== undefined) board.connectionKeys[rowId] = key;

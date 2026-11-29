@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { noExecutorMessage } from '@factory-ai/core/contract';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
+import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 import { jobSlices } from './job-slices.js';
@@ -19,7 +20,7 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -56,15 +57,26 @@ beforeAll(async () => {
         sql,
         orgId: ORG,
         executorConfig: createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) }),
+        providerConnections: createProviderConnectionStore({ sql, orgId: ORG, ...testSecretDeps(sql) }),
     });
+});
+
+/** The organization's provider connection every executor in a test selects; the reset empties the table. */
+let conn: string;
+
+beforeEach(async () => {
+    if (process.env.DATABASE_URL) conn = await testConnection(db.sql, ORG);
 });
 
 describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)', () => {
     /** Alice's personal "main" and the organization's own "main": same name, two rows. */
     const seedSameName = async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        await executors.replace(ALICE, [{ name: 'main', type: 'opencode', config: { model: 'personal-model' } }]);
+        await executors.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'opencode', config: { model: 'personal-model' } },
+        ]);
         await executors.createOrg({
+            providerConnectionId: conn,
             name: 'main',
             type: 'claude-code',
             config: { model: 'shared-model' },
@@ -86,7 +98,8 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
         // with the runner-managed keys already stripped, per the standing claim contract.
         const merged = claim?.env?.CLAUDE_CODE_CONFIG_CONTENT;
         expect(merged).toBeDefined();
-        expect(JSON.parse(merged!)).toEqual({ model: 'shared-model' });
+        // The connection's key rides beside it, by the applied configuration (`appliedExecutorConfig`).
+        expect(JSON.parse(merged!)).toMatchObject({ model: 'shared-model' });
     });
 
     it('resolves the personal row when the selection stamps the personal scope', async () => {
@@ -96,7 +109,7 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
         const claim = await store.claim('w2', LEASE_SECONDS);
 
         expect(claim?.executorType).toBe('opencode');
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({ model: 'personal-model' });
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject({ model: 'personal-model' });
     });
 
     it('a scope with no matching row stays null — no cross-scope fallback', async () => {
@@ -116,7 +129,13 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
 
     it('a row removed after queueing resolves null, and the task fails clearly rather than guessing', async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        await executors.createOrg({ name: 'gone', type: 'claude-code', config: {}, createdBy: ALICE });
+        await executors.createOrg({
+            providerConnectionId: conn,
+            name: 'gone',
+            type: 'claude-code',
+            config: {},
+            createdBy: ALICE,
+        });
         const { id } = await mustCreate(
             store.create('echo hi', ALICE, { repo: null, executor: 'gone', executorScope: 'org' })
         );
@@ -132,13 +151,20 @@ describe.skipIf(!enabled)('claim resolution across executor scopes (issue 391)',
     it("the claim carries the profile's runnerClass; null when unset", async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         await executors.createOrg({
+            providerConnectionId: conn,
             name: 'sandboxed',
             type: 'claude-code',
             config: {},
             runnerClass: 'kata',
             createdBy: ALICE,
         });
-        await executors.createOrg({ name: 'plain', type: 'claude-code', config: {}, createdBy: ALICE });
+        await executors.createOrg({
+            providerConnectionId: conn,
+            name: 'plain',
+            type: 'claude-code',
+            config: {},
+            createdBy: ALICE,
+        });
         const classed = await mustCreate(
             store.create('echo hi', BOB, { repo: null, executor: 'sandboxed', executorScope: 'org' })
         );
@@ -170,7 +196,9 @@ describe.skipIf(!enabled)('claim resolution against a suspended profile (issue 4
 
     it('hands out no runner and no config for a suspended profile, and says why', async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        await executors.replace(ALICE, [{ name: 'main', type: 'claude-code', config: { model: 'secret' } }]);
+        await executors.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'claude-code', config: { model: 'secret' } },
+        ]);
         const { id } = await mustCreate(
             store.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user' })
         );
@@ -187,8 +215,14 @@ describe.skipIf(!enabled)('claim resolution against a suspended profile (issue 4
 
     it('is scoped: a suspended personal profile does not refuse the same-named org selection', async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        await executors.replace(ALICE, [{ name: 'main', type: 'opencode', config: {} }]);
-        await executors.createOrg({ name: 'main', type: 'claude-code', config: {}, createdBy: ALICE });
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'opencode', config: {} }]);
+        await executors.createOrg({
+            providerConnectionId: conn,
+            name: 'main',
+            type: 'claude-code',
+            config: {},
+            createdBy: ALICE,
+        });
         await suspend('user', 'main', true);
         await mustCreate(store.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'org' }));
 
@@ -200,7 +234,13 @@ describe.skipIf(!enabled)('claim resolution against a suspended profile (issue 4
 
     it('applies to a follow-up and a retry the same way, and launches again once resumed', async () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        await executors.createOrg({ name: 'team', type: 'claude-code', config: {}, createdBy: ALICE });
+        await executors.createOrg({
+            providerConnectionId: conn,
+            name: 'team',
+            type: 'claude-code',
+            config: {},
+            createdBy: ALICE,
+        });
         const parent = await mustCreate(
             store.create('drive me', ALICE, { repo: null, executor: 'team', executorScope: 'org' })
         );
@@ -272,146 +312,91 @@ describe.skipIf(!enabled)('the scope rides the thread (issue 391)', () => {
 });
 
 /**
- * The agent default: a task naming no profile is frozen at create with the agent and model that won, and the
- * claim runs exactly that — never the agent default as it reads at claim time. Kubernetes is the primary executor and
- * docker the development one; both consume this same claim payload (`executorType` + the config env), so each agent
- * type is pinned once here and the driver needs nothing new.
+ * A thread left with no executor (its member had no default when it ran) is not stuck: a follow-up or a retry resolves
+ * the member's configured default at the time it is made, as a new task does.
  */
-describe.skipIf(!enabled)('a task frozen with an agent default', () => {
-    const CONFIG_ENV = { 'claude-code': 'CLAUDE_CODE_CONFIG_CONTENT', opencode: 'OPENCODE_CONFIG_CONTENT' } as const;
-    const executors = () => createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-
-    /** What create stamps: the agent default that wins for Alice right now, read through the chain. */
-    const frozenTask = async (agentType: 'claude-code' | 'opencode', model: string, repo: string | null = null) => {
-        await executors().setAgentDefault(ALICE, { agentType, model });
-        const won = await executors().resolvedDefault(ALICE);
-        if (won?.kind !== 'agent') throw new Error('the agent default did not win');
-        return mustCreate(
-            store.create('drive me', ALICE, {
-                repo,
-                executor: null,
-                agentType: won.agentType,
-                agentModel: won.model,
-            })
-        );
+describe.skipIf(!enabled)('a thread with no executor, after its member configures a default', () => {
+    const finishWithNone = async () => {
+        const { id } = await mustCreate(store.create('no home', BOB, { repo: null, executor: null }));
+        const claim = await store.claim('w-none', LEASE_SECONDS);
+        expect(claim?.id).toBe(id);
+        await store.session(id, claim!.leaseToken, randomUUID());
+        await store.complete(id, claim!.leaseToken, { status: 'failed', exitCode: 1, output: 'no executor' });
+        return id;
     };
-    /** The agent default moves on after create; nothing frozen may follow it. */
-    const changeDefault = () => executors().setAgentDefault(ALICE, { agentType: 'opencode', model: 'moved-on' });
-    const expectFrozen = (claim: Claim | null, type: 'claude-code' | 'opencode', model: string) => {
-        expect(claim?.executorType).toBe(type);
-        expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.[CONFIG_ENV[type]] ?? 'null')).toEqual({ model });
+    const configureDefault = async (name: string) => {
+        const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
+        await executors.replace(BOB, [{ providerConnectionId: conn, name, type: 'opencode', config: { model: 'm' } }]);
+        const [row] = await sql<{ id: string }[]>`
+            select id from executor_profile where org_id = ${ORG} and user_id = ${BOB} and name = ${name}
+        `;
+        await executors.selectDefault(BOB, row!.id);
     };
 
-    for (const agentType of ['claude-code', 'opencode'] as const) {
-        it(`claims a null-executor task as its frozen ${agentType}, the model in that CLI's config env`, async () => {
-            const { id } = await mustCreate(
-                store.create('echo hi', ALICE, { repo: null, executor: null, agentType, agentModel: 'm-1' })
-            );
+    it('a follow-up stamps the configured default and claims on it', async () => {
+        const parent = await finishWithNone();
+        await configureDefault('later');
 
-            const claim = await store.claim('w1', LEASE_SECONDS);
+        const followUp = await store.createFollowUp(parent, 'try again', BOB);
+        if (typeof followUp === 'string') throw new Error(`createFollowUp refused: ${followUp}`);
 
-            expect(claim?.id).toBe(id);
-            expectFrozen(claim, agentType, 'm-1');
-            expect(await store.get(id)).toMatchObject({ executor: null, agentType, agentModel: 'm-1' });
+        expect(await store.get(followUp.id)).toMatchObject({ executor: 'later', executorScope: 'user' });
+        const claim = await store.claim('w-follow', LEASE_SECONDS);
+        expect(claim).toMatchObject({ id: followUp.id, executorType: 'opencode' });
+    });
+
+    it('a retry stamps the configured default and claims on it', async () => {
+        const head = await finishWithNone();
+        await configureDefault('later-retry');
+
+        const retry = await store.createRetry(head, BOB);
+        if (typeof retry === 'string') throw new Error(`createRetry refused: ${retry}`);
+
+        expect(await store.get(retry.id)).toMatchObject({ executor: 'later-retry', executorScope: 'user' });
+        expect(await store.claim('w-retry', LEASE_SECONDS)).toMatchObject({ id: retry.id, executorType: 'opencode' });
+    });
+
+    it('with still no default, the follow-up keeps no executor and the claim refuses it', async () => {
+        const parent = await finishWithNone();
+        await createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) }).clearDefault(BOB);
+
+        const followUp = await store.createFollowUp(parent, 'try again', BOB);
+        if (typeof followUp === 'string') throw new Error(`createFollowUp refused: ${followUp}`);
+
+        expect(await store.get(followUp.id)).toMatchObject({ executor: null });
+        expect(await store.claim('w-still', LEASE_SECONDS)).toMatchObject({
+            executorType: null,
+            executorRefusal: noExecutorMessage,
         });
-    }
+    });
+});
 
-    it('the queued task keeps its values after the agent default changes', async () => {
-        const { id } = await frozenTask('claude-code', 'frozen');
-        await changeDefault();
+/**
+ * A queued job naming no executor has nothing to run on: its claim carries no executor type and says why, so the driver
+ * fails it before a runner starts. Nothing is frozen on the row any more; the default is resolved at create, to a profile.
+ */
+describe.skipIf(!enabled)('a queued job naming no executor', () => {
+    it('claims with executorType null and an explicit no-executor refusal', async () => {
+        const { id } = await mustCreate(store.create('echo hi', ALICE, { repo: null, executor: null }));
 
         const claim = await store.claim('w1', LEASE_SECONDS);
 
         expect(claim?.id).toBe(id);
-        expectFrozen(claim, 'claude-code', 'frozen');
-    });
-
-    it('a takeover re-claim after a lost lease keeps them', async () => {
-        const { id } = await frozenTask('claude-code', 'frozen');
-        await store.claim('w1', LEASE_SECONDS);
-        await changeDefault();
-        await expireLease(sql, id);
-
-        const takeover = await store.claim('w2', LEASE_SECONDS);
-
-        expect(takeover?.id).toBe(id);
-        expectFrozen(takeover, 'claude-code', 'frozen');
-    });
-
-    it('a retry copies them from the thread head', async () => {
-        const { id } = await frozenTask('claude-code', 'frozen');
-        const first = await store.claim('w1', LEASE_SECONDS);
-        await store.complete(id, first!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
-        await changeDefault();
-
-        const retry = await store.createRetry(id, ALICE);
-        if (typeof retry === 'string') throw new Error(`createRetry refused: ${retry}`);
-
-        expect(await store.get(retry.id)).toMatchObject({ agentType: 'claude-code', agentModel: 'frozen' });
-        expectFrozen(await store.claim('w2', LEASE_SECONDS), 'claude-code', 'frozen');
-    });
-
-    it('a follow-up copies them from its parent', async () => {
-        const { id } = await frozenTask('claude-code', 'frozen');
-        const first = await store.claim('w1', LEASE_SECONDS);
-        await store.session(id, first!.leaseToken, FOLLOW_UP_SESSION);
-        await store.complete(id, first!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
-        await changeDefault();
-
-        const followUp = await store.createFollowUp(id, 'adjust', ALICE);
-        if (typeof followUp === 'string') throw new Error(`createFollowUp refused: ${followUp}`);
-
-        expect(await store.get(followUp.id)).toMatchObject({ agentType: 'claude-code', agentModel: 'frozen' });
-        expectFrozen(await store.claim('w2', LEASE_SECONDS), 'claude-code', 'frozen');
-    });
-
-    it('a reviewer inserted for the task runs them too', async () => {
-        const reviewer: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
-        const reviewing = jobStoreOf({
-            sql,
-            orgId: ORG,
-            executorConfig: executors(),
-            githubApp: true,
-            plan: {
-                readFor: async () => ({
-                    config: null,
-                    error: null,
-                    services: [],
-                    revision: null,
-                    reviewers: [reviewer],
-                }),
-            },
-        });
-        // A review is asked for a task on a repo: its profile list is that repo's plan.
-        await frozenTask('claude-code', 'frozen', 'acme/api');
-        const caller = await reviewing.claim('w1', LEASE_SECONDS);
-        await changeDefault();
-
-        const review = await reviewing.requestReview(caller!.id, caller!.leaseToken, {
-            key: 'sec-1',
-            profile: 'sec',
-            revision: 'h:1',
-            ref: reviewRefOf(caller!.id, 'sec-1'),
-        });
-
-        expect(review.result).toBe('created');
-        expectFrozen('claim' in review ? review.claim : null, 'claude-code', 'frozen');
-        const reviewId = 'claim' in review ? review.claim.id : '';
-        expect(await reviewing.get(reviewId)).toMatchObject({ agentModel: 'frozen', resolvedModel: 'frozen' });
+        expect(claim?.executorType).toBeNull();
+        expect(claim?.executorRefusal).toBe(noExecutorMessage);
     });
 });
 
 /**
  * A model chosen at task start or on a follow-up: `agent_model` on the row overrides the profile's `config.model`
- * (after the runner fence) or the agent default's model, and every claim records what the runner got as
+ * (after the runner fence), and every claim records what the runner got as
  * `run_model`, read back as `resolvedModel` beside the requested `agentModel`.
  */
 describe.skipIf(!enabled)('a model chosen for the task', () => {
     const CONFIG_ENV = { 'claude-code': 'CLAUDE_CODE_CONFIG_CONTENT', opencode: 'OPENCODE_CONFIG_CONTENT' } as const;
     const executors = () => createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
     const saveProfile = (type: 'claude-code' | 'opencode', config: Record<string, unknown>) =>
-        executors().replace(ALICE, [{ name: 'main', type, config }]);
+        executors().replace(ALICE, [{ providerConnectionId: conn, name: 'main', type, config }]);
     const profileTask = (agentModel?: string) =>
         mustCreate(
             store.create('echo hi', ALICE, {
@@ -454,8 +439,8 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
             const claim = await store.claim('w1', LEASE_SECONDS);
 
             expect(claim?.executorType).toBe(type);
-            expect(configOf(claim, type)).toEqual({ model: 'B', provider: { p: 1 } });
-            expect(await store.get(id)).toMatchObject({ agentType: null, agentModel: 'B', resolvedModel: 'B' });
+            expect(configOf(claim, type)).toMatchObject({ model: 'B', provider: { p: 1 } });
+            expect(await store.get(id)).toMatchObject({ agentModel: 'B', resolvedModel: 'B' });
         });
     }
 
@@ -465,25 +450,11 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
         await finish(id, 'w1');
 
         const second = await followUp(id, 'C');
-        expect(configOf(await finish(second, 'w2'), 'opencode')).toEqual({ model: 'C' });
+        expect(configOf(await finish(second, 'w2'), 'opencode')).toMatchObject({ model: 'C' });
         const third = await followUp(second);
 
-        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toEqual({ model: 'C' });
+        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toMatchObject({ model: 'C' });
         expect(await store.get(third)).toMatchObject({ agentModel: 'C', resolvedModel: 'C' });
-    });
-
-    it('a follow-up of an agent-default task changes the model, never the agent', async () => {
-        const { id } = await mustCreate(
-            store.create('drive me', ALICE, { repo: null, executor: null, agentType: 'claude-code', agentModel: 'm-1' })
-        );
-        await finish(id, 'w1');
-
-        const next = await followUp(id, 'm-2');
-        const claim = await store.claim('w2', LEASE_SECONDS);
-
-        expect(claim?.executorType).toBe('claude-code');
-        expect(configOf(claim, 'claude-code')).toEqual({ model: 'm-2' });
-        expect(await store.get(next)).toMatchObject({ agentType: 'claude-code', agentModel: 'm-2' });
     });
 
     it('a takeover and a retry keep the chosen model', async () => {
@@ -492,30 +463,26 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
         await store.claim('w1', LEASE_SECONDS);
         await expireLease(sql, id);
         const takeover = await store.claim('w2', LEASE_SECONDS);
-        expect(configOf(takeover, 'opencode')).toEqual({ model: 'B' });
+        expect(configOf(takeover, 'opencode')).toMatchObject({ model: 'B' });
         await store.complete(id, takeover!.leaseToken, { status: 'failed', exitCode: 1, output: 'no' });
 
         const retry = await store.createRetry(id, ALICE);
         if (typeof retry === 'string') throw new Error(`createRetry refused: ${retry}`);
 
-        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toEqual({ model: 'B' });
+        expect(configOf(await store.claim('w3', LEASE_SECONDS), 'opencode')).toMatchObject({ model: 'B' });
         expect(await store.get(retry.id)).toMatchObject({ agentModel: 'B', resolvedModel: 'B' });
     });
 
-    it('records the model each claim handed out: override, else agent default, else profile, else null', async () => {
+    it('records the model each claim handed out: the task override, else the profile config.model, else null', async () => {
         await saveProfile('claude-code', { model: 'A' });
         const profileOnly = (await profileTask()).id;
         expect(await store.get(profileOnly)).toMatchObject({ agentModel: null, resolvedModel: null });
         await store.claim('w1', LEASE_SECONDS);
         expect(await store.get(profileOnly)).toMatchObject({ agentModel: null, resolvedModel: 'A' });
 
-        const agent = (
-            await mustCreate(
-                store.create('echo hi', ALICE, { repo: null, executor: null, agentType: 'opencode', agentModel: 'm-1' })
-            )
-        ).id;
+        const overridden = (await profileTask('m-1')).id;
         await store.claim('w2', LEASE_SECONDS);
-        expect(await store.get(agent)).toMatchObject({ resolvedModel: 'm-1' });
+        expect(await store.get(overridden)).toMatchObject({ agentModel: 'm-1', resolvedModel: 'm-1' });
 
         await saveProfile('claude-code', { permissions: { allow: [] } });
         const none = (await profileTask()).id;
@@ -539,8 +506,9 @@ describe.skipIf(!enabled)('a model chosen for the task', () => {
     });
 });
 
-describe.skipIf(!enabled)('Claude Code on an OpenRouter key alone', () => {
-    const OPENROUTER_KEY = 'sk-or-v1-member-owned';
+describe.skipIf(!enabled)('Claude Code on an OpenRouter connection alone', () => {
+    const OPENROUTER_KEY = 'sk-or-v1-connection-owned';
+    const openRouter = () => testConnection(sql, ORG, { provider: 'openrouter', key: OPENROUTER_KEY });
     const WIRED = {
         ANTHROPIC_BASE_URL: 'https://openrouter.ai/api',
         ANTHROPIC_AUTH_TOKEN: OPENROUTER_KEY,
@@ -549,22 +517,23 @@ describe.skipIf(!enabled)('Claude Code on an OpenRouter key alone', () => {
     const withEnv = () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         const env = createEnvVarStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        return { executors, env, jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors }) };
+        const providerConnections = createProviderConnectionStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
+        return {
+            executors,
+            env,
+            jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
+        };
     };
-    const saveEnv = (env: ReturnType<typeof withEnv>['env'], vars: Record<string, string>) =>
-        env.replaceWorkspace(
-            ALICE,
-            Object.entries(vars).map(([name, value]) => ({ name, value, isSecret: true }))
-        );
-
-    it('a task frozen with Claude Code claims the key wired as an Anthropic bearer to OpenRouter', async () => {
-        const { env, jobs } = withEnv();
-        await saveEnv(env, { OPENROUTER_API_KEY: OPENROUTER_KEY });
+    it('a Claude Code task with a chosen model claims the key wired as an Anthropic bearer to OpenRouter', async () => {
+        const { executors, jobs } = withEnv();
+        await executors.replace(ALICE, [
+            { providerConnectionId: await openRouter(), name: 'main', type: 'claude-code', config: {} },
+        ]);
         await mustCreate(
             jobs.create('echo hi', ALICE, {
                 repo: null,
-                executor: null,
-                agentType: 'claude-code',
+                executor: 'main',
+                executorScope: 'user',
                 agentModel: 'anthropic/claude-sonnet-4',
             })
         );
@@ -576,32 +545,38 @@ describe.skipIf(!enabled)('Claude Code on an OpenRouter key alone', () => {
     });
 
     it('a Claude Code profile task is wired the same way', async () => {
-        const { executors, env, jobs } = withEnv();
-        await executors.replace(ALICE, [{ name: 'main', type: 'claude-code', config: {} }]);
-        await saveEnv(env, { OPENROUTER_API_KEY: OPENROUTER_KEY });
+        const { executors, jobs } = withEnv();
+        await executors.replace(ALICE, [
+            { providerConnectionId: await openRouter(), name: 'main', type: 'claude-code', config: {} },
+        ]);
         await mustCreate(jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user' }));
 
         expect((await jobs.claim('w1', LEASE_SECONDS))?.env).toMatchObject(WIRED);
     });
 
-    it('an opencode task, or a member Anthropic key beside it, claims the env unchanged', async () => {
-        const { env, jobs } = withEnv();
-        await saveEnv(env, { OPENROUTER_API_KEY: OPENROUTER_KEY });
+    it('an opencode task, or an Anthropic connection beside it, claims the key unwired', async () => {
+        const { executors, jobs } = withEnv();
+        await executors.replace(ALICE, [
+            { providerConnectionId: await openRouter(), name: 'main', type: 'opencode', config: {} },
+        ]);
         await mustCreate(
-            jobs.create('echo hi', ALICE, { repo: null, executor: null, agentType: 'opencode', agentModel: 'm' })
+            jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user', agentModel: 'm' })
         );
         const opencode = await jobs.claim('w1', LEASE_SECONDS);
         expect(opencode?.env?.OPENROUTER_API_KEY).toBe(OPENROUTER_KEY);
         for (const name of Object.keys(WIRED)) expect(opencode?.env).not.toHaveProperty(name);
 
-        await saveEnv(env, { OPENROUTER_API_KEY: OPENROUTER_KEY, ANTHROPIC_API_KEY: 'sk-ant-member' });
+        const anthropic = await testConnection(sql, ORG, { key: 'sk-ant-connection' });
+        await executors.replace(ALICE, [
+            { providerConnectionId: anthropic, name: 'main', type: 'claude-code', config: {} },
+        ]);
         await mustCreate(
-            jobs.create('echo hi', ALICE, { repo: null, executor: null, agentType: 'claude-code', agentModel: 'm' })
+            jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user', agentModel: 'm' })
         );
         const keyed = await jobs.claim('w2', LEASE_SECONDS);
-        expect(keyed?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-member');
-        expect(keyed?.env).not.toHaveProperty('ANTHROPIC_AUTH_TOKEN');
-        expect(keyed?.env).not.toHaveProperty('ANTHROPIC_BASE_URL');
+        expect(keyed?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection');
+        expect(keyed?.env?.ANTHROPIC_AUTH_TOKEN).toBe('');
+        expect(keyed?.env?.ANTHROPIC_BASE_URL).toBe('');
     });
 });
 
@@ -615,11 +590,16 @@ describe.skipIf(!enabled)('the recorded model is the one the runner uses', () =>
     const withEnv = () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         const env = createEnvVarStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        return { executors, env, jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors }) };
+        const providerConnections = createProviderConnectionStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
+        return {
+            executors,
+            env,
+            jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
+        };
     };
     const setUp = async (type: 'claude-code' | 'opencode', config: Record<string, unknown>, model?: string) => {
         const { executors, env, jobs } = withEnv();
-        await executors.replace(ALICE, [{ name: 'main', type, config }]);
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type, config }]);
         await env.replaceWorkspace(ALICE, [{ name: 'ANTHROPIC_MODEL', value: 'A', isSecret: false }]);
         const { id } = await mustCreate(
             jobs.create('echo hi', ALICE, {
@@ -653,7 +633,9 @@ describe.skipIf(!enabled)('the recorded model is the one the runner uses', () =>
 
     it('a Claude Code task with neither pins the config model, so a driver-forwarded ANTHROPIC_MODEL cannot win', async () => {
         const { executors, jobs } = withEnv();
-        await executors.replace(ALICE, [{ name: 'main', type: 'claude-code', config: { model: 'P' } }]);
+        await executors.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'claude-code', config: { model: 'P' } },
+        ]);
         const { id } = await mustCreate(
             jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user' })
         );
@@ -664,7 +646,7 @@ describe.skipIf(!enabled)('the recorded model is the one the runner uses', () =>
 
     it('a Claude Code task where nothing names a model sends none and records none', async () => {
         const { executors, jobs } = withEnv();
-        await executors.replace(ALICE, [{ name: 'main', type: 'claude-code', config: {} }]);
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'claude-code', config: {} }]);
         const { id } = await mustCreate(
             jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user' })
         );
