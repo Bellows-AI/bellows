@@ -37,6 +37,7 @@ describe('readSkillCatalog', () => {
             'factory-linear',
             'factory-pr-land',
             'factory-review',
+            'factory-spec-fix',
             'factory-task-title',
         ]);
         expect(byName['factory-task-title']?.requires).toEqual({ tools: [], connections: [] });
