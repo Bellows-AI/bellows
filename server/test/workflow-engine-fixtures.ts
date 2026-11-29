@@ -1,4 +1,4 @@
-import type { GateReport } from '../src/db/jobs/job-store-types.js';
+import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import type { CompletedRun, EngineRow } from '../src/db/workflows/workflow-engine.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 

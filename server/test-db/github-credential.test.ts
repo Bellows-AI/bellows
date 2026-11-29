@@ -10,7 +10,8 @@ import {
     type PairMatches,
 } from '../src/db/attempt-of-lease.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { MintedToken, RevokeOutcome } from '../src/github/app-token.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import type { GithubMint, GithubRevoke } from '../src/routes/github-credential.js';

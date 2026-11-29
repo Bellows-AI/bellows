@@ -7,7 +7,7 @@
 
 import { lockRunningAttempt, leaseRefusal } from './job-store-rows.js';
 import type { FinishPassStore } from './job-store-finish-passes.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export const GATE_RUN_SOURCES = ['adhoc', 'completion', 'finish'] as const;
 export type GateRunSource = (typeof GATE_RUN_SOURCES)[number];

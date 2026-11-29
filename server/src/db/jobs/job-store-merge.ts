@@ -10,7 +10,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import { backsBatchTask } from './job-store-rows.js';
 import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { lockRootRowsInTx, lockThreadRootInTx } from '../connection-bindings.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
 
 /** The merged-PR close the webhook and the observer drive. */

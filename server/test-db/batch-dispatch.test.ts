@@ -11,7 +11,8 @@ import { claimDue, commitObservation } from '../src/db/batches/batch-store-obser
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { markExecutionsRemoved } from '../src/db/jobs/job-store-provenance.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testConfig } from '../test/helpers-config.js';

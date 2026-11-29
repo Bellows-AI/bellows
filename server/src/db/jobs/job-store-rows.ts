@@ -14,15 +14,9 @@ import {
     type UserRef,
 } from '@factory-ai/core';
 import type { Sql, Fragment, TransactionSql } from 'postgres';
-import type {
-    JobStatus,
-    GateReport,
-    RuntimeVitals,
-    Job,
-    JobInterruption,
-    TaskSummary,
-    JobStoreContext,
-} from './job-store-types.js';
+import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
+import type { TaskSummary } from './job-store-reads.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { stagedUnderLease } from './job-store-staged.js';
 
 /** The row's interruptions (071); the per-run lists do not select them, and serve none. */

@@ -13,7 +13,7 @@ import {
 import type { ExecutorScope } from '@factory-ai/core';
 import { UUID } from '../../identifiers.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
-import type { FailureCause, FailureKind, JobOutcome, JobStatus } from '../../db/jobs/job-store-types.js';
+import type { FailureCause, FailureKind, JobOutcome, JobStatus } from '../../db/jobs/job-store-job-types.js';
 import {
     type ParamValues,
     type WorkflowDefinition,

@@ -3,8 +3,10 @@
  * and the read models the dashboard polls. `createJobStore` binds a connection and an org into a
  * `JobStore` whose every method delegates to a free function over a `JobStoreContext`:
  *
- * - `job-store-types.ts` — every shape: `Job`, `Claim`, results, deps, and `JobStore`, the
- *   intersection of the per-concern interfaces each file below declares beside its implementation.
+ * - `job-store-types.ts` — `JobStore`, the intersection of the per-concern interfaces each file below declares
+ *   beside its implementation; `job-store-job-types.ts` (`Job` and its vocabulary), `job-store-claim-types.ts`
+ *   (`Claim`) and `job-store-context.ts` (deps and `JobStoreContext`) hold the shared shapes, and a concern's own
+ *   results and read models sit in its file.
  * - `job-store-rows.ts` — row shapes, mappers and the shared SQL fragments.
  * - `job-store-claim.ts` — the worker's claim and the reclaim claim/ack.
  * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
@@ -64,7 +66,9 @@ import {
     publicationColumnsFragment,
     batchThreadHidden,
 } from './job-store-rows.js';
-import type { CreateJobStoreDeps, JobStore, JobStoreContext, RuntimeVitals } from './job-store-types.js';
+import type { CreateJobStoreDeps, JobStoreContext } from './job-store-context.js';
+import type { JobStore } from './job-store-types.js';
+import type { RuntimeVitals } from './job-store-job-types.js';
 import { heartbeatJob, sessionReport, progressReport, gatesReport, completeJob } from './job-store-worker.js';
 import { stageConclusion } from './job-store-conclusions.js';
 import { readFinishRounds, writeFinishPass } from './job-store-finish-passes.js';

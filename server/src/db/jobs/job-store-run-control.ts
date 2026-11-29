@@ -9,7 +9,9 @@ import { settleIfMergeClosed } from './job-store-merge.js';
 import { fingerprintOf, missedSettle, recordReceipt, settleReplayOf, type SettleKey } from './job-store-receipts.js';
 import { commitStagedForStop } from './job-store-conclusions.js';
 import { stagedFingerprint } from './job-store-staged.js';
-import type { JobStatus, JobStore, JobStoreContext, SuspendResult } from './job-store-types.js';
+import type { JobStatus, SuspendResult } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { recordLaunchOutcome } from './job-store-provenance.js';
 import { createTally, type InterruptionCause } from './job-store-outcome-tally.js';
 

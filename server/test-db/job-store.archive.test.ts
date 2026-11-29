@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore, TaskState } from '../src/db/jobs/job-store-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { TaskState } from '../src/db/jobs/job-store-reads.js';
 import { useTestDb } from './harness.js';
 import { craftJob, testOrg, testUser, type CraftShape } from './fixtures.js';
 

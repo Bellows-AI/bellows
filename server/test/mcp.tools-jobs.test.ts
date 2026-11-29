@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { ArtifactStore } from '../src/artifacts/artifact-store.js';
-import type { TaskListFilters } from '../src/db/jobs/job-store-types.js';
+import type { TaskListFilters } from '../src/db/jobs/job-store-reads.js';
 import { decodeCursor, encodeCursor } from '../src/db/task-summary.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';

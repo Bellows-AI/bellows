@@ -1,6 +1,6 @@
 import type { TransactionSql } from 'postgres';
 import { gateOutputTail, isStoredVerdict } from '../gate-report.js';
-import type { GateReport, LastGateReport } from './job-store-types.js';
+import type { GateReport, LastGateReport } from './job-store-job-types.js';
 
 /** What a claim reads of the thread's stored gate reports. */
 export interface ThreadGateReports {

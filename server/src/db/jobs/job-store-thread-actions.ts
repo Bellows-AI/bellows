@@ -31,13 +31,10 @@ import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, replayOf, stampKey } from './job-store-idempotency.js';
-import type {
-    EditCommandResult,
-    BatchesDisabledRefusal,
-    JobStatus,
-    JobStore,
-    JobStoreContext,
-} from './job-store-types.js';
+import type { EditCommandResult, BatchesDisabledRefusal } from './job-store-action-types.js';
+import type { JobStatus } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
 import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';

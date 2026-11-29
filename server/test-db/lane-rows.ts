@@ -1,6 +1,8 @@
 import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, Job, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { Job } from '../src/db/jobs/job-store-job-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { testOrg } from './fixtures.js';
 
 /*

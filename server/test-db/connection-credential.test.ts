@@ -8,7 +8,7 @@ import { createConnectionGrants } from '../src/db/connection-grants.js';
 import { liveOAuthConnectionsOf } from '../src/db/connection-bindings.js';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { GrantPayload } from '../src/integrations/grant-credentials.js';
 import { createIntegrationRuntime } from '../src/integrations/integration-recovery.js';
 import { createOrgRegistry } from '../src/orgs.js';

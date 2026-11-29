@@ -6,7 +6,7 @@ import { createAttemptOfLease } from '../src/db/attempt-of-lease.js';
 import { bindingsOf, liveOAuthConnectionsOf } from '../src/db/connection-bindings.js';
 import { createConnectionGrants } from '../src/db/connection-grants.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { assertTestDatabase } from './harness.js';
 import { randomGithubId } from './fixtures.js';
 

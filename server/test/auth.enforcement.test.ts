@@ -10,7 +10,7 @@ import { SESSION_COOKIE, hashToken } from '../src/auth/session.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
 import type { Caller } from '../src/auth/store.js';
 import type { AuthConfig } from '../src/config.js';
-import type { Job } from '../src/db/jobs/job-store-types.js';
+import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { AppDeps } from '../src/app.js';
 import { staticRepoSource } from '../src/github/repo-source.js';

@@ -32,15 +32,10 @@ import { inBoardSpan } from '../../board-span.js';
 import { startAcquire } from './job-store-claim-probe.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
 import { recordExecution } from './job-store-provenance.js';
-import type {
-    Claim,
-    ClaimHelperPlan,
-    CreateJobStoreDeps,
-    JobStore,
-    JobStoreContext,
-    JobStorePrs,
-    ReviewerSpec,
-} from './job-store-types.js';
+import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
+import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
+import type { JobStore } from './job-store-types.js';
+import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimCandidateRow, withClaimAttachments } from './job-store-claim-row.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';

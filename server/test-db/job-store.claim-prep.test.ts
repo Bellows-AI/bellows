@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { CLAIM_PREPARE_SECONDS } from '../src/db/jobs/job-store-claim.js';
-import type { Claim, CreateJobStoreDeps, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { holder, parkedReader, pool, waitForLockWait } from './lock-order-harness.js';
 import {

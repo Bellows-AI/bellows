@@ -10,7 +10,7 @@ import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 import { planLimits } from '../plan-limits.js';
 
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export type RenameTaskResult =
     | { ok: true; title: string; origin: 'user'; revision: number }

@@ -36,7 +36,7 @@ import {
     type SelectedConnection,
 } from '@factory-ai/core';
 import type { Sql, TransactionSql } from 'postgres';
-import type { CreateJobStoreDeps } from './job-store-types.js';
+import type { CreateJobStoreDeps } from './job-store-context.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
 const CONNECTIONS_UNAVAILABLE_MESSAGE = 'Provider connections are unavailable on this board; the executor cannot run.';
