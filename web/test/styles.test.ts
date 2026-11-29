@@ -1140,9 +1140,9 @@ describe('the design-system inventory', () => {
             expect(preludes).not.toContain('.settings-actions button, .repo-table button');
         }
         const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
-        expect(
-            settings.find(([prelude]) => prelude.replace(/\s+/g, ' ').trim() === '.repo-table button')?.[1]
-        ).toMatch(/white-space:\s*nowrap/);
+        expect(settings.find(([prelude]) => prelude.replace(/\s+/g, ' ').trim() === '.repo-table button')?.[1]).toMatch(
+            /white-space:\s*nowrap/
+        );
     });
 });
 
