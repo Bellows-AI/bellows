@@ -14,8 +14,7 @@ import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 import type { AdmissionBudgets, ClaimObserver } from './job-store-admission.js';
 import type { PlanLimits } from '../plan-limits.js';
 import type { PublicationState, WaitState } from '../pr-lifecycle-store.js';
-import { providerHoldJoin } from './job-store-provider-wait.js';
-import { wallTickFragment } from './job-store-sql-fragments.js';
+import { providerHoldJoin, wallTickFragment } from './job-store-sql-fragments.js';
 import {
     authorJoinFragment,
     authorColumnsFragment,

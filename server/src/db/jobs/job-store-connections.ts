@@ -9,7 +9,7 @@ import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import { requiredProviders } from '@factory-ai/core/integrations';
-import { providerUnavailable } from './job-store-provider-wait.js';
+import { providerUnavailable } from './job-store-sql-fragments.js';
 import { orgActiveForClaim } from '../org-status.js';
 import { skillCatalog } from '../../skills.js';
 import {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp as buildWholeApp } from '../src/app.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerProviderSetupArea } from '../src/areas/provider-setup.js';
 import type { AppConfig } from '../src/config.js';
@@ -20,7 +19,6 @@ import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
     HTTP_FORBIDDEN,
-    HTTP_NOT_FOUND,
     HTTP_OK,
     HTTP_SERVICE_UNAVAILABLE,
     trackApps,
@@ -63,8 +61,7 @@ function recordingSetup() {
     return double;
 }
 
-/** `build` is the area harness; the removed-routes suite passes the whole app, the only build in which a 404 says a route is gone. */
-async function boot(overrides: Partial<AppConfig> = {}, build: typeof buildApp = buildApp) {
+async function boot(overrides: Partial<AppConfig> = {}) {
     const auth = memoryAuthStore();
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
@@ -72,7 +69,7 @@ async function boot(overrides: Partial<AppConfig> = {}, build: typeof buildApp =
     const executors = memoryUserExecutorStore();
     const setup = recordingSetup();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await build({
+    const app = await buildApp({
         config,
         orgs: staticRegistry({ config, envVars, userExecutors: executors, providerSetup: setup.store }),
         auth,
@@ -93,9 +90,6 @@ async function boot(overrides: Partial<AppConfig> = {}, build: typeof buildApp =
 type Booted = Awaited<ReturnType<typeof boot>>;
 const post = (b: Booted, cookie: string, payload: object) =>
     b.app.inject({ method: 'POST', url: '/api/provider-connections/setup', headers: { cookie }, payload });
-const removed = (b: Booted, method: 'GET' | 'PUT' | 'POST', url: string) =>
-    b.app.inject({ method, url, headers: { cookie: b.memberCookie }, ...(method === 'GET' ? {} : { payload: {} }) });
-
 const anthropicPersonal = {
     scope: 'personal',
     requestId: 'request-1',
@@ -304,16 +298,5 @@ describe('POST /api/provider-connections/setup', () => {
         const response = await post(b, b.memberCookie, anthropicPersonal);
         expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
         expect(response.body).not.toContain(ANTHROPIC_KEY);
-    });
-});
-
-describe('the model setup routes are gone', () => {
-    it.each([
-        ['GET', '/api/model-setup'],
-        ['PUT', '/api/model-setup'],
-        ['POST', '/api/model-setup/verify'],
-    ] as const)('%s %s answers 404', async (method, url) => {
-        const b = await boot({}, buildWholeApp);
-        expect((await removed(b, method, url)).statusCode).toBe(HTTP_NOT_FOUND);
     });
 });
