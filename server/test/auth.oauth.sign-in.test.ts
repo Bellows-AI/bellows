@@ -258,4 +258,46 @@ describe('the setup callback', () => {
         expect(response.statusCode).toBe(HTTP_FOUND);
         expect(errorOf(response.headers.location as string)).toBe('install_cancelled');
     });
+
+    it('restarts sign-in on an install request, reopening selection with the request flag', async () => {
+        const { app } = await setup();
+        const response = await app.inject({ method: 'GET', url: '/api/auth/github/setup?setup_action=request' });
+        expect(response.statusCode).toBe(HTTP_FOUND);
+        expect(response.headers.location).toBe('/api/auth/github?reselect=1&install=requested');
+    });
+
+    it('carries returnTo through an install request', async () => {
+        const { app } = await setup();
+        const state = encodeState('/account', TEST_SESSION_SECRET);
+        const response = await app.inject({
+            method: 'GET',
+            url: `/api/auth/github/setup?setup_action=request&state=${encodeURIComponent(state)}`,
+        });
+        const restart = new URL(response.headers.location as string, 'http://x');
+        expect(restart.pathname).toBe('/api/auth/github');
+        expect(restart.searchParams.get('returnTo')).toBe('/account');
+        expect(restart.searchParams.get('reselect')).toBe('1');
+        expect(restart.searchParams.get('install')).toBe('requested');
+        expect(restart.searchParams.has('org')).toBe(false);
+    });
+
+    it('parks an install request on the selection screen with the note flag', async () => {
+        const { app } = await setup();
+        await signIn(app);
+        const requested = await app.inject({ method: 'GET', url: '/api/auth/github/setup?setup_action=request' });
+        const restarted = await app.inject({ method: 'GET', url: requested.headers.location as string });
+        const state = restarted.cookies.find((cookie) => cookie.name === OAUTH_COOKIE)!.value;
+        const parked = await callback(app, `code=abc&state=${encodeURIComponent(state)}`, state);
+        expect(parked.headers.location).toBe('/onboarding?install=requested');
+        expect(parked.cookies.some((cookie) => cookie.name === PENDING_COOKIE)).toBe(true);
+    });
+
+    it('reports install_requested when an account with no installation sent a request', async () => {
+        const { app } = await setup({ installations: [] });
+        const requested = await app.inject({ method: 'GET', url: '/api/auth/github/setup?setup_action=request' });
+        const restarted = await app.inject({ method: 'GET', url: requested.headers.location as string });
+        const state = restarted.cookies.find((cookie) => cookie.name === OAUTH_COOKIE)!.value;
+        const response = await callback(app, `code=abc&state=${encodeURIComponent(state)}`, state);
+        expect(errorOf(response.headers.location as string)).toBe('install_requested');
+    });
 });

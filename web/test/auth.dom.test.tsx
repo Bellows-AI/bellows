@@ -39,6 +39,24 @@ describe('the login gate', () => {
         expect(within(gate).getByRole('alert').className).toBe('state-note error');
         expect(screen.queryByText('the dashboard')).toBeNull();
     });
+
+    it('says an install request was sent when an account without installations requested one', async () => {
+        stubFetch(({ url }) => (url === '/api/auth/me' ? { authenticated: false } : undefined));
+        window.history.replaceState(null, '', '/?auth_error=install_requested');
+        renderAt(
+            <ThemeProvider>
+                <LoginGate>
+                    <p>the dashboard</p>
+                </LoginGate>
+            </ThemeProvider>
+        );
+
+        const signIn = await screen.findByRole('link', { name: 'Sign in with GitHub' });
+        const gate = signIn.closest('.login-gate') as HTMLElement;
+        expect(within(gate).getByRole('alert').textContent).toBe(
+            "Your request to install the App was sent to the organization's owners. Sign in again once they approve it."
+        );
+    });
 });
 
 const pending: PendingSignInPayload = {
@@ -89,6 +107,32 @@ describe('the selection screen', () => {
         expect(screen.queryByText('Choose at least one organization to continue.')).toBeNull();
         await user.click(cont);
         await waitFor(() => expect(calls.filter((c) => c.url === '/api/auth/github/complete')).toHaveLength(1));
+    });
+
+    it('says an install request was sent when the sign-in came back from one', () => {
+        window.history.replaceState(null, '', '/onboarding?install=requested');
+        renderAt(
+            <ThemeProvider>
+                <OnboardingPage payload={pending} />
+            </ThemeProvider>
+        );
+        expect(
+            screen
+                .getByText(
+                    "Your request to install the App was sent to the organization's owners. It appears here once they approve it."
+                )
+                .getAttribute('role')
+        ).toBe('status');
+    });
+
+    it('shows no install-request note on an ordinary selection', () => {
+        window.history.replaceState(null, '', '/onboarding');
+        renderAt(
+            <ThemeProvider>
+                <OnboardingPage payload={pending} />
+            </ThemeProvider>
+        );
+        expect(screen.queryByText(/Your request to install the App was sent/)).toBeNull();
     });
 });
 
