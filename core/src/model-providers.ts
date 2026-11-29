@@ -4,30 +4,27 @@ import {
     type DeploymentMode,
     ENV_SUBSTITUTION,
     platformCredentialBlanks,
-    PROVIDER_API_KEY,
-    PROVIDER_BASE_URL,
+    PROVIDER_SUBSTITUTION,
 } from './deployment-mode.js';
 import { CLAUDE_CODE, type ExecutorType, OPENCODE } from './executors.js';
+import { CUSTOM_PROVIDER_ID } from './openai-compatible.js';
 
 /**
- * The model providers a member can bring a key for (docs/api.md, `POST /api/model-setup/verify`). `subscription` is a
+ * The model providers a member can bring a key for (docs/api.md, `POST /api/provider-connections/verify`). `subscription` is a
  * Claude subscription token, which Bellows Cloud refuses.
  */
-export const MODEL_PROVIDERS = ['anthropic', 'openrouter', 'openai', 'litellm', 'subscription'] as const;
+export const MODEL_PROVIDERS = [
+    'anthropic',
+    'openrouter',
+    'openai',
+    'litellm',
+    'openai-compatible',
+    'subscription',
+] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const isModelProvider = (value: unknown): value is ModelProvider =>
     typeof value === 'string' && (MODEL_PROVIDERS as readonly string[]).includes(value);
-
-/** The model the deployment's operator supplies (`PLATFORM_MODEL_PROVIDED`): an agent default with no member key. */
-export const PLATFORM_PROVIDER = 'platform';
-
-/** What an agent default records as its source (158_agent_default_provider.sql): a key provider or the platform. */
-export const AGENT_PROVIDERS = [...MODEL_PROVIDERS, PLATFORM_PROVIDER] as const;
-export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
-
-export const isAgentProvider = (value: unknown): value is AgentProvider =>
-    typeof value === 'string' && (AGENT_PROVIDERS as readonly string[]).includes(value);
 
 /** The secret each provider's key is stored under. LiteLLM is a proxy Claude Code reaches as Anthropic. */
 export const PROVIDER_ENV: Readonly<Record<ModelProvider, string>> = {
@@ -35,6 +32,7 @@ export const PROVIDER_ENV: Readonly<Record<ModelProvider, string>> = {
     openrouter: 'OPENROUTER_API_KEY',
     openai: 'OPENAI_API_KEY',
     litellm: 'ANTHROPIC_API_KEY',
+    'openai-compatible': 'OPENAI_COMPATIBLE_API_KEY',
     subscription: CLAUDE_CODE_OAUTH_TOKEN,
 };
 
@@ -44,6 +42,7 @@ export const PROVIDER_BASE_URL_ENV: Readonly<Record<ModelProvider, string | null
     openrouter: 'OPENROUTER_BASE_URL',
     openai: 'OPENAI_BASE_URL',
     litellm: 'ANTHROPIC_BASE_URL',
+    'openai-compatible': null,
     subscription: null,
 };
 
@@ -53,12 +52,17 @@ export const PROVIDER_AGENTS: Readonly<Record<ModelProvider, readonly ExecutorTy
     openrouter: [OPENCODE, CLAUDE_CODE],
     openai: [OPENCODE],
     litellm: [CLAUDE_CODE, OPENCODE],
+    'openai-compatible': [OPENCODE],
     subscription: [CLAUDE_CODE],
 };
 
 /** Whether a provider's key can run an executor type: the one capability matrix (`PROVIDER_AGENTS`) every save, preflight and claim reads. */
 export const providerSupportsAgent = (provider: ModelProvider, agent: ExecutorType): boolean =>
     PROVIDER_AGENTS[provider].includes(agent);
+
+/** Whether a provider has no default endpoint, so its connection must carry a base URL: a LiteLLM proxy, a custom OpenAI-wire endpoint. */
+export const providerRequiresBaseUrl = (provider: ModelProvider): boolean =>
+    provider === 'litellm' || provider === 'openai-compatible';
 
 /** Every name a provider's setup writes: its key, then its base URL where it has one. */
 export const providerEnvNames = (provider: ModelProvider): string[] => {
@@ -83,21 +87,8 @@ export function inferProvider(names: readonly string[]): ModelProvider | null {
     return null;
 }
 
-/** The names a provider's setup cannot run without: its key, and LiteLLM's required base URL. */
-const requiredNames = (provider: ModelProvider): string[] =>
-    provider === 'litellm' ? providerEnvNames(provider) : [PROVIDER_ENV[provider]];
-
-/**
- * The key provider a scope holds now: the recorded one while its credential names are all in the scope (it tells
- * Anthropic behind a base URL from LiteLLM), else the one the names point to. A key replaced by hand outranks the
- * record.
- */
-export function currentProvider(
-    names: readonly string[],
-    recorded: AgentProvider | null | undefined
-): ModelProvider | null {
-    const has = new Set(names);
-    if (isModelProvider(recorded) && requiredNames(recorded).every((name) => has.has(name))) return recorded;
+/** The key provider a scope holds now: the one its credential names point to. */
+export function currentProvider(names: readonly string[]): ModelProvider | null {
     return inferProvider(names);
 }
 
@@ -140,20 +131,21 @@ export function stackClaudeCodeEnv(scopes: readonly Readonly<Record<string, stri
 }
 
 /** OpenCode's provider id for the models each key reaches; LiteLLM is reached as Anthropic. */
-const OPENCODE_PREFIX: Readonly<Record<ModelProvider, string | null>> = {
+export const OPENCODE_PREFIX: Readonly<Record<ModelProvider, string | null>> = {
     anthropic: 'anthropic',
     openrouter: 'openrouter',
     openai: 'openai',
     litellm: 'anthropic',
+    'openai-compatible': CUSTOM_PROVIDER_ID,
     subscription: null,
 };
 
 /**
  * The model id an agent default stores: OpenCode names a model `<provider>/<model>`, so a bare or foreign id gains the
- * provider's prefix once. Claude Code's id, and any id on the platform's model, is kept as given.
+ * provider's prefix once. Claude Code's id is kept as given.
  */
-export function normalizeModelId(provider: AgentProvider, agentType: ExecutorType, model: string): string {
-    if (agentType !== OPENCODE || provider === PLATFORM_PROVIDER) return model;
+export function normalizeModelId(provider: ModelProvider, agentType: ExecutorType, model: string): string {
+    if (agentType !== OPENCODE) return model;
     const prefix = OPENCODE_PREFIX[provider];
     if (prefix === null || model.startsWith(`${prefix}/`)) return model;
     return `${prefix}/${model}`;
@@ -169,6 +161,8 @@ const KNOWN_MODEL_PREFIXES: readonly string[] = ['anthropic', 'openrouter', 'ope
  * lists the model can prove more, and a discovery outage proves nothing.
  */
 export function modelFitsProvider(provider: ModelProvider, agentType: ExecutorType, model: string): boolean {
+    // A custom endpoint serves whatever ids it names, a vendor-looking prefix included.
+    if (provider === 'openai-compatible') return true;
     const slash = model.indexOf('/');
     if (slash < 0) return true;
     const prefix = model.slice(0, slash);
@@ -248,6 +242,11 @@ export interface ConnectionCredential {
     readonly baseUrl: string | null;
 }
 
+/** A connection's credential with the name `{provider:NAME}` references it by: what a claim reads. */
+export interface NamedConnectionCredential extends ConnectionCredential {
+    readonly name: string;
+}
+
 /** Claude Code's provider routing selectors: they send the run to another cloud than the selected key's. */
 const CLAUDE_ROUTING_NAMES = [
     'CLAUDE_CODE_USE_BEDROCK',
@@ -286,36 +285,17 @@ export function applyConnectionLayer(
     return { env: next, blanks: [...replaced].filter((name) => !Object.hasOwn(next, name)) };
 }
 
-/**
- * The OpenCode provider block a connection with a custom endpoint adds beneath the pasted config: `baseURL` and the
- * key by `{env:NAME}`, which the claim resolves from the connection's own key (`resolveProviderReferences`). Null for
- * a provider's default endpoint, which the key's env name already reaches.
- */
-export function connectionOpenCodeProvider(
-    provider: ModelProvider,
-    baseUrl: string | null
-): { provider: Record<string, unknown> } | null {
-    const id = OPENCODE_PREFIX[provider];
-    if (id === null || baseUrl === null) return null;
-    return {
-        provider: {
-            [id]: { options: { [PROVIDER_BASE_URL]: baseUrl, [PROVIDER_API_KEY]: `{env:${PROVIDER_ENV[provider]}}` } },
-        },
-    };
-}
-
 /** What a task with no model credential is refused with (`NO_MODEL`), at create, in preflight and at claim. */
 export const NO_MODEL_MESSAGE =
-    'Connect a model in Settings → Model, or ask an admin to connect one for the organization.';
+    'Connect a provider in Settings → Providers and executors, or ask an admin to connect one for the organization.';
 
-/** A task must bring its own model credential in cloud mode, unless the operator supplies the model. */
-export const modelKeyRequired = (mode: DeploymentMode, platformModelProvided: boolean): boolean =>
-    mode === CLOUD && !platformModelProvided;
+/** A task must bring its own model credential in cloud mode. */
+export const modelKeyRequired = (mode: DeploymentMode): boolean => mode === CLOUD;
 
 /** The env names each agent can run its model on. Claude Code's OpenRouter key works through its claim wiring. */
 const MODEL_KEYS: Readonly<Record<ExecutorType, readonly string[]>> = {
     [CLAUDE_CODE]: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', CLAUDE_CODE_OAUTH_TOKEN, 'OPENROUTER_API_KEY'],
-    [OPENCODE]: ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY'],
+    [OPENCODE]: ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', PROVIDER_ENV['openai-compatible']],
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -327,9 +307,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 function providerKeyPresent(value: unknown, names: ReadonlySet<string>): boolean {
     if (!nonEmpty(value)) return false;
+    // A `{provider:NAME}` reference resolves at claim to the connection's stored key: present by construction.
+    if (PROVIDER_SUBSTITUTION.test(value)) return true;
     const substituted = ENV_SUBSTITUTION.exec(value);
     if (substituted) return names.has(substituted[1] as string);
     return !/\{(?:env|file):/.test(value);
+}
+
+/** A Claude Code settings `env` over the names a run has: a non-empty value adds its name, an empty one removes it (never `keep`). */
+function applySettingsEnv(present: Set<string>, env: Record<string, unknown>, keep: string | null): void {
+    for (const [name, value] of Object.entries(env)) {
+        if (nonEmpty(value)) present.add(name);
+        else if (name !== keep) present.delete(name);
+    }
 }
 
 /**
@@ -359,10 +349,10 @@ export function hasModelKey(
     );
     const settings = isRecord(config) ? config : {};
     if (agentType === CLAUDE_CODE && isRecord(settings.env)) {
-        for (const [name, value] of Object.entries(settings.env)) {
-            if (nonEmpty(value)) present.add(name);
-            else present.delete(name);
-        }
+        // The connection's own key name is generated over the settings' `env` (`appliedExecutorConfig`): it cannot be cleared.
+        const generated =
+            connection !== null && providerSupportsAgent(connection, agentType) ? PROVIDER_ENV[connection] : null;
+        applySettingsEnv(present, settings.env, generated);
     }
     if (MODEL_KEYS[agentType].some((name) => present.has(name))) return true;
     if (agentType !== OPENCODE || !isRecord(settings.provider)) return false;
@@ -372,42 +362,7 @@ export function hasModelKey(
     );
 }
 
-/**
- * A custom provider key that names a secret instead of carrying one : exactly `{env:NAME}`
- * beside a `baseURL`. The board resolves it at claim from the member's own scopes — the env the
- * claim already merged — and writes the value into the rendered provider config, so opencode never
- * substitutes it itself: a raw `{env:…}` would read the runner's whole environment, the deployment
- * credential included. Anything the scopes do not hold is unresolved and refuses the task.
- */
-export function resolveProviderReferences(
-    config: Record<string, unknown>,
-    env: Readonly<Record<string, string>> | undefined
-): { config: Record<string, unknown>; missing: string[] } {
-    const missing = new Set<string>();
-    /** One object step: a baseURL provider's `{env:NAME}` apiKey is where a reference can stand. */
-    const step = (value: Record<string, unknown>): unknown => {
-        const out: Record<string, unknown> = {};
-        for (const [key, inner] of Object.entries(value)) out[key] = walk(inner);
-        const apiKey = out[PROVIDER_API_KEY];
-        if (nonEmpty(out[PROVIDER_BASE_URL]) && typeof apiKey === 'string') {
-            const reference = ENV_SUBSTITUTION.exec(apiKey);
-            if (reference) {
-                const name = reference[1] as string;
-                const value = env?.[name];
-                if (nonEmpty(value)) out[PROVIDER_API_KEY] = value;
-                else missing.add(name);
-            }
-        }
-        return out;
-    };
-    const walk = (value: unknown): unknown => {
-        if (Array.isArray(value)) return value.map(walk);
-        return isRecord(value) ? step(value) : value;
-    };
-    return { config: walk(config) as Record<string, unknown>, missing: [...missing] };
-}
-
-/** The sentence an unresolved provider reference fails the task with, naming every missing secret. */
+/** The sentence an unresolved `{env:NAME}` reference fails the task with, naming every missing secret. */
 export function missingProviderSecretMessage(names: readonly string[]): string {
     const list = names.join(', ');
     return (

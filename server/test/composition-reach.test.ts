@@ -99,7 +99,7 @@ const KEYS_TODAY = [
     'githubToken',
     'jobs',
     'modelRequired',
-    'modelSetup',
+    'providerSetup',
     'notificationOutbox',
     'notificationSubscriptions',
     'orgExport',

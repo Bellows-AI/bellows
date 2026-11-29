@@ -18,6 +18,27 @@ export interface RowAction {
     label: string;
     onSelect: () => void;
     danger?: boolean;
+    /** Why the entry cannot be chosen now: it stays listed, disabled, with the reason beneath it. */
+    disabledReason?: string;
+}
+
+/** One overflow entry: a disabled one stays in the list with its reason and does nothing when chosen. */
+function ActionItem({ action }: { action: RowAction }) {
+    const { disabledReason } = action;
+    const disabled = disabledReason !== undefined;
+    return (
+        <MenuItem disabled={disabled}>
+            <button
+                type="button"
+                className={action.danger ? 'popover-option danger' : 'popover-option'}
+                aria-disabled={disabled ? true : undefined}
+                onClick={disabled ? undefined : action.onSelect}
+            >
+                {action.label}
+                {disabled ? <span className="popover-reason">{disabledReason}</span> : null}
+            </button>
+        </MenuItem>
+    );
 }
 
 export function RowActions({
@@ -67,15 +88,7 @@ export function RowActions({
                                 {index === firstDanger && index > 0 ? (
                                     <MenuSeparator className="popover-separator" />
                                 ) : null}
-                                <MenuItem>
-                                    <button
-                                        type="button"
-                                        className={action.danger ? 'popover-option danger' : 'popover-option'}
-                                        onClick={action.onSelect}
-                                    >
-                                        {action.label}
-                                    </button>
-                                </MenuItem>
+                                <ActionItem action={action} />
                             </Fragment>
                         ))}
                     </MenuItems>

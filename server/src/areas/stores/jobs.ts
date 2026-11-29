@@ -48,9 +48,8 @@ export const jobStores = (
         batches: config.batches.enabled,
         deploymentMode: config.deploymentMode,
         cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
-        platformModelProvided: config.platformModelProvided,
         ...(claimMetrics ? { metrics: claimMetrics } : {}),
         ...(orgKey ? { orgKey } : {}),
     }),
-    modelRequired: modelKeyRequired(config.deploymentMode, config.platformModelProvided),
+    modelRequired: modelKeyRequired(config.deploymentMode),
 });

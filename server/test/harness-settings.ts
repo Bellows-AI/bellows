@@ -8,7 +8,7 @@ import { registerConnectionsArea } from '../src/areas/connections.js';
 import { registerEnvArea } from '../src/areas/env.js';
 import { registerOrgExecutorsArea, registerWorkspaceArea } from '../src/areas/executors.js';
 import { registerJobsArea } from '../src/areas/jobs.js';
-import { registerModelSetupArea } from '../src/areas/model-setup.js';
+import { registerProviderSetupArea } from '../src/areas/provider-setup.js';
 import { registerOperatorArea } from '../src/areas/operator.js';
 import { registerRunnerCredentialsArea } from '../src/areas/runner-credentials.js';
 import { registerSkillsArea } from '../src/areas/skills.js';
@@ -80,9 +80,9 @@ export async function buildCommerceApp(deps: AreaDeps<'orgs' | 'commercePlanWrit
     return app;
 }
 
-export async function buildModelSetupApp(deps: AreaDeps<'orgs' | 'providerKeys'>): Promise<FastifyInstance> {
+export async function buildProviderSetupApp(deps: AreaDeps<'orgs' | 'providerKeys'>): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);
-    await registerModelSetupArea(app, { ...deps, now: deps.now ?? Date.now });
+    await registerProviderSetupArea(app, { ...deps, now: deps.now ?? Date.now });
     return app;
 }
 
@@ -114,12 +114,12 @@ export async function buildConnectionJobsApp(
 }
 
 /** The model-setup routes with the auth area, whose `/api/auth/me` reports the platform model. */
-export async function buildModelSetupAuthApp(
+export async function buildProviderSetupAuthApp(
     deps: AreaDeps<'orgs' | 'providerKeys' | 'identity' | 'appSlug' | 'installationListing'>
 ): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);
     await registerAuthArea(app, deps);
-    await registerModelSetupArea(app, { ...deps, now: deps.now ?? Date.now });
+    await registerProviderSetupArea(app, { ...deps, now: deps.now ?? Date.now });
     return app;
 }
 

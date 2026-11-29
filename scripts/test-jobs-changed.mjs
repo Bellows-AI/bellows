@@ -52,7 +52,7 @@ const RECOVERY = ['node-disruption', 'driver-kill'];
 // [pattern, phases | FULL | NONE, reason]. First match wins, so a specific file precedes its directory.
 export const RULES = [
     // --- the shared fixture: every board phase builds on it -------------------------------------
-    [/^scripts\/(test-jobs\.sh|test-jobs-changed\.mjs|stub-agent\.sh|stub-runner\.Dockerfile|lane-gh\.sh|lane-lib\.sh|lane-api\.mjs|lane-slow-jobs\.mjs)$/, FULL, 'lane harness and stub image'],
+    [/^scripts\/(test-jobs\.sh|test-jobs-changed\.mjs|stub-agent\.sh|stub-runner\.Dockerfile|lane-gh\.sh|lane-lib\.sh|lane-api\.mjs|lane-connection\.mjs|lane-slow-jobs\.mjs)$/, FULL, 'lane harness and stub image'],
     // One file per phase (scripts/lanes/jobs): a phase file runs that phase; the fixture the services phases share runs them all.
     [/^scripts\/lanes\/jobs\/service-fixture\.sh$/, ['services', 'orphan-reaper', 'node-disruption'], 'the service fixture three phases build on'],
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
@@ -95,7 +95,7 @@ export const RULES = [
     [/^server\/src\/secrets\/rotate-(cli|args)\.ts$/, NONE, 'the rotation command line, not called by any jobs phase'],
     [/^server\/src\/secrets\//, FULL, 'the secret store every board opens'],
     [/^server\/src\/(pr-follower|batch-loops|batch-pr-observer|stats-service|skills|skill-catalog)\.ts$/, FULL, 'the PR follower and stats warm-up every board runs, and the skill catalog every create reads'],
-    [/^server\/src\/db\/(pool|migrate|org-sql|org-tables|org-status|audit-log|lease-types|attempt-of-lease|restore-types|object-write-fence|operation-receipts|env-var-store|env-secrets|user-executor-store|executor-default-store|executor-personal-replace|executor-connection-selection|executor-setup-rows|model-setup-store|executor-credentials|stored-repos|tracked-repos|master-prompt|review-prompt|evidence-policy|follow-up-recap|gate-report|task-summary|plan-limits|plan-allowances|outbox-backoff|pr-follow-store|pr-lifecycle-store|org-retention|org-purge|skill-store|connection-bindings|agent-default-sql|env-var-write|artifact-read|artifact-store|attachment-unavailable|binding-standing|telemetry-errors|usage-facts|usage-reconciliation)\.ts$/, FULL, 'stores the job path, the claim or a boot loop uses'],
+    [/^server\/src\/db\/(pool|migrate|org-sql|org-tables|org-status|audit-log|lease-types|attempt-of-lease|restore-types|object-write-fence|operation-receipts|env-var-store|env-secrets|user-executor-store|executor-default-store|executor-provider-migration|executor-provider-plan|executor-provider-resolve|executor-personal-replace|executor-connection-selection|executor-setup-rows|provider-setup-store|provider-connection-move|provider-connection-cant-run|executor-credentials|executor-own-config|stored-repos|tracked-repos|master-prompt|review-prompt|evidence-policy|follow-up-recap|gate-report|task-summary|plan-limits|plan-allowances|outbox-backoff|pr-follow-store|pr-lifecycle-store|org-retention|org-purge|skill-store|connection-bindings|env-var-write|artifact-read|artifact-store|attachment-unavailable|binding-standing|telemetry-errors|usage-facts|usage-reconciliation)\.ts$/, FULL, 'stores the job path, the claim or a boot loop uses'],
     // The claim reads a profile's selected connection through this store (job-store-claim-executor.ts), so every phase's claim runs it.
     [/^server\/src\/db\/provider-connection(-(secrets|store))?\.ts$/, FULL, 'the provider connection store the claim reads for a profile that selects one'],
     [/^server\/src\/db\/batches\/batch-store-(observation|types)\.ts$/, FULL, 'the PR follower every board runs reads its lease'],
@@ -106,9 +106,9 @@ export const RULES = [
     [/^server\/src\/(provider-keys\/|net\/pinned-request\.ts$)/, FULL, 'the provider key check server/src/main.ts builds on every board'],
     [/^server\/src\/oauth\/(rate-limit|special-use-address)\.ts$/, FULL, 'the rate limiter every request passes'],
     [/^server\/src\/attachments\/(attachment-collector|attachment-store|attachment-rows)\.ts$/, FULL, 'the attachment sweep every board runs over the shared object store'],
-    [/^server\/src\/routes\/(auth|auth-onboarding|auth-shared|health|executor-fields|helpers|route-guards|plan-limit|env|workspace|org-executors|github-credential|operation-receipts|ingest|stats|connections|agent-default|onboarding-setup|model-setup|model-setup-save)\.ts$/, FULL, 'routes the lane fixture, the driver or a runner calls in every phase; the model setup writes the default executor every launch resolves'],
+    [/^server\/src\/routes\/(auth|auth-onboarding|auth-shared|health|executor-fields|executor-names|helpers|route-guards|plan-limit|env|workspace|org-executors|github-credential|operation-receipts|ingest|stats|connections|onboarding-setup|provider-setup)\.ts$/, FULL, 'routes the lane fixture, the driver or a runner calls in every phase; the provider setup writes the default executor every launch resolves'],
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).
-    [/^server\/src\/routes\/(skills|skills-store|version|webhook|attachments|notification-subscriptions|operator|org-export|repos|connection-credential|batches\/batches|model-setup-verify|provider-connections)\.ts$/, FULL, 'registration does work at every boot'],
+    [/^server\/src\/routes\/(skills|skills-store|version|webhook|attachments|notification-subscriptions|operator|org-export|repos|connection-credential|batches\/batches|provider-connections-verify|provider-connections|provider-connections-shared|provider-connections-lifecycle)\.ts$/, FULL, 'registration does work at every boot'],
     // Called by named phases only.
     [/^server\/src\/db\/connection-store\.ts$/, ['github-credential', 'question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
     [/^server\/src\/(routes|db)\/agent-title\.ts$/, ['tool-isolation', 'question-round-trip'], 'the task title helper'],
@@ -158,7 +158,7 @@ export const RULES = [
     [/^docker\/(claude-executor|opencode-executor)\/(stop-hook\.cjs|stop-plugin\/.*)$/, ['cooperative-stop'], 'cooperative stop'],
     [/^docker\/(claude|opencode)-executor\/test\.sh$/, ['image-checks'], 'executor image checks'],
     [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks'], 'claude-executor image'],
-    [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
+    [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|auth-refusal-tail\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],

@@ -4,8 +4,11 @@ import { createProviderConnectionStore } from '../../db/provider-connection-stor
 import type { OrgStoreContext } from './context.js';
 
 /** The managed connector connections, their grant lineage and the provider connections. */
-export const connectionStores = ({ sql, orgId, ready, secrets, secretLog }: OrgStoreContext) => ({
+export const connectionStores = ({ sql, orgId, ready, secrets, secretLog, config }: OrgStoreContext) => ({
     connections: createConnectionStore({ sql, orgId, ready }),
     connectionGrants: createConnectionGrants({ sql, orgId, ready }),
-    providerConnections: createProviderConnectionStore({ sql, orgId, ready, secrets, secretLog }),
+    providerConnections: createProviderConnectionStore({
+        ...{ sql, orgId, ready, secrets, secretLog },
+        ...{ deploymentMode: config.deploymentMode, cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds },
+    }),
 });

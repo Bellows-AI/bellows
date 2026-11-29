@@ -1,5 +1,6 @@
 import type { ExecutorType } from './executors.js';
-import { type ModelProvider, modelFitsProvider, providerSupportsAgent } from './model-providers.js';
+import { type SubscriptionTokenPolicy, subscriptionTokenAllowed } from './deployment-mode.js';
+import { type ModelProvider, modelFitsProvider, providerAvailable, providerSupportsAgent } from './model-providers.js';
 
 /**
  * Provider connections (docs/api.md): a model-provider credential as a first-class, named row an
@@ -23,6 +24,99 @@ export interface ProviderConnectionMeta {
     readonly baseUrl: string | null;
     /** Whether a key is sealed for the connection; the key itself never travels. */
     readonly hasKey: boolean;
+    /** Why tasks on this connection cannot start, or null when they can (`providerCantRunReason`). */
+    readonly cantRun: CantRun | null;
+}
+
+/**
+ * Why a provider connection cannot run a task: its owner deactivated it (the key is kept), the deployment refuses
+ * the provider for this org (a subscription token in a non-exempt cloud org), or the provider refused its key on
+ * evidence (`key_rejected`: a run's auth refusal or a live check, cleared by a replacement or a passing check).
+ * Deactivation and the policy are computed; the rejection is the one stored fact.
+ */
+export type ProviderCantRunReason = 'deactivated' | 'not_allowed' | 'key_rejected';
+
+/**
+ * The payload shape of a reason: `cantRun: { reason }` on a connection or an executor row, null when it can run. A
+ * `key_rejected` connection also carries when the provider refused the key and its message (an executor row does not).
+ */
+export interface CantRun {
+    readonly reason: ProviderCantRunReason;
+    readonly rejectedAt?: string;
+    readonly message?: string;
+}
+
+/** The sentence a refusal or a wait says for each reason. */
+export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, string>> = {
+    deactivated: 'The provider connection is deactivated.',
+    not_allowed: 'This deployment does not allow this provider for the organization.',
+    key_rejected: "The provider refused this connection's key. Replace the key.",
+};
+
+/**
+ * Why a queued task that has never started is held by its executor's provider (docs/jobs.md): carried on the task
+ * beside, never inside, the workflow wait fields. `message` is the sentence a header, a status line or the CLI shows.
+ */
+export interface ProviderHold {
+    readonly reason: ProviderCantRunReason;
+    readonly message: string;
+}
+
+const HOLD_CAUSE: Readonly<Record<ProviderCantRunReason, string>> = {
+    deactivated: 'is deactivated',
+    not_allowed: 'is not allowed',
+    key_rejected: 'refused its key',
+};
+
+export const providerHoldOf = (provider: string, reason: ProviderCantRunReason): ProviderHold => ({
+    reason,
+    message: `Waiting: provider ${provider} ${HOLD_CAUSE[reason]}`,
+});
+
+/** The longest provider message a rejection keeps. */
+export const KEY_REJECTED_MESSAGE_MAX = 200;
+const REDACTED = '[redacted]';
+/** The sentence a refusal falls back to when the provider's own message holds nothing safe to show. */
+export const KEY_REJECTED_FALLBACK_MESSAGE = 'The provider refused the key.';
+
+/**
+ * A provider's refusal text as the board stores and shows it (docs/workspace.md): one line, capped, with anything that
+ * could name a person, an organization or a credential redacted. A provider sometimes echoes part of the key it refused
+ * (`sk-…***abc`), so a key-like run, an email and an `org-…` id never survive. Never the key itself.
+ */
+export function keyRejectedMessageOf(raw: string): string {
+    const cleaned = raw
+        .replace(/\s+/g, ' ')
+        .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, REDACTED)
+        .replace(/\b(?:org|proj|user|acct)[-_][\w-]+/gi, REDACTED)
+        .replace(/\b(?:sk|pk|rk|key|tok|gh[pousr]|xox[a-z])[-_][^\s"',;)]{3,}/gi, REDACTED)
+        .replace(/[A-Za-z0-9_-]{24,}/g, REDACTED)
+        .trim();
+    if (cleaned === '' || cleaned === REDACTED) return KEY_REJECTED_FALLBACK_MESSAGE;
+    return cleaned.length > KEY_REJECTED_MESSAGE_MAX ? `${cleaned.slice(0, KEY_REJECTED_MESSAGE_MAX - 1)}…` : cleaned;
+}
+
+/** What the cant-run rule reads of a connection. `keyRejectedAt` absent reads as not rejected. */
+export interface CantRunSubject {
+    readonly deactivatedAt: Date | string | null;
+    readonly provider: ModelProvider;
+    readonly keyRejectedAt?: Date | string | null;
+}
+
+/** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy, the policy a rejection. */
+export function providerCantRunReason(
+    connection: CantRunSubject,
+    policy: SubscriptionTokenPolicy,
+    orgId: string
+): ProviderCantRunReason | null {
+    return cantRunUnder(connection, subscriptionTokenAllowed(policy, orgId));
+}
+
+/** `providerCantRunReason` for a caller that already holds the org's `subscriptionTokenAllowed` answer. */
+export function cantRunUnder(connection: CantRunSubject, subscriptionAllowed: boolean): ProviderCantRunReason | null {
+    if (connection.deactivatedAt !== null) return 'deactivated';
+    if (!providerAvailable(connection.provider, subscriptionAllowed)) return 'not_allowed';
+    return (connection.keyRejectedAt ?? null) === null ? null : 'key_rejected';
 }
 
 /** A bound on one scope's list (a ceiling, not a policy), enforced by the store under the write. */
@@ -114,6 +208,8 @@ export interface ExecutorConnectionFields {
     readonly providerConnectionName: string | null;
     readonly providerConnectionProvider: ModelProvider | null;
     readonly providerConnectionScope: ProviderConnectionScope | null;
+    /** Why the selected connection cannot run a task; null when it can, or when the caller cannot see it. */
+    readonly cantRun: CantRun | null;
 }
 
 /** An executor row's connection fields, read from the connections the caller may see. */
@@ -127,5 +223,6 @@ export function executorConnectionFields(
         providerConnectionName: connection?.name ?? null,
         providerConnectionProvider: connection?.provider ?? null,
         providerConnectionScope: connection?.scope ?? null,
+        cantRun: connection?.cantRun ?? null,
     };
 }

@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
 import type { ConsoleMessage, Page } from '@playwright/test';
-import { ADD_LABEL } from '../web/src/workspace/executors.js';
-import { shellSettled } from './page-health.js';
 import {
     addExecutorViaDialog,
     contextChip,
@@ -117,7 +115,6 @@ test.describe('the guided task composer', () => {
         await expect(prompt(page)).toHaveValue('one\n');
         await expect(page).toHaveURL(/\/tasks\/new/);
         await expect(page.locator('.chat-input')).toBeVisible();
-        await shellSettled(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await page.screenshot({ path: `${SHOTS}/composer-390.png`, fullPage: true });
     });
@@ -255,11 +252,13 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         await page.screenshot({ path: `${SHOTS}/composer-missing-executor.png`, fullPage: true });
         await banner.getByRole('link', { name: 'Add an executor in Settings' }).click();
 
-        await expect(page).toHaveURL(/\/settings\/executors\?return=\/tasks\/new$/);
+        await expect(page).toHaveURL(/\/settings\/providers\?return=\/tasks\/new$/);
         await expect(page.getByText('You have a task draft in progress.')).toBeVisible();
-        // Guided setup: a name alone saves the inherited configuration — no JSON typed (issue 261).
+        // Guided setup: a name alone saves the provider's first model — no JSON typed (issue 261).
         await addExecutorViaDialog(page, 'fresh-executor');
-        expect(held.executors).toEqual([expect.objectContaining({ name: 'fresh-executor', config: {} })]);
+        expect(held.executors).toEqual([
+            expect.objectContaining({ name: 'fresh-executor', config: { model: 'claude-sonnet-e2e' } }),
+        ]);
         await expect(page.getByText('You have a task draft in progress.')).toBeVisible();
         await page.getByRole('link', { name: 'Back to new task' }).click();
 
@@ -291,7 +290,7 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         await prompt(page).fill('tidy the changelog');
 
         await composer.getByRole('link', { name: 'Add an executor in Settings' }).click();
-        await page.getByRole('button', { name: 'Add executor' }).click();
+        await page.getByRole('button', { name: 'Add executor', exact: true }).click();
         await page.getByRole('dialog', { name: 'Add executor' }).getByRole('button', { name: 'Cancel' }).click();
         await page.getByRole('link', { name: 'Back to new task' }).click();
 
@@ -307,40 +306,15 @@ test.describe('the draft survives the configuration detour (F1)', () => {
         const held = await mockExecutors(page, [
             { ...E2E_EXECUTOR, gateFixRounds: 3, config: { model: 'sonnet', keep: 1 } },
         ]);
-        await page.goto('/settings/executors?return=/tasks/new');
+        await page.goto('/settings/providers?return=/tasks/new');
         await addExecutorViaDialog(page, 'second');
         expect(held.executors).toEqual([
             expect.objectContaining({ name: E2E_EXECUTOR.name, config: { model: 'sonnet', keep: 1 } }),
-            expect.objectContaining({ name: 'second', config: {} }),
+            expect.objectContaining({ name: 'second', config: { model: 'claude-sonnet-e2e' } }),
         ]);
         await expect(page.getByText('You have a task draft in progress.')).toBeVisible();
         await page.getByRole('link', { name: 'Back to new task' }).click();
         await expect(contextChip(page, 'Executor')).toHaveText(E2E_EXECUTOR.name);
-    });
-
-    test('the executor dialog’s credentials detour asks before dropping typing, and keeps the way back', async ({
-        page,
-    }) => {
-        await mockExecutors(page, []);
-        await page.goto('/settings/executors?return=/tasks/new');
-        await page.getByRole('button', { name: ADD_LABEL }).click();
-        const dialog = page.getByRole('dialog', { name: 'Add executor' });
-        const link = dialog.getByRole('link', { name: 'Workspace settings' });
-        await expect(link).toHaveAttribute('href', '/settings/workspace?return=/tasks/new');
-
-        // Typing makes the dialog dirty: the backdrop asks first, and so does the link.
-        await dialog.getByLabel('Name', { exact: true }).fill('half-typed');
-        await page.mouse.click(5, 5);
-        const confirm = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
-        await expect(confirm.getByRole('heading', { name: 'Discard unsaved changes?' })).toBeVisible();
-        await confirm.getByRole('button', { name: 'Continue editing' }).click();
-        await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('half-typed');
-        await link.click();
-        await expect(page).toHaveURL(/\/settings\/executors\?return=\/tasks\/new$/);
-        await confirm.getByRole('button', { name: 'Discard changes' }).click();
-
-        await expect(page).toHaveURL(/\/settings\/workspace\?return=\/tasks\/new$/);
-        await expect(page.getByText('You have a task draft in progress.')).toBeVisible();
     });
 
     test('an executor deleted while away is named in a notice, and the request text is kept', async ({ page }) => {
@@ -452,8 +426,8 @@ test.describe('the draft survives the configuration detour (F1)', () => {
     });
 
     test('a return link to anywhere but the composer is ignored', async ({ page }) => {
-        await page.goto('/settings/executors?return=https://evil.example');
-        await expect(page.getByRole('heading', { name: 'Executors' })).toBeVisible();
+        await page.goto('/settings/providers?return=https://evil.example');
+        await expect(page.getByRole('heading', { name: 'Providers and executors' })).toBeVisible();
         await expect(page.getByText('You have a task draft in progress.')).toHaveCount(0);
     });
 });

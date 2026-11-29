@@ -1,12 +1,14 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
+import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { seedEncryptedRow, testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { TEST_CONNECTION_KEY, testConnection } from './fixtures-connections.js';
 import { lapseDeferral, mustCreate, startRow } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -38,6 +40,13 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
+});
+
+/** The organization's provider connection every executor in a test selects; the reset empties the table. */
+let conn: string;
+
+beforeEach(async () => {
+    if (process.env.DATABASE_URL) conn = await testConnection(db.sql, ORG);
 });
 
 /**
@@ -256,7 +265,19 @@ describe.runIf(enabled)('attribution', () => {
         })();
         // Built in beforeAll, not at collection: `sql` does not exist until the outer hook ran.
         let executors: ReturnType<typeof createUserExecutorStore>;
-        const configured = () => jobStoreOf({ sql, orgId: ORG, executorConfig: executors });
+        /**
+         * The claim env without the executor connection's layer: its key (asserted) and the names it carries empty,
+         * so what remains is the executor config's own contribution.
+         */
+        const withoutConnectionLayer = (env: Record<string, string> | undefined) => {
+            expect(env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
+            return Object.fromEntries(
+                Object.entries(env ?? {}).filter(([name, value]) => value !== '' && name !== 'ANTHROPIC_API_KEY')
+            );
+        };
+        const connections = () => createProviderConnectionStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
+        const configured = () =>
+            jobStoreOf({ sql, orgId: ORG, executorConfig: executors, providerConnections: connections() });
         beforeAll(() => {
             if (enabled) executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         });
@@ -265,6 +286,7 @@ describe.runIf(enabled)('attribution', () => {
             const userId = await account(sql, executorAccountId(), 'executor-cat');
             await executors.replace(userId, [
                 {
+                    providerConnectionId: conn,
                     name: 'main',
                     type: 'opencode',
                     config: {
@@ -293,8 +315,8 @@ describe.runIf(enabled)('attribution', () => {
         it('routes by the selected executor type and leaves unresolved selections explicit', async () => {
             const userId = await account(sql, executorAccountId(), 'executor-dog');
             await executors.replace(userId, [
-                { name: 'claude', type: 'claude-code', config: { model: 'x' } },
-                { name: 'main', type: 'opencode', config: { model: 'y' } },
+                { providerConnectionId: conn, name: 'claude', type: 'claude-code', config: { model: 'x' } },
+                { providerConnectionId: conn, name: 'main', type: 'opencode', config: { model: 'y' } },
             ]);
             const store = configured();
 
@@ -307,10 +329,10 @@ describe.runIf(enabled)('attribution', () => {
             const claude = await store.claim('driver-1', LEASE_SECONDS);
             expect(claude?.executorType).toBe('claude-code');
             // The profile's model is pinned as ANTHROPIC_MODEL too, so a driver-forwarded one cannot outrank it.
-            expect(claude?.env).toEqual({
-                CLAUDE_CODE_CONFIG_CONTENT: '{"model":"x"}',
-                ANTHROPIC_MODEL: 'x',
-            });
+            const claudeEnv = withoutConnectionLayer(claude?.env);
+            expect(claudeEnv?.ANTHROPIC_MODEL).toBe('x');
+            // The connection's generated key rides in the config beside the model (`appliedExecutorConfig`).
+            expect(JSON.parse(claudeEnv?.CLAUDE_CODE_CONFIG_CONTENT ?? 'null')).toMatchObject({ model: 'x' });
             const deleted = await store.claim('driver-2', LEASE_SECONDS);
             expect(deleted?.executorType).toBeNull();
             expect(deleted?.env).toBeUndefined();
@@ -323,6 +345,7 @@ describe.runIf(enabled)('attribution', () => {
             const userId = await account(sql, executorAccountId(), 'executor-cat');
             await executors.replace(userId, [
                 {
+                    providerConnectionId: conn,
                     name: 'claude',
                     type: 'claude-code',
                     config: {
@@ -337,10 +360,12 @@ describe.runIf(enabled)('attribution', () => {
 
             await mustCreate(store.create('claude task', userId, { repo: null, executor: 'claude' }));
 
-            expect((await store.claim('driver-1', LEASE_SECONDS))?.env).toEqual({
-                CLAUDE_CODE_CONFIG_CONTENT: '{"model":"x"}',
-                ANTHROPIC_MODEL: 'x',
-            });
+            const env = withoutConnectionLayer((await store.claim('driver-1', LEASE_SECONDS))?.env);
+            const config = JSON.parse(env?.CLAUDE_CODE_CONFIG_CONTENT ?? 'null');
+            expect(config).toMatchObject({ model: 'x' });
+            for (const fenced of ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'])
+                expect(config).not.toHaveProperty(fenced);
+            expect(env?.ANTHROPIC_MODEL).toBe('x');
         });
 
         it('lets the synthesized value win a collision with a member env var of the same name', async () => {
@@ -352,13 +377,23 @@ describe.runIf(enabled)('attribution', () => {
             await envStore.replaceWorkspace(userId, [
                 { name: 'OPENCODE_CONFIG_CONTENT', value: '{"model":"stale"}', isSecret: false },
             ]);
-            await executors.replace(userId, [{ name: 'main', type: 'opencode', config: { model: 'fresh' } }]);
-            const store = jobStoreOf({ sql, orgId: ORG, env: envStore, executorConfig: executors });
+            await executors.replace(userId, [
+                { providerConnectionId: conn, name: 'main', type: 'opencode', config: { model: 'fresh' } },
+            ]);
+            const store = jobStoreOf({
+                sql,
+                orgId: ORG,
+                env: envStore,
+                executorConfig: executors,
+                providerConnections: connections(),
+            });
 
             await mustCreate(store.create('echo hi', userId, { repo: null, executor: 'main' }));
             const claim = await store.claim('driver-1', LEASE_SECONDS);
 
-            expect(claim?.env).toEqual({ OPENCODE_CONFIG_CONTENT: '{"model":"fresh"}' });
+            expect(JSON.parse(withoutConnectionLayer(claim?.env)?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
+                model: 'fresh',
+            });
         });
     });
 

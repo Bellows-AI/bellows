@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchSelect } from '../src/components/SearchSelect.js';
 
@@ -13,20 +14,25 @@ const REPOS = [
     { value: 'globex/web', prefix: 'globex/', label: 'web' },
 ];
 
-function mount(props: Partial<Parameters<typeof SearchSelect>[0]> = {}) {
+function mount(
+    props: Partial<Parameters<typeof SearchSelect>[0]> = {},
+    wrap: (tree: ReactElement) => ReactElement = (tree) => tree
+) {
     const onChange = vi.fn();
     render(
-        <SearchSelect
-            field="Repository"
-            icon="repo"
-            valueLabel="web"
-            fullLabel="acme/web"
-            value="acme/web"
-            options={REPOS}
-            help="The codebase the task runs in."
-            onChange={onChange}
-            {...props}
-        />
+        wrap(
+            <SearchSelect
+                field="Repository"
+                icon="repo"
+                valueLabel="web"
+                fullLabel="acme/web"
+                value="acme/web"
+                options={REPOS}
+                help="The codebase the task runs in."
+                onChange={onChange}
+                {...props}
+            />
+        )
     );
     return { onChange, chip: screen.getByRole('button', { name: 'Repository: acme/web' }) as HTMLButtonElement };
 }
@@ -184,5 +190,35 @@ describe('the searchable select', () => {
         expect(up.dataset.placement).toBe('up');
         expect(up.lastElementChild?.className).toBe('popover-head');
         expect(up.firstElementChild?.className).toBe('popover-list');
+    });
+
+    it('wears the form skin only when asked: the chip stays frameless in the composer', async () => {
+        mount();
+        expect(screen.getByRole('button', { name: 'Repository: acme/web' }).classList.contains('in-form')).toBe(false);
+        cleanup();
+        mount({ variant: 'form' });
+        const chip = screen.getByRole('button', { name: 'Repository: acme/web' });
+        expect(chip.classList.contains('select-trigger')).toBe(true);
+        expect(chip.classList.contains('in-form')).toBe(true);
+    });
+
+    it('opens its list inside the dialog panel that holds it, so the list stacks above the modal', async () => {
+        const user = userEvent.setup();
+        const { chip } = mount({}, (tree) => (
+            <div role="dialog" aria-label="Host">
+                <div className="dialog" data-testid="panel">
+                    {tree}
+                </div>
+            </div>
+        ));
+        await user.click(chip);
+        expect(screen.getByTestId('panel').contains(search())).toBe(true);
+    });
+
+    it('opens its list on the body when no dialog holds it', async () => {
+        const user = userEvent.setup();
+        const { chip } = mount();
+        await user.click(chip);
+        expect(document.querySelector('.popover-search-select')?.parentElement).toBe(document.body);
     });
 });

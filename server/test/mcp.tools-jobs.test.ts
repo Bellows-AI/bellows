@@ -76,6 +76,7 @@ const run = (id: string, over: Record<string, unknown> = {}) => ({
     output: 'ok',
     gates: null,
     waitReason: null,
+    providerHold: null,
     publication: null,
     author: { login: 'alice' },
     questions: [],
@@ -389,6 +390,20 @@ describe('investigate_job and list_questions', () => {
             [JOB_A, 'failed'],
             [FOLLOW_A, 'needs_attention'],
         ]);
+    });
+
+    it('carries a provider hold on the run view, and null when there is none', async () => {
+        const providerHold = { reason: 'deactivated', message: 'Waiting: provider Team key is deactivated' };
+        const held = run(JOB_A, { status: 'queued', startedAt: null, finishedAt: null, exitCode: null, providerHold });
+        const url = await boot({ a: { thread: [held] }, b: { thread: [run(JOB_B, { rootJobId: JOB_B })] } });
+
+        const { data } = await call(url, 'alice', 'investigate_job', { jobId: JOB_A });
+        expect(data.job.providerHold).toEqual(providerHold);
+        expect(data.thread[0].providerHold).toEqual(providerHold);
+        const plain = await call(url, 'bob', 'investigate_job', { jobId: JOB_B });
+        expect(plain.data.job.providerHold).toBeNull();
+        // The task read carries it too, off the head run.
+        expect((await call(url, 'alice', 'get_task', { taskId: JOB_A })).data.providerHold).toEqual(providerHold);
     });
 
     it('surfaces a durable integration requirement as needs_attention', async () => {

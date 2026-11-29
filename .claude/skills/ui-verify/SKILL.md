@@ -37,7 +37,7 @@ are written next to them and open with
 - `journeys.spec.ts`, `task-detail.spec.ts`, `task-question.spec.ts`, `task-connect*.spec.ts`,
   `composer.spec.ts`: task threads, actions, agent questions, the Connect block and the composer.
 - `batches*.spec.ts`, `workspace.spec.ts`, `skills.spec.ts`, `env.spec.ts`, `integrations.spec.ts`,
-  `jira-connections.spec.ts`, `org-executors.spec.ts`, `notification-subscriptions.spec.ts`,
+  `jira-connections.spec.ts`, `providers-executors.spec.ts`, `notification-subscriptions.spec.ts`,
   `attachment-*.spec.ts`: the settings and organization surfaces.
 - `auth.spec.ts`, `follow-up-auth.spec.ts`, `oauth-consent.spec.ts`, `mcp-connect.spec.ts`: the
   signed-in flows on the auth board.

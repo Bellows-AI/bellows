@@ -268,4 +268,20 @@ describe('bellows job investigate evidence', () => {
         const machine = await cli(['job', 'investigate', 'job-1', '--json'], respond);
         expect(JSON.parse(machine.out).data.job.publication.prNumber).toBe(7);
     });
+
+    it('prints a provider hold as its own line, never as a workflow wait', async () => {
+        const held = {
+            ...job,
+            status: 'queued',
+            waitReason: null,
+            waitingSince: null,
+            providerHold: { reason: 'deactivated', message: 'Waiting: provider Team key is deactivated' },
+        };
+        const { out } = await cli(['job', 'investigate', 'job-1'], (url) =>
+            url.endsWith('/thread') ? json({ jobs: [held] }) : json(held)
+        );
+
+        expect(out).toMatch(/waiting:\s+Waiting: provider Team key is deactivated/);
+        expect(out).not.toContain('since —');
+    });
 });

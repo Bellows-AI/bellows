@@ -174,6 +174,8 @@ export type EndDecision =
           daemonLoss?: true;
           /** The task's organization is suspended: released outside every budget, resumed on its reactivation. */
           orgSuspended?: true;
+          /** The provider refused the run's key: handed back for the board to mark the connection and hold the task. */
+          providerKeyRejected?: { message: string };
           /** The work that must land while the lease still lets it, before the hand-back (the output tail, the session). */
           beforeInterrupt?: () => Promise<void>;
       }

@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { appearance, chooseAppearance, expectAppearanceOptions } from './appearance.js';
-import { shellSettled } from './page-health.js';
 import { seededTaskId } from './routes.js';
 import { noHorizontalOverflow } from './viewport.js';
 
@@ -29,7 +28,7 @@ const PAGES: ReadonlyArray<[string, string]> = [
     ['/settings', 'page-settings-overview'],
     ['/settings/workspace', 'page-settings-workspace'],
     ['/settings/repos', 'page-settings-repos'],
-    ['/settings/executors', 'page-settings-executors'],
+    ['/settings/providers', 'page-settings-providers'],
     ['/settings/organization', 'page-settings-organization'],
     ['/settings/integrations', 'page-settings-integrations'],
     ['/settings/integrations/available', 'page-settings-integrations-available'],
@@ -41,11 +40,9 @@ const MATRIX_ROUTES: ReadonlyArray<string> = PAGES.map(([path]) => path);
 
 /** Waits for the route's data anchor, so a measurement reads the settled layout and not the
     shell the SPA paints first. Each mapped route waits for content that only exists once its
-    data (or its terminal error/empty state) has landed — never the loading skeleton — and for the
-    shell's "No model yet" decision, which can land above any of them. */
+    data (or its terminal error/empty state) has landed — never the loading skeleton. */
 async function settle(page: Page, path: string): Promise<void> {
     await routeAnchor(page, path);
-    await shellSettled(page);
 }
 
 async function routeAnchor(page: Page, path: string): Promise<void> {

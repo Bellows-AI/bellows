@@ -14,7 +14,7 @@ const ROUTES = [
     '/settings',
     '/settings/workspace',
     '/settings/repos',
-    '/settings/executors',
+    '/settings/providers',
     '/settings/organization',
     '/account',
     `/tasks/${publishedThread[0]!.id}`,

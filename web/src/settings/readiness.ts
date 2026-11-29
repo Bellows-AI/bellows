@@ -61,7 +61,7 @@ const count = (n: number, singular: string, plural: string): string => `${n} ${n
 const REVIEW_REPOS: ReadinessAction = { label: 'Review repositories', to: '/settings/repos' };
 /** The organization scope hosts the broadest editor, so it is the row's one destination. */
 const ENVIRONMENT_ACTION: ReadinessAction = { label: 'Environment', to: '/settings/organization' };
-const MANAGE_EXECUTORS: ReadinessAction = { label: 'Manage executors', to: '/settings/executors' };
+const MANAGE_EXECUTORS: ReadinessAction = { label: 'Manage providers and executors', to: '/settings/providers' };
 
 function organizationItem(session: ReadinessInput['session']): ReadinessItem {
     if (!session) {
@@ -165,7 +165,7 @@ function executorsItem(workspace: ReadinessInput['workspace']): ReadinessItem {
         if (loading) {
             return {
                 id: 'executors',
-                heading: 'Executors',
+                heading: 'Providers and executors',
                 status: 'Checking executors…',
                 facts: [],
                 tone: 'pending',
@@ -174,7 +174,7 @@ function executorsItem(workspace: ReadinessInput['workspace']): ReadinessItem {
         }
         return {
             id: 'executors',
-            heading: 'Executors',
+            heading: 'Providers and executors',
             status: 'Executor status unavailable',
             facts: [],
             tone: 'attention',
@@ -188,7 +188,7 @@ function executorsItem(workspace: ReadinessInput['workspace']): ReadinessItem {
         const resolved = data.defaultExecutor;
         return {
             id: 'executors',
-            heading: 'Executors',
+            heading: 'Providers and executors',
             status: `${count(data.orgExecutors.length, 'organization executor available', 'organization executors available')}`,
             facts: [
                 {
@@ -205,11 +205,11 @@ function executorsItem(workspace: ReadinessInput['workspace']): ReadinessItem {
     if (data.executors.length === 0) {
         return {
             id: 'executors',
-            heading: 'Executors',
+            heading: 'Providers and executors',
             status: 'No executor profile',
             facts: [
                 {
-                    text: "No personal executor rows are required: new tasks run on your agent default or the organization's. With neither set, a task needs an executor profile.",
+                    text: "No personal executor rows are required: a task runs on your default executor or the organization's. With neither set, a task needs an executor profile.",
                 },
             ],
             tone: 'info',
@@ -219,7 +219,7 @@ function executorsItem(workspace: ReadinessInput['workspace']): ReadinessItem {
     const resolved = data.defaultExecutor;
     return {
         id: 'executors',
-        heading: 'Executors',
+        heading: 'Providers and executors',
         status: `${count(data.executors.length, 'personal executor available', 'personal executors available')}`,
         facts: [
             {

@@ -449,6 +449,7 @@ export function freshJob(over: Partial<BoardJob> = {}): BoardJob {
         leaseExpiresAt: '2026-08-29T12:05:00.000Z',
         executorType: 'claude-code',
         executorRefusal: null,
+        providerKeyFromConnection: false,
         planRefusal: null,
         skillRefusal: null,
         masterPrompt: MASTER_PROMPT,

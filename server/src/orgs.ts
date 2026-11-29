@@ -19,7 +19,7 @@ import type { SecretDiagnostic, SecretStore } from './secrets/secret-store.js';
 import type { ClaimObserver } from './db/jobs/job-store-admission.js';
 import type { JobStore } from './db/jobs/job-store-types.js';
 import { storedRepoNames } from './db/stored-repos.js';
-import type { ModelSetupStore } from './db/model-setup-store.js';
+import type { ProviderSetupStore } from './db/provider-setup-store.js';
 import type { UserExecutorStore } from './db/user-executor-store.js';
 import type { NotificationSubscriptionStore } from './notifications/subscription-store.js';
 import type { NotificationOutboxStore } from './notifications/outbox-store.js';
@@ -100,8 +100,8 @@ export interface OrgRuntime {
     /** The org's installation mint, behind the runner GitHub credential route; absent offline or uninstalled. */
     githubToken?: InstallationTokenProvider | undefined;
     userExecutors?: UserExecutorStore | undefined;
-    /** The model setup command (170): a connection, its executor and the default in one transaction; present with the other stores. */
-    modelSetup?: ModelSetupStore | undefined;
+    /** The provider setup command (170, 173): a connection, its executor and the default in one transaction; present with the other stores. */
+    providerSetup?: ProviderSetupStore | undefined;
     /** The org's notification subscriptions (103); present with the other stores. */
     notificationSubscriptions?: NotificationSubscriptionStore | undefined;
     /** The org's notification outbox (104); present with the other stores. */

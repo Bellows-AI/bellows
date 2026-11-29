@@ -8,9 +8,9 @@ import type { OrgObjectContext, OrgStoreContext } from './context.js';
 import { envStores } from './env.js';
 import { executorStores } from './executors.js';
 import { jobStores, prStores } from './jobs.js';
-import { modelSetupStores } from './model-setup.js';
 import { notificationStores } from './notifications.js';
 import { orgExportStores } from './org.js';
+import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
 import { workflowStores } from './workflows.js';
 
@@ -29,7 +29,7 @@ export function buildOrgStores(
     | 'connections'
     | 'connectionGrants'
     | 'providerConnections'
-    | 'modelSetup'
+    | 'providerSetup'
     | 'notificationSubscriptions'
     | 'notificationOutbox'
     | 'prs'
@@ -56,7 +56,7 @@ export function buildOrgStores(
         envVars,
         userExecutors,
         ...connections,
-        ...modelSetupStores(ctx),
+        ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         prs,
         jobs,

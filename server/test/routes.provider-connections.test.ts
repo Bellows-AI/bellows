@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE, type ProviderConnectionMeta } from '@factory-ai/core/contract';
-import { buildModelSetupApp } from './harness-settings.js';
+import { buildProviderSetupApp } from './harness-settings.js';
 import type { ProviderKeys } from '../src/provider-keys/verify.js';
 import {
     ProviderConnectionCapError,
@@ -55,6 +55,7 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
         scope: row.userId === null ? 'org' : 'personal',
         baseUrl: row.baseUrl,
         hasKey: true,
+        cantRun: null,
     });
     const visible = (userId: string) => rows.filter((row) => row.userId === null || row.userId === userId);
     const owned = (owner: string | null, id: string) => rows.find((row) => row.id === id && row.userId === owner);
@@ -105,7 +106,19 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
         async credentialFor(userId, id) {
             const row = visible(userId).find((row) => row.id === id);
             if (!row) return null;
-            return { connection: metaOf(row), key: row.key };
+            return { connection: metaOf(row), key: row.key, keyVersion: 'v1' };
+        },
+        async claimKeysByName() {
+            throw new Error('claimKeysByName is not part of the route contract');
+        },
+        async setKeyRejection() {
+            throw new Error('setKeyRejection is not part of this mirror');
+        },
+        async setDeactivated() {
+            throw new Error('setDeactivated is not part of this mirror');
+        },
+        async moveAndRemove() {
+            throw new Error('moveAndRemove is not part of this mirror');
         },
         async claimCredentialFor() {
             // The route contract never claims; the claim's read is covered against PostgreSQL.
@@ -124,7 +137,7 @@ async function boot(overrides: Partial<AppConfig> = {}, checker: ProviderKeys | 
     const member = auth.seedMember('test-org', 'octocat');
     const store = memoryProviderConnectionStore();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await buildModelSetupApp({
+    const app = await buildProviderSetupApp({
         config,
         orgs: staticRegistry({ config, providerConnections: store }),
         auth,
@@ -150,6 +163,29 @@ async function boot(overrides: Partial<AppConfig> = {}, checker: ProviderKeys | 
 }
 
 describe('POST /api/provider-connections', () => {
+    it('refuses a name with a brace, on create and on rename: a config names a connection as {provider:NAME}', async () => {
+        const { member, inject } = await boot();
+        for (const name of ['a}b', 'x{y', '{provider:z}']) {
+            const created = await inject(member, 'POST', BASE, {
+                scope: 'personal',
+                name,
+                provider: 'anthropic',
+                key: KEY,
+            });
+            expect(created.statusCode, name).toBe(HTTP_BAD_REQUEST);
+            expect(created.json()).toMatchObject({ code: 'BAD_NAME' });
+        }
+        const ok = await inject(member, 'POST', BASE, {
+            scope: 'personal',
+            name: 'fine',
+            provider: 'anthropic',
+            key: KEY,
+        });
+        const { id } = ok.json() as { id: string };
+        const renamed = await inject(member, 'PUT', `${BASE}/${id}`, { name: 'a}b' });
+        expect(renamed.statusCode).toBe(HTTP_BAD_REQUEST);
+    });
+
     it('a member creates a personal connection; an org write is admin-gated', async () => {
         const { member, admin, inject } = await boot();
         const personal = await inject(member, 'POST', BASE, {
@@ -192,6 +228,13 @@ describe('POST /api/provider-connections', () => {
             { scope: 'personal', name: 'x', provider: 'litellm', key: KEY, baseUrl: 'https://u:p@proxy.example.test' },
         ],
         ['litellm without a base URL', { scope: 'personal', name: 'x', provider: 'litellm', key: KEY }],
+        ...[undefined, null, ''].map(
+            (baseUrl) =>
+                [
+                    `openai-compatible with base URL ${JSON.stringify(baseUrl) ?? 'absent'}`,
+                    { scope: 'personal', name: 'x', provider: 'openai-compatible', key: KEY, baseUrl },
+                ] as [string, object]
+        ),
         [
             'a base URL for a subscription',
             {
@@ -300,8 +343,24 @@ describe('PUT and DELETE /api/provider-connections/:id', () => {
                 scope: 'personal',
                 baseUrl: 'https://proxy.example.test',
                 hasKey: true,
+                cantRun: null,
             },
         ]);
+    });
+
+    it('an openai-compatible connection cannot lose its base URL on edit', async () => {
+        const { member, inject } = await boot();
+        const made = await inject(member, 'POST', BASE, {
+            scope: 'personal',
+            name: 'custom',
+            provider: 'openai-compatible',
+            key: KEY,
+            baseUrl: 'https://models.example.test/v1',
+        });
+        const id = (made.json() as { id: string }).id;
+        for (const baseUrl of [null, '']) {
+            expect((await inject(member, 'PUT', `${BASE}/${id}`, { baseUrl })).statusCode).toBe(HTTP_BAD_REQUEST);
+        }
     });
 
     it('the create over the per-scope cap answers the cap refusal, not an internal error', async () => {

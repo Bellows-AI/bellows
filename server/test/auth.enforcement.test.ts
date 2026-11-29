@@ -388,13 +388,16 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/onboarding/setup', 'user'],
     ['/api/onboarding/setup/complete', 'user'],
     // Checking a provider key the member pasted: a person's act in their own session.
-    ['/api/model-setup/verify', 'user'],
-    // Reading and saving the member's model setup: a person's act, the org scope's admin check in the handler.
-    ['/api/model-setup', 'user'],
+    ['/api/provider-connections/verify', 'user'],
+    // The provider setup command: a person's act, the org scope's admin check in the handler.
+    ['/api/provider-connections/setup', 'user'],
     // Provider connections: the named model-provider credentials, the org writes admin-gated in the handler.
     ['/api/provider-connections', 'user'],
     ['/api/provider-connections/:id', 'user'],
     ['/api/provider-connections/:id/models', 'user'],
+    ['/api/provider-connections/:id/deactivation', 'user'],
+    ['/api/provider-connections/:id/move-and-remove', 'user'],
+    ['/api/provider-connections/:id/verify', 'user'],
     // Batches are a person's: no batch path is a worker route or on the organization-token allowlist.
     ...BATCH_PATHS.map(
         ([, path]) => [path.replace(JOB_ID, ':id').replace('/tasks/a/', '/tasks/:key/'), 'user'] as [string, string]
@@ -414,6 +417,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
         '/api/workspace/executors/default',
         '/api/workspace/executors/:id',
         '/api/workspace/executors/:id/suspension',
+        '/api/workspace/executors/names',
         '/api/org/executors/default',
         '/api/org/executors/:id',
         '/api/org/executors/:id/suspension',
@@ -1527,6 +1531,7 @@ describe('a bridged caller carries scopes the route class is checked against', (
             'DELETE /api/org/executors/default',
             'DELETE /api/workspace/executors/:id',
             'POST /api/workspace/executors/:id/suspension',
+            'POST /api/workspace/executors/names',
             'POST /api/org/skills',
             'DELETE /api/org/skills/:id',
             'POST /api/workspace/skills/:id/scope',

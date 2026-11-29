@@ -1,4 +1,5 @@
 import { ConfirmDialog } from './ConfirmDialog.js';
+import { SearchSelect } from './SearchSelect.js';
 import {
     confirmBody,
     confirmBusyLabel,
@@ -54,17 +55,20 @@ export function OrgExecutorConfirmDialog({
             {defaults ? (
                 <>
                     <p role="alert">{defaults.refusal}</p>
-                    <label className="field">
-                        <span>What happens to those defaults</span>
-                        <select value={defaults.choice} onChange={(event) => defaults.onChoice(event.target.value)}>
-                            <option value="">Choose…</option>
-                            {defaults.options.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    <div className="picker-field">
+                        <span className="model-label">What happens to those defaults</span>
+                        <SearchSelect
+                            field="What happens to those defaults"
+                            icon="sliders"
+                            valueLabel={
+                                defaults.options.find((option) => option.value === defaults.choice)?.label ?? 'Choose…'
+                            }
+                            value={defaults.choice}
+                            options={defaults.options}
+                            variant="form"
+                            onChange={defaults.onChoice}
+                        />
+                    </div>
                 </>
             ) : null}
         </ConfirmDialog>

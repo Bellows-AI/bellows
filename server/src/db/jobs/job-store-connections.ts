@@ -7,8 +7,9 @@
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Sql, TransactionSql } from 'postgres';
-import type { DeploymentMode } from '@factory-ai/core/contract';
+import { type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import { requiredProviders } from '@factory-ai/core/integrations';
+import { providerUnavailable } from './job-store-provider-wait.js';
 import { orgActiveForClaim } from '../org-status.js';
 import { skillCatalog } from '../../skills.js';
 import {
@@ -215,12 +216,18 @@ export async function markRequirementAmbiguousRow(
  */
 export async function rowHeld(
     tx: TransactionSql,
-    ctx: { orgId: string; deploymentMode: DeploymentMode },
-    status: string,
-    rootJobId: string
+    ctx: { orgId: string; deploymentMode: DeploymentMode; cloudSubscriptionOrgIds: ReadonlySet<string> },
+    row: { id: string; status: string; rootJobId: string }
 ): Promise<boolean> {
     if (!(await orgActiveForClaim(tx, ctx.orgId, ctx.deploymentMode))) return true;
-    return status === 'queued' && (await recordUnboundRequirements(tx, ctx.orgId, rootJobId));
+    if (row.status !== 'queued') return false;
+    // The reservation's provider wait, again under the row lock: a deactivation that landed while the claim prepared.
+    const allowed = subscriptionTokenAllowed(ctx, ctx.orgId);
+    const [held] = await tx<{ held: boolean }[]>`
+        select ${providerUnavailable(tx as unknown as Sql, 'j', allowed)} as held
+        from job j where j.org_id = ${ctx.orgId} and j.id = ${row.id}`;
+    if (held?.held) return true;
+    return recordUnboundRequirements(tx, ctx.orgId, row.rootJobId);
 }
 
 /**

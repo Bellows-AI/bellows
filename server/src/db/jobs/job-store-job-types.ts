@@ -6,6 +6,7 @@ import type {
     ExecutorType,
     GateResult,
     JobMode,
+    ProviderHold,
     TaskTitleOrigin,
     UserRef,
 } from '@factory-ai/core/contract';
@@ -288,13 +289,8 @@ export interface Job {
      */
     executorScope: ExecutorScope;
     /**
-     * The agent default frozen on a task naming no profile: the agent the claim runs. Null on a profile task. Copied
-     * wherever `executor` is, and never re-resolved after create.
-     */
-    agentType: ExecutorType | null;
-    /**
-     * The model requested for the task: one chosen at create or on a follow-up (on a profile task too, where it
-     * overrides the profile's), else the agent default's. Null when none was requested. Copied like `agentType`.
+     * The model requested for the task: one chosen at create or on a follow-up, over the profile's `config.model`.
+     * Null when none was requested. Copied wherever `executor` is.
      */
     agentModel: string | null;
     /**
@@ -408,6 +404,11 @@ export interface Job {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
+    /**
+     * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed): its own
+     * field, never a workflow wait. Served by `get()` and `thread()`; null elsewhere and once the task has run.
+     */
+    providerHold: ProviderHold | null;
     /**
      * The thread's recorded publication (036) — the PR identity the publishing verdict
      * landed: repo, PR number and URL, the head branch the task pushed and the base it branched

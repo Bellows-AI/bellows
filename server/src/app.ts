@@ -10,7 +10,7 @@ import { registerOrgExecutorsArea, registerWorkspaceArea } from './areas/executo
 import { registerJobsArea } from './areas/jobs.js';
 import { registerMcpArea } from './areas/mcp.js';
 import { registerMiscArea } from './areas/misc.js';
-import { registerModelSetupArea } from './areas/model-setup.js';
+import { registerProviderSetupArea } from './areas/provider-setup.js';
 import { registerOperatorArea } from './areas/operator.js';
 import { registerOrgArea } from './areas/org.js';
 import { registerRunnerCredentialsArea } from './areas/runner-credentials.js';
@@ -158,7 +158,7 @@ export interface AppDeps {
     attachmentMaxInFlight?: number | undefined;
     /** The single-use upload capabilities; with it the upload-request routes and the capability PUT exist. */
     uploadCapabilities?: UploadCapabilityStore | undefined;
-    /** The provider key check; with it `POST /api/model-setup/verify` exists. main.ts builds it for the deployment mode. */
+    /** The provider key check; with it `POST /api/provider-connections/verify` exists. main.ts builds it for the deployment mode. */
     providerKeys?: ProviderKeys | undefined;
 }
 
@@ -238,7 +238,7 @@ export async function buildApp({
     });
     await registerWorkspaceArea(app, { config, orgs });
     await registerCommerceArea(app, { config, orgs, commercePlanWriter });
-    await registerModelSetupArea(app, { config, orgs, providerKeys, now });
+    await registerProviderSetupArea(app, { config, orgs, providerKeys, now });
     await registerOrgExecutorsArea(app, { config, orgs });
     await registerOrgArea(app, { config, orgs, connectors: notificationConnectors });
     await registerOperatorArea(app, { config, auth, githubRoster, driverCredentials });

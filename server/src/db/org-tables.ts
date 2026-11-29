@@ -6,7 +6,6 @@
  */
 export const ORG_TABLES = [
     'access_token',
-    'agent_default',
     'artifact_chunk',
     'artifact_manifest',
     'attachment_upload',
@@ -49,7 +48,6 @@ export const ORG_TABLES = [
     'job_settle_receipt',
     'job_title_event',
     'metric_point',
-    'model_setup_operation',
     'notification_event',
     'notification_outbox',
     'notification_subscription',
@@ -64,6 +62,7 @@ export const ORG_TABLES = [
     'pr_follow',
     'pr_merge',
     'provider_connection',
+    'provider_setup_operation',
     'session',
     'session_branch',
     'skill',
@@ -73,7 +72,6 @@ export const ORG_TABLES = [
     'thread_expiry',
     'tracked_repo',
     'transcript_tool_event',
-    'user_executor_default',
     'workflow',
     'workflow_round',
     'workflow_wait',

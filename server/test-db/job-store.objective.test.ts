@@ -6,6 +6,7 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
@@ -242,8 +243,8 @@ describe.skipIf(!enabled)('objective mode — database', () => {
 
         it('freezes the cap from the executor at launch: a later edit changes nothing', async () => {
             await sql`
-                insert into executor_profile (org_id, user_id, name, type, config, gate_fix_rounds, position)
-                values (${ORG}, null, 'strict', 'claude-code', '{}'::jsonb, 0, 0)`;
+                insert into executor_profile (org_id, user_id, name, type, config, gate_fix_rounds, position, provider_connection_id)
+                values (${ORG}, null, 'strict', 'claude-code', '{}'::jsonb, 0, 0, ${await testConnection(sql, ORG)})`;
             const created = await store.create('scaffold', null, {
                 repo: null,
                 executor: 'strict',

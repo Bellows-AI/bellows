@@ -9,7 +9,6 @@ For a guided tour of the main ideas, read [Core concepts](/overview/concepts) fi
 
 **Agent.** The coding model that edits your code in a run. In Bellows it is chosen through an [executor](/guides/executors).
 
-**Agent default.** An agent and model saved by an older model setup, so a task can run without an executor profile. **Connect a model** now creates a default executor instead. See [Executors](/guides/executors#choosing-the-model-for-one-task).
 
 **Attachment.** A screenshot, PDF or other file you add to a task or follow-up so the agent can work from it. See [Attachments](/guides/attachments).
 
@@ -47,7 +46,7 @@ For a guided tour of the main ideas, read [Core concepts](/overview/concepts) fi
 
 **Gate filter.** A `filter: true` gate that lets the agent run part of a suite. The value reaches your command as `$GATE_FILTER`. A filtered run never counts as proof. See [Gates](/guides/gates#filters).
 
-**Gate repair.** The rounds inside a run in which the agent gets a gate that failed at its finish, with the output, and keeps working to fix it. The limit is the executor's **Gate repair rounds** setting. See [Gates](/guides/gates#when-a-gate-fails).
+**Gate repair.** The rounds inside a run in which the agent gets a gate that failed at its finish, with the output, and keeps working to fix it. The limit is the executor's gate repair rounds, kept with the profile. See [Gates](/guides/gates#when-a-gate-fails).
 
 ## I
 
@@ -123,4 +122,4 @@ For a guided tour of the main ideas, read [Core concepts](/overview/concepts) fi
 
 ## W
 
-**Workspace.** Your personal scope in Settings, shown as **Workspace** (and **My workspace** for executors). Things set there apply only to you. The task's own checkout is also called its workspace. See [Environment variables and secrets](/guides/env-and-secrets).
+**Workspace.** Your personal scope in Settings, shown as **Workspace**. Things set there apply only to you. The task's own checkout is also called its workspace. See [Environment variables and secrets](/guides/env-and-secrets).

@@ -5,7 +5,7 @@ import { posix } from 'node:path';
 import ts from 'typescript';
 
 /** `server` and `web` load `@factory-ai/core/<entry>` from `core/dist`; each entry is a file in `core/src/entries`. */
-export const CORE_PACKAGE = '@factory-ai/core';
+export const CORE_PACKAGE = '@factory-ai/core/contract';
 const CORE_ENTRIES = 'core/src/entries/';
 
 /** The source file a `@factory-ai/core/<entry>` specifier resolves to, or undefined for any other specifier. */

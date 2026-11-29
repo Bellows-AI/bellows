@@ -1,46 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import {
-    CLAUDE_CODE,
-    EXECUTOR_TYPES,
-    MAX_GATE_FIX_ROUNDS,
-    OPENCODE,
-    RUNNER_MANAGED_KEYS,
-} from '@factory-ai/core/contract';
-import {
-    applyGuidedChoice,
-    guidedChoiceError,
-    guidedFromConfig,
-    guidedKeyOf,
-    guidedProvidersFor,
-} from '../src/workspace/executor-guided.js';
+import { CLAUDE_CODE, EXECUTOR_TYPES, OPENCODE, RUNNER_MANAGED_KEYS } from '@factory-ai/core/contract';
 import {
     EXECUTOR_TYPE_META,
-    GATE_FIX_ROUNDS_HELP,
     MAX_CONFIG_BYTES,
-    NO_CHANGES_REASON,
-    REQUIRED_FIELDS,
-    SAVE_HINTS,
     composerExecutorOptions,
     executorChoiceId,
     executorChoiceOf,
-    executorDraftChanges,
-    executorEditorView,
     executorSavedMessage,
     executorTypeLabel,
     formatConfig,
-    initialExecutorDraft,
     locateJsonError,
     mergeExecutors,
     parseExecutorConfig,
-    readModel,
     runnerManagedSettings,
-    saveUnavailableReason,
     tokenizeJson,
-    validateExecutorDraft,
     validateExecutorName,
-    validateGateFixRounds,
     withModel,
-    type ExecutorDraft,
     type ExecutorRow,
     type ValidExecutor,
 } from '../src/workspace/executors.js';
@@ -129,14 +104,7 @@ describe('locateJsonError', () => {
     });
 });
 
-describe('readModel / withModel', () => {
-    it('reads a missing model as the runner default, a string as custom, anything else as unsupported', () => {
-        expect(readModel({})).toEqual({ kind: 'default' });
-        expect(readModel({ model: 'sonnet' })).toEqual({ kind: 'custom', model: 'sonnet' });
-        expect(readModel({ model: 5 })).toEqual({ kind: 'unsupported' });
-        expect(readModel({ model: {} })).toEqual({ kind: 'unsupported' });
-    });
-
+describe('withModel', () => {
     it('sets a model, replacing it in place and keeping every other key and its order', () => {
         expect(withModel({}, 'sonnet')).toEqual({ model: 'sonnet' });
         const next = withModel({ a: 1, model: 'x', b: { deep: [true] } }, 'y');
@@ -216,195 +184,6 @@ describe('validateExecutorName', () => {
     });
 });
 
-describe('initialExecutorDraft', () => {
-    it('opens an add blank, on the first agent, with every agent inheriting', () => {
-        const draft = initialExecutorDraft(undefined);
-        expect(draft.name).toBe('');
-        expect(draft.type).toBe(EXECUTOR_TYPES[0]);
-        for (const type of EXECUTOR_TYPES) {
-            expect(draft.configs[type]).toBe('{}');
-            expect(draft.customModel[type]).toBe(false);
-        }
-        expect(draft.gateFixRounds).toBe('');
-    });
-
-    it('seeds an edit from the row, on its own agent only', () => {
-        const row: ExecutorRow = {
-            name: 'oc',
-            type: OPENCODE,
-            config: { model: 'anthropic/x', extra: 1 },
-            gateFixRounds: 2,
-        };
-        const draft = initialExecutorDraft(row);
-        expect(draft.type).toBe(OPENCODE);
-        expect(JSON.parse(draft.configs[OPENCODE])).toEqual(row.config);
-        expect(draft.configs[CLAUDE_CODE]).toBe('{}');
-        expect(draft.customModel[OPENCODE]).toBe(true);
-        expect(draft.customModel[CLAUDE_CODE]).toBe(false);
-        expect(draft.gateFixRounds).toBe('2');
-    });
-});
-
-describe('validateExecutorDraft', () => {
-    const draft = (patch: Partial<ExecutorDraft> = {}): ExecutorDraft => ({
-        ...initialExecutorDraft(undefined),
-        name: 'Code review',
-        ...patch,
-    });
-
-    it('saves a name and an agent alone as the inherited configuration', () => {
-        expect(validateExecutorDraft(draft(), [], null)).toEqual({
-            ok: true,
-            value: { name: 'Code review', type: CLAUDE_CODE, config: {}, gateFixRounds: 3, runnerClass: null },
-        });
-    });
-
-    it('carries only the active agent’s configuration', () => {
-        const base = draft();
-        const result = validateExecutorDraft(
-            { ...base, type: OPENCODE, configs: { [CLAUDE_CODE]: '{"a":1}', [OPENCODE]: '{"b":2}' } },
-            [],
-            null
-        );
-        expect(result.ok && result.value.config).toEqual({ b: 2 });
-    });
-
-    it('attributes each failure to its field', () => {
-        const cases: [ExecutorDraft, string][] = [
-            [draft({ name: '' }), 'name'],
-            [draft({ name: 'main' }), 'name'],
-            [draft({ configs: { [CLAUDE_CODE]: '{ a: }', [OPENCODE]: '{}' } }), 'config'],
-            [draft({ configs: { [CLAUDE_CODE]: '{"model":5}', [OPENCODE]: '{}' } }), 'model'],
-            [draft({ customModel: { [CLAUDE_CODE]: true, [OPENCODE]: false } }), 'model'],
-            [draft({ gateFixRounds: '11' }), 'rounds'],
-        ];
-        for (const [input, field] of cases) {
-            const result = validateExecutorDraft(input, [validRow()], null);
-            expect(result.ok, field).toBe(false);
-            if (!result.ok) expect(result.field).toBe(field);
-        }
-    });
-
-    it('covers every executor type in REQUIRED_FIELDS, requiring nothing today', () => {
-        // The exhaustiveness guard: a new EXECUTOR_TYPES entry must declare its requirements,
-        // even if the answer is "none", or this record stops compiling.
-        for (const type of EXECUTOR_TYPES) expect(REQUIRED_FIELDS[type]).toEqual([]);
-    });
-
-    it('trims the name it keeps and carries the parsed round limit', () => {
-        const result = validateExecutorDraft(draft({ name: '  main  ', gateFixRounds: '7' }), [], null);
-        expect(result.ok && result.value.name).toBe('main');
-        expect(result.ok && result.value.gateFixRounds).toBe(7);
-    });
-});
-
-describe('executorDraftChanges', () => {
-    const row: ExecutorRow = { ...validRow(), config: { model: 'sonnet', keep: 1 } };
-    const baseline = initialExecutorDraft(row);
-
-    it('reports an untouched edit as unchanged', () => {
-        expect(executorDraftChanges(baseline, baseline)).toEqual({ payloadChanged: false, anyChanged: false });
-    });
-
-    it('does not count formatting alone as a saveable change', () => {
-        const next = { ...baseline, configs: { ...baseline.configs, [CLAUDE_CODE]: '{"keep":1,"model":"sonnet"}' } };
-        expect(executorDraftChanges(baseline, next).payloadChanged).toBe(false);
-        expect(executorDraftChanges(baseline, next).anyChanged).toBe(true);
-    });
-
-    it('counts a rename, a type switch and a rounds edit as saveable', () => {
-        expect(executorDraftChanges(baseline, { ...baseline, name: 'other' }).payloadChanged).toBe(true);
-        expect(executorDraftChanges(baseline, { ...baseline, type: OPENCODE }).payloadChanged).toBe(true);
-        expect(executorDraftChanges(baseline, { ...baseline, gateFixRounds: '4' }).payloadChanged).toBe(true);
-    });
-
-    it('counts an edit to the other agent’s draft as unsaved work, not a saveable change', () => {
-        const next = { ...baseline, configs: { ...baseline.configs, [OPENCODE]: '{"model":"a/b"}' } };
-        expect(executorDraftChanges(baseline, next)).toEqual({ payloadChanged: false, anyChanged: true });
-    });
-
-    it('treats an invalid draft as changed', () => {
-        const next = { ...baseline, configs: { ...baseline.configs, [CLAUDE_CODE]: '{' } };
-        expect(executorDraftChanges(baseline, next).payloadChanged).toBe(true);
-    });
-});
-
-describe('executorEditorView', () => {
-    const view = (draft: ExecutorDraft, nameTouched = false) =>
-        executorEditorView({
-            draft,
-            baseline: initialExecutorDraft(undefined),
-            existing: [validRow()],
-            editing: null,
-            nameTouched,
-        });
-
-    it('holds a blank name back until the field has been left, but still explains the disabled save', () => {
-        const blank = initialExecutorDraft(undefined);
-        expect(view(blank).nameError).toBeNull();
-        expect(view(blank).unavailable).toBe(SAVE_HINTS.name);
-        expect(view(blank, true).nameError).toBe('Give the executor a name.');
-    });
-
-    it('shows a duplicate beside the name before any save', () => {
-        expect(view({ ...initialExecutorDraft(undefined), name: 'main' }).nameError).toMatch(/already exists/);
-    });
-
-    it('reports an unparseable configuration as the JSON’s error, never the model’s', () => {
-        const draft = {
-            ...initialExecutorDraft(undefined),
-            name: 'x',
-            configs: { [CLAUDE_CODE]: '{', [OPENCODE]: '{}' },
-        };
-        const result = view(draft);
-        expect(result.parsed.ok).toBe(false);
-        expect(result.jsonError).toMatch(/^Not valid JSON/);
-        expect(result.modelError).toBeNull();
-        expect(result.managed).toEqual([]);
-    });
-
-    it('reads a non-text model as unsupported, and names runner-managed keys', () => {
-        const draft = {
-            ...initialExecutorDraft(undefined),
-            name: 'x',
-            configs: { [CLAUDE_CODE]: '{"model":5,"hooks":{}}', [OPENCODE]: '{}' },
-        };
-        const result = view(draft);
-        expect(result.modelUnsupported).toBe(true);
-        expect(result.modelError).toBeNull();
-        expect(result.managed).toEqual(['hooks']);
-        expect(result.unavailable).toBe(SAVE_HINTS.model);
-    });
-});
-
-describe('saveUnavailableReason', () => {
-    const ok = {
-        ok: true as const,
-        value: { name: 'x', type: CLAUDE_CODE, config: {}, gateFixRounds: 3, runnerClass: null },
-    };
-
-    it('points an invalid draft at its field, without repeating the error shown beside it', () => {
-        for (const field of ['name', 'model', 'config', 'rounds'] as const) {
-            const hint = saveUnavailableReason({ ok: false, error: 'the field’s own error', field }, true, false);
-            expect(hint, field).toBe(SAVE_HINTS[field]);
-            expect(hint, field).not.toBe('the field’s own error');
-        }
-        // What lives in the collapsed Advanced section says so, or the reader would not find it.
-        expect(SAVE_HINTS.config).toMatch(/Advanced configuration/);
-        expect(SAVE_HINTS.rounds).toMatch(/Advanced configuration/);
-    });
-
-    it('says an unchanged edit has nothing to save', () => {
-        expect(saveUnavailableReason(ok, false, true)).toBe(NO_CHANGES_REASON);
-    });
-
-    it('answers null when the draft can be saved', () => {
-        expect(saveUnavailableReason(ok, true, true)).toBeNull();
-        // An add is always a change: the list does not have the row yet.
-        expect(saveUnavailableReason(ok, false, false)).toBeNull();
-    });
-});
-
 describe('tokenizeJson', () => {
     it('is lossless on valid, invalid and empty text', () => {
         for (const text of ['', '{\n  "a": [1, true, null]\n}', '{ a: "unterminated', '  \t\n']) {
@@ -457,29 +236,8 @@ describe('executorSavedMessage', () => {
     });
 });
 
-describe('validateGateFixRounds', () => {
-    it('parses a bounded nonnegative integer and defaults a blank field to 3', () => {
-        expect(validateGateFixRounds('')).toEqual({ ok: true, value: 3 });
-        expect(validateGateFixRounds('   ')).toEqual({ ok: true, value: 3 });
-        expect(validateGateFixRounds('0')).toEqual({ ok: true, value: 0 });
-        expect(validateGateFixRounds('3')).toEqual({ ok: true, value: 3 });
-        expect(validateGateFixRounds(' 10 ')).toEqual({ ok: true, value: 10 });
-    });
-
-    it('rejects out-of-range, fractional, and non-numeric input', () => {
-        for (const raw of ['11', `${MAX_GATE_FIX_ROUNDS + 1}`, '-1', '2.5', 'three', '1e2']) {
-            expect(validateGateFixRounds(raw).ok, raw).toBe(false);
-        }
-    });
-
-    it('carries help copy that says what the setting does', () => {
-        expect(GATE_FIX_ROUNDS_HELP).toMatch(/gate/i);
-        expect(GATE_FIX_ROUNDS_HELP).toMatch(/0.*off|off.*0/i);
-    });
-});
-
 describe('EXECUTOR_TYPE_META', () => {
-    // The exhaustiveness guard, same shape as the REQUIRED_FIELDS one: a new EXECUTOR_TYPES entry
+    // The exhaustiveness guard: a new EXECUTOR_TYPES entry
     // must declare its label, helps and model example, or this record stops compiling.
     it('covers every executor type', () => {
         for (const type of EXECUTOR_TYPES) expect(type in EXECUTOR_TYPE_META).toBe(true);
@@ -523,6 +281,7 @@ describe('mergeExecutors', () => {
         config: { model: 'sonnet' },
         gateFixRounds: 3,
         runnerClass: null,
+        providerConnectionId: 'conn-1',
     };
     const second: ValidExecutor = {
         name: 'oc',
@@ -530,6 +289,7 @@ describe('mergeExecutors', () => {
         config: { model: 'x' },
         gateFixRounds: 1,
         runnerClass: null,
+        providerConnectionId: 'conn-1',
     };
     const firstRow: ExecutorRow = { ...first };
     const secondRow: ExecutorRow = { ...second };
@@ -537,6 +297,17 @@ describe('mergeExecutors', () => {
     it('appends a new executor and preserves order', () => {
         const result = mergeExecutors([firstRow], null, second);
         expect(result).toEqual({ ok: true, value: [firstRow, secondRow] });
+    });
+
+    it('carries a migration-suspended row back untouched while another row is added', () => {
+        const stuck: ExecutorRow = {
+            ...firstRow,
+            id: 'id-stuck',
+            suspended: true,
+            providerConnectionId: null,
+        };
+        const result = mergeExecutors([stuck], null, second);
+        expect(result).toEqual({ ok: true, value: [stuck, secondRow] });
     });
 
     it('replaces the edited row, matched by its original name, keeping its position', () => {
@@ -548,6 +319,7 @@ describe('mergeExecutors', () => {
             config: {},
             gateFixRounds: 3,
             runnerClass: null,
+            providerConnectionId: 'conn-1',
         };
         const result = mergeExecutors([firstRow, secondRow], 'main', renamed);
         expect(result).toEqual({ ok: true, value: [{ ...renamed }, secondRow] });
@@ -570,6 +342,7 @@ describe('mergeExecutors', () => {
             config: { model: 'opus' },
             gateFixRounds: 5,
             runnerClass: null,
+            providerConnectionId: 'conn-1',
         };
         const result = mergeExecutors([firstRow, secondRow], 'main', changed);
         expect(result.ok && result.value[0]?.gateFixRounds).toBe(5);
@@ -582,6 +355,7 @@ describe('mergeExecutors', () => {
             config: { model: 'opus' },
             gateFixRounds: 3,
             runnerClass: null,
+            providerConnectionId: 'conn-1',
         };
         const result = mergeExecutors([firstRow, secondRow], 'main', changed);
         expect(result).toEqual({ ok: true, value: [{ ...changed }, secondRow] });
@@ -683,6 +457,7 @@ describe('mergeExecutors — suspension (issue 440)', () => {
         config: { model: 'x' },
         gateFixRounds: 3,
         runnerClass: null,
+        providerConnectionId: 'conn-1',
     };
 
     it('keeps a suspended row suspended through an edit and a rename', () => {
@@ -694,142 +469,5 @@ describe('mergeExecutors — suspension (issue 440)', () => {
         const active: ExecutorRow = { name: 'main', type: 'claude-code', config: {}, gateFixRounds: 3 };
         const result = mergeExecutors([active], 'main', edited);
         expect(result.ok && result.value[0]).not.toHaveProperty('suspended');
-    });
-});
-
-describe('the guided provider step', () => {
-    it('offers each agent the providers its key runs on, in catalog order', () => {
-        expect(guidedProvidersFor(CLAUDE_CODE)).toEqual(['anthropic', 'openrouter', 'litellm']);
-        expect(guidedProvidersFor(OPENCODE)).toEqual([
-            'anthropic',
-            'openrouter',
-            'openai',
-            'litellm',
-            'openai-compatible',
-        ]);
-    });
-
-    it('generates the configuration the guided fields describe, key verbatim', () => {
-        expect(
-            applyGuidedChoice(CLAUDE_CODE, {
-                provider: 'anthropic',
-                key: { kind: 'key', value: 'sk' },
-                baseUrl: '',
-                model: 'sonnet',
-            })
-        ).toEqual({
-            model: 'sonnet',
-            env: { ANTHROPIC_API_KEY: 'sk' },
-        });
-        expect(
-            applyGuidedChoice(OPENCODE, {
-                provider: 'openai-compatible',
-                key: { kind: 'reference', name: 'GATEWAY_KEY' },
-                baseUrl: 'https://vllm.internal:8000/v1',
-                model: 'llama-3',
-            })
-        ).toEqual({
-            model: 'vllm-internal/llama-3',
-            provider: {
-                'vllm-internal': expect.objectContaining({
-                    npm: '@ai-sdk/openai-compatible',
-                    options: { baseURL: 'https://vllm.internal:8000/v1', apiKey: '{env:GATEWAY_KEY}' },
-                }),
-            },
-        });
-        expect(guidedKeyOf({ kind: 'reference', name: ' K ' })).toBe('{env:K}');
-        expect(guidedKeyOf({ kind: 'none' })).toBe('');
-    });
-
-    it('reads a generated configuration back into the guided fields, marker and reference included', () => {
-        const generated = applyGuidedChoice(OPENCODE, {
-            provider: 'openai-compatible',
-            key: { kind: 'key', value: 'stored-credential:abc' },
-            baseUrl: 'https://vllm.internal/v1',
-            model: 'llama-3',
-        });
-        expect(guidedFromConfig(OPENCODE, generated)).toEqual({
-            provider: 'openai-compatible',
-            key: { kind: 'key', value: 'stored-credential:abc' },
-            baseUrl: 'https://vllm.internal/v1',
-            model: 'llama-3',
-        });
-
-        const claude = {
-            model: 'sonnet',
-            env: { ANTHROPIC_API_KEY: 'stored-credential:x', ANTHROPIC_BASE_URL: 'https://p.example' },
-        };
-        expect(guidedFromConfig(CLAUDE_CODE, claude)).toEqual({
-            provider: 'litellm',
-            key: { kind: 'key', value: 'stored-credential:x' },
-            baseUrl: 'https://p.example',
-            model: 'sonnet',
-        });
-
-        const opencodeLitellm = {
-            model: 'anthropic/sonnet',
-            provider: { anthropic: { options: { apiKey: 'sk', baseURL: 'https://p.example' } } },
-        };
-        expect(guidedFromConfig(OPENCODE, opencodeLitellm)).toEqual({
-            provider: 'litellm',
-            key: { kind: 'key', value: 'sk' },
-            baseUrl: 'https://p.example',
-            model: 'sonnet',
-        });
-
-        // Not a guided shape: several provider blocks, no model, an unknown block.
-        expect(guidedFromConfig(OPENCODE, { model: 'm', provider: { a: {}, b: {} } })).toBeNull();
-        expect(guidedFromConfig(OPENCODE, {})).toBeNull();
-        expect(
-            guidedFromConfig(OPENCODE, { model: 'm', provider: { mystery: { options: { apiKey: 'k' } } } })
-        ).toBeNull();
-    });
-
-    it('names what a guided choice still needs, per provider', () => {
-        const base = { provider: 'openai-compatible', baseUrl: '', model: '', key: { kind: 'none' } } as const;
-        expect(guidedChoiceError(base)).toBe('Enter a model identifier to continue.');
-        expect(guidedChoiceError({ ...base, model: 'llama' })).toBe('Enter the endpoint base URL to continue.');
-        expect(guidedChoiceError({ ...base, model: 'llama', baseUrl: 'https://v.example/v1' })).toBe(
-            'Paste a key or name a secret to continue.'
-        );
-        expect(
-            guidedChoiceError({
-                ...base,
-                model: 'llama',
-                baseUrl: 'https://v.example/v1',
-                key: { kind: 'reference', name: '' },
-            })
-        ).toBe('Enter the name of the secret to use.');
-        expect(
-            guidedChoiceError({
-                ...base,
-                model: 'llama',
-                baseUrl: 'https://v.example/v1',
-                key: { kind: 'reference', name: 'K' },
-            })
-        ).toBeNull();
-        expect(guidedChoiceError({ ...base, provider: 'litellm', model: 'sonnet' })).toBe(
-            'Enter the proxy URL to continue.'
-        );
-        expect(
-            guidedChoiceError({ ...base, provider: 'litellm', model: 'sonnet', baseUrl: 'https://p.example' })
-        ).toBeNull();
-        // A built-in provider needs no key of its own: the connected one runs the task.
-        expect(guidedChoiceError({ ...base, provider: 'anthropic', model: 'sonnet' })).toBeNull();
-    });
-
-    it('a draft whose guided choice is unfinished is refused at the guided field', () => {
-        const draft: ExecutorDraft = {
-            ...initialExecutorDraft(undefined),
-            name: 'main',
-            guided: {
-                'claude-code': null,
-                opencode: { provider: 'openai-compatible', key: { kind: 'none' }, baseUrl: '', model: '' },
-            },
-        };
-        draft.type = OPENCODE;
-        const refused = validateExecutorDraft(draft, [], null);
-        expect(refused).toEqual({ ok: false, error: 'Enter a model identifier to continue.', field: 'guided' });
-        expect(SAVE_HINTS.guided).toBe('Finish the provider settings to save.');
     });
 });

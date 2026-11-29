@@ -60,7 +60,6 @@ export function job(overrides: Partial<Job> = {}): Job {
         repo: null,
         executor: null,
         executorScope: 'user',
-        agentType: null,
         agentModel: null,
         resolvedModel: null,
         workflowName: null,
@@ -87,6 +86,7 @@ export function job(overrides: Partial<Job> = {}): Job {
         waitReason: null,
         waitingSince: null,
         waitTerminalReason: null,
+        providerHold: null,
         questions: [],
         connections: [],
         bindingRevision: 0,
@@ -262,7 +262,7 @@ export const renderHeader = ({
     viewer = ANONYMOUS_VIEWER,
 }: HeaderArgs = {}) =>
     renderToStaticMarkup(
-        <>
+        <MemoryRouter>
             <TaskHeader jobs={jobs} />
             {jobs !== null && jobs.length > 0 ? (
                 <TaskControls
@@ -277,7 +277,7 @@ export const renderHeader = ({
                     onRenameRequest={() => {}}
                 />
             ) : null}
-        </>
+        </MemoryRouter>
     );
 
 export const NO_TOKENS: Tokens = { input: null, output: null, cacheRead: null, cacheCreation: null };
