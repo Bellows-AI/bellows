@@ -3,10 +3,10 @@ import type { AppConfig } from '../src/config.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { OrgRegistry, OrgRuntime } from '../src/orgs.js';
-import { type RepoSource, staticRepoSource } from '../src/github/repo-source.js';
-import { createStatsService } from '../src/stats-service.js';
+import type { RepoSource } from '../src/github/repo-source.js';
+import type { StatsService } from '../src/stats-service.js';
+import type { TelemetryClient } from '../src/telemetry/client.js';
 import { testConfig } from './helpers-config.js';
-import { stubTelemetryClient, type TelemetryStub } from './helpers-telemetry.js';
 
 /**
  * A sparse stand-in for the one concern of the job store a route under test calls, handed to a
@@ -17,16 +17,38 @@ export function jobStoreSlice<Slice extends Partial<JobStore>>(stub: { [K in key
     return stub as unknown as JobStore;
 }
 
+/** A stand-in for a collaborator the test never reads: touching any member fails the test naming it. */
+function notExercised<T extends object>(what: string): T {
+    return new Proxy({} as T, {
+        get: (_, member) => {
+            throw new Error(`${what}.${String(member)} is not exercised by this test: pass it, or use statsRegistry`);
+        },
+    });
+}
+
+const noRepos: RepoSource = {
+    snapshot: () => [],
+    snapshotNames: () => [],
+    list: async () => [],
+    detail: async () => ({ repos: [], installation: null, error: null }),
+    lastError: () => null,
+    fetchedAt: () => 0,
+    invalidate: () => {},
+};
+
 /**
  * A registry that answers for EVERY org id with one runtime — the single-org shape most route
  * tests want. Tests that need a specific org to exist pass `orgsFor` here or use `harness`.
+ *
+ * It loads no stats service or telemetry: the repo list defaults to empty and `telemetry` and `service` fail loudly
+ * when read. A test that serves stats passes them, or builds the registry with `statsRegistry`.
  */
 export function staticRegistry(
     parts: {
         config?: AppConfig;
         repos?: RepoSource;
-        telemetry?: TelemetryStub;
-        service?: ReturnType<typeof createStatsService>;
+        telemetry?: TelemetryClient;
+        service?: StatsService;
         jobs?: OrgRuntime['jobs'];
         artifacts?: OrgRuntime['artifacts'];
         workflows?: OrgRuntime['workflows'];
@@ -58,13 +80,11 @@ export function staticRegistry(
     } = {}
 ): OrgRegistry {
     const config = parts.config ?? testConfig();
-    const telemetry = parts.telemetry ?? stubTelemetryClient();
-    const repos = parts.repos ?? staticRepoSource([]);
     const runtime: OrgRuntime = {
         orgId: LOCAL_ORG_ID,
-        repos,
-        telemetry,
-        service: parts.service ?? createStatsService({ config, repos, telemetry }),
+        repos: parts.repos ?? noRepos,
+        telemetry: parts.telemetry ?? notExercised<TelemetryClient>('telemetry'),
+        service: parts.service ?? notExercised<StatsService>('service'),
         jobs: parts.jobs,
         artifacts: parts.artifacts,
         workflows: parts.workflows,
