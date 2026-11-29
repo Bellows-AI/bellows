@@ -98,7 +98,16 @@ Every profile runs on one **provider** — a named model key with its endpoint, 
 - Saving a profile on another provider checks its model: a model that clearly belongs to another provider (for example `anthropic/…` on an OpenAI provider) is refused until you choose a model for the new provider. A model Bellows cannot place is kept; an unreachable model list never rejects one.
 - A provider alone is a model credential: a profile that runs on one needs no model key in the environment, in Bellows Cloud too.
 - A provider's key and endpoint travel together. A provider on its default endpoint never picks up a custom endpoint set elsewhere, and the keys, endpoints and routing settings it replaces are not passed to the task. Settings you paste into the profile's configuration are applied last and still win; that is deliberate, so a pasted endpoint or key overrides the provider.
-- A provider that executors still run on cannot be removed. The refusal names the executors you can see and says only that others exist when you can't see them; remove or move the executors first.
+- **Remove** on a provider that executors still run on lists them (your default and the organization default are marked) and offers **Move them to**: another provider that can run, that your executors' scope may use (an organization executor needs an organization provider) and that runs every one of their agents. **Move and remove** moves them and deletes the provider in one step, and an executor whose model the new provider does not list takes its first model, so review them after. With no such provider the dialog says so and offers only **Cancel**. If Bellows cannot read the target's models it moves nothing, says so and offers **Retry**. Executors you can't see that also use the provider move with them.
+
+### A provider that can't run
+
+A provider can stop running tasks while keeping its key. Its card shows a warning pill and a sentence:
+
+- **Deactivated**: its owner, or an admin for an organization provider, chose **Deactivate** in the provider's actions. The confirmation names the executors that stop and warns when a default is among them. **Reactivate**, in the card or the actions, gives everything back; the key is kept throughout.
+- **Not allowed**: this deployment refuses the provider for your organization, for example a Claude subscription token where subscriptions are not accepted. There is nothing to reactivate; move its executors to an API-key provider.
+
+The executors on it stay listed, greyed out with a **Can't run** pill, and **Make my default** and **Make organization default** are disabled with the reason. A new task that names one is refused, a queued one waits ("Waiting: provider … is deactivated" on the task) until the provider is back or the executor moves, and a running one finishes. If a default is on the provider, its card turns amber: tasks that name no executor are refused until you fix the provider or pick another default. **Edit** on such an executor explains why and asks for another provider; the **Provider** list shows unavailable providers greyed out with their reason, and saving moves the executor.
 
 ### Advanced configuration
 

@@ -2,6 +2,7 @@ import type { ProviderConnectionMeta } from '@factory-ai/core';
 import type { Session } from '../api/useSession.js';
 import type { UseWorkspace, WorkspacePayload } from '../api/useWorkspace.js';
 import { AddProviderDialog } from './AddProviderDialog.js';
+import { DeactivateConfirm } from './DeactivateConfirm.js';
 import { EditProviderDialog } from './EditProviderDialog.js';
 import { ExecutorDialog } from './ExecutorDialog.js';
 import { type ExecutorRowView, providerGroups } from './provider-groups.js';
@@ -13,6 +14,7 @@ export type ProviderDialog =
     | { kind: 'edit-provider'; connection: ProviderConnectionMeta }
     | { kind: 'replace-key'; connection: ProviderConnectionMeta }
     | { kind: 'remove-provider'; connection: ProviderConnectionMeta }
+    | { kind: 'deactivate-provider'; connection: ProviderConnectionMeta }
     | { kind: 'executor'; connectionId?: string; editing?: ExecutorRowView };
 
 /**
@@ -45,6 +47,7 @@ export function ProviderDialogs({
     onSaved: (message: string) => void;
 }) {
     const removal = dialog?.kind === 'remove-provider' ? dialog.connection : null;
+    const deactivation = dialog?.kind === 'deactivate-provider' ? dialog.connection : null;
     const onRemoved = (message: string) => {
         onSaved(message);
         onClose();
@@ -80,8 +83,15 @@ export function ProviderDialogs({
                 onClose={onClose}
                 onSaved={onSaved}
             />
+            <DeactivateConfirm
+                connection={deactivation}
+                executors={deactivation ? executorsOn(deactivation.id) : []}
+                onClose={onClose}
+                onDone={onSaved}
+            />
             <RemoveProviderDialog
                 connection={removal}
+                connections={connections}
                 executors={removal ? executorsOn(removal.id) : []}
                 onClose={onClose}
                 onRemoved={onRemoved}

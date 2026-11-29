@@ -1,5 +1,12 @@
-import type { ProviderConnectionMeta, ProviderConnectionScope } from '@factory-ai/core';
+import type {
+    CantRun,
+    ExecutorType,
+    ProviderCantRunReason,
+    ProviderConnectionMeta,
+    ProviderConnectionScope,
+} from '@factory-ai/core';
 import type { OrgExecutor, WorkspaceExecutor, WorkspacePayload } from '../api/useWorkspace.js';
+import { providerAgents } from './providers.js';
 
 /**
  * The providers page's view model, derived from `/api/workspace` and `/api/provider-connections`: the list grouped by
@@ -30,6 +37,10 @@ export interface ExecutorRowView {
     model: string | null;
     mine: boolean;
     orgDefault: boolean;
+    /** Why its provider cannot run a task, or null; the poll's own answer. */
+    cantRun: CantRun | null;
+    /** The provider's name as the poll carries it, for a sentence about it; null when the member cannot see it. */
+    providerName: string | null;
 }
 
 /** A provider card and the executors on it. The unattached group has no connection. */
@@ -55,6 +66,8 @@ function personalView(row: WorkspaceExecutor, mine: string | null): ExecutorRowV
         model: row.model ?? null,
         mine: row.id === mine,
         orgDefault: false,
+        cantRun: row.cantRun ?? null,
+        providerName: row.providerConnectionName ?? null,
     };
 }
 
@@ -70,6 +83,8 @@ function orgView(row: OrgExecutor, mine: string | null, org: string | null): Exe
         model: row.model ?? null,
         mine: row.id === mine,
         orgDefault: row.id === org,
+        cantRun: row.cantRun ?? null,
+        providerName: row.providerConnectionName ?? null,
     };
 }
 
@@ -113,13 +128,44 @@ export const isEmptySetup = (workspace: WorkspacePayload | null, connections: re
 /** Whether the member may change a row or provider of this scope: their own, or the organization's as an admin. */
 export const canManage = (scope: ProviderConnectionScope, admin: boolean): boolean => scope === 'personal' || admin;
 
-/**
- * The state pills of a provider card. Today none: a provider that cannot run (deactivated, not allowed) is the next
- * slice's, and this is the one place its pills are decided.
- */
-export function providerStatePills(_connection: ProviderConnectionMeta): readonly string[] {
-    return [];
+const CANT_RUN_PILL: Record<ProviderCantRunReason, string> = { deactivated: 'Deactivated', not_allowed: 'Not allowed' };
+
+/** The pill an executor row of a provider that cannot run wears. */
+export const CANT_RUN_EXECUTOR_PILL = 'Can’t run';
+
+/** The state pills of a provider card: why it cannot run, the one place that is decided. A missing `cantRun` can run. */
+export function providerStatePills(connection: ProviderConnectionMeta): readonly string[] {
+    return connection.cantRun ? [CANT_RUN_PILL[connection.cantRun.reason]] : [];
 }
+
+/** What a card says under a provider that cannot run, before the executors table. */
+export function cantRunSentence(connection: ProviderConnectionMeta, reason: ProviderCantRunReason): string {
+    if (reason === 'not_allowed') return 'Not allowed on this deployment for your organization.';
+    return connection.scope === 'org' ? 'Deactivated by an admin. The key is kept.' : 'Deactivated. The key is kept.';
+}
+
+/** What a provider that cannot run does to its executors, said under its sentence. */
+export const CANT_RUN_EFFECT =
+    'Its executors can’t run: a new task naming one is refused, a queued one waits until the provider is back or its executor moves to another provider, and a running one finishes.';
+export const NOT_ALLOWED_FIX = 'Move its executors to an API-key provider.';
+
+/** The one reason-to-words map: every sentence, label and menu reason says a provider is this. */
+export const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
+    deactivated: 'deactivated',
+    not_allowed: 'not allowed',
+};
+
+/** "provider X is deactivated": the cause a refusal, a disabled action and a default card each say. */
+export const cantRunCause = (name: string | null, reason: ProviderCantRunReason): string =>
+    `${name === null ? 'its provider' : `provider ${name}`} is ${CANT_RUN_WORD[reason]}`;
+
+/** The amber default card's sentence. */
+export const cantRunDefaultNote = (name: string | null, reason: ProviderCantRunReason): string =>
+    `Can’t run: ${cantRunCause(name, reason)}. Tasks that name no executor are refused until you fix it or pick another default.`;
+
+/** Whether a provider's own owner (or an admin, for an org row) may deactivate it: not one the deployment refuses. */
+export const canDeactivate = (connection: ProviderConnectionMeta, admin: boolean): boolean =>
+    canManage(connection.scope, admin) && connection.cantRun?.reason !== 'not_allowed';
 
 /** What a row without a configured model says: it runs on the agent's own default. */
 export const AGENT_DEFAULT_LABEL = 'Agent default';
@@ -128,24 +174,39 @@ export const AGENT_DEFAULT_LABEL = 'Agent default';
 export const endpointLabel = (connection: ProviderConnectionMeta): string => connection.baseUrl ?? 'default endpoint';
 
 /**
- * How removing a provider goes: a plain confirmation when no executor runs on it, a refusal naming them when some do.
- * The one place that decides it — the move-and-remove branch for a provider in use extends it.
+ * How removing a provider goes: a plain confirmation when no executor runs on it, a move of them to another provider
+ * when some do. The one place that decides it.
  */
-export type RemoveBranch = 'confirm' | 'blocked';
+export type RemoveBranch = 'confirm' | 'move';
 export const removeBranchOf = (executors: readonly unknown[]): RemoveBranch =>
-    executors.length === 0 ? 'confirm' : 'blocked';
+    executors.length === 0 ? 'confirm' : 'move';
+
+/**
+ * The providers a removed provider's executors may move to: another provider that can run, an organization one when any
+ * executor is the organization's, and one that runs every executor's agent. The server judges the same and answers 409.
+ */
+export function moveTargets(
+    source: ProviderConnectionMeta,
+    executors: readonly ExecutorRowView[],
+    connections: readonly ProviderConnectionMeta[]
+): ProviderConnectionMeta[] {
+    const needsOrg = executors.some((row) => row.scope === 'org');
+    return connections.filter(
+        (target) =>
+            target.id !== source.id &&
+            !target.cantRun &&
+            (!needsOrg || target.scope === 'org') &&
+            executors.every((row) => providerAgents(target.provider).includes(row.type as ExecutorType))
+    );
+}
 
 const UNUSABLE_DEFAULT_CAUSE = {
     suspended: 'suspended',
     missing: 'not available',
-    provider_deactivated: 'unavailable: its provider is deactivated',
-    provider_not_allowed: 'unavailable: its provider is not allowed for this organization',
 } as const;
 const UNUSABLE_DEFAULT_FIX = {
     suspended: 'you resume it or choose another default',
     missing: 'you choose another default',
-    provider_deactivated: 'the provider is reactivated or you choose another default',
-    provider_not_allowed: 'you choose another default',
 } as const;
 
 /** Why a configured default cannot run, in words: the executor's own state or its provider's, and what fixes it. */

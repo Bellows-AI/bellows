@@ -171,13 +171,19 @@ function session(board: SettingsBoard): Session {
     };
 }
 
+/** `unusable` for a configured default whose provider cannot run, as the poll words it. */
+function unusableOf(board: SettingsBoard, row: { providerConnectionId?: string | null }) {
+    const reason = board.providerConnections.find((c) => c.id === row.providerConnectionId)?.cantRun?.reason;
+    return reason ? { unusable: `provider_${reason}` as const } : {};
+}
+
 /** The configured default (the member's, else the organization's), else the server's fallback: the first active personal profile, else the first active org one. */
 function defaultExecutor(board: SettingsBoard) {
     for (const id of [board.myDefaultId, board.orgDefaultId]) {
         const personal = board.executors.find((row) => row.id === id);
-        if (personal) return { scope: 'user' as const, name: personal.name };
+        if (personal) return { scope: 'user' as const, name: personal.name, ...unusableOf(board, personal) };
         const org = board.orgExecutors.find((row) => row.id === id);
-        if (org) return { scope: 'org' as const, name: org.name };
+        if (org) return { scope: 'org' as const, name: org.name, ...unusableOf(board, org) };
     }
     const personal = board.executors.find((row) => !row.suspended);
     if (personal) return { scope: 'user' as const, name: personal.name };
@@ -199,6 +205,7 @@ function connectionFields(board: SettingsBoard, providerConnectionId: string | n
               providerConnectionName: found.name,
               providerConnectionProvider: found.provider,
               providerConnectionScope: found.scope,
+              cantRun: found.cantRun,
           }
         : {};
 }
@@ -320,7 +327,7 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
     return subscriptionRoutes(board, path, method, body);
 }
 
-const CONNECTION_PATH = /^\/api\/provider-connections(?:\/([^/]+)(\/models)?)?$/;
+const CONNECTION_PATH = /^\/api\/provider-connections(?:\/([^/]+)(\/models|\/deactivation|\/move-and-remove)?)?$/;
 
 /** The provider connection routes: the safe list, the models read, and writes that change what the next read answers. */
 function providerConnectionRoutes(
@@ -352,7 +359,26 @@ function providerConnectionRoutes(
     }
     const index = board.providerConnections.findIndex((row) => row.id === rowId);
     if (index < 0) return { status: 404, body: { error: 'No such provider connection' } };
-    if (match[2] !== undefined) return board.connectionModels[rowId] ?? listedModels();
+    if (match[2] === '/models') return board.connectionModels[rowId] ?? listedModels();
+    if (match[2] === '/deactivation') {
+        const current = board.providerConnections[index]!;
+        board.providerConnections[index] = {
+            ...current,
+            cantRun: method === 'POST' ? { reason: 'deactivated' } : null,
+        };
+        return board.providerConnections[index];
+    }
+    if (match[2] === '/move-and-remove') {
+        const { targetId } = body as { targetId: string };
+        const moved: { name: string; scope: 'org' | 'personal' }[] = [];
+        for (const row of [...board.executors, ...board.orgExecutors]) {
+            if (row.providerConnectionId !== rowId) continue;
+            row.providerConnectionId = targetId;
+            moved.push({ name: row.name, scope: board.orgExecutors.includes(row as never) ? 'org' : 'personal' });
+        }
+        board.providerConnections.splice(index, 1);
+        return { id: rowId, removed: true, targetId, moved, otherMoved: false };
+    }
     if (method === 'PUT') {
         const { key, ...patch } = body as { name?: string; baseUrl?: string | null; key?: string };
         if (key !== undefined) board.connectionKeys[rowId] = key;

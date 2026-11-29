@@ -48,6 +48,34 @@
         align-self: flex-start;
     }
 
+    .default-card.is-cant-run {
+        background: var(--warn-wash);
+        border-color: var(--warn-border);
+    }
+
+    .default-card-cant-run {
+        color: var(--lamp-wait);
+        font-weight: 600;
+    }
+
+    .provider-cant-run {
+        align-items: center;
+        background: var(--warn-wash);
+        border-top: 1px solid var(--warn-border);
+        color: var(--lamp-wait);
+        display: flex;
+        flex-wrap: wrap;
+        font-size: var(--text-sm);
+        gap: var(--space-2) var(--space-4);
+        justify-content: space-between;
+        padding: var(--space-3) var(--space-4);
+    }
+
+    .provider-card tr.is-cant-run td:not(:first-child):not(:last-child),
+    .provider-card tr.is-cant-run .provider-exec-name > :not(.pill-warn) {
+        opacity: 0.6;
+    }
+
     .providers-filter {
         align-items: center;
         display: flex;

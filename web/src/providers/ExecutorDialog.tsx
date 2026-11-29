@@ -16,7 +16,7 @@ import { executorSavedMessage, parseExecutorConfig, validateExecutorName, withMo
 import { DialogActions, DialogFrame, SaveFailure } from './DialogFrame.js';
 import { ExecutorCard, type ExecutorDraft, type ExecutorStart, useExecutorDraft } from './ExecutorCard.js';
 import { ExecutorAdvanced } from './ExecutorAdvanced.js';
-import { connectionRows, saveReason, validExecutor, writeExecutor } from './executor-form.js';
+import { cantRunExplanation, connectionRows, saveReason, validExecutor, writeExecutor } from './executor-form.js';
 import { SCOPE_LABEL, type ExecutorRowView } from './provider-groups.js';
 import { ScopeControl } from './ScopeControl.js';
 
@@ -210,6 +210,7 @@ function ExecutorForm(props: FormProps) {
     const isEdit = row !== null;
     const { scope, pickScope, chosen, setChosen, connection } = useProviderChoice(props);
     const models = useConnectionModels(connection?.id ?? null);
+    const explanation = connection ? cantRunExplanation(connection) : null;
     const draft = useExecutorDraft(
         connection?.provider ?? 'anthropic',
         listedModels(models.models),
@@ -258,6 +259,7 @@ function ExecutorForm(props: FormProps) {
                     variant="form"
                     onChange={setChosen}
                 />
+                {explanation ? <StateNote state="error">{explanation}</StateNote> : null}
                 <p className="picker-help">
                     An organization executor can use organization providers only; a personal one, yours or the
                     organization’s.

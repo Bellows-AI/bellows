@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { clearOrgDefaultExecutor, setOrgDefaultExecutor, suspendOrgExecutor } from '../api/orgExecutors.js';
+import { setProviderDeactivation } from '../api/providerConnections.js';
+import { connectionsChanged } from '../api/useProviderConnections.js';
 import type { UseWorkspace, WorkspacePayload } from '../api/useWorkspace.js';
 import type { ConfirmRequest } from '../panels/org-executor-confirm.js';
 import { useOrgRowConfirm } from '../panels/useOrgRowConfirm.js';
@@ -48,6 +50,15 @@ export function useProviderActions(input: {
         onEditProvider: (connection) => openDialog({ kind: 'edit-provider', connection }),
         onReplaceKey: (connection) => openDialog({ kind: 'replace-key', connection }),
         onRemoveProvider: (connection) => openDialog({ kind: 'remove-provider', connection }),
+        onDeactivate: (connection) => openDialog({ kind: 'deactivate-provider', connection }),
+        onReactivate: (connection) =>
+            void run(async () => {
+                const result = await setProviderDeactivation(connection.id, false);
+                if (!result.ok) return result.error;
+                connectionsChanged();
+                workspace.refresh();
+                return null;
+            }, `Reactivated “${connection.name}”. Its executors can run again.`),
         onAddExecutor: (connection) => openDialog({ kind: 'executor', connectionId: connection.id }),
         onEditExecutor: (row) => openDialog({ kind: 'executor', editing: row }),
         onMakeMine: (row) => void run(() => workspace.setDefaultExecutor(row.id), `${row.name} is now your default.`),

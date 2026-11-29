@@ -7,7 +7,9 @@ import {
     isEmptySetup,
     myDefaultId,
     orgDefaultId,
+    moveTargets,
     providerGroups,
+    providerStatePills,
     removeBranchOf,
 } from '../src/providers/provider-groups.js';
 
@@ -131,9 +133,9 @@ describe('who manages what', () => {
         expect(canManage('org', true)).toBe(true);
     });
 
-    it('confirms the removal of a provider nothing runs on and blocks one that is in use', () => {
+    it('confirms the removal of a provider nothing runs on and moves the executors of one that is in use', () => {
         expect(removeBranchOf([])).toBe('confirm');
-        expect(removeBranchOf([{ id: 'x' } as never])).toBe('blocked');
+        expect(removeBranchOf([{ id: 'x' } as never])).toBe('move');
     });
 });
 
@@ -167,5 +169,65 @@ describe('saveReason', () => {
         const reason = saveReason({ ...facts, ...over });
         if (typeof expected === 'string') expect(reason).toBe(expected);
         else expect(reason).toMatch(expected);
+    });
+});
+
+describe('providerStatePills', () => {
+    it('names the reason a provider cannot run, and nothing for one that can', () => {
+        expect(providerStatePills(connection('c', 'org'))).toEqual([]);
+        expect(providerStatePills({ ...connection('c', 'org'), cantRun: { reason: 'deactivated' } })).toEqual([
+            'Deactivated',
+        ]);
+        expect(providerStatePills({ ...connection('c', 'org'), cantRun: { reason: 'not_allowed' } })).toEqual([
+            'Not allowed',
+        ]);
+    });
+
+    it('reads a payload without cantRun as a provider that can run', () => {
+        const { cantRun: _cantRun, ...bare } = connection('c', 'org');
+        expect(providerStatePills(bare as ProviderConnectionMeta)).toEqual([]);
+    });
+});
+
+describe('moveTargets', () => {
+    const row = (scope: 'org' | 'personal', type = 'claude-code') =>
+        providerGroups(
+            workspace(
+                scope === 'org'
+                    ? { orgExecutors: [{ ...org('x', 'src'), type }] }
+                    : { executors: [{ ...personal('x', 'src'), type }] }
+            ),
+            [connection('src', scope)],
+            'all'
+        )[0]!.executors[0]!;
+    const off = { ...connection('off', 'org'), cantRun: { reason: 'deactivated' as const } };
+    const all = [
+        connection('src', 'org'),
+        connection('ok', 'org'),
+        connection('mine', 'personal'),
+        off,
+        { ...connection('openai', 'org'), provider: 'openai' as const },
+    ];
+
+    it('keeps providers that run every agent, are not the source and can run; org executors need org providers', () => {
+        expect(moveTargets(all[0]!, [row('org')], all).map((c) => c.id)).toEqual(['ok']);
+    });
+
+    it('lets a personal executor use a personal or an organization provider', () => {
+        expect(moveTargets(all[0]!, [row('personal')], all).map((c) => c.id)).toEqual(['ok', 'mine']);
+    });
+
+    it('needs the provider to run every executor’s agent', () => {
+        const sub = { ...connection('sub', 'org'), provider: 'subscription' as const };
+        const pool = [...all, sub];
+        expect(moveTargets(all[0]!, [row('personal', 'opencode')], pool).map((c) => c.id)).toEqual([
+            'ok',
+            'mine',
+            'openai',
+        ]);
+        expect(moveTargets(all[0]!, [row('personal'), row('personal', 'opencode')], pool).map((c) => c.id)).toEqual([
+            'ok',
+            'mine',
+        ]);
     });
 });
