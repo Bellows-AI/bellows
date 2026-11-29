@@ -29,6 +29,11 @@ export type AreaRegistrar = (app: FastifyInstance, deps: AreaDeps) => Promise<vo
  * missing area fails the test rather than being absorbed.
  */
 export async function buildAreaApp(deps: AppDeps, areas: readonly AreaRegistrar[]): Promise<FastifyInstance> {
+    // Wiring only `buildApp` performs: dropping it silently would let a negative assertion pass on a missing route.
+    if (deps.config.webRoot !== null) throw new Error('buildAreaApp does not serve config.webRoot: use buildApp');
+    if (deps.notificationConnectors !== undefined) {
+        throw new Error('buildAreaApp does not read notificationConnectors: use buildApp');
+    }
     const { version = readVersion(), now = Date.now } = deps;
     const app = await createBaseApp({ ...deps, now });
     for (const register of areas) await register(app, { ...deps, version, now });

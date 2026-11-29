@@ -1,4 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
@@ -9,7 +11,9 @@ import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { telemetryStoreStub } from './helpers-harness.js';
 import { staticRegistry } from './helpers-registry.js';
-import { trackApps } from './helpers-http.js';
+import { HTTP_NOT_FOUND, trackApps } from './helpers-http.js';
+import { createServerMetrics } from '../src/metrics.js';
+import { metricsHarness } from './helpers-metrics.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
 
 /**
@@ -125,5 +129,41 @@ describe('buildApp route table', () => {
         await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
             './__snapshots__/app-routes.mcp-none.txt'
         );
+    });
+
+    it('answers an unknown /.well-known path with a JSON 404, not the SPA, when the board serves a web root', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'webroot-'));
+        writeFileSync(join(root, 'index.html'), '<!doctype html><title>spa</title>');
+        const config = testConfig({
+            auth: githubAuth(),
+            mcp: { enabled: false },
+            webRoot: root,
+        });
+        const app = track(
+            await buildApp({
+                config,
+                orgs: staticRegistry({ config }),
+                auth: memoryAuthStore(),
+                oauth: {} as OAuthStore,
+            })
+        );
+        const spa = await app.inject({ method: 'GET', url: '/' });
+        expect(spa.body).toContain('<title>spa</title>');
+        for (const url of ['/.well-known/oauth-authorization-server', '/.well-known/nope']) {
+            const response = await app.inject({ method: 'GET', url });
+            expect(response.statusCode, url).toBe(HTTP_NOT_FOUND);
+            expect(response.headers['content-type'], url).toContain('application/json');
+        }
+    });
+
+    it('has no metrics scrape endpoint even with the instruments on', async () => {
+        const config = testConfig();
+        const metrics = createServerMetrics({
+            admission: { global: 8, org: 4 },
+            occupancy: async () => ({ global: 3, orgMax: 2, repoMax: 1 }),
+            meter: metricsHarness().meter,
+        });
+        const app = track(await buildApp({ config, orgs: staticRegistry({ config }), metrics }));
+        expect((await app.inject({ method: 'GET', url: '/api/metrics' })).statusCode).toBe(HTTP_NOT_FOUND);
     });
 });

@@ -10,11 +10,12 @@ import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 import { registerAuthArea } from '../src/areas/auth.js';
 import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerMiscArea } from '../src/areas/misc.js';
 import { registerOperatorArea } from '../src/areas/operator.js';
 import { registerWorkflowsArea } from '../src/areas/workflows.js';
 import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
 
-const AREAS = [registerAuthArea, registerMcpArea, registerOperatorArea, registerWorkflowsArea];
+const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea, registerOperatorArea, registerWorkflowsArea];
 const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();

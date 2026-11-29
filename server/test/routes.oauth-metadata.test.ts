@@ -1,6 +1,3 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
 import type { AppConfig } from '../src/config.js';
@@ -103,14 +100,5 @@ describe('OAuth discovery metadata', () => {
         for (const url of ['/api/oauth/token', '/api/oauth/revoke', '/api/oauth/register']) {
             expect((await app.inject({ method: 'POST', url, payload: {} })).statusCode, url).toBe(HTTP_NOT_FOUND);
         }
-    });
-
-    it('is not answered by the SPA fallback when the board serves a web root', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'webroot-'));
-        writeFileSync(join(root, 'index.html'), '<!doctype html><title>spa</title>');
-        const app = await board({ mcp: { enabled: false }, webRoot: root });
-        const response = await get(app, '/.well-known/oauth-authorization-server');
-        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
-        expect(response.headers['content-type']).toContain('application/json');
     });
 });
