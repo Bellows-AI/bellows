@@ -20,6 +20,8 @@ export interface ProviderMeta {
     label: string;
     /** The card's second line. */
     sub: string;
+    /** The card's one line under the name; `sub` stays the full sentence. */
+    card: string;
     /** A short tag beside the name, where the provider has a limit worth naming. */
     tag?: string;
     keyLabel: string;
@@ -36,6 +38,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     anthropic: {
         label: 'Anthropic',
         sub: 'Claude models, billed by Anthropic. Key starts with sk-ant-',
+        card: 'Claude models, billed by Anthropic.',
         keyLabel: 'API key',
         placeholder: 'sk-ant-api03-…',
         keyLink: { text: 'console.anthropic.com → API keys', href: 'https://console.anthropic.com/settings/keys' },
@@ -45,6 +48,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     openrouter: {
         label: 'OpenRouter',
         sub: 'Any model through one key and one bill. Key starts with sk-or-',
+        card: 'Any model through one key and one bill.',
         keyLabel: 'API key',
         placeholder: 'sk-or-v1-…',
         keyLink: { text: 'openrouter.ai → Keys', href: 'https://openrouter.ai/settings/keys' },
@@ -54,6 +58,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     openai: {
         label: 'OpenAI',
         sub: 'GPT models, billed by OpenAI. Key starts with sk-proj-',
+        card: 'GPT models, billed by OpenAI.',
         keyLabel: 'API key',
         placeholder: 'sk-proj-…',
         keyLink: { text: 'platform.openai.com → API keys', href: 'https://platform.openai.com/api-keys' },
@@ -63,6 +68,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     litellm: {
         label: 'LiteLLM',
         sub: 'Your own LiteLLM proxy: its URL and a virtual key. Any model it serves, via Claude Code.',
+        card: 'Your own LiteLLM proxy: its URL and a virtual key.',
         tag: 'self-hosted',
         keyLabel: 'Virtual key',
         placeholder: 'sk-… (virtual key)',
@@ -73,6 +79,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     'openai-compatible': {
         label: 'OpenAI-compatible (custom endpoint)',
         sub: 'Your own endpoint that speaks the OpenAI wire format: its URL and a key. Any model it serves, via OpenCode.',
+        card: 'Your own endpoint that speaks the OpenAI wire format.',
         tag: 'self-hosted',
         keyLabel: 'API key',
         placeholder: 'sk-… (the endpoint’s key)',
@@ -83,6 +90,7 @@ export const PROVIDER_META: Readonly<Record<ModelProvider, ProviderMeta>> = {
     subscription: {
         label: 'Claude subscription',
         sub: 'Pro / Max plan token from claude setup-token. Starts with sk-ant-oat01-',
+        card: 'Pro / Max plan token from claude setup-token.',
         keyLabel: 'Setup token',
         placeholder: 'sk-ant-oat01-…',
         keyLink: { text: 'run claude setup-token on your machine', href: null },

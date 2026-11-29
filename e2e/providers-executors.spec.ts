@@ -126,10 +126,12 @@ test('Add provider creates the provider and its executor as one card, and the fi
         await page.getByRole('button', { name: 'Add provider' }).first().click();
         const dialog = page.getByRole('dialog', { name: 'Add provider' });
         await dialog.getByRole('radio', { name: /^Anthropic/ }).check();
+        await dialog.getByRole('button', { name: 'Next' }).click();
         await dialog.getByLabel('API key').fill('sk-ant-api03-e2e-px');
         await expect(dialog.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
         await dialog.getByLabel('Connection name').fill(NAMES.org);
         await dialog.getByRole('radio', { name: /^Everyone in/ }).check();
+        await dialog.getByRole('button', { name: 'Next' }).click();
         await dialog.getByLabel('Executor name').fill(EXEC.sonnet);
         await page.screenshot({ path: `${SHOTS}/settings-providers-add-provider.png` });
         await dialog.getByRole('button', { name: 'Create' }).click();
@@ -163,6 +165,39 @@ test('Add provider creates the provider and its executor as one card, and the fi
         await page.reload();
         await expect(row(page, NAMES.org, EXEC.sonnet)).toBeVisible();
         await expect(row(page, NAMES.personal, EXEC.mine)).toBeVisible();
+    } finally {
+        await cleanUp(page);
+    }
+});
+
+test('Add provider is a three-step wizard that never scrolls the dialog', async ({ page }) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        await page.goto('/settings/providers');
+        await page.getByRole('button', { name: 'Add provider' }).first().click();
+        const dialog = page.getByRole('dialog', { name: 'Add provider' });
+        await expect(dialog.getByRole('heading', { name: 'Add provider' })).toBeVisible();
+        const fits = () => page.locator('.dialog').evaluate((el) => el.scrollHeight <= el.clientHeight);
+        expect(await fits()).toBe(true);
+        await dialog.getByRole('radio', { name: /^Anthropic/ }).check();
+        await dialog.getByRole('button', { name: 'Next' }).click();
+        expect(await fits()).toBe(true);
+        await dialog.getByLabel('API key').fill('sk-ant-api03-e2e-px');
+        await expect(dialog.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
+        await dialog.getByRole('button', { name: 'Next' }).click();
+        expect(await fits()).toBe(true);
+        // Change lives on the Connection step's strip: back from the executor, then to the cards.
+        await dialog.getByRole('button', { name: 'Back' }).click();
+        await dialog.getByRole('button', { name: 'Change provider' }).click();
+        await dialog.getByRole('radio', { name: /^OpenAI-compatible/ }).check();
+        await dialog.getByRole('button', { name: 'Next' }).click();
+        expect(await fits()).toBe(true);
+        await page.screenshot({ path: `${SHOTS}/settings-providers-add-provider-wizard.png` });
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(dialog).toHaveCount(0);
     } finally {
         await cleanUp(page);
     }

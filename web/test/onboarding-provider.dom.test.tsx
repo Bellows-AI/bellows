@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderApp, stubFetch } from './dom.js';
 import { board, orgConfigRead, orgDefault, setupCalls, verifyCalls } from './provider-fixtures.js';
+import { next } from './wizard-steps.js';
 
 /**
  * Setup step 2, Connect a provider: the provider connection (part 1) and the default executor on it (part 2), against a
@@ -15,16 +16,22 @@ afterEach(() => {
 });
 
 const PATH = '/onboarding/provider?returnTo=%2F';
-const WAITING = 'Check the key first — the models come from the provider.';
 
 /** A board whose `/api/auth/me` answers 500. */
 const stubFetchSessionDown = () => stubFetch((call) => (call.url === '/api/auth/me' ? { status: 500 } : undefined));
 
 const mount = () => renderApp(PATH);
-const keyInput = () => screen.findByLabelText('API key');
+/** The API key field, moving to the Connection step first when it is not shown yet. */
+const keyInput = async () => {
+    const shown = screen.queryByLabelText('API key');
+    if (shown) return shown;
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    return screen.findByLabelText('API key');
+};
 const card = () => screen.getByRole('group', { name: 'Default executor' });
 const primary = () => screen.getByRole('button', { name: /^(Create and continue|Continue|Replace key)$/ });
 const status = () => screen.getByRole('status', { name: 'Key check' });
+const nextButton = () => screen.getByRole('button', { name: 'Next' });
 
 /** Pastes a key and waits for the check to answer ✓. */
 async function pasteGoodKey(value = 'sk-ant-api03-good') {
@@ -33,7 +40,8 @@ async function pasteGoodKey(value = 'sk-ant-api03-good') {
 }
 
 describe('the Connect a provider step', () => {
-    it('renders the provider connection and the default executor as two parts under the Provider step', async () => {
+    it('renders the provider wizard under the Provider step: Provider, Connection, Default executor', async () => {
+        const user = userEvent.setup();
         board();
         mount();
         expect(await screen.findByRole('heading', { level: 1, name: 'Connect a provider' })).toBeTruthy();
@@ -43,26 +51,27 @@ describe('the Connect a provider step', () => {
             .map((li) => /Repositories|Provider|Tools/.exec(li.textContent ?? '')?.[0]);
         expect(labels).toEqual(['Repositories', 'Provider', 'Tools']);
         expect(within(steps).getByText('Provider').closest('li')?.getAttribute('aria-current')).toBe('step');
-        expect(screen.getByRole('heading', { level: 2, name: 'Provider connection' })).toBeTruthy();
-        expect(screen.getByRole('heading', { level: 2, name: 'Default executor' })).toBeTruthy();
+        const wizardSteps = within(screen.getByRole('list', { name: 'Provider setup steps' })).getAllByRole('listitem');
+        expect(wizardSteps.map((li) => li.textContent)).toEqual(['1Provider', '2Connection', '3Default executor']);
+        expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
         expect(screen.getByRole('radiogroup', { name: 'Provider' })).toBeTruthy();
-        expect(screen.getByLabelText('Connection name')).toBeTruthy();
         expect(screen.getByText('Skip for now')).toBeTruthy();
+        expect(screen.queryByRole('checkbox', { name: 'Also create an executor on it' })).toBeNull();
+        await pasteGoodKey();
+        expect(screen.queryByRole('checkbox', { name: 'Also create an executor on it' })).toBeNull();
+        await next(user);
+        expect(screen.queryByRole('checkbox', { name: 'Also create an executor on it' })).toBeNull();
     });
 
-    it('keeps the executor card dimmed with its reason until the key check answers ok', async () => {
+    it('waits on the Connection step until the key check answers ok', async () => {
         board();
         mount();
         await keyInput();
-        expect(card().getAttribute('aria-disabled')).toBe('true');
-        expect(within(card()).getByText(WAITING)).toBeTruthy();
-        expect((within(card()).getByLabelText('Executor name') as HTMLInputElement).disabled).toBe(true);
-        expect(primary().getAttribute('aria-disabled')).toBe('true');
+        expect(nextButton().getAttribute('aria-disabled')).toBe('true');
+        expect(screen.getByText('Paste a key to continue.')).toBeTruthy();
 
         await pasteGoodKey();
-        expect(card().getAttribute('aria-disabled')).toBeNull();
-        expect(within(card()).queryByText(WAITING)).toBeNull();
-        expect((within(card()).getByLabelText('Executor name') as HTMLInputElement).disabled).toBe(false);
+        expect(nextButton().getAttribute('aria-disabled')).toBeNull();
     });
 
     it('a check that cannot run is "could not check", never "the key was refused", and the card stays dimmed', async () => {
@@ -71,7 +80,7 @@ describe('the Connect a provider step', () => {
         fireEvent.change(await keyInput(), { target: { value: 'sk-ant-api03-x' } });
         await waitFor(() => expect(status().textContent).toContain('could not check'));
         expect(status().textContent).not.toMatch(/refused/i);
-        expect(card().getAttribute('aria-disabled')).toBe('true');
+        expect(nextButton().getAttribute('aria-disabled')).toBe('true');
         expect(screen.getByText('The key could not be checked. Try again.')).toBeTruthy();
     });
 
@@ -80,6 +89,7 @@ describe('the Connect a provider step', () => {
         board();
         mount();
         await pasteGoodKey();
+        await next(user);
         const name = () => (within(card()).getByLabelText('Executor name') as HTMLInputElement).value;
         expect(name()).toBe('Claude Code · Sonnet');
 
@@ -99,6 +109,7 @@ describe('the Connect a provider step', () => {
         const calls = board();
         mount();
         await pasteGoodKey();
+        await next(user);
         await user.click(within(card()).getByRole('button', { name: /^Default model: / }));
         await user.type(screen.getByRole('combobox', { name: 'Search default model' }), 'claude-haiku-5-5');
         await user.click(screen.getByRole('option', { name: 'Use “claude-haiku-5-5”' }));
@@ -114,6 +125,7 @@ describe('the Connect a provider step', () => {
         await pasteGoodKey();
         fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Team Anthropic' } });
         await user.click(screen.getByRole('radio', { name: /^Everyone in/ }));
+        await next(user);
         expect(screen.getByText(/Creates the Team Anthropic connection and makes Claude Code · Sonnet/)).toBeTruthy();
         await user.click(primary());
 
@@ -136,13 +148,16 @@ describe('the Connect a provider step', () => {
         const calls = board({ setup: { status: 409, body: { error: 'That name is taken.' } } });
         mount();
         await pasteGoodKey();
+        await next(user);
         await user.click(primary());
         expect((await screen.findByRole('alert')).textContent).toContain('That name is taken.');
         await user.click(primary());
         await waitFor(() => expect(setupCalls(calls)).toHaveLength(2));
         const ids = setupCalls(calls).map((c) => (c.body as { requestId: string }).requestId);
         expect(ids[1]).toBe(ids[0]);
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
         fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Other' } });
+        await next(user);
         await user.click(primary());
         await waitFor(() => expect(setupCalls(calls)).toHaveLength(3));
         const third = setupCalls(calls)[2]?.body as { requestId: string };
@@ -153,7 +168,8 @@ describe('the Connect a provider step', () => {
         const user = userEvent.setup();
         const calls = board();
         const { router } = mount();
-        await user.click(await screen.findByRole('button', { name: 'Skip for now' }));
+        await screen.findByRole('radiogroup', { name: 'Provider' });
+        await user.click(screen.getByRole('button', { name: 'Skip for now' }));
         await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/tools'));
         expect(setupCalls(calls)).toHaveLength(0);
         expect(calls.find((c) => c.method === 'POST' && c.url === '/api/onboarding/setup')?.body).toEqual({
@@ -183,6 +199,7 @@ describe('the provider cards', () => {
         const calls = board();
         mount();
         await user.click(await screen.findByRole('radio', { name: /^OpenAI-compatible/ }));
+        await next(user);
         fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-endpoint' } });
         expect(screen.getByText('Enter the endpoint URL to continue.')).toBeTruthy();
         expect(verifyCalls(calls)).toHaveLength(0);
@@ -191,6 +208,7 @@ describe('the provider cards', () => {
             target: { value: 'https://models.example.test/v1' },
         });
         await waitFor(() => expect(status().textContent).toContain('✓'));
+        await next(user);
         const agent = within(card()).getByRole('button', { name: 'Agent: OpenCode' }) as HTMLButtonElement;
         expect(agent.disabled).toBe(true);
         expect(within(card()).getByText(/a custom endpoint runs on OpenCode/)).toBeTruthy();
@@ -206,7 +224,9 @@ describe('the provider cards', () => {
         board();
         mount();
         fireEvent.change(await keyInput(), { target: { value: 'sk-or-v1-abc' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
         expect((screen.getByRole('radio', { name: /^OpenRouter/ }) as HTMLInputElement).checked).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
         expect((screen.getByLabelText('Connection name') as HTMLInputElement).value).toBe('OpenRouter');
     });
 });
@@ -256,6 +276,8 @@ describe('an org that is already set up', () => {
         mount();
         await user.click(await screen.findByRole('button', { name: 'Add another provider' }));
         expect(screen.getByRole('radiogroup', { name: 'Provider' })).toBeTruthy();
+        await pasteGoodKey();
+        await next(user);
         expect(primary().textContent).toBe('Create and continue');
     });
 

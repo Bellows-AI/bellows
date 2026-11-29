@@ -80,13 +80,14 @@ test('a first sign-in connects a provider, starts its first task from Ready and 
     await expect(page).toHaveURL(/\/onboarding\/provider\?returnTo=%2F$/, { timeout: 60_000 });
     await expect(title(page, 'Connect a provider')).toBeVisible();
     const executorCard = page.getByRole('group', { name: 'Default executor' });
-    // The executor card waits for the key check: dimmed, with its reason, until the key passes.
-    await expect(executorCard).toHaveAttribute('aria-disabled', 'true');
-    await expect(executorCard.getByText('Check the key first — the models come from the provider.')).toBeVisible();
-    await page.screenshot({ path: 'artifacts/ui/onboarding-provider-empty.png', fullPage: true });
     await page.getByRole('radio', { name: /^Anthropic/ }).check();
+    await page.getByRole('button', { name: 'Next' }).click();
+    // Next waits for the key check with its reason until the key passes.
+    await expect(page.getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    await page.screenshot({ path: 'artifacts/ui/onboarding-provider-empty.png', fullPage: true });
     await page.getByLabel('API key').fill('sk-ant-api03-e2e-stub-key');
     await expect(page.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
+    await page.getByRole('button', { name: 'Next' }).click();
     await expect(executorCard).not.toHaveAttribute('aria-disabled', 'true');
     await expect(executorCard.getByLabel('Executor name')).toHaveValue('Claude Code · Sonnet');
     const modelChip = await executorCard.getByRole('button', { name: /^Default model: / }).getAttribute('aria-label');
@@ -198,9 +199,11 @@ test("an admin's setup creates an organization executor and default that every r
     await expect(add.or(page.getByRole('radiogroup', { name: 'Provider' }))).toBeVisible({ timeout: 30_000 });
     if (await add.isVisible()) await add.click();
     await page.getByRole('radio', { name: /^Anthropic/ }).check();
+    await page.getByRole('button', { name: 'Next' }).click();
     await page.getByLabel('API key').fill('sk-ant-api03-e2e-org-stub-key');
     await expect(page.getByRole('status', { name: 'Key check' })).toContainText('✓', { timeout: 10_000 });
     await page.getByRole('radio', { name: /^Everyone in/ }).check();
+    await page.getByRole('button', { name: 'Next' }).click();
     await page.getByLabel('Executor name').fill('e2e-org-setup');
     await page.screenshot({ path: 'artifacts/ui/onboarding-provider-org.png', fullPage: true });
     await page.getByRole('button', { name: 'Create and continue' }).click();
