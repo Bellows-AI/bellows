@@ -13,6 +13,10 @@ on:
     # The merge queue (a repository setting) builds each candidate on its own branch and waits for
     # validate and test-db; e2e stays post-merge, so it never runs here.
     merge_group:
+    # The full suites, nightly: a pull request only runs the tests its diff reaches. A schedule runs from the
+    # default branch only, so this is inert until the workflow is on main.
+    schedule:
+        - cron: '41 2 * * *'
     # Called by release-image.yml so a v* tag runs exactly these gates, once, with no copy.
     workflow_call:
 
@@ -36,7 +40,11 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
+            # The whole history: test:changed diffs from the merge base with the pull request's base branch, and a
+            # shallow clone has none (the script then fails, it never selects nothing).
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
             - uses: actions/setup-node@v4
               with:
                   # The major docker/Dockerfile's runtime stage ships; a test pins the pair.
@@ -57,12 +65,21 @@ jobs:
             # which the build does not, so test fixtures cannot drift silently from the types they exercise.
             - name: npm run typecheck
               run: npm run typecheck
+            # A pull request runs the tests its diff reaches (fail-open: an unmapped path runs everything);
+            # a push to main, a merge-queue candidate, the nightly schedule and a release run the full suite.
+            - name: npm run test:changed
+              if: github.event_name == 'pull_request'
+              env:
+                  TEST_CHANGED_BASE: origin/${{ github.base_ref }}
+              run: npm run test:changed
             - name: npm test
+              if: github.event_name != 'pull_request'
               run: npm test
 
     test-db:
         # Every pull request, beside validate: the SQL and the migration runner have no coverage
-        # in the offline `npm test`, and a lane that only ran after merge let failures land.
+        # in the offline `npm test`, and a lane that only ran after merge let failures land. A pull
+        # request runs the DB suites its diff reaches; every other trigger runs them all.
         runs-on: ubuntu-latest
         timeout-minutes: 20
         services:
@@ -118,6 +135,8 @@ jobs:
             SECRETS_TEST_REQUIRE_VAULT: '1'
         steps:
             - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
             - uses: actions/setup-node@v4
               with:
                   node-version: '24'
@@ -125,7 +144,13 @@ jobs:
             - name: npm ci
               run: npm ci
             # `pretest:db` builds core, the one package the db suite resolves through dist.
+            - name: npm run test:changed -- --db
+              if: github.event_name == 'pull_request'
+              env:
+                  TEST_CHANGED_BASE: origin/${{ github.base_ref }}
+              run: npm run test:changed -- --db
             - name: npm run test:db
+              if: github.event_name != 'pull_request'
               run: npm run test:db
 
     e2e:
@@ -211,9 +236,10 @@ jobs:
 
     notify-red-main:
         # A red push to main used to wait for a person to notice. One open issue, found by its fixed
-        # title, collects a comment per red run. A tag run (workflow_call) and a merge-queue run
-        # have another ref, so neither alerts. The only credential is the job's github.token.
-        if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # title, collects a comment per red run. The nightly full run alerts too (a schedule runs on
+        # the default branch). A tag run (workflow_call) and a merge-queue run have another ref, so
+        # neither alerts. The only credential is the job's github.token.
+        if: failure() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
         needs: [validate, test-db, chart, e2e]
         runs-on: ubuntu-latest
         timeout-minutes: 5
