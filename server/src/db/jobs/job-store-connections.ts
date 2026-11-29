@@ -211,8 +211,11 @@ export async function markRequirementAmbiguousRow(
 }
 
 /** The SQL for whether job row `alias` is held by its executor's provider (deactivated, not allowed) for this org. */
-export const heldByProvider = (ctx: JobStoreContext, sql: Sql, alias: string): Fragment =>
-    providerUnavailable(sql, alias, subscriptionTokenAllowed(ctx, ctx.orgId));
+export const heldByProvider = (
+    ctx: Pick<JobStoreContext, 'orgId' | 'deploymentMode' | 'cloudSubscriptionOrgIds'>,
+    sql: Sql,
+    alias: string
+): Fragment => providerUnavailable(sql, alias, subscriptionTokenAllowed(ctx, ctx.orgId));
 
 /**
  * Whether a candidate is held back at its acquisition: its org no longer active (cloud, `org-status.ts`) — a
