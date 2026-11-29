@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type { AttemptCheck, AttemptOfLease, PairCheck, PairMatches } from '../src/db/attempt-of-lease.js';
 import type { InstallationTokenProvider, MintedToken, RevokeOutcome } from '../src/github/app-token.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -95,7 +95,7 @@ async function boot({ answers = [LIVE], fresh, mode = 'github', throwing = false
           } satisfies InstallationTokenProvider)
         : undefined;
     const config = testConfig({ auth: mode === 'github' ? githubAuth() : testConfig().auth });
-    const app = await buildApp({
+    const app = await buildRunnerCredentialsApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient(), ...(githubToken ? { githubToken } : {}) }),
         auth: memoryAuthStore(),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyBlock, NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { buildBatchesApp } from './harness-settings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import { ConfiguredDefaultUnusableError, type UserExecutorStore } from '../src/db/user-executor-store.js';
@@ -129,7 +129,7 @@ async function setup(
         ],
         options.listError ?? null
     );
-    const app = await buildApp({
+    const app = await buildBatchesApp({
         config,
         orgs: staticRegistry({
             config,
@@ -772,7 +772,7 @@ describe('org scoping and availability', () => {
         const auth = memoryAuthStore();
         const member = auth.seedMember(ORG, 'octocat');
         const config = testConfig({ auth: githubAuth(), batches: { enabled: true } });
-        const app = track(await buildApp({ config, orgs: staticRegistry({ config }), auth }));
+        const app = track(await buildBatchesApp({ config, orgs: staticRegistry({ config }), auth }));
         const response = await app.inject({
             method: 'GET',
             url: '/api/batches',

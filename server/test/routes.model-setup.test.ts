@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildModelSetupAuthApp } from './harness-settings.js';
 import type { AppConfig } from '../src/config.js';
 import { ExecutorConnectionRefusedError } from '../src/db/executor-connection-selection.js';
 import {
@@ -75,7 +75,7 @@ async function boot(overrides: Partial<AppConfig> = {}) {
     const executors = memoryUserExecutorStore();
     const setup = recordingSetup();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await buildApp({
+    const app = await buildModelSetupAuthApp({
         config,
         orgs: staticRegistry({ config, envVars, userExecutors: executors, modelSetup: setup.store }),
         auth,

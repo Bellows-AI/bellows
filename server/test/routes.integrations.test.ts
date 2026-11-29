@@ -1,6 +1,6 @@
 import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type {
     AuthorizationFlow,
     CompleteAuthorizationInput,
@@ -81,7 +81,7 @@ async function boot({ start, complete, configured, catalog, extra = [] }: Boot =
     const auth = memoryAuthStore();
     const member = auth.seedMember('test-org', 'octocat');
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildRunnerCredentialsApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth,
@@ -267,7 +267,7 @@ describe('GET /api/integrations/:provider/callback', () => {
         // The detector works: any other route logs its request line, query included.
         await ctx.app.inject({
             method: 'GET',
-            url: `/api/version?code=${SECRET_CODE}`,
+            url: `/api/integrations?code=${SECRET_CODE}`,
             headers: { cookie: ctx.cookie },
         });
         expect(leaks().length).toBeGreaterThan(0);
