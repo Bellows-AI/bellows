@@ -4,13 +4,22 @@ import type { Sql } from 'postgres';
 import type { BatchPlan } from '@factory-ai/core';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { startRow } from './fixtures-jobs.js';
 import { batchPlan, headOf as sharedHeadOf, prTask, rootOf, startBatch } from './batch-fixtures.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...runControlMethods(ctx), ...threadActionMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * task.blocked fires only when a person must act. A plain thread's failure emits when nothing
@@ -25,14 +34,14 @@ const ALICE = ALICE_USER.id;
 const db = useTestDb({ orgs: [ORG], users: [ALICE_USER], max: 10 });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let store: BatchStore;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     const prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobSlices({ sql, orgId: ORG, prs });
     store = createBatchStore({
         sql,
         orgId: ORG,

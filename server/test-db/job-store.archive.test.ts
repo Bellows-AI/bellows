@@ -1,17 +1,26 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { TaskState } from '../src/db/jobs/job-store-reads.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, type CraftShape } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...readMethods(ctx), ...threadActionMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 const AUTHOR_USER = testUser('archive-cat');
@@ -22,7 +31,7 @@ const db = useTestDb({ max: 8, orgs: [ORG], users: [AUTHOR_USER] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 const craft = (shape: CraftShape = {}) => craftJob({ sql, org: ORG, author: AUTHOR }, shape);

@@ -1,14 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { requirementsOf } from '../src/db/connection-bindings.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue 545: a task selects skills at creation; the selection lives on the root row, every claim of
@@ -26,19 +37,19 @@ const db = useTestDb({ orgs: [ORG], users: [USER], max: 8 });
 const PLAIN_ENV = { PLAIN: 'plain-sentinel' };
 
 let sql: Sql;
-let plain: JobStore;
+let plain: JobSlices;
 
 /**
  * A store whose claim resolves exactly `env` for every job, the board's stacked env in miniature —
  * on an org holding a GitHub App installation (`githubApp`) unless told otherwise.
  */
-const storeWithEnv = (env: Record<string, string>, githubApp = true): JobStore =>
-    createJobStore({ sql, orgId: ORG, env: { resolveFor: async () => ({ ...env }) }, githubApp });
+const storeWithEnv = (env: Record<string, string>, githubApp = true): JobSlices =>
+    jobSlices({ sql, orgId: ORG, env: { resolveFor: async () => ({ ...env }) }, githubApp });
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    plain = createJobStore({ sql, orgId: ORG });
+    plain = jobSlices({ sql, orgId: ORG });
 });
 
 /** The author's own managed Jira connection (097); its id is the explicit selection: a binding. */
@@ -47,7 +58,7 @@ async function jiraConnection(): Promise<string> {
 }
 
 async function queue(
-    store: JobStore,
+    store: JobSlices,
     skills?: string[],
     connectionId?: string,
     repo: string | null = null
@@ -62,7 +73,7 @@ async function queue(
     return created.id;
 }
 
-async function claim(store: JobStore): Promise<Claim> {
+async function claim(store: JobSlices): Promise<Claim> {
     const claimed = (await store.claim(WORKER, LEASE_SECONDS)) as Claim | null;
     expect(claimed).not.toBeNull();
     return claimed!;

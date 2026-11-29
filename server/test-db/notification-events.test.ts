@@ -2,15 +2,35 @@ import { randomUUID } from 'node:crypto';
 import { notificationEventOf } from '@factory-ai/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg } from './fixtures-accounts.js';
 import { craftJob, mustCreate } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * every committed job.status change to a settled verdict records one durable
@@ -25,12 +45,12 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 4, orgs: [ORG, OTHER_ORG] });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 async function queue(command = 'do the thing', repo: string | null = null): Promise<string> {
@@ -134,7 +154,7 @@ describe.skipIf(!enabled)('notification events — database', () => {
     });
 
     it('a policy refusal emits one task.blocked and no task.ready', async () => {
-        const gated = createJobStore({
+        const gated = jobSlices({
             sql,
             orgId: ORG,
             plan: {
@@ -289,7 +309,7 @@ describe.skipIf(!enabled)('notification events — database', () => {
     it('a succeeded verdict carries the thread’s PR link', async () => {
         const REPO = 'acme/web';
         const prs = createPrLifecycleStore({ sql, orgId: ORG });
-        const publishing = createJobStore({ sql, orgId: ORG, prs });
+        const publishing = jobSlices({ sql, orgId: ORG, prs });
         const created = await publishing.create('ship it', null, { repo: REPO, executor: null });
         if (typeof created === 'string') throw new Error(created);
         const c = await publishing.claim(WORKER, LEASE_SECONDS);
@@ -515,7 +535,7 @@ describe.skipIf(!enabled)('notification events — database', () => {
             ],
         };
         const prs = createPrLifecycleStore({ sql, orgId: ORG });
-        const waiting = createJobStore({ sql, orgId: ORG, prs });
+        const waiting = jobSlices({ sql, orgId: ORG, prs });
         const root = (
             await mustCreate(
                 waiting.create('start the thread', null, {

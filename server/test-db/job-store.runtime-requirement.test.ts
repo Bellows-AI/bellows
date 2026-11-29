@@ -2,14 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { bindingsOf, requirementsOf } from '../src/db/connection-bindings.js';
-import { createJobStore, INTERRUPTION_BUDGET } from '../src/db/jobs/job-store.js';
-import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
+import { bindConnectionRow, connectionMethods } from '../src/db/jobs/job-store-connections.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...connectionMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * A running task that needs a connection asks the board for it (`requireConnection`). The
@@ -25,13 +45,13 @@ const SENTENCE = 'the task waits for a Jira connection';
 const db = useTestDb({ orgs: [ORG], users: USERS, max: 8 });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let taken = 0;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 /** A user no earlier test gave a connection to: the lone-candidate default depends on it. */

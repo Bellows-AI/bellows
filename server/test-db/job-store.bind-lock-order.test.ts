@@ -2,11 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
-import { prLockKey, settleIfMergeClosed } from '../src/db/jobs/job-store-merge.js';
+import { prLockKey, settleIfMergeClosed, mergeMethods } from '../src/db/jobs/job-store-merge.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes, wakeOneRound } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
@@ -15,6 +13,29 @@ import { oauthConnection } from './fixtures-connections.js';
 import { expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { DEADLINE_MS, holder, pool, settledWithin, value, waitForLockWait } from './lock-order-harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...mergeMethods(ctx),
+        ...reclaimMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * the bind locks the thread's ROOT ROW (`for no key update`) and then the thread advisory lock, so every
@@ -41,8 +62,8 @@ let binderPool: Sql;
 let writerPool: Sql;
 let hookPool: Sql;
 let claimPool: Sql;
-let plain: JobStore;
-let writer: JobStore;
+let plain: JobSlices;
+let writer: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
@@ -51,8 +72,8 @@ beforeAll(() => {
     writerPool = pool(WRITER);
     hookPool = pool(HOOK);
     claimPool = pool(CLAIMER);
-    plain = createJobStore({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
-    writer = createJobStore({
+    plain = jobSlices({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
+    writer = jobSlices({
         sql: writerPool,
         orgId: ORG,
         prs: createPrLifecycleStore({ sql: writerPool, orgId: ORG }),
@@ -245,7 +266,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             outcome: 'applied',
             closedRoots: 1,
         });
-        const hooks = createJobStore({
+        const hooks = jobSlices({
             sql: hookPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: hookPool, orgId: ORG }),
@@ -301,7 +322,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
         });
         await waitForLockWait(sql, BINDER, Date.now() + DEADLINE_MS);
         // The bind is queued on the root row first; the claim then runs to its fence (a cancelled continuation reads no plan).
-        const claimer = createJobStore({
+        const claimer = jobSlices({
             sql: claimPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: claimPool, orgId: ORG }),
@@ -364,7 +385,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             userId: ALICE.id,
         });
         await waitForLockWait(sql, BINDER, Date.now() + DEADLINE_MS);
-        const claim = createJobStore({ sql: claimPool, orgId: ORG }).claim(WORKER, LEASE_SECONDS);
+        const claim = jobSlices({ sql: claimPool, orgId: ORG }).claim(WORKER, LEASE_SECONDS);
         await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         share.release();
         await share.done;
@@ -386,7 +407,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             repo: REPO,
             prNumber: PULL,
         });
-        const hooks = createJobStore({
+        const hooks = jobSlices({
             sql: hookPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: hookPool, orgId: ORG }),

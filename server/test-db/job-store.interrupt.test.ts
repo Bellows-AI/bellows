@@ -1,19 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import {
-    createJobStore,
-    INTERRUPTION_BUDGET,
-    INTERRUPTION_WINDOW_MS,
-    LEASE_EXPIRED_REASON,
-    NODE_LOSS_BUDGET,
-    NODE_LOSS_WINDOW_MS,
-} from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { lapseDeferral, recordInterruptions, spendInterruptionBudget } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { LEASE_EXPIRED_REASON, runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import {
+    INTERRUPTION_BUDGET,
+    INTERRUPTION_WINDOW_MS,
+    NODE_LOSS_BUDGET,
+    NODE_LOSS_WINDOW_MS,
+} from '../src/db/jobs/job-store-interruption-budget.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue #792: an attempt the infrastructure interrupted (a node drained under the driver, a runner
@@ -26,12 +45,12 @@ const WORKER = 'worker-1';
 const db = useTestDb({ orgs: [ORG] });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 async function queue(): Promise<string> {

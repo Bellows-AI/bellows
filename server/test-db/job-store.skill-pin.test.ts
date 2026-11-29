@@ -6,11 +6,9 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createSkillStore, type SkillRecord, type SkillStore } from '../src/db/skill-store.js';
 import { createSkillCollector, findReferencedVersions } from '../src/skills/skill-collector.js';
@@ -19,6 +17,27 @@ import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...reviewMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * a job row pins every enabled org skill and the creator’s workspace skills at the versions current when it is made, and every path that makes a row
@@ -46,15 +65,15 @@ beforeAll(async () => {
 
 interface Case {
     org: string;
-    jobs: JobStore;
+    jobs: JobSlices;
     skills: SkillStore;
 }
 
-const freshCase = (jobsOver: Partial<Parameters<typeof createJobStore>[0]> = {}): Case => {
+const freshCase = (jobsOver: Partial<Parameters<typeof jobSlices>[0]> = {}): Case => {
     const org = ORGS[nextOrg++]!;
     return {
         org,
-        jobs: createJobStore({ sql, orgId: org, ...jobsOver }),
+        jobs: jobSlices({ sql, orgId: org, ...jobsOver }),
         skills: createSkillStore({ sql, objects, orgId: org, prefix: PREFIX }),
     };
 };

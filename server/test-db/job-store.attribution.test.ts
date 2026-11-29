@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
@@ -10,11 +8,23 @@ import { useTestDb } from './harness.js';
 import { seedEncryptedRow, testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { lapseDeferral, mustCreate, startRow } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...readMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 /** A lease long enough that nothing in this suite outlives it by accident. */
@@ -30,7 +40,7 @@ const db = useTestDb({ max: 8, orgs: [ORG] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 /**
@@ -100,7 +110,7 @@ describe.runIf(enabled)('attribution', () => {
             { name: 'CORE', value: 'repo-value', isSecret: false },
             { name: 'REPO_ONLY', value: 'repo-only-value', isSecret: true },
         ]);
-        const envAware = createJobStore({ sql, orgId: ORG, env: envStore });
+        const envAware = jobSlices({ sql, orgId: ORG, env: envStore });
 
         await mustCreate(envAware.create('echo hi', userId, { repo: 'Bellows-AI/bellows.ai', executor: null }));
         const claim = await envAware.claim('driver-1', LEASE_SECONDS);
@@ -116,7 +126,7 @@ describe.runIf(enabled)('attribution', () => {
 
     it('an undecryptable secret rolls the claim back: the job stays queued and the next claim succeeds', async () => {
         const secrets = testSecretStore(sql);
-        const envAware = createJobStore({
+        const envAware = jobSlices({
             sql,
             orgId: ORG,
             env: createEnvVarStore({ sql, orgId: ORG, secrets, secretLog: () => {} }),
@@ -195,7 +205,7 @@ describe.runIf(enabled)('attribution', () => {
     ])('leaves a job claimable when $name fails, without burning an attempt', async ({ failing, executor, error }) => {
         const userId = await account(sql, randomGithubId(), 'flaky-cat');
         let fail = true;
-        const flaky = createJobStore({ sql, orgId: ORG, ...failing(() => fail) });
+        const flaky = jobSlices({ sql, orgId: ORG, ...failing(() => fail) });
         const { id } = await mustCreate(flaky.create('echo hi', userId, { repo: null, executor }));
 
         await expect(flaky.claim('driver-1', LEASE_SECONDS)).rejects.toThrow(error);
@@ -225,7 +235,7 @@ describe.runIf(enabled)('attribution', () => {
             { name: 'GITHUB_TOKEN', value: 'ghp_member', isSecret: true },
         ]);
         await envStore.replaceWorkspace(userId, [{ name: 'GH_TOKEN', value: 'ghp_mine', isSecret: true }]);
-        const store = createJobStore({ sql, orgId: ORG, env: envStore, githubApp: true });
+        const store = jobSlices({ sql, orgId: ORG, env: envStore, githubApp: true });
 
         await mustCreate(store.create('echo hi', userId, { repo: null, executor: null }));
         const claim = await store.claim('driver-1', LEASE_SECONDS);
@@ -249,7 +259,7 @@ describe.runIf(enabled)('attribution', () => {
         })();
         // Built in beforeAll, not at collection: `sql` does not exist until the outer hook ran.
         let executors: ReturnType<typeof createUserExecutorStore>;
-        const configured = () => createJobStore({ sql, orgId: ORG, executorConfig: executors });
+        const configured = () => jobSlices({ sql, orgId: ORG, executorConfig: executors });
         beforeAll(() => {
             if (enabled) executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         });
@@ -346,7 +356,7 @@ describe.runIf(enabled)('attribution', () => {
                 { name: 'OPENCODE_CONFIG_CONTENT', value: '{"model":"stale"}', isSecret: false },
             ]);
             await executors.replace(userId, [{ name: 'main', type: 'opencode', config: { model: 'fresh' } }]);
-            const store = createJobStore({ sql, orgId: ORG, env: envStore, executorConfig: executors });
+            const store = jobSlices({ sql, orgId: ORG, env: envStore, executorConfig: executors });
 
             await mustCreate(store.create('echo hi', userId, { repo: null, executor: 'main' }));
             const claim = await store.claim('driver-1', LEASE_SECONDS);

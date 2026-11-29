@@ -2,7 +2,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { createServerMetrics } from '../src/metrics.js';
 import { boardMetrics, metricsHarness, pointsIn, countOf } from '../test/helpers-metrics.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import {
     admissionLockKey,
     admissionOccupancy,
@@ -13,6 +12,15 @@ import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { craftJob, spendInterruptionBudget } from './fixtures-jobs.js';
 import { holder, parkedReader, pool, waitForLockWait } from './lock-order-harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx) };
+};
 
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
@@ -64,7 +72,7 @@ const observer = (): { seen: Seen; metrics: ClaimObserver } => {
 };
 
 const storeWith = (metrics: ClaimObserver, extra: { admission?: AdmissionBudgets } = {}) =>
-    createJobStore({ sql, orgId: ORG, metrics, ...extra });
+    jobSlices({ sql, orgId: ORG, metrics, ...extra });
 
 /** A queued root that has waited `minutes`: created, and released to the queue, that long ago. */
 const waiting = async (minutes: number): Promise<string> => {
@@ -130,7 +138,7 @@ describe.skipIf(!enabled)('claim observations', () => {
     it('records no wait, acquire or lock wait when the claim throws and rolls back', async () => {
         const { seen, metrics } = observer();
         await waiting(1);
-        const store = createJobStore({
+        const store = jobSlices({
             sql,
             orgId: ORG,
             metrics,
@@ -182,7 +190,7 @@ describe.skipIf(!enabled)('claim outcome counters', () => {
     it('counts nothing for a takeover whose assembly threw and rolled back', async () => {
         const { metrics, harness } = boardMetrics();
         await expiredAttempt();
-        const store = createJobStore({
+        const store = jobSlices({
             sql,
             orgId: ORG,
             metrics: metrics.claim,
@@ -217,7 +225,7 @@ describe.skipIf(!enabled)('claim wait includes the row lock wait', () => {
         const HELD_MS = 2000;
         try {
             const reader = parkedReader();
-            const claiming = createJobStore({
+            const claiming = jobSlices({
                 sql: claimPool,
                 orgId: ORG,
                 metrics,

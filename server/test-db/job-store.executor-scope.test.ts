@@ -2,16 +2,35 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...reviewMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue 391's board half: a task selection names a scope and a profile, and the claim resolves
@@ -24,7 +43,7 @@ import { testSecretDeps } from './env-secrets-harness.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 const ALICE_USER = testUser('alice');
@@ -43,7 +62,7 @@ const db = useTestDb({
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({
+    store = jobSlices({
         sql,
         orgId: ORG,
         executorConfig: createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) }),
@@ -359,7 +378,7 @@ describe.skipIf(!enabled)('a task frozen with an agent default', () => {
 
     it('a reviewer inserted for the task runs them too', async () => {
         const reviewer: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
-        const reviewing = createJobStore({
+        const reviewing = jobSlices({
             sql,
             orgId: ORG,
             executorConfig: executors(),
@@ -540,7 +559,7 @@ describe.skipIf(!enabled)('Claude Code on an OpenRouter key alone', () => {
     const withEnv = () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         const env = createEnvVarStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        return { executors, env, jobs: createJobStore({ sql, orgId: ORG, env, executorConfig: executors }) };
+        return { executors, env, jobs: jobSlices({ sql, orgId: ORG, env, executorConfig: executors }) };
     };
     const saveEnv = (env: ReturnType<typeof withEnv>['env'], vars: Record<string, string>) =>
         env.replaceWorkspace(
@@ -606,7 +625,7 @@ describe.skipIf(!enabled)('the recorded model is the one the runner uses', () =>
     const withEnv = () => {
         const executors = createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
         const env = createEnvVarStore({ sql, orgId: ORG, ...testSecretDeps(sql) });
-        return { executors, env, jobs: createJobStore({ sql, orgId: ORG, env, executorConfig: executors }) };
+        return { executors, env, jobs: jobSlices({ sql, orgId: ORG, env, executorConfig: executors }) };
     };
     const setUp = async (type: 'claude-code' | 'opencode', config: Record<string, unknown>, model?: string) => {
         const { executors, env, jobs } = withEnv();

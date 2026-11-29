@@ -8,7 +8,7 @@ import { type FakeAtlassian, fakeResource } from '../test/fake-atlassian.js';
 import { lineageHarness } from './integration-store-faults.js';
 
 /**
- * The Jira tests' rig: the real runtime composed as main.ts does it, with the real Jira hooks pointed at a scripted
+ * The Jira tests' rig: the real runtime composed as the composition root does it, with the real Jira hooks pointed at a scripted
  * Atlassian on 127.0.0.1 as the only boundary. Every account, site and token is synthetic and unique to one test, so
  * tests share a database without sharing a row.
  */

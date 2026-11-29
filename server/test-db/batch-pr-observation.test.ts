@@ -11,8 +11,6 @@ import {
     OBSERVATION_LEASE_MS,
     requestRefresh,
 } from '../src/db/batches/batch-store-observation.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { useTestDb } from './harness.js';
@@ -28,6 +26,17 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...mergeMethods(ctx), ...runControlMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * PR observation against a real database (docs/batches.md): leases, supersession, invalidation by
@@ -47,7 +56,7 @@ const REPO = 'acme/web';
 const db = useTestDb({ orgs: [ORG, OTHER], users: [ALICE_USER], max: 10 });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let prs: PrLifecycleStore;
 let store: BatchStore;
 let observer: BatchPrObserver;
@@ -69,7 +78,7 @@ const reader: PrReader = {
     },
 };
 
-const observerFor = (orgId: string, jobStore: JobStore, batchStore: BatchStore) =>
+const observerFor = (orgId: string, jobStore: JobSlices, batchStore: BatchStore) =>
     createBatchPrObserver({
         sql,
         orgId,
@@ -83,7 +92,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobSlices({ sql, orgId: ORG, prs });
     store = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by) });
 });
 
@@ -474,7 +483,7 @@ describe.skipIf(!enabled)('merge observation', () => {
 describe.skipIf(!enabled)('organization scope', () => {
     it('never reads or lists another organization’s PRs', async () => {
         const prsOther = createPrLifecycleStore({ sql, orgId: OTHER });
-        const jobsOther = createJobStore({ sql, orgId: OTHER, prs: prsOther });
+        const jobsOther = jobSlices({ sql, orgId: OTHER, prs: prsOther });
         const storeOther = createBatchStore({ sql, orgId: OTHER, stop: (id, by) => jobsOther.stop(id, by) });
         const observerOther = observerFor(OTHER, jobsOther, storeOther);
 

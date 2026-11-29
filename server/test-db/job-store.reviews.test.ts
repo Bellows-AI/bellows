@@ -3,15 +3,36 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { spendInterruptionBudget, withoutTransitionGuard } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...reviewMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /** Independent reviewer invocation on a real database: the SQL is what is under test. */
 
@@ -55,8 +76,8 @@ const SECURITY: ReviewerSpec = {
 const MEMBER_ENV = { JIRA_TOKEN: 'jira', AWS_SECRET: 'aws', GITHUB_TOKEN: 'member-pat' };
 
 /** A store whose plan reader answers the repository's policy and profiles from memory. */
-const storeWith = (declared: { policy?: EvidencePolicy; reviewers?: ReviewerSpec[] } = {}): JobStore =>
-    createJobStore({
+const storeWith = (declared: { policy?: EvidencePolicy; reviewers?: ReviewerSpec[] } = {}): JobSlices =>
+    jobSlices({
         sql,
         orgId: ORG,
         plan: {
@@ -102,7 +123,7 @@ const reviewRows = (callerId: string) =>
     `;
 
 /** Creates and claims one objective job, returning the lease. */
-async function claimed(store: JobStore): Promise<Claim> {
+async function claimed(store: JobSlices): Promise<Claim> {
     const created = await store.create('ship it', await account(), { repo: 'acme/web', executor: null });
     if (typeof created === 'string') throw new Error(`create refused: ${created}`);
     const claim = await store.claim('driver-1', LEASE_SECONDS);
@@ -120,7 +141,7 @@ const ask = (caller: Claim, key = 'sec-1', over: Partial<{ profile: string; ref:
 
 /** The live claim of the caller's review under `key` (a replay hands it back), settled with `output`. */
 async function reviewRuns(
-    store: JobStore,
+    store: JobSlices,
     caller: Claim,
     output: string,
     over: { status?: 'succeeded' | 'failed'; key?: string } = {}
@@ -133,7 +154,7 @@ async function reviewRuns(
     return claim;
 }
 
-const completeCaller = (store: JobStore, caller: Claim, treeAfter: string) =>
+const completeCaller = (store: JobSlices, caller: Claim, treeAfter: string) =>
     store.complete(caller.id, caller.leaseToken, {
         status: 'succeeded',
         exitCode: 0,

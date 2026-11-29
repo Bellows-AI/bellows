@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import {
     createModelSetupStore,
     ModelSetupEndpointRefusal,
@@ -21,6 +20,16 @@ import { faultySecrets, spySecrets, testSecretStore } from './env-secrets-harnes
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...titleMethods(ctx) };
+};
 
 /**
  * The model setup's atomic command against Postgres (docs/persistence.md): one sealed connection, one executor
@@ -51,7 +60,7 @@ function stores(secrets: SecretStore = healthy, executorLimits?: { org: number; 
     const executors = createUserExecutorStore(deps);
     const connections = createProviderConnectionStore(deps);
     const setup = createModelSetupStore({ ...deps, ...(executorLimits ? { executorLimits } : {}) });
-    const jobs = createJobStore({
+    const jobs = jobSlices({
         sql,
         orgId: ORG,
         env: createEnvVarStore(deps),

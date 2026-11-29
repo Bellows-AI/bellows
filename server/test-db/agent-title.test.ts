@@ -6,14 +6,32 @@ import { buildApp } from '../src/app.js';
 import { createAuthStore } from '../src/auth/store.js';
 import { type AttemptOfLease, createAttemptOfLease } from '../src/db/attempt-of-lease.js';
 import { createAgentTitle } from '../src/db/agent-title.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * The agent's own title write (`POST /api/jobs/:id/agent-title`) on a real database: the
@@ -35,8 +53,8 @@ const BLOCKED_MS = 150;
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [AUTHOR], max: 12 });
 
 let sql: Sql;
-let jobs: JobStore;
-let otherJobs: JobStore;
+let jobs: JobSlices;
+let otherJobs: JobSlices;
 let check: AttemptOfLease;
 let wrapped: AttemptOfLease;
 let afterCheck: ((jobId: string) => Promise<void>) | undefined;
@@ -45,8 +63,8 @@ let app: FastifyInstance | undefined;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = createJobStore({ sql, orgId: ORG });
-    otherJobs = createJobStore({ sql, orgId: OTHER_ORG });
+    jobs = jobSlices({ sql, orgId: ORG });
+    otherJobs = jobSlices({ sql, orgId: OTHER_ORG });
     check = createAttemptOfLease({ sql });
     // The seam for a rotation landing between the pair check and the write.
     wrapped = async (jobId, token) => {
@@ -82,7 +100,7 @@ const join = (org: string) =>
     sql`insert into org_membership (org_id, github_login, user_id) values (${org}, ${AUTHOR.login}, ${AUTHOR.id})
         on conflict do nothing`;
 
-async function running(store: JobStore = jobs, org: string = ORG): Promise<{ id: string; claim: Claim }> {
+async function running(store: JobSlices = jobs, org: string = ORG): Promise<{ id: string; claim: Claim }> {
     await join(org);
     const ref = await store.create('push the fix', AUTHOR.id, { repo: null, executor: null });
     if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);

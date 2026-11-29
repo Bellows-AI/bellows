@@ -1,18 +1,29 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testUser } from './fixtures-accounts.js';
 import { craftJob, type CraftShape, mustCreate } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...readMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 /** A second store on the same pool, bound to a different org — the isolation guard's other side. */
-let otherOrgStore: JobStore;
+let otherOrgStore: JobSlices;
 
 const ORG = randomUUID();
 const OTHER_ORG = randomUUID();
@@ -36,8 +47,8 @@ const db = useTestDb({
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    otherOrgStore = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobSlices({ sql, orgId: ORG });
+    otherOrgStore = jobSlices({ sql, orgId: OTHER_ORG });
 });
 
 const MS_PER_MINUTE = 60_000;

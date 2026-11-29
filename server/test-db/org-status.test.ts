@@ -3,9 +3,7 @@ import type { Sql } from 'postgres';
 import { loadConfig } from '../src/config.js';
 import { type AuthStore, createAuthStore } from '../src/auth/store.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { OrgInactiveError } from '../src/db/org-status.js';
 import { PlanLimitError, type PlanLimits, planLimits } from '../src/db/plan-limits.js';
 import type { DeploymentMode } from '@factory-ai/core';
@@ -13,6 +11,16 @@ import { batchPlan, prTask } from './batch-fixtures.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...titleMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * An organization's status (docs/organizations.md): in cloud mode a freshly signed-in org is active on the Free plan
@@ -59,10 +67,13 @@ beforeAll(() => {
     auth = createAuthStore({ sql });
 });
 
-const storeFor = (orgId: string, deploymentMode: DeploymentMode = 'cloud', planDefaults: PlanLimits = FREE): JobStore =>
-    createJobStore({ sql, orgId, planDefaults, deploymentMode });
+const storeFor = (
+    orgId: string,
+    deploymentMode: DeploymentMode = 'cloud',
+    planDefaults: PlanLimits = FREE
+): JobSlices => jobSlices({ sql, orgId, planDefaults, deploymentMode });
 
-const create = (store: JobStore) => store.create('work', null, { repo: null, executor: null });
+const create = (store: JobSlices) => store.create('work', null, { repo: null, executor: null });
 
 const queued = (org: string) => craftJob({ sql, org, author: '' }, { author: null, repo: null });
 
@@ -294,7 +305,7 @@ describe.skipIf(!enabled)('a status change during a claim', () => {
             const org = await signedInOrg();
             const id = await craftJob({ sql, org, author: '' }, { author: null });
             const reader = pausedReader();
-            const store = createJobStore({
+            const store = jobSlices({
                 sql,
                 orgId: org,
                 planDefaults: FREE,

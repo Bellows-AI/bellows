@@ -2,10 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { notificationEventOf } from '@factory-ai/core';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { IdempotencyInput } from '../src/db/jobs/job-store-idempotency.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createNotificationOutboxStore } from '../src/notifications/outbox-store.js';
 import { createNotificationSubscriptionStore } from '../src/notifications/subscription-store.js';
@@ -18,6 +16,19 @@ import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * An org admin's follow-up, retry, wait poke or wait cancel on another member's task emits one
@@ -52,7 +63,7 @@ const waitingWorkflow: WorkflowDefinition = {
 };
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let prs: ReturnType<typeof createPrLifecycleStore>;
 let subs: NotificationSubscriptionStore;
 let secrets: SecretStore;
@@ -61,7 +72,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = createJobStore({ sql, orgId: ORG, prs });
+    store = jobSlices({ sql, orgId: ORG, prs });
     secrets = testSecretStore(sql);
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
 });

@@ -1,11 +1,19 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createConnectionStore, type ConnectionStore } from '../src/db/connection-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { legacyConnection, oauthConnection } from './fixtures-connections.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...titleMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /** The managed connections (051, 094, 097): scoping and the generic view, on a real database. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -21,14 +29,14 @@ const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [OWNER, STRANGER, ...PREVI
 let sql: Sql;
 let store: ConnectionStore;
 let otherOrgStore: ConnectionStore;
-let jobs: JobStore;
+let jobs: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     store = createConnectionStore({ sql, orgId: ORG });
     otherOrgStore = createConnectionStore({ sql, orgId: OTHER_ORG });
-    jobs = createJobStore({ sql, orgId: ORG });
+    jobs = jobSlices({ sql, orgId: ORG });
 });
 
 const join = (user: { id: string; login: string }) =>

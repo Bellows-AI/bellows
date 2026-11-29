@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Sql } from 'postgres';
 import { RETRY_CAP_MS } from '../src/db/outbox-backoff.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createConnectorRegistry } from '../src/notifications/connector.js';
 import { createNotificationDeliverer, LEASE_MS } from '../src/notifications/delivery-loop.js';
 import { createNotificationOutboxStore, type NotificationOutboxStore } from '../src/notifications/outbox-store.js';
@@ -25,6 +23,26 @@ import { startRow } from './fixtures-jobs.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { batchPlan, headOf, rootOf, startBatch } from './batch-fixtures.js';
 import { captureLogs } from '../test/helpers-log.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * the durable notification outbox. The settle's own transaction fans an event out to the
@@ -43,8 +61,8 @@ const db = useTestDb({ max: 4, orgs: [ORG, OTHER], users: [ALICE_USER, BOB_USER]
 
 let sql: Sql;
 let secrets: SecretStore;
-let jobs: JobStore;
-let otherJobs: JobStore;
+let jobs: JobSlices;
+let otherJobs: JobSlices;
 let subs: NotificationSubscriptionStore;
 let otherSubs: NotificationSubscriptionStore;
 const clock = { t: T0 };
@@ -52,8 +70,8 @@ const clock = { t: T0 };
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = createJobStore({ sql, orgId: ORG });
-    otherJobs = createJobStore({ sql, orgId: OTHER });
+    jobs = jobSlices({ sql, orgId: ORG });
+    otherJobs = jobSlices({ sql, orgId: OTHER });
     secrets = onFakeStoreClock(createPostgresHarness(sql).openControlled());
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
     otherSubs = createNotificationSubscriptionStore({ sql, orgId: OTHER, secrets, secretLog: () => {} });
@@ -135,7 +153,7 @@ const fields = (over: Partial<SubscriptionFields> = {}): SubscriptionFields => (
 });
 
 interface Emit {
-    store?: JobStore;
+    store?: JobSlices;
     org?: string;
     command?: string;
     repo?: string | null;
@@ -277,7 +295,7 @@ describe.skipIf(!enabled)('notification outbox — fan-out at emission', () => {
 
     it('a duplicate event id fans out once', async () => {
         const sub = await subs.create(ORG_OWNER, fields(), credential());
-        const gated = createJobStore({
+        const gated = jobSlices({
             sql,
             orgId: ORG,
             plan: {

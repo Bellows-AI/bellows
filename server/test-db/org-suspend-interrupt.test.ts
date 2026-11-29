@@ -3,13 +3,24 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { DeploymentMode } from '@factory-ai/core';
 import { type AuthStore, createAuthStore } from '../src/auth/store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { UNINSTALL_DELETE_WINDOW_DAYS } from '../src/db/org-status.js';
 import type { PlanLimits } from '../src/db/plan-limits.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...readMethods(ctx), ...runControlMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * A suspension interrupts an organization's running work resumably (docs/organizations.md): the next heartbeat of
@@ -36,8 +47,8 @@ beforeAll(() => {
     auth = createAuthStore({ sql });
 });
 
-const storeFor = (orgId: string, deploymentMode: DeploymentMode = 'cloud'): JobStore =>
-    createJobStore({ sql, orgId, planDefaults: FREE, deploymentMode });
+const storeFor = (orgId: string, deploymentMode: DeploymentMode = 'cloud'): JobSlices =>
+    jobSlices({ sql, orgId, planDefaults: FREE, deploymentMode });
 
 async function signedInOrg(): Promise<string> {
     const org = testOrg();
@@ -62,7 +73,7 @@ async function runningAttempt(deploymentMode: DeploymentMode = 'cloud') {
     return { org, store, id, claim, session };
 }
 
-const handBack = (store: JobStore, id: string, leaseToken: string) =>
+const handBack = (store: JobSlices, id: string, leaseToken: string) =>
     store.interrupt(id, leaseToken, { reason: 'the organization is suspended', release: true, orgSuspended: true });
 
 const orgRow = async (org: string) =>

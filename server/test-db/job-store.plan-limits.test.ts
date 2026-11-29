@@ -1,15 +1,33 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { loadConfig } from '../src/config.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { PlanLimitError, type PlanLimits, planLimits } from '../src/db/plan-limits.js';
 import { fairBoardScan } from '../src/routes/jobs/job-context.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { admissionMethods } from '../src/db/jobs/job-store-admission.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...admissionMethods(ctx),
+        ...claimMethods(ctx),
+        ...runControlMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * The per-organization limits a plan sets (docs/commerce.md): the running cap the claim admits under,
@@ -31,8 +49,8 @@ beforeAll(() => {
     sql = db.sql;
 });
 
-const storeFor = (orgId: string, planDefaults: PlanLimits = {}, admission: AdmissionBudgets = {}): JobStore =>
-    createJobStore({ sql, orgId, planDefaults, admission });
+const storeFor = (orgId: string, planDefaults: PlanLimits = {}, admission: AdmissionBudgets = {}): JobSlices =>
+    jobSlices({ sql, orgId, planDefaults, admission });
 
 const queued = (org: string, createdMinutesAgo = 0) =>
     craftJob({ sql, org, author: '' }, { author: null, repo: null, createdMinutesAgo });
@@ -50,14 +68,14 @@ const runningOf = async (org: string): Promise<number> => {
     return row!.n;
 };
 
-const create = (store: JobStore, key?: string) =>
+const create = (store: JobSlices, key?: string) =>
     store.create('work', null, {
         repo: null,
         executor: null,
         ...(key ? { idempotency: { operation: 'create' as const, key, fingerprint: 'fp' } } : {}),
     });
 
-type Served = { board: JobStore; claim: Claim; org: string };
+type Served = { board: JobSlices; claim: Claim; org: string };
 
 /** One board replica's fair scan over both orgs: each call claims one row, or answers null. */
 function scanner(admission: AdmissionBudgets): () => Promise<Served | null> {
@@ -65,8 +83,8 @@ function scanner(admission: AdmissionBudgets): () => Promise<Served | null> {
     const boards = orgs.map((orgId) => storeFor(orgId, {}, admission));
     const scan = fairBoardScan();
     return async () => {
-        let board: JobStore | null = null;
-        const claim = await scan<JobStore, Claim>(
+        let board: JobSlices | null = null;
+        const claim = await scan<JobSlices, Claim>(
             boards,
             (e) => {
                 throw e;

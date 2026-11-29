@@ -10,7 +10,6 @@ import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
 import { createAttachmentStore } from '../src/attachments/attachment-store.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { PlanLimitError, type PlanLimits } from '../src/db/plan-limits.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
@@ -18,6 +17,17 @@ import { batchPlan, prTask } from './batch-fixtures.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
 
 /**
  * The spend and storage allowances a plan sets (docs/commerce.md): tokens an organization's runs reported this
@@ -50,7 +60,7 @@ const pushPlan = (
             ${limits.periodStart ?? null}, ${limits.periodEnd ?? null})
 `;
 
-const jobsOf = (org: string, planDefaults: PlanLimits = {}) => createJobStore({ sql, orgId: org, planDefaults });
+const jobsOf = (org: string, planDefaults: PlanLimits = {}) => jobSlices({ sql, orgId: org, planDefaults });
 const create = (org: string, planDefaults: PlanLimits = {}) =>
     jobsOf(org, planDefaults).create('work', null, { repo: null, executor: null });
 

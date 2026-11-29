@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { STAGED_COMMIT_REASON } from '../src/db/jobs/job-store-conclusions.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { STAGED_COMMIT_REASON, conclusionMethods } from '../src/db/jobs/job-store-conclusions.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
@@ -17,6 +15,27 @@ import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { captureLogs } from '../test/helpers-log.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...conclusionMethods(ctx),
+        ...reviewMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue #821 (D1): an attempt's final envelope is staged on the board under its lease before the
@@ -31,13 +50,13 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 8, orgs: [ORG] });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let workflows: ReturnType<typeof createWorkflowStore>;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
     workflows = createWorkflowStore({ sql, orgId: ORG });
 });
 
@@ -56,7 +75,7 @@ const walk: WorkflowDefinition = {
     edges: [{ from: 'implement', to: 'review', when: 'succeeded' }],
 };
 
-async function queue(on: JobStore = store, repo: string | null = null): Promise<string> {
+async function queue(on: JobSlices = store, repo: string | null = null): Promise<string> {
     const job = await on.create('do the thing', null, { repo, executor: null });
     if (typeof job === 'string') throw new Error(job);
     return job.id;
@@ -85,7 +104,7 @@ async function queueWorkflow(): Promise<string> {
     return job.id;
 }
 
-async function claim(on: JobStore = store): Promise<Claim> {
+async function claim(on: JobSlices = store): Promise<Claim> {
     const c = await on.claim(WORKER, LEASE_SECONDS);
     if (!c) throw new Error('nothing was claimable');
     return c;
@@ -132,7 +151,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
         const reviewers: ReviewerSpec[] = [
             { name: 'security', instructions: 'look for leaks', timeoutMinutes: 5, connections: [] },
         ];
-        const declared = createJobStore({
+        const declared = jobSlices({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ policy: { gates: true }, reviewers }) },
@@ -237,7 +256,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
 
     it('leaves a staged review to its own commit when its caller’s verdict stops the reviews', async () => {
         const security: ReviewerSpec = { name: 'security', instructions: 'leaks', timeoutMinutes: 5, connections: [] };
-        const reviewing = createJobStore({
+        const reviewing = jobSlices({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ reviewers: [security] }) },
@@ -268,7 +287,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     // F3: the commit is the claim's first statement, before any remote read.
     it('commits a staged row even when the claim’s plan read then throws', async () => {
         let down = false;
-        const flaky = createJobStore({
+        const flaky = jobSlices({
             sql,
             orgId: ORG,
             plan: {
@@ -294,7 +313,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     // F4: the board judges the staged verdict by the policy the attempt ran under.
     it('commits by the policy snapshot, not a policy stamped after the stage', async () => {
         let policy: EvidencePolicy | undefined;
-        const declared = createJobStore({
+        const declared = jobSlices({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan(policy ? { policy } : {}) },
@@ -312,7 +331,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     });
 
     it('rewrites a staged success its snapshot policy refuses to a failed policy verdict', async () => {
-        const declared = createJobStore({
+        const declared = jobSlices({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ policy: { gates: true } }) },
@@ -403,10 +422,10 @@ describe.skipIf(!enabled)('a staged conclusion binds the attempt — database', 
     });
 
     it.each([
-        ['a suspend', (s: JobStore, id: string, token: string) => s.suspend(id, token)],
+        ['a suspend', (s: JobSlices, id: string, token: string) => s.suspend(id, token)],
         [
             'a released interrupt',
-            (s: JobStore, id: string, token: string) => s.interrupt(id, token, { reason: 'drained', release: true }),
+            (s: JobSlices, id: string, token: string) => s.interrupt(id, token, { reason: 'drained', release: true }),
         ],
     ])('refuses %s under a staged lease and strands nothing', async (_what, settle) => {
         const id = await queue();

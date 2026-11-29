@@ -11,9 +11,7 @@ import { type AuthStore, createAuthStore } from '../src/auth/store.js';
 import type { AuditEventView } from '../src/db/audit-log.js';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { type FakeAtlassian, startFakeAtlassian } from '../test/fake-atlassian.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
@@ -23,6 +21,19 @@ import { oauthConnection } from './fixtures-connections.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { begin, connectionsOf, jiraRuntime, newTag, READ_SCOPE, script, WRITE_SCOPE } from './jira-rig.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * The organization's audit log: every audited action writes exactly one row naming its actor, action and target in
@@ -325,9 +336,9 @@ describe.skipIf(!enabled)('audited actions write one row each', () => {
     });
 
     describe('an admin action on another member’s task', () => {
-        let store: JobStore;
+        let store: JobSlices;
         beforeEach(() => {
-            store = createJobStore({ sql, orgId: org });
+            store = jobSlices({ sql, orgId: org });
         });
 
         const claimOf = async (id: string): Promise<Claim> => {

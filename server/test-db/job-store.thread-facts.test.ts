@@ -2,12 +2,32 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createArtifactStore, type ArtifactStore } from '../src/artifacts/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
 import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue #775: the lease lookup answers a thread's ROOT row with the facts the reaper decides its task
@@ -19,14 +39,14 @@ const ORG = testOrg();
 const db = useTestDb({ orgs: [ORG] });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let artifacts: ArtifactStore;
 const filesystem = BACKENDS.find((backend) => backend.name === 'filesystem')!;
 
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = createJobStore({ sql, orgId: ORG });
+    jobs = jobSlices({ sql, orgId: ORG });
     artifacts = createArtifactStore({
         sql,
         orgId: ORG,

@@ -10,16 +10,27 @@ import {
     unboundProvidersInTx,
 } from '../src/db/connection-bindings.js';
 import { createConnectionStore, type ConnectionStore } from '../src/db/connection-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { waitForLockWaiters } from './lock-wait.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { legacyConnection, oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * A task's connections are bindings on its thread root. Create resolves them (explicit
@@ -35,13 +46,13 @@ const LEASE_SECONDS = 60;
 const db = useTestDb({ orgs: [ORG], users: [ALICE, BOB], max: 8 });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let connections: ConnectionStore;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
     connections = createConnectionStore({ sql, orgId: ORG });
 });
 

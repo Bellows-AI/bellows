@@ -1,9 +1,27 @@
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { testOrg } from './fixtures-accounts.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /*
  * What the docker lane's board-row checks read (scripts/lanes/jobs/{orphan-reaper,node-disruption,driver-kill,
@@ -24,14 +42,14 @@ export const WORKER = 'lane-worker';
 
 export interface LaneRig {
     sql: Sql;
-    store: JobStore;
+    store: JobSlices;
     /** A queued job allowed one attempt (the lane's `last_attempt`), so an expiry spending one would retire it dead. */
     lastAttempt: () => Promise<string>;
     claim: () => Promise<Claim>;
 }
 
 export const laneRig = (sql: Sql, orgId = testOrg()): LaneRig => {
-    const store = createJobStore({ sql, orgId });
+    const store = jobSlices({ sql, orgId });
     return {
         sql,
         store,

@@ -2,9 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { assertTestDatabase } from './harness.js';
 import { randomGithubId } from './fixtures-accounts.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx) };
+};
 
 /**
  * 100 ends the legacy Jira API-token connections. A database that ran 099 holds active legacy rows with
@@ -198,7 +206,7 @@ describe.skipIf(!enabled)('100_legacy_jira_tokens', () => {
         expect(await openRequirements(org, completedFollowUp)).toEqual([]);
         const parked = [queuedLegacy, queuedOrgWide, runningLegacy, queuedOauth, alreadyWaiting, followUp];
         await pool`update job set claim_deferred_until = now() + interval '1 hour' where id in ${pool(parked)}`;
-        const claimed = await createJobStore({ sql: pool, orgId: org }).claim('worker-2', 60);
+        const claimed = await jobSlices({ sql: pool, orgId: org }).claim('worker-2', 60);
         expect(claimed).toBeNull();
         const [row] = await pool<{ attempts: number; status: string }[]>`
             select attempts, status from job where id = ${completedFollowUp}
@@ -219,7 +227,7 @@ describe.skipIf(!enabled)('100_legacy_jira_tokens', () => {
         // Only the roots the migration left waiting are in play: park the others.
         const parked = [queuedOrgWide, runningLegacy, queuedOauth, alreadyWaiting, followUp, completedFollowUp];
         await pool`update job set claim_deferred_until = now() + interval '1 hour' where id in ${pool(parked)}`;
-        const claimed = await createJobStore({ sql: pool, orgId: org }).claim('worker-1', 60);
+        const claimed = await jobSlices({ sql: pool, orgId: org }).claim('worker-1', 60);
         expect(claimed).toBeNull();
         const [row] = await pool<{ attempts: number; status: string }[]>`
             select attempts, status from job where id = ${queuedLegacy}

@@ -3,10 +3,8 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { GateRunWrite } from '../src/db/jobs/job-store-gate-runs.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
@@ -18,6 +16,28 @@ import {
     GATE,
     SESSION,
 } from '../test/helpers-transcript-records.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { gateRunMethods } from '../src/db/jobs/job-store-gate-runs.js';
+import { prOperationMethods } from '../src/db/jobs/job-store-pr-operations.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { transcriptToolMethods } from '../src/db/jobs/job-store-transcript-tools.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...gateRunMethods(ctx),
+        ...prOperationMethods(ctx),
+        ...titleMethods(ctx),
+        ...transcriptToolMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * Issue #983: tool calls read out of a transcript become classified rows, one per (org, job, executor,
@@ -38,20 +58,20 @@ const fixtureId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const db = useTestDb({ max: 4, orgs: [ORG, OTHER_ORG] });
 
 let sql: Sql;
-let store: JobStore;
-let other: JobStore;
+let store: JobSlices;
+let other: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    other = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobSlices({ sql, orgId: ORG });
+    other = jobSlices({ sql, orgId: OTHER_ORG });
 });
 
 const fixture = (name: string) =>
     readFileSync(new URL(`./../test/fixtures/transcripts/${name}`, import.meta.url), 'utf8');
 
-async function claimed(on: JobStore = store, repo: string | null = REPO): Promise<Claim> {
+async function claimed(on: JobSlices = store, repo: string | null = REPO): Promise<Claim> {
     const job = await on.create('do the thing', null, { repo: null, executor: null });
     if (typeof job === 'string') throw new Error(job);
     const c = await on.claim(WORKER, LEASE_SECONDS);
@@ -105,7 +125,7 @@ const ingest = (
     c: Claim,
     executor: string,
     chunks: { offset: number; text: string }[],
-    over: { on?: JobStore; session?: string } = {}
+    over: { on?: JobSlices; session?: string } = {}
 ) =>
     (over.on ?? store).ingestTranscriptTools(c.id, {
         executor,

@@ -1,13 +1,24 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { batchPlan, BATCH_REPO, startBatch } from './batch-fixtures.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { startRow } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...runControlMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * BATCHES_ENABLED off: a batch's thread is unreachable through the task paths. The rows a
@@ -23,14 +34,14 @@ const ALICE = ALICE_USER.id;
 const db = useTestDb({ orgs: [ORG], users: [ALICE_USER] });
 
 let sql: Sql;
-let on: JobStore;
-let off: JobStore;
+let on: JobSlices;
+let off: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    on = createJobStore({ sql, orgId: ORG });
-    off = createJobStore({ sql, orgId: ORG, batches: false });
+    on = jobSlices({ sql, orgId: ORG });
+    off = jobSlices({ sql, orgId: ORG, batches: false });
 });
 
 /** A started, dispatched one-task batch; resolves to the task's root job. */

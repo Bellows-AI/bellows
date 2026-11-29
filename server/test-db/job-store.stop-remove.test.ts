@@ -1,17 +1,37 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createOrgOfReclaim } from '../src/db/jobs/job-store-org-resolvers.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expectMinutes, expireLease, lapseDeferral, type CraftShape } from './fixtures-jobs.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...readMethods(ctx),
+        ...reclaimMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 
@@ -39,7 +59,7 @@ const db = useTestDb({ max: 8, orgs: [ORG], users: [AUTHOR_USER] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 /** Writes a job row in whatever state the case needs. `created_by` defaults to an author, so the
@@ -579,7 +599,7 @@ describe.skipIf(!enabled)('stopping a task: zombie recovery', () => {
         // A healthy candidate behind it: the claim takes it, reaches preparation, and the
         // resolver throws — the failure the claim route answers 503 to and the driver retries.
         const fresh = await craft();
-        const failing = createJobStore({
+        const failing = jobSlices({
             sql,
             orgId: ORG,
             env: {

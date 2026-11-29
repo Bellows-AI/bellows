@@ -14,10 +14,21 @@ import {
     attachmentKey,
     createAttachmentStore,
 } from '../src/attachments/attachment-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * The attachment collector (docs/persistence.md): expiry of abandoned drafts, reconcile of `bound` files whose job is
@@ -33,13 +44,13 @@ const RACE_ROUNDS = 25;
 const db = useTestDb({ orgs: [ORG], users: [ALICE], max: 8 });
 let sql: Sql;
 let objects: ObjectStore;
-let store: JobStore;
+let store: JobSlices;
 
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     objects = createFilesystemStore(await mkdtemp(join(tmpdir(), 'attachment-collector-')));
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobSlices({ sql, orgId: ORG });
 });
 
 const collectorOf = (over: Partial<ObjectStore> = {}, graceMs = 0, prefix = PREFIX) =>

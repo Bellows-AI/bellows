@@ -5,10 +5,21 @@ import postgres, { type Sql } from 'postgres';
 import { createAttemptOfLease } from '../src/db/attempt-of-lease.js';
 import { bindingsOf, liveOAuthConnectionsOf } from '../src/db/connection-bindings.js';
 import { createConnectionGrants } from '../src/db/connection-grants.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { assertTestDatabase } from './harness.js';
 import { randomGithubId } from './fixtures-accounts.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
+};
 
 /**
  * 155 contracts the managed-connections model: it drops 094's rollout bridge (`job.jira_connection_id`,
@@ -216,7 +227,7 @@ describe.skipIf(!enabled)('155_managed_connections_contract', () => {
         const c1 = await attach();
         const c2 = await attach();
 
-        const store = createJobStore({ sql: pool, orgId: org });
+        const store = jobSlices({ sql: pool, orgId: org });
         const created = await store.create('do the work', author, {
             repo: null,
             executor: null,

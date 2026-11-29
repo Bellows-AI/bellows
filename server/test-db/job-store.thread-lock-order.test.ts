@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
@@ -18,6 +16,28 @@ import {
     value,
     waitForLockWait,
 } from './lock-order-harness.js';
+import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+/** One store over one context, with only the slices this suite calls. */
+const jobSlices = (deps: CreateJobStoreDeps) => {
+    const ctx = createJobStoreContext(deps);
+    return {
+        ...claimMethods(ctx),
+        ...mergeMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+        ...titleMethods(ctx),
+        ...workerMethods(ctx),
+    };
+};
+type JobSlices = ReturnType<typeof jobSlices>;
 
 /**
  * the claim holds its candidate's ROW and must never WAIT for the thread's advisory lock, because
@@ -44,16 +64,16 @@ const db = useTestDb({ orgs: [ORG], users: [ALICE], max: 8 });
 let sql: Sql;
 let claimPool: Sql;
 let writerPool: Sql;
-let plain: JobStore;
-let writer: JobStore;
+let plain: JobSlices;
+let writer: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     claimPool = pool(CLAIMER);
     writerPool = pool(WRITER);
-    plain = createJobStore({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
-    writer = createJobStore({
+    plain = jobSlices({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
+    writer = jobSlices({
         sql: writerPool,
         orgId: ORG,
         prs: createPrLifecycleStore({ sql: writerPool, orgId: ORG }),
@@ -65,8 +85,8 @@ afterAll(async () => {
     await writerPool?.end({ timeout: 5 });
 });
 
-const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobStore =>
-    createJobStore({ sql: claimPool, orgId: ORG, plan: { readFor } });
+const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobSlices =>
+    jobSlices({ sql: claimPool, orgId: ORG, plan: { readFor } });
 
 const queued = async (): Promise<string> => {
     const created = await plain.create('do the work', ALICE.id, { repo: REPO, executor: null });
@@ -274,7 +294,7 @@ describe.skipIf(!enabled)('claim vs thread writers', () => {
         expect(lease.id).toBe(followUp);
 
         const share = await holder(sql, (tx) => tx`select id from job where id = ${followUp} for share`);
-        const verdict = createJobStore({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
+        const verdict = jobSlices({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
         await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         const retry = writer.createRetry(followUp, null);
         await Promise.race([
