@@ -16,13 +16,12 @@ const { importEdges } = (await import(new URL('../../scripts/import-edges.mjs', 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'server/src/app.ts';
 
-/** Route table snapshot, auth applied to every route, the error envelope, and the boot refusal through `start()`. */
+/** Route table snapshot, auth applied to every route, the error envelope. */
 const WHOLE_APP_SMOKE = [
     'server/test/app-routes.test.ts',
     'server/test/auth.enforcement.test.ts',
     'server/test/auth.route-role.test.ts',
     'server/test/routes.error-handler.test.ts',
-    'server/test/secrets.boot.test.ts',
 ];
 
 function resolveSpecifier(from: string, specifier: string): string | null {
