@@ -5,7 +5,7 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { lapseDeferral, recordInterruptions, spendInterruptionBudget } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -20,19 +20,9 @@ import {
     NODE_LOSS_WINDOW_MS,
 } from '../src/db/jobs/job-store-interruption-budget.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #792: an attempt the infrastructure interrupted (a node drained under the driver, a runner
@@ -50,7 +40,7 @@ let store: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 async function queue(): Promise<string> {

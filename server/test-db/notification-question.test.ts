@@ -13,17 +13,13 @@ import { testSecretStore } from './env-secrets-harness.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...questionMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, questionMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * task.question fires once per question a running agent asks and a person can still answer.
@@ -43,7 +39,7 @@ let secrets: SecretStore;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
     secrets = testSecretStore(sql);
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
 });

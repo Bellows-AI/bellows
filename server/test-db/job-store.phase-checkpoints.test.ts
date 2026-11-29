@@ -5,18 +5,14 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { phaseCheckpointMethods } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...phaseCheckpointMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, phaseCheckpointMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #829 (G6): the post-run phases of an attempt — gates, post-run helpers, publish — leave a
@@ -37,8 +33,8 @@ let other: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
-    other = jobSlices({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    other = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 async function claimed(on: JobSlices = store): Promise<Claim> {

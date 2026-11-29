@@ -13,7 +13,7 @@ import { oauthConnection } from './fixtures-connections.js';
 import { expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { DEADLINE_MS, holder, pool, settledWithin, value, waitForLockWait } from './lock-order-harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
@@ -22,20 +22,18 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...mergeMethods(ctx),
-        ...reclaimMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        reclaimMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * the bind locks the thread's ROOT ROW (`for no key update`) and then the thread advisory lock, so every
@@ -72,8 +70,8 @@ beforeAll(() => {
     writerPool = pool(WRITER);
     hookPool = pool(HOOK);
     claimPool = pool(CLAIMER);
-    plain = jobSlices({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
-    writer = jobSlices({
+    plain = jobStoreOf({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
+    writer = jobStoreOf({
         sql: writerPool,
         orgId: ORG,
         prs: createPrLifecycleStore({ sql: writerPool, orgId: ORG }),
@@ -266,7 +264,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             outcome: 'applied',
             closedRoots: 1,
         });
-        const hooks = jobSlices({
+        const hooks = jobStoreOf({
             sql: hookPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: hookPool, orgId: ORG }),
@@ -322,7 +320,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
         });
         await waitForLockWait(sql, BINDER, Date.now() + DEADLINE_MS);
         // The bind is queued on the root row first; the claim then runs to its fence (a cancelled continuation reads no plan).
-        const claimer = jobSlices({
+        const claimer = jobStoreOf({
             sql: claimPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: claimPool, orgId: ORG }),
@@ -385,7 +383,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             userId: ALICE.id,
         });
         await waitForLockWait(sql, BINDER, Date.now() + DEADLINE_MS);
-        const claim = jobSlices({ sql: claimPool, orgId: ORG }).claim(WORKER, LEASE_SECONDS);
+        const claim = jobStoreOf({ sql: claimPool, orgId: ORG }).claim(WORKER, LEASE_SECONDS);
         await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         share.release();
         await share.done;
@@ -407,7 +405,7 @@ describe.skipIf(!enabled)('bind vs thread writers — database', () => {
             repo: REPO,
             prNumber: PULL,
         });
-        const hooks = jobSlices({
+        const hooks = jobStoreOf({
             sql: hookPool,
             orgId: ORG,
             prs: createPrLifecycleStore({ sql: hookPool, orgId: ORG }),

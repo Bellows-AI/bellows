@@ -16,7 +16,7 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -24,19 +24,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...reviewMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * a job row decides once, when its skills are pinned, which skills the CLI must not list (`skill_hidden`):
@@ -71,7 +61,7 @@ const freshCase = (jobsOver: Partial<Parameters<typeof jobSlices>[0]> = {}): Cas
     const org = ORGS[nextOrg++]!;
     return {
         org,
-        jobs: jobSlices({ sql, orgId: org, ...jobsOver }),
+        jobs: jobStoreOf({ sql, orgId: org, ...jobsOver }),
         skills: createSkillStore({ sql, objects, orgId: org, prefix: PREFIX }),
     };
 };
@@ -308,7 +298,7 @@ describe.skipIf(!enabled)('the skill visibility decision on a job row', () => {
     it('fails the create whole when the switched-off read throws: no row, nothing narrowed', async () => {
         const c = freshCase();
         const failing = failingOn(sql, 'builtin_skill_off');
-        const jobs = jobSlices({ sql: failing, orgId: c.org });
+        const jobs = jobStoreOf({ sql: failing, orgId: c.org });
 
         await expect(jobs.create('work', ALICE.id, { repo: null, executor: null, skills: [] })).rejects.toThrow(
             'injected read failure'

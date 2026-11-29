@@ -11,7 +11,7 @@ import { useTestDb } from './harness.js';
 import { testSecretDeps } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -20,19 +20,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Durable block waits against a real database: a workflow transition into a node
@@ -81,7 +71,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = jobSlices({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 /** The agent default a task may be frozen with at create; none by default. */
@@ -692,7 +682,7 @@ describe.skipIf(!enabled)('durable block waits — user control (issue #328)', (
     // Issue #822: the plan is read before the claim's locks, but never for a cancelled
     // continuation — an outage of the plan source must not hold the fence up.
     it('the fence settles a cancelled continuation even while the plan source is down', async () => {
-        const down = jobSlices({
+        const down = jobStoreOf({
             sql,
             orgId: ORG,
             prs,

@@ -22,7 +22,7 @@ import {
     value,
     waitForLockWait,
 } from './lock-order-harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
@@ -30,19 +30,17 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...connectionMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        connectionMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The lock order: thread root row (no key update) -> thread advisory lock -> grant -> connection -> child
@@ -72,10 +70,10 @@ beforeAll(() => {
     sql = db.sql;
     claimPool = pool(CLAIMER);
     binderPool = pool(BINDER);
-    plain = jobSlices({ sql, orgId: ORG });
+    plain = jobStoreOf({ sql, orgId: ORG });
     connections = createConnectionStore({ sql, orgId: ORG });
     binderConnections = createConnectionStore({ sql: binderPool, orgId: ORG });
-    binderJobs = jobSlices({ sql: binderPool, orgId: ORG });
+    binderJobs = jobStoreOf({ sql: binderPool, orgId: ORG });
 });
 
 afterAll(async () => {
@@ -95,7 +93,7 @@ const revisionOf = async (id: string): Promise<number> =>
     (await sql<{ rev: number }[]>`select binding_revision as rev from job where id = ${id}`)[0]!.rev;
 
 const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobSlices =>
-    jobSlices({ sql: claimPool, orgId: ORG, plan: { readFor } });
+    jobStoreOf({ sql: claimPool, orgId: ORG, plan: { readFor } });
 
 describe.skipIf(!enabled)('connection lock order — database', () => {
     /** Parks the real claim at its plan read, then makes its acquire wait on the root's tuple behind a share lock. */
@@ -318,7 +316,7 @@ describe.skipIf(!enabled)('connection lock order — database', () => {
             );
             const fresh = await connect();
             const [asked, bound, dismissed] = await settledWithin([
-                jobSlices({ sql: claimPool, orgId: ORG }).requireConnection(root, lease, 'jira'),
+                jobStoreOf({ sql: claimPool, orgId: ORG }).requireConnection(root, lease, 'jira'),
                 bindConnectionRow(binderPool, {
                     orgId: ORG,
                     id: root,
@@ -326,7 +324,7 @@ describe.skipIf(!enabled)('connection lock order — database', () => {
                     bindingRevision: await revisionOf(root),
                     userId: ALICE.id,
                 }),
-                jobSlices({ sql: binderPool, orgId: ORG }).dismissRequirement(root, 'jira', ALICE.id),
+                jobStoreOf({ sql: binderPool, orgId: ORG }).dismissRequirement(root, 'jira', ALICE.id),
             ]);
             expect(value(asked)).toMatchObject({ result: 'ok' });
             expect(value(bound)).toBeDefined();

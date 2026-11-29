@@ -19,17 +19,13 @@ import { legacyConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { attachJira, bindConnections, lineageHarness, seedGrantSecret, spied } from './integration-store-faults.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...runControlMethods(ctx), ...titleMethods(ctx) };
-};
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, titleMethods);
 
 /**
  * The managed-connection broker (docs/connections.md) on a real database: a real attempt's pair, the real
@@ -83,7 +79,7 @@ async function rig(options: RigOptions = {}) {
     const scopes = options.scopes ?? ['fake:read'];
     await sql`insert into org_membership (org_id, github_login, user_id) values (${org}, ${user.login}, ${user.id})
         on conflict do nothing`;
-    const jobs = jobSlices({ sql, orgId: org });
+    const jobs = jobStoreOf({ sql, orgId: org });
     const created = await jobs.create('work the ticket', user.id, { repo: REPO, executor: null });
     if (typeof created === 'string') throw new Error(`create refused: ${created}`);
     const cloudId = `cloud-${randomUUID()}`;

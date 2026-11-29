@@ -10,26 +10,16 @@ import { captureLogs } from '../test/helpers-log.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { conclusionMethods } from '../src/db/jobs/job-store-conclusions.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...conclusionMethods(ctx),
-        ...reviewMethods(ctx),
-        ...runControlMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, conclusionMethods, reviewMethods, runControlMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The board's attempt-outcome counters: every interruption a committed transaction appended and every verdict or dead
@@ -64,7 +54,7 @@ const SECURITY: ReviewerSpec = {
 /** A store reporting into a fresh in-memory meter, its plan answering `plan`. */
 const counted = (plan: Partial<Plan> = {}): { store: JobSlices; harness: MetricsHarness } => {
     const { metrics, harness } = boardMetrics();
-    const store = jobSlices({
+    const store = jobStoreOf({
         sql,
         orgId: ORG,
         metrics: metrics.claim,

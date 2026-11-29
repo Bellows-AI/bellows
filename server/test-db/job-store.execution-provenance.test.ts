@@ -9,7 +9,7 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -18,20 +18,18 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...reviewMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        reviewMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #845: every claim leaves a durable `job_execution` row, written in the claim's own
@@ -56,7 +54,7 @@ let store: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 interface ExecutionRow {
@@ -224,7 +222,7 @@ describe.skipIf(!enabled)('execution provenance — database', () => {
     });
 
     const reviewingStore = () =>
-        jobSlices({
+        jobStoreOf({
             sql,
             orgId: ORG,
             plan: {

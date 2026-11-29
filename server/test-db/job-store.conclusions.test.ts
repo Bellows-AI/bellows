@@ -15,27 +15,25 @@ import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectStillLocked, holdLock } from './fixtures-locks.js';
 import { captureLogs } from '../test/helpers-log.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...conclusionMethods(ctx),
-        ...reviewMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        conclusionMethods,
+        reviewMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #821 (D1): an attempt's final envelope is staged on the board under its lease before the
@@ -56,7 +54,7 @@ let workflows: ReturnType<typeof createWorkflowStore>;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
     workflows = createWorkflowStore({ sql, orgId: ORG });
 });
 
@@ -151,7 +149,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
         const reviewers: ReviewerSpec[] = [
             { name: 'security', instructions: 'look for leaks', timeoutMinutes: 5, connections: [] },
         ];
-        const declared = jobSlices({
+        const declared = jobStoreOf({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ policy: { gates: true }, reviewers }) },
@@ -256,7 +254,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
 
     it('leaves a staged review to its own commit when its caller’s verdict stops the reviews', async () => {
         const security: ReviewerSpec = { name: 'security', instructions: 'leaks', timeoutMinutes: 5, connections: [] };
-        const reviewing = jobSlices({
+        const reviewing = jobStoreOf({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ reviewers: [security] }) },
@@ -287,7 +285,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     // F3: the commit is the claim's first statement, before any remote read.
     it('commits a staged row even when the claim’s plan read then throws', async () => {
         let down = false;
-        const flaky = jobSlices({
+        const flaky = jobStoreOf({
             sql,
             orgId: ORG,
             plan: {
@@ -313,7 +311,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     // F4: the board judges the staged verdict by the policy the attempt ran under.
     it('commits by the policy snapshot, not a policy stamped after the stage', async () => {
         let policy: EvidencePolicy | undefined;
-        const declared = jobSlices({
+        const declared = jobStoreOf({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan(policy ? { policy } : {}) },
@@ -331,7 +329,7 @@ describe.skipIf(!enabled)('staged conclusions — database', () => {
     });
 
     it('rewrites a staged success its snapshot policy refuses to a failed policy verdict', async () => {
-        const declared = jobSlices({
+        const declared = jobStoreOf({
             sql,
             orgId: ORG,
             plan: { readFor: async () => plan({ policy: { gates: true } }) },

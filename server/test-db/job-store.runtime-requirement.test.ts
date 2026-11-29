@@ -8,7 +8,7 @@ import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -17,19 +17,9 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...connectionMethods(ctx),
-        ...readMethods(ctx),
-        ...runControlMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, connectionMethods, readMethods, runControlMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A running task that needs a connection asks the board for it (`requireConnection`). The
@@ -51,7 +41,7 @@ let taken = 0;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 /** A user no earlier test gave a connection to: the lone-candidate default depends on it. */

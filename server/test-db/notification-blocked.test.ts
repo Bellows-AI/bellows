@@ -9,17 +9,13 @@ import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { startRow } from './fixtures-jobs.js';
 import { batchPlan, headOf as sharedHeadOf, prTask, rootOf, startBatch } from './batch-fixtures.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...runControlMethods(ctx), ...threadActionMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, runControlMethods, threadActionMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * task.blocked fires only when a person must act. A plain thread's failure emits when nothing
@@ -41,7 +37,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     const prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = jobSlices({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({
         sql,
         orgId: ORG,

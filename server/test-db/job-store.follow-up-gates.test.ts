@@ -7,19 +7,16 @@ import { INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from '../src/db/workflows/workfl
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /** A follow-up after a gate-failed run carries the failed gate's report; `lastGateReports` serves `factory-gate --last`. */
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -33,7 +30,7 @@ let store: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 const gate = (name: string, status: GateReport['status'], output: string | null, exitCode = 1): GateReport => ({

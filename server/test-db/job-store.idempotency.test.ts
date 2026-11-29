@@ -10,19 +10,16 @@ import {
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { withoutTransitionGuard } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -42,8 +39,8 @@ const db = useTestDb({ max: CONCURRENT_DUPLICATES + 2, orgs: [ORG, OTHER_ORG] })
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
-    otherOrgStore = jobSlices({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 let accounts = 0;
@@ -175,7 +172,7 @@ describe.runIf(enabled)('mutation idempotency (#589)', () => {
             const input = idem('create', freshKey());
             const first = await createdOk(store, 'echo hi', user, input);
 
-            const restarted = jobSlices({ sql, orgId: ORG });
+            const restarted = jobStoreOf({ sql, orgId: ORG });
 
             expect(await createdOk(restarted, 'echo hi', user, input)).toEqual({ id: first.id, replayed: true });
         });

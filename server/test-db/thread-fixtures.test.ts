@@ -3,16 +3,12 @@ import type { Sql } from 'postgres';
 import { authoredBy, interruptedThread, nullAuthorThread, type ThreadJob } from '../../e2e/fixtures/threads.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...readMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, readMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The thread fixtures the e2e specs and the web DOM tests render through a mocked thread route
@@ -31,7 +27,7 @@ let store: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 /** Every job column the thread read serves back, except the actor ids: only an actor-free fixture seeds verbatim. */

@@ -16,7 +16,7 @@ import {
     GATE,
     SESSION,
 } from '../test/helpers-transcript-records.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { gateRunMethods } from '../src/db/jobs/job-store-gate-runs.js';
@@ -25,19 +25,17 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { transcriptToolMethods } from '../src/db/jobs/job-store-transcript-tools.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...gateRunMethods(ctx),
-        ...prOperationMethods(ctx),
-        ...titleMethods(ctx),
-        ...transcriptToolMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        gateRunMethods,
+        prOperationMethods,
+        titleMethods,
+        transcriptToolMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #983: tool calls read out of a transcript become classified rows, one per (org, job, executor,
@@ -64,8 +62,8 @@ let other: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
-    other = jobSlices({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    other = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 const fixture = (name: string) =>

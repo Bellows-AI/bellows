@@ -17,7 +17,7 @@ import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -25,19 +25,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...reviewMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * a job row pins every enabled org skill and the creator’s workspace skills at the versions current when it is made, and every path that makes a row
@@ -73,7 +63,7 @@ const freshCase = (jobsOver: Partial<Parameters<typeof jobSlices>[0]> = {}): Cas
     const org = ORGS[nextOrg++]!;
     return {
         org,
-        jobs: jobSlices({ sql, orgId: org, ...jobsOver }),
+        jobs: jobStoreOf({ sql, orgId: org, ...jobsOver }),
         skills: createSkillStore({ sql, objects, orgId: org, prefix: PREFIX }),
     };
 };

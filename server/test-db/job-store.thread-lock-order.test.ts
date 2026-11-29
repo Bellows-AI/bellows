@@ -16,7 +16,7 @@ import {
     value,
     waitForLockWait,
 } from './lock-order-harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -25,19 +25,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...mergeMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, mergeMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * the claim holds its candidate's ROW and must never WAIT for the thread's advisory lock, because
@@ -72,8 +62,8 @@ beforeAll(() => {
     sql = db.sql;
     claimPool = pool(CLAIMER);
     writerPool = pool(WRITER);
-    plain = jobSlices({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
-    writer = jobSlices({
+    plain = jobStoreOf({ sql, orgId: ORG, prs: createPrLifecycleStore({ sql, orgId: ORG }) });
+    writer = jobStoreOf({
         sql: writerPool,
         orgId: ORG,
         prs: createPrLifecycleStore({ sql: writerPool, orgId: ORG }),
@@ -86,7 +76,7 @@ afterAll(async () => {
 });
 
 const claimerStore = (readFor: ReturnType<typeof parkedReader>['readFor']): JobSlices =>
-    jobSlices({ sql: claimPool, orgId: ORG, plan: { readFor } });
+    jobStoreOf({ sql: claimPool, orgId: ORG, plan: { readFor } });
 
 const queued = async (): Promise<string> => {
     const created = await plain.create('do the work', ALICE.id, { repo: REPO, executor: null });
@@ -294,7 +284,7 @@ describe.skipIf(!enabled)('claim vs thread writers', () => {
         expect(lease.id).toBe(followUp);
 
         const share = await holder(sql, (tx) => tx`select id from job where id = ${followUp} for share`);
-        const verdict = jobSlices({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
+        const verdict = jobStoreOf({ sql: claimPool, orgId: ORG }).complete(followUp, lease.leaseToken, succeeded);
         await waitForLockWait(sql, CLAIMER, Date.now() + DEADLINE_MS);
         const retry = writer.createRetry(followUp, null);
         await Promise.race([

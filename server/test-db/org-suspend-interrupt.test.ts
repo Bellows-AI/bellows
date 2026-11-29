@@ -8,19 +8,16 @@ import type { PlanLimits } from '../src/db/plan-limits.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...runControlMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A suspension interrupts an organization's running work resumably (docs/organizations.md): the next heartbeat of
@@ -48,7 +45,7 @@ beforeAll(() => {
 });
 
 const storeFor = (orgId: string, deploymentMode: DeploymentMode = 'cloud'): JobSlices =>
-    jobSlices({ sql, orgId, planDefaults: FREE, deploymentMode });
+    jobStoreOf({ sql, orgId, planDefaults: FREE, deploymentMode });
 
 async function signedInOrg(): Promise<string> {
     const org = testOrg();

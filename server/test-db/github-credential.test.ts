@@ -17,18 +17,14 @@ import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...runControlMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The runner GitHub credential (docs/connections.md) on a real database: the per-call check's
@@ -63,8 +59,8 @@ let pairMatches: PairMatches;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = jobSlices({ sql, orgId: ORG });
-    otherJobs = jobSlices({ sql, orgId: OTHER_ORG });
+    jobs = jobStoreOf({ sql, orgId: ORG });
+    otherJobs = jobStoreOf({ sql, orgId: OTHER_ORG });
     check = createAttemptOfLease({ sql });
     pairMatches = createPairMatches({ sql });
 });

@@ -22,18 +22,15 @@ import {
     script,
     WRITE_SCOPE,
 } from './jira-rig.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { connectionMethods } from '../src/db/jobs/job-store-connections.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...connectionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, connectionMethods, titleMethods, workerMethods);
 
 /**
  * The Jira connect flow end to end on a database. The real runtime is composed as main.ts does it,
@@ -374,7 +371,7 @@ describe.skipIf(!enabled)('jira authorization', () => {
 
     it('a queued root with an open jira requirement is bound by the existing bind route, not by the callback', async () => {
         const tag = newTag();
-        const jobs = jobSlices({ sql: db.sql, orgId: ORG });
+        const jobs = jobStoreOf({ sql: db.sql, orgId: ORG });
         const created = await jobs.create('do the work', CAROL.id, {
             repo: null,
             executor: null,
@@ -412,7 +409,7 @@ describe.skipIf(!enabled)('jira authorization', () => {
         expect(await drain()).toContain(created.id);
     });
     describe('with a jobId', () => {
-        const jobs = () => jobSlices({ sql: db.sql, orgId: ORG });
+        const jobs = () => jobStoreOf({ sql: db.sql, orgId: ORG });
         /** A running root of `userId` that asked for Jira with nothing to bind: an open runtime requirement. */
         const askedRoot = async (userId: string, target?: string) => {
             const created = await jobs().create('do the work', userId, { repo: null, executor: null });

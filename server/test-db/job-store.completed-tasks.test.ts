@@ -4,19 +4,16 @@ import type { Sql } from 'postgres';
 import { useTestDb } from './harness.js';
 import { testUser } from './fixtures-accounts.js';
 import { craftJob, type CraftShape, mustCreate } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -37,8 +34,8 @@ const db = useTestDb({ max: 8, orgs: [ORG, OTHER_ORG], users: [AUTHOR_USER] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
-    otherOrgStore = jobSlices({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 const MS_PER_MINUTE = 60_000;
@@ -184,7 +181,7 @@ describe.skipIf(!enabled)('the terminal list query shape', () => {
                 return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
             },
         }) as Sql;
-        const recordingStore = jobSlices({ sql: recording, orgId: ORG });
+        const recordingStore = jobStoreOf({ sql: recording, orgId: ORG });
 
         await recordingStore.list({ status: 'terminal', limit: 30 });
 

@@ -2,7 +2,7 @@ import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import { testOrg } from './fixtures-accounts.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -10,18 +10,9 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...runControlMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /*
  * What the docker lane's board-row checks read (scripts/lanes/jobs/{orphan-reaper,node-disruption,driver-kill,
@@ -49,7 +40,7 @@ export interface LaneRig {
 }
 
 export const laneRig = (sql: Sql, orgId = testOrg()): LaneRig => {
-    const store = jobSlices({ sql, orgId });
+    const store = jobStoreOf({ sql, orgId });
     return {
         sql,
         store,

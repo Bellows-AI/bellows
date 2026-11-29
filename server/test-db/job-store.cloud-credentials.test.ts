@@ -16,16 +16,12 @@ import { testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...reviewMethods(ctx), ...titleMethods(ctx) };
-};
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, reviewMethods, titleMethods);
 
 /**
  * The claim's half of the cloud OAuth-token refusal: the check runs on the EFFECTIVE env — the
@@ -54,7 +50,7 @@ function stores(
 ) {
     const executors = createUserExecutorStore({ sql, orgId, ...testSecretDeps(sql) });
     const env = createEnvVarStore({ sql, orgId, secrets: testSecretStore(sql), secretLog: () => {} });
-    const jobs = jobSlices({
+    const jobs = jobStoreOf({
         sql,
         orgId,
         deploymentMode,

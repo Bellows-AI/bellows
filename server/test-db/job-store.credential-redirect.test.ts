@@ -16,17 +16,14 @@ import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...reviewMethods(ctx), ...titleMethods(ctx) };
-};
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, titleMethods);
 
 /**
  * The claim's half of the redirect refusal: in cloud mode the check runs once on the EFFECTIVE
@@ -48,7 +45,7 @@ let sql: Sql;
 function stores(orgId: string, deploymentMode: DeploymentMode, secrets: SecretStore = testSecretStore(sql)) {
     const executors = createUserExecutorStore({ sql, orgId, secrets, secretLog: () => {} });
     const env = createEnvVarStore({ sql, orgId, secrets, secretLog: () => {} });
-    const jobs = jobSlices({
+    const jobs = jobStoreOf({
         sql,
         orgId,
         deploymentMode,

@@ -8,24 +8,15 @@ import { holder, parkedReader, pool, waitForLockWait } from './lock-order-harnes
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { expireLease, lapseDeferral, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectUnblocked } from './fixtures-locks.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #822 (D12): a claim's preparation — the plan read through the GitHub API, up to tens of
@@ -54,7 +45,7 @@ let author: string;
 beforeEach(async () => {
     if (!enabled) return;
     sql = db.sql;
-    plain = jobSlices({ sql, orgId: ORG });
+    plain = jobStoreOf({ sql, orgId: ORG });
     author = await account(sql, randomGithubId(), 'prep-cat');
 });
 
@@ -64,7 +55,7 @@ type Plan = Awaited<ReturnType<PlanReader['readFor']>>;
 const plan = (over: Partial<Plan> = {}): Plan =>
     ({ config: null, services: [], revision: REVISION, error: null, ...over }) as Plan;
 
-const readerStore = (readFor: PlanReader['readFor']): JobSlices => jobSlices({ sql, orgId: ORG, plan: { readFor } });
+const readerStore = (readFor: PlanReader['readFor']): JobSlices => jobStoreOf({ sql, orgId: ORG, plan: { readFor } });
 
 /** A reader whose FIRST read waits for `release()`; every read answers `answer(call)`. */
 function gatedReader(answer: (call: number) => Plan = () => plan()) {
@@ -209,7 +200,7 @@ describe.skipIf(!enabled)('claim preparation outside the locks — database', ()
         const claimPool = pool(CLAIMER);
         try {
             const reader = parkedReader();
-            const pending = jobSlices({ sql: claimPool, orgId: ORG, plan: { readFor: reader.readFor } }).claim(
+            const pending = jobStoreOf({ sql: claimPool, orgId: ORG, plan: { readFor: reader.readFor } }).claim(
                 WORKER,
                 LEASE_SECONDS
             );

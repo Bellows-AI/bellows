@@ -8,7 +8,7 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -19,21 +19,19 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...mergeMethods(ctx),
-        ...readMethods(ctx),
-        ...reclaimMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        readMethods,
+        reclaimMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The merged-PR closure against a real database: a verified merge delivery closes
@@ -97,7 +95,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = jobSlices({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 /** A workflow-less thread taken to a terminal verdict, published to the suite's PR. */

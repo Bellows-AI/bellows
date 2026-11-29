@@ -12,7 +12,7 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -20,18 +20,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...readMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * An org admin acts on another member's task: the row's `created_by` is the actor, the thread root's
@@ -80,7 +71,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = jobSlices({
+    store = jobStoreOf({
         sql,
         orgId: ORG,
         prs,
@@ -92,7 +83,7 @@ beforeAll(async () => {
             },
         },
     });
-    otherOrgStore = jobSlices({ sql, orgId: OTHER_ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 /** Claims until the named job comes up; anything else claimed on the way belongs to an earlier case and is failed. */

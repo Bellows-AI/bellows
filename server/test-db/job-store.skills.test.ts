@@ -7,19 +7,16 @@ import { requirementsOf } from '../src/db/connection-bindings.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue 545: a task selects skills at creation; the selection lives on the root row, every claim of
@@ -44,12 +41,12 @@ let plain: JobSlices;
  * on an org holding a GitHub App installation (`githubApp`) unless told otherwise.
  */
 const storeWithEnv = (env: Record<string, string>, githubApp = true): JobSlices =>
-    jobSlices({ sql, orgId: ORG, env: { resolveFor: async () => ({ ...env }) }, githubApp });
+    jobStoreOf({ sql, orgId: ORG, env: { resolveFor: async () => ({ ...env }) }, githubApp });
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    plain = jobSlices({ sql, orgId: ORG });
+    plain = jobStoreOf({ sql, orgId: ORG });
 });
 
 /** The author's own managed Jira connection (097); its id is the explicit selection: a binding. */

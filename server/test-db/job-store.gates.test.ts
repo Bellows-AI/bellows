@@ -6,19 +6,16 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { useTestDb } from './harness.js';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { lapseDeferral } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -36,7 +33,7 @@ const REVISION = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 /** A saved workflow row for the job's snapshot to name. */
@@ -59,7 +56,7 @@ type PlanAnswer = {
 
 /** A store whose plan reader answers from memory: the SQL is under test here, not the GitHub read. */
 const plannedStore = (answer: PlanAnswer | (() => Promise<PlanAnswer>), asked: unknown[][] = []): JobSlices =>
-    jobSlices({
+    jobStoreOf({
         sql,
         orgId: ORG,
         plan: {

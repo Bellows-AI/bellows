@@ -16,19 +16,16 @@ import {
 } from '../src/attachments/attachment-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The attachment collector (docs/persistence.md): expiry of abandoned drafts, reconcile of `bound` files whose job is
@@ -50,7 +47,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     objects = createFilesystemStore(await mkdtemp(join(tmpdir(), 'attachment-collector-')));
-    store = jobSlices({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 const collectorOf = (over: Partial<ObjectStore> = {}, graceMs = 0, prefix = PREFIX) =>

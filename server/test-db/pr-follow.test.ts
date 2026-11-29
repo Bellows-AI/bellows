@@ -23,7 +23,7 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -32,19 +32,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...mergeMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, mergeMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The PR follower against a real database (docs/workflows.md, docs/architecture.md): the periodic
@@ -121,7 +111,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = jobSlices({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 beforeEach(() => {
@@ -430,7 +420,7 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
 
     it("never reads another organization's PR", async () => {
         const otherPrs = createPrLifecycleStore({ sql, orgId: OTHER });
-        const otherJobs = jobSlices({ sql, orgId: OTHER, prs: otherPrs });
+        const otherJobs = jobStoreOf({ sql, orgId: OTHER, prs: otherPrs });
         const { id: root } = await mustCreate(otherJobs.create('other org work', null, { repo: REPO, executor: null }));
         const claim = (await otherJobs.claim('worker-other', LEASE_SECONDS)) as Claim;
         await otherJobs.complete(claim.id, claim.leaseToken, {

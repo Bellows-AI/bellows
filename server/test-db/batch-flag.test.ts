@@ -6,19 +6,16 @@ import { batchPlan, BATCH_REPO, startBatch } from './batch-fixtures.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { startRow } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...runControlMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, runControlMethods, threadActionMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * BATCHES_ENABLED off: a batch's thread is unreachable through the task paths. The rows a
@@ -40,8 +37,8 @@ let off: JobSlices;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    on = jobSlices({ sql, orgId: ORG });
-    off = jobSlices({ sql, orgId: ORG, batches: false });
+    on = jobStoreOf({ sql, orgId: ORG });
+    off = jobStoreOf({ sql, orgId: ORG, batches: false });
 });
 
 /** A started, dispatched one-task batch; resolves to the task's root job. */

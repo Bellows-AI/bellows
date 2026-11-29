@@ -8,7 +8,7 @@ import { fairBoardScan } from '../src/routes/jobs/job-context.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { craftJob } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { admissionMethods } from '../src/db/jobs/job-store-admission.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -16,18 +16,9 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...admissionMethods(ctx),
-        ...claimMethods(ctx),
-        ...runControlMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, admissionMethods, claimMethods, runControlMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The per-organization limits a plan sets (docs/commerce.md): the running cap the claim admits under,
@@ -50,7 +41,7 @@ beforeAll(() => {
 });
 
 const storeFor = (orgId: string, planDefaults: PlanLimits = {}, admission: AdmissionBudgets = {}): JobSlices =>
-    jobSlices({ sql, orgId, planDefaults, admission });
+    jobStoreOf({ sql, orgId, planDefaults, admission });
 
 const queued = (org: string, createdMinutesAgo = 0) =>
     craftJob({ sql, org, author: '' }, { author: null, repo: null, createdMinutesAgo });

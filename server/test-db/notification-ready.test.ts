@@ -21,17 +21,13 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...mergeMethods(ctx), ...runControlMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, mergeMethods, runControlMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A batch task whose run published a PR is ready only once the board has nothing left to
@@ -67,7 +63,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = jobSlices({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by) });
 });
 

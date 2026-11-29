@@ -26,17 +26,13 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...mergeMethods(ctx), ...runControlMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, mergeMethods, runControlMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * PR observation against a real database (docs/batches.md): leases, supersession, invalidation by
@@ -92,7 +88,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = jobSlices({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by) });
 });
 
@@ -483,7 +479,7 @@ describe.skipIf(!enabled)('merge observation', () => {
 describe.skipIf(!enabled)('organization scope', () => {
     it('never reads or lists another organization’s PRs', async () => {
         const prsOther = createPrLifecycleStore({ sql, orgId: OTHER });
-        const jobsOther = jobSlices({ sql, orgId: OTHER, prs: prsOther });
+        const jobsOther = jobStoreOf({ sql, orgId: OTHER, prs: prsOther });
         const storeOther = createBatchStore({ sql, orgId: OTHER, stop: (id, by) => jobsOther.stop(id, by) });
         const observerOther = observerFor(OTHER, jobsOther, storeOther);
 

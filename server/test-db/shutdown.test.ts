@@ -1,20 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { start } from '../src/main.js';
 import { SHUTDOWN_DEADLINE_MS } from '../src/shutdown.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
-import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import { titleMethods } from '../src/db/jobs/job-store-title.js';
-
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...titleMethods(ctx) };
-};
 
 /**
  * Graceful shutdown: `start()` returns a handle whose `close()` answers the open settle long-polls at once,
@@ -60,7 +52,7 @@ describe.skipIf(!enabled)('start().close()', () => {
         const { close } = await start({ github: { mode: 'none' } });
         const base = `http://127.0.0.1:${port}`;
         try {
-            const jobs = jobSlices({
+            const jobs = createJobStore({
                 sql: db.sql,
                 orgId: LOCAL_ORG_ID,
                 prs: createPrLifecycleStore({ sql: db.sql, orgId: LOCAL_ORG_ID }),

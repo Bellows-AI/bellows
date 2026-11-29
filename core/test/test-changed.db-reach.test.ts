@@ -22,7 +22,7 @@ const ROOT = new URL('../../', import.meta.url).pathname;
 const SLICE = 'server/src/db/jobs/job-store-claim.ts';
 const COMPOSED = 'server/src/db/jobs/job-store.ts';
 const DB_ROOT = 'server/test-db';
-const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'artifacts']);
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'artifacts', 'coverage']);
 
 /**
  * The whole-store suites: each builds the composed store or the org runtime (`createJobStore` reached through
@@ -54,12 +54,13 @@ const WHOLE_STORE_SUITES = [
 /** Every TypeScript file under `dir`, whatever its depth: the closure is walked, not a fixed set of directories. */
 const readTree = (dir: string): [string, string][] =>
     readdirSync(`${ROOT}${dir}`, { withFileTypes: true }).flatMap((entry) => {
-        const path = `${dir}/${entry.name}`;
-        if (entry.isDirectory()) return SKIPPED_DIRS.has(entry.name) ? [] : readTree(path);
+        const path = dir === '' ? entry.name : `${dir}/${entry.name}`;
+        if (entry.isDirectory())
+            return SKIPPED_DIRS.has(entry.name) || entry.name.startsWith('.') ? [] : readTree(path);
         return /\.tsx?$/.test(entry.name) ? [[path, readFileSync(`${ROOT}${path}`, 'utf8')] as [string, string]] : [];
     });
 
-const texts = Object.fromEntries(readTree('server'));
+const texts = Object.fromEntries(readTree(''));
 const dbTests = Object.keys(texts)
     .filter((file) => file.startsWith(`${DB_ROOT}/`) && file.endsWith('.test.ts'))
     .sort();
@@ -88,9 +89,10 @@ const reachingWithoutComposed = (file: string): string[] => {
 };
 
 describe('a job store slice change under test:changed --db', () => {
-    it('reads the whole server tree', () => {
+    it('reads every package, not only server', () => {
         expect(texts[SLICE]).toBeDefined();
         expect(texts[COMPOSED]).toBeDefined();
+        expect(texts['e2e/fixtures/threads.ts']).toBeDefined();
         expect(dbTests.length).toBeGreaterThan(150);
     });
 
@@ -109,11 +111,16 @@ describe('a job store slice change under test:changed --db', () => {
         }
     });
 
-    // The claim slice is the real dependency of most store suites (a job is claimed to run), so its reach sits at
-    // half the DB suites today: 89 suites call it, and
-    // 19 more build the composed store or the org runtime. `it.fails` records that without faking a bound: it goes red, and
-    // must be turned into a plain `it`, the day the reach drops below half.
-    it.fails('selects fewer than half of the DB suites', () => {
-        expect(selected(SLICE).length).toBeLessThan(dbTests.length / 2);
+    // Exceed-only ceilings on the measured reach: they only move down. Claim sits at half the DB suites because 89
+    // suites run claims (a job is claimed to run) and 19 build the composed store or the org runtime. Run control,
+    // conclusions and worker stay high because claim value-imports them, and conclusions imports worker.
+    it.each([
+        ['claim', 108],
+        ['reviews', 38],
+        ['run-control', 119],
+        ['conclusions', 119],
+        ['worker', 119],
+    ])('a %s change selects at most %i DB suites', (slice, ceiling) => {
+        expect(selected(`server/src/db/jobs/job-store-${slice}.ts`).length).toBeLessThanOrEqual(ceiling);
     });
 });

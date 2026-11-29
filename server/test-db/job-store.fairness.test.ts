@@ -6,19 +6,16 @@ import { fairBoardScan } from '../src/routes/jobs/job-context.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { type CraftShape, craftJob, expireLease } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { admissionMethods } from '../src/db/jobs/job-store-admission.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...admissionMethods(ctx), ...claimMethods(ctx), ...runControlMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, admissionMethods, claimMethods, runControlMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -45,7 +42,7 @@ function replica(
         throw e;
     }
 ) {
-    const boards = [ORG_A, ORG_B].map((orgId) => wrap(jobSlices({ sql, orgId, admission }), orgId));
+    const boards = [ORG_A, ORG_B].map((orgId) => wrap(jobStoreOf({ sql, orgId, admission }), orgId));
     const scan = fairBoardScan();
     return (worker: string) =>
         scan<JobSlices, Claim>(boards, log, (board: JobSlices, options) => board.claim(worker, LEASE_SECONDS, options));
@@ -88,7 +85,7 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
         const handed = await queued(ORG_B, 'acme/b-handed', 1);
         const claim = await replica({})('w0');
         expect(claim?.id).toBe(handed);
-        await jobSlices({ sql, orgId: ORG_B }).interrupt(handed, claim!.leaseToken, {
+        await jobStoreOf({ sql, orgId: ORG_B }).interrupt(handed, claim!.leaseToken, {
             reason: 'drained',
             release: true,
         });
@@ -120,7 +117,7 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
     it('a poll whose claim was refused by the global budget admits no new work from a later board', async () => {
         // Org A runs one row and has two more queued; org B has one queued; the budget is two, so the poll starts with room.
         const budget = { global: 2 } as const;
-        const heavy = jobSlices({ sql, orgId: ORG_A, admission: budget });
+        const heavy = jobStoreOf({ sql, orgId: ORG_A, admission: budget });
         const first = await queued(ORG_A, 'acme/a0', 60);
         await queued(ORG_A, 'acme/a1', 59);
         const firstClaim = await heavy.claim('w0', LEASE_SECONDS);
@@ -161,7 +158,7 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
         log?: (e: Error) => void
     ) => {
         const budget = { global: 2 } as const;
-        const heavy = jobSlices({ sql, orgId: ORG_A, admission: budget });
+        const heavy = jobStoreOf({ sql, orgId: ORG_A, admission: budget });
         const first = await queued(ORG_A, 'acme/a0', 60);
         await queued(ORG_A, 'acme/a1', 59);
         const firstClaim = await heavy.claim('w0', LEASE_SECONDS);
@@ -220,7 +217,7 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
 
     it('a takeover-only claim never admits a queued row, and still takes over an expired one', async () => {
         const budget = { global: 5 } as const;
-        const board = jobSlices({ sql, orgId: ORG_A, admission: budget });
+        const board = jobStoreOf({ sql, orgId: ORG_A, admission: budget });
         const lost = await queued(ORG_A, 'acme/lost', 120);
         expect((await board.claim('w0', LEASE_SECONDS))?.id).toBe(lost);
         await queued(ORG_A, 'acme/new', 1);
@@ -232,10 +229,10 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
     it('a takeover-only claim whose row was released while it prepared gives the deferral back', async () => {
         const budget = { global: 5 } as const;
         const lost = await queued(ORG_A, 'acme/lost', 120);
-        expect((await jobSlices({ sql, orgId: ORG_A, admission: budget }).claim('w0', LEASE_SECONDS))?.id).toBe(lost);
+        expect((await jobStoreOf({ sql, orgId: ORG_A, admission: budget }).claim('w0', LEASE_SECONDS))?.id).toBe(lost);
         await expireLease(sql, lost);
         // The plan read is the claim's preparation: the old owner releases the row while it runs.
-        const preparing = jobSlices({
+        const preparing = jobStoreOf({
             sql,
             orgId: ORG_A,
             admission: budget,
@@ -253,7 +250,7 @@ describe.skipIf(!enabled)('cross-org fairness on every replica (issue #831)', ()
             { deferred: Date | null }[]
         >`select claim_deferred_until as deferred from job where id = ${lost}`;
         expect(row!.deferred).toBeNull();
-        expect((await jobSlices({ sql, orgId: ORG_A, admission: budget }).claim('w2', LEASE_SECONDS))?.id).toBe(lost);
+        expect((await jobStoreOf({ sql, orgId: ORG_A, admission: budget }).claim('w2', LEASE_SECONDS))?.id).toBe(lost);
     });
 
     it('with equal running, the org whose oldest task has waited longest goes first', async () => {

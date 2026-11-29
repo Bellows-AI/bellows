@@ -5,18 +5,14 @@ import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { type CraftShape, craftJob, expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectUnblocked } from './fixtures-locks.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...runControlMethods(ctx), ...workerMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -35,7 +31,7 @@ beforeAll(() => {
 });
 
 const storeFor = (orgId: string, admission?: AdmissionBudgets): JobSlices =>
-    jobSlices({ sql, orgId, ...(admission ? { admission } : {}) });
+    jobStoreOf({ sql, orgId, ...(admission ? { admission } : {}) });
 
 /** An authorless row, in whatever state the case needs. */
 const craft = (org: string, shape: CraftShape) => craftJob({ sql, org, author: '' }, { author: null, ...shape });

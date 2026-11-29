@@ -6,19 +6,16 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
 import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...threadActionMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #775, slice 3: what a live lease may read of its thread when the driver restores — the root
@@ -37,7 +34,7 @@ const filesystem = BACKENDS.find((backend) => backend.name === 'filesystem')!;
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = jobSlices({ sql, orgId: ORG });
+    jobs = jobStoreOf({ sql, orgId: ORG });
     artifacts = createArtifactStore({
         sql,
         orgId: ORG,

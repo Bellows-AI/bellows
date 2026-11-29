@@ -8,7 +8,7 @@ import { boardPool } from '../src/db/pool.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { expireLease } from './fixtures-jobs.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { finishPassMethods } from '../src/db/jobs/job-store-finish-passes.js';
@@ -16,18 +16,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...finishPassMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, finishPassMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The finish-pass record (163): one row per answered finish pass of an attempt, written under its lease, idempotent
@@ -50,8 +41,8 @@ let requestPool: Sql;
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = jobSlices({ sql, orgId: ORG });
-    other = jobSlices({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    other = jobStoreOf({ sql, orgId: OTHER_ORG });
     requestPool = boardPool(db.url as string, { max: 1, statementTimeoutMs: 10_000, role: REQUEST_ROLE });
 });
 
@@ -221,7 +212,7 @@ describe.skipIf(!enabled)('finish passes', () => {
 
     it('binds the request role by the org policy: the org’s store writes and reads, another org’s session sees no row', async () => {
         const c = await claimed();
-        const scoped = jobSlices({ sql: orgSql(requestPool, ORG), orgId: ORG });
+        const scoped = jobStoreOf({ sql: orgSql(requestPool, ORG), orgId: ORG });
         expect(await scoped.writeFinishPass(c.id, c.leaseToken, pass(c))).toEqual({ result: 'ok' });
         expect(await roundsOf(c, scoped)).toBe(1);
 

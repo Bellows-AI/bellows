@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
@@ -10,12 +10,9 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
 import { REPEATED_DAEMON_LOSS_NOTE } from '../src/db/jobs/job-store-run-control.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...readMethods(ctx), ...runControlMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A docker class's daemon lost under a failed gate is handed back flagged `daemonLoss` beside
@@ -30,7 +27,7 @@ const db = useTestDb({ orgs: ORGS });
 
 /** A store of its own org per case: each claim below can only take the job the case queued. */
 async function queued(org: string): Promise<{ store: JobSlices; id: string }> {
-    const store = jobSlices({ sql: db.sql, orgId: org });
+    const store = jobStoreOf({ sql: db.sql, orgId: org });
     const job = await store.create('build the image', null, { repo: null, executor: null });
     if (typeof job === 'string') throw new Error(job);
     return { store, id: job.id };

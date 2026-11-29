@@ -23,7 +23,7 @@ import { startRow } from './fixtures-jobs.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { batchPlan, headOf, rootOf, startBatch } from './batch-fixtures.js';
 import { captureLogs } from '../test/helpers-log.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
@@ -31,18 +31,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-        ...workerMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * the durable notification outbox. The settle's own transaction fans an event out to the
@@ -70,8 +61,8 @@ const clock = { t: T0 };
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = jobSlices({ sql, orgId: ORG });
-    otherJobs = jobSlices({ sql, orgId: OTHER });
+    jobs = jobStoreOf({ sql, orgId: ORG });
+    otherJobs = jobStoreOf({ sql, orgId: OTHER });
     secrets = onFakeStoreClock(createPostgresHarness(sql).openControlled());
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
     otherSubs = createNotificationSubscriptionStore({ sql, orgId: OTHER, secrets, secretLog: () => {} });
@@ -295,7 +286,7 @@ describe.skipIf(!enabled)('notification outbox — fan-out at emission', () => {
 
     it('a duplicate event id fans out once', async () => {
         const sub = await subs.create(ORG_OWNER, fields(), credential());
-        const gated = jobSlices({
+        const gated = jobStoreOf({
             sql,
             orgId: ORG,
             plan: {

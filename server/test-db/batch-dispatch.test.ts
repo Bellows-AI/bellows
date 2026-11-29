@@ -27,7 +27,7 @@ import {
     startBatch,
 } from './batch-fixtures.js';
 import { captureLogs } from '../test/helpers-log.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -37,20 +37,18 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return {
-        ...claimMethods(ctx),
-        ...mergeMethods(ctx),
-        ...questionMethods(ctx),
-        ...readMethods(ctx),
-        ...runControlMethods(ctx),
-        ...threadActionMethods(ctx),
-        ...titleMethods(ctx),
-    };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        questionMethods,
+        readMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Dispatch against a real database (docs/batches.md): the scheduler's transactions, the unique
@@ -78,7 +76,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = jobSlices({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({
         sql,
         orgId: ORG,
@@ -1676,7 +1674,7 @@ describe.skipIf(!enabled)('batch lifecycle status', () => {
 
 describe.skipIf(!enabled)('the claim carries the batch target branch', () => {
     it('on a task, its retry and its follow-up; never on a job outside a batch', async () => {
-        const claimJobs = jobSlices({ sql, orgId: CLAIM_ORG });
+        const claimJobs = jobStoreOf({ sql, orgId: CLAIM_ORG });
         const claimBatches = createBatchStore({
             sql,
             orgId: CLAIM_ORG,
@@ -1710,7 +1708,7 @@ describe.skipIf(!enabled)('the claim carries the batch target branch', () => {
     });
 
     it('get and thread report the batch target branch, the one the claim bases on', async () => {
-        const readJobs = jobSlices({ sql, orgId: CLAIM_ORG });
+        const readJobs = jobStoreOf({ sql, orgId: CLAIM_ORG });
         const readBatches = createBatchStore({
             sql,
             orgId: CLAIM_ORG,

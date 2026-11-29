@@ -11,16 +11,12 @@ import { batchPlan, prTask } from './batch-fixtures.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
-import { createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-/** One store over one context, with only the slices this suite calls. */
-const jobSlices = (deps: CreateJobStoreDeps) => {
-    const ctx = createJobStoreContext(deps);
-    return { ...claimMethods(ctx), ...titleMethods(ctx) };
-};
-type JobSlices = ReturnType<typeof jobSlices>;
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * An organization's status (docs/organizations.md): in cloud mode a freshly signed-in org is active on the Free plan
@@ -71,7 +67,7 @@ const storeFor = (
     orgId: string,
     deploymentMode: DeploymentMode = 'cloud',
     planDefaults: PlanLimits = FREE
-): JobSlices => jobSlices({ sql, orgId, planDefaults, deploymentMode });
+): JobSlices => jobStoreOf({ sql, orgId, planDefaults, deploymentMode });
 
 const create = (store: JobSlices) => store.create('work', null, { repo: null, executor: null });
 
@@ -305,7 +301,7 @@ describe.skipIf(!enabled)('a status change during a claim', () => {
             const org = await signedInOrg();
             const id = await craftJob({ sql, org, author: '' }, { author: null });
             const reader = pausedReader();
-            const store = jobSlices({
+            const store = jobStoreOf({
                 sql,
                 orgId: org,
                 planDefaults: FREE,
