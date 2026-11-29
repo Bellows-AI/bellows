@@ -1,8 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { rollupsFromFacts, type JobRun, type TelemetryInput } from '@factory-ai/core';
-import type { TaskFacts, TelemetryClient, TelemetryHealth } from '../src/telemetry/client.js';
+import type { TaskFacts, TelemetryClient, TelemetryFetch, TelemetryHealth } from '../src/telemetry/client.js';
 import { emptyUsageFacts, factsForTask, taskOfJob } from '../src/telemetry/usage-facts.js';
 import type { UsageFacts } from '../src/telemetry/usage-facts.js';
-import { sampleFetch } from './helpers-config.js';
+import { parseFixtureFetch } from '../src/telemetry/fixture-client.js';
+
+const TELEMETRY_FIXTURE = new URL('../../core/test/fixtures/telemetry-usage.json', import.meta.url);
+
+/** The committed synthetic fixture as one fetch (facts, derived session rollups, runs). A fresh copy per call. */
+export function sampleFetch(): TelemetryFetch {
+    return structuredClone(parseFixtureFetch(readFileSync(TELEMETRY_FIXTURE, 'utf8')));
+}
 
 export interface TelemetryStubOptions {
     /** The session rollups; when given without `facts` the usage facts are empty (no token figures). */

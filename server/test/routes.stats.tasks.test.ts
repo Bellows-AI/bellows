@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_REPO } from './helpers-config.js';
-import { harness } from './helpers-harness.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { usageFactsOf } from './helpers-usage.js';
 import { trackApps } from './helpers-http.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerStatsArea]);
 
 const track = trackApps();
 

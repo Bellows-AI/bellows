@@ -34,7 +34,7 @@ const SRC_MODULE = /^(core|server|web|driver|cli)\/src\/.*\.tsx?$/;
 const POLLING = 'core/test/polling-authority.test.ts';
 const SOURCE_SCANNERS = {
     core: ['core/test/core-index.test.ts', POLLING],
-    server: [POLLING, 'server/test/import-boundaries.test.ts'],
+    server: [POLLING, 'server/test/import-boundaries.test.ts', 'server/test/area-reach.offline.test.ts'],
     driver: [POLLING, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
     web: ['web/test/styles.test.ts', 'web/test/dom-reach.test.ts', 'core/test/test-changed.test.ts'],
 };

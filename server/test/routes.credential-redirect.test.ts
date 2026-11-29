@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
-import { harness } from './helpers-harness.js';
 import { signedIn } from './helpers-identity.js';
 import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_OK, trackApps } from './helpers-http.js';
+import { registerEnvArea } from '../src/areas/env.js';
+import { registerOrgExecutorsArea, registerWorkspaceArea } from '../src/areas/executors.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerWorkspaceArea, registerOrgExecutorsArea, registerEnvArea]);
 
 /**
  * Offline: in cloud mode a setting that redirects where the deployment's model credential is sent —

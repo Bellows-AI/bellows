@@ -1,4 +1,5 @@
-import { type AppDeps, buildApp } from '../src/app.js';
+import type { FastifyInstance } from 'fastify';
+import type { AppDeps } from '../src/app.js';
 import type { GitHubIdentityClient } from '../src/auth/github.js';
 import type { AuthStore } from '../src/auth/store.js';
 import type { AppConfig, AuthConfig } from '../src/config.js';
@@ -12,24 +13,15 @@ import type { InstallationRepo } from '../src/github/app-client.js';
 import type { TelemetryStore } from '../src/telemetry/store.js';
 import { testConfig, testDriverCredentials } from './helpers-config.js';
 import { staticRegistry } from './helpers-registry.js';
+import { statsRegistry } from './helpers-registry-stats.js';
 import { stubTelemetryClient, type TelemetryStub } from './helpers-telemetry.js';
 
 const SETTLE_TICKS = 5;
 
-export async function harness({
-    config: overrides,
-    telemetry: telemetryOption,
-    auth,
-    identity,
-    repos: repoList,
-    userExecutors,
-    envVars,
-    appSlug,
-    installationListing,
-    orgsFor,
-    workflows,
-    providerConnections,
-}: {
+/** Builds the app a harness drives: `buildApp` (`harness-app.ts`) or `buildAreaApp` over a suite's areas. */
+export type BuildApp = (deps: AppDeps) => Promise<FastifyInstance>;
+
+export interface HarnessOptions {
     config?: Partial<AppConfig>;
     /** Defaults to the fixture stub, so route tests get a populated payload without a database. */
     telemetry?: TelemetryStub;
@@ -65,7 +57,26 @@ export async function harness({
     workflows?: WorkflowStore;
     /** Absent by default, which leaves the connection fields on executor rows null. */
     providerConnections?: OrgRuntime['providerConnections'];
-} = {}) {
+}
+
+/** The harness over whichever app `build` makes: the one body `harness` and `areaHarness` both are. */
+export async function harnessOver(
+    build: BuildApp,
+    {
+        config: overrides,
+        telemetry: telemetryOption,
+        auth,
+        identity,
+        repos: repoList,
+        userExecutors,
+        envVars,
+        appSlug,
+        installationListing,
+        orgsFor,
+        workflows,
+        providerConnections,
+    }: HarnessOptions = {}
+) {
     const config = testConfig(overrides);
     const telemetry = telemetryOption ?? stubTelemetryClient();
     const repos = staticRepoSource(repoList ?? [{ owner: 'Bellows-AI', name: 'bellows.ai' }]);
@@ -90,7 +101,7 @@ export async function harness({
         providerConnections,
         ...(orgsFor ? { orgsFor } : {}),
     });
-    const app = await buildApp({
+    const app = await build({
         config,
         orgs,
         auth,
@@ -127,20 +138,23 @@ export const telemetryStoreStub = (): TelemetryStore => ({
     },
 });
 
-/**
- * The app under `auth`, signed in through `store`, over a static registry built from `parts` with
- * the stub telemetry client; `deps` adds or overrides any buildApp dependency.
- */
-export function buildWithAuth(
+/** What `buildWithAuth` takes after the builder: the auth config, the sign-in store, registry parts, dep overrides. */
+export type BuildWithAuthArgs = [
     auth: AuthConfig,
     store: AuthStore,
     parts: Omit<NonNullable<Parameters<typeof staticRegistry>[0]>, 'config' | 'telemetry'>,
-    deps: Partial<AppDeps> = {}
-) {
+    deps?: Partial<AppDeps>,
+];
+
+/**
+ * The app `build` makes under `auth`, signed in through `store`, over a static registry built from `parts` with
+ * the stub telemetry client; `deps` adds or overrides any buildApp dependency.
+ */
+export function buildWithAuthOver(build: BuildApp, ...[auth, store, parts, deps = {}]: BuildWithAuthArgs) {
     const config = testConfig({ auth });
-    return buildApp({
+    return build({
         config,
-        orgs: staticRegistry({ config, telemetry: stubTelemetryClient(), ...parts }),
+        orgs: statsRegistry({ config, telemetry: stubTelemetryClient(), ...parts }),
         store: telemetryStoreStub(),
         auth: store,
         // The worker routes accept TEST_DRIVER_CREDENTIAL as the pool.
