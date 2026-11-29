@@ -9,7 +9,26 @@ import {
     publishedThread,
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import {
+    inSettings,
+    inShell,
+    inTasks,
+    OPEN_BOARD_SESSION,
+    renderPage,
+    stubFetch,
+    stubObjectUrls,
+    type FetchCall,
+} from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inTasks({ path: ':id', element: <TaskDetailPage /> }),
+            // The composer's Repositories link; only the pathname matters.
+            inSettings({ path: 'repos', element: <div /> })
+        ),
+    ]);
 
 /**
  * A thread's follow-up draft lives in the shell's draft store, not in the composer: the text, the
@@ -75,7 +94,7 @@ describe('the follow-up composer drafts', () => {
     it('come back after the composer unmounts and remounts, and belong to their thread', async () => {
         const user = userEvent.setup();
         board();
-        const { router } = renderApp(`/tasks/${A[0]!.id}`);
+        const { router } = renderPageAt(`/tasks/${A[0]!.id}`);
         await user.type(await box(), 'one more pass');
         await user.upload((await screen.findByLabelText('Attach files')) as HTMLInputElement, file('spec.txt'));
         await screen.findByText('Ready');
@@ -100,7 +119,7 @@ describe('the follow-up composer drafts', () => {
             followUp: (attempt) =>
                 attempt === 1 ? { status: 403, body: { error: 'Not allowed right now' } } : undefined,
         });
-        renderApp(`/tasks/${A[0]!.id}`);
+        renderPageAt(`/tasks/${A[0]!.id}`);
         const text = await box();
         await user.type(text, 'with a file');
         await user.upload((await screen.findByLabelText('Attach files')) as HTMLInputElement, file('spec.txt'));
@@ -125,7 +144,7 @@ describe('the follow-up composer drafts', () => {
     it('send on Enter on a desktop screen; Shift+Enter is a new line, not a send', async () => {
         const user = userEvent.setup();
         const { sent } = board();
-        renderApp(`/tasks/${A[0]!.id}`);
+        renderPageAt(`/tasks/${A[0]!.id}`);
         const text = await box();
         await user.type(text, 'first line{Shift>}{Enter}{/Shift}second line');
         expect(text.value).toBe('first line\nsecond line');
@@ -139,7 +158,7 @@ describe('the follow-up composer drafts', () => {
     it('keep a text-only follow-up as it was: only the command', async () => {
         const user = userEvent.setup();
         const { sent } = board();
-        renderApp(`/tasks/${A[0]!.id}`);
+        renderPageAt(`/tasks/${A[0]!.id}`);
         await user.type(await box(), 'just words');
         await user.click(screen.getByRole('button', { name: 'Send follow-up' }));
         await waitFor(() => expect(sent()).toHaveLength(1));
@@ -154,7 +173,7 @@ describe('the follow-up composer drafts', () => {
             release = resolve;
         });
         board({ followUp: () => held });
-        renderApp(`/tasks/${A[0]!.id}`);
+        renderPageAt(`/tasks/${A[0]!.id}`);
         const text = await box();
         await user.type(text, 'go');
         await screen.findByLabelText('Attach files');
@@ -173,7 +192,7 @@ describe('the follow-up composer drafts', () => {
             release = resolve;
         });
         const { sent } = board({ followUp: () => held });
-        const { router } = renderApp(`/tasks/${A[0]!.id}`);
+        const { router } = renderPageAt(`/tasks/${A[0]!.id}`);
         await user.type(await box(), 'go');
         await user.upload((await screen.findByLabelText('Attach files')) as HTMLInputElement, file('spec.txt'));
         await screen.findByText('Ready');
@@ -200,7 +219,7 @@ describe('the follow-up composer drafts', () => {
         const { sent } = board({
             followUp: (n) => (n === 1 ? { status: 403, body: { error: 'Not now' } } : undefined),
         });
-        renderApp(`/tasks/${A[0]!.id}`);
+        renderPageAt(`/tasks/${A[0]!.id}`);
         const text = await box();
         await user.type(text, 'go');
         await user.upload((await screen.findByLabelText('Attach files')) as HTMLInputElement, file('spec.txt'));

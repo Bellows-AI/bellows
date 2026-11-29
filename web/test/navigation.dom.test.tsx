@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
 import type { TaskListResponse, TaskSummary } from '../src/api/useTasks.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { renderApp } from './dom-app.js';
+import { OPEN_BOARD_SESSION, stubFetch } from './dom.js';
 
 /** Every page the shell routes to, plus a task detail. */
 const ROUTES = [

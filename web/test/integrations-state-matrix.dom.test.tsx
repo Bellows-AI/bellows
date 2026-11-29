@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderApp, stubFetch, type FetchHandler } from './dom.js';
+import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard, type SettingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(inSettings({ path: 'integrations/available', element: <SettingsIntegrationsCatalogPage /> })),
+    ]);
 
 /**
  * The Browse integrations cards across every state a provider can be in. The claims a card makes
@@ -65,7 +71,7 @@ const states: Array<[string, Reads, Claims]> = [
 describe('the catalog card for Jira, by state', () => {
     it.each(states)('%s', async (_name, reads, expected) => {
         stubFetch(handler(reads));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         // Let both reads settle (or stay pending) before judging the card.
@@ -108,7 +114,7 @@ const linearStates: Array<[string, Reads, Claims]> = [
 describe('the catalog card for Linear, by state', () => {
     it.each(linearStates)('%s', async (_name, reads, expected) => {
         stubFetch(handler(reads));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const linear = await card('Linear');
         await waitFor(() => {
@@ -123,7 +129,7 @@ describe('the catalog card for Linear, by state', () => {
 describe('the catalog cards that are not connectable', () => {
     it('GitHub claims neither Connected nor Connect', async () => {
         stubFetch(handler({ board: { connections: [connection('acme-example.atlassian.net')] } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const other = await card('GitHub');
         expect(other.queryByText('Connected')).toBeNull();

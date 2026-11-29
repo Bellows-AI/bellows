@@ -12,8 +12,12 @@ import {
     WorkspaceExecutorsPanel,
 } from '../src/panels/WorkspaceExecutorsPanel.js';
 import { ADD_LABEL } from '../src/workspace/executors.js';
-import { renderApp, stubFetch } from './dom.js';
+import { SettingsExecutorsPage } from '../src/pages/SettingsExecutorsPage.js';
+import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
 import { boardHandler, orgExecutor, personalExecutor, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'executors', element: <SettingsExecutorsPage /> }))]);
 
 /**
  * The executor rows' own actions on the real Executors page, over a stubbed board that keeps what
@@ -41,7 +45,7 @@ async function personalAction(user: ReturnType<typeof userEvent.setup>, name: st
 /** The page as a fresh visit sees it: everything unmounted, then mounted again over the same board. */
 function reload() {
     cleanup();
-    renderApp('/settings/executors');
+    renderPageAt('/settings/executors');
 }
 
 describe('Remove on a personal profile', () => {
@@ -51,7 +55,7 @@ describe('Remove on a personal profile', () => {
         const calls = stubFetch(boardHandler(board));
         const removals = () => calls.filter((call) => call.method === 'DELETE');
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await personalAction(user, 'Scratch', REMOVE_LABEL);
         const confirm = await screen.findByRole('dialog');
@@ -87,7 +91,7 @@ describe('a personal row’s actions', () => {
     it('keeps Edit inline; Make default, Suspend and Remove sit in "Actions for <name>"', async () => {
         stubFetch(boardHandler(settingsBoard({ executors: [personalExecutor('Alpha'), personalExecutor('Beta')] })));
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         const row = await personalRow('Beta');
         within(row).getByRole('button', { name: 'Edit' });
         for (const label of [MAKE_DEFAULT_LABEL, SUSPEND_LABEL, REMOVE_LABEL]) {
@@ -105,7 +109,7 @@ describe('a personal row’s actions', () => {
         board.executors[1]!.suspended = true;
         stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         await user.click(within(await personalRow('Beta')).getByRole('button', { name: 'Actions for Beta' }));
         const menu = await screen.findByRole('menu');
         expect(within(menu).queryByRole('menuitem', { name: MAKE_DEFAULT_LABEL })).toBeNull();
@@ -154,7 +158,7 @@ describe('Suspend', () => {
     it('says so when the last active personal profile is suspended, and Resume clears it', async () => {
         stubFetch(boardHandler(settingsBoard({ executors: [personalExecutor('Solo')] })));
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await personalAction(user, 'Solo', SUSPEND_LABEL);
         await screen.findByText(ALL_SUSPENDED_NOTE);
@@ -167,7 +171,7 @@ describe('Suspend', () => {
         const board = settingsBoard({ orgExecutors: [orgExecutor(name)] });
         stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
         await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: SUSPEND_LABEL }));
@@ -191,7 +195,7 @@ describe('an organization profile’s writes', () => {
         const calls = stubFetch(boardHandler(board));
         const deletes = () => calls.filter((call) => call.method === 'DELETE');
         const user = userEvent.setup();
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
         const openDelete = async () => {
             await user.click(await screen.findByRole('button', { name: 'Actions for Shared' }));
             await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
@@ -226,7 +230,7 @@ describe('an organization profile’s writes', () => {
             })
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/executors');
+        renderPageAt('/settings/executors');
 
         await user.click(await screen.findByRole('button', { name: 'Add organization executor' }));
         const dialog = await screen.findByRole('dialog', { name: /^Add executor$/ });

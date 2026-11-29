@@ -7,7 +7,8 @@ import { LoginGate } from '../src/components/LoginGate.js';
 import type { PendingSignInPayload } from '../src/onboarding.js';
 import { OnboardingPage } from '../src/pages/OnboardingPage.js';
 import { ThemeProvider } from '../src/theme.js';
-import { renderApp, renderAt, stubFetch } from './dom.js';
+import { renderApp } from './dom-app.js';
+import { renderAt, stubFetch } from './dom.js';
 import { memberSession } from './fixtures.js';
 import { emptyUsage } from './telemetry-fixture.js';
 

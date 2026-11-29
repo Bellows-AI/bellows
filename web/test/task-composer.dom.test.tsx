@@ -2,7 +2,33 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
-import { type FetchCall, type FetchReply, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
+import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
+import {
+    inSettings,
+    inShell,
+    inTasks,
+    OPEN_BOARD_SESSION,
+    renderPage,
+    stubFetch,
+    stubObjectUrls,
+    type FetchCall,
+    type FetchReply,
+} from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings({ path: 'repos', element: <SettingsRepositoriesPage /> }),
+            inTasks(
+                { path: 'new', element: <TaskComposerPage /> },
+                { path: ':id', element: <TaskDetailPage /> },
+                { index: true, element: <TaskInboxPage /> }
+            )
+        ),
+    ]);
 
 /**
  * The composer's launch triggers over a stubbed board: Start and Ctrl/Cmd+Enter share one gate, and
@@ -58,7 +84,7 @@ function openComposer(
         if (url === '/api/auth/me') return OPEN_BOARD_SESSION;
         if (method === 'POST' && url === '/api/jobs') return launchReply;
     });
-    const view = renderApp('/tasks/new');
+    const view = renderPageAt('/tasks/new');
     const launches = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/jobs');
     const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.url === path);
     return {
@@ -303,7 +329,7 @@ function openWithAttachments(options: {
             return options.launch?.(launches) ?? { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
         }
     });
-    const view = renderApp('/tasks/new');
+    const view = renderPageAt('/tasks/new');
     return { ...view, calls, launches: () => calls.filter((c) => c.method === 'POST' && c.url === '/api/jobs') };
 }
 

@@ -1,8 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderApp, stubFetch } from './dom.js';
+import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
+import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
 import { boardHandler, installationRepo, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'repos', element: <SettingsRepositoriesPage /> }))]);
 
 /**
  * The repositories page mounted through the real route table over a stubbed board tracking one
@@ -16,7 +20,7 @@ describe('the repositories page', () => {
     it('lists the tracked repositories and opens an environment editor behind Configure', async () => {
         stubFetch(boardHandler(settingsBoard({ installationRepos: [installationRepo('Bellows-AI', 'bellows.ai')] })));
         const user = userEvent.setup();
-        renderApp('/settings/repos');
+        renderPageAt('/settings/repos');
 
         await screen.findByText(REPO);
         screen.getByLabelText('Search repositories');
@@ -49,7 +53,7 @@ describe('the repositories page', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp('/settings/repos');
+        renderPageAt('/settings/repos');
         await screen.findByText(REPO);
 
         await user.click(screen.getAllByRole('button', { name: 'Configure' })[0]!);

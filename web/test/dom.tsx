@@ -1,29 +1,41 @@
 import { ADMIN_ROLE } from '@factory-ai/core';
 import { cleanup, configure, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
+import type { RouteObject } from 'react-router-dom';
+import { afterEach, expect, vi } from 'vitest';
 import { LOCAL_AUTHOR } from '../../e2e/fixtures/threads.js';
 import type { Session } from '../src/api/useSession.js';
-import { App, appRoutes } from '../src/App.js';
+import { AppShell } from '../src/components/AppShell.js';
+import { BatchesGate } from '../src/components/BatchesGate.js';
+import { SetupRedirect } from '../src/onboarding/SetupRedirect.js';
+import { SettingsLayout } from '../src/pages/SettingsLayout.js';
+import { TasksLayout } from '../src/pages/TasksLayout.js';
 import { ThemeProvider } from '../src/theme.js';
 
 /**
  * The shared harness of the `*.dom.test.tsx` layer — files the `dom` project in vitest.config.ts
  * runs under jsdom, isolated, driving the real components with Testing Library. The
- * board is a stubbed `fetch`; the router is a memory data router over the real route table, so a
- * page under test owns the same polls, blockers and links it owns in the browser.
+ * board is a stubbed `fetch`; the router is a memory data router over the route objects of the page
+ * under test, inside the shell and layouts that page needs, so it owns the same polls, blockers and
+ * links it owns in the browser. The whole app (`App.tsx`) is mounted only by `dom-app.tsx`, for the
+ * suites that cover routing and the shell: importing it here would make every suite reach every page.
  */
 
 // `find*`/`waitFor` give up after 1s by default, which a full run on a loaded machine outlasts —
 // the same contention the 30s testTimeout in vitest.config.ts absorbs.
 configure({ asyncUtilTimeout: 10_000 });
 
+/** Addresses a page under test navigated to that the suite did not mount; see `Unmounted`. */
+const unmounted: string[] = [];
+
 afterEach(() => {
+    const visited = unmounted.splice(0);
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+    expect(visited, 'the test navigated to routes its suite did not mount').toEqual([]);
 });
 
 // jsdom lacks these; Headless UI and the theme controller reach for them on mount.
@@ -127,7 +139,7 @@ export const OPEN_BOARD_SESSION: Session = {
  * A data-router navigation builds a Node `Request` around jsdom's AbortSignal, which Node refuses
  * as foreign; nothing under test aborts a load, so the signal is dropped. Unstubbed after each test.
  */
-function acceptJsdomSignals() {
+export function acceptJsdomSignals() {
     const NodeRequest = globalThis.Request;
     vi.stubGlobal(
         'Request',
@@ -140,10 +152,29 @@ function acceptJsdomSignals() {
     );
 }
 
-/** Mounts the app's own route table at `path` under a memory data router. */
-export function renderApp(path: string) {
+/**
+ * The test shell's catch-all. An address the suite did not mount fails the test in `afterEach`,
+ * instead of silently landing elsewhere. The loader records it at navigation time, before any
+ * render, so a test that stops waiting at the new pathname still fails. The real app's own catch-all
+ * is covered by the whole-app suites (`dom-app.tsx`).
+ */
+function Unmounted() {
+    return <div data-testid="unmounted-route">{useLocation().pathname}</div>;
+}
+const UNMOUNTED: RouteObject = {
+    path: '*',
+    element: <Unmounted />,
+    loader: ({ request }) => {
+        const { pathname, search } = new URL(request.url);
+        unmounted.push(`${pathname}${search}`);
+        return null;
+    },
+};
+
+/** Mounts `routes` at `path` under a memory data router. */
+export function renderPage(path: string, routes: RouteObject[]) {
     acceptJsdomSignals();
-    const router = createMemoryRouter([{ element: <App />, children: appRoutes }], { initialEntries: [path] });
+    const router = createMemoryRouter([...routes, UNMOUNTED], { initialEntries: [path] });
     const view = render(
         <ThemeProvider>
             <RouterProvider router={router} />
@@ -151,6 +182,37 @@ export function renderApp(path: string) {
     );
     return { ...view, router };
 }
+
+/** The shell the app routes live in: the setup gate, the app bar and the polls above the outlet. */
+export const inShell = (...children: RouteObject[]): RouteObject => ({
+    element: (
+        <SetupRedirect>
+            <AppShell />
+        </SetupRedirect>
+    ),
+    children: [...children, UNMOUNTED],
+});
+
+/** `/settings/*`: the area layout that owns the workspace and environment polls. */
+export const inSettings = (...children: RouteObject[]): RouteObject => ({
+    path: 'settings',
+    element: <SettingsLayout />,
+    children,
+});
+
+/** `/tasks/*`: the area layout that owns the workspace poll. */
+export const inTasks = (...children: RouteObject[]): RouteObject => ({
+    path: 'tasks',
+    element: <TasksLayout />,
+    children,
+});
+
+/** `/batches/*`: behind the deployment flag, as in the app. */
+export const inBatches = (...children: RouteObject[]): RouteObject => ({
+    path: 'batches',
+    element: <BatchesGate />,
+    children,
+});
 
 /** Mounts one element at `path` under a memory data router, for a component that needs router context. */
 export function renderAt(element: ReactNode, path = '/') {

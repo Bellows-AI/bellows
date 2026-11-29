@@ -5,8 +5,19 @@ import type { ConnectionView } from '../src/api/connections.js';
 import type { ModelSetupView } from '../src/api/useModelSetup.js';
 import type { Session } from '../src/api/useSession.js';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
-import { type FetchCall, type FetchReply, renderApp, stubFetch } from './dom.js';
+import { OnboardingReadyPage } from '../src/pages/OnboardingReadyPage.js';
+import { OnboardingModelPage } from '../src/pages/OnboardingModelPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, renderPage, stubFetch, type FetchCall, type FetchReply } from './dom.js';
 import { memberSession } from './fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        { path: 'onboarding/ready', element: <OnboardingReadyPage /> },
+        { path: 'onboarding/model', element: <OnboardingModelPage /> },
+        // Where the page sends the member next; only the pathname matters.
+        inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }), { path: 'settings', element: <div /> }),
+    ]);
 
 /**
  * Setup's closing page, Ready: what was set up as a summary with lamps and a Change link per row, and
@@ -105,7 +116,7 @@ const prompt = () => screen.findByLabelText('What should the agent do?');
 describe('the Ready step', () => {
     it("says You're set over a summary row per part, each Change going back to its step", async () => {
         board({ connections: [jiraConnection] });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
 
         expect(await screen.findByRole('heading', { level: 1, name: "You're set" })).toBeTruthy();
         expect((await row('GitHub')).getByText('Signed in as octocat')).toBeTruthy();
@@ -135,14 +146,14 @@ describe('the Ready step', () => {
                 effective: 'platform',
             },
         });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         const model = await row('Model');
         expect(await model.findByText('OpenCode · platform-model · provided by this deployment')).toBeTruthy();
     });
 
     it('a tracker never connected is optional, and a failed model read never says Not connected', async () => {
         board({ model: { status: 500 } });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         const tracker = await row('Issue tracker');
         expect(await tracker.findByText('Not connected — optional')).toBeTruthy();
         const model = await row('Model');
@@ -156,7 +167,7 @@ describe('the Ready step', () => {
     it('preselects the first tracked repository and fills the prompt from a starter', async () => {
         const user = userEvent.setup();
         board();
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         expect(await screen.findByRole('button', { name: 'Repository: acme/web' })).toBeTruthy();
         await user.click(screen.getByRole('button', { name: 'Fix a flaky test' }));
         expect(((await prompt()) as HTMLTextAreaElement).value).toBe(
@@ -166,7 +177,7 @@ describe('the Ready step', () => {
 
     it('the composer asks for a task in the chosen repository, the starters right under the prompt, inline in a wide column', async () => {
         board();
-        const { container } = renderApp('/onboarding/ready');
+        const { container } = renderPageAt('/onboarding/ready');
         const field = (await prompt()) as HTMLTextAreaElement;
         expect(field.placeholder).toBe('Describe a task for acme/web…');
         // The starters sit inside the chat input, between the prompt and the control bar.
@@ -182,7 +193,7 @@ describe('the Ready step', () => {
     it('Start creates the task on the agent default, completes setup, re-reads the session, then opens the task', async () => {
         const user = userEvent.setup();
         const calls = board();
-        const { router } = renderApp('/onboarding/ready?returnTo=%2Fsettings');
+        const { router } = renderPageAt('/onboarding/ready?returnTo=%2Fsettings');
         await user.type(await prompt(), 'fix the login crash');
         await waitFor(() => expect((startButton() as HTMLButtonElement).disabled).toBe(false));
         await user.click(startButton());
@@ -242,7 +253,7 @@ describe('the Ready step', () => {
                 agentDefault: null,
             },
         });
-        const { router } = renderApp('/onboarding/ready');
+        const { router } = renderPageAt('/onboarding/ready');
 
         const model = await row('Model');
         expect(
@@ -266,7 +277,7 @@ describe('the Ready step', () => {
                     ? { status: 500, body: { error: 'The board is busy.' } }
                     : { status: 201, body: { id: TASK_ID } },
         });
-        const { router } = renderApp('/onboarding/ready');
+        const { router } = renderPageAt('/onboarding/ready');
         await user.type(await prompt(), 'fix the login crash');
         await waitFor(() => expect((startButton() as HTMLButtonElement).disabled).toBe(false));
         await user.click(startButton());
@@ -286,7 +297,7 @@ describe('the Ready step', () => {
     it('a complete that fails after the task exists still opens the task, and the next Ready load retries it', async () => {
         const user = userEvent.setup();
         const calls = board({ complete: { status: 500, body: { error: 'down' } } });
-        const first = renderApp('/onboarding/ready');
+        const first = renderPageAt('/onboarding/ready');
         // The task page sends the still-unfinished member straight back here, so record every place it went.
         const visited: string[] = [];
         first.router.subscribe((state) => visited.push(state.location.pathname));
@@ -301,7 +312,7 @@ describe('the Ready step', () => {
 
         vi.unstubAllGlobals();
         const again = board();
-        const second = renderApp('/onboarding/ready');
+        const second = renderPageAt('/onboarding/ready');
         await waitFor(() => expect(second.router.state.location.pathname).toBe(`/tasks/${TASK_ID}`));
         expect(again.some((c) => c.method === 'POST' && c.url === '/api/onboarding/setup/complete')).toBe(true);
         expect(again.some((c) => c.method === 'POST' && c.url === '/api/jobs')).toBe(false);
@@ -311,7 +322,7 @@ describe('the Ready step', () => {
     it('Go to the dashboard instead completes setup and goes to returnTo', async () => {
         const user = userEvent.setup();
         const calls = board();
-        const { router } = renderApp('/onboarding/ready?returnTo=%2Fsettings');
+        const { router } = renderPageAt('/onboarding/ready?returnTo=%2Fsettings');
         await user.click(await screen.findByRole('button', { name: 'Go to the dashboard instead' }));
         await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
         expect(calls.some((c) => c.method === 'POST' && c.url === '/api/onboarding/setup/complete')).toBe(true);
@@ -323,7 +334,7 @@ describe('the Ready step', () => {
 
     it("self-hosted with no key but an agent default: You're set, the default in the Model row, Start live", async () => {
         board({ model: NO_KEY });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         expect(await screen.findByRole('heading', { level: 1, name: "You're set" })).toBeTruthy();
         expect(await (await row('Model')).findByText('Claude Code · claude-test-model')).toBeTruthy();
         expect(await prompt()).toBeTruthy();
@@ -337,7 +348,7 @@ describe('the Ready step', () => {
         it(`with no model (${where}), says Almost set, and Start is aria-disabled behind a warning that links to the model step`, async () => {
             const user = userEvent.setup();
             const calls = board({ model: NO_KEY, mode, space });
-            renderApp('/onboarding/ready');
+            renderPageAt('/onboarding/ready');
 
             expect(await screen.findByRole('heading', { level: 1, name: 'Almost set' })).toBeTruthy();
             const model = await row('Model');
@@ -370,7 +381,7 @@ describe('the Ready summary on a read it could not confirm', () => {
         const user = userEvent.setup();
         let answer = listing([], 'GitHub is unreachable');
         const calls = board({ repos: () => answer });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         const repos = await row('Repositories');
         expect(await repos.findByText("Couldn't load repositories")).toBeTruthy();
         expect(repos.queryByText(/0 selected/)).toBeNull();
@@ -391,7 +402,7 @@ describe('the Ready summary on a read it could not confirm', () => {
             model: { status: 500 },
             connectionsReply: () => (connectionsFail ? { status: 503 } : { connections: [] }),
         });
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         const model = await row('Model');
         expect(await model.findByText('Could not check the model.')).toBeTruthy();
         expect(model.getByRole('button', { name: 'Retry model' })).toBeTruthy();
@@ -419,7 +430,7 @@ describe("the Ready composer's draft", () => {
     it('survives a Change to the model step and back', async () => {
         const user = userEvent.setup();
         board();
-        const { router } = renderApp('/onboarding/ready');
+        const { router } = renderPageAt('/onboarding/ready');
         await typeDraft(user);
         await user.click((await row('Model')).getByRole('link', { name: /Change/ }));
         await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/model'));
@@ -430,23 +441,23 @@ describe("the Ready composer's draft", () => {
     it('survives a reload (the reselect round trip is a full page load)', async () => {
         const user = userEvent.setup();
         board();
-        const first = renderApp('/onboarding/ready');
+        const first = renderPageAt('/onboarding/ready');
         await typeDraft(user);
         first.unmount();
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         await expectDraft();
     });
 
     it('is gone after a successful Start', async () => {
         const user = userEvent.setup();
         board();
-        const first = renderApp('/onboarding/ready');
+        const first = renderPageAt('/onboarding/ready');
         await typeDraft(user);
         await waitFor(() => expect((startButton() as HTMLButtonElement).disabled).toBe(false));
         await user.click(startButton());
         await waitFor(() => expect(first.router.state.location.pathname).toBe(`/tasks/${TASK_ID}`));
         first.unmount();
-        renderApp('/onboarding/ready');
+        renderPageAt('/onboarding/ready');
         expect(await screen.findByRole('button', { name: 'Repository: acme/web' })).toBeTruthy();
         expect(((await prompt()) as HTMLTextAreaElement).value).toBe('');
     });
