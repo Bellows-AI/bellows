@@ -11,6 +11,8 @@ environment:
          # test and test:db run only the suites the change since origin/$BELLOWS_BASE_BRANCH reaches
          # (scripts/gate-test-changed.sh). Each test gate builds core itself (the script, pretest:db,
          # pretest:executors), and typecheck's tsc -b does too.
+         # test and test:db are filtered: `--filter '<test files>'` runs exactly those files, so the agent
+         # iterates on the tests it changed. test:executors is not: a filtered test reaches the same files.
          # test and test:executors run three forks (TEST_FORKS, vitest.forks.ts), not six: six forks
          # reporting to one vitest process in a microVM starved it, and the workers' RPC timed out
          # ("Timeout calling onTaskUpdate") with every test passed.
@@ -18,6 +20,7 @@ environment:
            command: "TEST_FORKS=3 sh scripts/gate-test-changed.sh"
            timeout: 10
            on_demand: true
+           filter: true
          - name: lint
            command: "npm run lint"
          - name: typecheck
@@ -29,6 +32,7 @@ environment:
            command: "sh scripts/gate-pg-fast.sh postgres://factory:factory@postgres:5432/postgres && TEST_DB_WORKERS=8 DATABASE_URL=postgres://factory:factory@postgres:5432/factory_test sh scripts/gate-test-changed.sh --db"
            timeout: 10
            on_demand: true
+           filter: true
          # The in-process driver, supervisor and job-route suites, whatever the change touched: no daemon.
          - name: "test:executors"
            command: "TEST_FORKS=3 npm run test:executors"
