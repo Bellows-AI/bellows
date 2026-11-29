@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildModelSetupApp } from './harness-settings.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
@@ -38,7 +38,7 @@ async function boot() {
         },
     };
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildModelSetupApp({
         config,
         orgs: staticRegistry({ config, envVars, userExecutors: executors, modelSetup }),
         auth,

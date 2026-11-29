@@ -1,6 +1,6 @@
 import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildExecutorLifecycleApp } from './harness-settings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -69,7 +69,7 @@ async function boot(repoSkills?: RepoSkills, overrides: Parameters<typeof testCo
         },
     });
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const instance = await buildApp({
+    const instance = await buildExecutorLifecycleApp({
         config,
         orgs: staticRegistry({
             config,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildModelSetupApp } from './harness-settings.js';
 import { createProviderKeys } from '../src/provider-keys/verify.js';
 import {
     type FakeProvider,
@@ -44,7 +44,7 @@ async function boot(deploymentMode: 'self-hosted' | 'cloud' = 'self-hosted', sub
         cloudSubscriptionOrgIds: new Set(subscriptionOrgIds),
     });
     const lines: string[] = [];
-    const app = await buildApp({
+    const app = await buildModelSetupApp({
         config,
         orgs: staticRegistry({ config }),
         auth,

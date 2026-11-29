@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { buildExecutorsApp } from './harness-settings.js';
 import { bridgedRequestClass } from '../src/auth/bridge-binding.js';
 import type { AppConfig } from '../src/config.js';
 import type { AuthStore } from '../src/auth/store.js';
@@ -67,7 +67,7 @@ function build(
     config: AppConfig,
     providerConnections?: Parameters<typeof boot>[2]
 ) {
-    return buildApp({
+    return buildExecutorsApp({
         config,
         orgs: staticRegistry({
             config,
@@ -711,7 +711,7 @@ describe('the workspace poll and the personal routes after 391', () => {
         const auth = memoryAuthStore();
         const member = auth.seedMember('test-org', 'octocat');
         const config = testConfig({ auth: githubAuth() });
-        const instance = await buildApp({
+        const instance = await buildExecutorsApp({
             config,
             orgs: staticRegistry({
                 config,
