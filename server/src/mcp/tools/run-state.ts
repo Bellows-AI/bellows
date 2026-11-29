@@ -18,7 +18,7 @@ export const RUN_STATES = [
 export type RunState = (typeof RUN_STATES)[number];
 export const RunStateSchema = z.enum(RUN_STATES);
 
-/** `JobStatus` of `db/jobs/job-store-types.ts`; a status outside it fails the board answer's schema. */
+/** `JobStatus` of `db/jobs/job-store-job-types.ts`; a status outside it fails the board answer's schema. */
 export const BOARD_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'dead', 'stopped'] as const;
 export const BoardStatusSchema = z.enum(BOARD_STATUSES);
 type BoardStatus = z.infer<typeof BoardStatusSchema>;

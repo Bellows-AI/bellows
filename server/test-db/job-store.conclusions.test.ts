@@ -5,7 +5,10 @@ import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { STAGED_COMMIT_REASON } from '../src/db/jobs/job-store-conclusions.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
-import type { Claim, CreateJobStoreDeps, JobStore, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';

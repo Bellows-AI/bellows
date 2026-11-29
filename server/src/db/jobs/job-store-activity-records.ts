@@ -6,7 +6,8 @@
  */
 
 import type { ActivityRecords, ToolEventRecord } from '../../telemetry/run-activity.js';
-import type { GateReport, JobStoreContext } from './job-store-types.js';
+import type { GateReport } from './job-store-job-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 type GateOutcome = ActivityRecords['gateRuns'][number]['outcome'];
 

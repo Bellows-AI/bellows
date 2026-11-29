@@ -61,7 +61,7 @@ export interface ThreadPublication {
     baseBranch: string;
 }
 
-/** One AskUserQuestion call of a run (`JobQuestion` in server/src/db/jobs/job-store-types.ts). */
+/** One AskUserQuestion call of a run (`JobQuestion` in server/src/db/jobs/job-store-questions.ts). */
 export interface ThreadQuestion {
     id: string;
     attempt: number;

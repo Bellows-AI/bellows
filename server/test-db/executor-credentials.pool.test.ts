@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';

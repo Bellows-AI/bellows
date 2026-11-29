@@ -25,13 +25,12 @@ import type {
     FailureKind,
     GateReport,
     JobOutcome,
-    JobStore,
-    JobStoreContext,
-    JobStorePrs,
     LeaseResult,
     RuntimeVitals,
     SettleRefusal,
-} from './job-store-types.js';
+} from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
 import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';
 import { enterRuntimeBoundary } from '../workflows/workflow-blocks/runtime.js';
 import { entersBlockHelperNode, settleBlockWaits } from '../workflows/workflow-blocks/runtime-settle.js';

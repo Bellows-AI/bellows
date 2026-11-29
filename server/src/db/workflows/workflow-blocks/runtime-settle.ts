@@ -14,7 +14,7 @@
  * is needed here, exactly like the park it closes.
  */
 import type { TransactionSql } from 'postgres';
-import type { JobStorePrs } from '../../jobs/job-store-types.js';
+import type { JobStorePrs } from '../../jobs/job-store-context.js';
 import type { Transition } from '../workflow-engine.js';
 import type { WorkflowDefinition } from '../workflow-schema.js';
 import { BLOCK_NAMESPACE_SEPARATOR } from './types.js';

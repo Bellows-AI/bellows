@@ -5,7 +5,7 @@
  */
 
 import { leaseRefusal, lockRunningAttempt } from './job-store-rows.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export const FINISH_PASS_VERDICTS = ['passed', 'failed'] as const;
 export type FinishPassVerdict = (typeof FINISH_PASS_VERDICTS)[number];

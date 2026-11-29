@@ -18,7 +18,7 @@ import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';
 import { adminOf } from './job-handlers-follow-up.js';
-import type { Job, SettleOutcome } from '../../db/jobs/job-store-types.js';
+import type { Job, SettleOutcome } from '../../db/jobs/job-store-job-types.js';
 import {
     HTTP_ACCEPTED,
     HTTP_CONFLICT,

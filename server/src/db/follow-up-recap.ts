@@ -2,7 +2,7 @@ import { COMMAND_LIMIT } from '@factory-ai/core';
 import type { TransactionSql } from 'postgres';
 import { COMMAND_REPORT_SEPARATOR, renderFailedGates } from './gate-report.js';
 import { readThreadGateReports } from './jobs/job-store-gate-reports.js';
-import type { LastGateReport } from './jobs/job-store-types.js';
+import type { LastGateReport } from './jobs/job-store-job-types.js';
 
 /**
  * The recap a sessionless member follow-up carries: with no conversation to resume, the agent

@@ -9,7 +9,8 @@ import {
     NODE_LOSS_BUDGET,
     NODE_LOSS_WINDOW_MS,
 } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { lapseDeferral, recordInterruptions, spendInterruptionBudget, testOrg } from './fixtures.js';
 

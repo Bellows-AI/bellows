@@ -5,7 +5,9 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import { effectiveAttachments } from '../src/db/jobs/job-store-attachments.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
-import type { Claim, JobStore, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { testOrg, testUser, withoutTransitionGuard } from './fixtures.js';
 import { useTestDb } from './harness.js';
 

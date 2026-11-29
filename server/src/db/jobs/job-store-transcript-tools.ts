@@ -14,7 +14,7 @@ import {
     type ToolResult,
     type TranscriptChunk,
 } from '../../telemetry/transcript-tools.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 /** What the artifact routes hand over: the stream's coordinates and the chunks to read. */
 export interface TranscriptIngest {

@@ -13,7 +13,7 @@ import {
     type ReviewEvidence,
     reviewEvidenceOf,
 } from '../evidence-policy.js';
-import type { FailureKind, JobOutcome } from './job-store-types.js';
+import type { FailureKind, JobOutcome } from './job-store-job-types.js';
 import { isPublishNode, type WorkflowDefinition } from '../workflows/workflow-schema.js';
 
 /**

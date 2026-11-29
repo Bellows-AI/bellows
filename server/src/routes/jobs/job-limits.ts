@@ -1,6 +1,11 @@
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyReply } from 'fastify';
-import type { JobStatus, RuntimeVitals, ServiceStatus, TranscriptExportVitals } from '../../db/jobs/job-store-types.js';
+import type {
+    JobStatus,
+    RuntimeVitals,
+    ServiceStatus,
+    TranscriptExportVitals,
+} from '../../db/jobs/job-store-job-types.js';
 import { bad, badSegment } from '../helpers.js';
 
 /**
