@@ -9,9 +9,7 @@ import {
     createPairMatches,
     type PairMatches,
 } from '../src/db/attempt-of-lease.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { MintedToken, RevokeOutcome } from '../src/github/app-token.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import type { GithubMint, GithubRevoke } from '../src/routes/github-credential.js';
@@ -19,6 +17,14 @@ import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The runner GitHub credential (docs/connections.md) on a real database: the per-call check's
@@ -45,16 +51,16 @@ const PENDING = { ok: false, pending: true };
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [AUTHOR, OTHER_AUTHOR] });
 
 let sql: Sql;
-let jobs: JobStore;
-let otherJobs: JobStore;
+let jobs: JobSlices;
+let otherJobs: JobSlices;
 let check: AttemptOfLease;
 let pairMatches: PairMatches;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = createJobStore({ sql, orgId: ORG });
-    otherJobs = createJobStore({ sql, orgId: OTHER_ORG });
+    jobs = jobStoreOf({ sql, orgId: ORG });
+    otherJobs = jobStoreOf({ sql, orgId: OTHER_ORG });
     check = createAttemptOfLease({ sql });
     pairMatches = createPairMatches({ sql });
 });
@@ -64,7 +70,7 @@ const join = (org: string) =>
         on conflict do nothing`;
 
 /** A running task of AUTHOR's in `org`, under a live lease. */
-async function running(store: JobStore = jobs, org: string = ORG): Promise<{ id: string; claim: Claim }> {
+async function running(store: JobSlices = jobs, org: string = ORG): Promise<{ id: string; claim: Claim }> {
     await join(org);
     const ref = await store.create('push the fix', AUTHOR.id, { repo: REPO, executor: null });
     if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
@@ -74,14 +80,14 @@ async function running(store: JobStore = jobs, org: string = ORG): Promise<{ id:
 }
 
 /** A drained driver hands the attempt back: the row is queued again and its lease token cleared. */
-async function handBack(id: string, leaseToken: string, store: JobStore = jobs): Promise<void> {
+async function handBack(id: string, leaseToken: string, store: JobSlices = jobs): Promise<void> {
     expect(
         await store.interrupt(id, leaseToken, { reason: 'the driver was drained', release: true, nodeLoss: true })
     ).toMatchObject({ result: 'ok', status: 'queued' });
 }
 
 /** The next claim of `id`, which must be the row it picks. */
-async function reclaim(id: string, worker: string, store: JobStore = jobs): Promise<Claim> {
+async function reclaim(id: string, worker: string, store: JobSlices = jobs): Promise<Claim> {
     const claim = (await store.claim(worker, LEASE_SECONDS)) as Claim;
     expect(claim.id).toBe(id);
     return claim;

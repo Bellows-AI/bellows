@@ -36,6 +36,8 @@ const POLLING = 'core/test/polling-authority.test.ts';
 const BLAST_RADIUS = 'core/test/blast-radius.test.ts';
 // Reads the job store tree (`readdirSync`) to pin which modules a slice reaches.
 const TEST_CHANGED = 'core/test/test-changed.test.ts';
+// Walks the whole server tree to pin what a job store slice change selects.
+const DB_REACH = 'core/test/test-changed.db-reach.test.ts';
 const SOURCE_SCANNERS = {
     core: ['core/test/core-index.test.ts', POLLING, BLAST_RADIUS],
     server: [
@@ -45,6 +47,7 @@ const SOURCE_SCANNERS = {
         'server/test/area-harness.test.ts',
         'server/test/area-reach.offline.test.ts',
         TEST_CHANGED,
+        DB_REACH,
     ],
     driver: [POLLING, BLAST_RADIUS, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
     web: [BLAST_RADIUS, 'web/test/styles.test.ts', 'web/test/dom-reach.test.ts', TEST_CHANGED],

@@ -6,11 +6,9 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { createSkillStore, type SkillStore } from '../src/db/skill-store.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
@@ -18,6 +16,17 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { oauthConnection } from './fixtures-connections.js';
 import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * a job row decides once, when its skills are pinned, which skills the CLI must not list (`skill_hidden`):
@@ -44,15 +53,15 @@ beforeAll(async () => {
 
 interface Case {
     org: string;
-    jobs: JobStore;
+    jobs: JobSlices;
     skills: SkillStore;
 }
 
-const freshCase = (jobsOver: Partial<Parameters<typeof createJobStore>[0]> = {}): Case => {
+const freshCase = (jobsOver: Partial<Parameters<typeof jobSlices>[0]> = {}): Case => {
     const org = ORGS[nextOrg++]!;
     return {
         org,
-        jobs: createJobStore({ sql, orgId: org, ...jobsOver }),
+        jobs: jobStoreOf({ sql, orgId: org, ...jobsOver }),
         skills: createSkillStore({ sql, objects, orgId: org, prefix: PREFIX }),
     };
 };
@@ -289,7 +298,7 @@ describe.skipIf(!enabled)('the skill visibility decision on a job row', () => {
     it('fails the create whole when the switched-off read throws: no row, nothing narrowed', async () => {
         const c = freshCase();
         const failing = failingOn(sql, 'builtin_skill_off');
-        const jobs = createJobStore({ sql: failing, orgId: c.org });
+        const jobs = jobStoreOf({ sql: failing, orgId: c.org });
 
         await expect(jobs.create('work', ALICE.id, { repo: null, executor: null, skills: [] })).rejects.toThrow(
             'injected read failure'

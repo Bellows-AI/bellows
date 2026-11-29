@@ -1,12 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { admissionLockKey, type AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 import { type CraftShape, craftJob, expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectUnblocked } from './fixtures-locks.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, runControlMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -24,8 +30,8 @@ beforeAll(() => {
     sql = db.sql;
 });
 
-const storeFor = (orgId: string, admission?: AdmissionBudgets): JobStore =>
-    createJobStore({ sql, orgId, ...(admission ? { admission } : {}) });
+const storeFor = (orgId: string, admission?: AdmissionBudgets): JobSlices =>
+    jobStoreOf({ sql, orgId, ...(admission ? { admission } : {}) });
 
 /** An authorless row, in whatever state the case needs. */
 const craft = (org: string, shape: CraftShape) => craftJob({ sql, org, author: '' }, { author: null, ...shape });
@@ -138,7 +144,7 @@ describe.skipIf(!enabled)('shared admission budgets', () => {
     it('lowering a limit admits nothing until occupancy drains below it', async () => {
         const wide = storeFor(ORG_A, { global: 3 });
         for (let i = 0; i < 3; i++) await queued(ORG_A, `acme/l${i}`, 10 - i);
-        const claims: Awaited<ReturnType<JobStore['claim']>>[] = [];
+        const claims: Awaited<ReturnType<JobSlices['claim']>>[] = [];
         for (let i = 0; i < 3; i++) claims.push(await wide.claim(`w${i}`, LEASE_SECONDS));
         // Slot 1 frees; slots 2 and 3 stay held. Under a limit of 2 that is already full.
         await wide.complete(claims[0]!.id, claims[0]!.leaseToken, { status: 'succeeded', exitCode: 0, output: '' });

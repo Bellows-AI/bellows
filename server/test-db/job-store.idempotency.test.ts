@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import {
     IDEMPOTENCY_RETENTION_HOURS,
     IdempotencyKeyReusedError,
@@ -12,12 +10,22 @@ import {
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { withoutTransitionGuard } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
-let otherOrgStore: JobStore;
+let store: JobSlices;
+let otherOrgStore: JobSlices;
 
 const ORG = testOrg();
 const OTHER_ORG = testOrg();
@@ -31,8 +39,8 @@ const db = useTestDb({ max: CONCURRENT_DUPLICATES + 2, orgs: [ORG, OTHER_ORG] })
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    otherOrgStore = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 let accounts = 0;
@@ -63,7 +71,7 @@ const idem = (operation: IdempotentOperation, key: string, fingerprint = 'fp-a')
 const TARGET = { repo: null, executor: null };
 
 const createdOk = async (
-    s: JobStore,
+    s: JobSlices,
     command: string,
     by: string | null,
     input?: IdempotencyInput
@@ -164,7 +172,7 @@ describe.runIf(enabled)('mutation idempotency (#589)', () => {
             const input = idem('create', freshKey());
             const first = await createdOk(store, 'echo hi', user, input);
 
-            const restarted = createJobStore({ sql, orgId: ORG });
+            const restarted = jobStoreOf({ sql, orgId: ORG });
 
             expect(await createdOk(restarted, 'echo hi', user, input)).toEqual({ id: first.id, replayed: true });
         });
