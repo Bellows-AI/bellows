@@ -5,7 +5,7 @@ import { hashToken } from '../src/auth/session.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
-import { buildWithAuth, harness } from './helpers-harness.js';
+import { buildWithAuth, harness } from './harness-app.js';
 import { signedIn } from './helpers-identity.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 

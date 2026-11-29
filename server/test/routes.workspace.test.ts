@@ -2,11 +2,14 @@ import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
-import { harness } from './helpers-harness.js';
 import { signedIn } from './helpers-identity.js';
 import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNPROCESSABLE, trackApps } from './helpers-http.js';
+import { registerWorkspaceArea } from '../src/areas/executors.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerWorkspaceArea]);
 
 /** Offline: the member's executor profiles over the in-memory store; the board has no workspace configuration. */
 

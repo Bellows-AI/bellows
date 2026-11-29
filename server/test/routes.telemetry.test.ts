@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { EMPTY_TELEMETRY } from './helpers-config.js';
-import { harness } from './helpers-harness.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerMiscArea, registerStatsArea]);
 
 const track = trackApps();
 

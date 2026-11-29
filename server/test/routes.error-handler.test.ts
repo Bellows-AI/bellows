@@ -4,7 +4,7 @@ import { errorHandler } from '../src/routes/error-handler.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
-import { harness } from './helpers-harness.js';
+import { harness } from './harness-app.js';
 import { signedIn } from './helpers-identity.js';
 import { HTTP_BAD_REQUEST, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 
