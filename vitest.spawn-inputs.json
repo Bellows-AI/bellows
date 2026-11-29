@@ -26,7 +26,7 @@
         "scripts/"
     ],
     "core/test/no-ticket-keys.test.ts": [
-        "server/migrations/"
+        "**"
     ],
     "core/test/opencode-custom-endpoint.test.ts": [
         "core/src/deployment-mode.ts",
