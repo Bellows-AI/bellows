@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IntegrationOutcome } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type { AttemptCheck, AttemptOfLease } from '../src/db/attempt-of-lease.js';
 import type { ResolveResult } from '../src/integrations/credential-resolver.js';
 import { isTrustedContext, type TrustedIntegrationContext } from '../src/integrations/trusted-context.js';
@@ -68,7 +68,7 @@ async function boot({ answers = [LIVE], resolve = async () => OK }: Boot = {}) {
         return jobId === JOB_ID && leaseToken === LEASE ? answer : { ok: false, pending: false };
     };
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildRunnerCredentialsApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth: memoryAuthStore(),

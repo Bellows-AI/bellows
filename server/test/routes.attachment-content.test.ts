@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentStore } from '../src/attachments/attachment-store.js';
@@ -89,7 +89,7 @@ async function boot(options: { objects?: (base: ObjectStore) => Partial<ObjectSt
             return runtime && { ...runtime, attachments: store };
         },
     };
-    const app = await buildApp({ config, orgs, ...(auth ? { auth } : {}) });
+    const app = await buildJobFamilyApp({ config, orgs, ...(auth ? { auth } : {}) });
     track(app);
     return { app, auth, bound, sets, failing, rows };
 }

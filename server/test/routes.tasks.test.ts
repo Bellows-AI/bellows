@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildTasksApp } from './harness-settings.js';
 import type { JobStore, TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-types.js';
 import { encodeCursor } from '../src/db/task-summary.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -82,7 +82,7 @@ const taskStub = (options: { fail?: boolean } = {}): TaskStub => {
 
 async function openHarness(jobs?: TaskStub) {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildTasksApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient() }),
     });
@@ -93,7 +93,7 @@ async function openHarness(jobs?: TaskStub) {
 async function githubHarness(jobs?: TaskStub, orgsFor?: readonly string[]) {
     const store = memoryAuthStore();
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildTasksApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient(), ...(orgsFor ? { orgsFor } : {}) }),
         auth: store,

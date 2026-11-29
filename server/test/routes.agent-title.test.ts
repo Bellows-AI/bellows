@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { AgentTitle, AgentTitleResult } from '../src/db/agent-title.js';
 import type { AttemptCheck, AttemptOfLease } from '../src/db/attempt-of-lease.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -55,7 +55,7 @@ async function boot(over: Boot = {}) {
         return typeof answer === 'function' ? answer() : answer;
     };
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth: memoryAuthStore(),

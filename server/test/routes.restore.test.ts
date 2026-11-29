@@ -2,7 +2,7 @@ import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import { ArtifactIntegrityError, type ArtifactStore, type StreamSummary } from '../src/artifacts/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
@@ -99,7 +99,7 @@ function boot(answer: (id: string, lease: string) => RestoreScopeResult, artifac
         }
     ) as unknown as JobStore;
     const config = testConfig();
-    return buildApp({ config, orgs: staticRegistry({ config, jobs, artifacts }) }).then((app) => {
+    return buildJobFamilyApp({ config, orgs: staticRegistry({ config, jobs, artifacts }) }).then((app) => {
         track(app);
         return app;
     });

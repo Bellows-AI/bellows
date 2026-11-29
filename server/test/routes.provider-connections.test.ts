@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE, type ProviderConnectionMeta } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { buildModelSetupApp } from './harness-settings.js';
 import type { ProviderKeys } from '../src/provider-keys/verify.js';
 import {
     ProviderConnectionCapError,
@@ -124,7 +124,7 @@ async function boot(overrides: Partial<AppConfig> = {}, checker: ProviderKeys | 
     const member = auth.seedMember('test-org', 'octocat');
     const store = memoryProviderConnectionStore();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await buildApp({
+    const app = await buildModelSetupApp({
         config,
         orgs: staticRegistry({ config, providerConnections: store }),
         auth,

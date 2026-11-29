@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildAuthApp } from './harness-settings.js';
 import type { BatchPrObserver } from '../src/batch-pr-observer.js';
 import type { RefreshHint } from '../src/db/batches/batch-store-observation.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -39,7 +39,7 @@ function observer(overrides: Partial<BatchPrObserver> = {}) {
 
 async function build(batchObserver?: BatchPrObserver) {
     const config = testConfig({ auth: githubAuth(), webhookSecret: SECRET, batches: { enabled: true } });
-    app = await buildApp({
+    app = await buildAuthApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient(), ...(batchObserver ? { batchObserver } : {}) }),
         auth: memoryAuthStore(),

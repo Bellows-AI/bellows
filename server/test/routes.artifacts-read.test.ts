@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { ArtifactStore } from '../src/artifacts/artifact-store.js';
 import { MAX_PAGE_BYTES, STREAM_STATE } from '../src/artifacts/artifact-read.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
@@ -50,7 +50,7 @@ async function harness(boards: Record<string, { artifacts: ArtifactStore; jobPre
         })
     );
     const app: FastifyInstance = track(
-        await buildApp({
+        await buildJobFamilyApp({
             config,
             auth,
             orgs: {

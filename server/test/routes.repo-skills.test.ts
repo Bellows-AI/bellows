@@ -1,7 +1,7 @@
 import { READ_FORBIDDEN } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
-import { buildApp } from '../src/app.js';
+import { buildSkillsApp } from './harness-settings.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { createRepoSource } from '../src/github/repo-source.js';
 import { skillCatalog } from '../src/skills.js';
@@ -25,7 +25,7 @@ async function boot(repoSkills?: Reader) {
     }));
     const repos = createRepoSource({ client });
     return track(
-        await buildApp({
+        await buildSkillsApp({
             config,
             orgs: staticRegistry({ config, repos, telemetry: stubTelemetryClient(), repoSkills }),
         })
@@ -167,7 +167,7 @@ describe('GET /api/repos/:owner/:name/skills follows the executor', () => {
             installation: { id: '1', account: 'acme', repositorySelection: 'selected' },
         }));
         const app = track(
-            await buildApp({
+            await buildSkillsApp({
                 config,
                 orgs: staticRegistry({
                     config,
