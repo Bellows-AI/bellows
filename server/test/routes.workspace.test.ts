@@ -74,17 +74,20 @@ describe('the retired checkout routes', () => {
     it.each([
         ['PUT', '/api/workspace/repos'],
         ['DELETE', '/api/workspace/repos/acme/web'],
-    ] as const)('%s %s is not a route', async (method, url) => {
-        const { app, cookie } = await boot();
-        const response = await app.inject({
-            method,
-            url,
-            headers: { cookie },
-            ...(method === 'PUT' ? { payload: { repos: [] } } : {}),
-        });
+    ] as const)(
+        '%s %s is not among the workspace routes (the app-wide route snapshot pins its absence)',
+        async (method, url) => {
+            const { app, cookie } = await boot();
+            const response = await app.inject({
+                method,
+                url,
+                headers: { cookie },
+                ...(method === 'PUT' ? { payload: { repos: [] } } : {}),
+            });
 
-        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
-    });
+            expect(response.statusCode).toBe(HTTP_NOT_FOUND);
+        }
+    );
 });
 
 const putExecutors = (app: FastifyInstance, cookie: string, executors: unknown) =>

@@ -107,7 +107,7 @@ describe('GET /api/health', () => {
 });
 
 describe('POST /api/refresh', () => {
-    it('is gone: 404, and no read is triggered', async () => {
+    it('is not among the stats and health routes (the app-wide route snapshot pins its absence): 404, and no read is triggered', async () => {
         const telemetry = stubTelemetryClient();
         const h = await harness({ telemetry });
         const app = track(h.app);
