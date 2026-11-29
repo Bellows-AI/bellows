@@ -496,7 +496,7 @@ export const authRoutes =
             // user token that enumerated the installations is discarded at sign-in and cannot be
             // re-asked outside an OAuth round trip.
             // `install=requested` marks a restart after GitHub's install-request flow: the selection
-            // screen then says the request went to the organization's owners (BEL-643).
+            // screen then says the request went to the organization's owners.
             const state = encodeState(returnTo, secret, org, {
                 reselect: query.reselect === '1',
                 installRequested: query.install === 'requested',
