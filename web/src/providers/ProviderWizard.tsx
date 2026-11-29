@@ -72,7 +72,7 @@ function WizardActions({
     onPrimary: () => void;
 }) {
     return (
-        <div className="wizard-actions">
+        <div className="wizard-actions action-row">
             <p className="wizard-hint" id={hintId}>
                 {hint}
             </p>

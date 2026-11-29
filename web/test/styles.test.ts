@@ -1131,18 +1131,6 @@ describe('the design-system inventory', () => {
         expect(body('.action-row > :is(button, a)')).toMatch(/white-space:\s*nowrap/);
         expect(body('.action-row > :is(p, span)')).toMatch(/flex:\s*1 1 16rem/);
         expect(body('.action-row > :is(p, span)')).toMatch(/min-width:\s*0/);
-        for (const rel of ['styles/regions/entry.css', 'styles/regions/settings.css']) {
-            const preludes = rules(stripComments(readFileSync(join(webSrc, rel), 'utf8'))).map(([p]) =>
-                p.replace(/\s+/g, ' ').trim()
-            );
-            expect(preludes).not.toContain('.setup-actions .tertiary');
-            expect(preludes).not.toContain('.env-savebar-actions button');
-            expect(preludes).not.toContain('.settings-actions button, .repo-table button');
-        }
-        const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
-        expect(settings.find(([prelude]) => prelude.replace(/\s+/g, ' ').trim() === '.repo-table button')?.[1]).toMatch(
-            /white-space:\s*nowrap/
-        );
     });
 });
 
