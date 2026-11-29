@@ -350,8 +350,9 @@ describe('the supervisor’s finalize stage: the checkpoint', () => {
 
         expect(await supervised.done).toBe(SUPERVISOR_EXIT.finalized);
         // Event-based: the deadline fired only after the driver refused twice, and finalize followed.
-        expect(expired).toBe(true);
-        expect(driver.calls.length).toBeGreaterThanOrEqual(2);
+        const log = supervised.logs.join('\n');
+        expect(expired, log).toBe(true);
+        expect(driver.calls.length, log).toBeGreaterThanOrEqual(2);
         expect(driver.calls.every((c) => c.kind === 'chunk' || c.kind === 'manifest')).toBe(true);
         expect(existsSync(supervised.outDir)).toBe(false);
     });
