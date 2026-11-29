@@ -64,6 +64,15 @@ describe('the Connect a provider step', () => {
         expect(screen.queryByRole('checkbox', { name: 'Also create an executor on it' })).toBeNull();
     });
 
+    it('the wizard footer is an action row', async () => {
+        const user = userEvent.setup();
+        board();
+        mount();
+        await pasteGoodKey();
+        await next(user);
+        expect(primary().parentElement?.className).toBe('wizard-actions action-row');
+    });
+
     it('waits on the Connection step until the key check answers ok', async () => {
         board();
         mount();

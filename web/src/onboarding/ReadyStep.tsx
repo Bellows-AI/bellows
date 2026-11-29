@@ -220,7 +220,7 @@ export function ReadyStep({ provider, workspace }: { provider: DefaultExecutorRe
             />
             {task}
             {walk.error ? <StateNote state="error">{walk.error}</StateNote> : null}
-            <div className="setup-actions">
+            <div className="setup-actions action-row">
                 <button
                     type="button"
                     className="tertiary"

@@ -485,16 +485,6 @@
         margin-right: auto;
     }
 
-    /* Skip for now keeps its one line beside a primary whose reason line is long; the reason wraps instead. */
-    .setup-actions .tertiary {
-        flex: none;
-        white-space: nowrap;
-    }
-
-    .setup-actions .model-primary {
-        min-width: 0;
-    }
-
     /* The issue-tracker step: one soft card per tracker (mark, name, purpose, its state and
        choice), Connect at the end; a connected card takes the ok border. */
     .setup-tools {
@@ -754,7 +744,7 @@
     .wizard-hint {
         color: var(--ink-muted);
         font-size: var(--text-xs);
-        margin: 0 auto 0 0;
+        margin: 0;
     }
 
     .model-provider {
@@ -779,8 +769,7 @@
         gap: var(--space-2);
     }
 
-    .model-provider-sub,
-    .model-save-why {
+    .model-provider-sub {
         color: var(--ink-muted);
         font-size: var(--text-sm);
         margin: 0;
@@ -887,13 +876,6 @@
         color: var(--ink-muted);
         font-size: var(--text-sm);
         margin: 0;
-    }
-
-    .model-primary {
-        align-items: flex-end;
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
     }
 
     @media (max-width: 640px) {
