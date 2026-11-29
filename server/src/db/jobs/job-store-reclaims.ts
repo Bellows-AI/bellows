@@ -167,3 +167,20 @@ export interface ReclaimClaim {
 
 /** A reclaim renew's answer: extended, held by another acquisition, or gone (acked or never queued). */
 export type ReclaimRenewal = { result: 'ok'; leaseExpiresAt: string } | { result: 'lost' } | { result: 'missing' };
+
+/** The reclaim slice of the store: the driver's claim, ack and renewal of a reclaim. */
+export function reclaimMethods(ctx: JobStoreContext): JobReclaimStore {
+    return {
+        async claimReclaim(worker, leaseSeconds) {
+            return claimReclaimRow(ctx, worker, leaseSeconds);
+        },
+
+        async ackReclaim(id, token) {
+            return ackReclaimRow(ctx, id, token);
+        },
+
+        async renewReclaim(id, token, leaseSeconds) {
+            return renewReclaimRow(ctx, id, token, leaseSeconds);
+        },
+    };
+}

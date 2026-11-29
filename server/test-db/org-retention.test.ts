@@ -11,7 +11,8 @@ import { crossOrgPool, requestPools } from '../src/db/pool.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import type { SecretIdentity } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { craftJob, type CraftShape, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, type CraftShape } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

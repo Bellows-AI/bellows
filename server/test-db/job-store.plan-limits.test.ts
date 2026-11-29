@@ -8,7 +8,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { PlanLimitError, type PlanLimits, planLimits } from '../src/db/plan-limits.js';
 import { fairBoardScan } from '../src/routes/jobs/job-context.js';
 import { useTestDb } from './harness.js';
-import { craftJob, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 
 /**
  * The per-organization limits a plan sets (docs/commerce.md): the running cap the claim admits under,

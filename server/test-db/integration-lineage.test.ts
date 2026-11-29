@@ -15,7 +15,7 @@ import { contextOfExecution } from '../src/integrations/trusted-context.js';
 import type { SecretRef, SecretStore, SecretVersion } from '../src/secrets/secret-store.js';
 import { createFakeOAuth, type FakeOAuth } from '../test/integrations-fake-provider.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import {
     attachJira,
     bindConnections,

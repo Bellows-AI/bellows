@@ -11,7 +11,9 @@ import { createSecretRef } from '../src/secrets/secret-input.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { oauthConnection, testOrg, testUser, withoutTransitionGuard } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
 import { attachJira } from './integration-store-faults.js';
 import {
     DEADLINE_MS,

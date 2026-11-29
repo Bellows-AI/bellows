@@ -10,7 +10,8 @@ import {
 } from '../src/db/connection-bindings.js';
 import { createConnectionStore, type ConnectionStore } from '../src/db/connection-store.js';
 import { useTestDb } from './harness.js';
-import { legacyConnection, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { legacyConnection, oauthConnection } from './fixtures-connections.js';
 
 /** how a task's connections are chosen (explicit, personal default, requirement) and how they grow. */
 const enabled = Boolean(process.env.DATABASE_URL);

@@ -5,17 +5,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import { createOrgOfReclaim } from '../src/db/jobs/job-store-org-resolvers.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import {
-    account,
-    craftJob,
-    expectMinutes,
-    expireLease,
-    lapseDeferral,
-    randomGithubId,
-    testOrg,
-    testUser,
-    type CraftShape,
-} from './fixtures.js';
+import { account, randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, expectMinutes, expireLease, lapseDeferral, type CraftShape } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

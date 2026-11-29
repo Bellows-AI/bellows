@@ -7,16 +7,9 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { holder, parkedReader, pool, waitForLockWait } from './lock-order-harness.js';
-import {
-    account,
-    expectUnblocked,
-    expireLease,
-    lapseDeferral,
-    mustCreate,
-    randomGithubId,
-    spendInterruptionBudget,
-    testOrg,
-} from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { expireLease, lapseDeferral, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expectUnblocked } from './fixtures-locks.js';
 
 /**
  * Issue #822 (D12): a claim's preparation — the plan read through the GitHub API, up to tens of

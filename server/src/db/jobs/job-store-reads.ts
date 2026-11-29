@@ -964,3 +964,48 @@ export interface TaskListResponse {
     navigation: TaskNavigation;
     page: { items: TaskSummary[]; nextCursor: string | null };
 }
+
+/** The read slice of the store: get, thread, list, the task list, and the worker's scope reads. */
+export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobIds' | 'activityRecords'> {
+    return {
+        async leases(ids, withThreads) {
+            return leasesOf(ctx, ids, withThreads);
+        },
+
+        async artifactScope(id) {
+            return artifactScopeOf(ctx, id);
+        },
+
+        async restoreScope(id, leaseToken) {
+            return restoreScopeOf(ctx, id, leaseToken);
+        },
+
+        async attachmentSet(id, leaseToken) {
+            return attachmentSetOf(ctx, id, leaseToken);
+        },
+
+        async skillPin(id, leaseToken) {
+            return skillPinOf(ctx, id, leaseToken);
+        },
+
+        async thread(id) {
+            return threadOf(ctx, id);
+        },
+
+        async get(id) {
+            return getJob(ctx, id);
+        },
+
+        async waitForSettle(id, timeoutMs, signal) {
+            return waitForSettleOf(ctx, id, timeoutMs, signal);
+        },
+
+        async list(filter) {
+            return listJobs(ctx, filter);
+        },
+
+        async listTasks(filters) {
+            return listTasksOf(ctx, filters);
+        },
+    };
+}

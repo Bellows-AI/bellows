@@ -8,7 +8,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { orgSql, REQUEST_ROLE } from '../src/db/org-sql.js';
 import { boardPool } from '../src/db/pool.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * The finish-pass record (163): one row per answered finish pass of an attempt, written under its lease, idempotent

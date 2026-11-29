@@ -6,7 +6,7 @@ import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { trackedRepos } from '../src/db/tracked-repos.js';
 import { LOCAL_LOGIN, migrate, reapPendingSignIns, reapSessions } from '../src/db/migrate.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

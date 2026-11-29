@@ -20,7 +20,7 @@ import { type OrgPurgeDeps, orgObjectPrefixes, runOrgPurgePass } from '../src/db
 import { createSkillStore } from '../src/db/skill-store.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

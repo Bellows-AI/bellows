@@ -17,7 +17,9 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { waitForLockWaiters } from './lock-wait.js';
-import { expireLease, legacyConnection, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { legacyConnection, oauthConnection } from './fixtures-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * A task's connections are bindings on its thread root. Create resolves them (explicit

@@ -2,7 +2,8 @@ import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CROSS_ORG_ROLE, orgSql, REQUEST_ROLE } from '../src/db/org-sql.js';
 import { boardPool, crossOrgPool, requestPools } from '../src/db/pool.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

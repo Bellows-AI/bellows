@@ -17,7 +17,8 @@ import { createOrgRegistry } from '../src/orgs.js';
 import type { GithubMint, GithubRevoke } from '../src/routes/github-credential.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
-import { craftJob, expireLease, testOrg, testUser, withoutTransitionGuard } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 
 /**
  * The runner GitHub credential (docs/connections.md) on a real database: the per-call check's

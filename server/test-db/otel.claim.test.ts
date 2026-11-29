@@ -18,7 +18,8 @@ import { startOtel } from '../src/otel.js';
 import { countOf, metricsHarness, type MetricsHarness } from '../test/helpers-metrics.js';
 import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { craftJob, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

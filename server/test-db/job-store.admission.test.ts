@@ -4,14 +4,9 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import { admissionLockKey, type AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import {
-    type CraftShape,
-    craftJob,
-    expectUnblocked,
-    expireLease,
-    spendInterruptionBudget,
-    testOrg,
-} from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { type CraftShape, craftJob, expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expectUnblocked } from './fixtures-locks.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

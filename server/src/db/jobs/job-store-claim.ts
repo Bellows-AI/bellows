@@ -979,3 +979,14 @@ export function buildClaimResult(
         ...(helperPlans !== undefined ? { helperPlans } : {}),
     };
 }
+
+/** The claim slice of the store: the worker's claim, stamped with the organization's key when it has one. */
+export function claimMethods(ctx: JobStoreContext): JobClaimStore {
+    return {
+        async claim(worker, leaseSeconds, options) {
+            const claimed = await claimJob(ctx, worker, leaseSeconds, options);
+            // The organization's key, bound where the org is: the same on every claim of the org (`auth/org-key.ts`).
+            return claimed && ctx.orgKey ? { ...claimed, orgKey: ctx.orgKey } : claimed;
+        },
+    };
+}

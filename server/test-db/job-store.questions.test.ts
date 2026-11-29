@@ -6,7 +6,8 @@ import type { AskedQuestion } from '../src/db/jobs/job-store-questions.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /** The agent's questions (050) against a real database. */
 const enabled = Boolean(process.env.DATABASE_URL);

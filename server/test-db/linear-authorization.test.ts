@@ -6,7 +6,7 @@ import { createIntegrationRuntime, type IntegrationRuntime } from '../src/integr
 import { linearRegistration } from '../src/integrations/providers/linear.js';
 import { contextOfSession } from '../src/integrations/trusted-context.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { lineageHarness } from './integration-store-faults.js';
 

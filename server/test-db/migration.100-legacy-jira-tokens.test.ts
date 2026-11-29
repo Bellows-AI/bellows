@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 
 /**
  * 100 ends the legacy Jira API-token connections. A database that ran 099 holds active legacy rows with

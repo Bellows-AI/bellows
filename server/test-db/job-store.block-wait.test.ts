@@ -11,7 +11,8 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { testSecretDeps } from './env-secrets-harness.js';
-import { expireLease, mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
 
 /**
  * Durable block waits against a real database: a workflow transition into a node

@@ -6,7 +6,7 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

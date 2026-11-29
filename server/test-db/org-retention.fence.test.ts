@@ -13,7 +13,8 @@ import { createFollowUpRow, createRetryRow } from '../src/db/jobs/job-store-thre
 import { ThreadExpiringError } from '../src/db/object-write-fence.js';
 import { type OrgRetentionDeps, runRetentionPass } from '../src/db/org-retention.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

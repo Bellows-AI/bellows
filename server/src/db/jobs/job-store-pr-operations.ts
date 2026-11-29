@@ -54,3 +54,12 @@ export async function writePrOperation(
         return { result: 'ok' };
     });
 }
+
+/** The PR-operation slice of the store. */
+export function prOperationMethods(ctx: JobStoreContext): PrOperationStore {
+    return {
+        async writePrOperation(id, leaseToken, operation) {
+            return writePrOperation(ctx, { id, leaseToken }, operation);
+        },
+    };
+}

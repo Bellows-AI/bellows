@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { createAuthStore, type Caller } from '../src/auth/store.js';
 import { createOAuthStore, type OAuthStore, type TokenGrant } from '../src/auth/oauth-store.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /** A mutable clock the store reads, so expiry is exercised without sleeping. */
 export interface TestClock {

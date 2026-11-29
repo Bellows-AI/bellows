@@ -5,7 +5,9 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { expireLease, holdLock, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
+import { holdLock } from './fixtures-locks.js';
 import { useTestDb } from './harness.js';
 import {
     DEADLINE_MS,

@@ -5,7 +5,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * Issue #829 (G6): the post-run phases of an attempt — gates, post-run helpers, publish — leave a

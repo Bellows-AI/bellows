@@ -228,3 +228,12 @@ async function insertResult(
     `;
     return inserted.length;
 }
+
+/** The transcript-tool slice of the store. */
+export function transcriptToolMethods(ctx: JobStoreContext): TranscriptToolStore {
+    return {
+        async ingestTranscriptTools(id, input) {
+            return ingestTranscriptTools(ctx, id, input);
+        },
+    };
+}

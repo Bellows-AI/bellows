@@ -12,7 +12,8 @@ import {
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { lapseDeferral, recordInterruptions, spendInterruptionBudget, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { lapseDeferral, recordInterruptions, spendInterruptionBudget } from './fixtures-jobs.js';
 
 /**
  * Issue #792: an attempt the infrastructure interrupted (a node drained under the driver, a runner

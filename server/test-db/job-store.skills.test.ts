@@ -6,7 +6,9 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { requirementsOf } from '../src/db/connection-bindings.js';
-import { expireLease, oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * Issue 545: a task selects skills at creation; the selection lives on the root row, every claim of

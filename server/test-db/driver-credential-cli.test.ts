@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { runDriverCredentialCommand } from '../src/auth/driver-credential-command.js';
 import { createDriverCredentialStore } from '../src/auth/driver-credentials.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

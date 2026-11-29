@@ -2,7 +2,7 @@ import type { TransactionSql } from 'postgres';
 import { describe, expect, it } from 'vitest';
 import { ORG_TABLES } from '../src/db/org-tables.js';
 import { REQUEST_ROLE } from '../src/db/org-sql.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

@@ -9,7 +9,7 @@ import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { signedIn } from '../test/helpers-identity.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 import { buildWorld, pkceChallenge, REDIRECT, VERIFIER, type OAuthWorld } from './oauth-rig.js';
 
 export const PUBLIC_URL = 'http://127.0.0.1:8080';

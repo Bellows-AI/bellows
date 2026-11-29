@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /** the thread root's frozen execution user rides on every detail read, so the task page can say who must act. */

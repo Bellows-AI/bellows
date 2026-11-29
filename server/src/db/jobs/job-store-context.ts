@@ -1,5 +1,9 @@
-/** The job store factory's dependencies and the context every method function receives. Types only. */
+/**
+ * The job store factory's dependencies and the context every method function receives, and the one function that builds
+ * the context. It value-imports no slice: a suite builds one context and spreads only the `<slice>Methods` it calls.
+ */
 
+import { SELF_HOSTED } from '@factory-ai/core';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { DeploymentMode, ExecutorScope } from '@factory-ai/core';
 import type { BellowsConfig } from '../../workspace/bellows.js';
@@ -10,6 +14,15 @@ import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 import type { AdmissionBudgets, ClaimObserver } from './job-store-admission.js';
 import type { PlanLimits } from '../plan-limits.js';
 import type { PublicationState, WaitState } from '../pr-lifecycle-store.js';
+import { wallTickFragment } from './job-store-sql-fragments.js';
+import {
+    authorJoinFragment,
+    authorColumnsFragment,
+    taskPreviewColumnsFragment,
+    waitLateralFragment,
+    publicationJoinFragment,
+    publicationColumnsFragment,
+} from './job-store-rows.js';
 
 /**
  * The organization is bound at construction: it is a constant for the life of the process, and a
@@ -214,4 +227,54 @@ export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admi
     publicationJoin: Fragment;
     /** The publication columns that ride beside it, comma-leading like `authorColumns`. */
     publicationColumns: Fragment;
+}
+
+/**
+ * The one context of a store: every slice of that store closes over it, so its pool, org and per-store state are shared.
+ * Slices composed from separate contexts would split that state.
+ */
+export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext {
+    const {
+        sql,
+        orgId,
+        env,
+        githubApp = false,
+        plan: planReader,
+        executorConfig,
+        providerConnections,
+        prs,
+        admission = {},
+        planDefaults = {},
+        batches = true,
+        deploymentMode = SELF_HOSTED,
+        cloudSubscriptionOrgIds = new Set<string>(),
+        platformModelProvided = false,
+        metrics,
+        orgKey,
+    } = deps;
+    return {
+        sql,
+        orgId,
+        env,
+        githubApp,
+        planReader,
+        executorConfig,
+        providerConnections,
+        prs,
+        metrics,
+        orgKey,
+        wallTick: wallTickFragment(sql),
+        authorJoin: authorJoinFragment(sql),
+        authorColumns: authorColumnsFragment(sql),
+        taskPreviewColumns: taskPreviewColumnsFragment(sql),
+        waitLateral: waitLateralFragment(sql, orgId),
+        publicationJoin: publicationJoinFragment(sql),
+        publicationColumns: publicationColumnsFragment(sql),
+        admission,
+        planDefaults,
+        batches,
+        deploymentMode,
+        cloudSubscriptionOrgIds,
+        platformModelProvided,
+    };
 }

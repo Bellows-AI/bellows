@@ -4,7 +4,7 @@ import { USER_SCOPE } from '@factory-ai/core';
 import { createModelSetupStore, type SetupCommand } from '../src/db/model-setup-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { DEADLINE_MS, holder, pool, settledWithin, value, waitForLockWait } from './lock-order-harness.js';
 

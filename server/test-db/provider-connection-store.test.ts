@@ -13,7 +13,7 @@ import {
 import { failingPoolQuery, spySecrets } from './env-secrets-harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 import { createPostgresSecretStore } from '../src/secrets/postgres-secret-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 

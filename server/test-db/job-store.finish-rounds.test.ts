@@ -11,7 +11,8 @@ import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
 
 /**
  * The round cap a run's finish pass is held to: the thread root's `gate_fix_rounds`, frozen at create for every

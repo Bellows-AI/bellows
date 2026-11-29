@@ -274,3 +274,12 @@ export async function mergeClosureMarkerSet(tx: TransactionSql, orgId: string, r
     `;
     return marked !== undefined;
 }
+
+/** The merge slice of the store: closing a thread's PR on its merge. */
+export function mergeMethods(ctx: JobStoreContext): JobMergeStore {
+    return {
+        async closeMergedPr(repo, prNumber, deliveryId, mergedAt) {
+            return closeMergedPr(ctx, repo, prNumber, { deliveryId, ...(mergedAt ? { mergedAt } : {}) });
+        },
+    };
+}

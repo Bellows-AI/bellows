@@ -18,7 +18,9 @@ import { createOrgRegistry } from '../src/orgs.js';
 import { type FakeAtlassian, startFakeAtlassian } from '../test/fake-atlassian.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { mustCreate, oauthConnection, randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { begin, connectionsOf, jiraRuntime, newTag, READ_SCOPE, script, WRITE_SCOPE } from './jira-rig.js';
 

@@ -15,7 +15,9 @@ import { createOrgRegistry } from '../src/orgs.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { createFakeOAuth } from '../test/integrations-fake-provider.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
-import { expireLease, legacyConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { legacyConnection } from './fixtures-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { attachJira, bindConnections, lineageHarness, seedGrantSecret, spied } from './integration-store-faults.js';
 

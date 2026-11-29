@@ -6,6 +6,7 @@
  * crashes. See docs/jobs.md.
  */
 
+import type { JobStoreContext } from './job-store-context.js';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { type PlanLimits, planLimits } from '../plan-limits.js';
 import type { OutcomeObserver } from './job-store-outcome-tally.js';
@@ -306,4 +307,14 @@ export interface ClaimRefusal {
 export interface ClaimOptions {
     takeoverOnly?: boolean;
     refusal?: ClaimRefusal;
+}
+
+/** The admission slice of the store: the organization's demand against its budgets. */
+export function admissionMethods(ctx: JobStoreContext): JobAdmissionStore {
+    return {
+        async demand() {
+            const { org } = await orgAdmission(ctx.sql, ctx.admission, ctx.orgId, ctx.planDefaults);
+            return orgDemand(ctx.sql, ctx.orgId, org);
+        },
+    };
 }

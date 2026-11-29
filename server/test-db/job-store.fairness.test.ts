@@ -6,7 +6,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { fairBoardScan } from '../src/routes/jobs/job-context.js';
 import { useTestDb } from './harness.js';
-import { type CraftShape, craftJob, expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { type CraftShape, craftJob, expireLease } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

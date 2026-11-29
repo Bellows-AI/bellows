@@ -4,7 +4,8 @@ import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { craftJob, type CraftShape, mustCreate, testUser } from './fixtures.js';
+import { testUser } from './fixtures-accounts.js';
+import { craftJob, type CraftShape, mustCreate } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

@@ -6,7 +6,8 @@ import { createOrgOfIngest, createOrgOfLease } from '../src/db/jobs/job-store-or
 import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, spendInterruptionBudget, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

@@ -11,7 +11,7 @@ import { lockRootRowsInTx, requirementWaitOf } from '../connection-bindings.js';
 import { orgRelease } from '../org-status.js';
 import { planLimits, type StopCause } from '../plan-limits.js';
 import type { EvidencePolicy } from '../evidence-policy.js';
-import type { RequireConnectionResult } from './job-store-connections.js';
+import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
 import { recordReportedSession, type SessionEvidence } from './job-store-provenance.js';
@@ -869,4 +869,33 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
         return;
     }
     await insertWorkflowSuccessor(tx, successor);
+}
+
+/** The worker-report slice of the store: lease heartbeat, the run's reports, and the verdict. */
+export function workerMethods(ctx: JobStoreContext): JobWorkerStore {
+    return {
+        async heartbeat(id, leaseToken, leaseSeconds) {
+            return heartbeatJob(ctx, id, leaseToken, leaseSeconds);
+        },
+
+        async requireConnection(id, leaseToken, provider, target) {
+            return requireConnectionRow(ctx.sql, { orgId: ctx.orgId, id, leaseToken, provider, target });
+        },
+
+        async session(id, leaseToken, sessionId, evidence) {
+            return sessionReport(ctx, id, leaseToken, { ...evidence, sessionId });
+        },
+
+        async progress(id, leaseToken, output, runtime: RuntimeVitals | null = null) {
+            return progressReport(ctx, id, leaseToken, { output, runtime });
+        },
+
+        async gates(id, leaseToken, results) {
+            return gatesReport(ctx, id, leaseToken, results);
+        },
+
+        async complete(id, leaseToken, result) {
+            return completeJob(ctx, id, leaseToken, result);
+        },
+    };
 }

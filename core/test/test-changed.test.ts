@@ -32,7 +32,7 @@ const { plan, planDb, gitGrep, reverseImports, selectionOf } = (await import(/* 
     plan: (input: PlanInput) => Step[];
     planDb: (input: DbPlanInput) => DbPlan;
     gitGrep: (pathspecs: string[], names: string[], exec?: Exec) => string[];
-    reverseImports: (texts: Record<string, string>) => (files: string[]) => string[];
+    reverseImports: (texts: Record<string, string>, options?: { valueOnly?: boolean }) => (files: string[]) => string[];
 };
 
 const SPAWN = ['driver/test/scripts-gate-shell.test.ts', 'server/test/local-origin-plan.test.ts'];
@@ -475,5 +475,82 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
 
     it('still runs everything for a shared file', () => {
         expect(manifestRun(['package.json']).at(-1)?.label).toContain('shared by every package');
+    });
+});
+
+describe('value-only import edges', () => {
+    const texts = {
+        'server/src/db/slice.ts': '',
+        'server/src/db/typed.ts': "import type { Slice } from './slice.js';",
+        'server/src/db/inline-typed.ts': "import { type Slice } from './slice.js';",
+        'server/src/db/valued.ts': "import { slice } from './slice.js';",
+        'server/src/db/mixed.ts': "import { type Slice, slice } from './slice.js';",
+        'server/src/db/lazy.ts': "export const load = () => import('./slice.js');",
+        'server/test-db/typed.test.ts': "import { t } from '../src/db/typed.js';",
+        'server/test-db/valued.test.ts': "import { v } from '../src/db/valued.js';",
+    };
+
+    it('keeps every edge by default, type-only ones included', () => {
+        expect(reverseImports(texts)(['server/src/db/slice.ts']).sort()).toEqual([
+            'server/src/db/inline-typed.ts',
+            'server/src/db/lazy.ts',
+            'server/src/db/mixed.ts',
+            'server/src/db/typed.ts',
+            'server/src/db/valued.ts',
+            'server/test-db/typed.test.ts',
+            'server/test-db/valued.test.ts',
+        ]);
+    });
+
+    it('drops only type-only edges when asked, and what they alone reached', () => {
+        expect(reverseImports(texts, { valueOnly: true })(['server/src/db/slice.ts']).sort()).toEqual([
+            'server/src/db/lazy.ts',
+            'server/src/db/mixed.ts',
+            'server/src/db/valued.ts',
+            'server/test-db/valued.test.ts',
+        ]);
+    });
+
+    it('selects a DB suite through a value import of a changed store module but not through a type import', () => {
+        const dbTests = ['server/test-db/typed.test.ts', 'server/test-db/valued.test.ts'];
+        const importers = reverseImports(texts, { valueOnly: true });
+        expect(
+            planDb({
+                changed: ['server/src/db/slice.ts'],
+                dbTests,
+                namedByDb: () => [],
+                namedInSource: () => [],
+                importers,
+            })
+        ).toEqual({
+            tests: ['server/test-db/valued.test.ts'],
+        });
+    });
+});
+
+describe('what the job store slices keep out of a DB suite that does not call them', () => {
+    const ROOT = new URL('../../', import.meta.url).pathname;
+    const readTree = (dir: string): [string, string][] =>
+        readdirSync(`${ROOT}${dir}`)
+            .filter((name) => name.endsWith('.ts'))
+            .map((name) => [`${dir}/${name}`, readFileSync(`${ROOT}${dir}/${name}`, 'utf8')]);
+    const texts = Object.fromEntries([
+        ...readTree('server/src/db/jobs'),
+        ...readTree('server/src/db'),
+        ...readTree('server/test-db'),
+    ]);
+    it('lets no slice module or domain fixture value-reach the composed store', () => {
+        const composed = 'server/src/db/jobs/job-store.ts';
+        const importers = reverseImports(texts, { valueOnly: true })([composed]);
+        expect(importers.filter((file) => /job-store-[\w-]+\.ts$|fixtures-[\w-]+\.ts$/.test(file))).toEqual([]);
+    });
+
+    it('builds the context without value-importing a slice', () => {
+        const context = 'server/src/db/jobs/job-store-context.ts';
+        const reach = reverseImports(texts, { valueOnly: true });
+        const slices = Object.keys(texts).filter((file) =>
+            /job-store-(?!context|rows|sql-fragments|staged)[\w-]+\.ts$/.test(file)
+        );
+        expect(slices.filter((slice) => reach([slice]).includes(context))).toEqual([]);
     });
 });

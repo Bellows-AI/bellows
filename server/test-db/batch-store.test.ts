@@ -7,7 +7,7 @@ import { readSnapshot } from '../src/db/batches/batch-store-report.js';
 import type { BatchStartInput, BatchStore } from '../src/db/batches/batch-store-types.js';
 import { IdempotencyKeyReusedError } from '../src/db/jobs/job-store-idempotency.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

@@ -8,7 +8,8 @@ import { EnvSecretError } from '../src/db/env-secrets.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
 import { seedEncryptedRow, testSecretDeps, testSecretStore } from './env-secrets-harness.js';
-import { account, lapseDeferral, mustCreate, randomGithubId, startRow, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { lapseDeferral, mustCreate, startRow } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
