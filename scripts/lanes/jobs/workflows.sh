@@ -43,7 +43,7 @@ expect_status 'creates the stub workflow' 201 POST /api/workflows "$(cat "$work/
 expect_status 'the stub workflow is listed' 200 GET /api/workflows
 expect_status 'refuses a pasted foreign pipeline' 400 POST /api/workflows \
     '{"name":"foreign","scope":"org","definition":{"nodes":[],"edges":[],"trigger":"on-push"}}'
-expect_status 'refuses an unknown workflow name' 404 POST /api/jobs "{\"command\":\"x\",\"workflow\":\"ghost\",\"repo\":\"$SMOKE_REPO\"}"
+expect_status 'refuses an unknown workflow name' 404 POST /api/jobs "{\"command\":\"x\",\"executor\":\"claude\",\"workflow\":\"ghost\",\"repo\":\"$SMOKE_REPO\"}"
 
 # Thread reads, in node, because the assertions below walk arrays — no jq in the harness.
 thread_nodes() { # thread_nodes <root-id> -> the node labels, oldest first, space-separated

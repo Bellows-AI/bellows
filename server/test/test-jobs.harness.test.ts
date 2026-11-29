@@ -115,7 +115,12 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).toContain('repo: process.argv[4]');
         // The fourth argv slot of create_job's one node call is the fixture repository.
         expect(SCRIPT).toMatch(/process\.argv\[4\],.*" "\$SMOKE_REPO"\)"$/m);
-        for (const command of ['x\\",\\"workflow\\":\\"ghost', 'walk me end to end', 'flag walk', 'bound walk']) {
+        for (const command of [
+            'x\\",\\"executor\\":\\"claude\\",\\"workflow\\":\\"ghost',
+            'walk me end to end',
+            'flag walk',
+            'bound walk',
+        ]) {
             const at = SCRIPT.indexOf(command);
             expect(at).toBeGreaterThan(-1);
             expect(SCRIPT.slice(at, SCRIPT.indexOf('\n', at))).toContain('\\"repo\\":\\"$SMOKE_REPO\\"');
