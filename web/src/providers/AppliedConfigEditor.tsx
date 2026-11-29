@@ -24,7 +24,7 @@ const VARIABLE_HOME = { repository: 'your repository', workspace: 'your workspac
 function resolvedText(entry: UsedName): string {
     if (entry.resolvesIn === 'provider') return '✓ provider key';
     if (entry.resolvesIn === 'not set') return NAME_NOT_SET;
-    const over = entry.shadows ? ` (over ${entry.shadows})` : '';
+    const over = entry.shadows ? ` (over ${VARIABLE_HOME[entry.shadows]})` : '';
     return `✓ ${entry.secret ? 'secret' : 'variable'} · ${VARIABLE_HOME[entry.resolvesIn]}${over}`;
 }
 
@@ -39,18 +39,8 @@ function NameRow({ entry }: { entry: UsedName }) {
     );
 }
 
-function NamesBody({ read, valid, retry }: { read: NamesRead; valid: boolean; retry: () => void }) {
+function NamesBody({ read, valid }: { read: NamesRead; valid: boolean }) {
     if (!valid) return <p className="picker-help">Fix the JSON to check the names.</p>;
-    if (read.state === 'error') {
-        return (
-            <StateNote state="error">
-                Couldn’t check the names: {read.error}{' '}
-                <button type="button" onClick={retry}>
-                    Retry
-                </button>
-            </StateNote>
-        );
-    }
     if (read.state !== 'ready') return <p className="picker-help">Checking…</p>;
     if (read.names.length === 0) return <p className="picker-help">The configuration references no variable or key.</p>;
     return (
@@ -65,11 +55,24 @@ function NamesBody({ read, valid, retry }: { read: NamesRead; valid: boolean; re
     );
 }
 
+/** The check beneath the box. The body is the one live region; a failed read is its own alert, outside it. */
 function NamesUsed({ read, valid, retry }: { read: NamesRead; valid: boolean; retry: () => void }) {
+    const failed = valid && read.state === 'error';
     return (
-        <div className="picker-field names-used" aria-live="polite">
+        <div className="picker-field names-used">
             <span className="model-label">Names used</span>
-            <NamesBody read={read} valid={valid} retry={retry} />
+            {failed ? (
+                <StateNote state="error">
+                    Couldn’t check the names: {read.error}{' '}
+                    <button type="button" onClick={retry}>
+                        Retry
+                    </button>
+                </StateNote>
+            ) : (
+                <div aria-live="polite">
+                    <NamesBody read={read} valid={valid} />
+                </div>
+            )}
             <p className="picker-help">
                 A check, not an editor: add or change variables in Workspace or Organization variables.
             </p>

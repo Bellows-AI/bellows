@@ -115,6 +115,17 @@ describe('ownExecutorKeys after a switch', () => {
     });
 });
 
+describe('ownExecutorKeys with no previous connection', () => {
+    it('keeps a hand-written key shaped like another agent’s slot, stripping only generated ones', () => {
+        const mine = { provider: { custom: { options: { apiKey: '{provider:Other}' } } } };
+        const applied = appliedExecutorConfig({ ...CLAUDE, own: mine });
+        expect(ownExecutorKeys(applied, CLAUDE)).toEqual(mine);
+        const claudeShaped = { env: { ANTHROPIC_API_KEY: '{provider:Other}', MINE: 'x' } };
+        const openApplied = appliedExecutorConfig({ ...OPENCODE_FIELDS, own: claudeShaped });
+        expect(ownExecutorKeys(openApplied, OPENCODE_FIELDS)).toEqual(claudeShaped);
+    });
+});
+
 describe('referencedNames', () => {
     it('lists each env and provider name once, from any string value', () => {
         const config = {

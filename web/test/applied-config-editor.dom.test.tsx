@@ -240,18 +240,22 @@ describe('Advanced stays live with the card', () => {
         expect(json.value).not.toContain('My OpenAI');
     });
 
-    it('does not rewrite the text while a model is typed into it, and settles on blur', async () => {
+    it('does not rewrite the text while a model is typed into it, and rewrites it on blur', async () => {
         const user = userEvent.setup();
         const { json, dialog } = await open(user, GPT[0], GPT[1]);
-        const typed = JSON.stringify({ ...textOf(json), model: 'openai/gpt-5.9' });
+        // A partial id: the card stores it normalised, so the generated model differs from the text.
+        const typed = JSON.stringify({ ...textOf(json), model: 'gpt-5.9' });
         fireEvent.focus(json);
         fireEvent.change(json, { target: { value: typed } });
         await waitFor(() =>
-            expect(within(dialog).getByRole('button', { name: /^Default model: / }).textContent).toContain('gpt-5.9')
+            expect(within(dialog).getByRole('button', { name: /^Default model: / }).textContent).toContain(
+                'openai/gpt-5.9'
+            )
         );
         expect(json.value).toBe(typed);
         fireEvent.blur(json);
-        expect(JSON.parse(json.value)).toEqual(JSON.parse(typed));
+        await waitFor(() => expect(textOf(json).model).toBe('openai/gpt-5.9'));
+        expect(json.value).not.toBe(typed);
     });
 });
 

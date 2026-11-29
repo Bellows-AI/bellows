@@ -2,7 +2,12 @@ import type { ProviderConnectionMeta } from '@factory-ai/core';
 import type { ReactNode } from 'react';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { executorTypeLabel } from '../workspace/executors.js';
-import { AGENT_DEFAULT_LABEL, type ExecutorRowView } from './provider-groups.js';
+import {
+    AGENT_DEFAULT_LABEL,
+    CANT_RUN_EXECUTOR_PILL,
+    cantRunDefaultNote,
+    type ExecutorRowView,
+} from './provider-groups.js';
 
 /** One default as the strip shows it: the executor, and the connection it runs on when the member may see it. */
 function DefaultCard({
@@ -23,17 +28,23 @@ function DefaultCard({
         ? [executorTypeLabel(row.type), row.model ?? AGENT_DEFAULT_LABEL, connection?.name].filter(Boolean).join(' · ')
         : null;
     return (
-        <fieldset className="default-card" aria-label={label}>
+        <fieldset className={row?.cantRun ? 'default-card is-cant-run' : 'default-card'} aria-label={label}>
             <span className="default-card-key">{label}</span>
             {row ? (
                 <span className="default-card-value">
                     {connection ? <ProviderMark provider={connection.provider} decorative /> : null}
                     <span>{row.name}</span>
+                    {row.cantRun ? <span className="pill pill-warn">{CANT_RUN_EXECUTOR_PILL}</span> : null}
                 </span>
             ) : (
                 <span className="default-card-value muted">None</span>
             )}
             {runs ? <span className="default-card-note">{runs}</span> : null}
+            {row?.cantRun ? (
+                <span className="default-card-note default-card-cant-run">
+                    {cantRunDefaultNote(connection?.name ?? row.providerName, row.cantRun.reason)}
+                </span>
+            ) : null}
             <span className="default-card-note muted">{note}</span>
             {children}
         </fieldset>

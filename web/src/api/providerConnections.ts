@@ -119,6 +119,41 @@ export async function removeProviderConnection(id: string): Promise<ConnectionRe
 }
 
 const HTTP_CONFLICT = 409;
+const HTTP_UNAVAILABLE = 503;
+
+/** `POST` deactivates a connection and `DELETE` reactivates it (the key is kept): the owner's act, or an admin's for an org row. */
+export async function setProviderDeactivation(id: string, deactivate: boolean): Promise<ConnectionWrite> {
+    const result = await request<ProviderConnectionMeta>(
+        `${PROVIDER_CONNECTIONS_URL}/${encodeURIComponent(id)}/deactivation`,
+        {
+            method: deactivate ? 'POST' : 'DELETE',
+            verb: deactivate ? 'Could not deactivate the provider' : 'Could not reactivate the provider',
+            guard: (body): body is ProviderConnectionMeta => isMeta(body),
+        }
+    );
+    return result.ok ? { ok: true, connection: result.value } : { ok: false, error: result.error };
+}
+
+/** What a move-and-remove came to. `retry` marks a 503: the target's models could not be read, so nothing was moved. */
+export type ConnectionMove =
+    | { ok: true; moved: ReferencingExecutor[]; otherMoved: boolean }
+    | { ok: false; error: string; retry: boolean };
+
+/** `POST /:id/move-and-remove {targetId}`: the executors on the connection move to the target and it is deleted, in one transaction. */
+export async function moveAndRemoveConnection(id: string, targetId: string): Promise<ConnectionMove> {
+    const result = await request<{ moved: ReferencingExecutor[]; otherMoved: boolean }>(
+        `${PROVIDER_CONNECTIONS_URL}/${encodeURIComponent(id)}/move-and-remove`,
+        {
+            method: 'POST',
+            body: { targetId },
+            verb: 'Could not move and remove the provider',
+            guard: (body): body is { moved: ReferencingExecutor[]; otherMoved: boolean } =>
+                Array.isArray((body as { moved?: unknown } | null)?.moved),
+        }
+    );
+    if (result.ok) return { ok: true, moved: result.value.moved, otherMoved: result.value.otherMoved === true };
+    return { ok: false, error: result.error, retry: result.status === HTTP_UNAVAILABLE };
+}
 
 /**
  * What a live model read came to: the catalog (possibly empty — a real answer), a provider with no catalog to list,

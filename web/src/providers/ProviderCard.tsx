@@ -10,9 +10,15 @@ import { StateNote } from '../components/StateNote.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 import {
     AGENT_DEFAULT_LABEL,
+    canDeactivate,
     canManage,
+    CANT_RUN_EFFECT,
+    CANT_RUN_EXECUTOR_PILL,
+    cantRunSentence,
+    cantRunCause,
     endpointLabel,
     type ExecutorRowView,
+    NOT_ALLOWED_FIX,
     type ProviderGroup,
     providerStatePills,
     SCOPE_LABEL,
@@ -34,6 +40,8 @@ export interface ProviderActions {
     onEditProvider: (connection: ProviderConnectionMeta) => void;
     onReplaceKey: (connection: ProviderConnectionMeta) => void;
     onRemoveProvider: (connection: ProviderConnectionMeta) => void;
+    onDeactivate: (connection: ProviderConnectionMeta) => void;
+    onReactivate: (connection: ProviderConnectionMeta) => void;
     onAddExecutor: (connection: ProviderConnectionMeta) => void;
     onEditExecutor: (row: ExecutorRowView) => void;
     onMakeMine: (row: ExecutorRowView) => void;
@@ -43,17 +51,22 @@ export interface ProviderActions {
     onRemoveExecutor: (row: ExecutorRowView) => void;
 }
 
-/** One executor row's overflow menu. A suspended executor cannot be a default; only an admin touches the organization's. */
+/**
+ * One executor row's overflow menu. A suspended executor cannot be a default, and neither can one whose provider cannot
+ * run — that one's default actions stay listed, disabled, with the reason; only an admin touches the organization's.
+ */
 export function executorMenu(row: ExecutorRowView, admin: boolean, actions: ProviderActions): RowAction[] {
     const manage = canManage(row.scope, admin);
+    const why = row.cantRun ? { disabledReason: `Not now: ${cantRunCause(row.providerName, row.cantRun.reason)}` } : {};
     const menu: (RowAction | false)[] = [
-        !row.suspended && !row.mine && { label: 'Make my default', onSelect: () => actions.onMakeMine(row) },
+        !row.suspended && !row.mine && { label: 'Make my default', onSelect: () => actions.onMakeMine(row), ...why },
         admin &&
             row.scope === 'org' &&
             !row.suspended &&
             !row.orgDefault && {
                 label: 'Make organization default',
                 onSelect: () => actions.onMakeOrgDefault(row),
+                ...why,
             },
         admin && row.orgDefault && { label: 'Clear organization default', onSelect: actions.onClearOrgDefault },
         manage && {
@@ -79,7 +92,11 @@ function ExecutorRow({
     const manage = canManage(row.scope, admin);
     const menu = executorMenu(row, admin, actions);
     return (
-        <tr className={row.suspended ? 'is-suspended' : undefined}>
+        <tr
+            className={
+                [row.suspended && 'is-suspended', row.cantRun && 'is-cant-run'].filter(Boolean).join(' ') || undefined
+            }
+        >
             <td data-label="Executor">
                 <span className="pill-list provider-exec-name">
                     <span title={row.name}>{row.name}</span>
@@ -88,6 +105,11 @@ function ExecutorRow({
                     {row.suspended ? (
                         <span className="pill pill-warn" title={row.suspendedReason ?? undefined}>
                             Suspended
+                        </span>
+                    ) : null}
+                    {row.cantRun ? (
+                        <span className="pill pill-warn" title={cantRunCause(row.providerName, row.cantRun.reason)}>
+                            {CANT_RUN_EXECUTOR_PILL}
                         </span>
                     ) : null}
                 </span>
@@ -226,12 +248,53 @@ function providerMenu(input: {
     return [
         { label: viewing ? 'Hide models' : 'Show models', onSelect: onToggleModels },
         ...(canManage(connection.scope, admin)
+            ? [{ label: 'Replace key', onSelect: () => actions.onReplaceKey(connection) }]
+            : []),
+        ...(canDeactivate(connection, admin)
             ? [
-                  { label: 'Replace key', onSelect: () => actions.onReplaceKey(connection) },
-                  { label: 'Remove', onSelect: () => actions.onRemoveProvider(connection), danger: true },
+                  connection.cantRun
+                      ? { label: 'Reactivate', onSelect: () => actions.onReactivate(connection) }
+                      : { label: 'Deactivate', onSelect: () => actions.onDeactivate(connection) },
               ]
             : []),
+        ...(canManage(connection.scope, admin)
+            ? [{ label: 'Remove', onSelect: () => actions.onRemoveProvider(connection), danger: true }]
+            : []),
     ];
+}
+
+/** What a provider that cannot run says: why, what that does to its executors, and the way out the member may take. */
+function CantRunNote({
+    connection,
+    admin,
+    busy,
+    actions,
+}: {
+    connection: ProviderConnectionMeta;
+    admin: boolean;
+    busy: boolean;
+    actions: ProviderActions;
+}) {
+    if (!connection.cantRun) return null;
+    const { reason } = connection.cantRun;
+    return (
+        <div className="provider-cant-run" role="note">
+            <span>
+                {cantRunSentence(connection, reason)} {CANT_RUN_EFFECT}
+                {reason === 'not_allowed' ? ` ${NOT_ALLOWED_FIX}` : ''}
+            </span>
+            {reason === 'deactivated' && canManage(connection.scope, admin) ? (
+                <button
+                    type="button"
+                    className="tertiary"
+                    disabled={busy}
+                    onClick={() => actions.onReactivate(connection)}
+                >
+                    Reactivate
+                </button>
+            ) : null}
+        </div>
+    );
 }
 
 /**
@@ -295,6 +358,7 @@ export function ProviderCard({
                     disabled={busy}
                 />
             </div>
+            <CantRunNote connection={connection} admin={admin} busy={busy} actions={actions} />
             {viewing ? <InlineModels connection={connection} /> : null}
             {executors.length > 0 ? (
                 <ExecutorsTable rows={executors} label={connection.name} admin={admin} busy={busy} actions={actions} />

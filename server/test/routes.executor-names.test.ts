@@ -117,6 +117,14 @@ describe('POST /api/workspace/executors/names', () => {
         expect(by.BOTH_VAR).toMatchObject({ resolvesIn: 'workspace', secret: true, shadows: 'organization' });
         expect(by.ORG_VAR).toMatchObject({ resolvesIn: 'organization', secret: true });
         expect(by.REPO_VAR).toMatchObject({ resolvesIn: 'repository', secret: false });
+        // A repository variable that hides a workspace one names the workspace, the next scope down.
+        await envVars.replaceRepo('admin', 'acme', 'web', [{ name: 'BOTH_VAR', value: SECRET_VALUE, isSecret: false }]);
+        const hidden = (await post({ scope: 'personal', repo: 'acme/web', config: CONFIG })).json().names;
+        expect(hidden.find((entry: { name: string }) => entry.name === 'BOTH_VAR')).toMatchObject({
+            resolvesIn: 'repository',
+            secret: false,
+            shadows: 'workspace',
+        });
         expect(by.NOWHERE.secret).toBeUndefined();
         expect(res.body).not.toContain(SECRET_VALUE);
     });
