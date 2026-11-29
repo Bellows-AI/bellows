@@ -1062,7 +1062,7 @@ function readTail(file) {
     }
 }
 
-/** A line that names a failure, or sums a run up: `driver/src/gate-excerpt.ts` spells the same patterns. */
+/** A line that names a failure, or sums a run up: `driver/src/gates/gate-excerpt.ts` spells the same patterns. */
 const FAILURE_LINE = /^\s*(?:FAIL\b|[×✗✖]|❯ .*\bfailed\b)/;
 const SUMMARY_LINE = /^\s*(?:Test Files|Tests)\s+\d/;
 /** The most of one line kept, the failure lines kept in all, and the summary lines kept (the last ones). */

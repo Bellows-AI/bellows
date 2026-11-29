@@ -3,7 +3,7 @@
 // block-helper (issue #207's transport) in the task worktree — the docker/kubernetes transports
 // both set the container's working directory to it, so every git call below runs against
 // process.cwd() with no REPO/WORKTREE env needed, unlike the sync's own git-worktree.cjs. One
-// JSON verdict on stdout, matching driver/src/helpers.ts's registered descriptor
+// JSON verdict on stdout, matching driver/src/supervisor/helpers.ts's registered descriptor
 // (schema "merge-conflict-probe/v1", version 1); the SAME object is also written to
 // .factory/merge-conflict-probe.json in the worktree, because the generic helper transport
 // surfaces only ok/fail to the loop — never a helper's own output — to the agent turn that
