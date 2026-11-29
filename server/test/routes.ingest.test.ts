@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
@@ -64,7 +64,7 @@ function stubStore(options: { fail?: boolean; foreign?: readonly string[]; owner
 
 async function harnessWith(store?: StoreStub, jobs?: JobStore) {
     const config = testConfig();
-    const instance = await buildApp({ config, orgs: staticRegistry({ config, jobs }), store });
+    const instance = await buildJobFamilyApp({ config, orgs: staticRegistry({ config, jobs }), store });
     track(instance);
     return instance;
 }
@@ -99,7 +99,7 @@ async function githubHarnessWith(
     jobs?: JobStore
 ) {
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs }),
         store,

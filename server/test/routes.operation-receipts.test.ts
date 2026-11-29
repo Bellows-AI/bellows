@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { AttemptCheck, AttemptOfLease, PairMatches } from '../src/db/attempt-of-lease.js';
 import type { LiveConnection } from '../src/db/connection-bindings.js';
 import type { BeginInput, OperationReceipts, Receipt } from '../src/db/operation-receipts.js';
@@ -97,7 +97,7 @@ async function boot(over: Boot = {}) {
         read: async () => run(over.read === undefined ? RECEIPT : over.read),
     };
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth: memoryAuthStore(),

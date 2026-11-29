@@ -15,7 +15,7 @@ import {
 } from '@factory-ai/core';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentStore } from '../src/attachments/attachment-store.js';
@@ -97,7 +97,7 @@ async function boot({
             return runtime && { ...runtime, orgId, attachments: storeOf(orgId) };
         },
     };
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs,
         auth,
@@ -302,7 +302,7 @@ describe('POST /api/attachments', () => {
         const config = testConfig({ auth: githubAuth() });
         const auth = memoryAuthStore();
         const member = auth.seedMember(ORG, 'octocat');
-        const app = track(await buildApp({ config, orgs: bare, auth }));
+        const app = track(await buildJobFamilyApp({ config, orgs: bare, auth }));
         void instance;
         void cookie;
         const response = await post(app, await signedIn(auth, member), pngBytes());

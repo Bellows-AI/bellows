@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { signedIn } from './helpers-identity.js';
@@ -23,7 +23,7 @@ async function boot(executors: MemoryUserExecutorStore | null = memoryUserExecut
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, userExecutors: executors ?? undefined }),
         auth,
