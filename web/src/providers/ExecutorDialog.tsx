@@ -200,18 +200,19 @@ function useConfigText(row: FormProps['row'], draft: ExecutorDraft, connection: 
         const own = ownExecutorKeys((row?.config ?? {}) as Record<string, unknown>, fields);
         return showConfig(appliedExecutorConfig({ ...fields, own }));
     });
+    // The fields the text was last generated for: what a regeneration strips, and a change still owed when it differs.
     const shownFor = useRef(fields);
+    const [typing, setTyping] = useState(false);
     const parsed = parseExecutorConfig(text);
     const fieldsKey = JSON.stringify(fields);
     useEffect(() => {
-        const before = shownFor.current;
-        if (!parsed.ok) return;
+        // Held while the member types (the cursor would jump) or the text is not valid JSON; owed until then.
+        if (typing || !parsed.ok || JSON.stringify(shownFor.current) === fieldsKey) return;
+        const own = ownExecutorKeys(parsed.value, fields, shownFor.current);
         shownFor.current = fields;
-        const own = ownExecutorKeys(parsed.value, fields, before);
         const next = appliedExecutorConfig({ ...fields, own });
         if (JSON.stringify(next) !== JSON.stringify(parsed.value)) setText(showConfig(next));
-        // `parsed` is derived from `text`, which this writes: only the card's fields re-run it.
-    }, [fieldsKey]);
+    }, [fieldsKey, typing, parsed.ok]);
     const edit = (next: string) => {
         setText(next);
         const result = parseExecutorConfig(next);
@@ -219,10 +220,14 @@ function useConfigText(row: FormProps['row'], draft: ExecutorDraft, connection: 
             draft.setModel(result.value.model);
         }
     };
-    const reset = () => setText(showConfig(appliedExecutorConfig({ ...fields, own: {} })));
-    /** The member's own keys: what a save stores, the generated part taken off. */
-    const own = (previous: AppliedFields[]) => (parsed.ok ? ownExecutorKeys(parsed.value, fields, ...previous) : null);
-    return { text, setText, parsed, edit, reset, own };
+    const reset = () => {
+        shownFor.current = fields;
+        setText(showConfig(appliedExecutorConfig({ ...fields, own: {} })));
+    };
+    /** The member's own keys: what a save stores, the generated part of every connection it has shown taken off. */
+    const own = (previous: AppliedFields[]) =>
+        parsed.ok ? ownExecutorKeys(parsed.value, fields, shownFor.current, ...previous) : null;
+    return { text, setText, parsed, edit, reset, own, setTyping };
 }
 
 /** What an edit's draft starts from: the row's agent and name, and the model its configuration names. */
@@ -325,6 +330,7 @@ function ExecutorForm(props: FormProps) {
                 onText={config.edit}
                 onFormat={config.setText}
                 onReset={config.reset}
+                onTyping={config.setTyping}
             />
             <SaveFailure message={failure} />
             <DialogActions

@@ -299,7 +299,7 @@ test('an edit sends an organization executor’s runner class, gate repair and c
 test('Advanced shows the applied configuration with names; an own key round-trips and the reference is never stored', async ({
     page,
 }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     await stubProvider(page);
     await asAdmin(page);
     await cleanUp(page);
@@ -325,7 +325,14 @@ test('Advanced shows the applied configuration with names; an own key round-trip
         await expect(dialog.getByRole('list', { name: 'Names used' })).toContainText(
             'not set: add it in Workspace or Organization variables'
         );
-        await page.screenshot({ path: `${SHOTS}/settings-providers-advanced-names.png` });
+        const list = dialog.getByRole('list', { name: 'Names used' });
+        await list.scrollIntoViewIfNeeded();
+        for (const theme of ['dark', 'light']) {
+            await page.evaluate((next) => {
+                document.documentElement.dataset.theme = next;
+            }, theme);
+            await page.screenshot({ path: `${SHOTS}/settings-providers-advanced-names-${theme}.png` });
+        }
         await dialog.getByRole('button', { name: 'Save changes' }).click();
         await expect(dialog).toHaveCount(0);
 
@@ -340,6 +347,21 @@ test('Advanced shows the applied configuration with names; an own key round-trip
         await expect(reopened.getByLabel('Configuration JSON')).toHaveValue(/E2E_MISSING_NAME/);
         await reopened.getByRole('button', { name: 'Reset to generated' }).click();
         await expect(reopened.getByLabel('Configuration JSON')).not.toHaveValue(/E2E_MISSING_NAME/);
+
+        // Switching the agent rewrites the generated slot; a save stores none of it.
+        await reopened.getByRole('button', { name: /^Agent: / }).click();
+        await page.getByRole('combobox', { name: 'Search agent' }).fill('OpenCode');
+        await page.keyboard.press('Enter');
+        await expect(reopened.getByLabel('Configuration JSON')).toHaveValue(/"provider"/);
+        await expect(reopened.getByLabel('Configuration JSON')).not.toHaveValue(/ANTHROPIC_API_KEY/);
+        await reopened.getByRole('button', { name: 'Save changes' }).click();
+        await expect(reopened).toHaveCount(0);
+        const switched = (await (await page.request.get('/api/org/executors')).json()) as {
+            executors: { name: string; type: string; config: Record<string, unknown> }[];
+        };
+        const after = switched.executors.find((r) => r.name === EXEC.sonnet);
+        expect(after?.type).toBe('opencode');
+        expect(JSON.stringify(after?.config)).not.toContain('{provider:');
     } finally {
         await cleanUp(page);
     }

@@ -1,10 +1,4 @@
-import {
-    ConfigDepthError,
-    type NameSource,
-    type ReferencedName,
-    referencedNames,
-    type UsedName,
-} from '@factory-ai/core';
+import { ConfigDepthError, type ReferencedName, referencedNames, type UsedName } from '@factory-ai/core';
 import type { EnvVarStore } from '../db/env-var-store.js';
 import type { ProviderConnectionStore } from '../db/provider-connection-store.js';
 
@@ -44,14 +38,31 @@ export async function usedNames(input: {
                       .map((connection) => connection.name)
               )
             : null;
-    const sourceOf = (ref: ReferencedName): NameSource => {
-        if (ref.kind === 'malformed') return 'not set';
-        if (ref.kind === 'provider') return visible?.has(ref.name) ? 'provider' : 'not set';
-        if (vars?.repository.includes(ref.name)) return 'repository';
-        if (vars?.workspace.includes(ref.name)) return 'workspace';
-        return vars?.organization.includes(ref.name) ? 'organization' : 'not set';
+    const entry = (ref: ReferencedName): UsedName => {
+        if (ref.kind === 'malformed') return { ...ref, resolvesIn: 'not set' };
+        if (ref.kind === 'provider') return { ...ref, resolvesIn: visible?.has(ref.name) ? 'provider' : 'not set' };
+        return { ...ref, ...resolveVariable(ref.name, vars) };
     };
-    return { kind: 'names', names: referenced.map((ref) => ({ ...ref, resolvesIn: sourceOf(ref) })) };
+    return { kind: 'names', names: referenced.map(entry) };
+}
+
+type Scopes = Awaited<ReturnType<EnvVarStore['namesByScope']>>;
+const VARIABLE_SCOPES = [
+    ['repository', 'repository'],
+    ['workspace', 'workspace'],
+    ['organization', 'organization'],
+] as const;
+
+/** Where a variable resolves (the narrowest scope defining it), its secret flag, and the next scope it hides. */
+function resolveVariable(name: string, vars: Scopes | null): Pick<UsedName, 'resolvesIn' | 'secret' | 'shadows'> {
+    const hits = VARIABLE_SCOPES.flatMap(([resolvesIn, key]) => {
+        const found = vars?.[key].find((each) => each.name === name);
+        return found ? [{ resolvesIn, secret: found.secret }] : [];
+    });
+    const [won, next] = hits;
+    if (!won) return { resolvesIn: 'not set' };
+    const shadows = next && next.resolvesIn !== 'repository' ? next.resolvesIn : null;
+    return { resolvesIn: won.resolvesIn, secret: won.secret, ...(shadows ? { shadows } : {}) };
 }
 
 /** What the names read says of an organization executor: the env it resolves against is the running member's. */

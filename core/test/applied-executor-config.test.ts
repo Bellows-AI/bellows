@@ -98,6 +98,23 @@ describe('ownExecutorKeys', () => {
     });
 });
 
+describe('ownExecutorKeys after a switch', () => {
+    it('strips the previous agent’s slots by that agent, in both directions', () => {
+        const own = { share: 'manual' };
+        const claudeApplied = appliedExecutorConfig({ ...CLAUDE, own });
+        expect(ownExecutorKeys(claudeApplied, OPENCODE_FIELDS, CLAUDE)).toEqual(own);
+        const openApplied = appliedExecutorConfig({ ...OPENCODE_FIELDS, own });
+        expect(ownExecutorKeys(openApplied, CLAUDE, OPENCODE_FIELDS)).toEqual(own);
+    });
+
+    it('keeps a member’s own block of another id and strips a provider switch within one agent', () => {
+        const own = { provider: { other: { options: { timeout: 5 } } } };
+        const other = { ...OPENCODE_FIELDS, provider: 'anthropic', connectionName: 'A', baseUrl: null } as const;
+        const applied = appliedExecutorConfig({ ...OPENCODE_FIELDS, own });
+        expect(ownExecutorKeys(applied, other, OPENCODE_FIELDS)).toEqual(own);
+    });
+});
+
 describe('referencedNames', () => {
     it('lists each env and provider name once, from any string value', () => {
         const config = {

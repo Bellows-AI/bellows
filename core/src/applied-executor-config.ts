@@ -53,6 +53,10 @@ export type NameSource = (typeof NAME_SOURCES)[number];
 /** One entry of the editor's "names used" read: a referenced name and where it resolves. Never a value. */
 export interface UsedName extends ReferencedName {
     readonly resolvesIn: NameSource;
+    /** A variable that resolves: whether it is a secret (the winning scope's flag). Absent for any other name. */
+    readonly secret?: boolean;
+    /** A variable that resolves: the lower scope that also defines it and is shadowed. */
+    readonly shadows?: 'workspace' | 'organization';
 }
 
 const isRecord = (value: unknown): value is Config =>
@@ -195,9 +199,10 @@ function ownOpenCode(own: Config, all: readonly AppliedFields[]): Config {
  * `fields` and for every `previous` connection the executor ran on (a switch must not freeze the old one's slots).
  */
 export function ownExecutorKeys(applied: Config, fields: AppliedFields, ...previous: AppliedFields[]): Config {
-    const own = withoutKey(applied, 'model');
     const all = [fields, ...previous];
-    return fields.type === CLAUDE_CODE ? ownClaude(own, all) : fields.type === OPENCODE ? ownOpenCode(own, all) : own;
+    // Each connection's slots are stripped by the agent it ran under, so a switch of agent leaves none of the old one's.
+    const of = (type: string) => all.filter((each) => each.type === type);
+    return ownOpenCode(ownClaude(withoutKey(applied, 'model'), of(CLAUDE_CODE)), of(OPENCODE));
 }
 
 /** Every string value of `config`, to `MAX_CONFIG_DEPTH` levels; deeper throws `ConfigDepthError`. */

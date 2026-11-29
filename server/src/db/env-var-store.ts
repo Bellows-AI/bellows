@@ -88,7 +88,13 @@ export interface EnvVarStore {
     namesByScope(
         userId: string,
         repo: string | null
-    ): Promise<{ organization: string[]; workspace: string[]; repository: string[] }>;
+    ): Promise<{ organization: EnvName[]; workspace: EnvName[]; repository: EnvName[] }>;
+}
+
+/** A variable's name and whether it is a secret: never its value. */
+export interface EnvName {
+    name: string;
+    secret: boolean;
 }
 
 interface Row {
@@ -169,14 +175,14 @@ export function stackEnv(
  * Each scope's names for one claim target, org then workspace then repo: `resolveFor`'s predicates, selecting names
  * and scopes only, so no value or secret reference is read.
  */
-async function scopeNames(
+async function scopeEntries(
     sql: Sql,
     orgId: string,
     { userId, repo }: { userId: string | null; repo: string | null }
-): Promise<string[][]> {
+): Promise<EnvName[][]> {
     const [owner, name] = repo ? repo.split('/') : [null, null];
-    const rows = await sql<{ name: string; user_id: string | null; repo_owner: string | null }[]>`
-        select name, user_id, repo_owner from env_var
+    const rows = await sql<{ name: string; is_secret: boolean; user_id: string | null; repo_owner: string | null }[]>`
+        select name, is_secret, user_id, repo_owner from env_var
         where org_id = ${orgId}
           and (
               (user_id is null and repo_owner is null)
@@ -187,7 +193,12 @@ async function scopeNames(
     const org = rows.filter((row) => row.user_id === null && row.repo_owner === null);
     const workspace = rows.filter((row) => row.user_id !== null);
     const repoRows = rows.filter((row) => row.repo_owner !== null);
-    return [org, workspace, repoRows].map((level) => level.map((row) => row.name));
+    return [org, workspace, repoRows].map((level) => level.map((row) => ({ name: row.name, secret: row.is_secret })));
+}
+
+/** `scopeEntries` without the secret flags. */
+async function scopeNames(sql: Sql, orgId: string, target: { userId: string | null; repo: string | null }) {
+    return (await scopeEntries(sql, orgId, target)).map((level) => level.map((each) => each.name));
 }
 
 /** `EnvVarStore.namesByScope`, split out of `createEnvVarStore` for its size cap. */
@@ -195,7 +206,10 @@ function scopeNameReads(sql: Sql, orgId: string, gate: () => Promise<unknown>): 
     return {
         async namesByScope(userId, repo) {
             await gate();
-            const [organization = [], workspace = [], repository = []] = await scopeNames(sql, orgId, { userId, repo });
+            const [organization = [], workspace = [], repository = []] = await scopeEntries(sql, orgId, {
+                userId,
+                repo,
+            });
             return { organization, workspace, repository };
         },
     };

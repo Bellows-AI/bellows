@@ -1,4 +1,4 @@
-import type { ExecutorType, NameSource, ProviderConnectionScope, UsedName } from '@factory-ai/core';
+import type { ExecutorType, ProviderConnectionScope, UsedName } from '@factory-ai/core';
 import { FieldError, RunnerManaged } from '../components/executor-dialog-parts.js';
 import { JsonEditor } from '../components/JsonEditor.js';
 import { StateNote } from '../components/StateNote.js';
@@ -18,17 +18,20 @@ export const RESET_TO_GENERATED_LABEL = 'Reset to generated';
 export const NAME_NOT_SET = 'not set: add it in Workspace or Organization variables';
 const NAME_MALFORMED = 'not a reference: write {env:NAME} or {provider:NAME} alone as the value';
 
-const RESOLVED_IN: Record<Exclude<NameSource, 'not set'>, string> = {
-    repository: '✓ variable · your repository',
-    workspace: '✓ variable · your workspace',
-    organization: '✓ variable · organization',
-    provider: '✓ provider key',
-};
+const VARIABLE_HOME = { repository: 'your repository', workspace: 'your workspace', organization: 'organization' };
+
+/** What a resolved name's check says: a provider key, or a secret/variable in its scope, over the one it hides. */
+function resolvedText(entry: UsedName): string {
+    if (entry.resolvesIn === 'provider') return '✓ provider key';
+    if (entry.resolvesIn === 'not set') return NAME_NOT_SET;
+    const over = entry.shadows ? ` (over ${entry.shadows})` : '';
+    return `✓ ${entry.secret ? 'secret' : 'variable'} · ${VARIABLE_HOME[entry.resolvesIn]}${over}`;
+}
 
 /** One name's check, by name and source; a value never reaches this. */
 function NameRow({ entry }: { entry: UsedName }) {
     const unset = entry.resolvesIn === 'not set';
-    const text = unset ? (entry.kind === 'malformed' ? NAME_MALFORMED : NAME_NOT_SET) : RESOLVED_IN[entry.resolvesIn];
+    const text = entry.kind === 'malformed' ? NAME_MALFORMED : resolvedText(entry);
     return (
         <li className={unset ? 'name-used unset' : 'name-used'}>
             <code>{entry.name}</code> <span>{text}</span>
@@ -36,24 +39,37 @@ function NameRow({ entry }: { entry: UsedName }) {
     );
 }
 
-function NamesUsed({ read }: { read: NamesRead }) {
+function NamesBody({ read, valid, retry }: { read: NamesRead; valid: boolean; retry: () => void }) {
+    if (!valid) return <p className="picker-help">Fix the JSON to check the names.</p>;
+    if (read.state === 'error') {
+        return (
+            <StateNote state="error">
+                Couldn’t check the names: {read.error}{' '}
+                <button type="button" onClick={retry}>
+                    Retry
+                </button>
+            </StateNote>
+        );
+    }
+    if (read.state !== 'ready') return <p className="picker-help">Checking…</p>;
+    if (read.names.length === 0) return <p className="picker-help">The configuration references no variable or key.</p>;
     return (
-        <div className="picker-field names-used">
+        <>
+            <ul aria-label="Names used">
+                {read.names.map((entry) => (
+                    <NameRow key={`${entry.kind}:${entry.name}`} entry={entry} />
+                ))}
+            </ul>
+            {read.note ? <p className="picker-help">{read.note}</p> : null}
+        </>
+    );
+}
+
+function NamesUsed({ read, valid, retry }: { read: NamesRead; valid: boolean; retry: () => void }) {
+    return (
+        <div className="picker-field names-used" aria-live="polite">
             <span className="model-label">Names used</span>
-            {read.state === 'error' ? (
-                <StateNote state="error">Couldn’t check the names: {read.error}</StateNote>
-            ) : read.state === 'ready' && read.names.length > 0 ? (
-                <ul aria-label="Names used">
-                    {read.names.map((entry) => (
-                        <NameRow key={`${entry.kind}:${entry.name}`} entry={entry} />
-                    ))}
-                </ul>
-            ) : (
-                <p className="picker-help">
-                    {read.state === 'loading' ? 'Checking…' : 'The configuration references no variable or key.'}
-                </p>
-            )}
-            {read.state === 'ready' && read.note ? <p className="picker-help">{read.note}</p> : null}
+            <NamesBody read={read} valid={valid} retry={retry} />
             <p className="picker-help">
                 A check, not an editor: add or change variables in Workspace or Organization variables.
             </p>
@@ -75,6 +91,7 @@ export function AppliedConfigEditor({
     onText,
     onFormat,
     onReset,
+    onTyping,
 }: {
     ids: string;
     agent: ExecutorType;
@@ -84,8 +101,10 @@ export function AppliedConfigEditor({
     onText: (text: string) => void;
     onFormat: (formatted: string) => void;
     onReset: () => void;
+    /** Whether the text has focus: the dialog regenerates the generated part when it settles, not while typing. */
+    onTyping: (typing: boolean) => void;
 }) {
-    const names = useUsedNames(scope, parsed.ok ? parsed.value : null);
+    const { read, retry } = useUsedNames(scope, parsed.ok ? parsed.value : null);
     return (
         <details className="picker-advanced">
             <summary>Advanced</summary>
@@ -97,6 +116,7 @@ export function AppliedConfigEditor({
                     onChange={onText}
                     invalid={!parsed.ok}
                     describedBy={`${ids}-config-help`}
+                    onFocusChange={onTyping}
                 />
                 <p className="picker-help" id={`${ids}-config-help`}>
                     The configuration applied to the runner. Keys and secrets appear by name, never by value.{' '}
@@ -119,7 +139,7 @@ export function AppliedConfigEditor({
                     </button>
                 </div>
             </div>
-            <NamesUsed read={names} />
+            <NamesUsed read={read} valid={parsed.ok} retry={retry} />
             <RunnerManaged keys={parsed.ok ? runnerManagedSettings(agent, parsed.value) : []} />
         </details>
     );
