@@ -1,15 +1,15 @@
-import type { BoardJob } from './board/board.js';
-import { opencodeDbPath, runTimeoutMs } from './claim.js';
-import type { DriverConfig } from './config.js';
-import { checkpointScript, gitHardenScript } from './container-scripts.js';
-import { OPENCODE } from './executors.js';
-import { gateDeadlineMs } from './gate-manager.js';
-import { declaredTimeoutMs } from './gates.js';
-import { baseBranchOf } from './publish/publish-base.js';
-import { GATE_IMAGE, checkoutDir, checkoutKey, worktreeBranch } from './publish/publish.js';
-import { SERVICE_RESTART_TIMEOUT_MS } from './runner.js';
-import { CHECKPOINT_DIR } from './task-volume.js';
-import { finishGates } from './tools.js';
+import type { BoardJob } from '../board/board.js';
+import { opencodeDbPath, runTimeoutMs } from '../claim.js';
+import type { DriverConfig } from '../config.js';
+import { checkpointScript, gitHardenScript } from '../container-scripts.js';
+import { OPENCODE } from '../executors.js';
+import { gateDeadlineMs } from '../gates/gate-manager.js';
+import { declaredTimeoutMs } from '../gates/gates.js';
+import { baseBranchOf } from '../publish/publish-base.js';
+import { GATE_IMAGE, checkoutDir, checkoutKey, worktreeBranch } from '../publish/publish.js';
+import { SERVICE_RESTART_TIMEOUT_MS } from '../runner.js';
+import { CHECKPOINT_DIR } from '../task-volume.js';
+import { finishGates } from '../tools.js';
 import {
     AGENT_IN,
     AGENT_OUT,
@@ -24,7 +24,7 @@ import {
     SUPERVISOR_STEPS_MS,
     type SupervisorBinding,
     SUPERVISOR_WINDDOWN_MS,
-} from './supervisor-contract.js';
+} from '../supervisor-contract.js';
 
 /**
  * What both executors decide once about the task supervisor of a run, and render in their own

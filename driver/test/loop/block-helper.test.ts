@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import type { GroupTakenAway, RunOutcome, RunSession } from '../../src/runner.js';
-import type { HelperPlan, HelperResult } from '../../src/helpers.js';
+import type { HelperPlan, HelperResult } from '../../src/supervisor/helpers.js';
 import { StepChannelClosed, StepTimedOut } from '../../src/step-control.js';
 import type { LoopRuntime } from '../../src/loop/loop-types.js';
 import { newJobState, watchOutput } from '../../src/loop/loop-attempt.js';

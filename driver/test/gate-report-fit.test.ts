@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeclaredGate } from '../src/board/board.js';
-import { compactResult, type GateResult, MAX_FAILURES } from '../src/gate-result.js';
+import { compactResult, type GateResult, MAX_FAILURES } from '../src/gates/gate-result.js';
 import { fitReport, outputBudgets, settledGate } from '../src/loop/gate-settled.js';
 import { replayGates } from '../src/loop/loop-phase-checkpoints.js';
 import type { GateReport } from '../src/loop/loop-gates.js';

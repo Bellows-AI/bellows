@@ -1,6 +1,6 @@
 import { containerScript } from '../container-scripts.js';
 import { reviewCollectScript, reviewReplyScript } from './review.js';
-import type { HelperDescriptor } from '../helpers.js';
+import type { HelperDescriptor } from '../supervisor/helpers.js';
 
 /**
  * The `builtin/github-review-reconcile` block's two driver-side helpers, additive to
@@ -16,7 +16,7 @@ import type { HelperDescriptor } from '../helpers.js';
  * follows): a small prelude maps `HELPER_INPUT` onto the environment the embedded script expects
  * and captures its one stdout line instead of letting it reach the container's real stdout, and a
  * postlude restores stdout and reshapes that captured line into the envelope
- * driver/src/helpers.ts's `parseHelperOutput` expects. The embedded script's own content runs
+ * driver/src/supervisor/helpers.ts's `parseHelperOutput` expects. The embedded script's own content runs
  * inside a bare `{ }` block so its top-level `const`/function names can never collide with the
  * adapter's own — see the prelude/postlude files themselves for the full contract.
  *

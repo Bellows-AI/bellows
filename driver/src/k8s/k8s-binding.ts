@@ -4,7 +4,7 @@ import { secretName } from './k8s-podspec.js';
 import { boundedBy, is2xx, type K8sDeps, withSignal } from './k8s-transport.js';
 import { REBIND_DEADLINE_MS } from '../runner.js';
 import { SUPERVISOR_BINDING, type SupervisorBinding } from '../supervisor-contract.js';
-import { bindingBody } from '../supervisor-plan.js';
+import { bindingBody } from '../supervisor/supervisor-plan.js';
 
 /**
  * Writes `binding` into the attempt Secret's binding key: the kubelet refreshes it into the

@@ -2,7 +2,7 @@
 # that stands in for waiting a dead driver's lease out.
 ADOPTED='adopted the finished runner of claim 1, whose driver was lost'
 TOOK_OVER='took over the running agent of claim 1, whose driver was lost'
-# A released group waits takeoverBoundMs (the lease plus the rebind grace, driver/src/supervisor-plan.ts)
+# A released group waits takeoverBoundMs (the lease plus the rebind grace, driver/src/supervisor/supervisor-plan.ts)
 # for a new holder, so a runner handed over by a lost or drained driver finishes only past it; the wait
 # is derived from the lane's lease and grace, plus a margin for the run itself.
 HANDOVER_S=$((LANE_LEASE_S + LANE_REBIND_GRACE_S + LANE_MARGIN_S))

@@ -1,5 +1,6 @@
 import type { BoardJob } from '../board/board.js';
 import { jobPath } from './k8s-auxspec.js';
+import { KILLED_EXIT_CODE } from '../exec-codes.js';
 import { createKillLedger, type KillLedger } from '../kill-ledger.js';
 import { runnerName } from './k8s-podspec.js';
 import { expectOk, HTTP_NOT_FOUND, type K8sDeps } from './k8s-transport.js';
@@ -13,9 +14,6 @@ import { type KillRecord, killMarkOf, nodeLossField, settleEnd } from '../termin
  * remembers it did the deleting. That is an in-process fact of one runner, so it lives in its kill ledger.
  * Why the driver ended a run is not: it is recorded on the runner Job (`recordRunnerKill`).
  */
-
-/** The exit code a killed run resolves with — the SIGKILL status docker's killed container answers. */
-export const KILLED_EXIT_CODE = 137;
 
 /** A run a Stop deleted: resolved, as docker's killed container resolves exit 137, never left to the lease. */
 export const killedOutcome = (): RunOutcome => ({

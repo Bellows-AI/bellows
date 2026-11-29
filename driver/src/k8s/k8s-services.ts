@@ -20,10 +20,10 @@ import {
     SERVICE_RESTART_TIMEOUT_S,
 } from '../runner.js';
 import { type Bound, pollFor } from '../poll.js';
-import { awaitServicesRunning, ServicesNotRunning, stoodDown } from '../service-restart.js';
-import { groupServices, type ServiceSpec } from '../services.js';
+import { awaitServicesRunning, ServicesNotRunning, stoodDown } from '../services/service-restart.js';
+import { groupServices, type ServiceSpec } from '../services/services.js';
 import { stepLost } from '../step-control.js';
-import { runServiceGenerationStep, type StepHost, stepHostOf } from '../supervised-steps.js';
+import { runServiceGenerationStep, type StepHost, stepHostOf } from '../supervisor/supervised-steps.js';
 import { SERVICE_NOT_ACKED_EXIT, serviceContainerOf, type StepResult } from '../supervisor-contract.js';
 
 /**

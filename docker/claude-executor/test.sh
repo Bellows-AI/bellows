@@ -284,7 +284,7 @@ else
 fi
 # Pinned org and workspace skills: the driver installs them root-owned (0755/0644) under the task volume at
 # /task/.factory/skills-root/.claude/skills and starts the CLI with `--add-dir /task/.factory/skills-root` (the plan
-# in driver/src/runner-plan.ts). The CLI loads the skill from there, through the image's real entrypoint and bridge.
+# in driver/src/runner-plan/runner-plan.ts). The CLI loads the skill from there, through the image's real entrypoint and bridge.
 # `--add-dir` ranks below a checkout's own skill of the same name, so a WORKSPACE skill is also named in
 # FACTORY_WORKSPACE_SKILLS: the entrypoint links it into the managed view, which outranks the checkout.
 task_vol="$(mktemp -d)"

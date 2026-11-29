@@ -11,9 +11,14 @@ import { createDockerRunner } from '../../src/docker/docker-runner.js';
 import { ATTEMPT_COMMAND_TIMEOUT_MS } from '../../src/docker/docker-runner-support.js';
 import { exporterName } from '../../src/docker/docker-group.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
-import { forgetDeclaredServices, type ServiceSpec, serviceContainerName, serviceRunArgs } from '../../src/services.js';
+import {
+    forgetDeclaredServices,
+    type ServiceSpec,
+    serviceContainerName,
+    serviceRunArgs,
+} from '../../src/services/services.js';
 import { startJobServices } from '../../src/docker/docker-runner-support.js';
-import { ServicesNotRunning } from '../../src/service-restart.js';
+import { ServicesNotRunning } from '../../src/services/service-restart.js';
 import {
     BOARD,
     job,

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { Inconclusive } from '../../src/runner.js';
-import type { HelperPlan } from '../../src/helpers.js';
+import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import type { K8sDeps, K8sRequest } from '../../src/k8s/k8s-transport.js';
 import { ledgerOf, RunnerKilled } from '../../src/k8s/k8s-kill.js';
 import { pollRunnerJobUntilTerminal, runnerLossOf } from '../../src/k8s/k8s-poll.js';

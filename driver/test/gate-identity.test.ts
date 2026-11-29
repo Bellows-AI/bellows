@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob, DeclaredGate } from '../src/board/board.js';
-import { gateIdentity } from '../src/gate-identity.js';
+import { gateIdentity } from '../src/gates/gate-identity.js';
 import { gateLedger } from '../src/loop/loop-gates.js';
 import type { LoopRuntime } from '../src/loop/loop-types.js';
 import { boardJob } from './fixtures/board-job.js';

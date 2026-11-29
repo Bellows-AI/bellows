@@ -142,6 +142,14 @@ describe('area cycles', () => {
         ]);
     });
 
+    it('finds no cycle among the driver areas, and records none', () => {
+        const driverCycles = areaCycles(buildGraph(treeTexts())).filter((cycle) =>
+            cycle.some((area) => area.startsWith('driver/'))
+        );
+        expect(driverCycles).toEqual([]);
+        expect(budget.areaCycles.flat().filter((area) => area.startsWith('driver/'))).toEqual([]);
+    });
+
     it('holds the real tree to the recorded cycles; routes, notifications and the web api are in none', () => {
         expect(cycleBreaches(treeTexts(), budget.areaCycles)).toEqual([]);
         const recorded = budget.areaCycles.flat();

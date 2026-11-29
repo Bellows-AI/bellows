@@ -5,7 +5,7 @@
  * says, and a read that is not fully readable reuses nothing.
  */
 
-import type { GateResult } from '../gate-result.js';
+import type { GateResult } from '../gates/gate-result.js';
 import type { BoardJob } from './board.js';
 import { leasedWriter, type Post } from './board-lease-write.js';
 

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { BoardJob, DeclaredGate } from './board/board.js';
+import type { BoardJob, DeclaredGate } from '../board/board.js';
 import { envBodyRecord } from './gate-manager.js';
 
 /**

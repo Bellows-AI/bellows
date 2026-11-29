@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
-import { readBody } from './http.js';
-import { parseJsonObject } from './json-parse.js';
+import { readBody } from '../http.js';
+import { parseJsonObject } from '../json-parse.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;

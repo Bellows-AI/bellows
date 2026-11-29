@@ -51,7 +51,7 @@ import {
     supervisorScript,
 } from '../container-scripts.js';
 import { commandMark, OPENCODE_EXPORT_LIMIT, type RunSession } from '../runner.js';
-import { exportEnv, exportsTranscript } from '../transcript-export.js';
+import { exportEnv, exportsTranscript } from '../transcript/transcript-export.js';
 import {
     AGENT_CONTAINER,
     EXPORTER_CONTAINER,
@@ -64,14 +64,14 @@ import {
     serviceContainerOf,
     SUPERVISOR_CONTAINER,
 } from '../supervisor-contract.js';
-import { assertServiceSpec, groupServices, SERVICE_ADDRESS, type ServiceSpec } from '../services.js';
+import { assertServiceSpec, groupServices, SERVICE_ADDRESS, type ServiceSpec } from '../services/services.js';
 import {
     agentMailboxEnv,
     backstopMs,
     gateImageOf,
     supervisorControlNames,
     supervisorLiterals,
-} from '../supervisor-plan.js';
+} from '../supervisor/supervisor-plan.js';
 import { JOB_ID, MS_PER_SECOND, TTL_SECONDS } from './k8s-transport.js';
 import {
     agentLaunchHardeningField,
@@ -97,7 +97,7 @@ import {
     type RunnerMount,
     type RunnerVolume,
 } from './k8s-podfields.js';
-import { assertWorktreeResolvable, runnerPlan } from '../runner-plan.js';
+import { assertWorktreeResolvable, runnerPlan } from '../runner-plan/runner-plan.js';
 
 /**
  * The kubernetes executor's pure Job/pod spec builders — the `dockerArgs` analogue for every

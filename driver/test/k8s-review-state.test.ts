@@ -4,14 +4,14 @@ import { job as suiteJob, namespace } from './fixtures/k8s-suite.js';
 import { loadDriverConfig } from '../src/config.js';
 import type { K8sDeps, K8sRequest, K8sResponse } from '../src/k8s/k8s-transport.js';
 import type { StepResult } from '../src/supervisor-contract.js';
-import type { ReviewRun } from '../src/review/review-step.js';
+import type { ReviewRun } from '../src/runner-plan/review-step.js';
 
 // The project shares module state across files (isolate: false): the mocks are scoped to this
 // file's own fresh module graph, and dropped after it, so no other file sees them.
 const steps = vi.hoisted(() => ({ run: vi.fn() }));
 vi.resetModules();
-vi.doMock('../src/review/review-step.js', async () => ({
-    ...(await vi.importActual<typeof import('../src/review/review-step.js')>('../src/review/review-step.js')),
+vi.doMock('../src/runner-plan/review-step.js', async () => ({
+    ...(await vi.importActual<typeof import('../src/runner-plan/review-step.js')>('../src/runner-plan/review-step.js')),
     runReviewSteps: steps.run,
 }));
 vi.doMock('../src/k8s/k8s-group.js', () => ({ stepHostFor: async () => ({}) }));
@@ -19,7 +19,7 @@ vi.doMock('../src/k8s/k8s-group.js', () => ({ stepHostFor: async () => ({}) }));
 const { runReviewInGroup } = await import('../src/k8s/k8s-gate.js');
 
 afterAll(() => {
-    vi.doUnmock('../src/review/review-step.js');
+    vi.doUnmock('../src/runner-plan/review-step.js');
     vi.doUnmock('../src/k8s/k8s-group.js');
     vi.resetModules();
 });

@@ -1,26 +1,26 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { BoardJob, DeclaredGate } from './board/board.js';
+import type { BoardJob, DeclaredGate } from '../board/board.js';
 import { parseGateRequest, type GateRequest } from './gate-request.js';
 import { AD_HOC_MAX_MINUTES, type GateManager, type GateRun } from './gate-manager.js';
 import { createGateAdmission, type GateAdmission } from './gate-admission.js';
-import { CONTAINER_GONE } from './exec-codes.js';
+import { CONTAINER_GONE } from '../exec-codes.js';
 import { GateRecordRefused, recordGateRun, type GateEnd, type GateLedger } from './gate-record.js';
 
-import type { GateRunNote } from './timeout-note.js';
-import type { ToolSpec } from './tools.js';
-import type { ConnectionRelay } from './connection-control.js';
-import type { GateTokenRelay } from './gate-token-control.js';
-import type { InputDelivery } from './input-control.js';
-import { attachersOf, createControlChannel, type FinishRelay } from './control-channel.js';
-import { gateRunAttacher } from './tool-control.js';
-import type { DaemonState, Read } from './runner.js';
-import { withDaemonNote } from './dockerd-loss.js';
-import { stepLost, type StepBroker } from './step-control.js';
-import { respondJson } from './http.js';
-import type { PublishRelay } from './publish/publish-control.js';
-import type { ReviewRelay } from './review/review-control.js';
-import type { CheckpointRelay, ExportRelay } from './export-control.js';
-import type { QuestionRelay, QuestionResolution } from './question-control.js';
+import type { GateRunNote } from '../timeout-note.js';
+import type { ToolSpec } from '../tools.js';
+import type { ConnectionRelay } from '../connection-control.js';
+import type { GateTokenRelay } from '../gate-token-control.js';
+import type { InputDelivery } from '../input-control.js';
+import { attachersOf, createControlChannel, type FinishRelay } from '../control-channel.js';
+import { gateRunAttacher } from '../tool-control.js';
+import type { DaemonState, Read } from '../runner.js';
+import { withDaemonNote } from '../dockerd-loss.js';
+import { stepLost, type StepBroker } from '../step-control.js';
+import { respondJson } from '../http.js';
+import type { PublishRelay } from '../publish/publish-control.js';
+import type { ReviewRelay } from '../review/review-control.js';
+import type { CheckpointRelay, ExportRelay } from '../export-control.js';
+import type { QuestionRelay, QuestionResolution } from '../question-control.js';
 
 export type { GateExecution, GateLedger, GateMeasure, GateRunStart, TreeProbeFn } from './gate-record.js';
 

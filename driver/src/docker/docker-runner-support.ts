@@ -32,15 +32,15 @@ import {
     recordDeclaredServices,
     serviceContainerName,
     serviceRunArgs,
-} from '../services.js';
+} from '../services/services.js';
 import { supervisorName } from './docker-mailbox.js';
 import { boardIdentity } from '../task-volume.js';
 import type { StepSink } from '../step-control.js';
-import { controlTokenOf } from '../supervised-steps.js';
+import { controlTokenOf } from '../supervisor/supervised-steps.js';
 import { nodeLossField, type SettledEnd } from '../termination.js';
 import { abortableSleep, anyOf, type Bound, type Sleep, timeLeft } from '../poll.js';
 import { withoutOtelEnv } from '../child-env.js';
-import { awaitServicesRunning, throwIfStoodDown } from '../service-restart.js';
+import { awaitServicesRunning, throwIfStoodDown } from '../services/service-restart.js';
 import { type HeldContainer, heldWords, type StartupCause, startupCauseOf, StartupRefused } from '../startup-cause.js';
 
 const execFileAsync = promisify(execFile);

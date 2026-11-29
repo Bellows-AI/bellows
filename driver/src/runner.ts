@@ -7,12 +7,12 @@
 
 import { createHash } from 'node:crypto';
 import type { BoardJob, ReviewClaim, ServiceStatus } from './board/board.js';
-import type { HelperCall, HelperPlan, HelperResult } from './helpers.js';
+import type { HelperCall, HelperPlan, HelperResult } from './supervisor/helpers.js';
 import type { Bound } from './poll.js';
 import type { PublishOptions, PublishResult, SyncResult, ReclaimResult, TreeProbe } from './publish/publish.js';
 import type { SnapshotResult } from './review/review-snapshot.js';
 import type { StartupCause } from './startup-cause.js';
-import type { GateStepRequest, ReviewControl } from './supervised-steps.js';
+import type { GateStepRequest, ReviewControl } from './supervisor/supervised-steps.js';
 import type { StepResult, SupervisorBinding } from './supervisor-contract.js';
 import type { KillRecord } from './termination.js';
 

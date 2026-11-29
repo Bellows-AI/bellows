@@ -6,7 +6,7 @@ import type { ExecDocker } from '../src/docker/docker-runner-support.js';
 import { claudeExportScript } from '../src/container-scripts.js';
 import type { VolumeExportChannel, VolumeExportProof } from '../src/loop/loop-export.js';
 import type { VolumeThread } from '../src/reaper.js';
-import { VOLUME_EXPORT_CLEANUP_MS } from '../src/reaper-export.js';
+import { VOLUME_EXPORT_CLEANUP_MS } from '../src/transcript/reaper-export.js';
 
 /**
  * The docker arm of the reaper's export-before-delete: the one-shot exporter container over

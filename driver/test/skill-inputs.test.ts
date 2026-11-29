@@ -14,7 +14,7 @@ import { SKILLS_DELIVERY, skillDelivery } from '../src/input-control.js';
 import { deliverClaimInputs, deliverSkills, hasClaimInputs, hasSkills } from '../src/skill-inputs.js';
 import type { StepSink } from '../src/step-control.js';
 import { SUPERVISOR_ENV, type StepRequest } from '../src/supervisor-contract.js';
-import { InputsUnconfirmed } from '../src/task-inputs.js';
+import { InputsUnconfirmed } from '../src/supervisor/task-inputs.js';
 import { SKILLS_DIR } from '../src/task-volume.js';
 import { sha256Of, skillOf, tarOf } from './fixtures/skill-tar.js';
 

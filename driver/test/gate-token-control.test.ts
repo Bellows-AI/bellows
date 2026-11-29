@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type ControlChannel, createControlChannel } from '../src/control-channel.js';
 import type { GateTokenRelay } from '../src/gate-token-control.js';
-import type { GithubGrant } from '../src/github-credential-call.js';
+import type { GithubGrant } from '../src/board/github-credential-call.js';
 import { createStepBroker, type StepBroker } from '../src/step-control.js';
 import type { StepRequest } from '../src/supervisor-contract.js';
 

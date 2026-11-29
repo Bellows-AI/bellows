@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGateServer } from '../src/gates.js';
+import { createGateServer } from '../src/gates/gates.js';
 import { createStepBroker, StepChannelClosed, StepTimedOut } from '../src/step-control.js';
 import {
     AGENT_MAILBOX_DIR,

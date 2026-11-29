@@ -10,7 +10,7 @@ import { AdoptionBlocked, type AdoptedRun } from '../../src/runner.js';
 import { ARTIFACT_LIMIT, CLOSE_READ_DEADLINE_MS, commandMark } from '../../src/runner.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
 import { SUPERVISOR_EXIT, SUPERVISOR_REPORT_PREFIX, SUPERVISOR_WINDDOWN_MS } from '../../src/supervisor-contract.js';
-import { finalizeWaitMs, takeoverBoundMs } from '../../src/supervisor-plan.js';
+import { finalizeWaitMs, takeoverBoundMs } from '../../src/supervisor/supervisor-plan.js';
 import {
     job,
     hangsUntilAborted,

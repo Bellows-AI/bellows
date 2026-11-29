@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RequirementVerdict } from '../../src/board/board.js';
 import { serveConnection } from '../../src/connection-control.js';
 import type { ControlEntry } from '../../src/question-control.js';
-import type { HelperPlan } from '../../src/helpers.js';
+import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import type { PublishResult } from '../../src/publish/publish.js';
 import { createLoop } from '../../src/loop/loop.js';
 import {

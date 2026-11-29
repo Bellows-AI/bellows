@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
-import { createGateServer, type GateClaim } from '../src/gates.js';
+import { createGateServer, type GateClaim } from '../src/gates/gates.js';
 import { newJobState } from '../src/loop/loop-attempt.js';
 import { recordEnding, transition } from '../src/loop/loop-phase.js';
 import { createPublishRelay } from '../src/loop/loop-publish.js';

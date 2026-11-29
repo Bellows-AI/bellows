@@ -1,10 +1,10 @@
-import type { BoardJob } from './board/board.js';
-import type { DriverConfig } from './config.js';
-import { transcriptDir } from './claim.js';
-import { CLAUDE_CODE } from './executors.js';
-import type { RunSession } from './runner.js';
-import { EXPORT_RELAY_SOCKET, MAILBOXES, SUPERVISOR_ENV } from './supervisor-contract.js';
-import { takeoverBoundMs } from './supervisor-plan.js';
+import type { BoardJob } from '../board/board.js';
+import type { DriverConfig } from '../config.js';
+import { transcriptDir } from '../claim.js';
+import { CLAUDE_CODE } from '../executors.js';
+import type { RunSession } from '../runner.js';
+import { EXPORT_RELAY_SOCKET, MAILBOXES, SUPERVISOR_ENV } from '../supervisor-contract.js';
+import { takeoverBoundMs } from '../supervisor/supervisor-plan.js';
 
 /**
  * What both executors share about the continuous claude-code transcript exporter
@@ -29,6 +29,9 @@ const EXPORT_MIN_GIVEUP_MS = 600_000;
 
 /** The attempt failure cause when the spool cap is hit; also the manifest's terminal cause for it. */
 export const SPOOL_FULL_CAUSE = 'artifact_spool_full';
+
+/** The cause the reaper's one-shot exporter closes its manifests with: any other cause is a stream it did not drain. */
+export const VOLUME_EXPORT_CAUSE = 'reaper_export';
 
 /** The exporter's own producer name in a manifest, and its schema version. */
 export const EXPORT_PRODUCER = 'exporter';

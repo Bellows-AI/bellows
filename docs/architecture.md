@@ -53,3 +53,6 @@ Then: [api.md](api.md) · [auth.md](auth.md) · [organizations.md](organizations
   `server/test-db/pr-follow.test.ts`, `server/test/batch-reconciler.test.ts`,
   `server/test-db/job-store.settle.test.ts`, `driver/test/loop/`.
 - Metric definitions live in `../factory-stats/SPEC.md`, outside this repo.
+- **`driver/src` areas depend one way**: `board`, `publish`, `review`, `services` (root leaf modules only), then `gates`,
+  `supervisor`, `transcript`, `runner-plan`, then `docker`, `k8s`, `loop` (never importing one another); an upward value
+  import fails lint — `lint/no-cross-package-imports.grit`, `core/test/blast-radius.test.ts`.

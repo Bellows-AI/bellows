@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import { SERVICE_RESTART_TIMEOUT_MS } from '../src/runner.js';
-import { FINISH_RETRY_ENV, runnerPlan } from '../src/runner-plan.js';
+import { FINISH_RETRY_ENV, runnerPlan } from '../src/runner-plan/runner-plan.js';
 import { SUPERVISOR_ENV } from '../src/supervisor-contract.js';
 import {
     FINISH_RELAY_MARGIN_MS,
@@ -10,7 +10,7 @@ import {
     heartbeatPeriodMs,
     supervisorLiterals,
     takeoverBoundMs,
-} from '../src/supervisor-plan.js';
+} from '../src/supervisor/supervisor-plan.js';
 import { boardJob } from './fixtures/board-job.js';
 
 /**

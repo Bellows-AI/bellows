@@ -20,7 +20,7 @@ import {
     heartbeatPeriodMs,
     orphanBoundMs,
     takeoverBoundMs,
-} from '../../src/supervisor-plan.js';
+} from '../../src/supervisor/supervisor-plan.js';
 import { jobsPath, runnerJobName, runnerJobSpec, secretName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
 import { createKubernetesRunner } from '../../src/k8s/k8s-runner.js';

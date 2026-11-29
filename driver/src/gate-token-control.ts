@@ -1,4 +1,4 @@
-import type { GithubGrant } from './github-credential-call.js';
+import type { GithubGrant } from './board/github-credential-call.js';
 import { parseJsonObject } from './json-parse.js';
 
 /**

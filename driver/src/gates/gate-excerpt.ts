@@ -1,4 +1,4 @@
-import { tailBytes } from './runner.js';
+import { tailBytes } from '../runner.js';
 
 /**
  * A gate's output cut to a byte budget so that what failed survives the cut. A suite prints its

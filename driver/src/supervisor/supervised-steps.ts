@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { BoardJob } from './board/board.js';
-import { claimEnv, claimContinuesSession, runTimeoutMs } from './claim.js';
-import type { DriverConfig } from './config.js';
-import { orgKeyOf } from './gate-identity.js';
-import { serviceRestartArgv } from './container-scripts.js';
+import type { BoardJob } from '../board/board.js';
+import { claimEnv, claimContinuesSession, runTimeoutMs } from '../claim.js';
+import type { DriverConfig } from '../config.js';
+import { orgKeyOf } from '../gates/gate-identity.js';
+import { serviceRestartArgv } from '../container-scripts.js';
 import { withHelperReceipt } from './helper-receipts.js';
 import {
     HELPER_TIMEOUT_MS,
@@ -15,8 +15,8 @@ import {
     lookupHelper,
     parseHelperOutput,
 } from './helpers.js';
-import { parseLastJsonLine } from './json-parse.js';
-import { type Bound, pollFor, type Sleep, timeLeft } from './poll.js';
+import { parseLastJsonLine } from '../json-parse.js';
+import { type Bound, pollFor, type Sleep, timeLeft } from '../poll.js';
 import {
     baseBranchOf,
     CREDENTIAL_HELPER,
@@ -33,11 +33,11 @@ import {
     taskCheckoutScript,
     worktreeBranch,
     checkoutDir,
-} from './publish/publish.js';
-import { snapshotTree } from './review/review-snapshot.js';
-import type { Runner } from './runner.js';
-import { noStepChannel, StepTimedOut, type StepSink, stepLost } from './step-control.js';
-import { SUPERVISOR_ENV, type StepKind, type StepRequest, type StepResult } from './supervisor-contract.js';
+} from '../publish/publish.js';
+import { snapshotTree } from '../review/review-snapshot.js';
+import type { Runner } from '../runner.js';
+import { noStepChannel, StepTimedOut, type StepSink, stepLost } from '../step-control.js';
+import { SUPERVISOR_ENV, type StepKind, type StepRequest, type StepResult } from '../supervisor-contract.js';
 
 /**
  * The executor-neutral half of the supervised steps: what the startup sync, the

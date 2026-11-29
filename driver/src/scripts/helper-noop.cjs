@@ -6,7 +6,7 @@
  * output, under the versioned verdict every helper answers with. It exists to prove the transport
  * — argv/env secrecy, the output cap, cleanup, failure semantics — end to end on both executors
  * with no real board-owned side effect; a real helper (#122/#133's own files) answers the same
- * shape, read from `driver/src/helpers.ts`'s registry the same way.
+ * shape, read from `driver/src/supervisor/helpers.ts`'s registry the same way.
  *
  * Environment:
  *   HELPER_INPUT  the plan's bounded JSON input, as a literal value (never a credential) — absent

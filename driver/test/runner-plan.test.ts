@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import type { RunSession } from '../src/runner.js';
-import { reviewerPlan, runnerPlan } from '../src/runner-plan.js';
-import { heartbeatPeriodMs, takeoverBoundMs } from '../src/supervisor-plan.js';
+import { reviewerPlan, runnerPlan } from '../src/runner-plan/runner-plan.js';
+import { heartbeatPeriodMs, takeoverBoundMs } from '../src/supervisor/supervisor-plan.js';
 
 /**
  * What a runner is asked to do, decided once for both platforms (runner-plan.ts). docker renders

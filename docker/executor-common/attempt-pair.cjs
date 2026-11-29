@@ -23,7 +23,7 @@ const SOCKET = '/run/factory-control/control.sock';
 const DEADLINE_MS = 2000;
 const BODY_LIMIT_BYTES = 1024;
 const HTTP_OK = 200;
-/** `BINDING_TOKEN` of driver/src/supervisor-plan.ts. */
+/** `BINDING_TOKEN` of driver/src/supervisor/supervisor-plan.ts. */
 const TOKEN = /^\S{1,256}$/;
 
 /** The relayed lease, or null for anything but a 200 with a valid token. */

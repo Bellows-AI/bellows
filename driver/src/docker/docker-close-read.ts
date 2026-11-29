@@ -32,7 +32,7 @@ import {
     readUtf8,
 } from './docker-runner-support.js';
 import { abortableSleep, anyOf, type Bound, type Sleep, timeLeft } from '../poll.js';
-import { finalizeWaitMs } from '../supervisor-plan.js';
+import { finalizeWaitMs } from '../supervisor/supervisor-plan.js';
 import { supervisorLossOf, waitSupervisorExit, rememberGroup } from './docker-group.js';
 import type { StepSink } from '../step-control.js';
 import { supervisorName } from './docker-mailbox.js';

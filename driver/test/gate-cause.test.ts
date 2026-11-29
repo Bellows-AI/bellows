@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gateCauseOf, SETUP_FAILED_PREFIX } from '../src/gate-cause.js';
+import { gateCauseOf, SETUP_FAILED_PREFIX } from '../src/gates/gate-cause.js';
 import { causeOf, ledgerOf } from '../src/loop/loop-ledger.js';
 
 const WORKER_TIMEOUT_ERROR = 'Error: [vitest-worker]: Timeout calling "onTaskUpdate" with "[]"';
