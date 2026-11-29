@@ -2,6 +2,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const { stripComments } = (await import(
+    /* @vite-ignore */ new URL('../../scripts/spawn-inputs.mjs', import.meta.url).href
+)) as {
+    stripComments: (text: string) => string;
+};
+
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** Where a script named by bare file name (`containerScript('x.cjs')`) lives. */
 const SCRIPT_DIRS = ['driver/src/scripts', 'scripts'];
@@ -63,7 +69,7 @@ const named = new Map<string, string[]>();
 function namedFrom(file: string): string[] {
     let found = named.get(file);
     if (found === undefined) {
-        const text = textOf(file);
+        const text = stripComments(textOf(file));
         const paths = new Set(stringsOf(text).flatMap((value) => pathsNamedBy(value, file)));
         if (/from\s+'@factory-ai\/core'/.test(text)) paths.add(CORE_ENTRY); // resolved through core/dist
         found = [...paths];

@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { writeSection } from './gate-report.mjs';
-import { inputMatches } from './spawn-inputs.mjs';
+import { inputMatches, stripComments } from './spawn-inputs.mjs';
 import { importEdges, relativeCandidates } from './import-edges.mjs';
 
 const DEFAULT_BASE = 'origin/main';
@@ -326,12 +326,28 @@ function changedFiles(mergeBase) {
     };
 }
 
-/** Files under `pathspecs` that mention any of `names`. Only git grep's exit 1 means none; any other failure throws. */
-export function gitGrep(pathspecs, names, exec = execFileSync) {
+/** Whether `file` names any of `names` outside its comments; a file that cannot be read still counts. */
+function namesInCode(file, names, read) {
+    let text;
+    try {
+        text = read(file, 'utf8');
+    } catch {
+        return true; // an unconfirmed read never drops a hit
+    }
+    const code = stripComments(text);
+    return names.some((name) => code.includes(name));
+}
+
+/**
+ * Files under `pathspecs` that mention any of `names` outside a comment. Only git grep's exit 1 means none;
+ * any other failure throws.
+ */
+export function gitGrep(pathspecs, names, exec = execFileSync, read = readFileSync) {
     if (names.length === 0) return [];
     try {
         const args = ['grep', '-l', '-F', ...names.flatMap((name) => ['-e', name]), '--', ...pathspecs];
-        return exec('git', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
+        const hits = exec('git', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
+        return hits.filter((file) => namesInCode(file, names, read));
     } catch (error) {
         if (error?.status === 1) return [];
         throw error;

@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ROOT, closureFiles, readsOf } from './spawn-inputs-scan.js';
@@ -10,6 +10,7 @@ const scripts = (name: string) => import(/* @vite-ignore */ new URL(`../../scrip
 const { inputMatches } = (await scripts('spawn-inputs.mjs')) as {
     inputMatches: (pattern: string, file: string) => boolean;
 };
+const { stripComments } = (await scripts('spawn-inputs.mjs')) as { stripComments: (text: string) => string };
 const { loadSpawnInputs } = (await scripts('test-changed.mjs')) as {
     loadSpawnInputs: (url?: URL) => Record<string, string[]>;
 };
@@ -71,10 +72,43 @@ describe('the scan', () => {
         expect(readsOf('server/test/local-origin-plan.test.ts')).toContain('core/src/');
     });
 
+    it('does not count a repo path named only in a comment as a read', () => {
+        const dir = mkdtempSync(join(ROOT, 'core/test/.scan-'));
+        try {
+            writeFileSync(
+                join(dir, 'a.test.ts'),
+                '// Copied from `server/src/db/jobs/job-store-claim-types.ts` rather than imported\n' +
+                    "/* also docs/architecture.md */\nconst read = 'docs/api.md'; const url = 'http://x/*y';\n"
+            );
+            const reads = readsOf(`${relative(ROOT, dir)}/a.test.ts`);
+            expect(reads).toContain('docs/api.md');
+            expect(reads).not.toContain('server/src/db/jobs/job-store-claim-types.ts');
+            expect(reads).not.toContain('docs/architecture.md');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('declares the whole of core/src for every suite that loads @factory-ai/core', () => {
         for (const suite of spawnSuites.filter((name) => readsOf(name).includes('core/src/'))) {
             expect(covered(manifest[suite] ?? [], 'core/src/'), suite).toBe(true);
         }
+    });
+});
+
+describe('stripComments', () => {
+    it('blanks whole-line comments, and keeps comment markers inside literals', () => {
+        const text = "// a\n  /* b\n * c\n */ d\ne 'f // g' `h // i`";
+        expect(stripComments(text)).toBe("\n\n\n d\ne 'f // g' `h // i`");
+    });
+
+    it('never strips from mid-line: a trailing comment, a regexp and a stray backtick keep their code', () => {
+        expect(stripComments('foo(); // server/x.ts')).toContain('server/x.ts');
+        expect(stripComments("/https?:\\/\\//.test(x); read('a/b.md')")).toContain("read('a/b.md')");
+        const tick = "const r = /`/;\nconst t = `${root}/a/b.md`;\n/** doc */\nread('c/d.md');";
+        expect(stripComments(tick)).toContain('a/b.md');
+        expect(stripComments(tick)).toContain("read('c/d.md')");
+        expect(stripComments('// see server/x.ts')).not.toContain('server/x.ts');
     });
 });
 

@@ -31,7 +31,7 @@ const { plan, planDb, gitGrep, reverseImports, selectionOf } = (await import(/* 
     selectionOf: (steps: Step[], changedCount: number, base: string) => { mode: string; reason: string };
     plan: (input: PlanInput) => Step[];
     planDb: (input: DbPlanInput) => DbPlan;
-    gitGrep: (pathspecs: string[], names: string[], exec?: Exec) => string[];
+    gitGrep: (pathspecs: string[], names: string[], exec?: Exec, read?: (file: string) => string) => string[];
     reverseImports: (texts: Record<string, string>, options?: { valueOnly?: boolean }) => (files: string[]) => string[];
 };
 
@@ -336,6 +336,22 @@ describe('gitGrep', () => {
             'server/test-db/a.test.ts',
             'server/test-db/b.test.ts',
         ]);
+    });
+
+    it('drops a file that names the file only in a comment, and keeps one that cannot be read', () => {
+        const exec: Exec = () => 'a/code.ts\na/comment.ts\na/block.ts\na/trail.ts\na/gone.ts\n';
+        const texts: Record<string, string> = {
+            'a/code.ts': "// see x.ts\nimport './x.js'; const p = 'x.ts';",
+            'a/comment.ts': '// Copied from `x.ts` rather than imported\nconst y = 1;',
+            'a/trail.ts': 'foo(); // x.ts',
+            'a/block.ts': '/**\n * x.ts is read elsewhere\n */\nconst y = 1;',
+        };
+        const read = (file: string) => {
+            const text = texts[file];
+            if (text === undefined) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+            return text;
+        };
+        expect(gitGrep(['a/*'], ['x.ts'], exec, read)).toEqual(['a/code.ts', 'a/trail.ts', 'a/gone.ts']);
     });
 
     it('returns [] when git grep exits 1', () => {

@@ -7,7 +7,6 @@
     "core/test/biome.test.ts": [
         "biome.json",
         "core/src/",
-        "driver/src/",
         "lint/",
         "package.json",
         "server/src/auth/driver-credential-cli.ts",
@@ -33,11 +32,7 @@
         "core/src/deployment-mode.ts",
         "core/src/executor-providers.ts",
         "core/src/executors.ts",
-        "core/src/model-providers.ts",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
-        "driver/src/skill-inputs.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "core/src/model-providers.ts"
     ],
     "core/test/release-script.test.ts": [
         "package.json",
@@ -78,222 +73,80 @@
     "driver/test/credential-broker.test.ts": [
         ".claude/skills/",
         "docker/executor-common/*",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker-read-faults.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-daemon.ts",
         "driver/test/fixtures/read-faults.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/adopt.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/args-and-env.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/runner-classes.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/conformance.test.ts": [
         ".claude/skills/",
-        "docker/",
         "driver/src/",
         "driver/test/fixtures/*",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/helper-and-hardening.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/helper-receipt-steps.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/publish.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/reads-and-volume.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/runner.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/services.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/docker/session-scrape.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/docker-suite.ts",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/entrypoint-helper-race.test.ts": [
         "docker/",
@@ -301,7 +154,6 @@
         "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/executor-images.test.ts": [
-        ".claude/settings.json",
         ".claude/skills/",
         "core/src/executors.ts",
         "docker/",
@@ -313,18 +165,7 @@
         "driver/test/fixtures/gate-env.ts",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/tracked-files.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/factory-wrappers.test.ts": [
         "docker/",
@@ -334,24 +175,11 @@
     ],
     "driver/test/fake-model-endpoint.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "docker/tool-isolation-checks.sh",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/supervisor-tracker.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/finish-hook.test.ts": [
         "docker/claude-executor/Dockerfile",
@@ -363,7 +191,6 @@
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/git-harden.test.ts": [
@@ -373,51 +200,23 @@
     "driver/test/github-credential.test.ts": [
         ".claude/skills/",
         "docker/executor-common/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "docs/connections.md",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/helper-receipts.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/k8s-lane.test.ts": [
         "charts/factory/templates/driver-deployment.yaml",
         "charts/factory/values.yaml",
         "docker/executor-common/skill-view.cjs",
-        "driver/src/scripts/*",
         "driver/src/supervisor-contract.ts",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/run-async.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/*",
         "scripts/lanes/k8s/replicas.sh"
     ],
@@ -427,23 +226,10 @@
     ],
     "driver/test/k8s/services.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/k8s-apiserver.ts",
         "driver/test/fixtures/k8s-suite.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/lane-last-attempt.test.ts": [
         "driver/test/fixtures/repo-files.ts",
@@ -488,71 +274,36 @@
     ],
     "driver/test/publish-hooks.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/reaper-export.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/review-collect-script.test.ts": [
         "driver/src/container-scripts.ts",
-        "driver/src/review/review-helpers.ts",
         "driver/src/review/review.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
         "driver/test/fixtures/review-fixtures.ts",
         "driver/test/fixtures/review-script-support.ts",
-        "driver/test/fixtures/review/fake-gh.sh",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/review-helpers.test.ts": [
         "driver/src/",
         "driver/test/fixtures/review-script-support.ts",
-        "driver/test/fixtures/review/fake-gh.sh",
-        "driver/test/supervisor.test.ts",
-        "scripts/",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts"
+        "scripts/"
     ],
     "driver/test/review-reply-script.test.ts": [
         "driver/src/container-scripts.ts",
-        "driver/src/review/review-helpers.ts",
         "driver/src/review/review.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
         "driver/test/fixtures/review-fixtures.ts",
         "driver/test/fixtures/review-script-support.ts",
-        "driver/test/fixtures/review/fake-gh.sh",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/run-async.test.ts": [
@@ -565,23 +316,9 @@
     ],
     "driver/test/run-deadline.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/task-volume-daemon.ts",
-        "driver/test/k8s/",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-attachment-extract.test.ts": [
         "driver/src/scripts/attachment-extract.cjs",
@@ -595,7 +332,6 @@
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-checkpoint-restore.test.ts": [
@@ -617,23 +353,10 @@
     ],
     "driver/test/scripts-claude-export.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-claude-turns.test.ts": [
         "driver/src/scripts/",
@@ -649,34 +372,19 @@
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-gate-shell.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-git-probe-mutation.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-git-review-snapshot.test.ts": [
         "driver/src/scripts/",
@@ -685,24 +393,11 @@
     ],
     "driver/test/scripts-opencode-export.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/opencode-db.ts",
         "driver/test/fixtures/scripts-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-opencode-readout.test.ts": [
         "driver/src/container-scripts.ts",
@@ -711,40 +406,24 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/opencode-db.ts",
         "driver/test/fixtures/scripts-support.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-operation-ledger.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-publish-probe.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-service-generation.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
         "driver/src/supervisor-contract.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/scripts-skill-install-reads.test.ts": [
@@ -755,8 +434,7 @@
     "driver/test/scripts-skill-install.test.ts": [
         ".claude/skills/",
         "driver/src/scripts/skill-install.cjs",
-        "driver/test/fixtures/skill-tar.ts",
-        "server/src/skills/skill-bundle.ts"
+        "driver/test/fixtures/skill-tar.ts"
     ],
     "driver/test/scripts-task-checkout-atomic.test.ts": [
         "driver/src/scripts/git-probe.cjs",
@@ -766,22 +444,9 @@
     ],
     "driver/test/scripts-task-checkout-base.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts-task-checkout-empty.test.ts": [
         "driver/src/scripts/git-probe.cjs",
@@ -805,62 +470,22 @@
     ],
     "driver/test/scripts-task-checkout.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/scripts.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/skill-inputs.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/skill-tar.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/src/skills/skill-bundle.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/skill-view.test.ts": [
         ".claude/skills/",
@@ -872,30 +497,14 @@
         "driver/src/supervisor-contract.ts",
         "driver/test/fixtures/gate-env.ts",
         "driver/test/fixtures/supervisor-tracker.ts",
-        "driver/test/supervisor.test.ts",
         "scripts/"
     ],
     "driver/test/takeover-sim.test.ts": [
         ".claude/skills/",
         "docker/executor-common/*",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/*",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/attempt-of-lease.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/telemetry-shipping.test.ts": [
         ".claude/skills/",
@@ -904,22 +513,10 @@
         "docker/claude-executor/managed-settings.json",
         "docker/opencode-executor/Dockerfile",
         "docker/opencode-executor/otel.json",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "docker/otel-collector.yaml",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/tool-broker.test.ts": [
         ".claude/skills/",
@@ -927,40 +524,16 @@
         "docker/executor-common/",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/tracked-files.test.ts": [
         "driver/test/fixtures/tracked-files.ts"
     ],
     "driver/test/tree-fingerprint.test.ts": [
         ".claude/skills/",
-        "docker/opencode-executor/rate-limit-watch.cjs",
-        "docker/opencode-executor/test.sh",
         "driver/src/",
         "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/scripts-dockerd-start.test.ts",
-        "driver/test/supervisor.test.ts",
-        "driver/test/telemetry-shipping.test.ts",
-        "scripts/",
-        "server/src/auth/plugin.ts",
-        "server/src/db/evidence-policy.ts",
-        "server/src/db/jobs/job-store-claim-types.ts",
-        "server/src/db/restore-types.ts",
-        "server/src/db/workflows/workflow-blocks/merge-conflict-autofix.ts",
-        "server/src/otel-idle.ts",
-        "server/src/routes/jobs/job-field-validation-questions.ts",
-        "server/test/skill-dirs.driver-copy.test.ts"
+        "scripts/"
     ],
     "driver/test/turn-context-hook.test.ts": [
         "docker/claude-executor/Dockerfile",
@@ -997,8 +570,7 @@
     ],
     "server/test/local-origin-plan.test.ts": [
         "core/src/",
-        "server/src/",
-        "server/test-db/token-reconciliation.test.ts"
+        "server/src/"
     ],
     "server/test/secrets.init-script.test.ts": [
         "scripts/secrets-init.mjs"
@@ -1050,13 +622,10 @@
         "scripts/lanes/jobs/",
         "server/src/*",
         "server/src/db/*",
-        "server/src/db/jobs/job-store-admission.ts",
-        "server/src/routes/operator.ts",
         "server/src/telemetry/client.ts",
         "server/src/telemetry/metric-map.ts",
         "server/src/telemetry/usage-facts.ts",
-        "server/src/telemetry/usage-reconciliation.ts",
-        "server/test-db/token-reconciliation.test.ts"
+        "server/src/telemetry/usage-reconciliation.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
         "scripts/*",
@@ -1065,17 +634,10 @@
         "scripts/lanes/k8s/"
     ],
     "server/test/test-jobs.stub-walk.test.ts": [
-        "cli/src/board.ts",
         "core/src/",
         "docker/skills/",
-        "docs/connections.md",
-        "docs/secrets.md",
-        "driver/",
         "scripts/*",
         "server/src/",
-        "server/test-db/connection-revocation.test.ts",
-        "server/test-db/statement-timeout.test.ts",
-        "server/test-db/token-reconciliation.test.ts",
         "server/test/"
     ]
 }
