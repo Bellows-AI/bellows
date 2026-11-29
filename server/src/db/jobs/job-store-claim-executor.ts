@@ -11,6 +11,7 @@ import {
     appliedExecutorConfig,
     applyConnectionLayer,
     claimCredentialEnv,
+    credentialsIn,
     CLOUD,
     type ConnectionSelectionRefusal,
     connectionSelectionRefusal,
@@ -31,6 +32,7 @@ import {
     type ExecutorType,
     OPENCODE,
     redirectsPlatformCredential,
+    referencedNames,
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
@@ -56,7 +58,7 @@ export interface ClaimConnectionReader {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential; keyVersion: string }>;
     /**
      * The stored keys of the connections `{provider:NAME}` references name, in ONE read: the owner's own connection of a
      * name before the organization's (`owner` null: the organization's only). A name no connection answers is absent from
@@ -77,6 +79,16 @@ export interface ResolvedClaimExecutor {
     runModel: string | null;
     /** The stamped profile's runner class; null for the driver's default, a suspended or a missing profile. */
     runnerClass: string | null;
+    /**
+     * The one connection whose key this claim put in the agent's auth slot, with that key's version; null when the key
+     * did not come from exactly one connection (`keySourceOf`). Recorded on the row (`recordKeySource`).
+     */
+    keySource: KeySource | null;
+}
+
+export interface KeySource {
+    connectionId: string;
+    keyVersion: string;
 }
 
 /**
@@ -159,12 +171,21 @@ async function layerConnection(
           openRouterBaseUrl: string | null;
           /** What the applied configuration generated from the selected connection; null with none. */
           fields: AppliedFields | null;
+          /** The selected connection's id and the key version this claim read; null with none. */
+          selectedKey: KeySource | null;
       }
 > {
     const { id, owner, executorType, source } = input;
     // No selection (a frozen agent default never has one, nor an unknown agent): the env is the stacked scopes' alone.
     if (id === null || executorType === null)
-        return { claimEnv: input.claimEnv, source, blanks: [], openRouterBaseUrl: null, fields: null };
+        return {
+            claimEnv: input.claimEnv,
+            source,
+            blanks: [],
+            openRouterBaseUrl: null,
+            fields: null,
+            selectedKey: null,
+        };
     if (!reader) return { refusal: CONNECTIONS_UNAVAILABLE_MESSAGE };
     const selected = await reader.claimCredentialFor(tx, id, (connection) =>
         connectionSelectionRefusal({ connection, owner, agentType: executorType })
@@ -185,6 +206,7 @@ async function layerConnection(
         blanks: layered.blanks,
         openRouterBaseUrl: credential.provider === 'openrouter' ? credential.baseUrl : null,
         fields,
+        selectedKey: { connectionId: id, keyVersion: selected.keyVersion },
         source:
             source === null ? null : { ...source, config: appliedExecutorConfig({ ...fields, own: source.config }) },
     };
@@ -240,9 +262,17 @@ export async function resolveClaimExecutor(
         source,
     });
     if ('refusal' in layered) {
-        return { claimEnv: undefined, executorType, executorRefusal: layered.refusal, runModel: null, runnerClass };
+        return {
+            claimEnv: undefined,
+            executorType,
+            executorRefusal: layered.refusal,
+            runModel: null,
+            runnerClass,
+            keySource: null,
+        };
     }
-    const { blanks, openRouterBaseUrl, fields } = layered;
+    const { blanks, openRouterBaseUrl, fields, selectedKey } = layered;
+    const ownConfig = source?.config;
     ({ claimEnv, source } = layered);
     // Every `{env:NAME}` and `{provider:NAME}` in the config is the board's to resolve (`resolveClaimReferences`); an
     // unresolved name fails the task before the agent starts, naming it.
@@ -255,7 +285,14 @@ export async function resolveClaimExecutor(
         storedPaths,
     });
     if (resolved.refusal !== null) {
-        return { claimEnv: undefined, executorType, executorRefusal: resolved.refusal, runModel: null, runnerClass };
+        return {
+            claimEnv: undefined,
+            executorType,
+            executorRefusal: resolved.refusal,
+            runModel: null,
+            runnerClass,
+            keySource: null,
+        };
     }
     ({ source, claimEnv } = resolved);
     const profileConfig: unknown = source?.config;
@@ -285,6 +322,7 @@ export async function resolveClaimExecutor(
             executorRefusal: refusal,
             runModel: null,
             runnerClass,
+            keySource: null,
         };
     // What the connection replaced travels EMPTY, judged only now so the checks above never see a blank as a member's
     // credential: the driver forwards its own `RUNNER_ENV` under these names, and the claim's name wins over it.
@@ -293,7 +331,28 @@ export async function resolveClaimExecutor(
     // And whatever resolved is pinned there, so the model recorded is the one the CLI runs: the claim env wins over an
     // `ANTHROPIC_MODEL` the driver forwards (RUNNER_ENV), which the board cannot see. Nothing resolved sends nothing.
     if (executorType === CLAUDE_CODE && runModel !== null) claimEnv = { ...claimEnv, [CLAUDE_MODEL_ENV]: runModel };
-    return { claimEnv, executorType, executorRefusal, runModel, runnerClass };
+    return {
+        claimEnv,
+        executorType,
+        executorRefusal,
+        runModel,
+        runnerClass,
+        keySource: keySourceOf(selectedKey, ownConfig),
+    };
+}
+
+/**
+ * The connection to blame when the provider refuses this run's key: the selected connection's key is generated into
+ * the agent's auth slot and wins there (`appliedExecutorConfig`), so it is the source UNLESS the executor's own config
+ * brings a key of its own — a `{provider:NAME}` or `{env:NAME}` reference, or a pasted or stored credential — which may
+ * be what the provider refused. Then no connection is evidence, and none is blamed: the run fails as an ordinary failure.
+ * `credentialsIn` matches ANY credential-named key (an MCP token, say), so such an executor is ineligible for a free
+ * hand-back too: conservative on purpose, never a mark without evidence.
+ */
+function keySourceOf(selected: KeySource | null, own: Record<string, unknown> | undefined): KeySource | null {
+    if (selected === null) return null;
+    if (own === undefined) return selected;
+    return referencedNames(own).length === 0 && credentialsIn(own).length === 0 ? selected : null;
 }
 
 /**
@@ -328,6 +387,30 @@ function claudeEnvOf(config: unknown, claimEnv: Record<string, string> | undefin
  */
 export async function recordRunModel(tx: TransactionSql, orgId: string, jobId: string, runModel: string | null) {
     await tx`update job set run_model = ${runModel} where org_id = ${orgId} and id = ${jobId}`;
+}
+
+/**
+ * Records on the claimed row what its runner got: the model, and which connection's key it holds (`provider_key_*`).
+ * A takeover adopts a runner that still holds the ORIGINAL claim's key, so it keeps the recorded pair (a key replaced
+ * since then must never be blamed for the old key's refusal) and answers it; a claim that starts a runner records its own.
+ */
+export async function recordClaimedExecutor(
+    tx: TransactionSql,
+    orgId: string,
+    row: { id: string; takeover: boolean },
+    executor: ResolvedClaimExecutor
+): Promise<ResolvedClaimExecutor> {
+    const [kept] = await tx<{ id: string | null; version: string | null }[]>`
+        update job set run_model = ${executor.runModel},
+                       provider_key_connection_id = case when ${row.takeover} then provider_key_connection_id
+                           else ${executor.keySource?.connectionId ?? null}::uuid end,
+                       provider_key_version = case when ${row.takeover} then provider_key_version
+                           else ${executor.keySource?.keyVersion ?? null} end
+        where org_id = ${orgId} and id = ${row.id}
+        returning provider_key_connection_id as id, provider_key_version as version
+    `;
+    const keySource = kept?.id && kept.version ? { connectionId: kept.id, keyVersion: kept.version } : null;
+    return { ...executor, keySource };
 }
 
 /**

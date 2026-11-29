@@ -23,7 +23,7 @@ import {
     orgAdmission,
     repoRoom,
 } from './job-store-admission.js';
-import { type ResolvedClaimExecutor, recordRunModel, resolveClaimExecutor } from './job-store-claim-executor.js';
+import { type ResolvedClaimExecutor, recordClaimedExecutor, resolveClaimExecutor } from './job-store-claim-executor.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -498,7 +498,7 @@ async function acquireCandidate(
                           as live_providers,
                       ${baseBranch} as base_branch,
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
-                      (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded
+                      (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
         // Moved while this claim prepared — claimed, stopped, its lease renewed, its thread busy: the
@@ -573,8 +573,7 @@ async function assembleClaim(
 ): Promise<Omit<Claim, 'attachments'>> {
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
-    const executor = await resolveClaimExecutor(tx, ctx, row);
-    await recordRunModel(tx, orgId, row.id, executor.runModel);
+    const executor = await recordClaimedExecutor(tx, orgId, row, await resolveClaimExecutor(tx, ctx, row));
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
     const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);
@@ -954,6 +953,7 @@ export function buildClaimResult(
         leaseExpiresAt: row.lease_expires_at.toISOString(),
         executorType,
         executorRefusal,
+        providerKeyFromConnection: resolved.keySource !== null,
         runnerClass: resolved.runnerClass,
         skillRefusal,
         skillPin: row.skill_pin,

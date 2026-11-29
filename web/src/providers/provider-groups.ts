@@ -6,7 +6,8 @@ import type {
     ProviderConnectionScope,
 } from '@factory-ai/core';
 import type { OrgExecutor, WorkspaceExecutor, WorkspacePayload } from '../api/useWorkspace.js';
-import { providerAgents } from './providers.js';
+import { timestamp } from '../format.js';
+import { PROVIDER_META, providerAgents } from './providers.js';
 
 /**
  * The providers page's view model, derived from `/api/workspace` and `/api/provider-connections`: the list grouped by
@@ -128,7 +129,11 @@ export const isEmptySetup = (workspace: WorkspacePayload | null, connections: re
 /** Whether the member may change a row or provider of this scope: their own, or the organization's as an admin. */
 export const canManage = (scope: ProviderConnectionScope, admin: boolean): boolean => scope === 'personal' || admin;
 
-const CANT_RUN_PILL: Record<ProviderCantRunReason, string> = { deactivated: 'Deactivated', not_allowed: 'Not allowed' };
+const CANT_RUN_PILL: Record<ProviderCantRunReason, string> = {
+    deactivated: 'Deactivated',
+    not_allowed: 'Not allowed',
+    key_rejected: 'Key rejected',
+};
 
 /** The pill an executor row of a provider that cannot run wears. */
 export const CANT_RUN_EXECUTOR_PILL = 'Can’t run';
@@ -140,9 +145,23 @@ export function providerStatePills(connection: ProviderConnectionMeta): readonly
 
 /** What a card says under a provider that cannot run, before the executors table. */
 export function cantRunSentence(connection: ProviderConnectionMeta, reason: ProviderCantRunReason): string {
+    if (reason === 'key_rejected') return keyRejectedSentence(connection);
     if (reason === 'not_allowed') return 'Not allowed on this deployment for your organization.';
     return connection.scope === 'org' ? 'Deactivated by an admin. The key is kept.' : 'Deactivated. The key is kept.';
 }
+
+/** "<provider> refused this key on <when>: <message>.", the one sentence a rejected key says. */
+export function keyRejectedSentence(connection: ProviderConnectionMeta): string {
+    const { rejectedAt, message } = connection.cantRun ?? {};
+    const label = PROVIDER_META[connection.provider].label;
+    const when = rejectedAt ? ` on ${timestamp(rejectedAt)} UTC` : '';
+    const why = message ? `: ${message.replace(/[.\s]+$/, '')}` : '';
+    return `${label} refused this key${when}${why}.`;
+}
+
+/** What a rejected key does to its executors, said under its sentence: a running task is handed back, never failed. */
+export const KEY_REJECTED_EFFECT =
+    'Its executors can’t run: a new task naming one is refused, and a queued one waits until the key is replaced.';
 
 /** What a provider that cannot run does to its executors, said under its sentence. */
 export const CANT_RUN_EFFECT =
@@ -153,6 +172,7 @@ export const NOT_ALLOWED_FIX = 'Move its executors to an API-key provider.';
 export const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
     deactivated: 'deactivated',
     not_allowed: 'not allowed',
+    key_rejected: 'refusing its key',
 };
 
 /** "provider X is deactivated": the cause a refusal, a disabled action and a default card each say. */

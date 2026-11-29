@@ -140,7 +140,7 @@ export interface ThreadJob {
     waitReason: string | null;
     waitingSince: string | null;
     waitTerminalReason: string | null;
-    providerHold: { reason: 'deactivated' | 'not_allowed'; message: string } | null;
+    providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The matched `job_pr` row (036), null unless the run published one. */
     publication: ThreadPublication | null;
     /** The run's agent questions, `asked_at` order; empty on every fixture that asked none. */

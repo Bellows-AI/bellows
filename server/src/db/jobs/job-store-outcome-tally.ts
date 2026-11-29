@@ -15,6 +15,7 @@ export type InterruptionCause =
     | 'daemon_loss'
     | 'blocked'
     | 'requirement'
+    | 'key_rejected'
     | 'org_suspended'
     | 'refused'
     | 'handback'

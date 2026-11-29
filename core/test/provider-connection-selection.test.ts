@@ -15,6 +15,7 @@ import {
     connectionModelRefusal,
     connectionSelectionRefusal,
     providerCantRunReason,
+    keyRejectedMessageOf,
 } from '../src/provider-connections.js';
 
 describe('providerSupportsAgent', () => {
@@ -229,5 +230,31 @@ describe('providerCantRunReason', () => {
         const off = { deactivatedAt: '2026-11-28T00:00:00Z', provider: 'subscription' } as const;
         expect(providerCantRunReason({ ...off, provider: 'anthropic' }, selfHosted, 'o')).toBe('deactivated');
         expect(providerCantRunReason(off, cloud, 'o')).toBe('deactivated');
+    });
+
+    it('names a rejected key, behind deactivation and the policy', () => {
+        const rejected = { deactivatedAt: null, provider: 'anthropic', keyRejectedAt: '2026-11-28T00:00:00Z' } as const;
+        expect(providerCantRunReason(rejected, selfHosted, 'o')).toBe('key_rejected');
+        expect(providerCantRunReason({ ...rejected, deactivatedAt: '2026-11-28T00:00:00Z' }, selfHosted, 'o')).toBe(
+            'deactivated'
+        );
+        expect(providerCantRunReason({ ...rejected, provider: 'subscription' }, cloud, 'o')).toBe('not_allowed');
+        expect(providerCantRunReason({ ...rejected, keyRejectedAt: null }, selfHosted, 'o')).toBeNull();
+    });
+});
+
+describe('keyRejectedMessageOf', () => {
+    it('keeps the provider sentence, one line, capped', () => {
+        expect(keyRejectedMessageOf('invalid x-api-key\n')).toBe('invalid x-api-key');
+        expect(keyRejectedMessageOf('x'.repeat(500)).length).toBeLessThanOrEqual(200);
+    });
+
+    it('redacts an echoed key, an email and an organization id, and falls back when nothing is left', () => {
+        const out = keyRejectedMessageOf(
+            'Incorrect API key provided: sk-proj-abc123***xyz9 for ana@example.com in org-AbC123 (aaaaaaaaaaaaaaaaaaaaaaaaaaaa)'
+        );
+        expect(out).not.toMatch(/sk-proj|ana@|org-AbC|aaaaaaaa/);
+        expect(out).toContain('Incorrect API key provided');
+        expect(keyRejectedMessageOf('   ')).toBe('The provider refused the key.');
     });
 });

@@ -3,12 +3,13 @@ import type { Fragment, Sql } from 'postgres';
 
 /**
  * The hold's one definition, shared by the claim (`providerUnavailable`) and the detail reads (`providerHoldJoin`) so
- * they cannot drift apart. A task is held only while NEVER claimed (`claim_seq = 0`, still queued): a task that already
- * ran — a running takeover, or a released attempt back in the queue after node loss, a drain or a block — resumes, since
- * a started task finishes. `started_at` cannot say so: a release clears it.
+ * they cannot drift apart. A deactivated or not-allowed provider holds a task only while NEVER claimed (`claim_seq =
+ * 0`, still queued): a task that already ran — a running takeover, or a released attempt back in the queue after node
+ * loss, a drain or a block — resumes, since a started task finishes. `started_at` cannot say so: a release clears it.
+ * A rejected key holds every queued task, started or not: the key is dead, so a resumed run would only fail again (the
+ * hand-back that recorded it is why such a task is queued with `claim_seq > 0`). A running takeover is never held.
  */
-const neverClaimed = (sql: Sql, alias: string): Fragment =>
-    sql`(${sql(alias)}.status = 'queued' and ${sql(alias)}.claim_seq = 0)`;
+const queued = (sql: Sql, alias: string): Fragment => sql`(${sql(alias)}.status = 'queued')`;
 
 /**
  * Why a task's executor cannot run now, as one row (`hold_reason`, `hold_name`): the provider connection the executor
@@ -21,8 +22,10 @@ const neverClaimed = (sql: Sql, alias: string): Fragment =>
 const holdRow = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragment => {
     const row = sql(alias);
     return sql`
-        select case when c.deactivated_at is not null then 'deactivated'
-                    when c.provider = 'subscription' and not ${subscriptionAllowed}::boolean then 'not_allowed'
+        select case when c.deactivated_at is not null and ${row}.claim_seq = 0 then 'deactivated'
+                    when c.provider = 'subscription' and not ${subscriptionAllowed}::boolean
+                         and ${row}.claim_seq = 0 then 'not_allowed'
+                    when c.key_rejected_at is not null then 'key_rejected'
                end as hold_reason, c.name as hold_name
         from executor_profile p
         join provider_connection c on c.org_id = p.org_id and c.id = p.provider_connection_id
@@ -34,12 +37,12 @@ const holdRow = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragmen
 };
 
 /**
- * The claim's wait: a never-claimed queued task whose executor cannot run is not offered. It has not started, so no
- * attempt is spent; reactivating the provider, or moving the executor to another connection, makes it claimable again
+ * The claim's wait: a queued task whose executor cannot run is not offered (never-claimed, except a rejected key, which holds
+ * every queued task). It spends no attempt; reactivating the provider, or moving the executor to another connection, makes it claimable again
  * with no other action.
  */
 export const providerUnavailable = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragment =>
-    sql`(${neverClaimed(sql, alias)}
+    sql`(${queued(sql, alias)}
          and exists (select 1 from (${holdRow(sql, alias, subscriptionAllowed)}) h where h.hold_reason is not null))`;
 
 /**
@@ -47,4 +50,4 @@ export const providerUnavailable = (sql: Sql, alias: string, subscriptionAllowed
  * correlated to `job`; `hold_reason` is null otherwise.
  */
 export const providerHoldJoin = (sql: Sql, subscriptionAllowed: boolean): Fragment =>
-    sql`left join lateral (${holdRow(sql, 'job', subscriptionAllowed)}) ph on ${neverClaimed(sql, 'job')}`;
+    sql`left join lateral (${holdRow(sql, 'job', subscriptionAllowed)}) ph on ${queued(sql, 'job')}`;

@@ -164,7 +164,7 @@ async function resolvedOrUnusable(
 
 /**
  * The resolved default as the poll names it: also unusable, with the provider's reason, when its profile's connection
- * cannot run a task (`provider_deactivated`, `provider_not_allowed`) — a task naming no executor is refused then.
+ * cannot run a task (`provider_deactivated`, `provider_not_allowed`, `provider_key_rejected`) — a task naming no executor is refused then.
  */
 function defaultWithProviderReason(
     resolved: ResolvedDefault,

@@ -16,6 +16,12 @@ import type { GateStepRequest, ReviewControl } from './supervised-steps.js';
 import type { StepResult, SupervisorBinding } from './supervisor-contract.js';
 import type { KillRecord } from './termination.js';
 
+/** The provider's refusal of the run's key: HTTP 401/403 (or the invalid-key error) and the provider's own sentence. */
+export interface ProviderAuthRefusal {
+    status: number;
+    message: string;
+}
+
 /** What the board is told afterwards. `timedOut` is reported as a failure, with a reason. */
 export interface RunOutcome {
     exitCode: number | null;
@@ -129,6 +135,12 @@ export interface RunOutcome {
      * `FACTORY_BLOCKED:` when the final message's last line starts with it. Absent otherwise.
      */
     blockedLine?: string;
+    /**
+     * The run's final model call was refused for its key (`ProviderAuthRefusal`), read at close from the session (the
+     * claude transcript, the opencode database) — never an auth error the run recovered from. Absent otherwise; the
+     * loop falls back to the bridge's marker line in the output tail (`providerAuthRefusalOf`).
+     */
+    providerAuthRefusal?: ProviderAuthRefusal;
     /**
      * The run's full output, tail-kept at ARTIFACT_LIMIT bytes — the artifact the
      * loop uploads to the board at close, where the rolling tail the verdict carries is only the

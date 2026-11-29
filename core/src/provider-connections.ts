@@ -29,21 +29,28 @@ export interface ProviderConnectionMeta {
 }
 
 /**
- * Why a provider connection cannot run a task: its owner deactivated it (the key is kept), or the deployment refuses
- * the provider for this org (a subscription token in a non-exempt cloud org). Computed, never stored; later reasons
- * join this union.
+ * Why a provider connection cannot run a task: its owner deactivated it (the key is kept), the deployment refuses
+ * the provider for this org (a subscription token in a non-exempt cloud org), or the provider refused its key on
+ * evidence (`key_rejected`: a run's auth refusal or a live check, cleared by a replacement or a passing check).
+ * Deactivation and the policy are computed; the rejection is the one stored fact.
  */
-export type ProviderCantRunReason = 'deactivated' | 'not_allowed';
+export type ProviderCantRunReason = 'deactivated' | 'not_allowed' | 'key_rejected';
 
-/** The payload shape of a reason: `cantRun: { reason }` on a connection or an executor row, null when it can run. */
+/**
+ * The payload shape of a reason: `cantRun: { reason }` on a connection or an executor row, null when it can run. A
+ * `key_rejected` connection also carries when the provider refused the key and its message (an executor row does not).
+ */
 export interface CantRun {
     readonly reason: ProviderCantRunReason;
+    readonly rejectedAt?: string;
+    readonly message?: string;
 }
 
 /** The sentence a refusal or a wait says for each reason. */
 export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, string>> = {
     deactivated: 'The provider connection is deactivated.',
     not_allowed: 'This deployment does not allow this provider for the organization.',
+    key_rejected: "The provider refused this connection's key. Replace the key.",
 };
 
 /**
@@ -58,6 +65,7 @@ export interface ProviderHold {
 const HOLD_CAUSE: Readonly<Record<ProviderCantRunReason, string>> = {
     deactivated: 'is deactivated',
     not_allowed: 'is not allowed',
+    key_rejected: 'refused its key',
 };
 
 export const providerHoldOf = (provider: string, reason: ProviderCantRunReason): ProviderHold => ({
@@ -65,9 +73,39 @@ export const providerHoldOf = (provider: string, reason: ProviderCantRunReason):
     message: `Waiting: provider ${provider} ${HOLD_CAUSE[reason]}`,
 });
 
-/** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy. */
+/** The longest provider message a rejection keeps. */
+export const KEY_REJECTED_MESSAGE_MAX = 200;
+const REDACTED = '[redacted]';
+/** The sentence a refusal falls back to when the provider's own message holds nothing safe to show. */
+export const KEY_REJECTED_FALLBACK_MESSAGE = 'The provider refused the key.';
+
+/**
+ * A provider's refusal text as the board stores and shows it (docs/workspace.md): one line, capped, with anything that
+ * could name a person, an organization or a credential redacted. A provider sometimes echoes part of the key it refused
+ * (`sk-…***abc`), so a key-like run, an email and an `org-…` id never survive. Never the key itself.
+ */
+export function keyRejectedMessageOf(raw: string): string {
+    const cleaned = raw
+        .replace(/\s+/g, ' ')
+        .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, REDACTED)
+        .replace(/\b(?:org|proj|user|acct)[-_][\w-]+/gi, REDACTED)
+        .replace(/\b(?:sk|pk|rk|key|tok|gh[pousr]|xox[a-z])[-_][^\s"',;)]{3,}/gi, REDACTED)
+        .replace(/[A-Za-z0-9_-]{24,}/g, REDACTED)
+        .trim();
+    if (cleaned === '' || cleaned === REDACTED) return KEY_REJECTED_FALLBACK_MESSAGE;
+    return cleaned.length > KEY_REJECTED_MESSAGE_MAX ? `${cleaned.slice(0, KEY_REJECTED_MESSAGE_MAX - 1)}…` : cleaned;
+}
+
+/** What the cant-run rule reads of a connection. `keyRejectedAt` absent reads as not rejected. */
+export interface CantRunSubject {
+    readonly deactivatedAt: Date | string | null;
+    readonly provider: ModelProvider;
+    readonly keyRejectedAt?: Date | string | null;
+}
+
+/** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy, the policy a rejection. */
 export function providerCantRunReason(
-    connection: { readonly deactivatedAt: Date | string | null; readonly provider: ModelProvider },
+    connection: CantRunSubject,
     policy: SubscriptionTokenPolicy,
     orgId: string
 ): ProviderCantRunReason | null {
@@ -75,12 +113,10 @@ export function providerCantRunReason(
 }
 
 /** `providerCantRunReason` for a caller that already holds the org's `subscriptionTokenAllowed` answer. */
-export function cantRunUnder(
-    connection: { readonly deactivatedAt: Date | string | null; readonly provider: ModelProvider },
-    subscriptionAllowed: boolean
-): ProviderCantRunReason | null {
+export function cantRunUnder(connection: CantRunSubject, subscriptionAllowed: boolean): ProviderCantRunReason | null {
     if (connection.deactivatedAt !== null) return 'deactivated';
-    return providerAvailable(connection.provider, subscriptionAllowed) ? null : 'not_allowed';
+    if (!providerAvailable(connection.provider, subscriptionAllowed)) return 'not_allowed';
+    return (connection.keyRejectedAt ?? null) === null ? null : 'key_rejected';
 }
 
 /** A bound on one scope's list (a ceiling, not a policy), enforced by the store under the write. */

@@ -30,6 +30,7 @@ const JOB: BoardJob = {
     leaseExpiresAt: '2026-08-29T12:05:00.000Z',
     executorType: 'claude-code',
     executorRefusal: null,
+    providerKeyFromConnection: false,
     planRefusal: null,
     skillRefusal: null,
     masterPrompt: 'You are running inside Factory.',

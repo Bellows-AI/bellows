@@ -51,13 +51,16 @@ export async function connectionCantRun(
     scope: { orgId: string; subscriptionAllowed: boolean },
     connectionId: string
 ): Promise<ProviderCantRunReason | null> {
-    const [row] = await tx<{ provider: ModelProvider; deactivated_at: Date | null }[]>`
-        select provider, deactivated_at from provider_connection
+    const [row] = await tx<{ provider: ModelProvider; deactivated_at: Date | null; key_rejected_at: Date | null }[]>`
+        select provider, deactivated_at, key_rejected_at from provider_connection
         where org_id = ${scope.orgId} and id = ${connectionId}
         for share
     `;
     return row
-        ? cantRunUnder({ deactivatedAt: row.deactivated_at, provider: row.provider }, scope.subscriptionAllowed)
+        ? cantRunUnder(
+              { deactivatedAt: row.deactivated_at, provider: row.provider, keyRejectedAt: row.key_rejected_at },
+              scope.subscriptionAllowed
+          )
         : null;
 }
 

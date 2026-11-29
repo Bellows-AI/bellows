@@ -17,7 +17,7 @@ export interface ExecutorConnectionFields {
     providerConnectionName?: string | null;
     providerConnectionProvider?: ModelProvider | null;
     providerConnectionScope?: ProviderConnectionScope | null;
-    /** Why the selected connection cannot run a task (deactivated, not allowed); null or absent when it can. */
+    /** Why the selected connection cannot run a task (deactivated, not allowed, key rejected); null or absent when it can. */
     cantRun?: CantRun | null;
     /** Pasted configuration credentials or endpoints take precedence over the connection. */
     configOverridesConnection?: boolean;
@@ -60,7 +60,7 @@ export interface DefaultExecutor {
     scope: ExecutorScope;
     name: string;
     /** Present when a configured default cannot run now: a task naming no executor is refused until it is resumed or replaced. */
-    unusable?: 'suspended' | 'missing' | 'provider_deactivated' | 'provider_not_allowed';
+    unusable?: 'suspended' | 'missing' | 'provider_deactivated' | 'provider_not_allowed' | 'provider_key_rejected';
 }
 
 /**

@@ -103,10 +103,13 @@ function memoryProviderConnectionStore(): ProviderConnectionStore {
         async credentialFor(userId, id) {
             const row = visible(userId).find((row) => row.id === id);
             if (!row) return null;
-            return { connection: metaOf(row), key: row.key };
+            return { connection: metaOf(row), key: row.key, keyVersion: 'v1' };
         },
         async claimKeysByName() {
             throw new Error('claimKeysByName is not part of the route contract');
+        },
+        async setKeyRejection() {
+            throw new Error('setKeyRejection is not part of this mirror');
         },
         async setDeactivated() {
             throw new Error('setDeactivated is not part of this mirror');

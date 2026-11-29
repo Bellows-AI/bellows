@@ -14,6 +14,7 @@ import {
     canManage,
     CANT_RUN_EFFECT,
     CANT_RUN_EXECUTOR_PILL,
+    KEY_REJECTED_EFFECT,
     cantRunSentence,
     cantRunCause,
     endpointLabel,
@@ -252,7 +253,7 @@ function providerMenu(input: {
             : []),
         ...(canDeactivate(connection, admin)
             ? [
-                  connection.cantRun
+                  connection.cantRun?.reason === 'deactivated'
                       ? { label: 'Reactivate', onSelect: () => actions.onReactivate(connection) }
                       : { label: 'Deactivate', onSelect: () => actions.onDeactivate(connection) },
               ]
@@ -280,9 +281,20 @@ function CantRunNote({
     return (
         <div className="provider-cant-run" role="note">
             <span>
-                {cantRunSentence(connection, reason)} {CANT_RUN_EFFECT}
+                {cantRunSentence(connection, reason)}{' '}
+                {reason === 'key_rejected' ? KEY_REJECTED_EFFECT : CANT_RUN_EFFECT}
                 {reason === 'not_allowed' ? ` ${NOT_ALLOWED_FIX}` : ''}
             </span>
+            {reason === 'key_rejected' && canManage(connection.scope, admin) ? (
+                <button
+                    type="button"
+                    className="tertiary"
+                    disabled={busy}
+                    onClick={() => actions.onReplaceKey(connection)}
+                >
+                    Replace key
+                </button>
+            ) : null}
             {reason === 'deactivated' && canManage(connection.scope, admin) ? (
                 <button
                     type="button"

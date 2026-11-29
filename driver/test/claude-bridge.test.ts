@@ -52,7 +52,7 @@ let emitted = false;
 let laterEmitted = false;
 const say = (line) => process.stdout.write(JSON.stringify(line) + '\\n');
 const finish = () => {
-    say({ type: 'result', subtype: 'success' });
+    say(JSON.parse(process.env.FAKE_RESULT || '{"type":"result","subtype":"success"}'));
     if (!later.length || laterEmitted) return;
     laterEmitted = true;
     setTimeout(() => {
@@ -664,5 +664,43 @@ cp.spawn = (...args) => {
             { code: 0, termed: true },
             { code: SIGNAL_EXIT_BASE + SIGTERM_NUMBER, termed: false },
         ]).toContainEqual({ code, termed: existsSync(join(dir, 'termed')) });
+    });
+});
+
+describe('claude-bridge provider auth refusal marker', () => {
+    const resultOf = (event: Record<string, unknown>) => ({
+        FAKE_RESULT: JSON.stringify({ type: 'result', ...event }),
+    });
+    const markerLines = (stderr: string) =>
+        stderr.split('\n').filter((line) => line.startsWith('FACTORY_PROVIDER_AUTH_REFUSED:'));
+
+    it('prints the marker once when the final result is a 401 authentication error', async () => {
+        const result = await run({
+            env: resultOf({
+                subtype: 'success',
+                is_error: true,
+                result: 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+            }),
+        });
+
+        expect(markerLines(result.stderr)).toEqual(['FACTORY_PROVIDER_AUTH_REFUSED: 401 invalid x-api-key']);
+    });
+
+    it('reads the status the CLI reports, and a 403', async () => {
+        const result = await run({ env: resultOf({ is_error: true, api_error_status: 403, result: 'forbidden' }) });
+
+        expect(markerLines(result.stderr)).toEqual(['FACTORY_PROVIDER_AUTH_REFUSED: 403 forbidden']);
+    });
+
+    it('prints nothing for a 5xx, a timeout, an unparseable error or a clean result', async () => {
+        for (const event of [
+            { is_error: true, result: 'API Error: 529 {"error":{"type":"overloaded_error"}}' },
+            { is_error: true, api_error_status: 500, result: 'internal' },
+            { is_error: true, result: 'Request timed out' },
+            { is_error: true, result: 'something odd' },
+            { subtype: 'success', result: 'API Error: 401 quoted by the agent' },
+        ]) {
+            expect(markerLines((await run({ env: resultOf(event) })).stderr)).toEqual([]);
+        }
     });
 });

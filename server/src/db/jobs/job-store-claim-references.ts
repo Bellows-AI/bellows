@@ -28,6 +28,7 @@ import {
     unreadableProviderKeyMessage,
 } from '@factory-ai/core';
 import type { TransactionSql } from 'postgres';
+import type { ClaimUnavailableReason } from '../provider-connection-store.js';
 import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 
 type Source = { type: string; config: Record<string, unknown> };
@@ -41,7 +42,7 @@ const NO_CONNECTION: Omit<AppliedFields, 'type'> = { provider: null, connectionN
 function unresolvedMessage(input: {
     missing: ReferencedName[];
     unreadable: string[];
-    unavailable: { name: string; reason: 'deactivated' | 'not_allowed' }[];
+    unavailable: { name: string; reason: ClaimUnavailableReason }[];
 }): string | null {
     const names = (kind: ReferencedName['kind']) => input.missing.filter((m) => m.kind === kind).map((m) => m.name);
     const unreadable = new Set([...input.unreadable, ...input.unavailable.map((entry) => entry.name)]);

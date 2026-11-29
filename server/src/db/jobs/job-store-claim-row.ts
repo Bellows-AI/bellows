@@ -15,6 +15,8 @@ export interface ClaimCandidateRow {
     lease_token: string;
     ingest_token: string;
     lease_expires_at: Date;
+    /** Whether this claim adopts a running attempt (a takeover), whose runner still holds the earlier claim's key. */
+    takeover: boolean;
     /** The thread root's `execution_user_id`: who the row runs as, whoever queued it. */
     run_as: string | null;
     session_id: string | null;

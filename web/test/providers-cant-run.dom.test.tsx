@@ -14,6 +14,11 @@ import { boardHandler, orgExecutor, personalExecutor, providerConnection, settin
 const PAGE = '/settings/providers';
 const DEACTIVATED = { reason: 'deactivated' as const };
 const NOT_ALLOWED = { reason: 'not_allowed' as const };
+const KEY_REJECTED = {
+    reason: 'key_rejected' as const,
+    rejectedAt: '2026-11-27T10:30:00.000Z',
+    message: 'invalid x-api-key',
+};
 
 const cardName = (name: string) => new RegExp(`^${name} \\((organization|personal)\\) provider$`);
 const card = (name: string) => screen.findByRole('region', { name: cardName(name) });
@@ -109,6 +114,67 @@ describe('a deactivated provider', () => {
         const anthropic = await card('Anthropic');
         expect(within(anthropic).getByText('Deactivated')).toBeTruthy();
         expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
+    });
+});
+
+describe('a provider whose key was rejected', () => {
+    it('shows the pill, the sentence with the time and the message, Replace key, and its executors as Can’t run', async () => {
+        stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
+        renderApp(PAGE);
+        const anthropic = await card('Anthropic');
+
+        expect(within(anthropic).getByText('Key rejected')).toBeTruthy();
+        expect(
+            within(anthropic).getByText(/Anthropic refused this key on 2026-11-27 10:30:00 UTC: invalid x-api-key\./)
+        ).toBeTruthy();
+        expect(within(anthropic).getByText(/a queued one waits until the key is replaced/)).toBeTruthy();
+        expect(within(anthropic).getByRole('button', { name: 'Replace key' })).toBeTruthy();
+        expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
+        expect(within(row).getByText('Can’t run')).toBeTruthy();
+        expect(row.className).toMatch(/is-cant-run/);
+    });
+
+    it('offers a member no Replace key on an organization provider, and keeps Deactivate (not Reactivate) in the menu', async () => {
+        stubFetch(
+            boardHandler(board({ role: MEMBER_ROLE }, providerConnection('Anthropic', { cantRun: KEY_REJECTED })))
+        );
+        renderApp(PAGE);
+        expect(within(await card('Anthropic')).queryByRole('button', { name: 'Replace key' })).toBeNull();
+    });
+
+    it('lists Deactivate, never Reactivate, for a rejected key an admin manages', async () => {
+        stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
+        expect(within(menu).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
+        expect(within(menu).queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
+        expect(within(menu).getByRole('menuitem', { name: 'Replace key' })).toBeTruthy();
+    });
+
+    it.each([
+        ['deactivated', DEACTIVATED, ['Replace key', 'Reactivate'], ['Deactivate']],
+        ['not allowed', NOT_ALLOWED, ['Replace key'], ['Deactivate', 'Reactivate']],
+        ['key rejected', KEY_REJECTED, ['Replace key', 'Deactivate'], ['Reactivate']],
+    ])(
+        'lists the provider menu actions a %s provider allows, and only those',
+        async (_name, cantRun, shown, hidden) => {
+            stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
+            const user = userEvent.setup();
+            renderApp(PAGE);
+            const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
+            for (const label of shown) expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
+            for (const label of hidden) expect(within(menu).queryByRole('menuitem', { name: label })).toBeNull();
+        }
+    );
+
+    it('opens the Replace key dialog from the card button', async () => {
+        stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Replace key' }));
+        expect(await screen.findByRole('dialog', { name: 'Replace key' })).toBeTruthy();
     });
 });
 
@@ -236,6 +302,7 @@ describe('the amber default card', () => {
     it.each([
         ['deactivated', DEACTIVATED, 'is deactivated'],
         ['not allowed', NOT_ALLOWED, 'is not allowed'],
+        ['key rejected', KEY_REJECTED, 'is refusing its key'],
     ])('says Can’t run for a default on a %s provider', async (_name, cantRun, cause) => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
         renderApp(PAGE);

@@ -320,6 +320,9 @@ export {
     PROVIDER_CANT_RUN_MESSAGE,
     providerHoldOf,
     providerCantRunReason,
+    keyRejectedMessageOf,
+    KEY_REJECTED_FALLBACK_MESSAGE,
+    KEY_REJECTED_MESSAGE_MAX,
     cantRunUnder,
 } from './provider-connections.js';
 export type { JobMode } from './job-mode.js';

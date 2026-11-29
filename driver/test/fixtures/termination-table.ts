@@ -1,5 +1,5 @@
 import { neverStartedWhy } from '../../src/loop/loop-fence.js';
-import { agentFaults, kindOf } from '../../src/loop/loop-ledger.js';
+import { agentFaults, kindOf, providerAuthRefusalOf } from '../../src/loop/loop-ledger.js';
 import type { RunOutcome } from '../../src/runner.js';
 
 /**
@@ -26,10 +26,11 @@ export type TerminationRow = keyof typeof TERMINATION_TABLE;
 
 /**
  * The loop's decision on a run's outcome, in its own order (`unreportedDecision`, then the ledger):
- * an infrastructure loss and a container that never started are both handed back as an interruption.
+ * an infrastructure loss, a container that never started and a run the provider refused the key of are all handed back
+ * as an interruption.
  */
 export function decisionOf(outcome: RunOutcome): string {
-    if (outcome.infraLoss || neverStartedWhy(outcome)) return 'interruption';
+    if (outcome.infraLoss || neverStartedWhy(outcome) || providerAuthRefusalOf(outcome)) return 'interruption';
     return kindOf(agentFaults(outcome)) ?? 'succeeded';
 }
 
