@@ -1,4 +1,4 @@
-import type { ExecutorScope } from '@factory-ai/core';
+import type { ExecutorScope } from '@factory-ai/core/contract';
 import type { ExecutorConnectionFields } from './useWorkspace.js';
 import { request } from './request.js';
 

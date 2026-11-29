@@ -1,4 +1,4 @@
-import { notificationEventOf, type SendResult } from '@factory-ai/core';
+import { notificationEventOf, type SendResult } from '@factory-ai/core/contract';
 import { startIntervalLoop } from '../interval-loop.js';
 import type { Track } from '../shutdown.js';
 import type { ServerMetrics } from '../metrics.js';

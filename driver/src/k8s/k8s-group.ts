@@ -43,7 +43,7 @@ import {
     releaseSteps,
     type StepHost,
     stepHostOf,
-} from '../supervised-steps.js';
+} from '../supervisor/supervised-steps.js';
 import { SUPERVISOR_CHECKPOINT_MS } from '../supervisor-contract.js';
 
 /**

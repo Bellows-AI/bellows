@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { createJobStore, INTERRUPTION_BUDGET, REPEATED_DAEMON_LOSS_NOTE } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
+import { REPEATED_DAEMON_LOSS_NOTE } from '../src/db/jobs/job-store-run-control.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A docker class's daemon lost under a failed gate is handed back flagged `daemonLoss` beside
@@ -16,14 +26,14 @@ const ORGS = [testOrg(), testOrg(), testOrg()];
 const db = useTestDb({ orgs: ORGS });
 
 /** A store of its own org per case: each claim below can only take the job the case queued. */
-async function queued(org: string): Promise<{ store: JobStore; id: string }> {
-    const store = createJobStore({ sql: db.sql, orgId: org });
+async function queued(org: string): Promise<{ store: JobSlices; id: string }> {
+    const store = jobStoreOf({ sql: db.sql, orgId: org });
     const job = await store.create('build the image', null, { repo: null, executor: null });
     if (typeof job === 'string') throw new Error(job);
     return { store, id: job.id };
 }
 
-async function claimed(store: JobStore): Promise<string> {
+async function claimed(store: JobSlices): Promise<string> {
     const c = await store.claim('worker-1', 60);
     if (!c) throw new Error('nothing was claimable');
     return c.leaseToken;

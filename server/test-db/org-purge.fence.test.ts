@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Sql } from 'postgres';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore } from '../src/db/artifact-store.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
@@ -20,7 +20,7 @@ import { type OrgPurgeDeps, orgObjectPrefixes, runOrgPurgePass } from '../src/db
 import { createSkillStore } from '../src/db/skill-store.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

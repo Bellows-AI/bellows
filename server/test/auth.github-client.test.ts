@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGitHubIdentityClient, GitHubAuthError } from '../src/auth/github.js';
-import { githubAuth } from './helpers.js';
+import { githubAuth } from './helpers-config.js';
 import { HTTP_FORBIDDEN } from './helpers-http.js';
 
 const client = (fetchFn: typeof fetch) =>

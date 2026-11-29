@@ -2,8 +2,22 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { EnvVarInput, EnvVarView } from '../src/api/useEnv.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
+import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
+import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { boardHandler, installationRepo, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'organization', element: <SettingsOrganizationPage /> },
+                { path: 'repos', element: <SettingsRepositoriesPage /> },
+                { path: 'workspace', element: <SettingsWorkspacePage /> }
+            )
+        ),
+    ]);
 
 /**
  * The organization variables on /settings/organization, driven through the real route table
@@ -58,7 +72,7 @@ type User = ReturnType<typeof userEvent.setup>;
 /** The organization editor once the read has landed. */
 async function openCore() {
     const user = userEvent.setup();
-    const view = renderApp('/settings/organization');
+    const view = renderPageAt('/settings/organization');
     const editor = within(await screen.findByRole('region', { name: 'Organization variables' }));
     return { user, editor, view };
 }
@@ -376,7 +390,7 @@ describe('the workspace and repository editors keep the last saved list', () => 
 
     it('workspace', async () => {
         const { hold, calls } = scopedBoard('/api/env/workspace');
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
         const editor = within(await screen.findByRole('region', { name: 'Workspace variables' }));
         await saveThenSecond(editor, hold, calls);
     });
@@ -384,7 +398,7 @@ describe('the workspace and repository editors keep the last saved list', () => 
     it('repository', async () => {
         const { hold, calls } = scopedBoard('/api/env/repo');
         const user = userEvent.setup();
-        renderApp('/settings/repos');
+        renderPageAt('/settings/repos');
         await user.click(await screen.findByRole('button', { name: 'Configure' }));
         const heading = await screen.findByRole('heading', { name: 'Bellows-AI/bellows.ai' });
         expect(heading.className).toContain('mono');

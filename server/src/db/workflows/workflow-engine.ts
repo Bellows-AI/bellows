@@ -9,8 +9,8 @@
  * carried node — and a loop count is a count of the thread's rows for the target node, dead rows
  * included (attempts are retries, rounds are rows). No instance-state table exists to drift.
  */
-import { COMMAND_LIMIT } from '@factory-ai/core';
-import type { FailureKind, GateReport } from '../jobs/job-store-types.js';
+import { COMMAND_LIMIT } from '@factory-ai/core/contract';
+import type { FailureKind, GateReport } from '../jobs/job-store-job-types.js';
 import {
     type EdgeRule,
     type ParamValues,

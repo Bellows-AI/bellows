@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionRefusedError } from '../../db/connection-bindings.js';
 import { AttachmentRefusedError } from '../../db/jobs/job-store-attachments.js';
 import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-idempotency.js';
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { PlanLimitError } from '../../db/plan-limits.js';
 import { OrgInactiveError } from '../../db/org-status.js';
 import { sendPlanLimit } from '../plan-limit.js';

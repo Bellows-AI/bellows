@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
-import type { ArtifactStore } from '../src/artifacts/artifact-store.js';
-import { MAX_PAGE_BYTES, STREAM_STATE } from '../src/artifacts/artifact-read.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
+import type { ArtifactStore } from '../src/db/artifact-store.js';
+import { MAX_PAGE_BYTES, STREAM_STATE } from '../src/db/artifact-read.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import { createStatsService } from '../src/stats-service.js';
 import { fakeArtifacts, JOB, LOG, manifest, stream, TRANSCRIPT } from './helpers-artifacts.js';
 import { trackApps } from './helpers-http.js';
-import { githubAuth, memoryAuthStore, signedIn, stubTelemetryClient, testConfig, jobStoreSlice } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /**
  * The analysis reads over the artifact index: pagination across chunks, attempts and
@@ -46,7 +50,7 @@ async function harness(boards: Record<string, { artifacts: ArtifactStore; jobPre
         })
     );
     const app: FastifyInstance = track(
-        await buildApp({
+        await buildJobFamilyApp({
             config,
             auth,
             orgs: {

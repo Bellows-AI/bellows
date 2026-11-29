@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ExecutionEvidence } from '@factory-ai/core';
-import { emptyUsageFacts, type UsageFacts } from '../src/telemetry/usage-facts.js';
+import type { ExecutionEvidence } from '@factory-ai/core/usage';
+import { emptyUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { point } from './helpers-usage.js';
 
 const T0 = Date.parse('2026-09-22T10:00:00.000Z');

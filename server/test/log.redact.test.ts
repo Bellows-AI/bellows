@@ -1,9 +1,17 @@
 import { logs } from '@opentelemetry/api';
 import { afterAll, describe, expect, it } from 'vitest';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import { buildWithAuth, githubAuth, memoryAuthStore, stubIdentityClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { stubIdentityClient } from './helpers-identity.js';
 import { captureLogs } from './helpers-log.js';
 import { trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { buildWithAuth } = forAreas([registerAuthArea, registerJobsArea, registerStatsArea]);
 
 const track = trackApps();
 const SECRETS = ['tok_x', 'ck_x', 'code_x', 'st_x', 'o-x', 'n-x'];

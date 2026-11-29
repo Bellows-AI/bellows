@@ -13,8 +13,8 @@ import {
     type ToolCall,
     type ToolResult,
     type TranscriptChunk,
-} from '../../telemetry/transcript-tools.js';
-import type { JobStoreContext } from './job-store-types.js';
+} from './transcript-tools.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 /** What the artifact routes hand over: the stream's coordinates and the chunks to read. */
 export interface TranscriptIngest {
@@ -227,4 +227,13 @@ async function insertResult(
         returning 1
     `;
     return inserted.length;
+}
+
+/** The transcript-tool slice of the store. */
+export function transcriptToolMethods(ctx: JobStoreContext): TranscriptToolStore {
+    return {
+        async ingestTranscriptTools(id, input) {
+            return ingestTranscriptTools(ctx, id, input);
+        },
+    };
 }

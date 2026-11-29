@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildEnvApp } from './harness-settings.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
-import type { RepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    harness,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-    type MemoryEnvVarStore,
-} from './helpers.js';
+import { staticRepoSource, type RepoSource } from '../src/github/repo-source.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore, type MemoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 
 /**
@@ -34,15 +29,15 @@ async function boot(options: { envVars?: MemoryEnvVarStore } = {}) {
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
     const envVars = options.envVars ?? memoryEnvVarStore();
-    const h = await harness({
+    const config = testConfig({ auth: githubAuth() });
+    const app = await buildEnvApp({
+        config,
+        orgs: staticRegistry({ config, repos: staticRepoSource(REPOS), envVars }),
         auth,
-        envVars,
-        repos: REPOS,
-        config: { auth: githubAuth() },
     });
-    track(h.app);
+    track(app);
     return {
-        app: h.app,
+        app,
         admin,
         member,
         adminCookie: await signedIn(auth, admin),
@@ -162,7 +157,7 @@ describe('PUT /api/env/org and /api/env/repo', () => {
     });
 
     it('answers 503 when the installation cannot be asked', async () => {
-        // The harness's static repo source never fails, so this case boots its own app with a
+        // The static repo source never fails, so this case boots its own app with a
         // source that reports the empty-list-with-an-error state — the same bargain the repos
         // route makes: refused, never waved through.
         const auth = memoryAuthStore();
@@ -177,7 +172,7 @@ describe('PUT /api/env/org and /api/env/repo', () => {
             invalidate: () => {},
         };
         const config = testConfig({ auth: githubAuth() });
-        const instance = await buildApp({
+        const instance = await buildEnvApp({
             config,
             orgs: staticRegistry({ config, repos: unreachable, envVars: memoryEnvVarStore() }),
             auth,

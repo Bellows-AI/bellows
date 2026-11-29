@@ -1,17 +1,26 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { GateReport } from '../src/db/jobs/job-store-types.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { account, lapseDeferral, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { lapseDeferral } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 const ORG = testOrg();
 
 const db = useTestDb({ max: 4, orgs: [ORG] });
@@ -24,7 +33,7 @@ const REVISION = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
 });
 
 /** A saved workflow row for the job's snapshot to name. */
@@ -46,8 +55,8 @@ type PlanAnswer = {
 };
 
 /** A store whose plan reader answers from memory: the SQL is under test here, not the GitHub read. */
-const plannedStore = (answer: PlanAnswer | (() => Promise<PlanAnswer>), asked: unknown[][] = []): JobStore =>
-    createJobStore({
+const plannedStore = (answer: PlanAnswer | (() => Promise<PlanAnswer>), asked: unknown[][] = []): JobSlices =>
+    jobStoreOf({
         sql,
         orgId: ORG,
         plan: {
@@ -55,7 +64,7 @@ const plannedStore = (answer: PlanAnswer | (() => Promise<PlanAnswer>), asked: u
                 asked.push(args);
                 const resolved = typeof answer === 'function' ? await answer() : answer;
                 return { services: [], revision: REVISION, ...resolved } as Awaited<
-                    ReturnType<NonNullable<Parameters<typeof createJobStore>[0]['plan']>['readFor']>
+                    ReturnType<NonNullable<Parameters<typeof jobSlices>[0]['plan']>['readFor']>
                 >;
             },
         },

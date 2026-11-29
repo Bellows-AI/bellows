@@ -1,5 +1,6 @@
 import { UUID } from '../identifiers.js';
-import type { JobStatus, TaskState } from './jobs/job-store-types.js';
+import type { JobStatus } from './jobs/job-store-job-types.js';
+import type { TaskState } from './jobs/job-store-reads.js';
 
 /**
  * The task read model's pure half: the terminal set and the cursor that pages `GET /api/tasks`.

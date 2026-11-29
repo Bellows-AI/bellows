@@ -9,7 +9,7 @@
  * and a task volume pinned to one node, a hard driver kill, a driver drain's handover, and board
  * glitches (a call that throws or answers nothing, shorter than the lease: an inconclusive read).
  */
-import { takeoverBoundMs } from '../../src/supervisor-plan.js';
+import { takeoverBoundMs } from '../../src/supervisor/supervisor-plan.js';
 import { busyWait, STALL_TICK_MS, type Stall, stalledIn, worstStallIn } from './host-stall.js';
 import { type Group, nap, type Row, Sim, type Timing, until } from './takeover-sim.js';
 

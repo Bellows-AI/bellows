@@ -10,7 +10,7 @@ import {
     PROVIDER_AGENTS,
     providerAvailable,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { AppConfig } from '../config.js';
@@ -29,7 +29,8 @@ import type { OrgRegistry } from '../orgs.js';
 import { MAX_AGENT_MODEL_LENGTH } from './jobs/job-limits.js';
 import { ExecutorProviderUnavailableError } from '../db/executor-connection-selection.js';
 import { HTTP_CONNECTION_REFUSED, isConnectionRefusal, lifecycleRefusal, UUID } from './executor-fields.js';
-import { bad, body as jsonBody, guard } from './helpers.js';
+import { guard } from '../error-handler.js';
+import { bad, body as jsonBody } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
 import { refuseUnparsedBody } from './provider-connections-verify.js';
 import { badConnectionName } from './provider-connections.js';

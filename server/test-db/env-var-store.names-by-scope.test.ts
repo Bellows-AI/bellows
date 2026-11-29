@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /** `namesByScope` feeds the executor editor's "names used" read: names only, the member's workspace beside the organization's. */

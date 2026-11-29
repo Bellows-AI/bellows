@@ -1,4 +1,4 @@
-import { taskUsageStats } from '@factory-ai/core';
+import { taskUsageStats } from '@factory-ai/core/usage';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -6,8 +6,11 @@ import type { StatsPayload, TelemetryMeta } from '../src/api/useStats.js';
 import { DataTable } from '../src/components/DataTable.js';
 import { UsageByModel, UsageSummaryPanel } from '../src/panels/UsageSummaryPanel.js';
 import { TokenUsagePanel } from '../src/panels/TokenUsagePanel.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { DashboardPage } from '../src/pages/DashboardPage.js';
+import { inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { fixtureStats } from './telemetry-fixture.js';
+
+const renderPageAt = (path: string) => renderPage(path, [inShell({ index: true, element: <DashboardPage /> })]);
 
 /**
  * The dashboard's single-page interactions, driven in jsdom over a stubbed board: the custom
@@ -52,7 +55,7 @@ function openDashboard() {
         if (url.startsWith('/api/stats?')) return stats;
         if (url === '/api/auth/me') return OPEN_BOARD_SESSION;
     });
-    const view = renderApp('/');
+    const view = renderPageAt('/');
     const statsRequests = () => calls.filter((c) => c.url.startsWith('/api/stats?')).map((c) => c.url);
     return { ...view, statsRequests };
 }

@@ -7,7 +7,7 @@
  */
 import { type Meter, metrics, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 
-import type { GateResources } from './gate-result.js';
+import type { GateResources } from './gates/gate-result.js';
 import type { ExecDocker } from './docker/docker-runner-support.js';
 import type { K8sMethod, K8sRequest } from './k8s/k8s-transport.js';
 import type { ReaperObserver } from './reaper.js';

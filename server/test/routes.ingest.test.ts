@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import type { SessionBranchReport, SessionClaimant, TelemetryStore } from '../src/telemetry/store.js';
-import { githubAuth, memoryAuthStore, staticRegistry, testConfig, jobStoreSlice } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
 import {
     HTTP_ACCEPTED,
     HTTP_BAD_REQUEST,
@@ -62,7 +64,7 @@ function stubStore(options: { fail?: boolean; foreign?: readonly string[]; owner
 
 async function harnessWith(store?: StoreStub, jobs?: JobStore) {
     const config = testConfig();
-    const instance = await buildApp({ config, orgs: staticRegistry({ config, jobs }), store });
+    const instance = await buildJobFamilyApp({ config, orgs: staticRegistry({ config, jobs }), store });
     track(instance);
     return instance;
 }
@@ -97,7 +99,7 @@ async function githubHarnessWith(
     jobs?: JobStore
 ) {
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs }),
         store,

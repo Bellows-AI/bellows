@@ -15,11 +15,13 @@ import {
     STORED_CREDENTIAL_PREFIX,
     type SubscriptionTokenPolicy,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';
-import { bad, badSegment, body as jsonBody, checkReposVisible, guard } from './helpers.js';
+import { bad, body as jsonBody, checkReposVisible } from './helpers.js';
+import { badSegment } from '../repo-label.js';
+import { guard } from '../error-handler.js';
 import {
     EnvScopeRefusal,
     type EnvVarEntry,

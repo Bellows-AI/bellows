@@ -16,7 +16,7 @@ import { type AddressInfo, createServer as createTcpServer, type Socket } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { artifactCalls } from '../src/artifact-calls.js';
+import { artifactCalls } from '../src/board/artifact-calls.js';
 import type { BoardJob } from '../src/board/board.js';
 import { createControlChannel } from '../src/control-channel.js';
 import type { ExportManifestRequest, ExportReport } from '../src/export-control.js';

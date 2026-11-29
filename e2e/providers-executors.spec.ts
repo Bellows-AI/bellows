@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { expect, type Page, test } from '@playwright/test';
 import { setRole } from './roles.js';
 import { throughSignIn } from './signin.js';

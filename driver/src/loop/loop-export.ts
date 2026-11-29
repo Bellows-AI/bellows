@@ -6,12 +6,17 @@ import { CLAUDE_CODE } from '../executors.js';
 import type { CheckpointRelay, ExportRelay } from '../export-control.js';
 import type { VolumeExportAttempt } from '../reaper.js';
 import type { RunOutcome } from '../runner.js';
-import { controlTokenOf, type ReviewExporter } from '../supervised-steps.js';
+import { controlTokenOf, type ReviewExporter } from '../supervisor/supervised-steps.js';
 import type { KillRecord } from '../termination.js';
 import { killAgent } from './loop-attempt.js';
 import { attachTaskInputs } from './loop-inputs.js';
 import type { AttemptCtx, GateStack, LoopRuntime } from './loop-types.js';
-import { EXPORT_PRODUCER, EXPORT_SCHEMA_VERSION, SPOOL_FULL_CAUSE } from '../transcript-export.js';
+import {
+    EXPORT_PRODUCER,
+    EXPORT_SCHEMA_VERSION,
+    SPOOL_FULL_CAUSE,
+    VOLUME_EXPORT_CAUSE,
+} from '../transcript/transcript-export.js';
 import { describeError } from '../log.js';
 
 /**
@@ -211,9 +216,6 @@ export function openReviewExport(
     };
     return { exporter, close: () => rt.gates?.server.revokeExporter(token) };
 }
-
-/** The cause the reaper's one-shot exporter closes its manifests with: any other cause is a stream it did not drain. */
-export const VOLUME_EXPORT_CAUSE = 'reaper_export';
 
 /** Whether a re-export over a task volume uploaded everything its volume held, or why that is not proven. */
 export type VolumeExportProof = { drained: true } | { drained: false; why: string };

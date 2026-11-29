@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { inputTokens, type TelemetryStats, type Tokens } from '@factory-ai/core';
+import type { TelemetryStats } from '@factory-ai/core/contract';
+import { inputTokens, type Tokens } from '@factory-ai/core/usage';
 import type { TelemetryMeta } from '../api/useStats.js';
 import { BarChart } from '../charts/BarChart.js';
 import { PAD } from '../charts/scale.js';

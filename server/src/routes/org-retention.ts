@@ -1,8 +1,9 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * `GET /api/org/retention`: the caller's organization's retention window (`db/org-retention.ts`), `days` null for

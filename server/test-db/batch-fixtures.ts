@@ -1,9 +1,9 @@
 import { expect } from 'vitest';
 import type { Sql } from 'postgres';
-import { resolveBatchPlan, validateBatchPlan, type BatchPlan, type PrFacts } from '@factory-ai/core';
+import { resolveBatchPlan, validateBatchPlan, type BatchPlan, type PrFacts } from '@factory-ai/core/batch';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import type { PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { startRow } from './fixtures.js';
+import { startRow } from './fixtures-jobs.js';
 
 /** Builders the batch-* db suites share; each suite binds them to its own stores and author. */
 

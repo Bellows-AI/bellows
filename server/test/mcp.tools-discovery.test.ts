@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
@@ -10,17 +9,34 @@ import type { Resolution } from '../src/db/connection-bindings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { AuthorizationFlow } from '../src/integrations/authorization-flow.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerConnectionsArea } from '../src/areas/connections.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { registerSkillsArea } from '../src/areas/skills.js';
+import { registerWorkspaceArea } from '../src/areas/executors.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [
+    registerAuthArea,
+    registerMcpArea,
+    registerJobsArea,
+    registerConnectionsArea,
+    registerStatsArea,
+    registerSkillsArea,
+    registerWorkspaceArea,
+    registerMiscArea,
+];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * Each discovery tool through the real auth plugin and bridge, driven by a v2 client over `POST /api/mcp`:

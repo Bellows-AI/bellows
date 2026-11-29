@@ -1,11 +1,12 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
 import { BINDABLE_PROVIDERS } from '../../db/connection-bindings.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
 import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveJobRoute, resolveLeasedRoute } from '../route-guards.js';
 import { HTTP_CONFLICT, HTTP_OK, leaseLost, notFoundJob } from './job-limits.js';
 

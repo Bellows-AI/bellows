@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { csp } from '../src/app.js';
+import { csp } from '../src/app-base.js';
 
 const directive = (header: string, name: string) =>
     header

@@ -1,4 +1,4 @@
-import { CLOUD, type DeploymentMode, ERROR_CODES, type ModelProvider } from '@factory-ai/core';
+import { CLOUD, type DeploymentMode, ERROR_CODES, type ModelProvider } from '@factory-ai/core/contract';
 import { type Resolve, systemResolve } from '../net/pinned-request.js';
 import { isSpecialUseAddress } from '../oauth/special-use-address.js';
 import { type Check, CHECKS, type CheckResult, type HostedProvider } from './checks.js';

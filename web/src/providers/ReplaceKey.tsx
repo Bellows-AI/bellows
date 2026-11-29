@@ -3,7 +3,7 @@ import { KeyField } from './KeyField.js';
 import { keyReason, PROVIDER_META } from './providers.js';
 import { useKeyCheck } from './useKeyCheck.js';
 import { useState } from 'react';
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 
 /**
  * Replacing a connection's key in place: the key's field and its live check, naming the connection. The executor, its

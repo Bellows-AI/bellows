@@ -1,9 +1,10 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import type { AuthStore } from '../auth/store.js';
 import { OPERATOR_ACTIONS, type OrgStatusChange } from '../db/org-status.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The board operator's surface (docs/organizations.md): `GET /api/operator/orgs` lists every organization with its

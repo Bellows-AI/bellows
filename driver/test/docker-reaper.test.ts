@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { containerName } from '../src/docker/docker.js';
-import { serviceContainerName } from '../src/services.js';
+import { serviceContainerName } from '../src/services/services.js';
 import type { BoardJob } from '../src/board/board.js';
 import { createDockerReaper, parseDockerCreatedAt } from '../src/docker/docker-reaper.js';
 import type { ExecDocker } from '../src/docker/docker-runner-support.js';

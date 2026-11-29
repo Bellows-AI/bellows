@@ -10,7 +10,7 @@ import { createOrgRegistry, type OrgRegistry } from '../src/orgs.js';
 import { modelList, openRouterKey, serverError, startFakeProvider, type FakeProvider } from '../test/fake-provider.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

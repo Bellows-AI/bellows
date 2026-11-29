@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import type { ReactNode } from 'react';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { executorTypeLabel } from '../workspace/executors.js';

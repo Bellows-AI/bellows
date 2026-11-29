@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { createSupervisedGateManager, type GateManager, type GateRunOptions } from '../src/gate-manager.js';
-import type { GateClaim, GateLedger } from '../src/gates.js';
+import { createSupervisedGateManager, type GateManager, type GateRunOptions } from '../src/gates/gate-manager.js';
+import type { GateClaim, GateLedger } from '../src/gates/gates.js';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import type { StepChannelClosed } from '../src/step-control.js';
-import type { GateStepRequest } from '../src/supervised-steps.js';
+import type { GateStepRequest } from '../src/supervisor/supervised-steps.js';
 import type { StepResult } from '../src/supervisor-contract.js';
 
 /**
@@ -14,14 +14,14 @@ import type { StepResult } from '../src/supervisor-contract.js';
  * against a stand-in runner, as `gates.test.ts` does.
  */
 
-let createGateServer: typeof import('../src/gates.js')['createGateServer'];
+let createGateServer: typeof import('../src/gates/gates.js')['createGateServer'];
 /** The re-imported module's own error class: the server tells a lost supervisor by `instanceof`. */
 let LostChannel: typeof StepChannelClosed;
 
 beforeAll(async () => {
     // isolate:false shares the module cache: re-import so `stepLost` and this file agree on the class.
     vi.resetModules();
-    ({ createGateServer } = await import('../src/gates.js'));
+    ({ createGateServer } = await import('../src/gates/gates.js'));
     ({ StepChannelClosed: LostChannel } = await import('../src/step-control.js'));
 });
 

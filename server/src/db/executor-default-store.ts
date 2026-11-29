@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core';
+import { type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core/contract';
 import { assertConnectionAvailable } from './executor-connection-selection.js';
 
 /**

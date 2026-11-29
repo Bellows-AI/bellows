@@ -1,8 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { authoredBy, LOCAL_AUTHOR, missingSummaryThread, mockedActivityOf } from '../../e2e/fixtures/threads.js';
-import { AttachmentDropZone } from '../src/panels/AttachmentDropZone.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { AttachmentDropZone } from '../src/components/AttachmentDropZone.js';
+import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(inTasks({ path: 'new', element: <TaskComposerPage /> }, { path: ':id', element: <TaskDetailPage /> })),
+    ]);
 
 const file = (name: string) => new File(['hello'], name, { type: 'text/plain' });
 const withFiles = (files: File[] = []) => ({ dataTransfer: { files, types: ['Files'] } });
@@ -93,7 +100,7 @@ describe('dropping on the task page', () => {
             const match = /\/api\/jobs\/([^/]+)\/(thread|activity)/.exec(call.url);
             if (match) return match[2] === 'thread' ? { jobs: thread } : mockedActivityOf(thread);
         });
-        renderApp(`/tasks/${thread[0]!.id}`);
+        renderPageAt(`/tasks/${thread[0]!.id}`);
         await screen.findByLabelText('Ask for a follow-up');
         await screen.findByLabelText('Attach files');
         const conversation = document.querySelector('.task-conversation')!;
@@ -124,7 +131,7 @@ describe('the page-level file drop guard', () => {
                 };
             }
         });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         const heading = await screen.findByRole('heading', { name: 'New task' });
         expect(fireEvent.dragOver(heading, withFiles())).toBe(false);
         expect(fireEvent.drop(heading, withFiles([file('stray.txt')]))).toBe(false);

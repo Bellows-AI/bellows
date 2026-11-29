@@ -1,4 +1,4 @@
-import { type DeploymentMode, SELF_HOSTED } from '@factory-ai/core';
+import { type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import type { TelemetrySource } from '../../telemetry/client.js';
 import { recordedBatch, replayInTx, stampKey } from './batch-store-idempotency.js';

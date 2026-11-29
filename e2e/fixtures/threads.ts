@@ -13,16 +13,8 @@
  *
  * Append-only after #278: lanes add fixtures, they never change an existing one.
  */
-import {
-    type AttachmentMeta,
-    OBJECTIVE_MODE,
-    WORKFLOW_MODE,
-    emptyBlock,
-    type JobMode,
-    type Tokens,
-    type UsageBlock,
-    type UsageRow,
-} from '@factory-ai/core';
+import { type AttachmentMeta, OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
+import { emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import type { Page } from '@playwright/test';
 
 export type ThreadStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'dead' | 'stopped';
@@ -61,7 +53,7 @@ export interface ThreadPublication {
     baseBranch: string;
 }
 
-/** One AskUserQuestion call of a run (`JobQuestion` in server/src/db/jobs/job-store-types.ts). */
+/** One AskUserQuestion call of a run (`JobQuestion` in server/src/db/jobs/job-store-questions.ts). */
 export interface ThreadQuestion {
     id: string;
     attempt: number;

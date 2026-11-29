@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Description, Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core';
+import { NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core/contract';
 import {
     channelLabel,
     EVENT_KIND_LABELS,

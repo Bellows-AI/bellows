@@ -1,4 +1,4 @@
-import { type ModelProvider, providerRequiresBaseUrl } from '@factory-ai/core';
+import { type ModelProvider, providerRequiresBaseUrl } from '@factory-ai/core/contract';
 import { useEffect, useState } from 'react';
 import { verifyKey } from '../api/providerConnections.js';
 import { type CheckKind, checkLine, keyRefusal, PROVIDER_META } from './providers.js';

@@ -1,7 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { buildMembersApp } from './harness-settings.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_OK, trackApps } from './helpers-http.js';
 
@@ -25,7 +29,7 @@ async function boot(): Promise<{
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildMembersApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth,

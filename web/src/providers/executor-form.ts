@@ -6,7 +6,7 @@ import {
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
     USER_SCOPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { createOrgExecutor, type OrgExecutorFull, updateOrgExecutor } from '../api/orgExecutors.js';
 import type { UseWorkspace, WorkspaceExecutorFull } from '../api/useWorkspace.js';
 import type { SearchRow } from '../components/SearchSelect.js';

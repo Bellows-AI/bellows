@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { IntegrationOutcome } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import type { IntegrationOutcome } from '@factory-ai/core/integrations';
+import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type { AttemptCheck, AttemptOfLease } from '../src/db/attempt-of-lease.js';
 import type { ResolveResult } from '../src/integrations/credential-resolver.js';
 import { isTrustedContext, type TrustedIntegrationContext } from '../src/integrations/trusted-context.js';
-import { githubAuth, memoryAuthStore, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 
 /**
@@ -65,7 +68,7 @@ async function boot({ answers = [LIVE], resolve = async () => OK }: Boot = {}) {
         return jobId === JOB_ID && leaseToken === LEASE ? answer : { ok: false, pending: false };
     };
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildRunnerCredentialsApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth: memoryAuthStore(),

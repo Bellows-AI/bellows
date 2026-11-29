@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { orgOf } from '../auth/plugin.js';
 import {
@@ -9,7 +9,8 @@ import {
     type PlanVerdict,
 } from '../db/commerce-plan-writer.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, body, guard } from './helpers.js';
+import { bad, body } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The commerce surface (095; docs/commerce.md), registered only when COMMERCE_ENABLED. `GET` is a member's

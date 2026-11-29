@@ -1,4 +1,4 @@
-import { READ_BINDING } from '@factory-ai/core';
+import { READ_BINDING } from '@factory-ai/core/batch';
 import { GitHubReadError } from './pr-read.js';
 
 /** GitHub's own page size and ceiling, as the installation listing uses them. */

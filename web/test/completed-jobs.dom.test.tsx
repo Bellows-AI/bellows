@@ -1,4 +1,4 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { subscribeUnauthenticated } from '../src/api/unauthenticated.js';

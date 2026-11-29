@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 
 /**
  * 177 renames the onboarding step `model` to `provider`: a member's recorded done and skipped values follow, and the

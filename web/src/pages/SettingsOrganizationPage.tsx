@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { roleLabel } from '../api/useSession.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';

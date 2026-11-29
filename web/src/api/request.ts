@@ -1,4 +1,4 @@
-import { JSON_HEADERS } from '@factory-ai/core';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import { refusalFrom, type RefusalBody } from './refusal.js';
 import { HTTP_STATUS_UNAUTHORIZED, reportUnauthenticated } from './unauthenticated.js';
 

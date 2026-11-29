@@ -3,8 +3,10 @@
  * and the read models the dashboard polls. `createJobStore` binds a connection and an org into a
  * `JobStore` whose every method delegates to a free function over a `JobStoreContext`:
  *
- * - `job-store-types.ts` — every shape: `Job`, `Claim`, results, deps, and `JobStore`, the
- *   intersection of the per-concern interfaces each file below declares beside its implementation.
+ * - `job-store-types.ts` — `JobStore`, the intersection of the per-concern interfaces each file below declares
+ *   beside its implementation; `job-store-job-types.ts` (`Job` and its vocabulary), `job-store-claim-types.ts`
+ *   (`Claim`) and `job-store-context.ts` (deps, `JobStoreContext` and `createJobStoreContext`) hold the shared shapes, and a concern's own
+ *   results and read models sit in its file.
  * - `job-store-rows.ts` — row shapes, mappers and the shared SQL fragments.
  * - `job-store-claim.ts` — the worker's claim and the reclaim claim/ack.
  * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
@@ -20,201 +22,27 @@
  * of them: the decisions here look simplifiable and mostly are not.
  */
 
-import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core';
-import { providerHoldJoin } from './job-store-provider-wait.js';
-import { bindConnectionRow, dismissRequirementRow, requireConnectionRow } from './job-store-connections.js';
-import {
-    createFollowUpRow,
-    createRetryRow,
-    editJobCommand,
-    markJobDone,
-    reopenJob,
-    archiveJobThread,
-    unarchiveJobThread,
-    removeJobThread,
-    cancelThreadWait,
-    pokeThreadWait,
-} from './job-store-thread-actions.js';
-import { stopJob, suspendJob, interruptJob } from './job-store-run-control.js';
-import { closeMergedPr } from './job-store-merge.js';
-import { answerQuestionBy, askQuestionReport } from './job-store-questions.js';
-import { readReviewFor, requestReviewFor } from './job-store-reviews.js';
-import { claimJob } from './job-store-claim.js';
-import { activityRecordsOf, taskJobIdsOf } from './job-store-activity-records.js';
-import { orgAdmission, orgDemand } from './job-store-admission.js';
-import { claimReclaimRow, ackReclaimRow, renewReclaimRow } from './job-store-reclaims.js';
-import {
-    threadOf,
-    getJob,
-    waitForSettleOf,
-    listJobs,
-    listTasksOf,
-    leasesOf,
-    artifactScopeOf,
-    restoreScopeOf,
-    attachmentSetOf,
-    skillPinOf,
-} from './job-store-reads.js';
-import { wallTickFragment } from './job-store-sql-fragments.js';
-import {
-    authorJoinFragment,
-    authorColumnsFragment,
-    taskPreviewColumnsFragment,
-    waitLateralFragment,
-    publicationJoinFragment,
-    publicationColumnsFragment,
-    batchThreadHidden,
-} from './job-store-rows.js';
-import type { CreateJobStoreDeps, JobStore, JobStoreContext, RuntimeVitals } from './job-store-types.js';
-import { heartbeatJob, sessionReport, progressReport, gatesReport, completeJob } from './job-store-worker.js';
-import { stageConclusion } from './job-store-conclusions.js';
-import { readFinishRounds, writeFinishPass } from './job-store-finish-passes.js';
-import { readGateRuns, writeGateRun } from './job-store-gate-runs.js';
-import { writePrOperation } from './job-store-pr-operations.js';
-import { createTitledJob, renameTaskRow } from './job-store-title.js';
-import { ingestTranscriptTools } from './job-store-transcript-tools.js';
-import { readPhaseCheckpoints, writePhaseCheckpoint } from './job-store-phase-checkpoints.js';
-
-/**
- * The worker-report method bindings — the claim-to-verdict half of the store. Split out of
- * `createJobStore` purely so that factory stays under its line budget. The gate (the migrations wait) is not
- * here: `gated` wraps the whole store once.
- */
-function workerMethods(
-    ctx: JobStoreContext
-): Pick<
-    JobStore,
-    | 'claim'
-    | 'demand'
-    | 'heartbeat'
-    | 'requireConnection'
-    | 'session'
-    | 'progress'
-    | 'gates'
-    | 'askQuestion'
-    | 'requestReview'
-    | 'readReview'
-    | 'complete'
-    | 'stageConclusion'
-    | 'writePhaseCheckpoint'
-    | 'readPhaseCheckpoints'
-    | 'writeGateRun'
-    | 'readGateRuns'
-    | 'writeFinishPass'
-    | 'readFinishRounds'
-    | 'writePrOperation'
-    | 'ingestTranscriptTools'
-    | 'leases'
-    | 'artifactScope'
-    | 'restoreScope'
-    | 'attachmentSet'
-    | 'skillPin'
-> {
-    return {
-        async claim(worker, leaseSeconds, options) {
-            const claimed = await claimJob(ctx, worker, leaseSeconds, options);
-            // The organization's key, bound where the org is: the same on every claim of the org (`auth/org-key.ts`).
-            return claimed && ctx.orgKey ? { ...claimed, orgKey: ctx.orgKey } : claimed;
-        },
-
-        async demand() {
-            const { org } = await orgAdmission(ctx.sql, ctx.admission, ctx.orgId, ctx.planDefaults);
-            return orgDemand(ctx.sql, ctx.orgId, org);
-        },
-
-        async heartbeat(id, leaseToken, leaseSeconds) {
-            return heartbeatJob(ctx, id, leaseToken, leaseSeconds);
-        },
-
-        async requireConnection(id, leaseToken, provider, target) {
-            return requireConnectionRow(ctx.sql, { orgId: ctx.orgId, id, leaseToken, provider, target });
-        },
-
-        async session(id, leaseToken, sessionId, evidence) {
-            return sessionReport(ctx, id, leaseToken, { ...evidence, sessionId });
-        },
-
-        async progress(id, leaseToken, output, runtime: RuntimeVitals | null = null) {
-            return progressReport(ctx, id, leaseToken, { output, runtime });
-        },
-
-        async gates(id, leaseToken, results) {
-            return gatesReport(ctx, id, leaseToken, results);
-        },
-
-        async askQuestion(id, leaseToken, ask) {
-            return askQuestionReport(ctx, id, leaseToken, ask);
-        },
-
-        async requestReview(id, leaseToken, request) {
-            return requestReviewFor(ctx, id, leaseToken, request);
-        },
-
-        async readReview(id, leaseToken, key) {
-            return readReviewFor(ctx, id, leaseToken, key);
-        },
-
-        async complete(id, leaseToken, result) {
-            return completeJob(ctx, id, leaseToken, result);
-        },
-
-        async stageConclusion(id, leaseToken, result, leaseSeconds) {
-            return stageConclusion(ctx, { id, leaseToken }, result, leaseSeconds);
-        },
-
-        async writePhaseCheckpoint(id, leaseToken, checkpoint) {
-            return writePhaseCheckpoint(ctx, { id, leaseToken }, checkpoint);
-        },
-
-        async readPhaseCheckpoints(id, leaseToken, runClaimSeq) {
-            return readPhaseCheckpoints(ctx, { id, leaseToken }, runClaimSeq);
-        },
-
-        async writeGateRun(id, leaseToken, run) {
-            return writeGateRun(ctx, { id, leaseToken }, run);
-        },
-
-        async readGateRuns(id, leaseToken) {
-            return readGateRuns(ctx, { id, leaseToken });
-        },
-
-        async writeFinishPass(id, leaseToken, pass) {
-            return writeFinishPass(ctx, { id, leaseToken }, pass);
-        },
-
-        async readFinishRounds(id, leaseToken, passId) {
-            return readFinishRounds(ctx, { id, leaseToken }, passId);
-        },
-
-        async writePrOperation(id, leaseToken, operation) {
-            return writePrOperation(ctx, { id, leaseToken }, operation);
-        },
-
-        async ingestTranscriptTools(id, input) {
-            return ingestTranscriptTools(ctx, id, input);
-        },
-
-        async leases(ids, withThreads) {
-            return leasesOf(ctx, ids, withThreads);
-        },
-
-        async artifactScope(id) {
-            return artifactScopeOf(ctx, id);
-        },
-
-        async restoreScope(id, leaseToken) {
-            return restoreScopeOf(ctx, id, leaseToken);
-        },
-
-        async attachmentSet(id, leaseToken) {
-            return attachmentSetOf(ctx, id, leaseToken);
-        },
-
-        async skillPin(id, leaseToken) {
-            return skillPinOf(ctx, id, leaseToken);
-        },
-    };
-}
+import { claimMethods } from './job-store-claim.js';
+import { admissionMethods } from './job-store-admission.js';
+import { workerMethods } from './job-store-worker.js';
+import { connectionMethods } from './job-store-connections.js';
+import { questionMethods } from './job-store-questions.js';
+import { reviewMethods } from './job-store-reviews.js';
+import { conclusionMethods } from './job-store-conclusions.js';
+import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
+import { gateRunMethods } from './job-store-gate-runs.js';
+import { finishPassMethods } from './job-store-finish-passes.js';
+import { prOperationMethods } from './job-store-pr-operations.js';
+import { transcriptToolMethods } from './job-store-transcript-tools.js';
+import { reclaimMethods } from './job-store-reclaims.js';
+import { mergeMethods } from './job-store-merge.js';
+import { titleMethods } from './job-store-title.js';
+import { activityMethods } from './job-store-activity-records.js';
+import { readMethods } from './job-store-reads.js';
+import { runControlMethods } from './job-store-run-control.js';
+import { threadActionMethods } from './job-store-thread-actions.js';
+import { createJobStoreContext, type CreateJobStoreDeps } from './job-store-context.js';
+import type { JobStore } from './job-store-types.js';
 
 /**
  * The organization is bound at construction: it is a constant for the life of the process, and a
@@ -229,59 +57,39 @@ export {
 } from './job-store-interruption-budget.js';
 export { CLAIM_PREPARE_SECONDS } from './job-store-claim.js';
 
+/**
+ * The whole store, for the composition root and the suites that pin whole-store behaviour: one context, every slice's
+ * methods spread over it, the whole waiting for the migrations (`ready`). A suite that calls one slice builds the
+ * context itself and spreads only that slice.
+ */
 export function createJobStore(deps: CreateJobStoreDeps): JobStore {
-    const {
-        sql,
-        orgId,
-        ready,
-        env,
-        githubApp = false,
-        plan: planReader,
-        executorConfig,
-        providerConnections,
-        prs,
-        admission = {},
-        planDefaults = {},
-        batches = true,
-        deploymentMode = SELF_HOSTED,
-        cloudSubscriptionOrgIds = new Set<string>(),
-        metrics,
-        orgKey,
-    } = deps;
+    const { ready } = deps;
     const gate = async () => {
         if (ready) await ready;
     };
+    const ctx = createJobStoreContext(deps);
 
-    const ctx: JobStoreContext = {
-        sql,
-        orgId,
-        env,
-        githubApp,
-        planReader,
-        executorConfig,
-        providerConnections,
-        prs,
-        metrics,
-        orgKey,
-        wallTick: wallTickFragment(sql),
-        authorJoin: authorJoinFragment(sql),
-        authorColumns: authorColumnsFragment(sql),
-        taskPreviewColumns: taskPreviewColumnsFragment(sql),
-        waitLateral: waitLateralFragment(sql, orgId),
-        providerHoldJoin: providerHoldJoin(
-            sql,
-            subscriptionTokenAllowed({ deploymentMode, cloudSubscriptionOrgIds }, orgId)
-        ),
-        publicationJoin: publicationJoinFragment(sql),
-        publicationColumns: publicationColumnsFragment(sql),
-        admission,
-        planDefaults,
-        batches,
-        deploymentMode,
-        cloudSubscriptionOrgIds,
-    };
-
-    return gated(gate, jobStoreMethods(ctx));
+    return gated(gate, {
+        ...claimMethods(ctx),
+        ...admissionMethods(ctx),
+        ...workerMethods(ctx),
+        ...connectionMethods(ctx),
+        ...questionMethods(ctx),
+        ...reviewMethods(ctx),
+        ...conclusionMethods(ctx),
+        ...phaseCheckpointMethods(ctx),
+        ...gateRunMethods(ctx),
+        ...finishPassMethods(ctx),
+        ...prOperationMethods(ctx),
+        ...transcriptToolMethods(ctx),
+        ...reclaimMethods(ctx),
+        ...mergeMethods(ctx),
+        ...titleMethods(ctx),
+        ...activityMethods(ctx),
+        ...readMethods(ctx),
+        ...runControlMethods(ctx),
+        ...threadActionMethods(ctx),
+    });
 }
 
 type StoreMethod = (...args: never[]) => Promise<unknown>;
@@ -299,149 +107,4 @@ function gated(gate: () => Promise<void>, store: JobStore): JobStore {
         };
     }
     return wrapped as unknown as JobStore;
-}
-
-/**
- * The store's methods, delegating one-to-one to the free functions the sibling job-store-*.ts
- * files own (the header's map). Split from `createJobStore` so the factory stays thin: the
- * context is closed over here, and a new method is one more entry in this
- * literal, never a line against the function-length ceiling.
- */
-function jobStoreMethods(ctx: JobStoreContext): JobStore {
-    return {
-        ...workerMethods(ctx),
-
-        async create(command, createdBy, target) {
-            return createTitledJob(ctx, command, createdBy, target);
-        },
-
-        // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
-        async createFollowUp(
-            ...[parentId, command, createdBy, idempotency, connectionIds, admin, attachmentIds, model]: Parameters<
-                JobStore['createFollowUp']
-            >
-        ) {
-            if (await batchThreadHidden(ctx, parentId)) return 'batches_disabled';
-            return createFollowUpRow(ctx.sql, {
-                orgId: ctx.orgId,
-                parentId,
-                command,
-                createdBy,
-                idempotency,
-                connectionIds,
-                admin,
-                attachmentIds,
-                model,
-                githubApp: ctx.githubApp,
-            });
-        },
-
-        async bindConnection(id, input, userId) {
-            return bindConnectionRow(ctx.sql, { orgId: ctx.orgId, id, userId, ...input });
-        },
-
-        async dismissRequirement(id, provider, userId) {
-            return dismissRequirementRow(ctx.sql, { orgId: ctx.orgId, id, provider, userId });
-        },
-
-        async createRetry(id, createdBy, idempotency, admin) {
-            if (await batchThreadHidden(ctx, id)) return 'batches_disabled';
-            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin });
-        },
-
-        async editCommand(id, command, caller) {
-            return editJobCommand(ctx, id, command, caller);
-        },
-
-        async renameTask(id, rename) {
-            return renameTaskRow(ctx, id, rename);
-        },
-
-        async markDone(id, doneBy) {
-            return markJobDone(ctx, id, doneBy);
-        },
-
-        async closeMergedPr(repo, prNumber, deliveryId, mergedAt) {
-            return closeMergedPr(ctx, repo, prNumber, { deliveryId, ...(mergedAt ? { mergedAt } : {}) });
-        },
-
-        async answerQuestion(id, questionId, answers, answeredBy) {
-            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy });
-        },
-
-        async stop(id, stoppedBy) {
-            return stopJob(ctx, id, stoppedBy);
-        },
-
-        async interrupt(id, leaseToken, interruption) {
-            return interruptJob(ctx, id, leaseToken, interruption);
-        },
-        async suspend(id, leaseToken) {
-            return suspendJob(ctx, id, leaseToken);
-        },
-
-        async archiveThread(id, archivedBy) {
-            return archiveJobThread(ctx, id, archivedBy);
-        },
-
-        async unarchiveThread(id) {
-            return unarchiveJobThread(ctx, id);
-        },
-
-        async removeThread(id, removedBy) {
-            return removeJobThread(ctx, id, removedBy);
-        },
-
-        async cancelWait(id, cancelledBy, admin) {
-            return cancelThreadWait(ctx, id, cancelledBy, admin);
-        },
-
-        async pokeWait(id, pokedBy, admin) {
-            return pokeThreadWait(ctx, id, pokedBy, admin);
-        },
-
-        async reopen(id) {
-            return reopenJob(ctx, id);
-        },
-
-        async claimReclaim(worker, leaseSeconds) {
-            return claimReclaimRow(ctx, worker, leaseSeconds);
-        },
-
-        async ackReclaim(id, token) {
-            return ackReclaimRow(ctx, id, token);
-        },
-
-        async renewReclaim(id, token, leaseSeconds) {
-            return renewReclaimRow(ctx, id, token, leaseSeconds);
-        },
-
-        async thread(id) {
-            return threadOf(ctx, id);
-        },
-
-        async get(id) {
-            return getJob(ctx, id);
-        },
-
-        async taskJobIds(id) {
-            return taskJobIdsOf(ctx, id);
-        },
-
-        async activityRecords(jobIds) {
-            return activityRecordsOf(ctx, jobIds);
-        },
-
-        async waitForSettle(id, timeoutMs, signal) {
-            return waitForSettleOf(ctx, id, timeoutMs, signal);
-        },
-
-        async list(filter) {
-            return listJobs(ctx, filter);
-        },
-
-        async listTasks(filters) {
-            return listTasksOf(ctx, filters);
-        },
-    };
 }

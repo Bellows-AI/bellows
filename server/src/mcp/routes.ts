@@ -1,6 +1,6 @@
 import { createMcpHandler, type AuthInfo, type McpServer } from '@modelcontextprotocol/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { CONTENT_TYPE_HEADER, ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { createBridge } from './bridge.js';
 import type { McpToolMetrics } from './registry.js';
 import { callerOfAuthInfo, createBoardMcpServer, type BoardMcpContext } from './server.js';

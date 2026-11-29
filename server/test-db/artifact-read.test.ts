@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { readPage } from '../src/artifacts/artifact-read.js';
-import { createArtifactStore } from '../src/artifacts/artifact-store.js';
+import { readPage } from '../src/db/artifact-read.js';
+import { createArtifactStore } from '../src/db/artifact-store.js';
 import { chunkKey, type StreamRef } from '../src/artifacts/keys.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

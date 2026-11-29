@@ -1,4 +1,4 @@
-import type { AttachmentMeta, ExecutorScope, GateResult, JobMode, TaskTitleOrigin } from '@factory-ai/core';
+import type { AttachmentMeta, ExecutorScope, GateResult, JobMode, TaskTitleOrigin } from '@factory-ai/core/contract';
 import { usePoll } from './usePoll.js';
 
 /**

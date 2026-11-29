@@ -1,4 +1,4 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../src/api/useJobs.js';
 import type { TaskNavigation, TaskSummary } from '../src/api/useTasks.js';

@@ -2,7 +2,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

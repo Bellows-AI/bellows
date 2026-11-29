@@ -2,16 +2,29 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, oauthConnection, testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
+import { mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * An org admin acts on another member's task: the row's `created_by` is the actor, the thread root's
@@ -21,8 +34,8 @@ import { testSecretDeps } from './env-secrets-harness.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
-let otherOrgStore: JobStore;
+let store: JobSlices;
+let otherOrgStore: JobSlices;
 let prs: ReturnType<typeof createPrLifecycleStore>;
 /** The targets the env resolver was asked for, newest last. */
 const envTargets: { userId: string | null; repo: string | null }[] = [];
@@ -60,7 +73,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = createJobStore({
+    store = jobStoreOf({
         sql,
         orgId: ORG,
         prs,
@@ -73,7 +86,7 @@ beforeAll(async () => {
             },
         },
     });
-    otherOrgStore = createJobStore({ sql, orgId: OTHER_ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 /** The organization's provider connection every executor in a test selects; the reset empties the table. */

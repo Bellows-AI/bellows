@@ -1,8 +1,12 @@
-import { MEMBER_ROLE } from '@factory-ai/core';
+import { MEMBER_ROLE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { classOf, roleOf } from '../src/auth/route-class.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { buildAuthApp } from './harness-settings.js';
+import { classOf, roleOf } from '../src/route-class.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 
 /**
@@ -17,7 +21,7 @@ async function boot() {
     const member = auth.seedMember('test-org', 'octocat');
     const other = auth.seedMember('test-org', 'hubot');
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildAuthApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth,

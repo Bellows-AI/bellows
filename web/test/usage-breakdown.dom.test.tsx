@@ -1,5 +1,5 @@
-import { emptyBlock } from '@factory-ai/core';
-import type { UsageBlock } from '@factory-ai/core';
+import { emptyBlock } from '@factory-ai/core/usage';
+import type { UsageBlock } from '@factory-ai/core/usage';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { UsageBreakdown } from '../src/components/usage/UsageBreakdown.js';

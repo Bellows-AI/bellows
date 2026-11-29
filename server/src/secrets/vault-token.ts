@@ -1,5 +1,5 @@
 import { readFile as readFileFromDisk } from 'node:fs/promises';
-import { JSON_HEADERS } from '@factory-ai/core';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import { type ProviderHttp, MIN_DISPATCH_MS, awaitWithin } from './provider-http.js';
 import { type FaultVerdict, ProviderFault } from './secret-payloads.js';
 import { classifyAnswer } from './vault-answer.js';

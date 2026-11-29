@@ -1,7 +1,12 @@
 import { waitAdvisoryXactLock } from './pool.js';
 import { createHash } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
-import { isReservedSkillName, type SkillRequirements, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core';
+import {
+    isReservedSkillName,
+    type SkillRequirements,
+    SKILL_NAME,
+    SKILL_NAME_LIMIT,
+} from '@factory-ai/core/integrations';
 import type { ObjectStore } from '../artifacts/object-store.js';
 import type { SkillBundle } from '../skills/skill-bundle.js';
 import { fencedPut } from './object-write-fence.js';

@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, stackClaudeCodeEnv } from '@factory-ai/core';
+import { CLAUDE_CODE, stackClaudeCodeEnv } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { recordAudit, userActor } from './audit-log.js';
 import type { SecretDiagnostic, SecretRef, SecretStore, SecretVersion } from '../secrets/secret-store.js';

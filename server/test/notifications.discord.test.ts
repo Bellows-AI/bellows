@@ -1,4 +1,9 @@
-import { isSendResult, type NotificationEvent, type NotificationKind, notificationEventOf } from '@factory-ai/core';
+import {
+    isSendResult,
+    type NotificationEvent,
+    type NotificationKind,
+    notificationEventOf,
+} from '@factory-ai/core/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createConnectorRegistry, deliver } from '../src/notifications/connector.js';
 import { createDiscordConnector, embedOf } from '../src/notifications/discord.js';

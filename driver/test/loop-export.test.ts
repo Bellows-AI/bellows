@@ -7,8 +7,8 @@ import {
     createVolumeExportOpener,
     drainTranscriptExport,
     newExportRun,
-    VOLUME_EXPORT_CAUSE,
 } from '../src/loop/loop-export.js';
+import { VOLUME_EXPORT_CAUSE } from '../src/transcript/transcript-export.js';
 import { killAgent, newJobState } from '../src/loop/loop-attempt.js';
 import type { AttemptCtx, LoopRuntime } from '../src/loop/loop-types.js';
 import type { RunOutcome } from '../src/runner.js';

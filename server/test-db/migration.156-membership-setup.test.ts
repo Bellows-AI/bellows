@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 
 /**
  * 156 records onboarding setup state on `org_membership`: a membership that exists when it ships is an existing member

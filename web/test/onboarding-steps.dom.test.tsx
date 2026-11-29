@@ -2,7 +2,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Session } from '../src/api/useSession.js';
-import { renderApp, stubFetch, type FetchCall } from './dom.js';
+import { renderApp } from './dom-app.js';
+import { stubFetch, type FetchCall } from './dom.js';
 import { memberSession } from './fixtures.js';
 
 /**

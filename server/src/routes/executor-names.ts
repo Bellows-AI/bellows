@@ -1,4 +1,4 @@
-import { ConfigDepthError, type ReferencedName, referencedNames, type UsedName } from '@factory-ai/core';
+import { ConfigDepthError, type ReferencedName, referencedNames, type UsedName } from '@factory-ai/core/contract';
 import type { EnvVarStore } from '../db/env-var-store.js';
 import type { ProviderConnectionStore } from '../db/provider-connection-store.js';
 

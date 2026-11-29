@@ -1,4 +1,4 @@
-import { selectedBy } from '@factory-ai/core';
+import { selectedBy } from '@factory-ai/core/integrations';
 import type { Sql, TransactionSql } from 'postgres';
 import { skillCatalog } from '../../skills.js';
 import { bindingsOf, requirementsOf } from '../connection-bindings.js';

@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { githubAuth, harness, memoryAuthStore, memoryUserExecutorStore, signedIn } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import type { ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
 import {
@@ -11,6 +14,10 @@ import {
     HTTP_UNPROCESSABLE,
     trackApps,
 } from './helpers-http.js';
+import { registerWorkspaceArea } from '../src/areas/executors.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerWorkspaceArea]);
 
 /** Offline: the member's executor profiles over the in-memory store; the board has no workspace configuration. */
 
@@ -164,17 +171,20 @@ describe('the retired checkout routes', () => {
     it.each([
         ['PUT', '/api/workspace/repos'],
         ['DELETE', '/api/workspace/repos/acme/web'],
-    ] as const)('%s %s is not a route', async (method, url) => {
-        const { app, cookie } = await boot();
-        const response = await app.inject({
-            method,
-            url,
-            headers: { cookie },
-            ...(method === 'PUT' ? { payload: { repos: [] } } : {}),
-        });
+    ] as const)(
+        '%s %s is not among the workspace routes (the app-wide route snapshot pins its absence)',
+        async (method, url) => {
+            const { app, cookie } = await boot();
+            const response = await app.inject({
+                method,
+                url,
+                headers: { cookie },
+                ...(method === 'PUT' ? { payload: { repos: [] } } : {}),
+            });
 
-        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
-    });
+            expect(response.statusCode).toBe(HTTP_NOT_FOUND);
+        }
+    );
 });
 
 const putExecutors = (app: FastifyInstance, cookie: string, executors: unknown) =>

@@ -15,7 +15,7 @@ import {
     READ_NOT_FOUND,
     TASK_NO_PR,
     TASK_SUCCEEDED,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import type { TransactionSql } from 'postgres';
 import { OBSERVED_ATTENTION } from './batch-store-observed.js';
 import { ACCEPTANCE_PR_MERGED, DECISION_ADVANCE } from './batch-store-types.js';

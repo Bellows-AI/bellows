@@ -1,11 +1,15 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SkillDoor, StoredSkill } from '../src/api/skills.js';
 import { RUNTIME_PRECEDENCE_NOTE } from '../src/pages/SettingsSkillsPage.js';
-import { renderApp, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
+import { SettingsSkillsPage } from '../src/pages/SettingsSkillsPage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'skills', element: <SettingsSkillsPage /> }))]);
 
 /**
  * The Skills settings page mounted on its real route over a stubbed board: the My workspace and
@@ -129,7 +133,7 @@ describe('the Skills page', () => {
 
     it('lives at /settings/skills with one h1, the settings eyebrow and a nav entry after Providers and executors', async () => {
         mount(ADMIN_ROLE, store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         expect(await screen.findByRole('heading', { level: 1, name: 'Skills' })).toBeTruthy();
         expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -140,7 +144,7 @@ describe('the Skills page', () => {
 
     it('About skills states the runtime limit verbatim, and the strip says which skill wins', async () => {
         mount(ADMIN_ROLE, store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const about = (await screen.findByText('About skills')).closest('details')!;
         expect(about.textContent).toContain(RUNTIME_PRECEDENCE_NOTE);
@@ -155,7 +159,7 @@ describe('the Skills page', () => {
 
     it('lists My workspace then Organization, each with a count, exactly the mock columns (no Needs)', async () => {
         mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')], workspace: [skill('workspace', 'my-style')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const headings = (await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent);
         expect(headings.indexOf('My workspace1')).toBeLessThan(headings.indexOf('Organization1'));
@@ -174,7 +178,7 @@ describe('the Skills page', () => {
     it('the version cell is sha · date with no author; View shows "by <login>"', async () => {
         const user = userEvent.setup();
         mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const row = await org.findByRole('row', { name: /db-migrations/ });
@@ -190,7 +194,7 @@ describe('the Skills page', () => {
 
     it('a member sees Organization read-only: disabled switch, View only, no Edit and no New', async () => {
         mount(MEMBER_ROLE, store({ org: [skill('org', 'db-migrations')], workspace: [skill('workspace', 'mine')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const row = await org.findByRole('row', { name: /db-migrations/ });
@@ -214,7 +218,7 @@ describe('the Skills page', () => {
                 ? { status: 503, body: { error: 'down' } }
                 : skillsRoutes(store({ org: [skill('org', 'db-migrations')] }))(call)
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         await org.findByRole('row', { name: /db-migrations/ });
@@ -225,7 +229,7 @@ describe('the Skills page', () => {
     it('an admin sees the writer actions, and Promote only on a workspace row', async () => {
         const user = userEvent.setup();
         mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')], workspace: [skill('workspace', 'mine')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         expect(await org.findByRole('button', { name: /Upload \.zip/ })).toBeTruthy();
@@ -259,7 +263,7 @@ describe('the Skills page', () => {
     it('a member has no Promote in their workspace menu', async () => {
         const user = userEvent.setup();
         mount(MEMBER_ROLE, store({ workspace: [skill('workspace', 'mine')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         await user.click(await mine.findByRole('button', { name: 'Actions for mine' }));
@@ -271,7 +275,7 @@ describe('the Skills page', () => {
 
     it('a failed workspace read is an alert, never "No skills yet"; Organization still lists', async () => {
         mount(ADMIN_ROLE, store({ failing: ['workspace'], org: [skill('org', 'db-migrations')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         const alert = await mine.findByRole('alert');
@@ -283,7 +287,7 @@ describe('the Skills page', () => {
 
     it('a confirmed empty list says "No skills yet"', async () => {
         mount(ADMIN_ROLE, store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         expect(await org.findByText('No skills yet.')).toBeTruthy();
@@ -297,7 +301,7 @@ describe('the Skills page', () => {
                 workspace: [skill('workspace', 'release-notes')],
             })
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const shadowed = await org.findByRole('row', { name: /release-notes/ });
@@ -318,7 +322,7 @@ describe('the Skills page', () => {
                 workspace: [skill('workspace', 'release-notes', { enabled: false })],
             })
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const row = await org.findByRole('row', { name: /release-notes/ });
@@ -329,7 +333,7 @@ describe('the Skills page', () => {
     it('Delete asks before any DELETE is sent, and a confirmed one re-reads the list', async () => {
         const user = userEvent.setup();
         const calls = mount(ADMIN_ROLE, store({ org: [skill('org', 'db-migrations')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         await org.findByRole('row', { name: /db-migrations/ });
@@ -353,7 +357,7 @@ describe('the Skills page', () => {
     it('Promote confirms, moves the row to the organization and re-reads both lists', async () => {
         const user = userEvent.setup();
         const calls = mount(ADMIN_ROLE, store({ workspace: [skill('workspace', 'mine')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         await mine.findByRole('row', { name: /mine/ });
@@ -375,7 +379,7 @@ describe('the Skills page', () => {
             ADMIN_ROLE,
             store({ org: [skill('org', 'release-notes')], workspace: [skill('workspace', 'release-notes')] })
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         await mine.findByRole('row', { name: /release-notes/ });
@@ -394,7 +398,7 @@ describe('the Skills page', () => {
             body: { error: 'An organization skill already has this name', code: 'NAME_TAKEN' },
         };
         mount(ADMIN_ROLE, data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         await mine.findByRole('row', { name: /mine/ });
@@ -409,7 +413,7 @@ describe('the Skills page', () => {
         const user = userEvent.setup();
         const data = store({ org: [skill('org', 'db-migrations')] });
         const calls = mount(ADMIN_ROLE, data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         await user.click(await org.findByRole('switch', { name: 'Enable db-migrations' }));
@@ -425,7 +429,7 @@ describe('the Skills page', () => {
         const user = userEvent.setup();
         const data = store({ org: [skill('org', 'db-migrations')] });
         const calls = mount(ADMIN_ROLE, data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const org = await panelOf(/^Organization/);
         const toggle = await org.findByRole('switch', { name: 'Enable db-migrations' });

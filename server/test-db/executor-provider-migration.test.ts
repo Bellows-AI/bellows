@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { SubscriptionTokenPolicy } from '@factory-ai/core';
+import type { SubscriptionTokenPolicy } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import { mintCredentials, sealAll } from '../src/db/executor-credentials.js';
 import { migrateExecutorProviders } from '../src/db/executor-provider-migration.js';
@@ -8,7 +8,8 @@ import type { SecretStore } from '../src/secrets/secret-store.js';
 import { ExecutorConnectionRefusedError, MIGRATION_PENDING_MESSAGE } from '../src/db/executor-connection-selection.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { faultySecrets, seedEncryptedRow, spySecrets, testSecretStore } from './env-secrets-harness.js';
-import { testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

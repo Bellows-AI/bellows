@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { UserRef } from '@factory-ai/core';
-import {
-    TEST_REPO,
-    githubAuth,
-    harness,
-    memoryAuthStore,
-    signedIn,
-    stubTelemetryClient,
-    usageFactsOf,
-} from './helpers.js';
+import type { UserRef } from '@factory-ai/core/contract';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { TEST_REPO, githubAuth } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { usageFactsOf } from './helpers-usage.js';
 import { HTTP_BAD_REQUEST, trackApps } from './helpers-http.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerStatsArea]);
 
 const track = trackApps();
 

@@ -1,9 +1,9 @@
-import { createJiraIntegration, type FetchLike, JIRA_OPERATIONS, runOperation } from '@factory-ai/core';
+import { createJiraIntegration, type FetchLike, JIRA_OPERATIONS, runOperation } from '@factory-ai/core/integrations';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { recoverIntegrations } from '../src/integrations/integration-recovery.js';
 import { type FakeAtlassian, startFakeAtlassian } from '../test/fake-atlassian.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { bindConnections, newRoot } from './integration-store-faults.js';
 import { begin, connectionsOf, grantsOf, jiraRuntime, newTag, refreshCalls, resolveAs, script } from './jira-rig.js';

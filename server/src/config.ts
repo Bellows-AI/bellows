@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core';
+import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';

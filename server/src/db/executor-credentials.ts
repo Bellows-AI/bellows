@@ -1,4 +1,4 @@
-import { credentialsIn, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core';
+import { credentialsIn, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type {
     SecretDiagnostic,

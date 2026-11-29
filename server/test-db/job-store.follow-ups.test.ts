@@ -1,26 +1,40 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql, TransactionSql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
-import {
-    expectStillLocked,
-    expireLease,
-    holdLock,
-    mustCreate,
-    randomGithubId,
-    spendInterruptionBudget,
-    testOrg,
-} from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expectStillLocked, holdLock } from './fixtures-locks.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { reclaimMethods } from '../src/db/jobs/job-store-reclaims.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        reclaimMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 /** A second store on the same pool, bound to a different org. Only the org guard uses it. */
-let otherOrgStore: JobStore;
+let otherOrgStore: JobSlices;
 
 const ORG = testOrg();
 const OTHER_ORG = testOrg();
@@ -43,8 +57,8 @@ const db = useTestDb({ max: 8, orgs: [ORG] });
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    otherOrgStore = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    otherOrgStore = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
 /**
@@ -72,7 +86,7 @@ const mustFollowUp = (root: string, command: string, userId: string | null): Pro
     });
 
 /** Reads the stamped moment off a markDone answer, refusing the refusal strings. */
-const doneAt = (result: Awaited<ReturnType<JobStore['markDone']>>): string => {
+const doneAt = (result: Awaited<ReturnType<JobSlices['markDone']>>): string => {
     if (typeof result === 'string') throw new Error(`markDone refused: ${result}`);
     return result.doneAt;
 };

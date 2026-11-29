@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import { CLOUD, type DeploymentMode } from '@factory-ai/core';
+import { CLOUD, type DeploymentMode } from '@factory-ai/core/contract';
 
 /**
  * Where artifacts live (docs/configuration.md). Environment only, parsed by `loadConfig` like the

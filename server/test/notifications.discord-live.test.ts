@@ -1,4 +1,4 @@
-import { NOTIFICATION_KINDS, type NotificationKind, notificationEventOf } from '@factory-ai/core';
+import { NOTIFICATION_KINDS, type NotificationKind, notificationEventOf } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { createDiscordConnector } from '../src/notifications/discord.js';
 

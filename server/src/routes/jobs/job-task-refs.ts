@@ -1,7 +1,7 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import { bad } from '../helpers.js';
-import { parseConnectionIds } from '../connections.js';
+import { parseConnectionIds } from '../../connection-ids.js';
 import { validateAttachmentsField } from './job-field-validation.js';
 
 /**

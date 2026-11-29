@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
 import { gitHardenScript } from '../src/container-scripts.js';
-import { supervisorLiterals } from '../src/supervisor-plan.js';
+import { supervisorLiterals } from '../src/supervisor/supervisor-plan.js';
 import { SUPERVISOR_ENV } from '../src/supervisor-contract.js';
 import { boardJob } from './fixtures/board-job.js';
 import { readRepoFile } from './fixtures/repo-files.js';

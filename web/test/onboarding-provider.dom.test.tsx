@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { renderApp, stubFetch } from './dom.js';
+import { stubFetch } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { board, orgConfigRead, orgDefault, setupCalls, verifyCalls } from './provider-fixtures.js';
 import { next } from './wizard-steps.js';
 
@@ -20,7 +21,7 @@ const PATH = '/onboarding/provider?returnTo=%2F';
 /** A board whose `/api/auth/me` answers 500. */
 const stubFetchSessionDown = () => stubFetch((call) => (call.url === '/api/auth/me' ? { status: 500 } : undefined));
 
-const mount = () => renderApp(PATH);
+const mount = () => renderProviderPage(PATH);
 /** The API key field, moving to the Connection step first when it is not shown yet. */
 const keyInput = async () => {
     const shown = screen.queryByLabelText('API key');

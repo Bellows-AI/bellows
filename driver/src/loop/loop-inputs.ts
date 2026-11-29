@@ -1,7 +1,7 @@
 import type { BoardJob, ReviewClaim } from '../board/board.js';
 import { inputDelivery, SKILLS_DELIVERY, skillDelivery } from '../input-control.js';
 import { hasSkills } from '../skill-inputs.js';
-import { hasInputs, TASK_DELIVERY } from '../task-inputs.js';
+import { hasInputs, TASK_DELIVERY } from '../supervisor/task-inputs.js';
 import type { LoopRuntime } from './loop-types.js';
 
 /**

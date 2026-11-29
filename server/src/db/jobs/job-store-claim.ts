@@ -4,9 +4,8 @@
  * claim/ack pair. See docs/jobs.md for the lease protocol and docs/workflows.md for the publish flag.
  */
 
-import { OBJECTIVE_MODE, type JobMode, subscriptionTokenAllowed } from '@factory-ai/core';
-import { providerUnavailable } from './job-store-provider-wait.js';
-import { type ClaimConnections, claimConnectionsInTx, rowHeld } from './job-store-connections.js';
+import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
+import { type ClaimConnections, claimConnectionsInTx, heldByProvider, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';
 import type { ServiceSpec } from '../../workspace/bellows-services.js';
@@ -33,15 +32,10 @@ import { inBoardSpan } from '../../board-span.js';
 import { startAcquire } from './job-store-claim-probe.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
 import { recordExecution } from './job-store-provenance.js';
-import type {
-    Claim,
-    ClaimHelperPlan,
-    CreateJobStoreDeps,
-    JobStore,
-    JobStoreContext,
-    JobStorePrs,
-    ReviewerSpec,
-} from './job-store-types.js';
+import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
+import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
+import type { JobStore } from './job-store-types.js';
+import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimCandidateRow, withClaimAttachments } from './job-store-claim-row.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
@@ -249,7 +243,6 @@ async function reserveCandidate(
     takeoverOnly: boolean
 ): Promise<ReservedCandidate | null> {
     const { sql, orgId, admission, batches, deploymentMode } = ctx;
-    const subscriptionAllowed = subscriptionTokenAllowed(ctx, orgId);
     const { sameThreadRunning, recovering, baseBranch } = claimRules(ctx);
     const full = await fullScope(sql, admission, orgId);
     if (full === 'global') refusal.global = true;
@@ -279,10 +272,7 @@ async function reserveCandidate(
               and not (j.status = 'queued' and exists (
                   select 1 from job_integration_requirement q
                   where q.org_id = j.org_id and q.root_job_id = j.root_job_id and q.satisfied_at is null
-              ))
-              -- A queued task whose executor's provider cannot run (deactivated, not allowed) waits, unreserved and with
-              -- its attempts unchanged; a running row (a takeover) finishes.
-              and not ${providerUnavailable(sql, 'j', subscriptionAllowed)}
+              )) and not ${heldByProvider(ctx, sql, 'j')} -- a provider that cannot run holds a queued task: unreserved, attempts unchanged
               -- Only an active org's rows (cloud; a missing org row is not active), a takeover included: a suspended
               -- org's attempts are handed back resumably (the heartbeat's release) and wait for its reactivation.
               and ${activeOrgOf(sql, deploymentMode, 'j')}
@@ -987,5 +977,16 @@ export function buildClaimResult(
         ...(publish !== undefined ? { publish } : {}),
         ...(agent === false ? { agent } : {}),
         ...(helperPlans !== undefined ? { helperPlans } : {}),
+    };
+}
+
+/** The claim slice of the store: the worker's claim, stamped with the organization's key when it has one. */
+export function claimMethods(ctx: JobStoreContext): JobClaimStore {
+    return {
+        async claim(worker, leaseSeconds, options) {
+            const claimed = await claimJob(ctx, worker, leaseSeconds, options);
+            // The organization's key, bound where the org is: the same on every claim of the org (`auth/org-key.ts`).
+            return claimed && ctx.orgKey ? { ...claimed, orgKey: ctx.orgKey } : claimed;
+        },
     };
 }

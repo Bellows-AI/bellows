@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSession } from '../api/useSession.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
-import { SetupStepper } from '../components/SetupStepper.js';
+import { SetupStepper } from './SetupStepper.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { setupContext, type SetupPlace } from './steps.js';
 

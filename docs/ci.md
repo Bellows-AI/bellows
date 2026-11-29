@@ -11,7 +11,7 @@ token, and `core/test/ci-workflows.test.ts` pins every claim below.
 | Release command: refuses unless main's CI run for HEAD is green; patch bump (`--minor`: `X.(Y+1).0`), version-only commit, tag, atomic push; `--rc` tags HEAD `vX.Y.Z-rc`, `-rc-2`, … and pushes only the tag | `scripts/release.sh`, `VERSION` | `core/test/release-script.test.ts` |
 | Release images; separate core/server/web compilation stages and source-only build inputs | `docker/Dockerfile`, `docker/driver.Dockerfile`, `docker/{claude,opencode}-executor/`, `docker/executor-common/` | `driver/test/executor-images.test.ts`, `driver/test/compose.test.ts` |
 | Dev runner image: what `.bellows.yaml` gates run in (docker CLI, compose, buildx, helm, jq, psql, chromium libraries), each download pinned by version and per-arch sha256, released with the others | `docker/dev-runner/Dockerfile`, `.github/workflows/release-image.yml` | `driver/test/dev-runner-image.test.ts`, `core/test/release-dev-runner.test.ts` |
-| Merge queue: `merge_group` runs `validate` and `test-db` (never `e2e`); red-main alert: `notify-red-main` opens or comments on one `CI is red on main` issue via `github.token` | `.github/workflows/ci.yml` | `core/test/ci-workflows.test.ts` |
+| Merge queue: `merge_group` runs `validate` and `test-db` (never `e2e`); red-main alert: `notify-red-main` (a red push to main or nightly run) opens or comments on one `CI is red on main` issue | `.github/workflows/ci.yml` | `core/test/ci-workflows.test.ts` |
 | Browser-lane databases and ports | `e2e/reset-db.mjs`, `playwright.config.ts` | `core/test/e2e-config.test.ts` |
 | Postgres mirror: the compose pin copied from `mirror.gcr.io` to `ghcr.io/bellows-ai/postgres:17`, weekly and on demand | `.github/workflows/mirror-images.yml` | `core/test/ci-workflows.test.ts` |
 | Dockerd mirror: the chart's `runner.docker.image` copied by its pinned digest from `mirror.gcr.io` to `ghcr.io/bellows-ai/docker:<tag>` and checked against the pin, weekly and on demand, so a `global.imageRegistry` install pulls it | `.github/workflows/mirror-images.yml` (`dind`), `charts/factory/values.yaml` | `core/test/ci-workflows.test.ts` |
@@ -22,7 +22,13 @@ token, and `core/test/ci-workflows.test.ts` pins every claim below.
 ## Invariants
 
 - **`npm run build` precedes `npm test`**, so a broken `core/dist` reports as a build failure; `npm run typecheck` follows, covering every `*/tsconfig.test.json` and `e2e/`. `core/test/typecheck-coverage.test.ts`.
-- **`validate` and `test-db` run on every pull request to `main` or a `project-*` branch**; the `test-db` job runs `npm run test:db`, beside `validate`, against a `postgres:17` service whose database ends `_test` — the only coverage the SQL and the migrations have. It also runs a `moto` AWS emulator and a dev-mode `vault` (GHCR mirrors of the compose pins, `mirror-images.yml`) with `SECRETS_TEST_REQUIRE_AWS=1` and `SECRETS_TEST_REQUIRE_VAULT=1`, so an unreachable provider fails the job instead of skipping the external-store suites. `.github/workflows/ci.yml`, `core/test/ci-workflows.test.ts`.
+- **A pull request runs the selection; every other trigger runs the full suites.** `validate` runs `npm run test:changed`
+  and `test-db` runs `npm run test:changed -- --db`, with `TEST_CHANGED_BASE=origin/<base_ref>` and `fetch-depth: 0`: a
+  shallow clone makes `git merge-base` fail the job, never select nothing. A path the selector cannot map runs
+  everything, `--db` included. A push to `main`, `merge_group`, `workflow_call` (release) and the nightly `schedule`
+  run `npm test` and `npm run test:db`; a red push or nightly run alerts. A `schedule` runs only from the default
+  branch. `core/test/ci-workflows.test.ts`, `core/test/test-changed.test.ts`.
+- **`validate` and `test-db` run on every pull request to `main` or a `project-*` branch**; the `test-db` job runs the DB suites, beside `validate`, against a `postgres:17` service whose database ends `_test` — the only coverage the SQL and the migrations have. It also runs a `moto` AWS emulator and a dev-mode `vault` (GHCR mirrors of the compose pins, `mirror-images.yml`) with `SECRETS_TEST_REQUIRE_AWS=1` and `SECRETS_TEST_REQUIRE_VAULT=1`, so an unreachable provider fails the job instead of skipping the external-store suites. `.github/workflows/ci.yml`, `core/test/ci-workflows.test.ts`.
 - **The `e2e` job runs only on a push to `main`**, with a `postgres:17` service, `factory_e2e` and `factory_auth_e2e` created by hand (`e2e/reset-db.mjs` truncates but never creates), and chromium.
 - **The merge queue is a repository setting**: until it is on, `merge_group` is inert. `notify-red-main` holds `issues: write` only.
 - **A push to `main` that changes only `VERSION` skips CI; its tag still validates** through the `workflow_call` `release-image.yml` makes. No release commit carries `[skip ci]`.
@@ -43,3 +49,7 @@ token, and `core/test/ci-workflows.test.ts` pins every claim below.
 - CI cannot pull `ghcr.io/bellows-ai/postgres:17` until `mirror-images.yml` has run once; a fork pull request reads it only while the package grants this repository access.
 - `driver/test/executor-images.test.ts` and `driver/test/review-reply-script.test.ts` spawn real processes and can time out on a contended runner; re-run the job.
 - No lane runs a real cloud cluster ([eks-runbook.md](eks-runbook.md)); pull-request CI runs only the offline chart phase of `npm run test:k8s`, and the kind and docker lanes run nightly. The nightly docker lane leaves out the compose-driver and question-round-trip phases of `scripts/test-jobs.sh`: on ubuntu-latest 9 checks need host networking to reach the loopback-only open board ([executor-testing.md](executor-testing.md)).
+- **A migration runs the whole DB suite; it is not mapped to the suites of the tables it touches.** Measured at 03aef6eb
+  over the last 200 commits: 114 of the 181 migrations changed carry a view, policy, trigger, function, foreign key or
+  grant, and every suite's template database runs all of them (`server/test-db/harness.ts`). `DB_FULL` in
+  `scripts/test-changed.mjs` stays.

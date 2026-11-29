@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { request } from './request.js';
 import type { AuthorRef } from './useJobs.js';
 

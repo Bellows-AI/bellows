@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-} from './helpers.js';
+import { registerProviderSetupArea } from '../src/areas/provider-setup.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import type { ProviderSetupStore, SetupCommand } from '../src/db/provider-setup-store.js';
+import { forAreas } from './helpers-harness-area.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
+
+const { buildApp } = forAreas([registerProviderSetupArea]);
 
 /** Offline: a rotation's base URL on `POST /api/provider-connections/setup`: absent leaves the connection's endpoint in place. */
 const track = trackApps();

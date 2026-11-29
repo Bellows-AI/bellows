@@ -1,8 +1,9 @@
-import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderApp, stubFetch } from './dom.js';
+import { stubFetch } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
 
 /**
@@ -48,7 +49,7 @@ describe('the providers page list', () => {
         const board = twoProviders();
         board.providerConnections.push(custom);
         stubFetch(boardHandler(board));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const anthropic = await card('Anthropic');
         expect(within(anthropic).getByRole('row', { name: /Claude Code · Sonnet/ })).toBeTruthy();
@@ -66,7 +67,7 @@ describe('the providers page list', () => {
     it('filters by scope: Organization hides personal providers, Personal hides organization ones', async () => {
         stubFetch(boardHandler(twoProviders()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await card('Anthropic');
         await card('My OpenAI');
 
@@ -86,7 +87,7 @@ describe('the providers page list', () => {
         board.connectionModels[board.providerConnections[0]!.id] = { state: 'listed', models: ['claude-sonnet-5-5'] };
         stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'provider Anthropic', 'Show models');
@@ -102,7 +103,7 @@ describe('the defaults strip', () => {
         board.myDefaultId = board.executors[0]!.id;
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const mine = await screen.findByRole('group', { name: 'Your default' });
         expect(within(mine).getByText('OpenCode · GPT-5.1')).toBeTruthy();
@@ -124,7 +125,7 @@ describe('the defaults strip', () => {
         const board = twoProviders();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'executor Claude Code · Opus', 'Make organization default');
@@ -146,7 +147,7 @@ describe('a member', () => {
         const board = twoProviders({ role: MEMBER_ROLE });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         expect(within(anthropic).queryByRole('button', { name: 'Edit' })).toBeNull();
@@ -184,7 +185,7 @@ describe('an unusable default', () => {
                 };
             })
         );
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         expect((await screen.findByRole('alert')).textContent).toMatch(
             /is suspended: a task that names no executor is refused until you resume it/
         );
@@ -197,7 +198,7 @@ describe('a member pinning the organization default', () => {
         const sonnet = board.orgExecutors[0]!;
         stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         // Before: the organization default is only the fallback.
@@ -226,7 +227,7 @@ describe('models', () => {
         const board = twoProviders({ role: MEMBER_ROLE });
         board.orgExecutors[0]!.config = { model: 'claude-sonnet-5-5' };
         const calls = stubFetch(boardHandler(board));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
         expect(
             within(within(anthropic).getByRole('row', { name: /Sonnet/ })).getByText('claude-sonnet-5-5')
@@ -244,7 +245,7 @@ describe('removing', () => {
         const board = twoProviders();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'executor Claude Code · Sonnet', 'Remove');
@@ -269,7 +270,7 @@ describe('removing', () => {
             })
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'executor Claude Code · Opus', 'Remove');
@@ -309,7 +310,7 @@ describe('removing', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const spare = await card('Hidden use');
 
         await menuItem(user, spare, 'provider Hidden use', 'Remove');
@@ -327,7 +328,7 @@ describe('removing', () => {
         board.providerConnections.push(empty);
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const spare = await card('Spare');
 
         await menuItem(user, spare, 'provider Spare', 'Remove');
@@ -343,7 +344,7 @@ describe('removing', () => {
         const board = twoProviders();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'provider Anthropic', 'Remove');
@@ -367,7 +368,7 @@ describe('reads that are not answers', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         await screen.findByText(/unavailable/i);
         expect(screen.queryByText('No providers yet')).toBeNull();
@@ -378,7 +379,7 @@ describe('reads that are not answers', () => {
 
     it('shows the empty state only for two confirmed empty lists, with Add provider', async () => {
         stubFetch(boardHandler(settingsBoard()));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         expect(await screen.findByText('No providers yet')).toBeTruthy();
         expect(screen.getAllByRole('button', { name: 'Add provider' }).length).toBeGreaterThan(0);
     });
@@ -391,7 +392,7 @@ describe('reads that are not answers', () => {
             suspendedReason: 'Its provider could not be chosen.',
         };
         stubFetch(boardHandler(settingsBoard({ executors: [stray] })));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const group = await screen.findByRole('region', { name: 'Needs a provider' });
         expect(within(group).getByText(/Its provider could not be chosen/)).toBeTruthy();
         expect(screen.queryByText('No providers yet')).toBeNull();
@@ -401,7 +402,7 @@ describe('reads that are not answers', () => {
 describe('the admin’s view', () => {
     it('shows Edit on organization rows', async () => {
         stubFetch(boardHandler(twoProviders({ role: ADMIN_ROLE })));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
         expect(
             within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByRole('button', {

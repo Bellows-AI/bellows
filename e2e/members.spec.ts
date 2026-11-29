@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { IDP_PORT } from '../playwright.config.js';
 import { setRole } from './roles.js';

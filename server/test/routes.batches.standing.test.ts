@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildBatchesApp } from './harness-settings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    jobStoreSlice,
-    memoryAuthStore,
-    memoryBatchStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { memoryBatchStore } from './helpers-batch-store.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_OK, trackApps } from './helpers-http.js';
 
 /**
@@ -56,7 +52,7 @@ async function setup() {
             error: null,
         }),
     };
-    const app = await buildApp({
+    const app = await buildBatchesApp({
         config,
         orgs: staticRegistry({
             config,

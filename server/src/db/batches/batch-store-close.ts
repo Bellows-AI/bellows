@@ -1,4 +1,4 @@
-import { holdsSlot, isAccepted, TASK_CANCELLED, TASK_NO_PR } from '@factory-ai/core';
+import { holdsSlot, isAccepted, TASK_CANCELLED, TASK_NO_PR } from '@factory-ai/core/batch';
 import { lockBatch, reconcileBatch, type ScheduleDeps } from './batch-store-schedule.js';
 import type { BatchTaskClosed } from './batch-store-types.js';
 

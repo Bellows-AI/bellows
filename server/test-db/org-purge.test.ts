@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DeploymentMode } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import { chunkKey } from '../src/artifacts/keys.js';
@@ -18,7 +18,8 @@ import { createSecretRepo } from '../src/secrets/postgres-secret-repo.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import { type PayloadStore, ProviderFault } from '../src/secrets/secret-payloads.js';
 import type { SecretIdentity, SecretRef } from '../src/secrets/secret-store.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 

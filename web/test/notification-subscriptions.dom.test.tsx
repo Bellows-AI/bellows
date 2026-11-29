@@ -1,4 +1,4 @@
-import { MEMBER_ROLE } from '@factory-ai/core';
+import { MEMBER_ROLE } from '@factory-ai/core/contract';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -14,8 +14,20 @@ import {
     MEMBER_NOTE,
     NO_SUBSCRIPTIONS_NOTE,
 } from '../src/panels/NotificationSubscriptionsPanel.js';
-import { renderApp, stubFetch, type FetchCall } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, settingsBoard, subscription } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'organization', element: <SettingsOrganizationPage /> },
+                { path: 'workspace', element: <SettingsWorkspacePage /> }
+            )
+        ),
+    ]);
 
 /**
  * The notification subscriptions section mounted on its two real settings pages over a stubbed
@@ -45,7 +57,7 @@ describe('the organization notifications on the organization page', () => {
         const board = settingsBoard();
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -73,7 +85,7 @@ describe('the organization notifications on the organization page', () => {
     it('create refuses an empty webhook and no event in the dialog, sending nothing', async () => {
         const calls = stubFetch(boardHandler(settingsBoard()));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -94,7 +106,7 @@ describe('the organization notifications on the organization page', () => {
         const board = settingsBoard({ subscriptions: { org: [row], workspace: [] } });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Edit');
@@ -126,7 +138,7 @@ describe('the organization notifications on the organization page', () => {
         });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Edit');
@@ -142,7 +154,7 @@ describe('the organization notifications on the organization page', () => {
         const row = subscription({ repos: ['acme/api'] });
         const calls = stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [row], workspace: [] } })));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await orgTable();
         await user.click(within(table).getByRole('switch', { name: /enabled/i }));
@@ -172,7 +184,7 @@ describe('the organization notifications on the organization page', () => {
         const row = subscription();
         const calls = stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [row], workspace: [] } })));
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await orgTable();
         await pick(user, /Actions for Discord/, 'Delete');
@@ -210,7 +222,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await orgTable();
         const send = () => user.click(within(table).getByRole('button', { name: 'Send test notification' }));
@@ -233,7 +245,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await orgTable();
         await user.click(within(table).getByRole('button', { name: 'Send test notification' }));
@@ -266,7 +278,7 @@ describe('the organization notifications on the organization page', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
         const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
@@ -282,7 +294,7 @@ describe('the organization notifications on the organization page', () => {
     it('a member sees the read-only table and the sentence, with no write controls', async () => {
         const board = settingsBoard({ role: MEMBER_ROLE, subscriptions: { org: [subscription()], workspace: [] } });
         stubFetch(boardHandler(board));
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await orgTable();
         expect(within(table).getByRole('row', { name: /Discord/ })).toBeTruthy();
@@ -298,7 +310,7 @@ describe('the organization notifications on the organization page', () => {
                 method === 'GET' && url === ORG_PATH ? { status: 503, body: { error: 'store down' } } : undefined
             )
         );
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const region = await screen.findByRole('region', { name: 'Organization notifications' }).catch(() => null);
         const alert = await screen.findAllByRole('alert');
@@ -316,7 +328,7 @@ describe('the organization notifications on the organization page', () => {
                     : undefined
             )
         );
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         expect(
             (await screen.findAllByRole('alert')).some((node) => /unexpected response/.test(node.textContent ?? ''))
@@ -331,7 +343,7 @@ describe('my notifications on the workspace page', () => {
         const board = settingsBoard({ role: MEMBER_ROLE, subscriptions: { org: [], workspace: [row] } });
         const calls = stubFetch(boardHandler(board));
         const user = userEvent.setup();
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
 
         const table = await personalTable();
         expect(screen.queryByText(MEMBER_NOTE)).toBeNull();
@@ -359,7 +371,7 @@ describe('my notifications on the workspace page', () => {
                 method === 'GET' && url === PERSONAL_PATH ? { status: 500, body: { error: 'store down' } } : undefined
             )
         );
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
 
         expect((await screen.findAllByRole('alert')).some((node) => node.textContent === 'store down')).toBe(true);
         expect(screen.queryByRole('button', { name: ADD_SUBSCRIPTION_LABEL })).toBeNull();
@@ -371,7 +383,7 @@ describe('the compact notification rows', () => {
     const open = async (events: SubscriptionView['eventKinds'], repos: string[] = []) => {
         const row = subscription({ eventKinds: events, repos });
         stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [], workspace: [row] } })));
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
         return { row, table: await personalTable() };
     };
     const ALL_EVENTS: SubscriptionView['eventKinds'] = [
@@ -409,7 +421,7 @@ describe('the compact notification rows', () => {
     it('shows the subscription count beside the heading, and none while the read is pending or failed', async () => {
         const rows = [subscription(), subscription({ connectorKind: 'slack' })];
         stubFetch(boardHandler(settingsBoard({ subscriptions: { org: [], workspace: rows } })));
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
         const heading = await screen.findByRole('heading', { name: /^My notifications/ });
         expect(heading.querySelector('.count')?.textContent).toBe('2');
         cleanup();
@@ -419,7 +431,7 @@ describe('the compact notification rows', () => {
                 method === 'GET' && url === PERSONAL_PATH ? { status: 503, body: { error: 'store down' } } : undefined
             )
         );
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
         await screen.findAllByRole('alert');
         expect(document.querySelector('section[aria-label="My notifications"] .count')).toBeNull();
     });
@@ -446,7 +458,7 @@ describe('the notification states are StateNote lines', () => {
 
     it('an empty organization shows the empty note and one Add button to an admin', async () => {
         stubFetch(boardHandler(settingsBoard()));
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByRole('region', { name: 'Organization notifications' });
         expect(stateNote('Organization notifications')?.textContent).toBe(
@@ -458,7 +470,7 @@ describe('the notification states are StateNote lines', () => {
 
     it('an empty organization shows a member the note alone and no Add button', async () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByRole('region', { name: 'Organization notifications' });
         expect(stateNote('Organization notifications')?.textContent).toBe(NO_SUBSCRIPTIONS_NOTE);
@@ -467,7 +479,7 @@ describe('the notification states are StateNote lines', () => {
 
     it('an empty personal list shows the empty note and one Add button', async () => {
         stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE })));
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
 
         await screen.findByRole('region', { name: 'My notifications' });
         expect(stateNote('My notifications')?.textContent).toBe(`${NO_SUBSCRIPTIONS_NOTE} ${EMPTY_WRITER_NOTE}`);
@@ -480,7 +492,7 @@ describe('the notification states are StateNote lines', () => {
                 method === 'GET' && url === ORG_PATH ? { status: 503, body: { error: 'store down' } } : undefined
             )
         );
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await waitFor(() => expect(document.querySelector('.state-note.error')?.textContent).toBe('store down'));
         expect(screen.queryByText(NO_SUBSCRIPTIONS_NOTE)).toBeNull();

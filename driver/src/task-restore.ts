@@ -5,7 +5,7 @@ import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
 import { checkoutDir, CREDENTIAL_HELPER, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
-import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervised-steps.js';
+import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
 import type { StepResult } from './supervisor-contract.js';
 import { FIRST_GENERATION } from './task-volume.js';
 

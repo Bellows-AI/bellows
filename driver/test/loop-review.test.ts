@@ -6,7 +6,7 @@ import { createLoop } from '../src/loop/loop.js';
 import { recordEnding } from '../src/loop/loop-phase.js';
 import { cancelReviews, createReviewRelay, superviseReview } from '../src/loop/loop-review.js';
 import { StepChannelClosed } from '../src/step-control.js';
-import { InputsUnconfirmed } from '../src/task-inputs.js';
+import { InputsUnconfirmed } from '../src/supervisor/task-inputs.js';
 import type { StepResult } from '../src/supervisor-contract.js';
 import { openRunControl } from '../src/loop/loop-run-control.js';
 import { SUPERVISOR_ENV } from '../src/supervisor-contract.js';

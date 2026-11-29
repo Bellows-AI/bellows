@@ -14,7 +14,7 @@
  * | input-only author | a second author with input only: an unmeasured Output |
  */
 import type postgres from 'postgres';
-import { CLAUDE_CODE } from '@factory-ai/core';
+import { CLAUDE_CODE } from '@factory-ai/core/contract';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_DAY = 86_400_000;

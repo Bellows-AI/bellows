@@ -1,4 +1,4 @@
-import type { ProviderConnectionScope } from '@factory-ai/core';
+import type { ProviderConnectionScope } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import { createProviderConnection } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';

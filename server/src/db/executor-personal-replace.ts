@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres';
-import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
+import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core/contract';
 import { assertUnselected, ExecutorIdentityError } from './executor-default-store.js';
 import { isDeepStrictEqual } from 'node:util';
 import {

@@ -5,11 +5,11 @@ import {
     type AttachmentLimits,
     type AttachmentMeta,
     OCTET_STREAM_CONTENT_TYPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { DraftAttachment, FileDraft } from '../composer-draft.js';
 import { request } from './request.js';
 import { newIdempotencyKey } from './useBatches.js';
-import { sizeLabel } from '../panels/AttachmentList.js';
+import { sizeLabel } from '../format.js';
 
 const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 

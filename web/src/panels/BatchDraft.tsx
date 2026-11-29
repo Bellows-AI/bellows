@@ -1,4 +1,4 @@
-import { validateBatchPlan, type BatchPlan, type BatchPlanIssue } from '@factory-ai/core';
+import { validateBatchPlan, type BatchPlan, type BatchPlanIssue } from '@factory-ai/core/batch';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { batchActions, newIdempotencyKey } from '../api/useBatches.js';

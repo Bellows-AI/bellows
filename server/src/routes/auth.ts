@@ -1,8 +1,8 @@
-import { ERROR_CODES, subscriptionTokenAllowed } from '@factory-ai/core';
+import { ERROR_CODES, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { createUserResolver, resolveBearer } from '../auth/plugin.js';
-import { apiResourceOf } from '../auth/route-class.js';
-import { boundCallerOf } from '../auth/bridge-binding.js';
+import { apiResourceOf } from '../route-class.js';
+import { boundCallerOf } from '../bridge-binding.js';
 import type { GitHubIdentity, GitHubIdentityClient } from '../auth/github.js';
 import { createGitHubAppClient, type InstallationRepo } from '../github/app-client.js';
 import { installationTokenProvider } from '../github/app-token.js';

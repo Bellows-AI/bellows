@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { githubAuth, harness, memoryAuthStore, signedIn, stubTelemetryClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE } from './helpers-http.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerStatsArea]);
 
 let app: FastifyInstance | null = null;
 afterEach(async () => {

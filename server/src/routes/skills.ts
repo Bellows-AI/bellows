@@ -1,11 +1,6 @@
-import {
-    type CatalogEntry,
-    connectionEnvNames,
-    ERROR_CODES,
-    isBranchName,
-    selectedBy,
-    type Skill,
-} from '@factory-ai/core';
+import { isBranchName } from '@factory-ai/core/batch';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import { type CatalogEntry, connectionEnvNames, selectedBy, type Skill } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';

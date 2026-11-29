@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_CODE, EXECUTOR_TYPES, OPENCODE, RUNNER_MANAGED_KEYS } from '@factory-ai/core';
+import { CLAUDE_CODE, EXECUTOR_TYPES, OPENCODE, RUNNER_MANAGED_KEYS } from '@factory-ai/core/contract';
 import {
     EXECUTOR_TYPE_META,
     MAX_CONFIG_BYTES,

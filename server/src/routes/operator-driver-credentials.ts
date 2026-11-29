@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import {
     DEFAULT_ROTATION_OVERLAP_SECONDS,
@@ -8,7 +8,8 @@ import {
     type RotateOutcome,
 } from '../auth/driver-credentials.js';
 import { callerOf } from '../auth/plugin.js';
-import { bad, body, guard } from './helpers.js';
+import { bad, body } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * The board operator's driver credentials (docs/auth.md): `GET /api/operator/driver-credentials` lists them (never a

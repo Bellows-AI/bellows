@@ -1,5 +1,5 @@
-import type { PerType, TokenType, Tokens, UsagePrecision } from '@factory-ai/core';
-import { inputTokens } from '@factory-ai/core';
+import type { PerType, TokenType, Tokens, UsagePrecision } from '@factory-ai/core/usage';
+import { inputTokens } from '@factory-ai/core/usage';
 import { PrecisionBadge } from './PrecisionBadge.js';
 import {
     TOKEN_TYPE_LABELS,

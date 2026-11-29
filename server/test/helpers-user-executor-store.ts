@@ -15,7 +15,7 @@ import {
     type ExecutorProfile,
     type UserExecutorStore,
 } from '../src/db/user-executor-store.js';
-import { type ConnectionSelectionRefusal, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE } from '@factory-ai/core';
+import { type ConnectionSelectionRefusal, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE } from '@factory-ai/core/contract';
 
 export interface MemoryUserExecutorStore extends UserExecutorStore {
     /**

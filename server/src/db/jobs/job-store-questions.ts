@@ -5,15 +5,9 @@
  */
 
 import type { Sql, TransactionSql } from 'postgres';
-import type { UserRef } from '@factory-ai/core';
 import { exists, userRef } from './job-store-rows.js';
-import type {
-    AnswerQuestionResult,
-    AskedQuestion,
-    AskQuestionResult,
-    JobQuestion,
-    JobStoreContext,
-} from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
+import type { UserRef } from '@factory-ai/core/contract';
 
 /** An agent's questions and the member's answers. */
 export interface JobQuestionStore {
@@ -234,4 +228,61 @@ export async function answerQuestionBy(
     if (landed[0]) return { result: 'ok', question };
     if (question.status === 'answered') return { result: 'refused', reason: 'answered', question };
     return { result: 'refused', reason: question.status === 'expired' ? 'expired' : 'closed' };
+}
+
+/** One question the agent asked, as validated at the door (`POST /api/jobs/:id/question`). */
+export interface AskedQuestion {
+    question: string;
+    header: string;
+    multiSelect: boolean;
+    options: { label: string; description?: string }[];
+}
+
+/**
+ * One AskUserQuestion call of one attempt (050). `closed` is never stored: it is a `pending` row
+ * whose attempt no longer holds the job's running lease, or whose job has a stop requested.
+ * `answerable` is exactly the condition the answer UPDATE enforces.
+ */
+export interface JobQuestion {
+    /** The agent's `tool_use_id`. */
+    id: string;
+    attempt: number;
+    questions: AskedQuestion[];
+    status: 'pending' | 'answered' | 'expired' | 'closed';
+    answerable: boolean;
+    /** Question text → the answer; null until answered. Member content — never logged. */
+    answers: Record<string, string> | null;
+    answeredBy: UserRef | null;
+    askedAt: string;
+    answeredAt: string | null;
+}
+
+/** What a worker's question report did: a new row (`created`) or the stored one (`existing`). */
+export type AskQuestionResult =
+    | { result: 'created' | 'existing'; question: JobQuestion }
+    | { result: 'lost' | 'missing' | 'limit' };
+
+/**
+ * What a member's answer did. `invalid` is a key set that does not match the stored question
+ * texts; `refused` carries the stored question for `answered` (its answer and answerer ride the
+ * 409), and nothing for `expired` or `closed`.
+ */
+export type AnswerQuestionResult =
+    | { result: 'ok'; question: JobQuestion }
+    | { result: 'refused'; reason: 'answered'; question: JobQuestion }
+    | { result: 'refused'; reason: 'expired' | 'closed' }
+    | { result: 'invalid'; message: string }
+    | { result: 'unknown' };
+
+/** The question slice of the store: the agent's ask and the member's answer. */
+export function questionMethods(ctx: JobStoreContext): JobQuestionStore {
+    return {
+        async askQuestion(id, leaseToken, ask) {
+            return askQuestionReport(ctx, id, leaseToken, ask);
+        },
+
+        async answerQuestion(id, questionId, answers, answeredBy) {
+            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy });
+        },
+    };
 }

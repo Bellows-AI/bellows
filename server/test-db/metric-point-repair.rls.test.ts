@@ -4,8 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orgSql, REQUEST_ROLE } from '../src/db/org-sql.js';
 import { boardPool } from '../src/db/pool.js';
 import { createPostgresStore } from '../src/telemetry/store.js';
-import { readUsageFacts } from '../src/telemetry/usage-facts.js';
-import { testOrg } from './fixtures.js';
+import { readUsageFacts } from '../src/db/usage-facts.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

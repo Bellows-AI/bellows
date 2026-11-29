@@ -5,24 +5,11 @@
 
 import type { BindConnectionResult, DismissRequirementResult } from './job-store-connections.js';
 import type { IdempotencyInput } from './job-store-idempotency.js';
-import type {
-    ArchiveResult,
-    CancelWaitResult,
-    EditCommandResult,
-    BatchesDisabledRefusal,
-    FollowUpRefusal,
-    JobStatus,
-    JobStore,
-    PokeWaitResult,
-    RemoveResult,
-    ReopenResult,
-    RetryRefusal,
-    StopResult,
-    SuspendResult,
-    UnarchiveResult,
-} from './job-store-types.js';
+import type { SuspendResult } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope } from '@factory-ai/core';
+import type { ExecutorScope } from '@factory-ai/core/contract';
+import type { JobStatus } from './job-store-job-types.js';
 
 /** The job and thread transitions the board writes: create, follow up, retry, edit, done, stop, remove, waits, reopen, and the worker-initiated suspend and interrupt. */
 export interface JobActionStore {
@@ -335,3 +322,149 @@ export type CreateTarget = Parameters<JobStore['create']>[2];
 
 /** A created row's id; `replayed` when a repeated idempotent request found it already made. */
 export type CreatedRef = { id: string; replayed?: boolean };
+
+/**
+ * Why a follow-up was refused.
+ *
+ * - `missing`      no such job in this organization.
+ * - `not_finished` the parent, or any other member of its thread, is still queued or running —
+ *                  the thread's turn is not over, as a retry's refusal says.
+ * - `task_done`    the user has declared the task done; the conversation is closed.
+ * - `task_archived` the task is archived; unarchive it first.
+ * - `forbidden`    the parent was queued by a different account. The child would inherit the
+ *                  parent's session, and a session resumes only in the checkout tree it ran in —
+ *                  the author's; a member's command may only ever run in their own tree.
+ */
+export type FollowUpRefusal = 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
+
+/**
+ * The refusal of a task-path write (retry, follow-up, Done) on a thread that backs a batch task while
+ * `BATCHES_ENABLED` is off: the batch is hidden, so its threads are not reachable through the task routes.
+ */
+export type BatchesDisabledRefusal = 'batches_disabled';
+
+/**
+ * Why a retry was refused. The follow-up set — a session is never a precondition of
+ * either.
+ *
+ * - `missing`      no such job in this organization.
+ * - `not_finished` the task is still queued or running — its run is not over.
+ * - `task_done`    the user has declared the task done; the conversation is closed.
+ * - `forbidden`    the task was queued by a different account. A retry runs in the thread's
+ *                  worktree, which lives in the author's checkout tree — the author-scoped rule
+ *                  follow-up takes.
+ */
+export type RetryRefusal = 'missing' | 'not_finished' | 'task_done' | 'task_archived' | 'forbidden';
+
+/**
+ * What a stop request did.
+ *
+ * - `stopped`   the row was settled `stopped` in place — it was queued (never started), or it
+ *               was running under a lease that has already expired (nobody holds it, so there
+ *               is nobody left to deliver to — issue #152); the turn
+ *               is over.
+ * - `requested` the row is running under a live lease; the worker has been told and will settle
+ *               it. The timestamp is the FIRST request, kept on later stops so the answer is
+ *               idempotent.
+ * - `missing`   no such job in this organization.
+ * - `conflict`  the row already ended — there is no turn left to stop.
+ */
+export type StopResult =
+    | { result: 'stopped' }
+    | { result: 'requested'; cancelRequestedAt: string }
+    | 'missing'
+    | { result: 'conflict'; status: JobStatus };
+
+/**
+ * What a queued-command edit did.
+ *
+ * - `ok`         the command was replaced. The new command rides the answer so the route can
+ *                echo it without a second read.
+ * - `missing`    no such job in this organization.
+ * - `not_queued` the row has been claimed — or already ended — and the command is the run's
+ *                input now. The status the store answered with rides along so the route can
+ *                name it.
+ * - `workflow`   the row's command was built by interpolating a workflow node's prompt — the
+ *                raw chat line was never stored, so there is nothing to edit from.
+ * - `forbidden`  the task was queued by a different account (author-scoped like the follow-up:
+ *                the command runs in the author's checkout tree).
+ */
+export type EditCommandResult =
+    | { result: 'ok'; command: string }
+    | 'missing'
+    | { result: 'not_queued'; status: JobStatus }
+    | 'workflow'
+    | 'forbidden';
+
+/**
+ * What a task removal did.
+ *
+ * - `ok`        the whole thread is gone and a worktree reclaim is queued. The root the driver
+ *               must reclaim — the id, the repo label and the relative workspace path — rides the
+ *               answer and the queue row, so the worker never has to touch the job table.
+ * - `missing`   no such job in this organization.
+ * - `conflict`  a member of the thread is still running. The user stops it first; the worktree a
+ *               live runner is editing must not be torn out from under it.
+ */
+export type RemoveResult =
+    | { result: 'ok'; rootJobId: string; repo: string | null; workspacePath: string | null }
+    | 'missing'
+    | 'conflict'
+    /** The thread backs a batch task: removing it would rewrite the batch's history. */
+    | 'batch';
+
+/**
+ * What an archive did.
+ *
+ * - `ok`      the whole thread is archived (every live member was stopped first). It leaves the active
+ *             list; its thread, runs, logs, PR links and attachments stay readable.
+ * - `missing` no such job in this organization.
+ * - `batch`   the thread backs a batch task: archiving it would hide the batch's history.
+ */
+export type ArchiveResult = { result: 'ok'; rootJobId: string } | 'missing' | 'batch';
+
+/** What an unarchive did: `not_archived` is a thread no one archived (not idempotent, like reopen). */
+export type UnarchiveResult = { result: 'ok' } | 'missing' | 'not_archived';
+
+/**
+ * What a user wait-cancel did.
+ *
+ * - `ok`        the thread's open wait was cancelled — reason `cancelled by user`, the acting
+ *               caller stamped beside it; a parked round is permanently unwakeable and a woken
+ *               continuation is settled by the claim's cancellation fence.
+ * - `missing`   no such job in this organization.
+ * - `no_wait`   the thread has no OPEN wait — it never parked, or the wait already ended. The
+ *               route says 409: a cancel that changed nothing has no wait to name.
+ * - `forbidden` the thread was queued by a different account (author-scoped like the follow-up:
+ *               the woken continuation runs in the author's worktree).
+ */
+export type CancelWaitResult = { result: 'ok' } | 'missing' | 'no_wait' | 'forbidden';
+
+/**
+ * What a user poke did: the parked round's wake transaction, run now.
+ *
+ * - `ok`        the poke ran; `woken` says whether a round was actually woken — false is an
+ *               honest answer for nothing parked, a round already woken, or an active member,
+ *               and inserts nothing (a replay costs nothing and wakes nothing).
+ * - `missing`   no such job in this organization.
+ * - `no_wait`   the thread has no OPEN wait — nothing to evaluate, the route says 409.
+ * - `forbidden` the thread was queued by a different account.
+ */
+export type PokeWaitResult = { result: 'ok'; woken: boolean } | 'missing' | 'no_wait' | 'forbidden';
+
+/**
+ * What a reopen did.
+ *
+ * - `ok`          the thread's done stamp is cleared and any queued worktree reclaim withdrawn —
+ *                 the task can be followed up again.
+ * - `missing`     no such job in this organization.
+ * - `not_done`    no member of the thread carries the done stamp — nothing to reopen. Reopen is
+ *                 deliberately NOT idempotent: the second call answers this, the state the first
+ *                 left behind.
+ * - `reclaimed`   the worktree was already removed (the reclaim row acked) — a follow-up would have
+ *                 nothing to resume in.
+ * - `reclaiming`  a driver holds a LIVE claim on the reclaim — the tree is being removed right
+ *                 now. Retry once the claim settles: an ack stamps the marker (`reclaimed`), an
+ *                 expired lease reverts the row to withdrawable (`ok`).
+ */
+export type ReopenResult = { result: 'ok' } | 'missing' | 'not_done' | 'reclaimed' | 'reclaiming' | 'batch';

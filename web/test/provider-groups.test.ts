@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { saveReason } from '../src/providers/executor-form.js';

@@ -1,12 +1,14 @@
-import { ERROR_CODES, isRangePreset, resolveRange } from '@factory-ai/core';
-import type { DateRange, Organization, OrganizationMeta } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import { isRangePreset, resolveRange } from '@factory-ai/core/usage';
+import type { Organization, OrganizationMeta } from '@factory-ai/core/contract';
+import type { DateRange } from '@factory-ai/core/usage';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from '../auth/store.js';
 import type { AppConfig } from '../config.js';
 import { LOCAL_ORG_ID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
-import { sendFailure } from './error-handler.js';
+import { sendFailure } from '../error-handler.js';
 import type { StatsScope, StatsService } from '../stats-service.js';
 
 interface StatsQuery {

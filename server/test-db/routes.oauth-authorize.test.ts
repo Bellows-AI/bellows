@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { REDIRECT } from './oauth-rig.js';
 import { MAX_RETURN_PATH, safeReturnPath } from '../src/auth/session.js';

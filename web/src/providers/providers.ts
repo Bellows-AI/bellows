@@ -1,14 +1,12 @@
 import {
-    CLAUDE_CODE,
     ERROR_CODES,
     type ExecutorType,
     MODEL_PROVIDERS,
     type ModelProvider,
-    OPENCODE,
     PROVIDER_AGENTS,
     providerAvailable,
     providerRequiresBaseUrl,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 
 /**
  * The provider step's rules (docs/api.md, `POST /api/provider-connections/setup`, `POST /api/provider-connections/verify`): what each
@@ -136,36 +134,6 @@ export function agentLock(provider: ModelProvider): string | null {
         return 'Claude Code needs Claude models — a custom endpoint runs on OpenCode.';
     if (provider === 'subscription') return 'A subscription token works with Claude Code only.';
     return null;
-}
-
-const ANTHROPIC_CLAUDE = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'];
-const OPENROUTER_CLAUDE = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5'];
-
-/** The suggestions offered before a check lists the key's own models; the first is preselected. */
-const CURATED: Readonly<Record<ModelProvider, Readonly<Record<ExecutorType, readonly string[]>>>> = {
-    anthropic: {
-        [CLAUDE_CODE]: ANTHROPIC_CLAUDE,
-        [OPENCODE]: ['anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5'],
-    },
-    openrouter: {
-        [CLAUDE_CODE]: OPENROUTER_CLAUDE,
-        [OPENCODE]: [...OPENROUTER_CLAUDE, 'openai/gpt-5.1', 'google/gemini-3-pro', 'moonshotai/kimi-k2'],
-    },
-    openai: { [CLAUDE_CODE]: [], [OPENCODE]: ['openai/gpt-5.1', 'openai/gpt-5.1-codex', 'openai/gpt-5-mini'] },
-    litellm: { [CLAUDE_CODE]: [], [OPENCODE]: [] },
-    'openai-compatible': { [CLAUDE_CODE]: [], [OPENCODE]: [] },
-    subscription: { [CLAUDE_CODE]: ['claude-sonnet-5-5', 'claude-opus-5-5'], [OPENCODE]: [] },
-};
-
-/**
- * The models offered for a source and agent: the ones the key check returned, else the curated list. Claude Code on
- * OpenRouter runs Anthropic models only, so the check's list is cut to those.
- */
-export function modelOptions(source: ModelProvider, agent: ExecutorType, checked: readonly string[] | undefined) {
-    const fromCheck = (checked ?? []).filter(
-        (id) => source !== 'openrouter' || agent !== CLAUDE_CODE || id.startsWith('anthropic/')
-    );
-    return fromCheck.length > 0 ? fromCheck : [...CURATED[source][agent]];
 }
 
 /** What `POST /api/provider-connections/verify` answers (server/src/provider-keys/verify.ts), copied: web imports no server. */

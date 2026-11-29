@@ -1,4 +1,4 @@
-import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
+import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,9 +6,17 @@ import type { ConnectionView } from '../src/api/connections.js';
 import type { Session } from '../src/api/useSession.js';
 import { ALLOW_COMMENTS_LABEL } from '../src/components/WriteConsentDialog.js';
 import { ToolsStep } from '../src/onboarding/ToolsStep.js';
-import { renderApp, renderAt, stubFetch, type FetchCall } from './dom.js';
+import { OnboardingToolsPage } from '../src/pages/OnboardingToolsPage.js';
+import { renderAt, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { memberSession } from './fixtures.js';
 import { connection } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        { path: 'onboarding/tools', element: <OnboardingToolsPage /> },
+        // Where Continue and Skip lead; only the pathname matters.
+        { path: 'onboarding/ready', element: <div /> },
+    ]);
 
 /**
  * Setup step 3, Connect your issue tracker: GitHub is always connected, every configured OAuth provider of the
@@ -71,7 +79,7 @@ const card = async (name: string) => within(await screen.findByRole('listitem', 
 describe('the issue-tracker step', () => {
     it('shows GitHub connected for the org and a card per configured provider, with its purpose', async () => {
         board();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByRole('heading', { level: 1, name: 'Connect your issue tracker' })).toBeTruthy();
         const github = await card('GitHub');
@@ -87,7 +95,7 @@ describe('the issue-tracker step', () => {
 
     it('shows only GitHub and the footer when no provider is configured here', async () => {
         board({ configured: { jira: false } });
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByText(/More in/)).toBeTruthy();
         await card('GitHub');
@@ -117,7 +125,7 @@ describe('the issue-tracker step', () => {
         const { calls } = board();
         const assign = spyNavigation();
         const user = userEvent.setup();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         await user.click(jira.getByRole('checkbox', { name: ALLOW_COMMENTS_LABEL }));
@@ -133,7 +141,7 @@ describe('the issue-tracker step', () => {
         const { calls } = board();
         spyNavigation();
         const user = userEvent.setup();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Jira')).getByRole('button', { name: 'Connect Jira' }));
         await waitFor(() => expect(calls.some((call) => call.url.endsWith('/authorizations'))).toBe(true));
@@ -143,7 +151,7 @@ describe('the issue-tracker step', () => {
     it('on return shows the notice and the connection, with Disconnect, and Continue records the step done', async () => {
         const { calls } = board({ connections: [connection(SITE)] });
         const user = userEvent.setup();
-        const { router } = renderApp(`${PATH}&integration=jira&result=connected`);
+        const { router } = renderPageAt(`${PATH}&integration=jira&result=connected`);
 
         expect(await screen.findByText('Jira connected.')).toBeTruthy();
         const jira = await card('Jira');
@@ -165,7 +173,7 @@ describe('the issue-tracker step', () => {
     it('disconnects after the confirmation and reads the connections again', async () => {
         const { calls, state } = board({ connections: [connection(SITE, { id: 'c-9' })] });
         const user = userEvent.setup();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         await user.click(await jira.findByRole('button', { name: `Actions for ${SITE} for ${ACCOUNT}` }));
@@ -182,7 +190,7 @@ describe('the issue-tracker step', () => {
 
     it('trusts the connections read, not the query: a result with no row is not shown connected', async () => {
         board();
-        renderApp(`${PATH}&integration=jira&result=connected`);
+        renderPageAt(`${PATH}&integration=jira&result=connected`);
 
         const jira = await card('Jira');
         expect(await jira.findByRole('button', { name: 'Connect Jira' })).toBeTruthy();
@@ -193,7 +201,7 @@ describe('the issue-tracker step', () => {
     it('Skip for now records the step skipped', async () => {
         const { calls } = board();
         const user = userEvent.setup();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click(await screen.findByRole('button', { name: 'Skip for now' }));
         await waitFor(() => expect(calls.some((call) => call.url === '/api/onboarding/setup')).toBe(true));
@@ -209,7 +217,7 @@ describe('the issue-tracker step', () => {
     ] as const)('says a failed read of %s with Retry, never "only GitHub"', async (_what, replies) => {
         const { state } = board(replies);
         const user = userEvent.setup();
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByRole('alert')).toBeTruthy();
         expect(screen.queryByText(/More in/)).toBeNull();

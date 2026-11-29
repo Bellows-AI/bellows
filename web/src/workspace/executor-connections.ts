@@ -4,7 +4,7 @@ import {
     type ExecutorType,
     ORG_SCOPE,
     type ProviderConnectionMeta,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 
 /**
  * The executor editor's connection rule, pure (docs/workspace.md): the selection rule is core's shared

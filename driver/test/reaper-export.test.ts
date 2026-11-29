@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBoard, type BoardLease, type BoardThreadFacts } from '../src/board/board.js';
-import { createGateServer, type GateServer } from '../src/gates.js';
-import { createVolumeExportOpener, VOLUME_EXPORT_CAUSE } from '../src/loop/loop-export.js';
+import { createGateServer, type GateServer } from '../src/gates/gates.js';
+import { createVolumeExportOpener } from '../src/loop/loop-export.js';
+import { VOLUME_EXPORT_CAUSE } from '../src/transcript/transcript-export.js';
 import { createReaper, type ReaperArm, type VolumeThread } from '../src/reaper.js';
 
 /**

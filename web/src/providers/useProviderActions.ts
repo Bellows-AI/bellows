@@ -3,7 +3,7 @@ import { clearOrgDefaultExecutor, setOrgDefaultExecutor, suspendOrgExecutor } fr
 import { setProviderDeactivation } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';
 import type { UseWorkspace, WorkspacePayload } from '../api/useWorkspace.js';
-import type { ConfirmRequest } from '../panels/org-executor-confirm.js';
+import type { ConfirmRequest } from '../components/org-executor-confirm.js';
 import { useOrgRowConfirm } from '../panels/useOrgRowConfirm.js';
 import type { ProviderDialog } from './ProviderDialogs.js';
 import type { ProviderActions } from './ProviderCard.js';

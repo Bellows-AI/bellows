@@ -1,11 +1,13 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { orgOf } from '../auth/plugin.js';
 import type { JobReadStore } from '../db/jobs/job-store-reads.js';
-import type { TaskListFilters, TaskState } from '../db/jobs/job-store-types.js';
+import type { TaskListFilters, TaskState } from '../db/jobs/job-store-reads.js';
 import { decodeCursor, type TaskCursorFilters } from '../db/task-summary.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, guard, repoReason } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
+import { repoReason } from '../repo-label.js';
 
 export interface TaskRouteDeps {
     /** The per-org runtimes; the board a request reads is the CALLER's org's. */

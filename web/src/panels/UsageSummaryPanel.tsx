@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { inputTokens, type TelemetryStats } from '@factory-ai/core';
+import type { TelemetryStats } from '@factory-ai/core/contract';
+import { inputTokens } from '@factory-ai/core/usage';
 import type { StatsPayload } from '../api/useStats.js';
 import { Sparkline } from '../charts/Sparkline.js';
 import { duration, int, num, pct, tokens } from '../format.js';

@@ -278,16 +278,17 @@ describe('test-jobs --changed path-to-phase map', () => {
         for (const file of [
             'plugin',
             'request-limits',
-            'route-class',
             'session',
             'store',
             'worker-auth',
             'driver-credentials',
             'access-token',
-            'bridge-binding',
             'membership-guard',
         ]) {
             expect(classify([`server/src/auth/${file}.ts`]).selected, file).toBe('full');
+        }
+        for (const file of ['route-class', 'bridge-binding']) {
+            expect(classify([`server/src/${file}.ts`]).selected, file).toBe('full');
         }
     });
 
@@ -299,7 +300,7 @@ describe('test-jobs --changed path-to-phase map', () => {
     // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
     it('runs the full lane for the driver GitHub token ask every task makes', () => {
         for (const file of [
-            'driver/src/github-credential-call.ts',
+            'driver/src/board/github-credential-call.ts',
             'driver/src/loop/loop-github.ts',
             'driver/src/scripts/credential-helper.sh',
         ]) {

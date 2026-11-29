@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { AttachmentMeta } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
+import { AttachmentUnavailableError } from '../db/attachment-unavailable.js';
 import type { ObjectStore } from '../artifacts/object-store.js';
 import { OBJECT_WRITE_BOUND_MS } from '../db/object-write-fence.js';
 import type { AttachmentRow, AttachmentRows } from './attachment-rows.js';
@@ -11,14 +12,6 @@ import type { AttachmentRow, AttachmentRows } from './attachment-rows.js';
  * a `pending` row for the sweep and never a visible partial file. A read that cannot be confirmed
  * is inconclusive: it never marks a row ready and never deletes one.
  */
-
-/** The object store (or its answer) could not be confirmed; the row stays as it was. */
-export class AttachmentUnavailableError extends Error {
-    constructor(what: string, cause?: unknown) {
-        super(`attachment storage unavailable: ${what}`, { cause });
-        this.name = 'AttachmentUnavailableError';
-    }
-}
 
 /** The object at a row's key is not the body the row recorded. */
 export class AttachmentIntegrityError extends Error {

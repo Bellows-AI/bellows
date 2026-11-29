@@ -1,7 +1,7 @@
 import type { Sql, TransactionSql } from 'postgres';
-import type { AdminAction } from '@factory-ai/core';
+import type { AdminAction } from '@factory-ai/core/contract';
 import { recordAudit, userActor } from '../audit-log.js';
-import type { JobStorePrs } from './job-store-types.js';
+import type { JobStorePrs } from './job-store-context.js';
 
 /**
  * Emits `task.admin_action` in the action's own transaction, after the write it records succeeded, so the

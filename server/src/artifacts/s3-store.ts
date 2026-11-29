@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
 import { LIST_LIMIT, type ObjectStore, type PutResult } from './object-store.js';
 import type { CredentialProvider } from './s3-credentials.js';
 import { sha256Hex, signRequest } from './sigv4.js';

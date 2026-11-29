@@ -1,8 +1,9 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveJobRoute } from '../route-guards.js';
 import type { JobTitleStore } from '../../db/jobs/job-store-title.js';
 import { adminOf } from './job-handlers-follow-up.js';

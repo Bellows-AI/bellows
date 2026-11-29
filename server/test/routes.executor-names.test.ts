@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { registerWorkspaceArea } from '../src/areas/executors.js';
 import type { ProviderConnectionStore } from '../src/db/provider-connection-store.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
+import { forAreas } from './helpers-harness-area.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
+
+const { buildApp } = forAreas([registerWorkspaceArea]);
 
 /**
  * Offline: `POST /api/workspace/executors/names`, the editor's "names used" read. It answers each name an executor config

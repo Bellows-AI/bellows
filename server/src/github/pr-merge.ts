@@ -5,7 +5,7 @@ import {
     MERGE_ERR_UNCERTAIN,
     READ_RATE_LIMITED,
     type MergeErrorKind,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import { GitHubAppError } from './app-token.js';
 import { classifyReadFailure } from './pr-read.js';
 

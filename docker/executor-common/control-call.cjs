@@ -31,7 +31,7 @@ const SOCKET = process.env.FACTORY_CONTROL_SOCKET || '/run/factory-control/contr
 const TOOLS_CALL_PATH = '/tools/call';
 /** The driver's answer for a job with no gate environment to run in (`404 no gates`, control-channel.ts). */
 const NO_GATES_ERROR = 'no gates';
-/** `BODY_LIMIT` of driver/src/gate-request.ts: the driver refuses a longer request. */
+/** `BODY_LIMIT` of driver/src/gates/gate-request.ts: the driver refuses a longer request. */
 const BODY_LIMIT = 4096;
 
 function fail(name, code, message) {

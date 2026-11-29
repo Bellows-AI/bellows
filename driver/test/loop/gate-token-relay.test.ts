@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GithubGrant } from '../../src/github-credential-call.js';
+import type { GithubGrant } from '../../src/board/github-credential-call.js';
 import { newJobState } from '../../src/loop/loop-attempt.js';
 import { createGateTokenRelay } from '../../src/loop/loop-github.js';
 import type { LoopRuntime } from '../../src/loop/loop-types.js';

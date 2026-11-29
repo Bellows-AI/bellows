@@ -1,11 +1,12 @@
-import { STORED_CREDENTIAL_PREFIX } from '@factory-ai/core';
+import { STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { executorCredentialIdentity, type StoredCredential } from '../src/db/executor-credentials.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretRef, SecretStore } from '../src/secrets/secret-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
-import { testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 
 /**

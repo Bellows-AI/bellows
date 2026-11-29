@@ -4,9 +4,12 @@
  * The stores they call are `connection-bindings.ts`; this file is only where the job store's rows meet them.
  */
 
-import type { Sql, TransactionSql } from 'postgres';
-import { type DeploymentMode, requiredProviders, subscriptionTokenAllowed } from '@factory-ai/core';
-import { providerUnavailable } from './job-store-provider-wait.js';
+import type { JobStoreContext } from './job-store-context.js';
+import type { JobActionStore } from './job-store-action-types.js';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
+import { type DeploymentMode, subscriptionTokenAllowed } from '@factory-ai/core/contract';
+import { requiredProviders } from '@factory-ai/core/integrations';
+import { providerUnavailable } from './job-store-sql-fragments.js';
 import { orgActiveForClaim } from '../org-status.js';
 import { skillCatalog } from '../../skills.js';
 import {
@@ -207,6 +210,13 @@ export async function markRequirementAmbiguousRow(
     `;
 }
 
+/** The SQL for whether job row `alias` is held by its executor's provider (deactivated, not allowed) for this org. */
+export const heldByProvider = (
+    ctx: Pick<JobStoreContext, 'orgId' | 'deploymentMode' | 'cloudSubscriptionOrgIds'>,
+    sql: Sql,
+    alias: string
+): Fragment => providerUnavailable(sql, alias, subscriptionTokenAllowed(ctx, ctx.orgId));
+
 /**
  * Whether a candidate is held back at its acquisition: its org no longer active (cloud, `org-status.ts`) — a
  * takeover too — or a queued row's unbound requirement (`recordUnboundRequirements`), which a takeover is never asked.
@@ -219,9 +229,8 @@ export async function rowHeld(
     if (!(await orgActiveForClaim(tx, ctx.orgId, ctx.deploymentMode))) return true;
     if (row.status !== 'queued') return false;
     // The reservation's provider wait, again under the row lock: a deactivation that landed while the claim prepared.
-    const allowed = subscriptionTokenAllowed(ctx, ctx.orgId);
     const [held] = await tx<{ held: boolean }[]>`
-        select ${providerUnavailable(tx as unknown as Sql, 'j', allowed)} as held
+        select ${heldByProvider(ctx, tx as unknown as Sql, 'j')} as held
         from job j where j.org_id = ${ctx.orgId} and j.id = ${row.id}`;
     if (held?.held) return true;
     return recordUnboundRequirements(tx, ctx.orgId, row.rootJobId);
@@ -335,5 +344,18 @@ export async function claimConnectionsInTx(
     return {
         dismissed: await dismissedProvidersInTx(tx, orgId, rootJobId),
         outcomes: await takeConnectionOutcomesInTx(tx, { orgId, jobId: job.id, claimSeq, takeover }),
+    };
+}
+
+/** The connection-binding slice of the store: a task's binding and dismissal of a connection requirement. */
+export function connectionMethods(ctx: JobStoreContext): Pick<JobActionStore, 'bindConnection' | 'dismissRequirement'> {
+    return {
+        async bindConnection(id, input, userId) {
+            return bindConnectionRow(ctx.sql, { orgId: ctx.orgId, id, userId, ...input });
+        },
+
+        async dismissRequirement(id, provider, userId) {
+            return dismissRequirementRow(ctx.sql, { orgId: ctx.orgId, id, provider, userId });
+        },
     };
 }

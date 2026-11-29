@@ -3,11 +3,10 @@ import {
     executorMissingMessage,
     executorSuspendedMessage,
     NO_MODEL_MESSAGE,
-    requiredProviders,
     noExecutorMessage,
-    selectedBy,
     type ExecutorScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
+import { requiredProviders, selectedBy } from '@factory-ai/core/integrations';
 import type { FastifyBaseLogger, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import { BINDABLE_PROVIDERS, type Resolution, type ResolveRefusal } from '../../db/connection-bindings.js';
@@ -29,7 +28,7 @@ import {
 } from './executor-usable.js';
 import { skillCatalog } from '../../skills.js';
 import { bad, body } from '../helpers.js';
-import { parseConnectionIds } from '../connections.js';
+import { parseConnectionIds } from '../../connection-ids.js';
 import { CONTROL_BODY_LIMIT, HTTP_OK, noBoard } from './job-limits.js';
 import {
     validateBaseBranchField,

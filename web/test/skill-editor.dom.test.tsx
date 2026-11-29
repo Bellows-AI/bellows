@@ -1,10 +1,15 @@
-import { ADMIN_ROLE, MAX_SKILL_BYTES, MAX_SKILL_FILE_BYTES, MAX_SKILL_FILES } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import { MAX_SKILL_BYTES, MAX_SKILL_FILE_BYTES, MAX_SKILL_FILES } from '@factory-ai/core/integrations';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SkillDoor, StoredSkill } from '../src/api/skills.js';
-import { renderApp, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
+import { SettingsSkillsPage } from '../src/pages/SettingsSkillsPage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
 import { boardHandler, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'skills', element: <SettingsSkillsPage /> }))]);
 
 /**
  * The Skills page's inline editor over a stubbed board: write SKILL.md, upload a .zip, edit, upload a new
@@ -114,7 +119,7 @@ describe('the Skills inline editor', () => {
     it('an inline create sends {name, skillMd} and closes the editor', async () => {
         const user = userEvent.setup();
         const calls = mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         expect((editor.getByRole('button', { name: 'Create skill' }) as HTMLButtonElement).disabled).toBe(true);
@@ -138,7 +143,7 @@ describe('the Skills inline editor', () => {
             body: { error: 'The skill bundle is invalid', code: 'SKILL_BUNDLE_INVALID', reason: 'name_mismatch' },
         });
         mount(data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.type(editor.getByLabelText('Name'), 'ship-it');
@@ -154,7 +159,7 @@ describe('the Skills inline editor', () => {
     it('a 409 NAME_TAKEN says the name is taken', async () => {
         const user = userEvent.setup();
         mount(store([], { status: 409, body: { error: 'A skill named "x" already exists', code: 'NAME_TAKEN' } }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.type(editor.getByLabelText('Name'), 'ship-it');
@@ -167,7 +172,7 @@ describe('the Skills inline editor', () => {
         const user = userEvent.setup();
         const row = skill('workspace', 'mine');
         const calls = mount(store([row]));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'mine');
         const name = editor.getByLabelText('Name') as HTMLInputElement;
@@ -195,7 +200,7 @@ describe('the Skills inline editor', () => {
                 body: { error: 'The skill changed', code: 'SKILL_VERSION_STALE' },
             })
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'mine');
         await user.type(await editor.findByDisplayValue(/# mine/), 'x');
@@ -208,7 +213,7 @@ describe('the Skills inline editor', () => {
     it('leaving while dirty asks first; Continue editing keeps the draft', async () => {
         const user = userEvent.setup();
         mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.type(editor.getByLabelText('Name'), 'ship-it');
@@ -223,7 +228,7 @@ describe('the Skills inline editor', () => {
         const user = userEvent.setup();
         const rows = [skill('workspace', 'one'), skill('workspace', 'two')];
         mount(store(rows));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'one');
         await user.type(await editor.findByDisplayValue(/# one/), 'x');
@@ -239,7 +244,7 @@ describe('the Skills inline editor', () => {
     it('Cancel on a clean draft closes the editor without asking', async () => {
         const user = userEvent.setup();
         mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.click(editor.getByRole('button', { name: 'Cancel' }));
@@ -259,7 +264,7 @@ describe('an open skill draft survives async transitions', () => {
             release = () => resolve(undefined);
         });
         mount(data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.type(editor.getByLabelText('Name'), 'ship-it');
@@ -282,7 +287,7 @@ describe('an open skill draft survives async transitions', () => {
             release = () => resolve(undefined);
         });
         mount(data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'one');
         await user.type(await editor.findByDisplayValue(/# one/), 'x');
@@ -306,7 +311,7 @@ describe('an open skill draft survives async transitions', () => {
         const rows = [skill('workspace', 'one'), skill('workspace', 'two')];
         const data = store(rows);
         mount(data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'one');
         const textarea = (await editor.findByDisplayValue(/# one/)) as HTMLTextAreaElement;
@@ -329,7 +334,7 @@ describe('an open skill draft survives async transitions', () => {
         const rows = [skill('workspace', 'one'), skill('workspace', 'two')];
         const data = store(rows);
         mount(data);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openEdit(user, 'one');
         await user.type(await editor.findByDisplayValue(/# one/), 'draft');
@@ -356,7 +361,7 @@ describe('the Skills zip upload', () => {
     it('the limits line is read from the core constants', async () => {
         const user = userEvent.setup();
         mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openZip(user);
         expect(
@@ -369,7 +374,7 @@ describe('the Skills zip upload', () => {
     it('posts application/zip with no ?name= and shows the name the server chose', async () => {
         const user = userEvent.setup();
         const calls = mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openZip(user);
         await user.upload(editor.getByLabelText('Choose a .zip file'), zipFile());
@@ -389,7 +394,7 @@ describe('the Skills zip upload', () => {
                 body: { error: 'The skill bundle is invalid', code: 'SKILL_BUNDLE_INVALID', reason: 'bad_frontmatter' },
             })
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openZip(user);
         await user.upload(editor.getByLabelText('Choose a .zip file'), zipFile('broken.zip'));
@@ -402,7 +407,7 @@ describe('the Skills zip upload', () => {
     it('the write tab and the zip tab switch inside a new-skill editor', async () => {
         const user = userEvent.setup();
         mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         await user.click(editor.getByRole('tab', { name: 'Upload .zip' }));
@@ -414,7 +419,7 @@ describe('the Skills zip upload', () => {
     it('the tab strip is one tablist: arrow keys move focus, and each tab owns a labelled tabpanel', async () => {
         const user = userEvent.setup();
         mount(store());
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const editor = await openNew(user);
         expect(editor.getAllByRole('tablist')).toHaveLength(1);
@@ -434,7 +439,7 @@ describe('the Skills zip upload', () => {
         const user = userEvent.setup();
         const row = skill('workspace', 'mine');
         const calls = mount(store([row]));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const mine = await panelOf(/^My workspace/);
         await user.click(await mine.findByRole('button', { name: 'Actions for mine' }));

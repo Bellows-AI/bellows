@@ -1,9 +1,10 @@
-import { ERROR_CODES, emptyBlock } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import { emptyBlock } from '@factory-ai/core/usage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { type BoardScanner, storeFor, telemetryFor } from './job-context.js';
-import { TelemetryError } from '../../telemetry/errors.js';
+import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';
@@ -13,12 +14,13 @@ import {
     validateVerdictBody,
     validateWaitQuery,
 } from './job-field-validation.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';
 import { adminOf } from './job-handlers-follow-up.js';
-import type { Job, SettleOutcome } from '../../db/jobs/job-store-types.js';
+import type { Job, SettleOutcome } from '../../db/jobs/job-store-job-types.js';
 import {
     HTTP_ACCEPTED,
     HTTP_CONFLICT,

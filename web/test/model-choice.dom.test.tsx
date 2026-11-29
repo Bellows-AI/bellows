@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStaleModelReset } from '../src/components/ModelCombobox.js';
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { readReadyDraft, writeReadyDraft } from '../src/onboarding/ready-draft.js';
 import { initialComposerState } from '../src/task-composer.js';
@@ -16,7 +16,14 @@ import {
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
 import { workspaceReads } from './provider-fixtures.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(inTasks({ path: 'new', element: <TaskComposerPage /> }, { path: ':id', element: <TaskDetailPage /> })),
+    ]);
 
 /**
  * The Model control on both composers: "Default" sends nothing, a pick or a typed name rides the body
@@ -91,7 +98,7 @@ function openComposer(workspace: WorkspacePayload) {
             return { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
         }
     });
-    const view = renderApp('/tasks/new');
+    const view = renderPageAt('/tasks/new');
     const launched = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/jobs').map((c) => c.body);
     return { ...view, launched };
 }
@@ -175,7 +182,7 @@ describe('the follow-up Model control', () => {
             if (match && jobs.some((j) => j.id === match[1]))
                 return match[2] === 'thread' ? { jobs } : mockedActivityOf(jobs);
         });
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
         return () => calls.filter((c) => c.method === 'POST' && /\/follow-up$/.test(c.url)).map((c) => c.body);
     }
 
@@ -272,7 +279,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('selected executor determines model source', async () => {
         const user = userEvent.setup();
         const { modelReads } = board({ state: 'listed', models: ['claude-live-1', 'claude-live-2'] });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
 
         // The default executor has no connection: typing only, no curated list, and no connection read at all.
@@ -297,7 +304,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('offers no curated models without a connection, only typing', async () => {
         const user = userEvent.setup();
         board({ state: 'listed', models: [] });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
         expect(await offeredModels(user)).toEqual(['Default']);
         await user.type(screen.getByRole('combobox', { name: 'Search model' }), 'typed-model');
@@ -307,7 +314,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('manual model entry survives unsupported or failed discovery', async () => {
         const user = userEvent.setup();
         const { launched } = board({ state: 'failed', code: 'UPSTREAM', message: 'The provider is unreachable.' });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
         await pickExecutor(user, 'routed');
 
@@ -329,7 +336,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('says a successful empty list apart from an unsupported one', async () => {
         const user = userEvent.setup();
         board({ state: 'listed', models: [] });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
         await pickExecutor(user, 'routed');
         await user.click(modelPicker());
@@ -386,7 +393,7 @@ describe('the Model chip follows the selected executor connection', () => {
                 [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
                 [OTHER]: { state: 'listed', models: ['claude-other-1'] },
             });
-            renderApp('/tasks/new');
+            renderPageAt('/tasks/new');
             await screen.findByLabelText('What should the agent do?');
             await pickOn(user, 'routed', 'claude-live-1');
             await pickExecutor(user, 'other');
@@ -402,7 +409,7 @@ describe('the Model chip follows the selected executor connection', () => {
                 [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
                 [OTHER]: { state: 'listed', models: ['claude-live-1', 'claude-other-1'] },
             });
-            renderApp('/tasks/new');
+            renderPageAt('/tasks/new');
             await screen.findByLabelText('What should the agent do?');
             await pickOn(user, 'routed', 'claude-live-1');
             await pickExecutor(user, 'other');
@@ -417,7 +424,7 @@ describe('the Model chip follows the selected executor connection', () => {
                 [CONNECTION]: { state: 'listed', models: ['claude-live-1'] },
                 [OTHER]: { state: 'unsupported' },
             });
-            renderApp('/tasks/new');
+            renderPageAt('/tasks/new');
             await screen.findByLabelText('What should the agent do?');
             await pickOn(user, 'routed', 'my-hand-typed-model');
             await pickExecutor(user, 'other');
@@ -448,7 +455,7 @@ describe('the Model chip follows the selected executor connection', () => {
                 return match[2] === 'thread' ? { jobs } : mockedActivityOf(jobs);
             }
         });
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
         await screen.findByLabelText('Ask for a follow-up');
         await user.click(modelPicker());
         const list = await screen.findByRole('listbox');

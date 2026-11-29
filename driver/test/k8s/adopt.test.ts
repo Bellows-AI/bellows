@@ -12,7 +12,7 @@ import { drive, stubBoard } from '../fixtures/loop-stubs.js';
 import { AdoptionBlocked, ARTIFACT_LIMIT, commandMark, type AdoptedRun } from '../../src/runner.js';
 import type { K8sMethod, K8sRequest, K8sResponse } from '../../src/k8s/k8s-transport.js';
 import { LOG_TAIL_LINES } from '../../src/k8s/k8s-transport.js';
-import { finalizeWaitMs } from '../../src/supervisor-plan.js';
+import { finalizeWaitMs } from '../../src/supervisor/supervisor-plan.js';
 import { jobsPath, runnerJobName, secretName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
 import { createKubernetesReaper } from '../../src/k8s/k8s-reaper.js';

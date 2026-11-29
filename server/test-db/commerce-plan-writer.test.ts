@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { type CommercePlanWriter, createCommercePlanWriter, type PlanPush } from '../src/db/commerce-plan-writer.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 /** the inbound plan push is stored once, newest version wins, and the write decides the org exists. */
 const enabled = Boolean(process.env.DATABASE_URL);

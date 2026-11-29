@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { resolveHelperPlans } from './workflow-schema-validate-helper-plans.js';
 import { isSafePattern } from './workflow-pattern.js';
 import {

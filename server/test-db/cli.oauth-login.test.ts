@@ -10,15 +10,12 @@ import { buildApp } from '../src/app.js';
 import { createAuthStore } from '../src/auth/store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from '../test/helpers.js';
-import { testOrg } from './fixtures.js';
+import { githubAuth, testConfig } from '../test/helpers-config.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { signedIn } from '../test/helpers-identity.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { stubTelemetryClient } from '../test/helpers-telemetry.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { APPROVE, BUILTIN, FORM, seedBuiltinClient } from './oauth-http-rig.js';
 import { buildWorld, type OAuthWorld } from './oauth-rig.js';

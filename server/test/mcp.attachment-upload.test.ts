@@ -4,28 +4,34 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { ATTACHMENT_NAME_HEADER, ERROR_CODES, MAX_FILE_BYTES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import {
+    ATTACHMENT_NAME_HEADER,
+    ERROR_CODES,
+    MAX_FILE_BYTES,
+    OCTET_STREAM_CONTENT_TYPE,
+} from '@factory-ai/core/contract';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it, vi } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import { createAttachmentStore } from '../src/attachments/attachment-store.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { SESSION_COOKIE, hashToken, sign } from '../src/auth/session.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import { TEST_SESSION_SECRET } from './helpers-config.js';
+import { TEST_SESSION_SECRET, githubAuth, testConfig } from './helpers-config.js';
 import { memoryAttachmentRows, pdfBytes, pngBytes, textBytes } from './helpers-attachments.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_PAYLOAD_TOO_LARGE, trackApps } from './helpers-http.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerJobsArea];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * The attachment handoff: `create_attachment_upload` through the real auth plugin and bridge mints a
@@ -299,7 +305,7 @@ describe('PUT /api/attachments/uploads/:capability', () => {
     it('is classed open and never reachable through the bridge', async () => {
         const world = await boot();
         const { uploadUrl } = await mint(world);
-        const { bridgedRequestClass } = await import('../src/auth/bridge-binding.js');
+        const { bridgedRequestClass } = await import('../src/bridge-binding.js');
 
         const bridged = await world.app.inject({
             method: 'PUT',

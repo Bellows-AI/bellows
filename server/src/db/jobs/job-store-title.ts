@@ -5,12 +5,13 @@
  * with it. On zero rows ONE classification read says why — and a failed read throws, it never answers `missing`.
  */
 
-import type { TaskTitleOrigin } from '@factory-ai/core';
+import type { JobActionStore } from './job-store-action-types.js';
+import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 import { planLimits } from '../plan-limits.js';
 
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export type RenameTaskResult =
     | { ok: true; title: string; origin: 'user'; revision: number }
@@ -120,4 +121,17 @@ export async function renameTaskRow(
             revision: root.title_revision,
         } as const;
     });
+}
+
+/** The title slice of the store: a titled create and a rename. */
+export function titleMethods(ctx: JobStoreContext): JobTitleStore & Pick<JobActionStore, 'create'> {
+    return {
+        async create(command, createdBy, target) {
+            return createTitledJob(ctx, command, createdBy, target);
+        },
+
+        async renameTask(id, rename) {
+            return renameTaskRow(ctx, id, rename);
+        },
+    };
 }

@@ -1,4 +1,4 @@
-import { CLAUDE_CODE } from '@factory-ai/core';
+import { CLAUDE_CODE } from '@factory-ai/core/contract';
 import { type APIResponse, expect, type Locator, type Page } from '@playwright/test';
 import { queuedThread } from './fixtures/threads.js';
 

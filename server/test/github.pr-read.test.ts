@@ -1,4 +1,4 @@
-import { assessPullRequest } from '@factory-ai/core';
+import { assessPullRequest } from '@factory-ai/core/batch';
 import { describe, expect, it } from 'vitest';
 import type { GitHubConfig } from '../src/config.js';
 import { createGitHubAppClient } from '../src/github/app-client.js';

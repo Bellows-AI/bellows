@@ -12,7 +12,7 @@ import {
     type CheckItem,
     type PrFacts,
     type ReadErrorKind,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import { GitHubAppError } from './app-token.js';
 
 /**

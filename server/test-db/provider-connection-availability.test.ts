@@ -13,7 +13,8 @@ import { createOrgRegistry, type OrgRegistry } from '../src/orgs.js';
 import { modelList, startFakeProvider, type FakeProvider } from '../test/fake-provider.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { expireLease, mustCreate, randomGithubId, testOrg, testUser } from './fixtures.js';
+import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

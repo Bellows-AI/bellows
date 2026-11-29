@@ -6,12 +6,12 @@ import { createIntegrationRuntime, type IntegrationRuntime } from '../src/integr
 import { linearRegistration } from '../src/integrations/providers/linear.js';
 import { contextOfSession } from '../src/integrations/trusted-context.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { lineageHarness } from './integration-store-faults.js';
 
 /**
- * The Linear connect flow end to end on a database: the real runtime composed as main.ts does it, the real Linear
+ * The Linear connect flow end to end on a database: the real runtime composed as the composition root does it, the real Linear
  * hooks over a scripted Linear (a fake fetch, the only boundary faked). The first database coverage of a provider
  * that rotates every refresh token and revokes a token at the provider (`revokeScope: 'token'`).
  */

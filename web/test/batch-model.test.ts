@@ -1,4 +1,5 @@
-import { emptyBlock, validateBatchPlan, type BatchPlan, type UsageBlock } from '@factory-ai/core';
+import { validateBatchPlan, type BatchPlan } from '@factory-ai/core/batch';
+import { emptyBlock, type UsageBlock } from '@factory-ai/core/usage';
 import { describe, expect, it } from 'vitest';
 import {
     batchUsageState,

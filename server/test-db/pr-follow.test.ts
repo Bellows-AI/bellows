@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { PrFacts } from '@factory-ai/core';
+import type { PrFacts } from '@factory-ai/core/batch';
 import type { PrReader } from '../src/batch-pr-observer.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { createPrFollower, type PrFollower } from '../src/pr-follower.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 import {
     batchPlan,
     checks,
@@ -23,6 +23,18 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, mergeMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The PR follower against a real database (docs/workflows.md, docs/architecture.md): the periodic
@@ -62,7 +74,7 @@ const waitingWorkflow: WorkflowDefinition = {
 
 let sql: Sql;
 let prs: PrLifecycleStore;
-let jobs: JobStore;
+let jobs: JobSlices;
 let follower: PrFollower;
 
 /** What the fake GitHub answers per PR number, and which numbers were actually read. */
@@ -79,7 +91,7 @@ const reader: PrReader = {
 
 const followerFor = (
     orgId: string,
-    jobStore: JobStore,
+    jobStore: JobSlices,
     lifecycle: PrLifecycleStore,
     options: { concurrency?: number; reader?: PrReader; now?: () => Date } = {}
 ) =>
@@ -99,7 +111,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 beforeEach(() => {
@@ -408,7 +420,7 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
 
     it("never reads another organization's PR", async () => {
         const otherPrs = createPrLifecycleStore({ sql, orgId: OTHER });
-        const otherJobs = createJobStore({ sql, orgId: OTHER, prs: otherPrs });
+        const otherJobs = jobStoreOf({ sql, orgId: OTHER, prs: otherPrs });
         const { id: root } = await mustCreate(otherJobs.create('other org work', null, { repo: REPO, executor: null }));
         const claim = (await otherJobs.claim('worker-other', LEASE_SECONDS)) as Claim;
         await otherJobs.complete(claim.id, claim.leaseToken, {

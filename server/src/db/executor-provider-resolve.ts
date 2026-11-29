@@ -5,7 +5,7 @@ import {
     providerRequiresBaseUrl,
     type SubscriptionTokenPolicy,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
 import type { Sql } from 'postgres';
 import type { SecretStore } from '../secrets/secret-store.js';

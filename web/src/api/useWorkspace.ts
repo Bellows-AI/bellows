@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CantRun, ExecutorScope, ModelProvider, ProviderConnectionScope } from '@factory-ai/core';
+import type { CantRun, ExecutorScope, ModelProvider, ProviderConnectionScope } from '@factory-ai/core/contract';
 import { usePersonalExecutorWrites } from './usePersonalExecutorWrites.js';
 import { request } from './request.js';
 

@@ -1,4 +1,4 @@
-import type { OrganizationMeta } from '@factory-ai/core';
+import type { OrganizationMeta } from '@factory-ai/core/contract';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';

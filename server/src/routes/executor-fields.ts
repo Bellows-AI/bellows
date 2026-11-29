@@ -10,8 +10,8 @@ import {
     credentialRedirectMessage,
     type ProviderConnectionMeta,
     redirectsPlatformCredential,
-} from '@factory-ai/core';
-import type { DeploymentMode, ErrorCode } from '@factory-ai/core';
+} from '@factory-ai/core/contract';
+import type { DeploymentMode, ErrorCode } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import {
     ExecutorConnectionRefusedError,

@@ -3,6 +3,7 @@
  * and reopen — and the reclaim a thread queues once its last member is done.
  */
 
+import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { Sql, TransactionSql } from 'postgres';
 import {
@@ -12,7 +13,7 @@ import {
     ORG_SCOPE,
     USER_SCOPE,
     WORKFLOW_MODE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { ConfiguredDefaultUnusableError, resolveConfiguredDefault } from '../executor-default-store.js';
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
@@ -20,6 +21,7 @@ import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
 import { bindAttachmentsInTx, revokeThreadAttachmentsInTx } from './job-store-attachments.js';
 import {
     backsBatchTask,
+    batchThreadHidden,
     batchThreadState,
     exists,
     hasRunningMember,
@@ -32,13 +34,10 @@ import { queueReclaimIfThreadDone } from './job-store-reclaim-queue.js';
 import { recordCreateDecisionInTx, recordFollowUpDecisionInTx } from './job-store-skill-pin.js';
 import { threadRefusalOf } from './job-store-thread-refusal.js';
 import { type IdempotencyInput, replayOf, stampKey } from './job-store-idempotency.js';
-import type {
-    EditCommandResult,
-    BatchesDisabledRefusal,
-    JobStatus,
-    JobStore,
-    JobStoreContext,
-} from './job-store-types.js';
+import type { EditCommandResult, BatchesDisabledRefusal } from './job-store-action-types.js';
+import type { JobStatus } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
 import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';
@@ -928,4 +927,69 @@ export async function reopenJob(ctx: JobStoreContext, id: string): ReturnType<Jo
         `;
         return { result: 'ok' };
     });
+}
+
+/** The thread-action slice of the store: follow up, retry, edit, done, reopen, archive, remove, and the wait pair. */
+export function threadActionMethods(
+    ctx: JobStoreContext
+): Omit<JobActionStore, 'create' | 'bindConnection' | 'dismissRequirement' | 'stop' | 'suspend' | 'interrupt'> {
+    return {
+        // The rest tuple keeps the interface's five parameters (the params ceiling is for hand-written signatures).
+        async createFollowUp(
+            ...[parentId, command, createdBy, idempotency, connectionIds, admin, attachmentIds, model]: Parameters<
+                JobActionStore['createFollowUp']
+            >
+        ) {
+            if (await batchThreadHidden(ctx, parentId)) return 'batches_disabled';
+            return createFollowUpRow(ctx.sql, {
+                orgId: ctx.orgId,
+                parentId,
+                command,
+                createdBy,
+                idempotency,
+                connectionIds,
+                admin,
+                attachmentIds,
+                model,
+                githubApp: ctx.githubApp,
+            });
+        },
+
+        async createRetry(id, createdBy, idempotency, admin) {
+            if (await batchThreadHidden(ctx, id)) return 'batches_disabled';
+            return createRetryRow(ctx.sql, { orgId: ctx.orgId, id, createdBy, idempotency, admin });
+        },
+
+        async editCommand(id, command, caller) {
+            return editJobCommand(ctx, id, command, caller);
+        },
+
+        async markDone(id, doneBy) {
+            return markJobDone(ctx, id, doneBy);
+        },
+
+        async archiveThread(id, archivedBy) {
+            return archiveJobThread(ctx, id, archivedBy);
+        },
+
+        async unarchiveThread(id) {
+            return unarchiveJobThread(ctx, id);
+        },
+
+        async removeThread(id, removedBy) {
+            return removeJobThread(ctx, id, removedBy);
+        },
+
+        async cancelWait(id, cancelledBy, admin) {
+            return cancelThreadWait(ctx, id, cancelledBy, admin);
+        },
+
+        async pokeWait(id, pokedBy, admin) {
+            return pokeThreadWait(ctx, id, pokedBy, admin);
+        },
+
+        async reopen(id) {
+            return reopenJob(ctx, id);
+        },
+    };
 }

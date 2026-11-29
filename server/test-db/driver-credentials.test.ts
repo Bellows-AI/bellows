@@ -16,7 +16,9 @@ import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretDeps, testSecretStore } from './env-secrets-harness.js';
-import { expireLease, randomGithubId, testConnection, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
+import { expireLease } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

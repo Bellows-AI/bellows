@@ -13,7 +13,7 @@ import {
     SELF_HOSTED,
     type SelectedConnection,
     type SubscriptionTokenPolicy,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { EnvSecretError } from './env-secrets.js';
 import { isInconclusiveFault } from './executor-provider-resolve.js';
 import { cantRunOf, writeKeyRejection } from './provider-connection-cant-run.js';

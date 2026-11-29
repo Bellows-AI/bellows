@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
 import { createServerMetrics, type AdmissionOccupancy } from '../src/metrics.js';
-import { jobStoreSlice, makeClaim, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
-import { HTTP_NOT_FOUND, trackApps } from './helpers-http.js';
+import { makeClaim } from './helpers-claim.js';
+import { testConfig } from './helpers-config.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { trackApps } from './helpers-http.js';
 import { metricsHarness, pointsIn, countOf } from './helpers-metrics.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerMiscArea, registerJobsArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 const JOB_ID = '11111111-1111-4111-8111-111111111111';
@@ -98,11 +106,6 @@ describe('board metrics', () => {
         expect(pointsIn(collected, 'bellows.admission.running')).toEqual([]);
         expect(signal?.aborted).toBe(true);
         expect(countOf(pointsIn(collected, 'bellows.metrics.read.failures'), { source: 'admission' })).toBe(1);
-    });
-
-    it('has no scrape endpoint', async () => {
-        const app = await build({ metrics: metricsWith().metrics });
-        expect((await app.inject({ method: 'GET', url: '/api/metrics' })).statusCode).toBe(HTTP_NOT_FOUND);
     });
 
     it('counts claim polls by outcome', async () => {

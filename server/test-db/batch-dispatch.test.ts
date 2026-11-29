@@ -1,22 +1,23 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { resolveBatchPlan, taskUsageOf, type BatchPlan, type TokenType } from '@factory-ai/core';
+import { resolveBatchPlan, type BatchPlan } from '@factory-ai/core/batch';
+import { taskUsageOf, type TokenType } from '@factory-ai/core/usage';
 import { randomUUID } from 'node:crypto';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { readReport } from '../src/db/batches/batch-store-report.js';
-import { readUsageFacts } from '../src/telemetry/usage-facts.js';
+import { readUsageFacts } from '../src/db/usage-facts.js';
 import { createWorld } from './usage-world.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { claimDue, commitObservation } from '../src/db/batches/batch-store-observation.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { markExecutionsRemoved } from '../src/db/jobs/job-store-provenance.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
-import { expireLease, startRow, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease, startRow } from './fixtures-jobs.js';
 import {
     batchPlan,
     headOf as sharedHeadOf,
@@ -27,6 +28,28 @@ import {
     startBatch,
 } from './batch-fixtures.js';
 import { captureLogs } from '../test/helpers-log.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { questionMethods } from '../src/db/jobs/job-store-questions.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        questionMethods,
+        readMethods,
+        runControlMethods,
+        threadActionMethods,
+        titleMethods
+    );
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Dispatch against a real database (docs/batches.md): the scheduler's transactions, the unique
@@ -46,7 +69,7 @@ const ABSENT = randomUUID();
 const db = useTestDb({ orgs: [ORG, CLAIM_ORG], users: [ALICE_USER], max: 10 });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let store: BatchStore;
 let prs: PrLifecycleStore;
 
@@ -54,7 +77,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({
         sql,
         orgId: ORG,
@@ -1621,7 +1644,7 @@ describe.skipIf(!enabled)('batch lifecycle status', () => {
 
 describe.skipIf(!enabled)('the claim carries the batch target branch', () => {
     it('on a task, its retry and its follow-up; never on a job outside a batch', async () => {
-        const claimJobs = createJobStore({ sql, orgId: CLAIM_ORG });
+        const claimJobs = jobStoreOf({ sql, orgId: CLAIM_ORG });
         const claimBatches = createBatchStore({
             sql,
             orgId: CLAIM_ORG,
@@ -1655,7 +1678,7 @@ describe.skipIf(!enabled)('the claim carries the batch target branch', () => {
     });
 
     it('get and thread report the batch target branch, the one the claim bases on', async () => {
-        const readJobs = createJobStore({ sql, orgId: CLAIM_ORG });
+        const readJobs = jobStoreOf({ sql, orgId: CLAIM_ORG });
         const readBatches = createBatchStore({
             sql,
             orgId: CLAIM_ORG,

@@ -1,13 +1,16 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { PinnedSkill } from '../src/db/jobs/job-store-skill-pin.js';
 import type { SkillPinResult } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { SkillGoneError, SkillIntegrityError, SkillUnavailableError, type SkillStore } from '../src/db/skill-store.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { buildJobsApp } from './harness-area.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import {
     HTTP_CONFLICT,
     HTTP_NOT_FOUND,
@@ -70,7 +73,7 @@ async function boot(options: { reader?: Reader; noStore?: boolean; auth?: boolea
             return runtime && (options.noStore ? runtime : { ...runtime, skills });
         },
     };
-    const app = await buildApp({ config, orgs, ...(auth ? { auth } : {}) });
+    const app = await buildJobsApp({ config, orgs, ...(auth ? { auth } : {}) });
     track(app);
     return { app, auth, pins, failing, asked };
 }

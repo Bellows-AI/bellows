@@ -1,4 +1,4 @@
-import type { ProviderConnectionScope } from '@factory-ai/core';
+import type { ProviderConnectionScope } from '@factory-ai/core/contract';
 
 /**
  * Who a save is for: everyone in the organization (admins only) or only the member. A member gets "Only me" alone,

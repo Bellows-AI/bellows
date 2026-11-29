@@ -5,8 +5,10 @@
  * file only reads.
  */
 
+import type { JobReadStore } from './job-store-reads.js';
 import type { ActivityRecords, ToolEventRecord } from '../../telemetry/run-activity.js';
-import type { GateReport, JobStoreContext } from './job-store-types.js';
+import type { GateReport } from './job-store-job-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 type GateOutcome = ActivityRecords['gateRuns'][number]['outcome'];
 
@@ -171,5 +173,18 @@ export async function activityRecordsOf(ctx: JobStoreContext, jobIds: readonly s
             prUrl: r.pr_url,
         })),
         toolEvents: mergeCalls(eventRows),
+    };
+}
+
+/** The activity-record reads of the store. */
+export function activityMethods(ctx: JobStoreContext): Pick<JobReadStore, 'taskJobIds' | 'activityRecords'> {
+    return {
+        async taskJobIds(id) {
+            return taskJobIdsOf(ctx, id);
+        },
+
+        async activityRecords(jobIds) {
+            return activityRecordsOf(ctx, jobIds);
+        },
     };
 }

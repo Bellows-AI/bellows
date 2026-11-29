@@ -1,4 +1,5 @@
-import { BATCH_COMPLETION_ACCEPTED, emptyBlock, type BatchPlan, type Tokens, type UsageBlock } from '@factory-ai/core';
+import { BATCH_COMPLETION_ACCEPTED, type BatchPlan } from '@factory-ai/core/batch';
+import { emptyBlock, type Tokens, type UsageBlock } from '@factory-ai/core/usage';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,8 +13,12 @@ import {
     type BatchTaskState,
     updateTask,
 } from '../src/batch-model.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { BatchDetailPage } from '../src/pages/BatchDetailPage.js';
+import { inBatches, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 import { usageBlock } from './tasks-fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inBatches({ path: ':id', element: <BatchDetailPage /> }))]);
 
 /**
  * The started batch page, mounted on its route over a stubbed board: parallel progress, the human
@@ -164,7 +169,7 @@ describe('a started batch', () => {
                 state('task-3', 'stage-2'),
             ])
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await headerPill('Running');
         expect(within(stage(1)).getAllByText('Running', { selector: '.batch-task .pill-ok' })).toHaveLength(2);
     });
@@ -186,7 +191,7 @@ describe('a started batch', () => {
             },
         ];
         const fake = board({ ...started(plan, tasks), verification: verification('failed') });
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await headerPill('Needs attention');
         const notice = stage(1).querySelector('[data-verification="failed"]')!;
         expect(notice.textContent).toContain('verification of stage-1 failed');
@@ -220,7 +225,7 @@ describe('a started batch', () => {
                 state('task-3', 'stage-2'),
             ])
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await headerPill('Needs attention');
         const one = within(stage(1));
         expect(one.getByRole('note').textContent).toContain('Human review gate.');
@@ -241,7 +246,7 @@ describe('a started batch', () => {
                 'stage-2'
             )
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await headerPill('Needs attention');
         expect(stage(1).classList.contains('panel')).toBe(false);
         expect(stage(1).classList.contains('is-complete')).toBe(true);
@@ -277,7 +282,7 @@ describe('a started batch', () => {
         const fake = board(started(plan, [merging, ...rest]), boardOn);
         const label = (text: string) =>
             waitFor(() => expect(within(card('task-1')).getByText(text)).toBeTruthy(), { timeout: 8000 });
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await label('Board merging');
         await headerPill('Running');
         expect(within(card('task-1')).queryByText('Waiting for you')).toBeNull();
@@ -331,7 +336,7 @@ describe('a started batch', () => {
                 state('task-3', 'stage-2'),
             ])
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await userEvent.click(await screen.findByRole('button', { name: 'Retry task-2' }));
         await waitFor(() => expect(card('task-2').textContent).toContain('Attempt 2'));
         expect(card('task-2').querySelector('.pill-ok')?.textContent).toBe('Queued');
@@ -349,7 +354,7 @@ describe('a started batch', () => {
                 state('task-3', 'stage-2'),
             ])
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await headerPill('Needs attention');
         expect(stage(2).classList.contains('is-active')).toBe(false);
 
@@ -385,7 +390,7 @@ describe('a started batch', () => {
                 'stage-2'
             )
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await userEvent.click(await screen.findByRole('button', { name: 'Cancel batch' }));
         expect(document.querySelector('.banner-warn')?.textContent).toContain('Merged pull requests stay merged');
         expect(fake.writes()).toEqual([]);
@@ -413,7 +418,7 @@ describe('a started batch', () => {
                 }),
             ])
         );
-        renderApp(`/batches/${ID}`);
+        renderPageAt(`/batches/${ID}`);
         await userEvent.click(await screen.findByRole('button', { name: 'Accept task-1' }));
         await waitFor(() => expect(card('task-1').querySelector('.pill-done')?.textContent).toBe('Accepted'));
         expect(card('task-1').textContent).not.toContain('Waiting:');
@@ -453,7 +458,7 @@ describe('a started batch', () => {
         it('renders the four measured types apart, a null as a dash and a measured zero as 0', async () => {
             const one = measured({ input: 1200, output: 340, cacheRead: 0, cacheCreation: null });
             board(started(plan, tasks), withUsage(one, { 'task-1': { tokenUsage: one, tokenUsageUnavailable: null } }));
-            renderApp(`/batches/${ID}`);
+            renderPageAt(`/batches/${ID}`);
             await settled('measured');
             expect(figures(section())).toEqual({ input: '1,200', output: '340', cacheRead: '0', cacheCreation: '—' });
             expect(figures(card('task-1'))).toEqual({
@@ -471,7 +476,7 @@ describe('a started batch', () => {
         it('says a live batch is provisional as of the snapshot', async () => {
             const live = measured({ input: 5, output: 6, cacheRead: 7, cacheCreation: 8 }, { provisional: true });
             board(started(plan, tasks), withUsage(live, {}));
-            renderApp(`/batches/${ID}`);
+            renderPageAt(`/batches/${ID}`);
             expect(
                 (await screen.findByText(/Live: provisional as of 2026-09-01 00:10:00 UTC/)).textContent
             ).toBeTruthy();
@@ -492,7 +497,7 @@ describe('a started batch', () => {
                     }
                 )
             );
-            renderApp(`/batches/${ID}`);
+            renderPageAt(`/batches/${ID}`);
             await settled('unavailable');
             expect(section().textContent).toContain('Usage is unavailable: the telemetry could not be read.');
             expect(section().textContent).toContain('Partial: usage of 1 task was removed');
@@ -519,7 +524,7 @@ describe('a started batch', () => {
             };
             const one = measured({ input: 9 }, { rows: [row] });
             board(started(plan, tasks), withUsage(one, {}));
-            renderApp(`/batches/${ID}`);
+            renderPageAt(`/batches/${ID}`);
             const more = (await screen.findByText('Usage by model')).closest('details') as HTMLDetailsElement;
             expect(more.open).toBe(false);
             await userEvent.click(screen.getByText('Usage by model'));
@@ -542,7 +547,7 @@ describe('a started batch', () => {
                     'task-2': { tokenUsage: one, tokenUsageUnavailable: null },
                 })
             );
-            renderApp(`/batches/${ID}`);
+            renderPageAt(`/batches/${ID}`);
             await screen.findAllByText('Usage by model');
             const names = Array.from(document.querySelectorAll('.batch-usage-more > summary')).map((el) =>
                 el.getAttribute('aria-label')

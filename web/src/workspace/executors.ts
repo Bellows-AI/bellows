@@ -6,7 +6,7 @@ import {
     ORG_SCOPE,
     RUNNER_MANAGED_KEYS,
     USER_SCOPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { chipConnectionOf, type ChipConnection } from './model-catalog.js';
 
 /**

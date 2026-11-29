@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildProviderSetupApp } from './harness-settings.js';
 import { createProviderKeys } from '../src/provider-keys/verify.js';
 import {
     type FakeProvider,
@@ -9,7 +9,10 @@ import {
     startFakeProvider,
     unauthorized,
 } from './fake-provider.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 
 /**
@@ -41,7 +44,7 @@ async function boot(deploymentMode: 'self-hosted' | 'cloud' = 'self-hosted', sub
         cloudSubscriptionOrgIds: new Set(subscriptionOrgIds),
     });
     const lines: string[] = [];
-    const app = await buildApp({
+    const app = await buildProviderSetupApp({
         config,
         orgs: staticRegistry({ config }),
         auth,

@@ -1,8 +1,12 @@
-import { MAX_SKILL_FILE_BYTES } from '@factory-ai/core';
+import { MAX_SKILL_FILE_BYTES } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildSkillsApp } from './harness-settings.js';
 import { createRepoSource } from '../src/github/repo-source.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
@@ -116,7 +120,7 @@ async function boot(
     const other = auth.seedMember('test-org', 'hubot');
     skills.resolveLogins((id) => [admin, admin2, member, other].find((caller) => caller.user.id === id)?.user.login);
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildSkillsApp({
         config,
         orgs: staticRegistry({ config, skills, telemetry: stubTelemetryClient(), ...extra }),
         auth,

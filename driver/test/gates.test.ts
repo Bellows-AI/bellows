@@ -4,15 +4,15 @@ import {
     type GateAttempt,
     type GateManager,
     type GateRunOptions,
-} from '../src/gate-manager.js';
-import { declaredTimeoutMs, type GateClaim, type GateLedger } from '../src/gates.js';
+} from '../src/gates/gate-manager.js';
+import { declaredTimeoutMs, type GateClaim, type GateLedger } from '../src/gates/gates.js';
 import type { BoardJob, DeclaredGate } from '../src/board/board.js';
 import { toolManifest } from '../src/tools.js';
 import { gatedJob } from './fixtures/loop-stubs.js';
 import { loadDriverConfig } from '../src/config.js';
 import { TASK_MOUNT } from '../src/task-volume.js';
 import { StepChannelClosed } from '../src/step-control.js';
-import type { GateStepRequest } from '../src/supervised-steps.js';
+import type { GateStepRequest } from '../src/supervisor/supervised-steps.js';
 import type { StepResult } from '../src/supervisor-contract.js';
 
 /**
@@ -43,7 +43,7 @@ vi.mock('node:http', async (importOriginal) => {
     return { ...actual, createServer: wrapped };
 });
 
-let createGateServer: typeof import('../src/gates.js')['createGateServer'];
+let createGateServer: typeof import('../src/gates/gates.js')['createGateServer'];
 /** The re-imported module's own error class: the server below tells a lost supervisor by `instanceof`. */
 let LostChannel: typeof StepChannelClosed;
 
@@ -52,7 +52,7 @@ beforeAll(async () => {
     // k8s) evaluated gates.ts first, its node:http import is bound to the real module and the
     // wrapper above never sees a server. Reset + re-import binds the source to THIS file's mock.
     vi.resetModules();
-    ({ createGateServer } = await import('../src/gates.js'));
+    ({ createGateServer } = await import('../src/gates/gates.js'));
     ({ StepChannelClosed: LostChannel } = await import('../src/step-control.js'));
 });
 

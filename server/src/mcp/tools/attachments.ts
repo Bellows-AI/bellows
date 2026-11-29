@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES } from '@factory-ai/core';
+import { MAX_FILE_BYTES } from '@factory-ai/core/contract';
 import { z } from 'zod';
 import { refusal } from '../result.js';
 import { defineTool, WRITES } from '../tool.js';

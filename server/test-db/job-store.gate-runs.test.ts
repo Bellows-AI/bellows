@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { GateRunWrite } from '../src/db/jobs/job-store-gate-runs.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { gateRunMethods } from '../src/db/jobs/job-store-gate-runs.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, gateRunMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #983: every gate execution leaves a row on the board under the attempt's lease — a `running`
@@ -21,17 +32,17 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 4, orgs: [ORG, OTHER_ORG] });
 
 let sql: Sql;
-let store: JobStore;
-let other: JobStore;
+let store: JobSlices;
+let other: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    other = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    other = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
-async function claimed(on: JobStore = store): Promise<Claim> {
+async function claimed(on: JobSlices = store): Promise<Claim> {
     const job = await on.create('do the thing', null, { repo: null, executor: null });
     if (typeof job === 'string') throw new Error(job);
     const c = await on.claim(WORKER, LEASE_SECONDS);
@@ -66,7 +77,7 @@ const passed = (c: Claim, running: GateRunWrite, over: Partial<GateRunWrite> = {
     ...over,
 });
 
-const read = async (c: Claim, on: JobStore = store) => {
+const read = async (c: Claim, on: JobSlices = store) => {
     const answer = await on.readGateRuns(c.id, c.leaseToken);
     if (answer.result !== 'ok') throw new Error(`read answered ${answer.result}`);
     return answer.runs;
@@ -150,7 +161,7 @@ describe.skipIf(!enabled)('gate runs', () => {
     });
 
     /** Finishes `c` and chains a follow-up on its thread, claimed. */
-    const followUpOf = async (c: Claim, on: JobStore = store): Promise<Claim> => {
+    const followUpOf = async (c: Claim, on: JobSlices = store): Promise<Claim> => {
         await on.complete(c.id, c.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
         const ref = await on.createFollowUp(c.id, 'and now the next step', null);
         if (typeof ref === 'string') throw new Error(`createFollowUp refused: ${ref}`);

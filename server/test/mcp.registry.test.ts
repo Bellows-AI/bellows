@@ -1,7 +1,7 @@
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { SCOPE_OF_CLASS, bridgeOpen, classOf } from '../src/auth/route-class.js';
+import { SCOPE_OF_CLASS, bridgeOpen, classOf } from '../src/route-class.js';
 import type { Caller } from '../src/auth/store.js';
 import type { Bridge, BridgeLimits } from '../src/mcp/bridge.js';
 import {
@@ -12,7 +12,7 @@ import {
     type ToolRuntime,
 } from '../src/mcp/registry.js';
 import { DESTRUCTIVE, READ_ONLY, WRITES, defineTool } from '../src/mcp/tool.js';
-import { memoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 
 describe('the static registry', () => {
     it('lists tools in a deterministic order with unique names', () => {

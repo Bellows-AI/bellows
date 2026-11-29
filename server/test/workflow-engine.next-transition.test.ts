@@ -1,4 +1,4 @@
-import { COMMAND_LIMIT } from '@factory-ai/core';
+import { COMMAND_LIMIT } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { nextTransition, primarySessionId } from '../src/db/workflows/workflow-engine.js';
 import {

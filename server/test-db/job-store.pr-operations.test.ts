@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { PrOperationWrite } from '../src/db/jobs/job-store-pr-operations.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { prOperationMethods } from '../src/db/jobs/job-store-pr-operations.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, prOperationMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #983: every managed publish operation (a PR the driver created, or reused) leaves one row on
@@ -20,17 +28,17 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 4, orgs: [ORG, OTHER_ORG] });
 
 let sql: Sql;
-let store: JobStore;
-let other: JobStore;
+let store: JobSlices;
+let other: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
-    other = createJobStore({ sql, orgId: OTHER_ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
+    other = jobStoreOf({ sql, orgId: OTHER_ORG });
 });
 
-async function claimed(on: JobStore = store): Promise<Claim> {
+async function claimed(on: JobSlices = store): Promise<Claim> {
     const job = await on.create('do the thing', null, { repo: null, executor: null });
     if (typeof job === 'string') throw new Error(job);
     const c = await on.claim(WORKER, LEASE_SECONDS);

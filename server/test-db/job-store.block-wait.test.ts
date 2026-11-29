@@ -1,14 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { USER_SCOPE } from '@factory-ai/core';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import { USER_SCOPE } from '@factory-ai/core/contract';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Durable block waits against a real database: a workflow transition into a node
@@ -24,7 +36,7 @@ import { expireLease, mustCreate, testOrg, testUser } from './fixtures.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let prs: ReturnType<typeof createPrLifecycleStore>;
 
 const ORG = testOrg();
@@ -57,7 +69,7 @@ beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = createJobStore({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 /** The model a task may be created with; none by default. */
@@ -668,7 +680,7 @@ describe.skipIf(!enabled)('durable block waits — user control (issue #328)', (
     // Issue #822: the plan is read before the claim's locks, but never for a cancelled
     // continuation — an outage of the plan source must not hold the fence up.
     it('the fence settles a cancelled continuation even while the plan source is down', async () => {
-        const down = createJobStore({
+        const down = jobStoreOf({
             sql,
             orgId: ORG,
             prs,

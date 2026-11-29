@@ -15,7 +15,6 @@ import { agentLaunchArgs, containerHardeningArgs, resourceArgs } from './docker.
 import { boardIdentity, taskMountArgs } from '../task-volume.js';
 import {
     bindingVolumeName,
-    boardLabelArgs,
     ctlVolumeName,
     groupNetworkArgs,
     idsOf,
@@ -32,11 +31,11 @@ import {
 } from './docker-runner-support.js';
 import { assertTaskVolumeIsOurs } from './docker-task-volume.js';
 import { GROUP_WATCH_MS, GROUP_WATCH_READ_MS, watchGroupEnd } from '../group-watch.js';
-import { JOB_LABEL, LEASE_LABEL, ROLE_LABEL } from '../labels.js';
+import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, ROLE_LABEL } from '../labels.js';
 import type { KillLedger } from '../kill-ledger.js';
 import type { StepSink } from '../step-control.js';
 import { anyOf } from '../poll.js';
-import { releaseSteps, stepHostOf } from '../supervised-steps.js';
+import { releaseSteps, stepHostOf } from '../supervisor/supervised-steps.js';
 import { Inconclusive, REBIND_DEADLINE_MS, type RunSession } from '../runner.js';
 import {
     EXPORTER_CONTAINER,
@@ -52,9 +51,9 @@ import {
     type SupervisorBinding,
     type SupervisorReport,
 } from '../supervisor-contract.js';
-import { bindingBody, gateImageOf, supervisorControlNames, supervisorLiterals } from '../supervisor-plan.js';
-import { groupServices, SERVICE_ADDRESS } from '../services.js';
-import { exportEnv, exportsTranscript } from '../transcript-export.js';
+import { bindingBody, gateImageOf, supervisorControlNames, supervisorLiterals } from '../supervisor/supervisor-plan.js';
+import { groupServices, SERVICE_ADDRESS } from '../services/services.js';
+import { exportEnv, exportsTranscript } from '../transcript/transcript-export.js';
 import { telemetryConfig, telemetryConfigTar, telemetryCopyTarget } from '../telemetry-config.js';
 
 /**

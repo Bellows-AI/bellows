@@ -9,15 +9,17 @@ import {
     USER_SCOPE,
     type ExecutorScope,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
-import { isBridged } from '../auth/bridge-binding.js';
+} from '@factory-ai/core/contract';
+import { isBridged } from '../bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';
 import type { OrgRegistry } from '../orgs.js';
 import type { ExecutorConnectionRefusedError } from '../db/executor-connection-selection.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { badSegment } from '../repo-label.js';
+import { guard } from '../error-handler.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,

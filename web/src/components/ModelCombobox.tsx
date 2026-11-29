@@ -1,4 +1,4 @@
-import { EXECUTOR_TYPES } from '@factory-ai/core';
+import { EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import { useEffect, useRef } from 'react';
 import type { AnchorSide } from '../anchor.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';

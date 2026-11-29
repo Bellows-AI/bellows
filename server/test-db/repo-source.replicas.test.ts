@@ -3,7 +3,7 @@ import type { Sql } from 'postgres';
 import { replaceTrackedRepos, trackedRepos } from '../src/db/tracked-repos.js';
 import { createRepoSource, type RepoSource } from '../src/github/repo-source.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

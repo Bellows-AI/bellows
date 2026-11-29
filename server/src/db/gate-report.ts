@@ -1,5 +1,5 @@
-import { COMMAND_LIMIT, describeGateResult } from '@factory-ai/core';
-import type { GateReport } from './jobs/job-store-types.js';
+import { COMMAND_LIMIT, describeGateResult } from '@factory-ai/core/contract';
+import type { GateReport } from './jobs/job-store-job-types.js';
 import { boundedTail, INTERP_TAIL_LIMIT, TRUNCATION_MARKER } from './workflows/workflow-schema.js';
 
 /**

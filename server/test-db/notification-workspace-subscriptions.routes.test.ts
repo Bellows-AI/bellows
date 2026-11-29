@@ -15,7 +15,7 @@ import { fakeConnector } from '../test/notifications-fake-connector.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /**
  * the personal subscription routes (`/api/workspace/notification-subscriptions`) through the real

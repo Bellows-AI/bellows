@@ -7,13 +7,15 @@ import {
     providerAvailable,
     providerRequiresBaseUrl,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { ProviderConnectionCapError, ProviderConnectionReferencedError } from '../db/provider-connection-store.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { guard } from '../error-handler.js';
+import { badSegment } from '../repo-label.js';
+import { bad, body as jsonBody } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
 import { handleDeactivation, handleMoveAndRemove, handleVerifyConnection } from './provider-connections-lifecycle.js';
 import { refuseUnparsedBody } from './provider-connections-verify.js';

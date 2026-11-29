@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { type AppliedFields, executorConfigRefusal, isModelProvider, ownExecutorKeys } from '@factory-ai/core';
+import { type AppliedFields, executorConfigRefusal, isModelProvider, ownExecutorKeys } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 
 /**

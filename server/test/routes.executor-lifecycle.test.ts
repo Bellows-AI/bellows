@@ -1,19 +1,15 @@
-import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core';
+import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core/contract';
 import { MIGRATION_PENDING_MESSAGE } from '../src/db/executor-connection-selection.js';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildExecutorLifecycleApp } from './harness-settings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    jobStoreSlice,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
@@ -77,7 +73,7 @@ async function boot(repoSkills?: RepoSkills, overrides: Parameters<typeof testCo
         },
     });
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const instance = await buildApp({
+    const instance = await buildExecutorLifecycleApp({
         config,
         orgs: staticRegistry({
             config,

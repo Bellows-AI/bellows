@@ -1,5 +1,5 @@
 import type { GitHubIdentity } from '../src/auth/github.js';
-import type { Role } from '@factory-ai/core';
+import type { Role } from '@factory-ai/core/contract';
 import type { AccessTokenKind, AccessTokenView, AuthStore, Caller, InstallationRef } from '../src/auth/store.js';
 import type { MembershipSetup } from '../src/auth/setup-store.js';
 

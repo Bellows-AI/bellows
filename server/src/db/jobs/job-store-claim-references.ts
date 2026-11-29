@@ -26,7 +26,7 @@ import {
     tooManyProviderReferencesMessage,
     unavailableProviderKeyMessage,
     unreadableProviderKeyMessage,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import type { ClaimUnavailableReason } from '../provider-connection-store.js';
 import type { ClaimConnectionReader } from './job-store-claim-executor.js';

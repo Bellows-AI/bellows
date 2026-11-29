@@ -1,19 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
-import { bridgedRequestClass } from '../src/auth/bridge-binding.js';
+import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core/contract';
+import { buildExecutorsApp } from './harness-settings.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { AppConfig } from '../src/config.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { MAX_EXECUTORS_PER_ORG, MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import type { MemoryUserExecutorStore } from './helpers-user-executor-store.js';
 import {
     HTTP_BAD_REQUEST,
@@ -76,7 +73,7 @@ function build(
     config: AppConfig,
     providerConnections?: Parameters<typeof boot>[2]
 ) {
-    return buildApp({
+    return buildExecutorsApp({
         config,
         orgs: staticRegistry({
             config,
@@ -769,7 +766,7 @@ describe('the workspace poll and the personal routes after 391', () => {
         const auth = memoryAuthStore();
         const member = auth.seedMember('test-org', 'octocat');
         const config = testConfig({ auth: githubAuth() });
-        const instance = await buildApp({
+        const instance = await buildExecutorsApp({
             config,
             orgs: staticRegistry({
                 config,

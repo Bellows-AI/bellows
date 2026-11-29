@@ -1,16 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
+import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { insertJobInTx } from '../src/db/jobs/job-store-thread-actions.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import { insertJobInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateTarget } from '../src/db/jobs/job-store-action-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, testConnection, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The round cap a run's finish pass is held to: the thread root's `gate_fix_rounds`, frozen at create for every
@@ -25,14 +35,14 @@ const REPO = 'acme/widgets';
 const db = useTestDb({ orgs: [ORG], max: 8 });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let prs: ReturnType<typeof createPrLifecycleStore>;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    store = createJobStore({ sql, orgId: ORG, prs });
+    store = jobStoreOf({ sql, orgId: ORG, prs });
 });
 
 /** implement -> review: a plain successor. */

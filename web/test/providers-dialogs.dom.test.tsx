@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type FetchCall, type FetchHandler, renderApp, stubFetch } from './dom.js';
+import { type FetchCall, type FetchHandler, stubFetch } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
 import { PROVIDER_META } from '../src/providers/providers.js';
 import { currentStep, next } from './wizard-steps.js';
@@ -71,7 +72,7 @@ describe('Add provider', () => {
         const board = settingsBoard();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
@@ -98,7 +99,7 @@ describe('Add provider', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
@@ -128,7 +129,7 @@ describe('Add provider wizard', () => {
     /** Opens the Add provider dialog over the settings board, on the wizard's first step. */
     async function openWizard(user: ReturnType<typeof userEvent.setup>) {
         stubFetch(boardHandler(settingsBoard(), withProviderRoutes()));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         return screen.findByRole('dialog', { name: 'Add provider' });
     }
@@ -182,7 +183,7 @@ describe('Edit executor', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const dialog = await openRowEdit(user, 'Anthropic', /Claude Code · Sonnet/);
         const name = await within(dialog).findByLabelText('Executor name');
@@ -207,7 +208,7 @@ describe('Edit executor', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const dialog = await openRowEdit(user, 'My OpenAI', /OpenCode · GPT-5\.1/);
         // Advanced shows the stored configuration as JSON; the member adds a key of their own.
@@ -236,7 +237,7 @@ describe('Edit executor', () => {
     it('blocks Save with the reason while the configuration is not valid JSON', async () => {
         stubFetch(boardHandler(fixtures(), withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const dialog = await openRowEdit(user, 'My OpenAI', /OpenCode · GPT-5\.1/);
         await user.click(within(dialog).getByText('Advanced'));
@@ -259,7 +260,7 @@ describe('Edit executor', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const scope = await card('Anthropic');
         await user.click(within(scope).getByRole('button', { name: 'Add executor on Anthropic' }));
@@ -277,7 +278,7 @@ describe('Add executor', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Add executor on Anthropic' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
@@ -308,7 +309,7 @@ describe('Add executor', () => {
         board.role = 'member';
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         await user.click(within(await card('My OpenAI')).getByRole('button', { name: 'Add executor on My OpenAI' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add executor' });
@@ -345,7 +346,7 @@ describe('Add provider: Make it the default', () => {
     it('forces the first organization executor to be the organization default, though the admin has a personal default', async () => {
         const log = stubFetch(boardHandler(adminWithPersonalDefault(), withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const dialog = await openAdd(user);
         const box = within(dialog).getByRole('checkbox', {
@@ -366,7 +367,7 @@ describe('Add provider: Make it the default', () => {
         const board = adminWithPersonalDefault();
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const dialog = await openAdd(user);
         await user.click(within(dialog).getByRole('button', { name: 'Back' }));
@@ -388,7 +389,7 @@ describe('Add provider: Make it the default', () => {
         const board = settingsBoard({ role: 'member' });
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const dialog = await openAdd(user);
         const first = within(dialog).getByRole('checkbox', { name: /^Make it my default/ }) as HTMLInputElement;
         expect([first.checked, first.disabled]).toEqual([true, true]);
@@ -402,7 +403,7 @@ describe('Add provider: Make it the default', () => {
         board.myDefaultId = board.orgExecutors[0]!.id;
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const dialog = await openAdd(user);
         const box = within(dialog).getByRole('checkbox', { name: 'Make it my default' }) as HTMLInputElement;
         expect([box.checked, box.disabled]).toEqual([false, false]);
@@ -415,7 +416,7 @@ describe('Add provider: Make it the default', () => {
         board.orgDefaultId = board.orgExecutors[0]!.id;
         stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const dialog = await openAdd(user);
         const box = within(dialog).getByRole('checkbox', {
             name: 'Make it the organization default',
@@ -429,7 +430,7 @@ describe('Edit provider', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const scope = await card('Anthropic');
         await user.click(within(scope).getAllByRole('button', { name: 'Edit' })[0]!);
@@ -456,7 +457,7 @@ describe('Edit provider', () => {
         const board = fixtures();
         const log = stubFetch(boardHandler(board, withProviderRoutes()));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const scope = await card('Anthropic');
         await user.click(within(scope).getByRole('button', { name: 'Actions for provider Anthropic' }));

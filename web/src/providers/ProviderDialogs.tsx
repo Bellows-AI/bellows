@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import type { Session } from '../api/useSession.js';
 import type { UseWorkspace, WorkspacePayload } from '../api/useWorkspace.js';
 import { AddProviderDialog } from './AddProviderDialog.js';

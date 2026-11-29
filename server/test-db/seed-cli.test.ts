@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { createAuthStore } from '../src/auth/store.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /**

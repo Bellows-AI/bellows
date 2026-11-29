@@ -7,12 +7,12 @@ import { applyHeartbeatVerdict, down, type JobState, newReviewStop, settling } f
 import type { LoopRuntime } from './loop-types.js';
 import type { ReviewRelay, ReviewVerdict } from '../review/review-control.js';
 import { OUTPUT_LIMIT, tailBytes } from '../runner.js';
-import { reviewBudgetMs } from '../review/review-step.js';
-import { pickSession } from '../runner-plan.js';
-import { heartbeatPeriodMs } from '../supervisor-plan.js';
+import { reviewBudgetMs } from '../runner-plan/review-step.js';
+import { pickSession } from '../runner-plan/runner-plan.js';
+import { heartbeatPeriodMs } from '../supervisor/supervisor-plan.js';
 import { stepLost } from '../step-control.js';
-import { InputsUnconfirmed } from '../task-inputs.js';
-import { controlTokenOf, type ReviewExporter } from '../supervised-steps.js';
+import { InputsUnconfirmed } from '../supervisor/task-inputs.js';
+import { controlTokenOf, type ReviewExporter } from '../supervisor/supervised-steps.js';
 import type { StepResult } from '../supervisor-contract.js';
 import { describeError } from '../log.js';
 

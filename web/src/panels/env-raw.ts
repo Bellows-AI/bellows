@@ -19,7 +19,13 @@
  * name matching one is refused).
  */
 
-import { ENV_NAME, ENV_NAME_LIMIT, ENV_VALUE_LIMIT, isReservedEnvName, MAX_ENV_VARS_PER_SCOPE } from '@factory-ai/core';
+import {
+    ENV_NAME,
+    ENV_NAME_LIMIT,
+    ENV_VALUE_LIMIT,
+    isReservedEnvName,
+    MAX_ENV_VARS_PER_SCOPE,
+} from '@factory-ai/core/contract';
 
 /** The structural subset of the panel's EnvVarDraft the editor works on. */
 export interface EnvVarRow {

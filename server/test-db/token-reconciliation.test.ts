@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Sql, TransactionSql } from 'postgres';
-import { reduceUsage, type TokenType, type Tokens, type UsageReport } from '@factory-ai/core';
+import { reduceUsage, type TokenType, type Tokens, type UsageReport } from '@factory-ai/core/usage';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../src/telemetry/run-activity.js';
-import { readGlobalReconciliation, readUsageFacts, type UsageFacts } from '../src/telemetry/usage-facts.js';
+import { readGlobalReconciliation, readUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { useTestDb } from './harness.js';
 import { createWorld, type World } from './usage-world.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { activityMethods } from '../src/db/jobs/job-store-activity-records.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, activityMethods);
 
 const enabled = Boolean(process.env.DATABASE_URL);
 const db = useTestDb({ max: 3 });
@@ -356,7 +360,7 @@ describe.skipIf(!enabled)('token reconciliation', () => {
     });
 
     it('reduces the board and transcript records of a task per run and per task, one org only (issue #983)', async () => {
-        const store = createJobStore({ sql, orgId: built.A });
+        const store = jobStoreOf({ sql, orgId: built.A });
         const { root, followUp } = built.ids as Record<'root' | 'followUp', string>;
         const [adhoc, reusedOf, observed] = [randomUUID(), randomUUID(), randomUUID()];
         const [opCreated, opReused] = [randomUUID(), randomUUID()];
@@ -444,7 +448,7 @@ describe.skipIf(!enabled)('token reconciliation', () => {
         expect(prActivityOf(records, [root, followUp]).counts).toEqual({ operations: 2, distinct: 1 });
         expect(prActivityOf(records, [followUp]).counts).toBeNull();
         // Another organization's store never reads this one's rows.
-        expect(await createJobStore({ sql, orgId: built.B }).activityRecords([root, followUp])).toEqual({
+        expect(await jobStoreOf({ sql, orgId: built.B }).activityRecords([root, followUp])).toEqual({
             gateRuns: [],
             reusedGates: [],
             prOperations: [],
@@ -453,7 +457,7 @@ describe.skipIf(!enabled)('token reconciliation', () => {
     });
 
     it('resolves a task from board records alone: thread plus named reviews, the same from any member, one org only (issue #983)', async () => {
-        const store = createJobStore({ sql, orgId: built.A });
+        const store = jobStoreOf({ sql, orgId: built.A });
         const { root, followUp, reviewJob } = built.ids as Record<'root' | 'followUp' | 'reviewJob', string>;
         const task = new Set(await store.taskJobIds(root));
         // The thread (a workflow node among it) and the named review, a thread root of its own.
@@ -462,11 +466,11 @@ describe.skipIf(!enabled)('token reconciliation', () => {
             expect(task.has(other)).toBe(false);
         for (const from of [followUp, reviewJob]) expect(new Set(await store.taskJobIds(from))).toEqual(task);
         expect(await store.taskJobIds(randomUUID())).toEqual([]);
-        expect(await createJobStore({ sql, orgId: built.B }).taskJobIds(root)).toEqual([]);
+        expect(await jobStoreOf({ sql, orgId: built.B }).taskJobIds(root)).toEqual([]);
     });
 
     it('keeps a gate call and a PR call that never got a result as unknown observations, partial coverage (issue #983)', async () => {
-        const store = createJobStore({ sql, orgId: built.A });
+        const store = jobStoreOf({ sql, orgId: built.A });
         const { root } = built.ids as Record<'root', string>;
         const [gateCall, prCall] = [randomUUID(), randomUUID()];
         for (const [call, kind, operation] of [

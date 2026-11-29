@@ -1,4 +1,4 @@
-import { BATCH_COMPLETION_ACCEPTED, TASK_NO_PR, isAccepted, type BatchPlan } from '@factory-ai/core';
+import { BATCH_COMPLETION_ACCEPTED, TASK_NO_PR, isAccepted, type BatchPlan } from '@factory-ai/core/batch';
 import { Link } from 'react-router-dom';
 import {
     BATCH_CANCELLED,

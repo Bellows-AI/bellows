@@ -36,11 +36,11 @@ import {
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type { ClaimNamedKey } from '../provider-connection-store.js';
 import { resolveClaimReferences } from './job-store-claim-references.js';
-import type { CreateJobStoreDeps } from './job-store-types.js';
+import type { CreateJobStoreDeps } from './job-store-context.js';
 
 /** What a profile naming a connection is refused with on a board that wired no connection reader. */
 const CONNECTIONS_UNAVAILABLE_MESSAGE = 'Provider connections are unavailable on this board; the executor cannot run.';

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { resolveBatchPlan, validateBatchPlan, type BatchPlan, type ResolvedBatchPlan } from '@factory-ai/core';
+import { resolveBatchPlan, validateBatchPlan, type BatchPlan, type ResolvedBatchPlan } from '@factory-ai/core/batch';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { readSnapshot } from '../src/db/batches/batch-store-report.js';
 import type { BatchStartInput, BatchStore } from '../src/db/batches/batch-store-types.js';
 import { IdempotencyKeyReusedError } from '../src/db/jobs/job-store-idempotency.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

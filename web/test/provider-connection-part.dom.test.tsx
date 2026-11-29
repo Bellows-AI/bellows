@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderApp } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { board, orgDefault, setupCalls, verifyCalls } from './provider-fixtures.js';
 import { pressNext } from './wizard-steps.js';
 
@@ -15,7 +15,7 @@ afterEach(() => {
     window.history.replaceState(null, '', '/');
 });
 
-const mount = () => renderApp('/onboarding/provider?returnTo=%2F');
+const mount = () => renderProviderPage('/onboarding/provider?returnTo=%2F');
 /** The API key field, moving to the Connection step first when it is not shown yet. */
 const keyInput = async () => {
     const shown = screen.queryByLabelText('API key');

@@ -5,7 +5,7 @@
  */
 
 import { lockRunningAttempt, leaseRefusal } from './job-store-rows.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 /** The phases that leave a checkpoint, in the order they run: the pre-agent setup, then the post-run phases. */
 export type PhaseCheckpointPhase = 'setup' | 'gates' | 'post' | 'publish';
@@ -93,5 +93,18 @@ export async function readPhaseCheckpoints(
             tree: r.tree,
             result: r.result,
         })),
+    };
+}
+
+/** The phase-checkpoint slice of the store. */
+export function phaseCheckpointMethods(ctx: JobStoreContext): PhaseCheckpointStore {
+    return {
+        async writePhaseCheckpoint(id, leaseToken, checkpoint) {
+            return writePhaseCheckpoint(ctx, { id, leaseToken }, checkpoint);
+        },
+
+        async readPhaseCheckpoints(id, leaseToken, runClaimSeq) {
+            return readPhaseCheckpoints(ctx, { id, leaseToken }, runClaimSeq);
+        },
     };
 }

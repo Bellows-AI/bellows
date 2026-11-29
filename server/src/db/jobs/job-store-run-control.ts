@@ -2,6 +2,7 @@
  * What stops or parks a run: stop, suspend and the interruption a lost or blocked lease records.
  */
 
+import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { keyRejectionTarget, markKeyRejected } from './job-store-key-rejected.js';
@@ -10,7 +11,9 @@ import { settleIfMergeClosed } from './job-store-merge.js';
 import { fingerprintOf, missedSettle, recordReceipt, settleReplayOf, type SettleKey } from './job-store-receipts.js';
 import { commitStagedForStop } from './job-store-conclusions.js';
 import { stagedFingerprint } from './job-store-staged.js';
-import type { JobStatus, JobStore, JobStoreContext, SuspendResult } from './job-store-types.js';
+import type { JobStatus, SuspendResult } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { recordLaunchOutcome } from './job-store-provenance.js';
 import { createTally, type InterruptionCause } from './job-store-outcome-tally.js';
 
@@ -373,4 +376,21 @@ async function missedInterrupt(
     if (!held) return { result: 'missing' };
     if (!held.held) return { result: 'lost' };
     return held.recorded ? { result: 'ok', status: held.status } : { result: 'exhausted' };
+}
+
+/** The run-control slice of the store: stop, suspend, interrupt. */
+export function runControlMethods(ctx: JobStoreContext): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> {
+    return {
+        async stop(id, stoppedBy) {
+            return stopJob(ctx, id, stoppedBy);
+        },
+
+        async interrupt(id, leaseToken, interruption) {
+            return interruptJob(ctx, id, leaseToken, interruption);
+        },
+
+        async suspend(id, leaseToken) {
+            return suspendJob(ctx, id, leaseToken);
+        },
+    };
 }

@@ -1,4 +1,4 @@
-import type { ModelProvider } from '@factory-ai/core';
+import type { ModelProvider } from '@factory-ai/core/contract';
 import { type ReactNode, useId, useState } from 'react';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { ProviderCards } from './ProviderCards.js';

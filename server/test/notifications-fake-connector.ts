@@ -1,4 +1,4 @@
-import type { NotificationEvent } from '@factory-ai/core';
+import type { NotificationEvent } from '@factory-ai/core/contract';
 import type { NotificationConnector } from '../src/notifications/connector.js';
 
 export interface FakeConfig {

@@ -1,4 +1,5 @@
-import { INTEGRATION_CATALOG, type ExecutorType } from '@factory-ai/core';
+import type { ExecutorType } from '@factory-ai/core/contract';
+import { INTEGRATION_CATALOG } from '@factory-ai/core/integrations';
 import { Link } from 'react-router-dom';
 import type { ConnectionsRead } from '../api/useConnections.js';
 import { trackedRepos, type UseRepos } from '../api/useRepos.js';

@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore } from '../src/db/artifact-store.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { type OrgRetentionDeps, orgRetentionView, runRetentionPass } from '../src/db/org-retention.js';
@@ -11,7 +11,8 @@ import { crossOrgPool, requestPools } from '../src/db/pool.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import type { SecretIdentity } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
-import { craftJob, type CraftShape, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, type CraftShape } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

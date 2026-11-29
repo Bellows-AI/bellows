@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, type ProviderConnectionMeta } from '@factory-ai/core';
+import { ADMIN_ROLE, type ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { type ReactNode, useId, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useProviderConnections } from '../api/useProviderConnections.js';

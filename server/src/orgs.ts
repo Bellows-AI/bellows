@@ -1,51 +1,44 @@
 import type { Sql } from 'postgres';
-import { modelKeyRequired, subscriptionTokenAllowed } from '@factory-ai/core';
 import { orgSql } from './db/org-sql.js';
-import { createArtifactStore, type ArtifactStore } from './artifacts/artifact-store.js';
-import { createAttachmentRows } from './attachments/attachment-rows.js';
-import { createSkillStore, type SkillStore } from './db/skill-store.js';
-import { createOrgExport, type OrgExport } from './db/org-export.js';
+import type { ArtifactStore } from './db/artifact-store.js';
+import type { SkillStore } from './db/skill-store.js';
+import type { OrgExport } from './db/org-export.js';
 import { orgRetentionView, type RetentionView } from './db/org-retention.js';
-import { createAttachmentStore, type AttachmentStore } from './attachments/attachment-store.js';
+import type { AttachmentStore } from './attachments/attachment-store.js';
 import type { ArtifactBackend } from './artifacts/backend.js';
 import type { AppConfig } from './config.js';
-import { createBatchMerger, type BatchMerger } from './batch-merger.js';
-import { createBatchPrObserver, createReadPause, type BatchPrObserver } from './batch-pr-observer.js';
-import { createPrFollower, type PrFollower } from './pr-follower.js';
-import { createBatchStore } from './db/batches/batch-store.js';
+import type { BatchMerger } from './batch-merger.js';
+import type { BatchPrObserver } from './batch-pr-observer.js';
+import type { PrFollower } from './pr-follower.js';
 import type { BatchStore } from './db/batches/batch-store-types.js';
-import { createConnectionGrants, type ConnectionGrants } from './db/connection-grants.js';
-import { createConnectionStore, type ConnectionStore } from './db/connection-store.js';
-import { createEnvVarStore, type EnvVarStore } from './db/env-var-store.js';
-import { createProviderConnectionStore, type ProviderConnectionStore } from './db/provider-connection-store.js';
+import type { ConnectionGrants } from './db/connection-grants.js';
+import type { ConnectionStore } from './db/connection-store.js';
+import type { EnvVarStore } from './db/env-var-store.js';
+import type { ProviderConnectionStore } from './db/provider-connection-store.js';
 import type { SecretDiagnostic, SecretStore } from './secrets/secret-store.js';
-import { createJobStore } from './db/jobs/job-store.js';
 import type { ClaimObserver } from './db/jobs/job-store-admission.js';
 import type { JobStore } from './db/jobs/job-store-types.js';
 import { storedRepoNames } from './db/stored-repos.js';
-import { createProviderSetupStore, type ProviderSetupStore } from './db/provider-setup-store.js';
-import { MAX_EXECUTORS_PER_ORG, MAX_EXECUTORS_PER_USER } from './routes/executor-fields.js';
-import { createUserExecutorStore, type UserExecutorStore } from './db/user-executor-store.js';
-import {
-    createNotificationSubscriptionStore,
-    type NotificationSubscriptionStore,
-} from './notifications/subscription-store.js';
-import { createNotificationOutboxStore, type NotificationOutboxStore } from './notifications/outbox-store.js';
+import type { ProviderSetupStore } from './db/provider-setup-store.js';
+import type { UserExecutorStore } from './db/user-executor-store.js';
+import type { NotificationSubscriptionStore } from './notifications/subscription-store.js';
+import type { NotificationOutboxStore } from './notifications/outbox-store.js';
 import { createGitHubAppClient, type GitHubAppClient } from './github/app-client.js';
 import { installationTokenProvider, type InstallationTokenProvider } from './github/app-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
 import { trackedRepos } from './db/tracked-repos.js';
-import { type CommerceStore, createCommerceStore } from './db/commerce-store.js';
-import { createWorkflowStore, type WorkflowStore } from './db/workflows/workflow-store.js';
-import { createPrLifecycleStore, type PrLifecycleStore } from './db/pr-lifecycle-store.js';
+import type { CommerceStore } from './db/commerce-store.js';
+import type { WorkflowStore } from './db/workflows/workflow-store.js';
+import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
 import { createStatsService, type StatsService } from './stats-service.js';
 import { createPostgresTelemetryClient } from './telemetry/postgres-client.js';
 import { createFixtureTelemetryClient, createNullTelemetryClient } from './telemetry/fixture-client.js';
 import type { TelemetryClient } from './telemetry/client.js';
 import { createPlanReader } from './workspace/bellows-plan.js';
-import { createOriginPlanReader } from './github/local-origin-plan.js';
+import { createOriginPlanReader } from './workspace/local-origin-plan.js';
 import { logger } from './log.js';
+import { buildOrgObjectStores, buildOrgStores } from './areas/stores/index.js';
 
 /**
  * Everything one organization needs at runtime, built lazily and cached.
@@ -169,258 +162,6 @@ export function planReaderOf(config: AppConfig, client: Parameters<typeof create
     return null;
 }
 
-/** The per-org write-side stores, built only under `withStores` (#99's route-test bypass). */
-function buildOrgStores({
-    sql,
-    orgId,
-    ready,
-    config,
-    tokens,
-    client,
-    claimMetrics,
-    orgKey,
-    secrets,
-    secretLog,
-}: {
-    claimMetrics: ClaimObserver | undefined;
-    orgKey: string | undefined;
-    secrets: SecretStore;
-    secretLog: (diagnostic: SecretDiagnostic) => void;
-    sql: Sql;
-    orgId: string;
-    ready: Promise<unknown>;
-    config: AppConfig;
-    tokens: ReturnType<typeof installationTokenProvider> | undefined;
-    client: ReturnType<typeof createGitHubAppClient> | undefined;
-}): {
-    envVars: EnvVarStore;
-    batches: BatchStore;
-    batchObserver: BatchPrObserver;
-    prFollower: PrFollower;
-    batchMerger: BatchMerger | undefined;
-    connections: ConnectionStore;
-    connectionGrants: ConnectionGrants;
-    providerConnections: ProviderConnectionStore;
-    userExecutors: UserExecutorStore;
-    providerSetup: ProviderSetupStore;
-    notificationSubscriptions: NotificationSubscriptionStore;
-    notificationOutbox: NotificationOutboxStore;
-    prs: PrLifecycleStore;
-    jobs: JobStore;
-    workflows: WorkflowStore;
-    commerce: CommerceStore | undefined;
-    modelRequired: boolean;
-} {
-    const envVars = createEnvVarStore({ sql, orgId, ready, secrets, secretLog });
-    const connections = createConnectionStore({ sql, orgId, ready });
-    const connectionGrants = createConnectionGrants({ sql, orgId, ready });
-    const { deploymentMode, cloudSubscriptionOrgIds } = config;
-    const subscriptionAllowed = subscriptionTokenAllowed(config, orgId);
-    const providerConnections = createProviderConnectionStore({
-        ...{ sql, orgId, ready, secrets, secretLog },
-        ...{ deploymentMode, cloudSubscriptionOrgIds },
-    });
-    const userExecutors = createUserExecutorStore({ sql, orgId, ready, secrets, secretLog, subscriptionAllowed });
-    const providerSetup = createProviderSetupStore({
-        ...{ sql, orgId, ready, secrets, secretLog, subscriptionAllowed },
-        executorLimits: { org: MAX_EXECUTORS_PER_ORG, personal: MAX_EXECUTORS_PER_USER },
-    });
-    const notificationSubscriptions = createNotificationSubscriptionStore({ sql, orgId, ready, secrets, secretLog });
-    const notificationOutbox = createNotificationOutboxStore({ sql, orgId, ready, secrets });
-    // The PR lifecycle store: the webhook's fold/cancel sweep targets it, and the verdict
-    // transaction records the thread's publication identity through it.
-    const prs = createPrLifecycleStore({ sql, orgId, ready });
-    const planReader = planReaderOf(config, client);
-    const jobs = createJobStore({
-        sql,
-        orgId,
-        ready,
-        env: envVars,
-        executorConfig: userExecutors,
-        providerConnections,
-        // The execution plan is read per claim through the org's installation, at the tip of the
-        // thread's base branch — never from a checkout on disk. The code-only `none` arm has no
-        // client: with `REPO_CLONE_BASE` it reads the plan from the origin by git instead.
-        ...(planReader ? { plan: { readFor: planReader.read } } : {}),
-        // The github skill connection: the runner obtains the org's installation token from the
-        // board's credential endpoint, so a claim only needs to know the installation exists.
-        githubApp: tokens !== undefined,
-        // The completion surface records the thread's publication identity in the same
-        // transaction as the verdict (and cancel/remove sweep the thread's waits).
-        prs,
-        admission: config.admission,
-        planDefaults: config.planDefaults,
-        batches: config.batches.enabled,
-        deploymentMode: config.deploymentMode,
-        cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
-        ...(claimMetrics ? { metrics: claimMetrics } : {}),
-        ...(orgKey ? { orgKey } : {}),
-    });
-    // Batches (059, 060): dispatch creates task roots in the job table, settles a cancelled
-    // batch through the job store's own stop and closes an ended batch's threads through its Done.
-    // The attempt record names the target's head commit, resolved from the installation when there is one.
-    const batches = createBatchStore({
-        sql,
-        orgId,
-        ready,
-        stop: (id, by) => jobs.stop(id, by),
-        close: (id, by) => jobs.markDone(id, by),
-        telemetrySource: config.telemetrySource,
-        githubApp: tokens !== undefined,
-        deploymentMode: config.deploymentMode,
-        planDefaults: config.planDefaults,
-        ...(client ? { revisionOf: (repo: string, branch: string) => client.readBranchHead(repo, branch) } : {}),
-    });
-    // The PR observer (063): reads the org's installation, records merges through the job store and
-    // lets the gate judge them. Offline there is no client, so it only keeps rows and hints.
-    // One rate-limit pause for both readers of this installation.
-    const pause = createReadPause();
-    const batchObserver = createBatchPrObserver({
-        sql,
-        orgId,
-        ready,
-        reader: client,
-        pause,
-        recordMerge: (repo, prNumber, deliveryId, mergedAt) => jobs.closeMergedPr(repo, prNumber, deliveryId, mergedAt),
-        reconcile: (batchId) => batches.reconcile(batchId),
-    });
-    // The PR follower (docs/workflows.md): the periodic read behind the webhook-only paths, so a lost
-    // delivery never strands a wait or a merged thread. Same reader, same pause as the observer.
-    const prFollower = createPrFollower({
-        sql,
-        orgId,
-        ready,
-        reader: client,
-        prs,
-        pause,
-        recordMerge: (repo, prNumber, deliveryId, mergedAt) => jobs.closeMergedPr(repo, prNumber, deliveryId, mergedAt),
-    });
-    // The merger (064): needs the installation to merge through; offline the board cannot merge and
-    // refuses an automerge plan at start.
-    const batchMerger = client
-        ? createBatchMerger({
-              sql,
-              orgId,
-              ready,
-              client,
-              recordMerge: (repo, prNumber, deliveryId, mergedAt) =>
-                  jobs.closeMergedPr(repo, prNumber, deliveryId, mergedAt),
-              reconcile: (batchId) => batches.reconcile(batchId),
-          })
-        : undefined;
-    // Workflow definitions (027): the process a task walks, stored per scope inside this org.
-    const workflows = createWorkflowStore({ sql, orgId, ready });
-    return {
-        envVars,
-        batches,
-        batchObserver,
-        prFollower,
-        batchMerger,
-        connections,
-        connectionGrants,
-        providerConnections,
-        userExecutors,
-        providerSetup,
-        notificationSubscriptions,
-        notificationOutbox,
-        prs,
-        jobs,
-        workflows,
-        commerce: config.commerce.enabled ? createCommerceStore({ sql, orgId, ready }) : undefined,
-        modelRequired: modelKeyRequired(config.deploymentMode),
-    };
-}
-
-/** Attaches the write-side stores to a runtime. */
-async function attachOrgStores(runtime: OrgRuntime, stores: Awaited<ReturnType<typeof buildOrgStores>>): Promise<void> {
-    runtime.envVars = stores.envVars;
-    runtime.batches = stores.batches;
-    runtime.batchObserver = stores.batchObserver;
-    runtime.prFollower = stores.prFollower;
-    runtime.batchMerger = stores.batchMerger;
-    runtime.connections = stores.connections;
-    runtime.connectionGrants = stores.connectionGrants;
-    runtime.providerConnections = stores.providerConnections;
-    runtime.userExecutors = stores.userExecutors;
-    runtime.providerSetup = stores.providerSetup;
-    runtime.notificationSubscriptions = stores.notificationSubscriptions;
-    runtime.notificationOutbox = stores.notificationOutbox;
-    runtime.jobs = stores.jobs;
-    runtime.prs = stores.prs;
-    runtime.workflows = stores.workflows;
-    runtime.commerce = stores.commerce;
-    runtime.modelRequired = stores.modelRequired;
-}
-
-/** The org's artifact index over the process's object store, or undefined when none was configured. */
-function artifactStoreOf({
-    sql,
-    orgId,
-    ready,
-    config,
-    backend,
-}: {
-    sql: Sql;
-    orgId: string;
-    ready: Promise<unknown>;
-    config: AppConfig;
-    backend: ArtifactBackend | undefined;
-}): ArtifactStore | undefined {
-    if (!backend) return undefined;
-    return createArtifactStore({
-        sql,
-        orgId,
-        ready,
-        objects: backend.objects,
-        prefix: backend.prefix,
-        orgQuotaBytes: config.artifacts.orgQuotaBytes,
-        planDefaults: config.planDefaults,
-    });
-}
-
-/** The org's attachment index over the process's object store, or undefined when none was configured. */
-function attachmentStoreOf({
-    sql,
-    orgId,
-    ready,
-    config,
-    backend,
-}: {
-    sql: Sql;
-    orgId: string;
-    ready: Promise<unknown>;
-    config: AppConfig;
-    backend: ArtifactBackend | undefined;
-}): AttachmentStore | undefined {
-    if (!backend) return undefined;
-    return createAttachmentStore({
-        rows: createAttachmentRows({ sql, orgId, ready, planDefaults: config.planDefaults }),
-        objects: backend.objects,
-        orgId,
-        prefix: backend.prefix,
-    });
-}
-
-/** The org's skill store over the process's object store, or undefined when none was configured. */
-function skillStoreOf({
-    sql,
-    orgId,
-    backend,
-}: {
-    sql: Sql;
-    orgId: string;
-    backend: ArtifactBackend | undefined;
-}): SkillStore | undefined {
-    if (!backend) return undefined;
-    return createSkillStore({ sql, objects: backend.objects, orgId, prefix: backend.prefix });
-}
-
-/** The org's export over the process's object store, or undefined when none was configured. */
-function orgExportOf(sql: Sql, orgId: string, backend: ArtifactBackend | undefined): OrgExport | undefined {
-    if (!backend) return undefined;
-    return createOrgExport({ sql, objects: backend.objects, prefix: backend.prefix, orgId });
-}
-
 export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
     const { sql: pool, ready, config, artifacts, claimMetrics } = deps;
     const runtimes = new Map<string, Promise<OrgRuntime | null>>();
@@ -479,23 +220,23 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
         };
 
         if (deps.withStores) {
-            const stores = buildOrgStores({
-                sql,
-                orgId,
-                ready,
-                config,
-                tokens,
-                client,
-                claimMetrics,
-                orgKey: deps.orgKeyOf?.(orgId),
-                secrets: deps.secrets,
-                secretLog: deps.secretLog,
-            });
-            await attachOrgStores(runtime, stores);
-            runtime.artifacts = artifactStoreOf({ sql, orgId, ready, config, backend: artifacts });
-            runtime.attachments = attachmentStoreOf({ sql, orgId, ready, config, backend: artifacts });
-            runtime.skills = skillStoreOf({ sql, orgId, backend: artifacts });
-            runtime.orgExport = orgExportOf(sql, orgId, artifacts);
+            Object.assign(
+                runtime,
+                buildOrgStores({
+                    sql,
+                    orgId,
+                    ready,
+                    config,
+                    tokens,
+                    client,
+                    planReader: planReaderOf(config, client),
+                    claimMetrics,
+                    orgKey: deps.orgKeyOf?.(orgId),
+                    secrets: deps.secrets,
+                    secretLog: deps.secretLog,
+                }),
+                buildOrgObjectStores({ sql, orgId, ready, config, backend: artifacts })
+            );
         }
 
         return runtime;

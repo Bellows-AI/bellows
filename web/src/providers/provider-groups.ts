@@ -4,7 +4,7 @@ import type {
     ProviderCantRunReason,
     ProviderConnectionMeta,
     ProviderConnectionScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { OrgExecutor, WorkspaceExecutor, WorkspacePayload } from '../api/useWorkspace.js';
 import { timestamp } from '../format.js';
 import { PROVIDER_META, providerAgents } from './providers.js';

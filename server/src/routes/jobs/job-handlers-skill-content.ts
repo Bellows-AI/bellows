@@ -1,11 +1,12 @@
-import { CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SkillGoneError, SkillIntegrityError } from '../../db/skill-store.js';
 import { UUID } from '../../identifiers.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { orgOf } from '../../auth/plugin.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveJobRoute } from '../route-guards.js';
 import { CONTROL_BODY_LIMIT, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAVAILABLE, leaseLost, notFoundJob } from './job-limits.js';
 

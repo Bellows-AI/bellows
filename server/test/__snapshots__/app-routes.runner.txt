@@ -1,0 +1,522 @@
+├── /api/health (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/health (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/ready (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/ready (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/repos (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/repos (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /:owner/:name/skills (GET)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   /:owner/:name/skills (HEAD)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:owner/:name/branches (GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:owner/:name/branches (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/reclaims/claim (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+├── /api/reclaims/:id/ack (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+├── /api/reclaims/:id/renew (POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+├── /api/version (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/version (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/skills (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/skills (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /builtin/:name (GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /builtin/:name (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/stats (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/stats (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/org/skills (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/skills (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /builtin/:name/enabled (PUT)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   └── /:id (GET, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /zip (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /zip (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /versions (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /enabled (PUT)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+├── /api/org/executors (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/executors (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /default (PUT, DELETE)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   └── /:id (PUT, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       ├── /suspension (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /scope (POST)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+├── /api/org/export (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/export (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/org/retention (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/retention (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/org/notification-subscriptions (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/org/notification-subscriptions (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (PUT, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       └── /test (POST)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+├── /api/workspace (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/workspace (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /skills (GET, POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   /skills (HEAD)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   │   └── /:id (GET, DELETE)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
+│   │       /:id (HEAD)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   │       ├── /zip (GET)
+│   │       │   • (onRequest) ["anonymous()"]
+│   │       │   • (onSend) ["anonymous()"]
+│   │       │   /zip (HEAD)
+│   │       │   • (onRequest) ["anonymous()"]
+│   │       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   │       ├── /versions (POST)
+│   │       │   • (onRequest) ["anonymous()"]
+│   │       │   • (onSend) ["anonymous()"]
+│   │       ├── /enabled (PUT)
+│   │       │   • (onRequest) ["anonymous()"]
+│   │       │   • (onSend) ["anonymous()"]
+│   │       └── /scope (POST)
+│   │           • (onRequest) ["anonymous()"]
+│   │           • (onSend) ["anonymous()"]
+│   ├── /executors (GET, PUT)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   /executors (HEAD)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   │   ├── /default (PUT, DELETE)
+│   │   │   • (onRequest) ["anonymous()"]
+│   │   │   • (onSend) ["anonymous()"]
+│   │   ├── /names (POST)
+│   │   │   • (onRequest) ["anonymous()"]
+│   │   │   • (onSend) ["anonymous()"]
+│   │   └── /:id (DELETE)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
+│   │       └── /suspension (POST)
+│   │           • (onRequest) ["anonymous()"]
+│   │           • (onSend) ["anonymous()"]
+│   └── /notification-subscriptions (GET, POST)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /notification-subscriptions (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /:id (PUT, DELETE)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+│           └── /test (POST)
+│               • (onRequest) ["anonymous()"]
+│               • (onSend) ["anonymous()"]
+├── /api/workflows (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/workflows (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET, PUT, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/workflow-blocks (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/workflow-blocks (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/jobs (POST, GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/jobs (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /claim (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   ├── /leases (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   ├── /preflight (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   └── /:id (PATCH, GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /heartbeat (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /requirements (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /:provider/dismiss (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /retry (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /reopen (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /review (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── -read (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /session (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /suspend (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /stop (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /skills/:versionId/content (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /output (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /operations (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /:receiptId (PUT)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /gates (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /gate-run (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── s (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /gate-log (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /interrupt (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /follow-up (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /finish-passes (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /read (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /connections (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /conclusion (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /complete (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /checkpoint (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /chunk (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /credentials/github (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /revoke (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /credentials/connections (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /credentials/connections (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /:connectionId (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /done (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /archive (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /artifacts (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /artifacts (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /read (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       /read (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /artifact/chunk (PUT)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /artifact/manifest (PUT)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /attachments/:attachmentId/content (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /activity (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /activity (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /agent-title (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /unarchive (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /wait/cancel (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /wait/poke (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /phase-checkpoint (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── s (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /pr-operation (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /question (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── s/:questionId/answer (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /transcripts (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   └── /chunk (POST)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /thread (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /thread (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /title (PUT)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+├── /api/attachments (POST)
+│   • (onRequest) ["anonymous()","admit()"]
+│   • (onSend) ["anonymous()"]
+│   ├── /limits (GET)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   /limits (HEAD)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /content (GET)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","sandbox()"]
+│           /content (HEAD)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","sandbox()","headRouteOnSendHandler()"]
+├── /api/tasks (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/tasks (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/batches (POST, GET)
+│   • (onRequest) ["anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/batches (HEAD)
+│   • (onRequest) ["anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET, PUT)
+│       • (onRequest) ["anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /report (GET)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /report (HEAD)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /validate (POST)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /start (POST)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /tasks/:key/retry (POST)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /tasks/:key/accept (POST)
+│       │   • (onRequest) ["anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /cancel (POST)
+│           • (onRequest) ["anonymous()","anonymous()"]
+│           • (onSend) ["anonymous()"]
+├── /api/env (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/env (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /org (PUT)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   └── /vars (PUT)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
+│   │       └── /:name (PUT, DELETE)
+│   │           • (onRequest) ["anonymous()"]
+│   │           • (onSend) ["anonymous()"]
+│   ├── /workspace (PUT)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   └── /vars (PUT)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
+│   │       └── /:name (PUT, DELETE)
+│   │           • (onRequest) ["anonymous()"]
+│   │           • (onSend) ["anonymous()"]
+│   └── /repo (PUT)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+├── /api/integrations/catalog (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/integrations/catalog (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/connections (GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/connections (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+└── /api/provider-connections (GET, POST)
+    • (onRequest) ["anonymous()"]
+    • (onSend) ["anonymous()"]
+    /api/provider-connections (HEAD)
+    • (onRequest) ["anonymous()"]
+    • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+    ├── /setup (POST)
+    │   • (onRequest) ["anonymous()"]
+    │   • (onSend) ["anonymous()"]
+    └── /:id (PUT, DELETE)
+        • (onRequest) ["anonymous()"]
+        • (onSend) ["anonymous()"]
+        └── /deactivation (POST, DELETE)
+            • (onRequest) ["anonymous()"]
+            • (onSend) ["anonymous()"]

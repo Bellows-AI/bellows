@@ -1,8 +1,9 @@
-import { appliedExecutorConfig, ownExecutorKeys } from '@factory-ai/core';
+import { appliedExecutorConfig, ownExecutorKeys } from '@factory-ai/core/contract';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type FetchCall, type FetchHandler, renderApp, stubFetch } from './dom.js';
+import { type FetchCall, type FetchHandler, stubFetch } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
 
 /** The executor dialog's Advanced: the applied configuration, pinned to core's `appliedExecutorConfig`. */
@@ -69,7 +70,7 @@ async function open(
 ) {
     const { board, anthropic, mine } = fixtures();
     const log = stubFetch(boardHandler(board, handler));
-    renderApp(PAGE);
+    renderProviderPage(PAGE);
     const scope = await screen.findByRole('region', { name: region });
     await user.click(within(within(scope).getByRole('row', { name: row })).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog');

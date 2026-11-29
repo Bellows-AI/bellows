@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE } from '@factory-ai/core';
+import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE } from '@factory-ai/core/contract';
 import { EnvSecretError, readConnectionCredential } from '../src/db/provider-connection-secrets.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import {
@@ -13,7 +13,8 @@ import {
 import { failingPoolQuery, spySecrets } from './env-secrets-harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 import { createPostgresSecretStore } from '../src/secrets/postgres-secret-store.js';
-import { expectStillLocked, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expectStillLocked } from './fixtures-locks.js';
 import { useTestDb } from './harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 

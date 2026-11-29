@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { type WorkflowDefinition, type WorkflowParam, WORKFLOW_NAME, SCOPE_SEGMENT } from './workflow-schema.js';
 import { validateDefinition } from './workflow-schema-validate.js';

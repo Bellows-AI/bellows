@@ -3,7 +3,7 @@ import {
     type ArtifactStore,
     type Manifest,
     type StreamSummary,
-} from '../src/artifacts/artifact-store.js';
+} from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 
 /** An in-memory twin of the artifact store's read half, shared by the artifact read suites. */

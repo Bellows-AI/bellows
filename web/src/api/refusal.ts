@@ -2,7 +2,7 @@
  * The ONE read of a failed response's body, shared by every hook in `web/src/api`. Twenty-two
  * hand-rolled copies of `(await response.json().catch(() => ({}))) as { error?: string }` lived
  * here before, and twenty-one of them dropped `code` — the machine-readable half of the API's
- * refusal shape (`core/src/error-codes.ts`) that exists precisely so a validator refusal is
+ * refusal shape (`core/src/error-codes/`) that exists precisely so a validator refusal is
  * diagnosable rather than only readable.
  */
 

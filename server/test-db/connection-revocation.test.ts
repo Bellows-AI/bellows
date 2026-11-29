@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { blockMembership } from '../src/auth/member-removal.js';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { type FakeAtlassian, startFakeAtlassian } from '../test/fake-atlassian.js';
-import { oauthConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
 import { useTestDb } from './harness.js';
 import { begin, connectionsOf, grantsOf, hostOf, jiraRuntime, newTag, script } from './jira-rig.js';
 

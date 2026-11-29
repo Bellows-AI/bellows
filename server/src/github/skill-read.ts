@@ -1,4 +1,4 @@
-import { READ_BINDING, READ_NOT_FOUND } from '@factory-ai/core';
+import { READ_BINDING, READ_NOT_FOUND } from '@factory-ai/core/batch';
 import { GitHubReadError } from './pr-read.js';
 
 /** One authenticated GET that honours a caller's abort signal. */

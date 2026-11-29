@@ -1,10 +1,14 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CatalogSkill } from '../src/api/skills.js';
-import { renderApp, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
+import { SettingsSkillsPage } from '../src/pages/SettingsSkillsPage.js';
+import { inSettings, inShell, renderPage, stubFetch, type FetchCall, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'skills', element: <SettingsSkillsPage /> }))]);
 
 /**
  * The Built-in section of the Skills settings page, mounted on its real route over a stubbed board:
@@ -94,7 +98,7 @@ afterEach(cleanup);
 describe('the Built-in section', () => {
     it('lists the built-ins only, with a count and the read-only lock line', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-git'), entry('mine', { source: 'workspace' })] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const builtin = await panel();
         expect(await builtin.findByRole('row', { name: /factory-git/ })).toBeTruthy();
@@ -105,7 +109,7 @@ describe('the Built-in section', () => {
 
     it('a member sees disabled switches; an admin sees live ones', async () => {
         mount(MEMBER_ROLE, data({ catalog: [entry('factory-git')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
         expect((within(row).getByRole('switch', { name: 'Offer factory-git' }) as HTMLInputElement).disabled).toBe(
             true
@@ -113,7 +117,7 @@ describe('the Built-in section', () => {
         cleanup();
 
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-git')] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
         const adminRow = await (await panel()).findByRole('row', { name: /factory-git/ });
         expect((within(adminRow).getByRole('switch', { name: 'Offer factory-git' }) as HTMLInputElement).disabled).toBe(
             false
@@ -123,7 +127,7 @@ describe('the Built-in section', () => {
     it('switching off asks first and sends no PUT until the confirm; the body is {enabled:false}', async () => {
         const calls = mount(ADMIN_ROLE, data({ catalog: [entry('factory-git')] }));
         const user = userEvent.setup();
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
         await user.click(within(row).getByRole('switch', { name: 'Offer factory-git' }));
@@ -147,7 +151,7 @@ describe('the Built-in section', () => {
     it('switching on writes at once, with no dialog', async () => {
         const calls = mount(ADMIN_ROLE, data({ catalog: [entry('factory-git', { switchedOff: true })] }));
         const user = userEvent.setup();
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
         await user.click(within(row).getByRole('switch', { name: 'Offer factory-git' }));
@@ -163,7 +167,7 @@ describe('the Built-in section', () => {
     it('View shows SKILL.md, the files and the release that ships it', async () => {
         mount(MEMBER_ROLE, data({ catalog: [entry('factory-git')] }));
         const user = userEvent.setup();
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
         await user.click(within(row).getByRole('button', { name: 'View' }));
@@ -176,7 +180,7 @@ describe('the Built-in section', () => {
     it('a failed view read is an alert, never an empty view', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-git')], viewStatus: 503 }));
         const user = userEvent.setup();
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-git/ });
         await user.click(within(row).getByRole('button', { name: 'View' }));
@@ -187,7 +191,7 @@ describe('the Built-in section', () => {
 
     it('a failed /api/skills is an alert, not an empty table', async () => {
         mount(ADMIN_ROLE, data({ catalogStatus: 503 }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const builtin = await panel();
         expect((await builtin.findByText(/the catalog is down/)).getAttribute('role')).toBe('alert');
@@ -196,7 +200,7 @@ describe('the Built-in section', () => {
 
     it('Jira not connected: the row says Needs Jira and the section links to Integrations', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-jira', { requires: needsJira })] }), []);
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const builtin = await panel();
         const row = await builtin.findByRole('row', { name: /factory-jira/ });
@@ -209,7 +213,7 @@ describe('the Built-in section', () => {
 
     it('Jira connected: no note', async () => {
         mount(ADMIN_ROLE, data({ catalog: [entry('factory-jira', { requires: needsJira })] }));
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const row = await (await panel()).findByRole('row', { name: /factory-jira/ });
         expect(within(row).queryByText(/Hidden from tasks/)).toBeNull();
@@ -221,7 +225,7 @@ describe('the Built-in section', () => {
             data({ catalog: [entry('factory-jira', { requires: needsJira })], connectionsStatus: 503 }),
             []
         );
-        renderApp('/settings/skills');
+        renderPageAt('/settings/skills');
 
         const builtin = await panel();
         const row = await builtin.findByRole('row', { name: /factory-jira/ });

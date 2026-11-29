@@ -6,12 +6,12 @@ import {
     type ModelProvider,
     PROVIDER_AGENTS,
     providerAvailable,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProviderSetupBody } from '../src/api/providerConnections.js';
-import { renderApp } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { board, orgDefault, setupCalls } from './provider-fixtures.js';
 import { next } from './wizard-steps.js';
 
@@ -100,7 +100,7 @@ describe('the bodies the Connect a provider step sends', () => {
     async function send(provider: ModelProvider, extra: { baseUrl?: string } = {}): Promise<ProviderSetupBody> {
         const user = userEvent.setup();
         const calls = board({ session: { subscriptionToken: true } });
-        const { unmount } = renderApp('/onboarding/provider?returnTo=%2F');
+        const { unmount } = renderProviderPage('/onboarding/provider?returnTo=%2F');
         const label = {
             anthropic: /^Anthropic/,
             openrouter: /^OpenRouter/,
@@ -149,7 +149,7 @@ describe('the bodies the Connect a provider step sends', () => {
         const user = userEvent.setup();
         const set = orgDefault();
         const calls = board({ workspace: set.workspace, connections: { connections: set.connections } });
-        renderApp('/onboarding/provider?returnTo=%2F');
+        renderProviderPage('/onboarding/provider?returnTo=%2F');
         await user.click(await screen.findByRole('button', { name: 'Replace the key' }));
         fireEvent.change(await screen.findByLabelText('API key'), { target: { value: 'sk-ant-api03-rotated' } });
         await waitFor(() => expect(screen.getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));

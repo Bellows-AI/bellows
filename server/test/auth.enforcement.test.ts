@@ -3,35 +3,31 @@ import { describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { buildApp } from '../src/app.js';
-import { bridgedRequestClass } from '../src/auth/bridge-binding.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
 import { requirementFor } from '../src/auth/plugin.js';
-import { ROUTE_CLASSES, classOf } from '../src/auth/route-class.js';
+import { ROUTE_CLASSES, classOf } from '../src/route-class.js';
 import { SESSION_COOKIE, hashToken } from '../src/auth/session.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
 import type { Caller } from '../src/auth/store.js';
 import type { AuthConfig } from '../src/config.js';
-import type { Job } from '../src/db/jobs/job-store-types.js';
+import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { AppDeps } from '../src/app.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import { batchRoutes } from '../src/routes/batches/batches.js';
 import { readVersion } from '../src/version.js';
-import type { MemoryAuthStore } from './helpers.js';
+import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { storeOutage } from './helpers-outage.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
-import {
-    buildWithAuth,
-    githubAuth,
-    makeClaim,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    TEST_DRIVER_CREDENTIAL,
-    telemetryStoreStub,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { makeClaim } from './helpers-claim.js';
+import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { buildWithAuth } from './harness-app.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_ACCEPTED,
     HTTP_CONFLICT,

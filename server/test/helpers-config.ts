@@ -1,19 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { parseFixtureFetch } from '../src/telemetry/fixture-client.js';
-import type { TelemetryInput } from '@factory-ai/core';
-import type { TelemetryFetch } from '../src/telemetry/client.js';
+import type { TelemetryInput } from '@factory-ai/core/contract';
 import type { DriverCredentialStore } from '../src/auth/driver-credentials.js';
 import type { AppConfig, AuthConfig } from '../src/config.js';
 import { DEFAULT_REQUEST_LIMITS, DEFAULT_STATEMENT_TIMEOUT_MS } from '../src/config-limits.js';
 
-const TELEMETRY_FIXTURE = new URL('../../core/test/fixtures/telemetry-usage.json', import.meta.url);
-
 export const TEST_REPO = 'Bellows-AI/bellows.ai';
-
-/** The committed synthetic fixture as one fetch (facts, derived session rollups, runs). A fresh copy per call. */
-export function sampleFetch(): TelemetryFetch {
-    return structuredClone(parseFixtureFetch(readFileSync(TELEMETRY_FIXTURE, 'utf8')));
-}
 
 export const EMPTY_TELEMETRY: TelemetryInput = {
     sessions: [],

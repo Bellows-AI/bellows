@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { failureExcerpt } from '../src/gate-excerpt.js';
+import { failureExcerpt } from '../src/gates/gate-excerpt.js';
 
 const LIMIT = 4096;
 const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');

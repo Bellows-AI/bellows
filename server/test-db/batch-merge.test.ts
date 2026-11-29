@@ -1,19 +1,24 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { BatchPlan, PrFacts } from '@factory-ai/core';
+import type { BatchPlan, PrFacts } from '@factory-ai/core/batch';
 import { createBatchMerger, type BatchMerger, type MergeClient } from '../src/batch-merger.js';
 import { createBatchPrObserver, type BatchPrObserver } from '../src/batch-pr-observer.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { claimMerges, resolveMerge } from '../src/db/batches/batch-store-merge.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { GitHubMergeError } from '../src/github/pr-merge.js';
 import { GitHubReadError, type BranchState } from '../src/github/pr-read.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { batchPlan, checks, facts, prTask, recordPr, rootOf, setSucceeded, startBatch } from './batch-fixtures.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, mergeMethods, runControlMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Protected automerge and verified stage progression against a real database (docs/batches.md):
@@ -33,7 +38,7 @@ const HOURS = 3_600_000;
 const db = useTestDb({ orgs: [ORG], users: [ALICE_USER], max: 10 });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let prs: PrLifecycleStore;
 let store: BatchStore;
 let observer: BatchPrObserver;
@@ -108,7 +113,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by), now });
     observer = createBatchPrObserver({
         sql,

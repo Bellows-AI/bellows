@@ -6,7 +6,6 @@ import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextp
 import { McpServer } from '@modelcontextprotocol/server';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { AuthConfig } from '../src/config.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
@@ -16,14 +15,10 @@ import { originPermitted } from '../src/mcp/origin.js';
 import { pipeResponse } from '../src/mcp/pipe.js';
 import { mcpRoutes } from '../src/mcp/routes.js';
 import { withCaller } from '../src/mcp/server.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_FORBIDDEN,
@@ -35,6 +30,13 @@ import {
     trackApps,
 } from './helpers-http.js';
 import { storeOutage } from './helpers-outage.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea];
+const { buildApp } = forAreas(AREAS);
 
 const TOOL_NAMES = [
     'accept_batch_task',

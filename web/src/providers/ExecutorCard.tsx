@@ -1,12 +1,12 @@
-import type { ExecutorType, ModelProvider, ProviderConnectionScope } from '@factory-ai/core';
+import type { ExecutorType, ModelProvider, ProviderConnectionScope } from '@factory-ai/core/contract';
 import { useId, useState } from 'react';
-import { FieldError } from '../components/executor-dialog-parts.js';
+import { FieldError } from './executor-dialog-parts.js';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { type SearchRow, SearchSelect } from '../components/SearchSelect.js';
-import { normalizedChoices } from '../workspace/model-catalog.js';
+import { modelOptions, normalizedChoices } from '../workspace/model-catalog.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 import { generatedExecutorName } from './executor-name.js';
-import { agentLock, modelOptions, PROVIDER_META, providerAgents } from './providers.js';
+import { agentLock, PROVIDER_META, providerAgents } from './providers.js';
 import type { CheckKind } from './providers.js';
 
 /** The card's reason while the provider's models are not known: they come from the key check. */

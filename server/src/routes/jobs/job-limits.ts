@@ -1,7 +1,13 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
-import type { JobStatus, RuntimeVitals, ServiceStatus, TranscriptExportVitals } from '../../db/jobs/job-store-types.js';
-import { bad, badSegment } from '../helpers.js';
+import type {
+    JobStatus,
+    RuntimeVitals,
+    ServiceStatus,
+    TranscriptExportVitals,
+} from '../../db/jobs/job-store-job-types.js';
+import { bad } from '../helpers.js';
+import { badSegment } from '../../repo-label.js';
 
 /**
  * Size limits, HTTP status constants and the small shared response shapes every job route in
@@ -27,7 +33,7 @@ export const MAX_AGENT_MODEL_LENGTH = 200;
  * record, and the rows it would be validated against come and go with a PUT. A label that matches
  * no current row remains unresolved on the claim and is failed explicitly by the driver. A length cap would dead-end an executor name
  * the selection route accepted, so neither field has one here either — the body limit bounds them
- * the way it bounds the command. The repo rule is `repoReason` in `helpers.ts`. See docs/jobs.md.
+ * the way it bounds the command. The repo rule is `repoReason` in `repo-label.ts`. See docs/jobs.md.
  */
 export function executorReason(value: string): string | null {
     return badSegment('executor', value);

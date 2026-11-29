@@ -14,9 +14,12 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import { githubAuth, staticRegistry, stubTelemetryClient, telemetryStoreStub, testConfig } from '../test/helpers.js';
+import { githubAuth, testConfig } from '../test/helpers-config.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { stubTelemetryClient } from '../test/helpers-telemetry.js';
 import { BATCH_REPO, jobCount, prTask, rootOf, setSucceeded } from './batch-fixtures.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { buildWorld } from './oauth-rig.js';
 

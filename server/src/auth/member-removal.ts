@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { type AuditEntry, recordAudit, userActor } from '../db/audit-log.js';
 import { revokeConnectionsInTx } from '../db/connection-revocation.js';

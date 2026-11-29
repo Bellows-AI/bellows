@@ -1,5 +1,5 @@
-import { ERROR_CODES } from '@factory-ai/core';
-import type { AskedQuestion } from '../../db/jobs/job-store-types.js';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import type { AskedQuestion } from '../../db/jobs/job-store-questions.js';
 import {
     ANSWER_LIMIT,
     QUESTION_DESCRIPTION_LIMIT,

@@ -17,17 +17,9 @@ import {
     userRef,
     workspacePathFor,
 } from './job-store-rows.js';
-import type {
-    Job,
-    JobArtifactScope,
-    JobStatus,
-    JobStore,
-    JobStoreContext,
-    SettleOutcome,
-    TaskListFilters,
-    TaskListResponse,
-    TaskSummary,
-} from './job-store-types.js';
+import type { Job, JobArtifactScope, SettleOutcome } from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import type { RestoreScopeResult } from '../restore-types.js';
 import type { JobLeaseInfo, JobThreadFacts } from '../lease-types.js';
 import type { ActivityRecords } from '../../telemetry/run-activity.js';
@@ -35,6 +27,8 @@ import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
+import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
+import type { JobStatus } from './job-store-job-types.js';
 
 /** The reads: a job, a thread, the task list, the settle wait, and the scopes artifacts and restore resolve against. */
 export interface JobReadStore {
@@ -906,4 +900,132 @@ export function nextTaskCursor(filters: TaskListFilters, pageRowCount: number, i
         activityAt: last.activityAt,
         rootId: last.id,
     });
+}
+
+/** The page states the task list serves. `attention` is the inbox view: running and review. */
+export type TaskState = 'attention' | 'running' | 'review' | 'past' | 'archived';
+
+/**
+ * One task: a thread root with the conversation's present tense. Every field is bounded — the
+ * command, one activity line, one close-time summary — and nothing here is a run detail: no
+ * output tail, no gate state, no runtime object, no session ids. The run's own page is
+ * `GET /api/jobs/:id`; this row is what a list of many tasks renders.
+ */
+export interface TaskSummary {
+    /** The root job id — the route target, the same id `GET /api/jobs/:id` answers for. */
+    id: string;
+    /** The newest run's id — the run `status` and `activity` describe; every other run of the thread is history. */
+    headRunId: string;
+    /** The root command; the fallback title derives from it. */
+    command: string;
+    /** The root's stored title, or null while the fallback stands. */
+    title: string | null;
+    titleOrigin: TaskTitleOrigin | null;
+    titleRevision: number;
+    /** The newest run's status — the thread's present tense, the sidenav's chainHead rule. */
+    status: JobStatus;
+    /** The head run's stop-request stamp, when a stop has landed but not yet parked. */
+    cancelRequestedAt: string | null;
+    /** The head run's done stamp — null until the user declares the task done. */
+    doneAt: string | null;
+    /** When the task was archived — null on an active task, which every bucket but `archived` is limited to. */
+    archivedAt: string | null;
+    /** The grouping labels the task was queued with, inherited by every follow-up. */
+    repo: string | null;
+    executor: string | null;
+    /** The scope `executor` names (issue 391), inherited with it; null rows read as 'user'. */
+    executorScope: ExecutorScope;
+    /** The ROOT's creator, resolved at read time — the person the conversation belongs to. */
+    author: UserRef | null;
+    /** The head run's live activity line, as last sampled — not gated on still running here. */
+    activity: string | null;
+    /** The head run's close-time summary — what the newest run did, in the agent's last words. */
+    summary: string | null;
+    /**
+     * The thread's PR wait, when it has one (036): the block's reason ("review", ...), when the
+     * wait started, and — when the wait is terminal — why it ended. The open wait is preferred
+     * over a terminal one, so a thread waiting for review reads waiting; a finished wait reads
+     * what exhausted it. All null for a thread that never entered a wait.
+     */
+    waitReason: string | null;
+    waitingSince: string | null;
+    waitTerminalReason: string | null;
+    /** True when any run of the thread has an `answerable` question (050): a member is wanted. */
+    needsAnswer: boolean;
+    /** The root's creation: when the conversation started. */
+    createdAt: string;
+    /** The head run's newest of created/started/finished/done — the task's sort key. */
+    activityAt: string;
+}
+
+/** The org-wide figures a task poll renders beside the list, immune to the page's filters. */
+export interface TaskNavigation {
+    counts: { running: number; review: number; past: number; archived: number };
+    /** At most three running tasks, newest first — the live work. */
+    running: TaskSummary[];
+    /** At most five finished-but-undeclared tasks, newest first — the reader's queue. */
+    review: TaskSummary[];
+}
+
+/** Everything `GET /api/tasks` accepts; `q`, `repo`, `author` arrive normalized from the route. */
+export interface TaskListFilters {
+    state: TaskState;
+    q?: string | undefined;
+    repo?: string | undefined;
+    /** Compared case-insensitively against the root author's login. */
+    author?: string | undefined;
+    sort: 'newest' | 'oldest';
+    limit: number;
+    /** A cursor this list issued; validated against every other filter before use. */
+    cursor?: string | undefined;
+}
+
+export interface TaskListResponse {
+    navigation: TaskNavigation;
+    page: { items: TaskSummary[]; nextCursor: string | null };
+}
+
+/** The read slice of the store: get, thread, list, the task list, and the worker's scope reads. */
+export function readMethods(ctx: JobStoreContext): Omit<JobReadStore, 'taskJobIds' | 'activityRecords'> {
+    return {
+        async leases(ids, withThreads) {
+            return leasesOf(ctx, ids, withThreads);
+        },
+
+        async artifactScope(id) {
+            return artifactScopeOf(ctx, id);
+        },
+
+        async restoreScope(id, leaseToken) {
+            return restoreScopeOf(ctx, id, leaseToken);
+        },
+
+        async attachmentSet(id, leaseToken) {
+            return attachmentSetOf(ctx, id, leaseToken);
+        },
+
+        async skillPin(id, leaseToken) {
+            return skillPinOf(ctx, id, leaseToken);
+        },
+
+        async thread(id) {
+            return threadOf(ctx, id);
+        },
+
+        async get(id) {
+            return getJob(ctx, id);
+        },
+
+        async waitForSettle(id, timeoutMs, signal) {
+            return waitForSettleOf(ctx, id, timeoutMs, signal);
+        },
+
+        async list(filter) {
+            return listJobs(ctx, filter);
+        },
+
+        async listTasks(filters) {
+            return listTasksOf(ctx, filters);
+        },
+    };
 }

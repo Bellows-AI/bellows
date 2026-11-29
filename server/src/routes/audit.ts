@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import type { AuthStore } from '../auth/store.js';

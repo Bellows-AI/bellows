@@ -1,7 +1,21 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch, type FetchHandler } from './dom.js';
+import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
+import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
+import { SettingsIntegrationDetailPage } from '../src/pages/SettingsIntegrationDetailPage.js';
+import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'integrations', element: <SettingsIntegrationsPage /> },
+                { path: 'integrations/available', element: <SettingsIntegrationsCatalogPage /> },
+                { path: 'integrations/:provider/:connectionId', element: <SettingsIntegrationDetailPage /> }
+            )
+        ),
+    ]);
 
 /** The Integrations overview mounted on its real route over a stubbed board. */
 
@@ -17,7 +31,7 @@ describe('the Integrations overview', () => {
         const first = connection('acme-example.atlassian.net', { account: 'dev@acme-example.test' });
         const second = connection('beta-example.atlassian.net', { account: 'ops@beta-example.test' });
         stubFetch(withConnections({ connections: [first, second] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByRole('heading', { level: 1, name: 'Integrations' })).toBeTruthy();
         const one = await screen.findByRole('link', {
@@ -36,7 +50,7 @@ describe('the Integrations overview', () => {
         const jira = connection('acme-example.atlassian.net', { account: 'dev@acme-example.test' });
         const linear = connection('acme', { provider: 'linear', account: 'dev@acme-example.test' });
         stubFetch(withConnections({ connections: [jira, linear] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jiraLink = await screen.findByRole('link', { name: /Jira.*acme-example\.atlassian\.net/ });
         const linearLink = await screen.findByRole('link', { name: /Linear.*acme.*dev@acme-example\.test/ });
@@ -47,7 +61,7 @@ describe('the Integrations overview', () => {
 
     it('shows the Linear connected sentence for its callback', async () => {
         stubFetch(withConnections({ connections: [] }));
-        renderApp(`${PATH}?integration=linear&result=connected`);
+        renderPageAt(`${PATH}?integration=linear&result=connected`);
 
         expect(await screen.findByText('Linear connected.')).toBeTruthy();
     });
@@ -56,7 +70,7 @@ describe('the Integrations overview', () => {
         stubFetch(
             withConnections({ connections: [connection('acme-example.atlassian.net', { needsReconnect: true })] })
         );
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const link = await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ });
         expect(within(link).getByText('Needs reconnect')).toBeTruthy();
@@ -65,7 +79,7 @@ describe('the Integrations overview', () => {
 
     it('announces a failed read as an alert, with no empty-state sentence', async () => {
         stubFetch(withConnections({ status: 500, body: { error: 'database is down' } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect((await screen.findByRole('alert')).textContent).toContain('database is down');
         expect(screen.queryByText('No integrations connected yet.')).toBeNull();
@@ -73,7 +87,7 @@ describe('the Integrations overview', () => {
 
     it('treats a malformed row as an error, not as an empty list', async () => {
         stubFetch(withConnections({ connections: [{ id: 'x', provider: 'jira' }] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect((await screen.findByRole('alert')).textContent).toMatch(/unexpected response shape/);
         expect(screen.queryByText('No integrations connected yet.')).toBeNull();
@@ -82,14 +96,14 @@ describe('the Integrations overview', () => {
     it('treats a row without needsReconnect as malformed', async () => {
         const { needsReconnect: _needsReconnect, ...old } = connection('acme-example.atlassian.net');
         stubFetch(withConnections({ connections: [old] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect((await screen.findByRole('alert')).textContent).toMatch(/unexpected response shape/);
     });
 
     it('says the session expired on a 401, not that nothing is connected', async () => {
         stubFetch(withConnections({ status: 401, body: { error: 'no session' } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect((await screen.findByRole('alert')).textContent).toContain('Your session expired');
         expect(screen.queryByText('No integrations connected yet.')).toBeNull();
@@ -97,7 +111,7 @@ describe('the Integrations overview', () => {
 
     it('offers Browse as the way to connect when nothing is connected', async () => {
         stubFetch(withConnections({ connections: [] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByText('No integrations connected yet.')).toBeTruthy();
         const links = screen.getAllByRole('link', { name: /Browse integrations/ });
@@ -107,7 +121,7 @@ describe('the Integrations overview', () => {
 
     it('has a Browse integrations call to action in the header', async () => {
         stubFetch(withConnections({ connections: [connection('acme-example.atlassian.net')] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ });
         const browse = screen.getByRole('link', { name: 'Browse integrations' });
@@ -116,7 +130,7 @@ describe('the Integrations overview', () => {
 
     it('previews the organization providers read-only, and never a planned one', async () => {
         stubFetch(withConnections({ connections: [connection('acme-example.atlassian.net')] }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ });
         const preview = within(screen.getByRole('list', { name: 'Available integrations' }));
@@ -129,7 +143,7 @@ describe('the Integrations overview', () => {
 
     it('shows the connected sentence once for a successful callback, then drops it from the URL', async () => {
         stubFetch(withConnections({ connections: [] }));
-        const { router } = renderApp(`${PATH}?integration=jira&result=connected`);
+        const { router } = renderPageAt(`${PATH}?integration=jira&result=connected`);
 
         expect(await screen.findByText('Jira connected.')).toBeTruthy();
         await waitFor(() => expect(router.state.location.search).toBe(''));
@@ -138,7 +152,7 @@ describe('the Integrations overview', () => {
 
     it.each(['error', 'state-mismatch'])('shows a failed callback (%s) in the bad banner', async (result) => {
         stubFetch(withConnections({ connections: [] }));
-        renderApp(`${PATH}?integration=jira&result=${result}`);
+        renderPageAt(`${PATH}?integration=jira&result=${result}`);
 
         const banner = await screen.findByText(`Jira connection failed (${result}).`);
         expect(banner.closest('.banner-bad')).not.toBeNull();
@@ -151,7 +165,7 @@ describe('the Integrations overview', () => {
                 method === 'GET' && url === '/api/auth/me' ? (OPEN_BOARD_SESSION as never) : undefined
             )
         );
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ })).toBeTruthy();
         await waitFor(() => expect(calls.some((call) => call.url === '/api/connections')).toBe(true));

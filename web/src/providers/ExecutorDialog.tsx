@@ -6,7 +6,7 @@ import {
     type ExecutorType,
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { listOrgExecutorConfigs, type OrgExecutorFull } from '../api/orgExecutors.js';
 import type { ConnectionModels } from '../api/providerConnections.js';

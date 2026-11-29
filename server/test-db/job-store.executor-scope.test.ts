@@ -1,15 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { noExecutorMessage } from '@factory-ai/core';
+import { noExecutorMessage } from '@factory-ai/core/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { useTestDb } from './harness.js';
-import { expireLease, mustCreate, testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
+import { expireLease, mustCreate } from './fixtures-jobs.js';
 import { testSecretDeps } from './env-secrets-harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue 391's board half: a task selection names a scope and a profile, and the claim resolves
@@ -22,7 +34,7 @@ import { testSecretDeps } from './env-secrets-harness.js';
 const enabled = Boolean(process.env.DATABASE_URL);
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 const ORG = testOrg();
 const ALICE_USER = testUser('alice');
@@ -41,7 +53,7 @@ const db = useTestDb({
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({
+    store = jobStoreOf({
         sql,
         orgId: ORG,
         executorConfig: createUserExecutorStore({ sql, orgId: ORG, ...testSecretDeps(sql) }),
@@ -509,7 +521,7 @@ describe.skipIf(!enabled)('Claude Code on an OpenRouter connection alone', () =>
         return {
             executors,
             env,
-            jobs: createJobStore({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
+            jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
         };
     };
     it('a Claude Code task with a chosen model claims the key wired as an Anthropic bearer to OpenRouter', async () => {
@@ -582,7 +594,7 @@ describe.skipIf(!enabled)('the recorded model is the one the runner uses', () =>
         return {
             executors,
             env,
-            jobs: createJobStore({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
+            jobs: jobStoreOf({ sql, orgId: ORG, env, executorConfig: executors, providerConnections }),
         };
     };
     const setUp = async (type: 'claude-code' | 'opencode', config: Record<string, unknown>, model?: string) => {

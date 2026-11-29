@@ -9,7 +9,7 @@ import {
     providerCantRunReason,
     type SelectedConnection,
     type SubscriptionTokenPolicy,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { waitAdvisoryXactLock } from './pool.js';
 import { retiredConnectionSecret } from './provider-connection-secrets.js';
 import type { MoveAndRemoveInput, MoveAndRemoveResult, ReferencingExecutor } from './provider-connection-store.js';

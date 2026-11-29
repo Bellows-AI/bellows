@@ -4,8 +4,8 @@ import {
     type ProviderConnectionMeta,
     type ProviderConnectionModels,
     type ProviderConnectionScope,
-} from '@factory-ai/core';
-import type { ExecutorType } from '@factory-ai/core';
+} from '@factory-ai/core/contract';
+import type { ExecutorType } from '@factory-ai/core/contract';
 import type { VerifyAnswer } from '../providers/providers.js';
 import { request } from './request.js';
 

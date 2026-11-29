@@ -9,7 +9,7 @@
  *             - NPM_CONFIG_CACHE
  */
 
-import { ENV_NAME, ENV_NAME_LIMIT, RESERVED_ENV_NAMES } from '@factory-ai/core';
+import { ENV_NAME, ENV_NAME_LIMIT, RESERVED_ENV_NAMES } from '@factory-ai/core/contract';
 import { fail } from './bellows-grammar.js';
 
 const MAX_CACHE_NAMES = 16;

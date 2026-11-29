@@ -1,11 +1,5 @@
-import {
-    ADMIN_ROLE,
-    CONTENT_TYPE_HEADER,
-    ERROR_CODES,
-    MAX_SKILL_BYTES,
-    SKILL_NAME,
-    type Skill,
-} from '@factory-ai/core';
+import { ADMIN_ROLE, CONTENT_TYPE_HEADER, ERROR_CODES } from '@factory-ai/core/contract';
+import { MAX_SKILL_BYTES, SKILL_NAME, type Skill } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';

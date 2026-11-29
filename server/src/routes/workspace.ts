@@ -7,11 +7,13 @@ import {
     ORG_SCOPE,
     type ProviderConnectionMeta,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
-import { isBridged } from '../auth/bridge-binding.js';
+} from '@factory-ai/core/contract';
+import { isBridged } from '../bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { ORG_NAMES_NOTE, usedNames } from './executor-names.js';
-import { bad, badSegment, body as jsonBody, guard, repoReason } from './helpers.js';
+import { guard } from '../error-handler.js';
+import { badSegment, repoReason } from '../repo-label.js';
+import { bad, body as jsonBody } from './helpers.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,

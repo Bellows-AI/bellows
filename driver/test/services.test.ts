@@ -10,10 +10,10 @@ import {
     serviceContainerName,
     servicePlanRefusal,
     serviceRunArgs,
-} from '../src/services.js';
+} from '../src/services/services.js';
 import { serviceGenerationProbeScript, serviceProbeArgv } from '../src/container-scripts.js';
 import { supervisorName } from '../src/docker/docker-mailbox.js';
-import { awaitServicesRunning, ServicesNotRunning } from '../src/service-restart.js';
+import { awaitServicesRunning, ServicesNotRunning } from '../src/services/service-restart.js';
 import { Inconclusive, SERVICE_READY_POLL_MS } from '../src/runner.js';
 import { StepChannelClosed } from '../src/step-control.js';
 

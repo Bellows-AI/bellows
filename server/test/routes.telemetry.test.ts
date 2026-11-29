@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { EMPTY_TELEMETRY, harness, stubTelemetryClient } from './helpers.js';
+import { EMPTY_TELEMETRY } from './helpers-config.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerMiscArea, registerStatsArea]);
 
 const track = trackApps();
 
@@ -101,7 +107,7 @@ describe('GET /api/health', () => {
 });
 
 describe('POST /api/refresh', () => {
-    it('is gone: 404, and no read is triggered', async () => {
+    it('is not among the stats and health routes (the app-wide route snapshot pins its absence): 404, and no read is triggered', async () => {
         const telemetry = stubTelemetryClient();
         const h = await harness({ telemetry });
         const app = track(h.app);

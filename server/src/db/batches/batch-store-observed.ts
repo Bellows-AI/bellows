@@ -8,7 +8,7 @@ import {
     RECOVERY_REPAIR,
     TASK_RETRY,
     TASK_SUCCEEDED,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import { actionableObservation, decide, failedAttentionReason, recoveriesUsed, type Tx } from './batch-store-repair.js';
 import { DECISION_ADVANCE, DECISION_REPAIR } from './batch-store-types.js';
 

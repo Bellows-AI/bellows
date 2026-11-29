@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { type ReactNode, useState } from 'react';
 import { useProviderConnections } from '../api/useProviderConnections.js';
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';

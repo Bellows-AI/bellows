@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta, ProviderConnectionScope } from '@factory-ai/core';
+import type { ProviderConnectionMeta, ProviderConnectionScope } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import { setProviderDeactivation } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';

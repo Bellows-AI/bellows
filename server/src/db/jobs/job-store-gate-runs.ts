@@ -7,7 +7,7 @@
 
 import { lockRunningAttempt, leaseRefusal } from './job-store-rows.js';
 import type { FinishPassStore } from './job-store-finish-passes.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export const GATE_RUN_SOURCES = ['adhoc', 'completion', 'finish'] as const;
 export type GateRunSource = (typeof GATE_RUN_SOURCES)[number];
@@ -151,5 +151,18 @@ export async function readGateRuns(
             startedAt: r.started_at ? r.started_at.toISOString() : null,
             finishedAt: r.finished_at ? r.finished_at.toISOString() : null,
         })),
+    };
+}
+
+/** The gate-run slice of the store. */
+export function gateRunMethods(ctx: JobStoreContext): Pick<GateRunStore, 'writeGateRun' | 'readGateRuns'> {
+    return {
+        async writeGateRun(id, leaseToken, run) {
+            return writeGateRun(ctx, { id, leaseToken }, run);
+        },
+
+        async readGateRuns(id, leaseToken) {
+            return readGateRuns(ctx, { id, leaseToken });
+        },
     };
 }

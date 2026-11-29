@@ -1,8 +1,9 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { PhaseCheckpointPhase } from '../../db/jobs/job-store-phase-checkpoints.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import {
     CONCLUSION_BODY_LIMIT,
     CONTROL_BODY_LIMIT,

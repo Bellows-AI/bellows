@@ -1,4 +1,4 @@
-import { CLOUD, type DeploymentMode } from '@factory-ai/core';
+import { CLOUD, type DeploymentMode } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { recordAudit } from './audit-log.js';
 

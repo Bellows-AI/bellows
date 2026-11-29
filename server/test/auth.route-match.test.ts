@@ -1,22 +1,22 @@
 import { connect } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { CommercePlanWriter } from '../src/db/commerce-plan-writer.js';
 import type { CommerceStore } from '../src/db/commerce-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    TEST_DRIVER_CREDENTIAL,
-    testDriverCredentials,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, TEST_DRIVER_CREDENTIAL, testDriverCredentials, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerCommerceArea } from '../src/areas/commerce.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerJobsArea, registerCommerceArea];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * the credential class follows the route the router MATCHED, not a re-parse of the URL. A

@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import type { Session } from '../src/api/useSession.js';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { type FetchCall, type FetchReply, stubFetch } from './dom.js';

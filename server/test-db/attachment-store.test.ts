@@ -6,15 +6,12 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import {
-    AttachmentIntegrityError,
-    AttachmentUnavailableError,
-    attachmentKey,
-    createAttachmentStore,
-} from '../src/attachments/attachment-store.js';
+import { AttachmentIntegrityError, attachmentKey, createAttachmentStore } from '../src/attachments/attachment-store.js';
+import { AttachmentUnavailableError } from '../src/db/attachment-unavailable.js';
 import { createAttachmentCollector } from '../src/attachments/attachment-collector.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /** The attachment index (115) over a filesystem object store: the state machine and its scoping, on a real database. */

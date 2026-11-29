@@ -1,22 +1,24 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { AuthConfig } from '../src/config.js';
 import { createServerMetrics, type ServerMetrics } from '../src/metrics.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
 import { metricsHarness, countOf } from './helpers-metrics.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 const LOCALHOST = '127.0.0.1';

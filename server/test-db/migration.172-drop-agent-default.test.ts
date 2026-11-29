@@ -3,11 +3,16 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim } from '../src/db/jobs/job-store-types.js';
+import { randomGithubId } from './fixtures-accounts.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { jobSlices } from './job-slices.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretDeps } from './env-secrets-harness.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, threadActionMethods);
 
 /**
  * 172 removes the agent default. Work that never started and was frozen with one (a queued job, a pending batch task,
@@ -379,7 +384,7 @@ describe.runIf(enabled)('172: the agent default is dropped', () => {
     // The claim is the consumer of the stamp: a row left without an executor is refused (noExecutorMessage). These pin
     // that the work minted from a pre-172 agent-default row claims on the stamped executor.
     const claimOf = async (id: string): Promise<Claim> => {
-        const store = createJobStore({
+        const store = jobStoreOf({
             sql: pool,
             orgId: org,
             executorConfig: createUserExecutorStore({ sql: pool, orgId: org, ...testSecretDeps(pool) }),
@@ -393,7 +398,7 @@ describe.runIf(enabled)('172: the agent default is dropped', () => {
     };
 
     it('a follow-up on a finished pre-172 agent-default thread claims with the stamped executor', async () => {
-        const store = createJobStore({
+        const store = jobStoreOf({
             sql: pool,
             orgId: org,
             executorConfig: createUserExecutorStore({ sql: pool, orgId: org, ...testSecretDeps(pool) }),

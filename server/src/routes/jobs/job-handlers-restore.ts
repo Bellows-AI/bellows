@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { CLAUDE_CODE, CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UUID } from '../../identifiers.js';
 import {
@@ -6,7 +6,7 @@ import {
     ArtifactObjectMissingError,
     CHECKPOINT_STREAM,
     type ArtifactStore,
-} from '../../artifacts/artifact-store.js';
+} from '../../db/artifact-store.js';
 import { isKeySegment, type StreamRef } from '../../artifacts/keys.js';
 import type { RestoreScope } from '../../db/restore-types.js';
 import type { OrgRegistry } from '../../orgs.js';
@@ -14,7 +14,8 @@ import { artifactsFor } from './job-context.js';
 import { registerAttachmentContentRoute } from './job-handlers-attachment-content.js';
 import { registerSkillContentRoute } from './job-handlers-skill-content.js';
 import { CONTROL_BODY_LIMIT, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAVAILABLE, leaseLost, notFoundJob } from './job-limits.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute } from '../route-guards.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 

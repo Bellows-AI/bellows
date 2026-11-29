@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { GateRunStore } from '../src/db/jobs/job-store-gate-runs.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, stubTelemetryClient, testConfig, jobStoreSlice } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /**
  * Issue #983: `POST /api/jobs/:id/gate-run` records one gate execution under the attempt's lease;
@@ -74,7 +76,7 @@ function stubStore(answer: Answer = 'ok') {
 
 async function harnessWith(jobs: JobStore): Promise<FastifyInstance> {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient() }),
     });

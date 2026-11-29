@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { ConnectorRegistry } from '../notifications/connector.js';
 import { sendTestNotification, TEST_SEND_TIMEOUT_MS } from '../notifications/test-send.js';
@@ -11,7 +11,8 @@ import {
     type SubscriptionView,
 } from '../notifications/subscription-store.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;

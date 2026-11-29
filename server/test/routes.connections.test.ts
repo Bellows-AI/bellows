@@ -1,20 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildConnectionJobsApp } from './harness-settings.js';
 import type { DestroyRevokedSecret } from '../src/routes/connections.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    jobStoreSlice,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CREATED,
@@ -103,7 +99,7 @@ async function boot(options: BootOptions = {}) {
         },
     });
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildConnectionJobsApp({
         config,
         orgs: staticRegistry({
             config,

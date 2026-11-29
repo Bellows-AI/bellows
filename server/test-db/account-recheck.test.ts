@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { acquireLease, releaseLease } from '../src/db/background-lease.js';
 import { ACCOUNT_RECHECK_LEASE, recheckAccounts, type RecheckOptions } from '../src/integrations/account-recheck.js';
 import { type FakeAtlassian, fakeResource, startFakeAtlassian } from '../test/fake-atlassian.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { begin, cloudOf, connectionsOf, grantsOf, hostOf, jiraRuntime, newTag, script } from './jira-rig.js';
 

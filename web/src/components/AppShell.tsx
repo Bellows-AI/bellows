@@ -12,7 +12,7 @@ import { SideNav } from './SideNav.js';
 import { AppBar } from './AppBar.js';
 import { MobileNavDialog } from './MobileNavDialog.js';
 import { ComposerDraftProvider } from '../composer-draft.js';
-import { useFileDropGuard } from '../panels/AttachmentDropZone.js';
+import { useFileDropGuard } from './AttachmentDropZone.js';
 
 /**
  * Everything both pages share: the range, the scope, the one `/api/stats` poll, and the chrome

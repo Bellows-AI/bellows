@@ -5,7 +5,7 @@
  * `bellows.job.interruptions` and `bellows.job.settled`.
  */
 
-import type { FailureKind, JobOutcome } from './job-store-types.js';
+import type { FailureKind, JobOutcome } from './job-store-job-types.js';
 
 /** Why an attempt was interrupted: what recorded the entry on the row. */
 export type InterruptionCause =

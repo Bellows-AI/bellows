@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { claudeExportScript } from '../container-scripts.js';
 import { type DriverConfig, executorImage } from '../config.js';
 import { CLAUDE_CODE } from '../executors.js';
-import { VOLUME_EXPORT_LABEL, VOLUME_EXPORT_RUN_LABEL } from '../labels.js';
+import { boardLabelArgs, VOLUME_EXPORT_LABEL, VOLUME_EXPORT_RUN_LABEL } from '../labels.js';
 import type { OpenVolumeExport, VolumeExportChannel } from '../loop/loop-export.js';
 import {
     exportWorkloadStale,
@@ -17,13 +17,12 @@ import {
     volumeExportClock,
     volumeExportEnv,
     volumeExportName,
-} from '../reaper-export.js';
+} from '../transcript/reaper-export.js';
 import type { ReaperArm } from '../reaper.js';
 import { SUPERVISOR_DRAIN_MS } from '../supervisor-contract.js';
 import { TASK_MOUNT } from '../task-volume.js';
 import { containerHardeningArgs } from './docker.js';
 import { reachDriverArgs } from './docker-group.js';
-import { boardLabelArgs } from './docker-mailbox.js';
 import {
     boundedExec,
     dockerErrorDetail,

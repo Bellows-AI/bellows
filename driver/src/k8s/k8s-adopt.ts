@@ -55,7 +55,7 @@ import {
     SUPERVISOR_SERVED_LINE,
 } from '../supervisor-contract.js';
 import { type AdoptPrimitives, adoptEarlierRun, type EarlierRun } from '../adopt-skeleton.js';
-import { finalizeWaitMs } from '../supervisor-plan.js';
+import { finalizeWaitMs } from '../supervisor/supervisor-plan.js';
 import { type KillRecord, killRecordsOf, reportFinalized } from '../termination.js';
 
 /** One runner Job of an earlier claim, as the label listing answers it. */

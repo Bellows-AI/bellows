@@ -1,0 +1,80 @@
+import type { OrgRuntime } from '../../orgs.js';
+import { artifactStores } from './artifacts.js';
+import { attachmentStores } from './attachments.js';
+import { batchStores } from './batches.js';
+import { commerceStores } from './commerce.js';
+import { connectionStores } from './connections.js';
+import type { OrgObjectContext, OrgStoreContext } from './context.js';
+import { envStores } from './env.js';
+import { executorStores } from './executors.js';
+import { jobStores, prStores } from './jobs.js';
+import { notificationStores } from './notifications.js';
+import { orgExportStores } from './org.js';
+import { providerSetupStores } from './provider-setup.js';
+import { skillStores } from './skills.js';
+import { workflowStores } from './workflows.js';
+
+/** Exactly these keys, each present (possibly undefined): a builder that drops a store fails to compile. */
+type Built<K extends keyof OrgRuntime> = { [Key in K]-?: OrgRuntime[Key] };
+
+/**
+ * Every area's per-org stores, composed in one list: the write side built only under `withStores`. An area's stores
+ * join by one line here; the ones that read another's take it as an argument, so the order below is the dependency order.
+ */
+export function buildOrgStores(
+    ctx: OrgStoreContext
+): Built<
+    | 'envVars'
+    | 'userExecutors'
+    | 'connections'
+    | 'connectionGrants'
+    | 'providerConnections'
+    | 'providerSetup'
+    | 'notificationSubscriptions'
+    | 'notificationOutbox'
+    | 'prs'
+    | 'jobs'
+    | 'modelRequired'
+    | 'batches'
+    | 'batchObserver'
+    | 'prFollower'
+    | 'batchMerger'
+    | 'workflows'
+    | 'commerce'
+> {
+    const { envVars } = envStores(ctx);
+    const { userExecutors } = executorStores(ctx);
+    const connections = connectionStores(ctx);
+    const { prs } = prStores(ctx);
+    const { jobs, modelRequired } = jobStores(ctx, {
+        envVars,
+        userExecutors,
+        providerConnections: connections.providerConnections,
+        prs,
+    });
+    return {
+        envVars,
+        userExecutors,
+        ...connections,
+        ...providerSetupStores(ctx),
+        ...notificationStores(ctx),
+        prs,
+        jobs,
+        modelRequired,
+        ...batchStores(ctx, { jobs, prs }),
+        ...workflowStores(ctx),
+        ...commerceStores(ctx),
+    };
+}
+
+/** The stores over the process's object store: each is undefined when none was configured. */
+export function buildOrgObjectStores(
+    ctx: OrgObjectContext
+): Built<'artifacts' | 'attachments' | 'skills' | 'orgExport'> {
+    return {
+        artifacts: artifactStores(ctx),
+        attachments: attachmentStores(ctx),
+        skills: skillStores(ctx),
+        orgExport: orgExportStores(ctx),
+    };
+}

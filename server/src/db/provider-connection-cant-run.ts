@@ -5,7 +5,7 @@ import {
     type ModelProvider,
     providerCantRunReason,
     type SubscriptionTokenPolicy,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 
 /** What a connection row says about whether it can run, and the live check's write of the key-rejected stamp. */

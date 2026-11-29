@@ -11,7 +11,7 @@ import {
 import { contextOfSession } from '../src/integrations/trusted-context.js';
 import type { SecretRef, SecretStore } from '../src/secrets/secret-store.js';
 import { createFakeOAuth } from '../test/integrations-fake-provider.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import {
     attachJira,
@@ -23,7 +23,7 @@ import {
 import type { PostgresHarness } from './secrets-postgres-harness.js';
 
 /**
- * The background pass that adopts what a lost board pod left. It is driven here exactly as main.ts
+ * The background pass that adopts what a lost board pod left. It is driven here exactly as the composition root
  * drives it (a runtime over the shared pool, one pass per tick); the loop's own timers are compressed with fake timers.
  */
 const enabled = Boolean(process.env.DATABASE_URL);

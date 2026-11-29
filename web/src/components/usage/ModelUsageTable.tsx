@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { inputTokens, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core';
+import { inputTokens, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import { pct, tokens as short } from '../../format.js';
 import { TOKEN_TYPE_LABELS, USAGE_TOKEN_TYPES, figure, isUnknownBucket, rowKey, totalTokens } from './usage-format.js';
 

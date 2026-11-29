@@ -13,8 +13,8 @@ import {
     supervisorCreateArgs,
 } from '../../src/docker/docker-group.js';
 import { supervisorName } from '../../src/docker/docker-mailbox.js';
-import { HELPER_TIMEOUT_MS, lookupHelper, type HelperPlan } from '../../src/helpers.js';
-import { serviceRunArgs } from '../../src/services.js';
+import { HELPER_TIMEOUT_MS, lookupHelper, type HelperPlan } from '../../src/supervisor/helpers.js';
+import { serviceRunArgs } from '../../src/services/services.js';
 import type { RunnerFiles } from '../../src/docker/docker-runner-support.js';
 import {
     createStepBroker,

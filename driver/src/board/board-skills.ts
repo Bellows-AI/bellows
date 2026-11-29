@@ -3,7 +3,7 @@ import type { Board } from './board.js';
 
 /**
  * The worker read of one pinned skill bundle (`POST /api/jobs/:id/skills/:versionId/content`), under the live
- * lease. Copied from `server/src/db/jobs/job-store-types.ts` rather than imported: this package depends on nothing.
+ * lease. Copied from `server/src/db/jobs/job-store-claim-types.ts` rather than imported: this package depends on nothing.
  */
 
 /** One skill of a claim's pin: the version this row was created with, as a ustar tar of its bundle. */

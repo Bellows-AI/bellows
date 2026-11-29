@@ -1,8 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildMembersApp } from './harness-settings.js';
 import type { MembershipReader, RosterAnswer } from '../src/auth/membership.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import type { MemoryAuthStore } from './helpers-auth-store.js';
 import {
     HTTP_BAD_REQUEST,
@@ -35,7 +39,7 @@ async function boot(roster?: Pick<MembershipReader, 'roster'>): Promise<{
     const admin = auth.seedMember(ORG, 'admin-cat', 'admin');
     const member = auth.seedMember(ORG, 'octocat');
     const config = testConfig({ auth: githubAuth({ publicUrl: 'https://board.example.test' }) });
-    const instance = await buildApp({
+    const instance = await buildMembersApp({
         config,
         orgs: staticRegistry({ config, telemetry: stubTelemetryClient() }),
         auth,

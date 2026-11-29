@@ -5,8 +5,13 @@ import { SITE_HELP } from '../src/components/JiraConnectionDialog.js';
 import { LINEAR_WORKSPACE_HELP } from '../src/components/LinearConnectionDialog.js';
 import { ALLOW_COMMENTS_LABEL } from '../src/components/WriteConsentDialog.js';
 import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
-import { renderApp, renderAt, stubFetch, type FetchHandler } from './dom.js';
+import { inSettings, inShell, renderAt, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, connection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(inSettings({ path: 'integrations/available', element: <SettingsIntegrationsCatalogPage /> })),
+    ]);
 
 /** The Browse integrations catalog on its real route over a stubbed board. */
 
@@ -48,7 +53,7 @@ const card = async (name: string) => within(await screen.findByRole('listitem', 
 describe('the integrations catalog', () => {
     it('has the page heading, a Back link and a pressed-state filter per category it lists', async () => {
         stubFetch(board());
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         expect(await screen.findByRole('heading', { level: 1, name: 'Browse integrations' })).toBeTruthy();
         expect(screen.getByRole('link', { name: /Back/ }).getAttribute('href')).toBe('/settings/integrations');
@@ -63,7 +68,7 @@ describe('the integrations catalog', () => {
     it('filters to one category and marks the pressed button', async () => {
         const user = userEvent.setup();
         stubFetch(board());
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click(await screen.findByRole('button', { name: 'CI / DevOps' }));
         const list = within(screen.getByRole('list', { name: 'Available integrations' }));
@@ -75,7 +80,7 @@ describe('the integrations catalog', () => {
 
     it('lists only the providers something is behind, never a planned one', async () => {
         stubFetch(board());
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await card('Jira');
         const list = within(screen.getByRole('list', { name: 'Available integrations' }));
@@ -91,7 +96,7 @@ describe('the integrations catalog', () => {
         const user = userEvent.setup();
         const assign = spyNavigation();
         const calls = stubFetch(board({ start: { status: 201, body: { authorizeUrl: CONSENT_URL } } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Jira')).getByRole('button', { name: 'Connect' }));
         const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
@@ -111,7 +116,7 @@ describe('the integrations catalog', () => {
                 })
             )
         );
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         expect(await jira.findByText('Connected')).toBeTruthy();
@@ -121,7 +126,7 @@ describe('the integrations catalog', () => {
 
     it('says Not configured on this deployment, with no Connect, when Jira is not configured', async () => {
         stubFetch(boardHandler(settingsBoard({ jiraConfigured: false })));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         expect(await jira.findByText('Not configured on this deployment')).toBeTruthy();
@@ -140,7 +145,7 @@ describe('the integrations catalog', () => {
         async (_name, config) => {
             const user = userEvent.setup();
             stubFetch(board({ config }));
-            renderApp(PATH);
+            renderPageAt(PATH);
 
             const jira = await card('Jira');
             expect(await jira.findByText('Could not check whether Jira is available')).toBeTruthy();
@@ -156,7 +161,7 @@ describe('the integrations catalog', () => {
 
     it('shows neither Connected nor Manage when the connections read fails', async () => {
         stubFetch(board({ connections: { status: 500, body: { error: 'database is down' } } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const jira = await card('Jira');
         await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('database is down'));
@@ -166,7 +171,7 @@ describe('the integrations catalog', () => {
 
     it('offers a filter only for a category it has a provider in', async () => {
         stubFetch(board());
-        const { INTEGRATION_CATALOG } = await import('@factory-ai/core');
+        const { INTEGRATION_CATALOG } = await import('@factory-ai/core/integrations');
         renderAt(
             <SettingsIntegrationsCatalogPage providers={INTEGRATION_CATALOG.filter((p) => p.id === 'jira')} />,
             PATH
@@ -177,7 +182,7 @@ describe('the integrations catalog', () => {
     });
 
     it('a second oauth provider gets its own state: its own configuration entry and only its own rows', async () => {
-        const { INTEGRATION_CATALOG } = await import('@factory-ai/core');
+        const { INTEGRATION_CATALOG } = await import('@factory-ai/core/integrations');
         const jira = INTEGRATION_CATALOG.find((p) => p.id === 'jira')!;
         const fake = {
             id: 'fake',
@@ -212,7 +217,7 @@ describe('the integrations catalog', () => {
 
     it('lists GitHub as an organization integration linking to Repositories, never connectable or Connected', async () => {
         stubFetch(boardHandler(settingsBoard({ connections: [connection('acme-example.atlassian.net')] })));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const github = await card('GitHub');
         expect(github.getByText('Organization')).toBeTruthy();
@@ -225,7 +230,7 @@ describe('the integrations catalog', () => {
         const user = userEvent.setup();
         const assign = spyNavigation();
         const calls = stubFetch(board({ start: { status: 201, body: { authorizeUrl: CONSENT_URL } } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Jira')).getByRole('button', { name: 'Connect' }));
         const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
@@ -248,7 +253,7 @@ describe('the integrations catalog', () => {
         stubFetch(
             board({ start: { status: 503, body: { error: 'Jira OAuth is not configured on this deployment' } } })
         );
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Jira')).getByRole('button', { name: 'Connect' }));
         const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
@@ -264,7 +269,7 @@ describe('the integrations catalog', () => {
         const user = userEvent.setup();
         const assign = spyNavigation();
         const calls = stubFetch(board({ start: { status: 201, body: { authorizeUrl: CONSENT_URL } } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const linear = await card('Linear');
         expect(linear.getByText('Let tasks look up and comment on your Linear issues.')).toBeTruthy();
@@ -284,7 +289,7 @@ describe('the integrations catalog', () => {
     it('Linear asks for read access by default, and Cancel closes the dialog having sent nothing', async () => {
         const user = userEvent.setup();
         const calls = stubFetch(board());
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Linear')).getByRole('button', { name: 'Connect' }));
         const dialog = await screen.findByRole('dialog', { name: 'Connect Linear' });
@@ -298,7 +303,7 @@ describe('the integrations catalog', () => {
 
     it('says Not configured for an unconfigured Linear while Jira keeps its own Connect', async () => {
         stubFetch(boardHandler(settingsBoard({ linearConfigured: false })));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const linear = await card('Linear');
         expect(await linear.findByText('Not configured on this deployment')).toBeTruthy();
@@ -310,7 +315,7 @@ describe('the integrations catalog', () => {
 
     it('an answer with no Linear entry is could-not-check for Linear only, never Not configured', async () => {
         stubFetch(board({ config: { integrations: [{ provider: 'jira', configured: true }] } }));
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         const linear = await card('Linear');
         expect(await linear.findByText('Could not check whether Linear is available')).toBeTruthy();
@@ -325,7 +330,7 @@ describe('the integrations catalog', () => {
         stubFetch(
             board({ start: { status: 503, body: { error: 'Linear OAuth is not configured on this deployment' } } })
         );
-        renderApp(PATH);
+        renderPageAt(PATH);
 
         await user.click((await card('Linear')).getByRole('button', { name: 'Connect' }));
         const dialog = await screen.findByRole('dialog', { name: 'Connect Linear' });

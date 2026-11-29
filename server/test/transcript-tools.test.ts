@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 import {
     classifyTranscript,
     readTranscript,
     resolveResult,
     type ToolActivity,
-} from '../src/telemetry/transcript-tools.js';
+} from '../src/db/jobs/transcript-tools.js';
 import { claudeCall, claudeResult, GATE } from './helpers-transcript-records.js';
 
 /**

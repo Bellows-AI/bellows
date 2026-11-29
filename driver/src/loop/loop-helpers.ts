@@ -1,7 +1,7 @@
 import type { FailureKind } from '../board/board.js';
-import { helperEffectId } from '../helper-receipts.js';
-import type { HelperFailureReport, HelperPlan, HelperResult, InvokeChild } from '../helpers.js';
-import { formatConcludeOutput, runHelperPlan } from '../helpers.js';
+import { helperEffectId } from '../supervisor/helper-receipts.js';
+import type { HelperFailureReport, HelperPlan, HelperResult, InvokeChild } from '../supervisor/helpers.js';
+import { formatConcludeOutput, runHelperPlan } from '../supervisor/helpers.js';
 import { askGithubToken } from './loop-github.js';
 import { down, raceStep } from './loop-attempt.js';
 import { supervisorLossFlag } from './loop-fence.js';

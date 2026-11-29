@@ -6,12 +6,12 @@
 
 import { waitAdvisoryXactLock } from '../pool.js';
 import type { TransactionSql } from 'postgres';
-import { USER_SCOPE, WORKFLOW_MODE, type ExecutorScope, type JobMode } from '@factory-ai/core';
+import { USER_SCOPE, WORKFLOW_MODE, type ExecutorScope, type JobMode } from '@factory-ai/core/contract';
 import { lockRootRowsInTx, requirementWaitOf } from '../connection-bindings.js';
 import { orgRelease } from '../org-status.js';
 import { planLimits, type StopCause } from '../plan-limits.js';
 import type { EvidencePolicy } from '../evidence-policy.js';
-import type { RequireConnectionResult } from './job-store-connections.js';
+import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
 import { recordReportedSession, type SessionEvidence } from './job-store-provenance.js';
@@ -25,13 +25,12 @@ import type {
     FailureKind,
     GateReport,
     JobOutcome,
-    JobStore,
-    JobStoreContext,
-    JobStorePrs,
     LeaseResult,
     RuntimeVitals,
     SettleRefusal,
-} from './job-store-types.js';
+} from './job-store-job-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
 import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';
 import { enterRuntimeBoundary } from '../workflows/workflow-blocks/runtime.js';
 import { entersBlockHelperNode, settleBlockWaits } from '../workflows/workflow-blocks/runtime-settle.js';
@@ -865,4 +864,33 @@ export async function runWorkflowTransition(tx: TransactionSql, input: WorkflowT
         return;
     }
     await insertWorkflowSuccessor(tx, successor);
+}
+
+/** The worker-report slice of the store: lease heartbeat, the run's reports, and the verdict. */
+export function workerMethods(ctx: JobStoreContext): JobWorkerStore {
+    return {
+        async heartbeat(id, leaseToken, leaseSeconds) {
+            return heartbeatJob(ctx, id, leaseToken, leaseSeconds);
+        },
+
+        async requireConnection(id, leaseToken, provider, target) {
+            return requireConnectionRow(ctx.sql, { orgId: ctx.orgId, id, leaseToken, provider, target });
+        },
+
+        async session(id, leaseToken, sessionId, evidence) {
+            return sessionReport(ctx, id, leaseToken, { ...evidence, sessionId });
+        },
+
+        async progress(id, leaseToken, output, runtime: RuntimeVitals | null = null) {
+            return progressReport(ctx, id, leaseToken, { output, runtime });
+        },
+
+        async gates(id, leaseToken, results) {
+            return gatesReport(ctx, id, leaseToken, results);
+        },
+
+        async complete(id, leaseToken, result) {
+            return completeJob(ctx, id, leaseToken, result);
+        },
+    };
 }

@@ -60,7 +60,7 @@ commit message needs a force-push to fix.
 | Data flow, `server/src/main.ts` wiring, fixtures | [docs/architecture.md](docs/architecture.md) |
 | `core/src/telemetry.ts`, `metrics.ts`, cache/TTL constants | [docs/metrics.md](docs/metrics.md) |
 | `org_id`, `005_organizations.sql`, the org selector | [docs/organizations.md](docs/organizations.md) |
-| `server/src/auth/*`, `010_auth.sql`, session cookie, worker token, route credentials | [docs/auth.md](docs/auth.md) |
+| `server/src/auth/*`, `server/src/route-class.ts`, `010_auth.sql`, session cookie, worker token, route credentials | [docs/auth.md](docs/auth.md) |
 | `server/src/db/connection-store.ts`, `routes/connections.ts`, `054_connections.sql`, `100_legacy_jira_tokens.sql`, `docker/skills/factory-jira/`, `web/src/panels/JiraConnections*` | [docs/connections.md](docs/connections.md), [docs/jira-app-runbook.md](docs/jira-app-runbook.md) |
 | `server/src/db/connection-revocation.ts`, `server/src/integrations/account-recheck.ts`, `background-lease.ts`, `171_connection_revocation.sql` | [docs/connection-revocation.md](docs/connection-revocation.md) |
 | `config.ts`, `.env.example`, compose env blocks, `server/src/github/app-*`, `offline.ts` | [docs/configuration.md](docs/configuration.md) |
@@ -72,7 +72,7 @@ commit message needs a force-push to fix.
 | `server/src/telemetry/*`, OTLP routes, SQL views, collector config | [docs/telemetry.md](docs/telemetry.md) |
 | `server/src/log.ts`, `server/src/otel*.ts`, `server/src/pg-trace.ts`, `driver/src/otel*.ts`, `driver/src/log.ts` | [docs/observability.md](docs/observability.md) |
 | `server/src/routes/jobs/*`, `db/jobs/*`, `006_jobs.sql`, `driver/*`, `cli/*` | [docs/jobs.md](docs/jobs.md) |
-| `driver/src/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
+| `driver/src/gates/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
 | `core/src/batch-plan.ts`, `059_batches.sql`, `db/batches/*`, `routes/batches/*` | [docs/batches.md](docs/batches.md) |
 | `workflow`, `027_workflows.sql`, `db/workflows/*`, `routes/workflows.ts` | [docs/workflows.md](docs/workflows.md) |
 | `env_var`, `routes/env.ts`, the claim's `env`, driver env forwarding | [docs/env.md](docs/env.md) |
@@ -84,7 +84,7 @@ commit message needs a force-push to fix.
 | Plan retention, `retentionDays`, `ARTIFACTS_RETENTION_DAYS`, expiring threads, objects and telemetry | [docs/retention.md](docs/retention.md) |
 | Routes, status codes, query parameters | [docs/api.md](docs/api.md) |
 | `core/src/skills.ts`, `server/src/skills/*`, `server/src/db/skill-store.ts`, `128_skills.sql`, `routes/skills*.ts`, `server/src/skill-catalog.ts`, `docker/skills/` | [docs/skills.md](docs/skills.md) |
-| `server/src/mcp/*`, `POST /api/mcp`, MCP tools, `route-class.ts` | [docs/mcp.md](docs/mcp.md) |
+| `server/src/mcp/*`, `POST /api/mcp`, MCP tools | [docs/mcp.md](docs/mcp.md) |
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
@@ -124,7 +124,7 @@ npm run driver                  # claims jobs; needs a docker daemon and JOB_BOA
 npm run dev -w cli -- job list --limit 5
 
 npm test                        # offline: no token, no quota, no database, no docker
-npm run test:changed            # iterate: suites the diff vs origin/main reaches (arg: other base); npm test stays the gate
+npm run test:changed            # iterate: suites the diff vs origin/main reaches (arg: other base; --db: server/test-db); a PR runs it in CI, main/merge queue/nightly run npm test
 npm run test:executors          # focused board/driver/runner/telemetry suites
 npx vitest run --project driver   # one package's in-process suites; --project spawn: the spawning files
 npm run typecheck               # tsc -b: src, every <pkg>/tsconfig.test.json and e2e/tsconfig.json, then the `// @ts-check` driver scripts
@@ -204,7 +204,8 @@ cannot tell you:
 - **`core` must be built before `server` or `web` can typecheck or run** — both resolve
   `@factory-ai/core` to `core/dist`. A stale `core/dist` reads as a source bug;
   `npm run build -w core`.
-- **A new `core/src` file must be re-exported from `core/src/index.ts`** or the server reports
+- **A new `core/src` file must be re-exported by exactly one `core/src/entries/<x>.ts`**, and `server`, `web` and
+  `e2e` import the subpath they use (`@factory-ai/core/batch`, never a bare `@factory-ai/core`), or the server reports
   "module has no exported member". `core/test/core-index.test.ts`.
 - **`driver/` and `cli/` import nothing from other packages, `core` included.** They are HTTP clients; a shared type
   is copied, never imported. `driver/` may depend on `@opentelemetry/*`, `@fastify/otel` and `pino`

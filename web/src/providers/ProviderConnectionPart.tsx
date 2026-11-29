@@ -3,7 +3,7 @@ import {
     type ModelProvider,
     type ProviderConnectionScope,
     providerRequiresBaseUrl,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { useId, useState } from 'react';
 import type { SetupConnection } from '../api/providerConnections.js';
 import type { Session } from '../api/useSession.js';

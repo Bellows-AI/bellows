@@ -1,4 +1,4 @@
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import type { ReactNode } from 'react';
 import type { ConnectionModels } from '../api/providerConnections.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';

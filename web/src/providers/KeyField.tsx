@@ -1,4 +1,4 @@
-import type { ModelProvider } from '@factory-ai/core';
+import type { ModelProvider } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type { ProviderMeta } from './providers.js';
 import type { KeyCheck } from './useKeyCheck.js';

@@ -2,10 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
@@ -35,8 +41,8 @@ const account = async (): Promise<string> => {
 };
 
 /** A store whose plan reader answers the repository's policy from memory — the SQL is under test. */
-const storeWith = (policy: EvidencePolicy | undefined): JobStore =>
-    createJobStore({
+const storeWith = (policy: EvidencePolicy | undefined): JobSlices =>
+    jobStoreOf({
         sql,
         orgId: ORG,
         plan: {
@@ -60,7 +66,7 @@ const rowOf = async (id: string) => {
 };
 
 /** Creates and claims one objective job, returning the lease. */
-async function claimed(store: JobStore) {
+async function claimed(store: JobSlices) {
     const created = await store.create('ship it', await account(), { repo: 'acme/web', executor: null });
     if (typeof created === 'string') throw new Error(`create refused: ${created}`);
     const claim = await store.claim('driver-1', LEASE_SECONDS);

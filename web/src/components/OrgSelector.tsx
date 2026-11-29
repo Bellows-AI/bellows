@@ -1,4 +1,4 @@
-import type { OrganizationMeta } from '@factory-ai/core';
+import type { OrganizationMeta } from '@factory-ai/core/contract';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
 import { useDownwardAnchor } from '../anchor.js';
 

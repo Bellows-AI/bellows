@@ -1,4 +1,4 @@
-import type { UsagePrecision } from '@factory-ai/core';
+import type { UsagePrecision } from '@factory-ai/core/usage';
 import { precisionLabel, precisionMark } from './usage-format.js';
 
 /** `~` for an estimated or mixed figure; the words always render, so meaning never rides on the glyph. */

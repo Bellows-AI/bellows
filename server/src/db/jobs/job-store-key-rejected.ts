@@ -1,4 +1,4 @@
-import { keyRejectedMessageOf } from '@factory-ai/core';
+import { keyRejectedMessageOf } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 
 /**

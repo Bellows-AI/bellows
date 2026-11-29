@@ -1,4 +1,5 @@
-import { CONTENT_TYPE_HEADER, type SkillSource, SKILL_SOURCES } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
+import { type SkillSource, SKILL_SOURCES } from '@factory-ai/core/integrations';
 import { request, type RequestOptions, type RequestResult } from './request.js';
 
 /**

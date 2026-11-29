@@ -17,6 +17,8 @@ export const RUNNER_CLASS_LABEL = 'factory.runner-class';
  * daemon never reap each other's groups; the kubernetes reaper is scoped by `K8S_RELEASE` instead.
  */
 export const BOARD_LABEL = 'factory.board';
+/** The board the group object is made for (`boardIdentity`): what the docker reaper scopes its scan and removals by. */
+export const boardLabelArgs = (board: string): string[] => ['--label', `${BOARD_LABEL}=${board}`];
 /**
  * The claim sequence and session a runner ran under — a kubernetes runner Job's
  * annotations, a docker runner container's labels — so the claim that supersedes a dead driver

@@ -1,0 +1,25 @@
+{
+    "packages": {
+        "core": {
+            "median": 289,
+            "max": 539
+        },
+        "server": {
+            "median": 78,
+            "max": 352
+        },
+        "web": {
+            "median": 13,
+            "max": 104
+        },
+        "driver": {
+            "median": 42,
+            "max": 177
+        },
+        "cli": {
+            "median": 18,
+            "max": 21
+        }
+    },
+    "areaCycles": []
+}

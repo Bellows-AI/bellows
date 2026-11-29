@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { ExecutorConfigRefusedError, OwnConfigStaleError } from '../src/db/executor-own-config.js';
 import { lifecycleRefusal } from '../src/routes/executor-fields.js';

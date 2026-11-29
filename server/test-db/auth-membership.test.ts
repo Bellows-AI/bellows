@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
@@ -9,10 +9,11 @@ import { createMembershipStore } from '../src/auth/membership-store.js';
 import { createOAuthStore } from '../src/auth/oauth-store.js';
 import { SESSION_COOKIE, hashToken, sign } from '../src/auth/session.js';
 import { createAuthStore, type InstallationRef } from '../src/auth/store.js';
-import { TEST_SESSION_SECRET } from '../test/helpers-config.js';
+import { TEST_SESSION_SECRET, githubAuth, testConfig } from '../test/helpers-config.js';
 import { FAKE_GITHUB_API, fakeGitHubMembers, type MembershipAnswer } from '../test/helpers-github-members.js';
-import { githubAuth, staticRegistry, telemetryStoreStub, testConfig } from '../test/helpers.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { pkceChallenge, REDIRECT, VERIFIER } from './oauth-rig.js';
 import { useTestDb } from './harness.js';
 

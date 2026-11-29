@@ -9,7 +9,7 @@ import {
     SUPERVISOR_REBIND_GRACE_MS,
     SUPERVISOR_STEP_WAIT_MS,
 } from '../src/supervisor-contract.js';
-import { orphanBoundMs, supervisorLiterals, takeoverBoundMs } from '../src/supervisor-plan.js';
+import { orphanBoundMs, supervisorLiterals, takeoverBoundMs } from '../src/supervisor/supervisor-plan.js';
 import { oneClass, sized } from './fixtures/runner-classes.js';
 
 const CREDENTIAL = `drv_${'ab'.repeat(32)}`;

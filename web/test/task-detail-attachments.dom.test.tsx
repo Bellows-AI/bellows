@@ -1,8 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { AttachmentMeta } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
 import { authoredBy, failedGateFollowUpThread, LOCAL_AUTHOR, mockedActivityOf } from '../../e2e/fixtures/threads.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
 
 /** Each request in the history lists the files it carried: images preview inline, the rest download. */
 
@@ -35,7 +39,7 @@ function open() {
         const thread = /\/api\/jobs\/[^/]+\/(thread|activity)/.exec(call.url);
         if (thread) return thread[1] === 'thread' ? { jobs } : mockedActivityOf(jobs);
     });
-    renderApp(`/tasks/${jobs[0]!.id}`);
+    renderPageAt(`/tasks/${jobs[0]!.id}`);
 }
 
 const exchanges = async () => {

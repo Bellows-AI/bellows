@@ -1,13 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { telemetryStats } from '@factory-ai/core';
+import { telemetryStats } from '@factory-ai/core/usage';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StatsPayload } from '../src/api/useStats.js';
 import { LoginGate } from '../src/components/LoginGate.js';
 import type { PendingSignInPayload } from '../src/onboarding.js';
 import { OnboardingPage } from '../src/pages/OnboardingPage.js';
 import { ThemeProvider } from '../src/theme.js';
-import { renderApp, renderAt, stubFetch } from './dom.js';
+import { renderApp } from './dom-app.js';
+import { renderAt, stubFetch } from './dom.js';
 import { memberSession } from './fixtures.js';
 import { emptyUsage } from './telemetry-fixture.js';
 

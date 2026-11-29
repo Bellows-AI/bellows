@@ -1,8 +1,9 @@
-import { MEMBER_ROLE } from '@factory-ai/core';
+import { MEMBER_ROLE } from '@factory-ai/core/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type FetchCall, renderApp, stubFetch } from './dom.js';
+import { type FetchCall, stubFetch } from './dom.js';
+import { renderProviderPage } from './provider-pages.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
 
 /**
@@ -51,7 +52,7 @@ function board(over: Parameters<typeof settingsBoard>[0] = {}, anthropic = provi
 describe('a deactivated provider', () => {
     it('shows the pill, the sentence with Reactivate, and its executors as Can’t run', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: DEACTIVATED }))));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         expect(within(anthropic).getByText('Deactivated')).toBeTruthy();
@@ -67,7 +68,7 @@ describe('a deactivated provider', () => {
     it('disables both Make default actions on its executors, with the reason', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: DEACTIVATED }))));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         const menu = await openMenu(user, anthropic, 'executor Claude Code · Opus');
@@ -81,7 +82,7 @@ describe('a deactivated provider', () => {
     it('offers Deactivate to an admin on an organization provider, and Reactivate on a deactivated one', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Gone', { cantRun: DEACTIVATED }))));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const healthy = await openMenu(user, await card('Backup'), 'provider Backup');
         expect(within(healthy).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
         expect(within(healthy).queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
@@ -97,7 +98,7 @@ describe('a deactivated provider', () => {
         state.providerConnections.push(mine);
         stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
 
         const own = await openMenu(user, await card('My OpenAI'), 'provider My OpenAI');
         expect(within(own).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
@@ -110,7 +111,7 @@ describe('a deactivated provider', () => {
         stubFetch(
             boardHandler(board({ role: MEMBER_ROLE }, providerConnection('Anthropic', { cantRun: DEACTIVATED })))
         );
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
         expect(within(anthropic).getByText('Deactivated')).toBeTruthy();
         expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
@@ -120,7 +121,7 @@ describe('a deactivated provider', () => {
 describe('a provider whose key was rejected', () => {
     it('shows the pill, the sentence with the time and the message, Replace key, and its executors as Can’t run', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         expect(within(anthropic).getByText('Key rejected')).toBeTruthy();
@@ -139,14 +140,14 @@ describe('a provider whose key was rejected', () => {
         stubFetch(
             boardHandler(board({ role: MEMBER_ROLE }, providerConnection('Anthropic', { cantRun: KEY_REJECTED })))
         );
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         expect(within(await card('Anthropic')).queryByRole('button', { name: 'Replace key' })).toBeNull();
     });
 
     it('lists Deactivate, never Reactivate, for a rejected key an admin manages', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
         expect(within(menu).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
         expect(within(menu).queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
@@ -162,7 +163,7 @@ describe('a provider whose key was rejected', () => {
         async (_name, cantRun, shown, hidden) => {
             stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
             const user = userEvent.setup();
-            renderApp(PAGE);
+            renderProviderPage(PAGE);
             const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
             for (const label of shown) expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
             for (const label of hidden) expect(within(menu).queryByRole('menuitem', { name: label })).toBeNull();
@@ -172,7 +173,7 @@ describe('a provider whose key was rejected', () => {
     it('opens the Replace key dialog from the card button', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await user.click(within(await card('Anthropic')).getByRole('button', { name: 'Replace key' }));
         expect(await screen.findByRole('dialog', { name: 'Replace key' })).toBeTruthy();
     });
@@ -183,7 +184,7 @@ describe('Deactivate and Reactivate', () => {
         const state = board();
         const log = stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await menuItem(user, anthropic, 'provider Anthropic', 'Deactivate');
@@ -208,7 +209,7 @@ describe('Deactivate and Reactivate', () => {
     it('says nothing about a default when none is on the provider', async () => {
         stubFetch(boardHandler(board({ orgDefaultId: null })));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Deactivate');
         expect((await screen.findByRole('dialog')).textContent).not.toMatch(/default executor is on it/);
     });
@@ -222,7 +223,7 @@ describe('Deactivate and Reactivate', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
         await menuItem(user, anthropic, 'provider Anthropic', 'Deactivate');
         const dialog = await screen.findByRole('dialog');
@@ -235,7 +236,7 @@ describe('Deactivate and Reactivate', () => {
         const state = board({}, providerConnection('Anthropic', { cantRun: DEACTIVATED }));
         const log = stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         await user.click(within(anthropic).getByRole('button', { name: 'Reactivate' }));
@@ -260,7 +261,7 @@ describe('wording by scope', () => {
         const state = board({}, providerConnection('Anthropic', { cantRun: DEACTIVATED }));
         state.providerConnections.push(mine);
         stubFetch(boardHandler(state));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         expect((await card('Anthropic')).textContent).toMatch(/Deactivated by an admin\. The key is kept\./);
         const own = (await card('My OpenAI')).textContent ?? '';
         expect(own).toMatch(/Deactivated\. The key is kept\./);
@@ -271,7 +272,7 @@ describe('wording by scope', () => {
         const state = board({ orgDefaultId: null });
         stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Deactivate');
         expect((await screen.findByRole('dialog')).textContent).toMatch(/Executors you cannot see stop too/);
         await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
@@ -284,7 +285,7 @@ describe('a provider that is not allowed', () => {
     it('shows the Not allowed pill and asks to move its executors, with no Reactivate or Deactivate', async () => {
         const user = userEvent.setup();
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: NOT_ALLOWED }))));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
 
         const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
@@ -305,7 +306,7 @@ describe('the amber default card', () => {
         ['key rejected', KEY_REJECTED, 'is refusing its key'],
     ])('says Can’t run for a default on a %s provider', async (_name, cantRun, cause) => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await card('Anthropic');
         const org = screen.getByRole('group', { name: 'Organization default' });
         expect(org.className).toMatch(/is-cant-run/);
@@ -324,7 +325,7 @@ describe('Edit executor on a provider that cannot run', () => {
         state.providerConnections.push(providerConnection('Gated', { cantRun: NOT_ALLOWED }));
         const log = stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const anthropic = await card('Anthropic');
         await user.click(
             within(within(anthropic).getByRole('row', { name: /Claude Code · Opus/ })).getByRole('button', {
@@ -373,7 +374,7 @@ describe('Move and remove', () => {
         const state = removal();
         stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
 
@@ -397,7 +398,7 @@ describe('Move and remove', () => {
         const state = removal();
         const log = stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         const source = state.providerConnections[0]!;
         const target = state.providerConnections[1]!;
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Remove');
@@ -422,7 +423,7 @@ describe('Move and remove', () => {
         state.providerConnections.splice(1, 1);
         stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
 
@@ -440,7 +441,7 @@ describe('Move and remove', () => {
         state.providerConnections.push(mine);
         stubFetch(boardHandler(state));
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('My Anthropic'), 'provider My Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
         await user.click(within(dialog).getByRole('button', { name: /^Move them to/ }));
@@ -466,7 +467,7 @@ describe('Move and remove', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
 
@@ -496,7 +497,7 @@ describe('Move and remove', () => {
             )
         );
         const user = userEvent.setup();
-        renderApp(PAGE);
+        renderProviderPage(PAGE);
         await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Remove');
         const dialog = await screen.findByRole('dialog');
         await user.click(within(dialog).getByRole('button', { name: 'Move and remove' }));

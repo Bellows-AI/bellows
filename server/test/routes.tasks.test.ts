@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import type { JobStore, TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-types.js';
+import { buildTasksApp } from './harness-settings.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-reads.js';
 import { encodeCursor } from '../src/db/task-summary.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 import { storeOutage } from './helpers-outage.js';
 
@@ -78,7 +83,7 @@ const taskStub = (options: { fail?: boolean } = {}): TaskStub => {
 
 async function openHarness(jobs?: TaskStub) {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildTasksApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient() }),
     });
@@ -89,7 +94,7 @@ async function openHarness(jobs?: TaskStub) {
 async function githubHarness(jobs?: TaskStub, orgsFor?: readonly string[]) {
     const store = memoryAuthStore();
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildTasksApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient(), ...(orgsFor ? { orgsFor } : {}) }),
         auth: store,

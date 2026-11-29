@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { UseRepos } from '../src/api/useRepos.js';
 import type { UseWorkspace } from '../src/api/useWorkspace.js';
 import { type ComposerDraftInput, ComposerDraftProvider } from '../src/composer-draft.js';
-import { WorkflowParameterFields } from '../src/components/WorkflowParameterFields.js';
+import { WorkflowParameterFields } from '../src/panels/WorkflowParameterFields.js';
 import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
 import type { WorkflowParamChoice } from '../src/task-composer.js';

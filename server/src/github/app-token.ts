@@ -1,5 +1,5 @@
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
-import { JSON_HEADERS } from '@factory-ai/core';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import type { GitHubConfig } from '../config.js';
 import type { TokenProvider } from './token.js';
 

@@ -1,24 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
 import type { Principal } from '../src/auth/plugin.js';
 import { rateKeysOf } from '../src/auth/request-limits.js';
 import type { AppConfig } from '../src/config.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-    TEST_DRIVER_CREDENTIAL,
-    testDriverCredentials,
-} from './helpers.js';
-import type { MemoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { HTTP_FORBIDDEN, HTTP_OK, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerJobsArea, registerStatsArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 

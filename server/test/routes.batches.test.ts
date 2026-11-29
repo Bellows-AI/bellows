@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { emptyBlock, NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core/contract';
+import { emptyBlock } from '@factory-ai/core/usage';
+import { buildBatchesApp } from './harness-settings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import { ConfiguredDefaultUnusableError, type UserExecutorStore } from '../src/db/user-executor-store.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryBatchStore,
-    memoryEnvVarStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    jobStoreSlice,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { memoryBatchStore } from './helpers-batch-store.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
@@ -133,7 +130,7 @@ async function setup(
         ],
         options.listError ?? null
     );
-    const app = await buildApp({
+    const app = await buildBatchesApp({
         config,
         orgs: staticRegistry({
             config,
@@ -809,7 +806,7 @@ describe('org scoping and availability', () => {
         const auth = memoryAuthStore();
         const member = auth.seedMember(ORG, 'octocat');
         const config = testConfig({ auth: githubAuth(), batches: { enabled: true } });
-        const app = track(await buildApp({ config, orgs: staticRegistry({ config }), auth }));
+        const app = track(await buildBatchesApp({ config, orgs: staticRegistry({ config }), auth }));
         const response = await app.inject({
             method: 'GET',
             url: '/api/batches',

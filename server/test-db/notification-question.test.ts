@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { notificationEventOf } from '@factory-ai/core';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import { QUESTIONS_PER_ATTEMPT } from '../src/db/jobs/job-store-questions.js';
-import type { AskedQuestion, Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import { notificationEventOf } from '@factory-ai/core/contract';
+import { QUESTIONS_PER_ATTEMPT, questionMethods } from '../src/db/jobs/job-store-questions.js';
+import type { AskedQuestion } from '../src/db/jobs/job-store-questions.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createNotificationOutboxStore } from '../src/notifications/outbox-store.js';
 import { createNotificationSubscriptionStore } from '../src/notifications/subscription-store.js';
 import type { NotificationSubscriptionStore, SubscriptionFields } from '../src/notifications/subscription-store.js';
@@ -12,7 +12,14 @@ import type { SecretStore } from '../src/secrets/secret-store.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { ORG_OWNER } from '../src/notifications/subscription-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, questionMethods, titleMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * task.question fires once per question a running agent asks and a person can still answer.
@@ -25,14 +32,14 @@ const PUBLIC_URL = 'https://board.example.test';
 const db = useTestDb({ orgs: [ORG], users: [ANSWERER], max: 4 });
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 let subs: NotificationSubscriptionStore;
 let secrets: SecretStore;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({ sql, orgId: ORG });
+    store = jobStoreOf({ sql, orgId: ORG });
     secrets = testSecretStore(sql);
     subs = createNotificationSubscriptionStore({ sql, orgId: ORG, secrets, secretLog: () => {} });
 });

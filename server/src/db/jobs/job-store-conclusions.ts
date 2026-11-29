@@ -10,7 +10,8 @@ import type { EvidencePolicy } from '../evidence-policy.js';
 import { fingerprintOf } from './job-store-receipts.js';
 import { exists } from './job-store-rows.js';
 import { stagedUnderLease } from './job-store-staged.js';
-import type { JobStore, JobStoreContext } from './job-store-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { type CompleteOutcome, type CompleteResult, completeInTx } from './job-store-worker.js';
 import { logger } from '../../log.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
@@ -165,4 +166,13 @@ async function commitOne(
         where org_id = ${orgId} and job_id = ${id} and lease_token = ${leaseToken}
     `;
     return completeInTx(tx, ctx, { id, leaseToken, result: staged!.result, staged: { policy: staged!.policy } }, tally);
+}
+
+/** The conclusion slice of the store: the staged final envelope. */
+export function conclusionMethods(ctx: JobStoreContext): JobConclusionStore {
+    return {
+        async stageConclusion(id, leaseToken, result, leaseSeconds) {
+            return stageConclusion(ctx, { id, leaseToken }, result, leaseSeconds);
+        },
+    };
 }

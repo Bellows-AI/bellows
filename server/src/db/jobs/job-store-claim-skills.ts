@@ -1,4 +1,4 @@
-import { isReservedSkillName, skillSelectionProblems } from '@factory-ai/core';
+import { isReservedSkillName, skillSelectionProblems } from '@factory-ai/core/integrations';
 import { skillCatalog } from '../../skills.js';
 import type { PinnedSkill } from './job-store-skill-pin.js';
 

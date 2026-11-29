@@ -1,4 +1,4 @@
-import { ENV_NAME_LIMIT, ENV_VALUE_LIMIT, MAX_ENV_VARS_PER_SCOPE, RESERVED_ENV_NAMES } from '@factory-ai/core';
+import { ENV_NAME_LIMIT, ENV_VALUE_LIMIT, MAX_ENV_VARS_PER_SCOPE, RESERVED_ENV_NAMES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { parseEnvRaw, serializeEnv, type EnvVarRow } from '../src/panels/env-raw.js';
 

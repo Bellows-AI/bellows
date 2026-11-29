@@ -1,5 +1,5 @@
 import type { BoardJob } from './board.js';
-import type { ServiceSpec } from '../services.js';
+import type { ServiceSpec } from '../services/services.js';
 import { connectionOutcomesOf } from './board-connection.js';
 import { skillHiddenFields, skillPinFields } from './board-skills.js';
 import { isExecutorType } from '../executors.js';

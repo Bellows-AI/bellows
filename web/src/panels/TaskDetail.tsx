@@ -8,7 +8,7 @@ import { KeyValues } from '../components/KeyValues.js';
 import { StateNote } from '../components/StateNote.js';
 import { endedOnQuestion, type FollowUpViewer, followUpEligibility } from '../task-outcome.js';
 import { useStickToBottom } from '../use-stick-to-bottom.js';
-import { AttachmentDropZone } from './AttachmentDropZone.js';
+import { AttachmentDropZone } from '../components/AttachmentDropZone.js';
 import { attachmentHandlers } from './AttachmentPicker.js';
 import { ChatInput } from './ChatInput.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';

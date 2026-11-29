@@ -1,4 +1,4 @@
-import { NAME_SOURCES, type UsedName } from '@factory-ai/core';
+import { NAME_SOURCES, type UsedName } from '@factory-ai/core/contract';
 import { request } from './request.js';
 
 /** The editor's "names used" read: where each name the configuration references resolves for the viewer. */

@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
-import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import type { ArtifactStore, Manifest, ManifestInput } from '../src/artifacts/artifact-store.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
+import type { ArtifactStore, Manifest, ManifestInput } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
-import type { JobArtifactScope, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { JobArtifactScope } from '../src/db/jobs/job-store-job-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { UNATTRIBUTED_MEMBER } from '../src/routes/jobs/job-handlers-artifacts.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
 
 const track = trackApps();
 
@@ -89,7 +91,7 @@ async function boot(
     extra: Partial<JobStore> = {}
 ): Promise<FastifyInstance> {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs: scopeOnlyStore(scope, extra), artifacts }),
     });
@@ -275,7 +277,7 @@ describe('PUT /api/jobs/:id/artifact/chunk', () => {
     });
 
     it('answers 400 BAD_ARTIFACT for a malformed stream coordinate', async () => {
-        const { InvalidArtifactError } = await import('../src/artifacts/artifact-store.js');
+        const { InvalidArtifactError } = await import('../src/db/artifact-store.js');
         const invalid = {
             putChunk: async () => {
                 throw new InvalidArtifactError('session is not a valid key segment');

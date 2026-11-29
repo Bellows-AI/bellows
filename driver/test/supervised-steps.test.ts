@@ -23,7 +23,7 @@ import {
     type SupervisedGroups,
     supervisedStepMembers,
     supervisedStepRunner,
-} from '../src/supervised-steps.js';
+} from '../src/supervisor/supervised-steps.js';
 import { serviceRestartArgv } from '../src/container-scripts.js';
 import {
     AGENT_CONTAINER,
@@ -33,7 +33,7 @@ import {
     type StepRequest,
     type StepResult,
 } from '../src/supervisor-contract.js';
-import { type HelperPlan, lookupHelper } from '../src/helpers.js';
+import { type HelperPlan, lookupHelper } from '../src/supervisor/helpers.js';
 
 /**
  * The supervised steps: what the sync, the probe, the publish, the helpers and the

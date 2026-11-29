@@ -1,15 +1,16 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
-import type { ArtifactStore, StreamSummary } from '../src/artifacts/artifact-store.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
+import type { ArtifactStore, StreamSummary } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { RestoreScope, RestoreScopeResult } from '../src/db/restore-types.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
 
 /** `POST /api/jobs/:id/gate-log`: one gate run's whole output, by execution id, from the caller's own thread. */
 const track = trackApps();
@@ -85,12 +86,13 @@ function boot(artifacts?: ArtifactStore) {
         restoreScope: async (id: string, lease: string) => answer(id, lease),
     } satisfies Partial<JobReadStore>;
     const config = testConfig();
-    return buildApp({ config, orgs: staticRegistry({ config, jobs: jobs as unknown as JobStore, artifacts }) }).then(
-        (app) => {
-            track(app);
-            return app;
-        }
-    );
+    return buildJobFamilyApp({
+        config,
+        orgs: staticRegistry({ config, jobs: jobs as unknown as JobStore, artifacts }),
+    }).then((app) => {
+        track(app);
+        return app;
+    });
 }
 
 const post = (app: FastifyInstance, payload: Record<string, unknown>, id = JOB) =>

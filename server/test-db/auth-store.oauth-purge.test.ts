@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { hashToken } from '../src/auth/session.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { seedBuiltinClient } from './oauth-http-rig.js';
 import { buildWorld, exchange, grant, okGrant, pkceChallenge, REDIRECT, VERIFIER } from './oauth-rig.js';
 

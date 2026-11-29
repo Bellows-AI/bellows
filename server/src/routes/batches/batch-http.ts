@@ -1,4 +1,5 @@
-import { batchStanding, ERROR_CODES, validateBatchPlan, type BatchPlan, type BatchStanding } from '@factory-ai/core';
+import { batchStanding, validateBatchPlan, type BatchPlan, type BatchStanding } from '@factory-ai/core/batch';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import { UUID } from '../../identifiers.js';
@@ -10,7 +11,8 @@ import {
     type BatchWriteRefusal,
 } from '../../db/batches/batch-store-types.js';
 import type { OrgRegistry, OrgRuntime } from '../../orgs.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { HTTP_CONFLICT, HTTP_FORBIDDEN, HTTP_NOT_FOUND, HTTP_UNAVAILABLE } from '../jobs/job-limits.js';
 
 /** What every batch handler shares: the caller's org, the request envelope, the 404 and the refusals. */

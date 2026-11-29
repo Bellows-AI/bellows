@@ -11,9 +11,13 @@ import {
     runningThread,
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { expectNoPlaceholder } from './fixtures.js';
 import { NO_GATES, NO_PRS, runUsage, taskUsage, usageBlock } from './tasks-fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
 
 /** The board as the page reads it: the session, and every thread and activity read answered by `jobs`. */
 function board(jobs: readonly ThreadJob[], extra: (call: FetchCall) => unknown = () => undefined) {
@@ -38,7 +42,7 @@ async function mounted<T extends HTMLElement = HTMLElement>(root: ParentNode, se
 describe('the task detail page', () => {
     it('a finished thread reads request, response, verification and published work, each tile folding on its own', async () => {
         board(authoredBy(publishedThread, LOCAL_AUTHOR));
-        const { container } = renderApp(`/tasks/${publishedThread[0]!.id}`);
+        const { container } = renderPageAt(`/tasks/${publishedThread[0]!.id}`);
         const user = userEvent.setup();
 
         const conversation = await mounted(container, '.task-conversation');
@@ -80,7 +84,7 @@ describe('the task detail page', () => {
 
     it('a live run’s raw output collapses and reopens from its summary, landing on the tail', async () => {
         board(runningThread);
-        const { container } = renderApp(`/tasks/${runningThread[0]!.id}`);
+        const { container } = renderPageAt(`/tasks/${runningThread[0]!.id}`);
         const user = userEvent.setup();
         const conversation = await mounted(container, '.task-conversation');
         const disclosure = await mounted<HTMLDetailsElement>(conversation, '.run-output');
@@ -117,7 +121,7 @@ describe('the task detail page', () => {
         const jobs = authoredBy(followUpThread, LOCAL_AUTHOR);
         expect(jobs.length).toBeGreaterThan(1);
         const calls = board(jobs);
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
 
         await screen.findByRole('button', { name: /Open task statistics/ });
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -171,7 +175,7 @@ describe('the task detail page', () => {
                 ),
             };
         });
-        const { container } = renderApp(`/tasks/${jobs[0]!.id}`);
+        const { container } = renderPageAt(`/tasks/${jobs[0]!.id}`);
         const user = userEvent.setup();
 
         const trigger = await screen.findByRole('button', { name: /Open task statistics/ });
@@ -240,7 +244,7 @@ describe('the task detail page', () => {
                 ? { status: 503, body: { error: 'telemetry unavailable', code: 'UNAVAILABLE' } }
                 : undefined
         );
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
         const user = userEvent.setup();
 
         await user.click(await screen.findByRole('button', { name: /Open task statistics/ }));
@@ -257,7 +261,7 @@ describe('the task detail page', () => {
                 ? { status: 403, body: { error: refusal, code: 'FORBIDDEN' } }
                 : undefined
         );
-        const { container } = renderApp(`/tasks/${jobs[0]!.id}`);
+        const { container } = renderPageAt(`/tasks/${jobs[0]!.id}`);
         const user = userEvent.setup();
 
         const box = (await screen.findByLabelText('Ask for a follow-up')) as HTMLTextAreaElement;
@@ -290,7 +294,7 @@ describe('the task detail page', () => {
             if (/\/api\/jobs\/[^/]+\/thread/.test(call.url)) return { jobs };
             if (/\/api\/jobs\/[^/]+\/activity/.test(call.url)) return mockedActivityOf(jobs);
         });
-        const { container, router } = renderApp(`/tasks/${firstId}`);
+        const { container, router } = renderPageAt(`/tasks/${firstId}`);
         const user = userEvent.setup();
         const header = await mounted(container, '.task-actions');
 

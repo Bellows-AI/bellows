@@ -3,9 +3,16 @@ import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../src/config.js';
 import type { InstallationRepo } from '../src/github/app-client.js';
 import { OAUTH_COOKIE, PENDING_COOKIE, SESSION_COOKIE } from '../src/auth/session.js';
-import { githubAuth, harness, memoryAuthStore, oneInstallation, stubIdentityClient } from './helpers.js';
-import type { MemoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { oneInstallation, stubIdentityClient } from './helpers-identity.js';
+import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { HTTP_FOUND } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea];
+const { harness } = forAreas(AREAS);
 
 /**
  * Shared fixtures for the auth.oauth test suite, split across auth.oauth.sign-in.test.ts,

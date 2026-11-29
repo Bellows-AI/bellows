@@ -5,7 +5,7 @@
  * function here is testable without a DOM, which is what lets the offline suite pin the launch
  * contract the board enforces.
  */
-import { COMMAND_LIMIT, USER_SCOPE } from '@factory-ai/core';
+import { COMMAND_LIMIT, USER_SCOPE } from '@factory-ai/core/contract';
 import type { ComposerDraftInput } from './composer-draft.js';
 import { selectionExists, type ExecutorChoice } from './workspace/executors.js';
 

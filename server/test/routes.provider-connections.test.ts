@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE, type ProviderConnectionMeta } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE, type ProviderConnectionMeta } from '@factory-ai/core/contract';
+import { buildProviderSetupApp } from './harness-settings.js';
 import type { ProviderKeys } from '../src/provider-keys/verify.js';
 import {
     ProviderConnectionCapError,
@@ -9,7 +9,10 @@ import {
     type ProviderConnectionStore,
 } from '../src/db/provider-connection-store.js';
 import type { AppConfig } from '../src/config.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CREATED,
@@ -134,7 +137,7 @@ async function boot(overrides: Partial<AppConfig> = {}, checker: ProviderKeys | 
     const member = auth.seedMember('test-org', 'octocat');
     const store = memoryProviderConnectionStore();
     const config = testConfig({ auth: githubAuth(), ...overrides });
-    const app = await buildApp({
+    const app = await buildProviderSetupApp({
         config,
         orgs: staticRegistry({ config, providerConnections: store }),
         auth,

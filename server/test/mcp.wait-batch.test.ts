@@ -5,7 +5,7 @@ import type { Bridge, BridgeOutcome } from '../src/mcp/bridge.js';
 import { WAIT_BUDGET_DEFAULT_S, WAIT_BUDGET_MAX_S } from '../src/mcp/bounded-wait.js';
 import { registerTools, type ToolRuntime } from '../src/mcp/registry.js';
 import { waitBatch } from '../src/mcp/tools/batch-wait.js';
-import { memoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 
 /**
  * `wait_batch` on a fake clock and a scripted board: the hold arithmetic, the re-read behind every verdict and the

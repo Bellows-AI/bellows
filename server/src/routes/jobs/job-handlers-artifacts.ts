@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { orgOf } from '../../auth/plugin.js';
 import {
@@ -8,13 +8,13 @@ import {
     readPage,
     viewOf,
     type StreamFilter,
-} from '../../artifacts/artifact-read.js';
+} from '../../db/artifact-read.js';
 import {
     type ArtifactStore,
     InvalidArtifactError,
     MANIFEST_STATES,
     type ManifestState,
-} from '../../artifacts/artifact-store.js';
+} from '../../db/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { artifactsFor } from './job-context.js';
@@ -26,7 +26,8 @@ import {
     noBoard,
     notFoundJob,
 } from './job-limits.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveJobRoute } from '../route-guards.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { TranscriptToolStore } from '../../db/jobs/job-store-transcript-tools.js';

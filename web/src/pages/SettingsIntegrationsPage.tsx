@@ -1,4 +1,4 @@
-import { canConnect, integrationProvider, LISTED_PROVIDERS } from '@factory-ai/core';
+import { canConnect, integrationProvider, LISTED_PROVIDERS } from '@factory-ai/core/integrations';
 import { Link } from 'react-router-dom';
 import { useConnections } from '../api/useConnections.js';
 import { IntegrationNoticeBanner } from '../components/IntegrationNoticeBanner.js';

@@ -19,7 +19,13 @@
  *   a validation error only disables Save early, never redefines legality.
  */
 
-import { ENV_NAME, ENV_NAME_LIMIT, ENV_VALUE_LIMIT, isReservedEnvName, MAX_ENV_VARS_PER_SCOPE } from '@factory-ai/core';
+import {
+    ENV_NAME,
+    ENV_NAME_LIMIT,
+    ENV_VALUE_LIMIT,
+    isReservedEnvName,
+    MAX_ENV_VARS_PER_SCOPE,
+} from '@factory-ai/core/contract';
 import { parseEnvRaw, serializeEnv } from './env-raw.js';
 
 /** One editable row in the panel's draft state. `id` is a React key only — never in a payload. */

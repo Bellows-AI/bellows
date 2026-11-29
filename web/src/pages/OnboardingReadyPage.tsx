@@ -1,5 +1,5 @@
 import { useProviderConnections } from '../api/useProviderConnections.js';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useSession } from '../api/useSession.js';
 import { useWorkspace } from '../api/useWorkspace.js';
 import { ReadyStep } from '../onboarding/ReadyStep.js';

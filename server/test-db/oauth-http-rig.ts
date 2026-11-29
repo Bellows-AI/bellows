@@ -4,15 +4,12 @@ import type { Sql } from 'postgres';
 import { buildApp } from '../src/app.js';
 import { createOAuthStore, type OAuthStore } from '../src/auth/oauth-store.js';
 import { createAuthStore, type AuthStore, type Caller } from '../src/auth/store.js';
-import {
-    githubAuth,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from '../test/helpers.js';
-import { randomGithubId } from './fixtures.js';
+import { githubAuth, testConfig } from '../test/helpers-config.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { signedIn } from '../test/helpers-identity.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { stubTelemetryClient } from '../test/helpers-telemetry.js';
+import { randomGithubId } from './fixtures-accounts.js';
 import { buildWorld, pkceChallenge, REDIRECT, VERIFIER, type OAuthWorld } from './oauth-rig.js';
 
 export const PUBLIC_URL = 'http://127.0.0.1:8080';

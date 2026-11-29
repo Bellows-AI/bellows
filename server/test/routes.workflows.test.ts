@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildWorkflowsApp } from './harness-settings.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
@@ -90,7 +94,7 @@ async function boot(workflows: WorkflowStore & { created: unknown[]; removed: st
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildWorkflowsApp({
         config,
         orgs: staticRegistry({ config, workflows, telemetry: stubTelemetryClient() }),
         auth,
@@ -364,7 +368,7 @@ describe('PUT /api/workflows/:id', () => {
         const config = testConfig({ auth: githubAuth() });
         const auth = memoryAuthStore();
         const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
-        const instance = await buildApp({ config, orgs: staticRegistry({ config }), auth });
+        const instance = await buildWorkflowsApp({ config, orgs: staticRegistry({ config }), auth });
         track(instance);
         const response = await instance.inject({
             method: 'PUT',

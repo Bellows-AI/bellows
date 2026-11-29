@@ -22,12 +22,12 @@ import { InstallAppLink } from '../components/InstallAppLink.js';
 import { Icon } from '../components/Icon.js';
 import { OnboardingOrganization } from '../components/OnboardingOrganization.js';
 import { PublicPageHeader } from '../components/PublicPageHeader.js';
-import { SetupStepper } from '../components/SetupStepper.js';
+import { SetupStepper } from '../onboarding/SetupStepper.js';
 import { StateNote } from '../components/StateNote.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { setupContext } from '../onboarding/steps.js';
-import { ERROR_CODES, JSON_HEADERS } from '@factory-ai/core';
+import { ERROR_CODES, JSON_HEADERS } from '@factory-ai/core/contract';
 
 /** The board's session-expired status — the same recovery (Start again) as everywhere on this
  * screen. */

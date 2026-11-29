@@ -10,8 +10,12 @@ import { createConnectionStore } from '../src/db/connection-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { AuthorizationFlow } from '../src/integrations/authorization-flow.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import { githubAuth, staticRegistry, stubTelemetryClient, telemetryStoreStub, testConfig } from '../test/helpers.js';
-import { oauthConnection, randomGithubId, testOrg } from './fixtures.js';
+import { githubAuth, testConfig } from '../test/helpers-config.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { stubTelemetryClient } from '../test/helpers-telemetry.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { oauthConnection } from './fixtures-connections.js';
 import { useTestDb } from './harness.js';
 import { buildWorld } from './oauth-rig.js';
 

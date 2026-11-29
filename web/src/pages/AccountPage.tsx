@@ -6,7 +6,7 @@ import { IdentityPanel } from '../panels/IdentityPanel.js';
 import { TrackedOrgsPanel } from '../panels/TrackedOrgsPanel.js';
 import { Icon } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 
 /**
  * The account page's sections for one session: identity, then — in github mode — the tracked

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SubscriptionTokenPolicy } from '@factory-ai/core';
+import type { SubscriptionTokenPolicy } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';

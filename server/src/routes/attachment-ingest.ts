@@ -1,11 +1,8 @@
-import { ATTACHMENT_NAME_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { ATTACHMENT_NAME_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import {
-    AttachmentGoneError,
-    AttachmentIntegrityError,
-    AttachmentUnavailableError,
-} from '../attachments/attachment-store.js';
+import { AttachmentGoneError, AttachmentIntegrityError } from '../attachments/attachment-store.js';
+import { AttachmentUnavailableError } from '../db/attachment-unavailable.js';
 import { normalizeAttachmentName } from '../attachments/name.js';
 import { sniffAttachment } from '../attachments/sniff.js';
 import { IdempotencyKeyReusedError } from '../db/jobs/job-store-idempotency.js';

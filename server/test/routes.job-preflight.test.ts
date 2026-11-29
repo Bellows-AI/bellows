@@ -1,22 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { noExecutorMessage, PROVIDER_CANT_RUN_MESSAGE } from '@factory-ai/core';
-import type { ProviderConnectionMeta } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { noExecutorMessage, PROVIDER_CANT_RUN_MESSAGE } from '@factory-ai/core/contract';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { SkillStore } from '../src/db/skill-store.js';
 import type { Resolution, ResolveRefusal } from '../src/db/connection-bindings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
 import { memorySkillStore } from './helpers-skill-store.js';
@@ -132,7 +129,7 @@ async function boot(scenario: Scenario = {}) {
         auth: githubAuth(),
         ...(scenario.cloudEnv ? { deploymentMode: 'cloud' as const } : {}),
     });
-    const app = await buildApp({
+    const app = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({
             config,

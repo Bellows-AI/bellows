@@ -1,4 +1,4 @@
-import type { ExecutorType } from '@factory-ai/core';
+import type { ExecutorType } from '@factory-ai/core/contract';
 import { executorTypeLabel } from '../workspace/executors.js';
 
 /** The model names a family can be read from: Claude's tiers, the other catalogs' marques, and GPT's versions. */

@@ -5,7 +5,7 @@
  */
 
 import { lockRunningAttempt } from './job-store-rows.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export const PR_OPERATIONS = ['created', 'reused'] as const;
 export type PrOperationKind = (typeof PR_OPERATIONS)[number];
@@ -53,4 +53,13 @@ export async function writePrOperation(
         `;
         return { result: 'ok' };
     });
+}
+
+/** The PR-operation slice of the store. */
+export function prOperationMethods(ctx: JobStoreContext): PrOperationStore {
+    return {
+        async writePrOperation(id, leaseToken, operation) {
+            return writePrOperation(ctx, { id, leaseToken }, operation);
+        },
+    };
 }

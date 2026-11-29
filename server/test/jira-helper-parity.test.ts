@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JIRA_OPERATIONS } from '@factory-ai/core';
+import { JIRA_OPERATIONS } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 
 /**

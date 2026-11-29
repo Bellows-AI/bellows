@@ -10,7 +10,11 @@ import {
     type ThreadJob,
     type ThreadRequirement,
 } from '../../e2e/fixtures/threads.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchCall } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
 
 const CONSENT_URL = 'https://auth.example.test/authorize?state=stub';
 const CONN_A = '44444444-4444-4444-8444-444444444444';
@@ -45,7 +49,7 @@ function board({ jobs, connections = [], reply = () => undefined }: Board) {
 }
 
 const held = (...open: ThreadRequirement[]) => authoredBy(heldThread(...open), LOCAL_AUTHOR);
-const open = (jobs: ThreadJob[]) => renderApp(`/tasks/${jobs[0]!.id}`);
+const open = (jobs: ThreadJob[]) => renderPageAt(`/tasks/${jobs[0]!.id}`);
 const block = (name: RegExp) => screen.findByRole('region', { name });
 
 /** jsdom cannot navigate; `window.location.assign` is replaced by a spy for the test. */

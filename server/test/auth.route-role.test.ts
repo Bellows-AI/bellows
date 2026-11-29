@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
-import { ROUTE_CLASSES } from '../src/auth/route-class.js';
+import { ROUTE_CLASSES } from '../src/route-class.js';
 import { hashToken } from '../src/auth/session.js';
-import {
-    buildWithAuth,
-    githubAuth,
-    harness,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    signedIn,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { buildWithAuth, harness } from './harness-app.js';
+import { signedIn } from './helpers-identity.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 
 /**

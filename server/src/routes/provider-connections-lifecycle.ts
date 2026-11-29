@@ -1,9 +1,10 @@
-import { ERROR_CODES, PROVIDER_CANT_RUN_MESSAGE, subscriptionTokenAllowed } from '@factory-ai/core';
+import { ERROR_CODES, PROVIDER_CANT_RUN_MESSAGE, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { createRateLimiter } from '../oauth/rate-limit.js';
 import { orgOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, body as jsonBody, guard } from './helpers.js';
+import { guard } from '../error-handler.js';
+import { bad, body as jsonBody } from './helpers.js';
 import {
     type Context,
     contextOf,

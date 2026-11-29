@@ -1,10 +1,24 @@
-import { MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ENV_ADMIN_NOTE } from '../src/panels/EnvVarsSection.js';
-import { renderApp, stubFetch } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
+import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
+import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
 import { boardHandler, installationRepo, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'organization', element: <SettingsOrganizationPage /> },
+                { path: 'repos', element: <SettingsRepositoriesPage /> },
+                { path: 'workspace', element: <SettingsWorkspacePage /> }
+            )
+        ),
+    ]);
 
 /**
  * The organization and repository environment scopes are an admin's to write (the server answers a member 403):
@@ -42,7 +56,7 @@ const writeControls = (editor: ReturnType<typeof within>) => [
 ];
 
 async function orgEditor() {
-    renderApp('/settings/organization');
+    renderPageAt('/settings/organization');
     const editor = within(await screen.findByRole('region', { name: 'Organization variables' }));
     await editor.findByText('ORG_FLAG');
     return editor;
@@ -50,7 +64,7 @@ async function orgEditor() {
 
 async function repoEditor() {
     const user = userEvent.setup();
-    renderApp('/settings/repos');
+    renderPageAt('/settings/repos');
     await user.click(await screen.findByRole('button', { name: 'Configure' }));
     const editor = within(await screen.findByRole('region', { name: REPO }));
     await editor.findByText('REPO_FLAG');
@@ -80,7 +94,7 @@ describe('the admin-only environment scopes', () => {
 
     it('a member keeps every control on their own workspace scope', async () => {
         stubEnv(MEMBER_ROLE);
-        renderApp('/settings/workspace');
+        renderPageAt('/settings/workspace');
         const editor = within(await screen.findByRole('region', { name: 'Workspace variables' }));
         await editor.findByText('MY_FLAG');
         for (const control of writeControls(editor)) expect(control).not.toBeNull();

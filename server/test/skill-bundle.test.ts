@@ -1,5 +1,5 @@
 import { deflateRawSync } from 'node:zlib';
-import { MAX_SKILL_BYTES, MAX_SKILL_FILE_BYTES, MAX_SKILL_FILES } from '@factory-ai/core';
+import { MAX_SKILL_BYTES, MAX_SKILL_FILE_BYTES, MAX_SKILL_FILES } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 import { bundleFromSkillMd, bundleFromZip, SkillBundleError } from '../src/skills/skill-bundle.js';
 

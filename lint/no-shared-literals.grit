@@ -13,7 +13,7 @@ or {
         r".*/core/src/executors\.ts$",
         r".*/core/src/roles\.ts$",
         r".*/core/src/http\.ts$",
-        r".*/core/src/error-codes\.ts$",
+        r".*/core/src/error-codes/.*",
         r".*/driver/src/executors\.ts$",
         r".*/driver/src/http\.ts$",
         r".*/driver/src/labels\.ts$",
@@ -41,7 +41,7 @@ or {
         },
         // API error codes. The all-caps pre-check runs first so an ordinary literal pays one regex,
         // not the whole list — the list is what makes a plugin run slow. Prefixed families match by
-        // prefix, so a new code is caught before it lands in core/src/error-codes.ts.
+        // prefix, so a new code is caught before it lands in core/src/error-codes/<domain>.ts.
         and {
             r"^['\"][A-Z][A-Z_]+['\"]$",
             or {
@@ -89,6 +89,6 @@ or {
     },
     register_diagnostic(
         span = $lit,
-        message = "Shared literal: import it from core/src/{executors,roles,http,error-codes}.ts (driver: driver/src/{executors,http,labels}.ts)."
+        message = "Shared literal: import it from core/src/{executors,roles,http}.ts or core/src/error-codes/<domain>.ts (driver: driver/src/{executors,http,labels}.ts)."
     )
 }

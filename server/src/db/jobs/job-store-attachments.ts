@@ -1,4 +1,4 @@
-import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES, type AttachmentMeta } from '@factory-ai/core';
+import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES, type AttachmentMeta } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 
 /**

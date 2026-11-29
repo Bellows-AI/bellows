@@ -3,7 +3,7 @@ import {
     LISTED_PROVIDERS,
     type IntegrationCategory,
     type IntegrationProvider,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 import { type ComponentProps, type ComponentType, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthorizationStart } from '../api/useAuthorizationStart.js';

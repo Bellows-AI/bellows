@@ -1,91 +1,48 @@
-import type { IntegrationProvider } from '@factory-ai/core';
-import Fastify from 'fastify';
+import type { IntegrationProvider } from '@factory-ai/core/integrations';
 import type { FastifyBaseLogger, FastifyInstance, FastifyServerOptions } from 'fastify';
+import { createBaseApp } from './app-base.js';
+import { registerAuthArea } from './areas/auth.js';
+import { registerBatchesArea } from './areas/batches.js';
+import { registerCommerceArea } from './areas/commerce.js';
+import { registerConnectionsArea } from './areas/connections.js';
+import { registerEnvArea } from './areas/env.js';
+import { registerOrgExecutorsArea, registerWorkspaceArea } from './areas/executors.js';
+import { registerJobsArea } from './areas/jobs.js';
+import { registerMcpArea } from './areas/mcp.js';
+import { registerMiscArea } from './areas/misc.js';
+import { registerProviderSetupArea } from './areas/provider-setup.js';
+import { registerOperatorArea } from './areas/operator.js';
+import { registerOrgArea } from './areas/org.js';
+import { registerRunnerCredentialsArea } from './areas/runner-credentials.js';
+import { registerSkillsArea } from './areas/skills.js';
+import { registerStatsArea } from './areas/stats.js';
+import { registerTasksArea } from './areas/tasks.js';
+import { registerWorkflowsArea } from './areas/workflows.js';
 import type { DriverCredentialStore } from './auth/driver-credentials.js';
 import type { GitHubIdentityClient } from './auth/github.js';
-import { registerAuth } from './auth/plugin.js';
-import { registerRequestRateLimit, trustProxyOf } from './auth/request-limits.js';
 import type { OAuthStore } from './auth/oauth-store.js';
 import type { MembershipReader } from './auth/membership.js';
 import type { AuthStore } from './auth/store.js';
 import type { AppConfig } from './config.js';
-import { mcpRoutes } from './mcp/routes.js';
-import { createCimdFetcher } from './oauth/cimd-fetch.js';
-import { createClientResolver } from './oauth/client-resolver.js';
-import { oauthRoutes } from './routes/oauth.js';
 import type { InstallationRepo } from './github/app-client.js';
-import { UNMATCHED_ROUTE } from './log.js';
-import { registerRouteSpanHook } from './otel-scrub.js';
 import type { ServerMetrics } from './metrics.js';
 import type { OrgRegistry } from './orgs.js';
 import type { AgentTitle } from './db/agent-title.js';
-import { agentTitleRoutes } from './routes/agent-title.js';
-import { errorHandler } from './routes/error-handler.js';
 import type { AttemptOfLease, PairMatches } from './db/attempt-of-lease.js';
 import type { IntegrationRuntime } from './integrations/integration-recovery.js';
-import { combineRegistrations } from './integrations/provider-registry.js';
-import { batchRoutes } from './routes/batches/batches.js';
 import type { UploadCapabilityStore } from './attachments/upload-capability-store.js';
-import { attachmentRoutes } from './routes/attachments.js';
-import { connectionRoutes, type DestroyRevokedSecret } from './routes/connections.js';
-import { type ConnectionListing, connectionCredentialRoutes } from './routes/connection-credential.js';
+import type { DestroyRevokedSecret } from './routes/connections.js';
+import type { ConnectionListing } from './routes/connection-credential.js';
 import type { OperationReceipts } from './db/operation-receipts.js';
-import { operationReceiptRoutes } from './routes/operation-receipts.js';
-import { integrationCatalogRoutes } from './routes/integration-catalog.js';
-import { integrationRoutes } from './routes/integrations.js';
-import { providerSetupRoutes } from './routes/provider-setup.js';
-import { providerConnectionVerifyRoutes } from './routes/provider-connections-verify.js';
 import type { ProviderKeys } from './provider-keys/verify.js';
-import { githubCredentialRoutes, type GithubMint, type GithubRevoke } from './routes/github-credential.js';
-import { workspaceRoutes } from './routes/workspace.js';
-import { orgExecutorRoutes } from './routes/org-executors.js';
-import { providerConnectionRoutes } from './routes/provider-connections.js';
+import type { GithubMint, GithubRevoke } from './routes/github-credential.js';
 import { createConnectorRegistry, type ConnectorRegistry } from './notifications/connector.js';
-import { notificationSubscriptionRoutes } from './routes/notification-subscriptions.js';
-import { orgMemberRoutes } from './routes/org-members.js';
-import { auditRoutes } from './routes/audit.js';
-import { operatorRoutes } from './routes/operator.js';
-import { operatorDriverCredentialRoutes } from './routes/operator-driver-credentials.js';
-import { orgExportRoutes } from './routes/org-export.js';
-import { authRoutes } from './routes/auth.js';
-import { envRoutes } from './routes/env.js';
-import { healthRoutes } from './routes/health.js';
-import { ingestRoutes } from './routes/ingest.js';
-import { registerTitleRoute } from './routes/jobs/job-handlers-title.js';
-import { preflightRoutes } from './routes/jobs/job-preflight.js';
-import { jobRoutes } from './routes/jobs/jobs.js';
-import { repoRoutes } from './routes/repos.js';
-import { skillRoutes } from './routes/skills.js';
-import { skillStoreRoutes } from './routes/skills-store.js';
-import { statsRoutes } from './routes/stats.js';
-import { taskRoutes } from './routes/tasks.js';
-import { tokenRoutes } from './routes/tokens.js';
-import { versionRoutes } from './routes/version.js';
-import { webhookRoutes } from './routes/webhook.js';
-import { commerceRoutes } from './routes/commerce.js';
 import type { CommercePlanWriter } from './db/commerce-plan-writer.js';
-import { workflowRoutes } from './routes/workflows.js';
 import type { SecretStore } from './secrets/secret-store.js';
 import type { TelemetryStore } from './telemetry/store.js';
-import { skillCatalog } from './skills.js';
 import { readVersion } from './version.js';
 
 const HTTP_NOT_FOUND = 404;
-const MS_PER_SECOND = 1000;
-
-/** Fastify takes a logger instance or logger options, never both. */
-const loggingOf = (
-    instance: FastifyBaseLogger | undefined,
-    options: NonNullable<FastifyServerOptions['logger']>
-): Pick<FastifyServerOptions, 'logger' | 'loggerInstance'> =>
-    instance ? { loggerInstance: instance } : { logger: options };
-
-declare module 'fastify' {
-    interface FastifyRequest {
-        /** Aborted when the app begins to close: a long-poll answers its timeout-shaped result at once. */
-        readonly closing: AbortSignal;
-    }
-}
 
 export interface AppDeps {
     config: AppConfig;
@@ -205,170 +162,6 @@ export interface AppDeps {
     providerKeys?: ProviderKeys | undefined;
 }
 
-// Set as a response header rather than a <meta> tag so dev can allow the Vite HMR
-// websocket without a different index.html.
-export function csp(dev: boolean): string {
-    const connect = dev ? "'self' ws:" : "'self'";
-    return [
-        "default-src 'none'",
-        "script-src 'self'",
-        "style-src 'self'",
-        `connect-src ${connect}`,
-        // avatars.githubusercontent.com is where GitHub serves the profile pictures the user menu
-        // and settings page render. One pinned host, never a wildcard. blob: is the composer chip's
-        // thumbnail of a chosen file (an object URL); images only, never scripts.
-        "img-src 'self' data: blob: https://avatars.githubusercontent.com",
-        "font-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        // Nothing embeds the SPA; the consent screen must never be framed.
-        "frame-ancestors 'none'",
-    ].join('; ');
-}
-
-/**
- * The MCP endpoint exists exactly when MCP_ENABLED, and only behind the auth hook: github mode resolves its bearer
- * through the OAuth store, so enabling it without one is a wiring fault, not a quiet 404.
- */
-async function registerMcp(
-    app: FastifyInstance,
-    {
-        config,
-        auth,
-        oauth,
-        version,
-        metrics,
-    }: Pick<AppDeps, 'config' | 'oauth' | 'metrics'> & { auth: AuthStore; version: string }
-): Promise<void> {
-    if (!config.mcp.enabled) return;
-    if (config.auth.mode === 'github' && !oauth) throw new Error('MCP_ENABLED needs the OAuth store');
-    // Discovery, authorize, consent, token and revoke exist only where there are accounts to authorize.
-    if (config.auth.mode === 'github' && oauth) {
-        // A board on http loopback is a dev board: its clients may be too (the config refuses http anywhere else).
-        const fetcher = createCimdFetcher({ allowLoopback: new URL(config.mcp.resource).protocol === 'http:' });
-        const resolveClient = createClientResolver({ oauth, fetcher, log: app.log });
-        await app.register(oauthRoutes({ config, auth, oauth, resolveClient }));
-    }
-    await app.register(mcpRoutes, {
-        version,
-        batches: config.batches.enabled,
-        origin: new URL(config.mcp.resource).origin,
-        metrics,
-        streamsPerOrg: config.requestLimits.streamsPerOrg,
-    });
-}
-
-/** Each org's own installation mints its runners' tokens; an org without one has none to give. */
-const orgMint =
-    (orgs: OrgRegistry): GithubMint =>
-    async (orgId, repo) => {
-        const tokens = (await orgs.for(orgId))?.githubToken;
-        return tokens ? tokens.fresh(repo) : null;
-    };
-
-/** Each org's own installation revokes its runners' tokens; null when the org holds none. */
-const orgRevoke =
-    (orgs: OrgRegistry): GithubRevoke =>
-    async (orgId, token) => {
-        const tokens = (await orgs.for(orgId))?.githubToken;
-        return tokens ? tokens.revoke(token) : null;
-    };
-
-/**
- * The routes a runner spends through with its attempt pair: the GitHub credential, the managed-connection broker and
- * the operation receipts, each existing exactly when its per-call check does.
- */
-async function registerRunnerCredentialRoutes(
-    app: FastifyInstance,
-    deps: Pick<
-        AppDeps,
-        | 'orgs'
-        | 'attemptOfLease'
-        | 'pairMatches'
-        | 'operationReceipts'
-        | 'agentTitle'
-        | 'connectionListing'
-        | 'integrations'
-        | 'githubMint'
-        | 'githubRevoke'
-    >
-): Promise<void> {
-    const {
-        orgs,
-        attemptOfLease,
-        pairMatches,
-        operationReceipts,
-        agentTitle,
-        connectionListing,
-        integrations,
-        githubMint,
-        githubRevoke,
-    } = deps;
-    if (attemptOfLease) {
-        await app.register(
-            githubCredentialRoutes({
-                attemptOfLease,
-                mint: githubMint ?? orgMint(orgs),
-                pairMatches,
-                revoke: githubRevoke ?? orgRevoke(orgs),
-            })
-        );
-        if (integrations) {
-            await app.register(
-                connectionCredentialRoutes({ attemptOfLease, integrations, listing: connectionListing })
-            );
-        }
-        if (pairMatches && operationReceipts) {
-            await app.register(operationReceiptRoutes({ attemptOfLease, pairMatches, receipts: operationReceipts }));
-        }
-        if (agentTitle) await app.register(agentTitleRoutes({ attemptOfLease, agentTitle }));
-    }
-    // The person-facing connect: a signed-in session, not a lease, so it does not wait for `attemptOfLease`.
-    if (integrations?.flowOf) {
-        // Absent, no provider is registered: a start is refused as not found and a refusal names the provider alone.
-        const none = combineRegistrations([]);
-        await app.register(
-            integrationRoutes({
-                flowOf: integrations.flowOf,
-                configured: integrations.configured,
-                catalog: integrations.catalog,
-                providers: integrations.ids ?? none.ids,
-                notConfiguredOf: integrations.notConfiguredOf ?? none.notConfiguredOf,
-            })
-        );
-    }
-}
-
-/**
- * The routes that exist only with their dependency — commerce (and COMMERCE_ENABLED), the provider
- * key check — and the provider connections, which every board has: their setup command, and the discovery that
- * spends the stored key through the check.
- */
-async function registerOptionalRoutes(
-    app: FastifyInstance,
-    config: AppConfig,
-    orgs: OrgRegistry,
-    { commercePlanWriter: writer, providerKeys, now }: Pick<AppDeps, 'commercePlanWriter' | 'providerKeys' | 'now'>
-): Promise<void> {
-    if (config.commerce.enabled && writer) await app.register(commerceRoutes({ orgs, writer }));
-    const { deploymentMode, cloudSubscriptionOrgIds } = config;
-    if (providerKeys) {
-        await app.register(
-            providerConnectionVerifyRoutes({ providerKeys, deploymentMode, cloudSubscriptionOrgIds, now })
-        );
-    }
-    await app.register(providerConnectionRoutes({ orgs, deploymentMode, cloudSubscriptionOrgIds, providerKeys, now }));
-    await app.register(providerSetupRoutes({ config, orgs }));
-}
-
-/** What the personal and the organization executor routes share: the deployment mode, its exempt orgs and the runner classes. */
-const executorRouteDeps = (config: AppConfig, orgs: OrgRegistry) => ({
-    orgs,
-    deploymentMode: config.deploymentMode,
-    cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,
-    runnerClasses: config.runnerClasses,
-});
-
 /** No `listen` here — that split is what lets the route tests drive the app in-process. */
 export async function buildApp({
     config,
@@ -406,110 +199,33 @@ export async function buildApp({
     loggerInstance,
     logger = false,
 }: AppDeps): Promise<FastifyInstance> {
-    const app = Fastify({ ...loggingOf(loggerInstance, logger), trustProxy: trustProxyOf(config.trustedProxies) });
-    app.setErrorHandler(errorHandler);
-
-    // Aborted the moment `app.close()` begins, before it waits for the open requests: the long-polls (settle, batch
-    // settle, the MCP waits) read it as `request.closing` and answer at once instead of holding the close up to
-    // their timeout (docs/architecture.md).
-    const closing = new AbortController();
-    app.decorateRequest('closing', { getter: () => closing.signal });
-    app.addHook('preClose', async () => closing.abort());
-
-    const header = csp(config.webRoot === null);
-    app.addHook('onSend', async (_request, reply) => {
-        reply.header('Content-Security-Policy', header);
-        reply.header('X-Frame-Options', 'DENY');
-        reply.header('X-Content-Type-Options', 'nosniff');
-        reply.header('Referrer-Policy', 'no-referrer');
+    const app = await createBaseApp({
+        config,
+        auth,
+        orgOfLease,
+        orgOfIngest,
+        orgOfJob,
+        orgOfReclaim,
+        driverCredentials,
+        oauth,
+        metrics,
+        loggerInstance,
+        logger,
+        now,
     });
 
-    registerRouteSpanHook(app);
-
-    // On the root instance, before any route: a hook inside an encapsulated plugin would miss every
-    // route registered beside it. The pattern is the label, so a raw id never becomes a series.
-    if (metrics) {
-        app.addHook('onResponse', async (request, reply) => {
-            const route = request.is404 ? UNMATCHED_ROUTE : request.routeOptions.url;
-            metrics.request(
-                request.method,
-                route ?? UNMATCHED_ROUTE,
-                reply.statusCode,
-                reply.elapsedTime / MS_PER_SECOND
-            );
-        });
-    }
-
-    // Before every route, so nothing can be registered ahead of the wall by accident. Without a
-    // store the property is still decorated, so `request.auth` reads the same everywhere rather than
-    // being absent in one configuration and null in another.
-    if (auth) {
-        await registerAuth(app, {
-            config,
-            store: auth,
-            orgOfLease,
-            orgOfIngest,
-            orgOfJob,
-            orgOfReclaim,
-            driverCredentials,
-            oauth,
-        });
-        // After the auth hook, whose principal it counts.
-        registerRequestRateLimit(app, { config, now });
-    } else app.decorateRequest('auth', null);
-
-    await app.register(healthRoutes(ready));
-    await app.register(versionRoutes(version));
-    if (auth) {
-        await app.register(authRoutes({ config, store: auth, orgs, identity, appSlug, installationListing, oauth }));
-        // The mint/list/revoke routes are github-mode only. Under `none` the hook ignores every
-        // credential, so a token minted here would be inert at best — and a live personal
-        // credential the day the same database flips to `github`. The settings page hides both
-        // sections for exactly this reason; the API matches it.
-        if (config.auth.mode !== 'none') {
-            await app.register(tokenRoutes({ store: auth }));
-        }
-        // The installation webhook exists exactly when its secret does — its credential IS the
-        // HMAC signature, so without one there is nothing to verify and no route may answer.
-        if (config.webhookSecret) {
-            await app.register(webhookRoutes({ store: auth, orgs, secret: config.webhookSecret }));
-        }
-        await registerMcp(app, { config, auth, oauth, version, metrics });
-    }
-    await app.register(skillRoutes(skillCatalog, orgs, { version }));
-    await app.register(skillStoreRoutes({ orgs, builtin: skillCatalog }));
-    await app.register(statsRoutes(config, orgs, auth, now));
-    await app.register(repoRoutes({ config, orgs }));
-    if (store) await app.register(ingestRoutes(store, orgs));
-    // The board and the workflow definitions it resolves against: per-org runtimes, the routes
-    // answering 503 for an org the registry has no store for — the same bargain as the env routes.
-    await app.register(jobRoutes({ orgs, ...(metrics ? { claimPoll: metrics.claimPoll } : {}) }));
-    registerTitleRoute(app, orgs);
-    await app.register(preflightRoutes(orgs));
-    await app.register(
-        attachmentRoutes({
-            orgs,
-            maxInFlight: attachmentMaxInFlight,
-            uploads: uploadCapabilities,
-            requireBinding: config.auth.mode !== 'none',
-            origin: config.mcp.enabled ? new URL(config.mcp.resource).origin : null,
-        })
-    );
-    await app.register(taskRoutes({ orgs }));
-    await app.register(workflowRoutes({ orgs }));
-    // Batch plans (059): like the routes above, 503 for an org whose runtime carries no batch store.
-    await app.register(batchRoutes({ orgs, enabled: config.batches.enabled }));
-    await app.register(envRoutes({ config, orgs }));
-    // The provider catalog exists on every board; where no OAuth client is wired every OAuth provider reads `unavailable`.
-    await app.register(integrationCatalogRoutes({ orgs, configured: integrations?.configured }));
-    // Managed connector connections (list, disconnect) and the runner-facing routes that spend them.
-    await app.register(
-        connectionRoutes({
-            orgs,
-            destroyRevokedSecret: destroyRevokedSecret ?? integrations?.destroyRevokedSecret,
-        })
-    );
-    await registerRunnerCredentialRoutes(app, {
+    await registerMiscArea(app, { ready, version });
+    await registerAuthArea(app, { config, orgs, auth, identity, appSlug, installationListing, oauth });
+    await registerMcpArea(app, { config, auth, oauth, version, metrics });
+    await registerSkillsArea(app, { orgs, version });
+    await registerStatsArea(app, { config, orgs, auth, store, now });
+    await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities });
+    await registerTasksArea(app, { orgs });
+    await registerWorkflowsArea(app, { orgs });
+    await registerBatchesArea(app, { config, orgs });
+    await registerEnvArea(app, { config, orgs });
+    await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });
+    await registerRunnerCredentialsArea(app, {
         orgs,
         attemptOfLease,
         pairMatches,
@@ -520,32 +236,12 @@ export async function buildApp({
         githubMint,
         githubRevoke,
     });
-    await app.register(workspaceRoutes(executorRouteDeps(config, orgs)));
-    // Plans and usage (like the webhook, only when the deployment turned commerce on) and the provider key check.
-    await registerOptionalRoutes(app, config, orgs, { commercePlanWriter, providerKeys, now });
-    // Organization-scoped executor profiles (issue 391): the admins' CRUD beside the personal
-    // routes, the same org-resolution the workflow routes make.
-    await app.register(orgExecutorRoutes(executorRouteDeps(config, orgs)));
-    // The organization's export archive: an admin read over every org table and object.
-    await app.register(orgExportRoutes({ orgs }));
-    // Notification subscriptions: the org's settings for who hears about a task verdict.
-    await app.register(
-        notificationSubscriptionRoutes({
-            orgs,
-            connectors: notificationConnectors,
-            publicUrl: config.integrations.callbackOrigin,
-        })
-    );
-    // The member roster and its role writes (issue 410), the same person-shaped surface: the
-    // caller's role decides, the store has no role of its own to check.
-    // The organization's audit log export is an admin read beside the roster; the operator's org status surface
-    // is the same store's (OPERATOR_GITHUB_IDS decides in the auth hook).
-    if (auth) {
-        await app.register(orgMemberRoutes({ store: auth, roster: githubRoster, auth: config.auth }));
-        await app.register(auditRoutes({ store: auth }));
-        await app.register(operatorRoutes({ store: auth }));
-        await app.register(operatorDriverCredentialRoutes({ credentials: driverCredentials }));
-    }
+    await registerWorkspaceArea(app, { config, orgs });
+    await registerCommerceArea(app, { config, orgs, commercePlanWriter });
+    await registerProviderSetupArea(app, { config, orgs, providerKeys, now });
+    await registerOrgExecutorsArea(app, { config, orgs });
+    await registerOrgArea(app, { config, orgs, connectors: notificationConnectors });
+    await registerOperatorArea(app, { config, auth, githubRoster, driverCredentials });
 
     if (config.webRoot) {
         const { default: fastifyStatic } = await import('@fastify/static');

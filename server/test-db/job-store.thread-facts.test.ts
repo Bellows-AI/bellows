@@ -1,12 +1,23 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createArtifactStore, type ArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore, type ArtifactStore } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { BACKENDS } from '../test/artifacts-backends.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * Issue #775: the lease lookup answers a thread's ROOT row with the facts the reaper decides its task
@@ -18,14 +29,14 @@ const ORG = testOrg();
 const db = useTestDb({ orgs: [ORG] });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let artifacts: ArtifactStore;
 const filesystem = BACKENDS.find((backend) => backend.name === 'filesystem')!;
 
 beforeAll(async () => {
     if (!enabled) return;
     sql = db.sql;
-    jobs = createJobStore({ sql, orgId: ORG });
+    jobs = jobStoreOf({ sql, orgId: ORG });
     artifacts = createArtifactStore({
         sql,
         orgId: ORG,

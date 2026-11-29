@@ -3,7 +3,7 @@ import {
     type ExecutorType,
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { useEffect, useState } from 'react';
 import { listOrgExecutorConfigs } from '../api/orgExecutors.js';
 import type { UseProviderConnections } from '../api/useProviderConnections.js';

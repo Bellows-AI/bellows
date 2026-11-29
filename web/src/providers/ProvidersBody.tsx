@@ -1,5 +1,5 @@
 import { RadioGroup, Radio } from '@headlessui/react';
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type { WorkspacePayload } from '../api/useWorkspace.js';
 import { StateNote } from '../components/StateNote.js';

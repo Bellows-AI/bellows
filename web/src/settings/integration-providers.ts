@@ -1,4 +1,4 @@
-import { canConnect, INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
+import { canConnect, INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
 import type { ConnectionView } from '../api/connections.js';
 
 /**

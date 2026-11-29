@@ -9,9 +9,8 @@
  * removal all reach the reviews (`job-store-thread-actions.ts`, `job-store-run-control.ts`, `job-store-worker.ts`).
  */
 
-import { OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core';
+import { OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
-import type { ReviewEvidence } from '../evidence-policy.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';
 import { buildClaimResult } from './job-store-claim.js';
@@ -20,21 +19,14 @@ import { recordRunModel, resolveClaimExecutor } from './job-store-claim-executor
 import { recordExecution } from './job-store-provenance.js';
 import { exists, workspacePathFor } from './job-store-rows.js';
 import { decideSkillVisibilityInTx, type HiddenSkill } from './job-store-skill-pin.js';
-import type {
-    Claim,
-    FailureKind,
-    JobStatus,
-    JobStoreContext,
-    ReadReviewResult,
-    RequestReviewResult,
-    ReviewerSpec,
-    ReviewRequest,
-    ReviewView,
-} from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 import { reviewerPrompts } from '../review-prompt.js';
 import { tailMatches } from '../workflows/workflow-schema.js';
 import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../workflows/workflow-templates.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
+import type { FailureKind, JobStatus } from './job-store-job-types.js';
+import type { ReviewEvidence } from '../evidence-policy.js';
+import type { Claim } from './job-store-claim-types.js';
 
 /** Named-profile reviews an agent requests and reads back. */
 export interface JobReviewStore {
@@ -420,4 +412,62 @@ export async function readReviewFor(
     });
     tally.report(ctx.metrics);
     return answer;
+}
+
+/** A reviewer profile as frozen on a review row: its instructions, env grant and budget. */
+export interface ReviewerSpec {
+    name: string;
+    instructions: string;
+    timeoutMinutes: number;
+    connections: readonly string[];
+}
+
+/** What the caller asks for: the driver measured `revision` and snapshotted it under `ref`. */
+export type ReviewRequest = { key: string; profile: string; revision: string; ref: string };
+
+/**
+ * One review as the caller reads it. `status` is the review row's own; `verdict` is read from its
+ * output's final marker and is `none` until a succeeded run ends on one; `findings` is the output.
+ * `revision` is the tree the verdict is bound to. `evidence` is the THREAD's review evidence as the
+ * policy validator sees it right now — the driver adopts it, never computes its own.
+ */
+export interface ReviewView {
+    id: string;
+    key: string;
+    profile: string;
+    status: JobStatus;
+    verdict: 'clean' | 'blockers' | 'none';
+    revision: string;
+    findings: string | null;
+    failureKind: FailureKind | null;
+    evidence: ReviewEvidence;
+}
+
+/**
+ * What a request did: a new review (`created`), the stored one (`existing`), or why none. A review
+ * live under the caller's claim carries its `claim`: leased in the request's own
+ * transaction, handed back to a retried request, re-leased to a newer caller claim. A finished one
+ * is answered from its row, with no claim. `running` refuses a second key: its `review` is the one
+ * in flight.
+ */
+export type RequestReviewResult =
+    | { result: 'created' | 'existing' | 'running'; review: ReviewView; claim?: Claim }
+    | { result: 'lost' | 'missing' | 'unsupported' | 'unknown_profile' | 'invalid_ref' };
+
+/** A review still running carries its `claim`, re-leased to the reading caller claim as a request would. */
+export type ReadReviewResult =
+    | { result: 'ok'; review: ReviewView; claim?: Claim }
+    | { result: 'lost' | 'missing' | 'unknown' };
+
+/** The review slice of the store: a run's request for a reviewer and its read of the verdict. */
+export function reviewMethods(ctx: JobStoreContext): JobReviewStore {
+    return {
+        async requestReview(id, leaseToken, request) {
+            return requestReviewFor(ctx, id, leaseToken, request);
+        },
+
+        async readReview(id, leaseToken, key) {
+            return readReviewFor(ctx, id, leaseToken, key);
+        },
+    };
 }

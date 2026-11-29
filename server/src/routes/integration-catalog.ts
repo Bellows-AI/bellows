@@ -1,15 +1,16 @@
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import {
-    ERROR_CODES,
     INTEGRATION_CATEGORIES,
     INTEGRATION_CATALOG,
     type IntegrationCategory,
     type IntegrationProvider,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { ConnectionView } from '../db/connection-store.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * `GET /api/integrations/catalog`: the provider list (`core/src/integration-catalog.ts`) joined with what this

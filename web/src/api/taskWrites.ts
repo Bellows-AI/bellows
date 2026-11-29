@@ -1,4 +1,4 @@
-import type { ExecutorScope } from '@factory-ai/core';
+import type { ExecutorScope } from '@factory-ai/core/contract';
 import { request } from './request.js';
 import type { QueueResult } from './useJobs.js';
 

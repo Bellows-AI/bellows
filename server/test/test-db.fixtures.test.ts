@@ -7,7 +7,7 @@ vi.mock('node:crypto', async (importOriginal) => {
     return { ...actual, randomUUID };
 });
 
-const { randomGithubId, testOrg } = await import('../test-db/fixtures.js');
+const { randomGithubId, testOrg } = await import('../test-db/fixtures-accounts.js');
 
 describe('generated ids', () => {
     it('never repeats a github id or an org id within the process', () => {

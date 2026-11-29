@@ -1,4 +1,4 @@
-import { type ProviderConnectionMeta, providerRequiresBaseUrl } from '@factory-ai/core';
+import { type ProviderConnectionMeta, providerRequiresBaseUrl } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import { updateProviderConnection } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';

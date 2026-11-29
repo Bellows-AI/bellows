@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
-import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core';
+import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core/contract';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import { connectionCantRun, ExecutorConnectionRefusedError } from './executor-connection-selection.js';
 import { readSelection, selectDefaultInTx } from './executor-default-store.js';

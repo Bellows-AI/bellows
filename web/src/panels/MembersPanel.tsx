@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import type { MemberView } from '../api/orgMembers.js';
 import { Avatar } from '../components/Avatar.js';
 import { commitDate } from '../format.js';

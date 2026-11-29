@@ -1,4 +1,4 @@
-import type { TokenType } from '@factory-ai/core';
+import type { TokenType } from '@factory-ai/core/usage';
 import type { JobActivityBucket } from '../api/useJobActivity.js';
 import { TOKEN_TYPES } from '../task-stats.js';
 import { formatTick, niceMax } from './scale.js';

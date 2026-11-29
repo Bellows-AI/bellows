@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { credentialsIn, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
+import { credentialsIn, DEFAULT_GATE_FIX_ROUNDS, USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {
     assertConnectionAvailable,

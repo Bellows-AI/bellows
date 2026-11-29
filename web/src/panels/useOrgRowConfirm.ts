@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import {
     changeOrgExecutorScope,
@@ -7,7 +7,7 @@ import {
     listOrgExecutorConfigs,
 } from '../api/orgExecutors.js';
 import type { OrgExecutor } from '../api/useWorkspace.js';
-import { CLEAR_DEFAULTS_CHOICE, confirmedWrite, type OrgRowConfirm } from './org-executor-confirm.js';
+import { CLEAR_DEFAULTS_CHOICE, confirmedWrite, type OrgRowConfirm } from '../components/org-executor-confirm.js';
 
 /** The admin's answer in the dialog: nothing yet, clear, or an organization executor's id to re-point at. */
 const resolutionOf = (choice: string): DefaultsResolution | undefined => {

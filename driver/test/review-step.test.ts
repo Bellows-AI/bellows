@@ -6,8 +6,8 @@ import type { ClaimAttachment } from '../src/board/board-attachments.js';
 import { claudeExportScript, opencodeReadoutScript } from '../src/container-scripts.js';
 import { loadDriverConfig } from '../src/config.js';
 import { REVIEW_ROOTS_DIR, reviewWorktreeDir, checkoutDir } from '../src/publish/publish.js';
-import { reviewBudgetMs, reviewRestoreEnv, reviewStepEnv, runReviewSteps } from '../src/review/review-step.js';
-import { InputsUnconfirmed } from '../src/task-inputs.js';
+import { reviewBudgetMs, reviewRestoreEnv, reviewStepEnv, runReviewSteps } from '../src/runner-plan/review-step.js';
+import { InputsUnconfirmed } from '../src/supervisor/task-inputs.js';
 import type { StepSink } from '../src/step-control.js';
 import { type StepRequest, SUPERVISOR_ENV } from '../src/supervisor-contract.js';
 

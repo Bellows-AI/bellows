@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { AGENT_MAILBOX_DIR, MAILBOX_FILES } from '../src/supervisor-contract.js';
-import { takeoverBoundMs } from '../src/supervisor-plan.js';
+import { takeoverBoundMs } from '../src/supervisor/supervisor-plan.js';
 import { busyWait } from './fixtures/host-stall.js';
 import { REPO_ROOT } from './fixtures/repo-files.js';
 import { liveSupervisors } from './fixtures/supervisor-tracker.js';

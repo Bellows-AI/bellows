@@ -1,16 +1,14 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { BatchPlan, PrFacts } from '@factory-ai/core';
+import type { BatchPlan, PrFacts } from '@factory-ai/core/batch';
 import { createBatchPrObserver, type BatchPrObserver, type PrReader } from '../src/batch-pr-observer.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { claimDue, commitObservation, requestRefresh } from '../src/db/batches/batch-store-observation.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import {
     BATCH_REPO,
     batchPlan,
@@ -23,6 +21,13 @@ import {
     setSucceeded,
     startBatch,
 } from './batch-fixtures.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, mergeMethods, runControlMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * A batch task whose run published a PR is ready only once the board has nothing left to
@@ -38,7 +43,7 @@ const ALICE = ALICE_USER.id;
 const db = useTestDb({ orgs: [ORG], users: [ALICE_USER], max: 10 });
 
 let sql: Sql;
-let jobs: JobStore;
+let jobs: JobSlices;
 let prs: PrLifecycleStore;
 let store: BatchStore;
 let observer: BatchPrObserver;
@@ -58,7 +63,7 @@ beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     prs = createPrLifecycleStore({ sql, orgId: ORG });
-    jobs = createJobStore({ sql, orgId: ORG, prs });
+    jobs = jobStoreOf({ sql, orgId: ORG, prs });
     store = createBatchStore({ sql, orgId: ORG, stop: (id, by) => jobs.stop(id, by) });
 });
 

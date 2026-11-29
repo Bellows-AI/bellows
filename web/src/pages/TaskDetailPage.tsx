@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, ORG_SCOPE } from '@factory-ai/core';
+import { ADMIN_ROLE, ORG_SCOPE } from '@factory-ai/core/contract';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { NavigateFunction } from 'react-router-dom';

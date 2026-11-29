@@ -1,10 +1,14 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { MemberView } from '../src/api/orgMembers.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.js';
+import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { boardHandler, type SettingsBoard, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'organization', element: <SettingsOrganizationPage /> }))]);
 
 /**
  * The members section on /settings/organization over a stubbed board: the admin-only roster, the
@@ -46,7 +50,7 @@ describe('the members section', () => {
         const calls = stubFetch(
             boardHandler(settingsBoard(), ({ url }) => (url === '/api/auth/me' ? OPEN_BOARD_SESSION : undefined))
         );
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByText('Your role');
         expect(screen.queryByText(MEMBER_SENTENCE)).toBeNull();
@@ -55,7 +59,7 @@ describe('the members section', () => {
 
     it('gives a member the sentence and never reads the roster', async () => {
         const calls = stubMembers(settingsBoard({ role: MEMBER_ROLE }), []);
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByText(MEMBER_SENTENCE);
         expect(screen.queryByRole('region', { name: 'Organization members' })).toBeNull();
@@ -68,7 +72,7 @@ describe('the members section', () => {
             member('u2', 'teammate', MEMBER_ROLE),
         ]);
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         await screen.findByRole('region', { name: 'Organization members' });
         expect(screen.queryByText(MEMBER_SENTENCE)).toBeNull();
@@ -85,7 +89,7 @@ describe('the members section', () => {
             member('u2', 'teammate', ADMIN_ROLE),
         ]);
         const user = userEvent.setup();
-        renderApp('/settings/organization');
+        renderPageAt('/settings/organization');
 
         const table = await screen.findByRole('region', { name: 'Organization members' });
         const sessionReads = gets(calls, '/api/auth/me').length;

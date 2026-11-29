@@ -10,20 +10,30 @@ import {
     routeClaudeSecrets,
     tooManyProviderReferencesMessage,
     unreadableProviderKeyMessage,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
-import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { reviewMethods, type ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { jobSlices } from './job-slices.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { ExecutorConfigRefusedError } from '../src/db/executor-own-config.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { lapseDeferral, mustCreate, testConnection, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { testConnection } from './fixtures-provider-connections.js';
+import { lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, readMethods, reviewMethods, titleMethods);
 
 /**
  * `{env:NAME}` in an executor's config, and `{provider:NAME}`, resolve at claim from the scopes the claim merged and the
@@ -53,7 +63,7 @@ function stores(
 ) {
     const executors = createUserExecutorStore({ sql, orgId, secrets, secretLog: () => {} });
     const env = createEnvVarStore({ sql, orgId, secrets, secretLog: () => {} });
-    const jobs = createJobStore({
+    const jobs = jobStoreOf({
         sql,
         orgId,
         deploymentMode,

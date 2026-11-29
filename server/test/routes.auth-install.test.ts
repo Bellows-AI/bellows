@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { decodeState } from '../src/auth/session.js';
 import { TEST_SESSION_SECRET } from './helpers-config.js';
 import { HTTP_FOUND } from './helpers-http.js';
-import { githubAuth, harness, memoryAuthStore, stubIdentityClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { stubIdentityClient } from './helpers-identity.js';
 import { errorOf, setup } from './auth.oauth-fixtures.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const { harness } = forAreas([registerAuthArea]);
 
 const installRoute = (app: Awaited<ReturnType<typeof setup>>['app'], query: string) =>
     app.inject({ method: 'GET', url: `/api/auth/github/install${query}` });

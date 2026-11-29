@@ -1,4 +1,4 @@
-import { BATCH_PLAN_JSON_SCHEMA, type BatchVerdict } from '@factory-ai/core';
+import { BATCH_PLAN_JSON_SCHEMA, type BatchVerdict } from '@factory-ai/core/batch';
 import { z } from 'zod';
 import { inconclusive, judge, success, type Tagged } from '../result.js';
 import { defineTool, DESTRUCTIVE, READ_ONLY, WRITES } from '../tool.js';

@@ -1,10 +1,11 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { mintAccessToken } from '../auth/access-token.js';
 import { callerOf } from '../auth/plugin.js';
 import { hashToken } from '../auth/session.js';
 import type { AuthStore } from '../auth/store.js';
-import { bad, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { guard } from '../error-handler.js';
 import { resolveCallerRoute } from './route-guards.js';
 
 /**

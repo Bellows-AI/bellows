@@ -1,5 +1,5 @@
-import type { ExecutorType, ProviderConnectionScope, UsedName } from '@factory-ai/core';
-import { FieldError, RunnerManaged } from '../components/executor-dialog-parts.js';
+import type { ExecutorType, ProviderConnectionScope, UsedName } from '@factory-ai/core/contract';
+import { FieldError, RunnerManaged } from './executor-dialog-parts.js';
 import { JsonEditor } from '../components/JsonEditor.js';
 import { StateNote } from '../components/StateNote.js';
 import {

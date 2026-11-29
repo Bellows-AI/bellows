@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createJobStore } from '../src/db/jobs/job-store.js';
 import { effectiveAttachments } from '../src/db/jobs/job-store-attachments.js';
-import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
+import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
-import type { Claim, JobStore, ReviewerSpec } from '../src/db/jobs/job-store-types.js';
-import { testOrg, testUser, withoutTransitionGuard } from './fixtures.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
  * The claim's attachment manifest: what a run is told it carries is computed at read, from the thread root and the
@@ -24,12 +35,12 @@ const db = useTestDb({ orgs: [ORG], users: [ALICE], max: 8 });
 const SECURITY: ReviewerSpec = { name: 'security', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 
 let sql: Sql;
-let store: JobStore;
+let store: JobSlices;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
-    store = createJobStore({
+    store = jobStoreOf({
         sql,
         orgId: ORG,
         plan: {

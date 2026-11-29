@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerProviderSetupArea } from '../src/areas/provider-setup.js';
 import type { AppConfig } from '../src/config.js';
 import { ExecutorConnectionRefusedError } from '../src/db/executor-connection-selection.js';
 import {
@@ -8,24 +9,21 @@ import {
     type ProviderSetupStore,
     type SetupCommand,
 } from '../src/db/provider-setup-store.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
     HTTP_FORBIDDEN,
-    HTTP_NOT_FOUND,
     HTTP_OK,
     HTTP_SERVICE_UNAVAILABLE,
     trackApps,
 } from './helpers-http.js';
+import { forAreas } from './helpers-harness-area.js';
 import { storeOutage } from './helpers-outage.js';
 
 /**
@@ -35,6 +33,7 @@ import { storeOutage } from './helpers-outage.js';
  * server/test-db/provider-setup.routes.test.ts.
  */
 const track = trackApps();
+const { buildApp } = forAreas([registerAuthArea, registerProviderSetupArea]);
 
 const ANTHROPIC_KEY = 'sk-ant-test-value';
 
@@ -91,9 +90,6 @@ async function boot(overrides: Partial<AppConfig> = {}) {
 type Booted = Awaited<ReturnType<typeof boot>>;
 const post = (b: Booted, cookie: string, payload: object) =>
     b.app.inject({ method: 'POST', url: '/api/provider-connections/setup', headers: { cookie }, payload });
-const removed = (b: Booted, method: 'GET' | 'PUT' | 'POST', url: string) =>
-    b.app.inject({ method, url, headers: { cookie: b.memberCookie }, ...(method === 'GET' ? {} : { payload: {} }) });
-
 const anthropicPersonal = {
     scope: 'personal',
     requestId: 'request-1',
@@ -302,16 +298,5 @@ describe('POST /api/provider-connections/setup', () => {
         const response = await post(b, b.memberCookie, anthropicPersonal);
         expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
         expect(response.body).not.toContain(ANTHROPIC_KEY);
-    });
-});
-
-describe('the model setup routes are gone', () => {
-    it.each([
-        ['GET', '/api/model-setup'],
-        ['PUT', '/api/model-setup'],
-        ['POST', '/api/model-setup/verify'],
-    ] as const)('%s %s answers 404', async (method, url) => {
-        const b = await boot();
-        expect((await removed(b, method, url)).statusCode).toBe(HTTP_NOT_FOUND);
     });
 });

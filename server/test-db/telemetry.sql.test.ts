@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { reduceUsage, telemetryStats, type TokenType } from '@factory-ai/core';
+import { reduceUsage, telemetryStats, type TokenType } from '@factory-ai/core/usage';
 import type { TelemetryFetch } from '../src/telemetry/client.js';
 import { migrate } from '../src/db/migrate.js';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
 import { useTestDb } from './harness.js';
-import { account, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
