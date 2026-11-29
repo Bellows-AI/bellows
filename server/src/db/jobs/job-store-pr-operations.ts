@@ -5,7 +5,7 @@
  */
 
 import { lockRunningAttempt } from './job-store-rows.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 export const PR_OPERATIONS = ['created', 'reused'] as const;
 export type PrOperationKind = (typeof PR_OPERATIONS)[number];

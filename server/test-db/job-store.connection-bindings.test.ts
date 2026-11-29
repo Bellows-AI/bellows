@@ -13,7 +13,8 @@ import { createConnectionStore, type ConnectionStore } from '../src/db/connectio
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
 import { insertWorkflowSuccessor } from '../src/db/jobs/job-store-rows.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { waitForLockWaiters } from './lock-wait.js';
 import { expireLease, legacyConnection, oauthConnection, testOrg, testUser } from './fixtures.js';

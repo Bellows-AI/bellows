@@ -4,7 +4,7 @@ import type { Board, BoardJob } from './board.js';
 
 /**
  * The worker read of one task input (`POST /api/jobs/:id/attachments/:attachmentId/content`), under the
- * live lease. Copied from `server/src/db/jobs/job-store-types.ts` rather than imported: this package
+ * live lease. Copied from `server/src/db/jobs/job-store-claim-types.ts` rather than imported: this package
  * depends on nothing.
  */
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { Claim } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createIntegrationRuntime } from '../src/integrations/integration-recovery.js';
 import { jiraRegistration } from '../src/integrations/providers/jira.js';
 import { contextOfSession } from '../src/integrations/trusted-context.js';

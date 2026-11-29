@@ -1,4 +1,4 @@
-/** The restore reads' shapes, apart from `job-store-types.ts` to keep that file under its line budget. */
+/** The restore reads' shapes, apart from the `job-store-*` type modules to keep that file under its line budget. */
 
 /** The root row's checkpoint pointer (078): which finalized `checkpoint` stream holds the thread's newest state. */
 export interface CheckpointPointer {

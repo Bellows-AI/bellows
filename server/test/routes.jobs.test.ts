@@ -7,15 +7,15 @@ import type { OrgRuntime } from '../src/orgs.js';
 import { createStatsService } from '../src/stats-service.js';
 import { validateWaitQuery } from '../src/routes/jobs/job-field-validation.js';
 import { IdempotencyKeyReusedError, type IdempotencyInput } from '../src/db/jobs/job-store-idempotency.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type {
-    Claim,
     GateReport,
     Job,
     JobStatus,
     RuntimeVitals,
     SettleOutcome,
     SettleResult,
-} from '../src/db/jobs/job-store-types.js';
+} from '../src/db/jobs/job-store-job-types.js';
 import { TelemetryError } from '../src/telemetry/errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
 import { activityWorld, minute } from './helpers-activity.js';
@@ -25,26 +25,29 @@ import type {
     AskedQuestion,
     AskQuestionResult,
     JobQuestion,
+} from '../src/db/jobs/job-store-questions.js';
+import type {
     CancelWaitResult,
     EditCommandResult,
     BatchesDisabledRefusal,
     FollowUpRefusal,
-    JobStore,
-    LeaseResult,
     PokeWaitResult,
-    ReadReviewResult,
-    ReclaimClaim,
-    ReclaimRenewal,
     ArchiveResult,
     RemoveResult,
     UnarchiveResult,
     ReopenResult,
-    RequestReviewResult,
     RetryRefusal,
+    StopResult,
+} from '../src/db/jobs/job-store-action-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { LeaseResult } from '../src/db/jobs/job-store-job-types.js';
+import type {
+    ReadReviewResult,
+    RequestReviewResult,
     ReviewRequest,
     ReviewView,
-    StopResult,
-} from '../src/db/jobs/job-store-types.js';
+} from '../src/db/jobs/job-store-reviews.js';
+import type { ReclaimClaim, ReclaimRenewal } from '../src/db/jobs/job-store-reclaims.js';
 import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';

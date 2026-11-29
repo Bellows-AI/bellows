@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTasksApp } from './harness-settings.js';
-import type { JobStore, TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import type { TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-reads.js';
 import { encodeCursor } from '../src/db/task-summary.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';

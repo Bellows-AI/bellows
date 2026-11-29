@@ -5,7 +5,7 @@
  */
 
 import { lockRunningAttempt, leaseRefusal } from './job-store-rows.js';
-import type { JobStoreContext } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 /** The phases that leave a checkpoint, in the order they run: the pre-agent setup, then the post-run phases. */
 export type PhaseCheckpointPhase = 'setup' | 'gates' | 'post' | 'publish';

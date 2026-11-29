@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { GateReport } from '../src/db/jobs/job-store-types.js';
+import type { GateReport } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';

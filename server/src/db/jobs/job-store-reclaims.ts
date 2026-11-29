@@ -1,7 +1,8 @@
 // The worktree-reclaim queue's worker half: claim, ack and renew, each under the
 // acquisition's own token.
 import { lockThreadInTx, lockThreadRootInTx } from '../connection-bindings.js';
-import type { JobStore, JobStoreContext, ReclaimClaim, ReclaimRenewal } from './job-store-types.js';
+import type { JobStore } from './job-store-types.js';
+import type { JobStoreContext } from './job-store-context.js';
 
 /** The worktree-reclaim queue. */
 export interface JobReclaimStore {
@@ -150,3 +151,19 @@ export async function renewReclaimRow(
     const present = await sql`select 1 from task_reclaim where org_id = ${orgId} and id = ${id}`;
     return present.length > 0 ? { result: 'lost' } : { result: 'missing' };
 }
+
+/** A worktree reclaim a driver just leased. Acking by id removes the row. `leaseExpiresAt` is the
+ * expiry the claim granted, read back from the row it was persisted on — the holder keeps the row
+ * to it whatever later pollers ask for. */
+export interface ReclaimClaim {
+    id: string;
+    /** This acquisition's own ownership token (075): the ack and the renew are fenced by it. */
+    token: string;
+    rootJobId: string;
+    repo: string | null;
+    workspacePath: string | null;
+    leaseExpiresAt: string;
+}
+
+/** A reclaim renew's answer: extended, held by another acquisition, or gone (acked or never queued). */
+export type ReclaimRenewal = { result: 'ok'; leaseExpiresAt: string } | { result: 'lost' } | { result: 'missing' };

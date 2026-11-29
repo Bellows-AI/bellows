@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createJobStore } from '../src/db/jobs/job-store.js';
-import type { CreateJobStoreDeps, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';

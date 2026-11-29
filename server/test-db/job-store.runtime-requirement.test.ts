@@ -4,7 +4,8 @@ import type { Sql } from 'postgres';
 import { bindingsOf, requirementsOf } from '../src/db/connection-bindings.js';
 import { createJobStore, INTERRUPTION_BUDGET } from '../src/db/jobs/job-store.js';
 import { bindConnectionRow } from '../src/db/jobs/job-store-connections.js';
-import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
+import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
+import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
 import { expireLease, oauthConnection, testOrg, testUser } from './fixtures.js';
 

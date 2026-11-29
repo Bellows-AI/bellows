@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TransactionSql } from 'postgres';
 import { entersBlockHelperNode, settleBlockWaits } from '../src/db/workflows/workflow-blocks/runtime-settle.js';
-import type { JobStorePrs } from '../src/db/jobs/job-store-types.js';
+import type { JobStorePrs } from '../src/db/jobs/job-store-context.js';
 import type { Transition } from '../src/db/workflows/workflow-engine.js';
 import type { WorkflowDefinition, WorkflowNode } from '../src/db/workflows/workflow-schema.js';
 
