@@ -30,6 +30,7 @@ All built-in names start with `factory-`.
 | `factory-linear` | Reads, searches and comments on Linear issues using the task's Linear connection. |
 | `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. |
 | `factory-review` | Asks an independent reviewer to review the work in a separate run. |
+| `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR. Stops and asks when the code and the spec disagree. |
 | `factory-task-title` | Sets a short title for the task in the task list. |
 
 Some skills need a tool or a connection. `factory-github` and `factory-pr-land` need a GitHub connection. `factory-jira` needs a Jira connection, and `factory-linear` a Linear connection. Add them under **Settings → Integrations**.
