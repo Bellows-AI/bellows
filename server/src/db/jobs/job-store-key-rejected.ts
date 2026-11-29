@@ -7,7 +7,16 @@ import type { TransactionSql } from 'postgres';
  * attempt's claim). A hand-back that cannot name one is no key-rejected hand-back — nothing would hold the task, so it
  * would be reclaimed at once and refused again for ever; it records as an ordinary interruption instead.
  */
-export async function keyRejectionTarget(tx: TransactionSql, orgId: string, jobId: string): Promise<string | null> {
+export async function keyRejectionTarget(
+    tx: TransactionSql,
+    {
+        orgId,
+        jobId,
+        release,
+        rejection,
+    }: { orgId: string; jobId: string; release: boolean; rejection?: { message: string } | undefined }
+): Promise<string | null> {
+    if (!release || !rejection) return null;
     const [row] = await tx<{ id: string }[]>`
         select c.id
         from job j
@@ -27,10 +36,14 @@ export async function keyRejectionTarget(tx: TransactionSql, orgId: string, jobI
 /** Stamps the connection the hand-back named: the first stamp's time is kept, the message is the latest refusal's. */
 export async function markKeyRejected(
     tx: TransactionSql,
-    orgId: string,
-    connectionId: string,
-    message: string
+    {
+        orgId,
+        connectionId,
+        rejection,
+    }: { orgId: string; connectionId: string | null; rejection?: { message: string } | undefined }
 ): Promise<void> {
+    if (connectionId === null || !rejection) return;
+    const { message } = rejection;
     await tx`
         update provider_connection set
             key_rejected_at = coalesce(key_rejected_at, now()),

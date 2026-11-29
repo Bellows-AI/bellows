@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     type CantRun,
-    KEY_REJECTED_FALLBACK_MESSAGE,
-    keyRejectedMessageOf,
     type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
@@ -18,6 +16,7 @@ import {
 } from '@factory-ai/core';
 import { EnvSecretError } from './env-secrets.js';
 import { isInconclusiveFault } from './executor-provider-resolve.js';
+import { cantRunOf, writeKeyRejection } from './provider-connection-cant-run.js';
 import { moveInTransaction } from './provider-connection-move.js';
 import { waitAdvisoryXactLock } from './pool.js';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
@@ -289,6 +288,18 @@ const META_COLUMNS = (exec: Sql | TransactionSql) =>
     exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key, deactivated_at,
         key_rejected_at, key_rejected_message`;
 
+/** The columns a sealed row with its cant-run state is read from. */
+const SEALED_COLUMNS = (exec: Sql | TransactionSql) =>
+    exec`id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
+        key_rejected_at, key_rejected_message`;
+
+/** The visibility predicate every member-shaped read shares: own rows and the organization's. */
+const visibleTo = (sql: Sql, userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
+
+/** The rows one scope holds: the organization's, or the member's own. */
+const ownedBy = (sql: Sql, scope: ProviderConnectionScope, userId: string) =>
+    scope === 'org' ? sql`user_id is null` : sql`user_id = ${userId}::uuid`;
+
 const toMeta = (
     row: {
         id: string;
@@ -453,29 +464,6 @@ export function connectionSecretDeps({
     };
 }
 
-const cantRunOf = (
-    row: Pick<Row, 'provider' | 'deactivated_at' | 'key_rejected_at' | 'key_rejected_message'>,
-    policy: SubscriptionTokenPolicy,
-    orgId: string
-): CantRun | null => {
-    const reason = providerCantRunReason(
-        {
-            deactivatedAt: row.deactivated_at ?? null,
-            provider: row.provider,
-            keyRejectedAt: row.key_rejected_at ?? null,
-        },
-        policy,
-        orgId
-    );
-    if (reason === null) return null;
-    if (reason !== 'key_rejected' || !row.key_rejected_at) return { reason };
-    return {
-        reason,
-        rejectedAt: new Date(row.key_rejected_at).toISOString(),
-        message: row.key_rejected_message ?? KEY_REJECTED_FALLBACK_MESSAGE,
-    };
-};
-
 /** `ProviderConnectionStore.claimKeysByName`: one read, the member's own row of a name before the organization's. */
 async function readClaimKeysByName(
     {
@@ -541,8 +529,6 @@ export function createProviderConnectionStore({
     const policy: SubscriptionTokenPolicy = { deploymentMode, cloudSubscriptionOrgIds };
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
     const gate = async () => void (await ready);
-    /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
-    const visibleTo = (userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
     const identityOf = (id: string, owner: string | null) => providerConnectionSecretIdentity(orgId, id, owner);
     const metaOf = (row: Row) => toMeta(row, cantRunOf(row, policy, orgId));
 
@@ -551,7 +537,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<Row[]>`
                 select ${META_COLUMNS(sql)} from provider_connection
-                where org_id = ${orgId} and ${visibleTo(userId)}
+                where org_id = ${orgId} and ${visibleTo(sql, userId)}
                 order by (user_id is not null) desc, created_at, id
             `;
             return rows.map(metaOf);
@@ -561,7 +547,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<Row[]>`
                 select ${META_COLUMNS(sql)} from provider_connection
-                where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
+                where org_id = ${orgId} and id = ${id} and ${visibleTo(sql, userId)}
             `;
             return rows[0] ? metaOf(rows[0]) : null;
         },
@@ -570,7 +556,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<{ count: number }[]>`
                 select count(*)::int as count from provider_connection
-                where org_id = ${orgId} and ${scope === 'org' ? sql`user_id is null` : sql`user_id = ${userId}::uuid`}
+                where org_id = ${orgId} and ${ownedBy(sql, scope, userId)}
             `;
             return rows[0]?.count ?? 0;
         },
@@ -640,18 +626,7 @@ export function createProviderConnectionStore({
             return rows[0] ? metaOf(rows[0]) : null;
         },
 
-        async setKeyRejection(id, keyVersion, message) {
-            await gate();
-            const rows = await sql<{ id: string }[]>`
-                update provider_connection set
-                    key_rejected_at = ${message === null ? null : sql`coalesce(key_rejected_at, now())`},
-                    key_rejected_message = ${message === null ? null : keyRejectedMessageOf(message)},
-                    updated_at = now()
-                where org_id = ${orgId} and id = ${id} and secret_version = ${keyVersion}
-                returning id
-            `;
-            return rows.length > 0;
-        },
+        setKeyRejection: (id, version, message) => writeKeyRejection({ sql, orgId, gate }, { id, version, message }),
 
         async moveAndRemove(input) {
             await gate();
@@ -696,10 +671,8 @@ export function createProviderConnectionStore({
         async credentialFor(userId, id) {
             await gate();
             const rows = await sql<SealedRow[]>`
-                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
-                       key_rejected_at, key_rejected_message
-                from provider_connection
-                where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
+                select ${SEALED_COLUMNS(sql)} from provider_connection
+                where org_id = ${orgId} and id = ${id} and ${visibleTo(sql, userId)}
             `;
             const row = rows[0];
             if (!row) return null;

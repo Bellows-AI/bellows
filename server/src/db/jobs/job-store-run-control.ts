@@ -217,7 +217,12 @@ export async function interruptJob(
     };
     const tally = createTally();
     const outcome = await sql.begin(async (tx): ReturnType<JobStore['interrupt']> => {
-        const rejectionTarget = release && providerKeyRejected ? await keyRejectionTarget(tx, orgId, id) : null;
+        const rejectionTarget = await keyRejectionTarget(tx, {
+            orgId,
+            jobId: id,
+            release,
+            rejection: providerKeyRejected,
+        });
         const keyRejected = rejectionTarget !== null;
         const open = openOf(keyRejected);
         const recordedEntry = recordedEntryOf(keyRejected);
@@ -264,9 +269,7 @@ export async function interruptJob(
             tally.interrupted(cause, row.refunded);
             if (row.status === 'stopped') await settleIfMergeClosed(ctx, row.root_job_id, tx);
             await settleHandBack(tx, { orgId, id, handedBack: release && requirement });
-            if (rejectionTarget !== null && providerKeyRejected) {
-                await markKeyRejected(tx, orgId, rejectionTarget, providerKeyRejected.message);
-            }
+            await markKeyRejected(tx, { orgId, connectionId: rejectionTarget, rejection: providerKeyRejected });
             const answer = { result: 'ok', status: row.status } as const;
             if (release) await recordReceipt(tx, key, answer);
             return answer;

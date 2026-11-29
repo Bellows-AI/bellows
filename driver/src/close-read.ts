@@ -265,11 +265,14 @@ export interface ClaudeCloseRead {
     providerAuthRefusal?: ProviderAuthRefusal;
 }
 
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+
 /** A readout's refusal field, or none: an explicit 401/403 and a string message are required, nothing is guessed. */
 function authRefusalOf(raw: unknown): ProviderAuthRefusal | null {
     if (typeof raw !== 'object' || raw === null) return null;
     const { status, message } = raw as { status?: unknown; message?: unknown };
-    if ((status !== 401 && status !== 403) || typeof message !== 'string') return null;
+    if ((status !== HTTP_UNAUTHORIZED && status !== HTTP_FORBIDDEN) || typeof message !== 'string') return null;
     return { status, message };
 }
 
