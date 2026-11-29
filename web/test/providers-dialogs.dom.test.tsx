@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { type FetchCall, type FetchHandler, renderApp, stubFetch } from './dom.js';
 import { boardHandler, orgExecutor, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
+import { PROVIDER_META } from '../src/providers/providers.js';
+import { currentStep, next } from './wizard-steps.js';
 
 /**
  * The providers page's dialogs over the stateful board stub: Add provider (the onboarding parts, setup command), Add and
@@ -73,10 +75,12 @@ describe('Add provider', () => {
 
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        await next(user, dialog);
         fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
         await waitFor(() =>
             expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
         );
+        await next(user, dialog);
         await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
         await waitFor(() => expect(calls(log, 'POST', SETUP_URL)).toHaveLength(1));
@@ -98,13 +102,15 @@ describe('Add provider', () => {
 
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        await next(user, dialog);
         fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
         await waitFor(() =>
             expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
         );
         fireEvent.change(within(dialog).getByLabelText('Connection name'), { target: { value: 'Second Anthropic' } });
+        await next(user, dialog);
         await user.click(within(dialog).getByRole('checkbox', { name: 'Also create an executor on it' }));
-        await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Create connection' }));
 
         await waitFor(() => expect(calls(log, 'POST', '/api/provider-connections')).toHaveLength(1));
         expect(calls(log, 'POST', '/api/provider-connections')[0]?.body).toEqual({
@@ -115,6 +121,59 @@ describe('Add provider', () => {
         });
         expect(calls(log, 'POST', SETUP_URL)).toEqual([]);
         expect(await card('Second Anthropic')).toBeTruthy();
+    });
+});
+
+describe('Add provider wizard', () => {
+    /** Opens the Add provider dialog over the settings board, on the wizard's first step. */
+    async function openWizard(user: ReturnType<typeof userEvent.setup>) {
+        stubFetch(boardHandler(settingsBoard(), withProviderRoutes()));
+        renderApp(PAGE);
+        await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
+        return screen.findByRole('dialog', { name: 'Add provider' });
+    }
+
+    it('walks Provider, Connection, Executor with Next waiting on the step reason', async () => {
+        const user = userEvent.setup();
+        const dialog = await openWizard(user);
+        const steps = within(screen.getByRole('list', { name: 'Provider setup steps' })).getAllByRole('listitem');
+        expect(steps.map((li) => li.textContent)).toEqual(['1Provider', '2Connection', '3Executor']);
+        expect(currentStep()).toBe('1Provider');
+        expect(within(dialog).queryByRole('button', { name: 'Back' })).toBeNull();
+        expect(within(dialog).queryByLabelText('API key')).toBeNull();
+
+        await next(user, dialog);
+        expect(currentStep()).toBe('2Connection');
+        expect(within(dialog).getByRole('button', { name: 'Change provider' })).toBeTruthy();
+        expect(within(dialog).getByText(PROVIDER_META.anthropic.sub)).toBeTruthy();
+        expect(within(dialog).getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
+        expect(within(dialog).getByText('Paste a key to continue.')).toBeTruthy();
+    });
+
+    it('Change provider and a completed step return to it, keeping the choices', async () => {
+        const user = userEvent.setup();
+        const dialog = await openWizard(user);
+        await next(user, dialog);
+        await user.click(within(dialog).getByRole('button', { name: 'Change provider' }));
+        expect(currentStep()).toBe('1Provider');
+        expect((within(dialog).getByRole('radio', { name: /^Anthropic/ }) as HTMLInputElement).checked).toBe(true);
+
+        await user.click(within(dialog).getByRole('radio', { name: /^OpenRouter/ }));
+        await next(user, dialog);
+        await user.click(
+            within(screen.getByRole('list', { name: 'Provider setup steps' })).getByRole('button', { name: /Provider/ })
+        );
+        expect((within(dialog).getByRole('radio', { name: /^OpenRouter/ }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('a pasted key on the Connection step renames the strip to the provider it names', async () => {
+        const user = userEvent.setup();
+        const dialog = await openWizard(user);
+        await next(user, dialog);
+        fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-or-v1-test' } });
+        expect(
+            within(dialog).getByRole('button', { name: 'Change provider' }).closest('.wizard-choice')?.textContent
+        ).toContain('OpenRouter');
     });
 });
 
@@ -274,10 +333,12 @@ describe('Add provider: Make it the default', () => {
     async function openAdd(user: ReturnType<typeof userEvent.setup>) {
         await user.click((await screen.findAllByRole('button', { name: 'Add provider' }))[0]!);
         const dialog = await screen.findByRole('dialog', { name: 'Add provider' });
+        await next(user, dialog);
         fireEvent.change(within(dialog).getByLabelText('API key'), { target: { value: 'sk-ant-api03-good' } });
         await waitFor(() =>
             expect(within(dialog).getByRole('status', { name: 'Key check' }).textContent).toContain('✓')
         );
+        await next(user, dialog);
         return dialog;
     }
 
@@ -308,11 +369,15 @@ describe('Add provider: Make it the default', () => {
         renderApp(PAGE);
 
         const dialog = await openAdd(user);
+        await user.click(within(dialog).getByRole('button', { name: 'Back' }));
         await user.click(within(dialog).getByRole('radio', { name: 'Only me' }));
+        await next(user, dialog);
         const mine = within(dialog).getByRole('checkbox', { name: 'Make it my default' }) as HTMLInputElement;
         expect(mine.checked).toBe(false);
         expect(mine.disabled).toBe(false);
+        await user.click(within(dialog).getByRole('button', { name: 'Back' }));
         await user.click(within(dialog).getByRole('radio', { name: /^Everyone in/ }));
+        await next(user, dialog);
         expect(
             (within(dialog).getByRole('checkbox', { name: /^Make it the organization default/ }) as HTMLInputElement)
                 .checked

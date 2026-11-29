@@ -8,7 +8,6 @@ import { Icon } from '../components/Icon.js';
 import { StateNote } from '../components/StateNote.js';
 import { SetupActions } from '../onboarding/SetupActions.js';
 import { SetupFrame } from '../onboarding/SetupFrame.js';
-import { SetupPart } from '../onboarding/SetupPart.js';
 import { reselectHref } from '../onboarding/steps.js';
 import { type SetupWalk, useSetupWalk } from '../onboarding/useSetupWalk.js';
 import {
@@ -19,12 +18,9 @@ import {
     useDefaultExecutor,
 } from '../providers/default-executor.js';
 import { type ExecutorDraft, ExecutorCard, executorWait, useExecutorDraft } from '../providers/ExecutorCard.js';
-import {
-    type ProviderConnectionDraft,
-    ProviderConnectionPart,
-    useProviderConnection,
-} from '../providers/ProviderConnectionPart.js';
+import { type ProviderConnectionDraft, useProviderConnection } from '../providers/ProviderConnectionPart.js';
 import { ReplaceKey, type ReplaceKeyDraft, useReplaceKey } from '../providers/ReplaceKey.js';
+import { ProviderWizard } from '../providers/ProviderWizard.js';
 import { useSetupSubmit } from '../providers/useSetupSubmit.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 
@@ -111,7 +107,8 @@ type Action = Pick<Actions, 'primary' | 'reason' | 'ready' | 'onPrimary'>;
 interface View {
     purpose: string;
     body: ReactNode;
-    action: Action;
+    /** Absent where the view owns its own action row (the wizard renders one). */
+    action?: Action;
 }
 
 /** Everything a view reads: the drafts, the setup command and the walk. */
@@ -124,6 +121,8 @@ interface Context {
     executor: ExecutorDraft;
     replace: ReplaceKeyDraft;
     setMode: (mode: Mode) => void;
+    pathname: string;
+    search: string;
 }
 
 /** The reads have not answered, or one failed: a message with Retry, never the banner and never the empty form. */
@@ -153,11 +152,7 @@ function pendingView(read: DefaultExecutorRead, sessionError: string | null): Vi
 }
 
 /** The form: a new connection, then the executor that runs on it, saved by one setup command. */
-function formView({ session, walk, setup, connection, executor }: Context): View {
-    const reason =
-        connection.reason ??
-        (executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
-        (executor.model.trim() === '' ? 'Choose a model to continue.' : null);
+function formView({ session, walk, setup, connection, executor, pathname, search }: Context): View {
     const create = async () => {
         const saved = await setup.submit({
             scope: connection.scope,
@@ -170,25 +165,47 @@ function formView({ session, walk, setup, connection, executor }: Context): View
     return {
         purpose: FORM_PURPOSE,
         body: (
-            <>
-                <SetupPart number={1} title="Provider connection">
-                    <ProviderConnectionPart draft={connection} orgName={session?.organization.name ?? ''} />
-                </SetupPart>
-                <SetupPart number={2} title="Default executor">
+            <ProviderWizard
+                connection={connection}
+                orgName={session?.organization.name ?? ''}
+                executorTitle="Default executor"
+                executor={
                     <ExecutorCard
                         draft={executor}
                         scope={connection.scope}
                         wait={executorWait(connection.check.kind)}
                     />
-                </SetupPart>
-            </>
+                }
+                leading={
+                    <button
+                        type="button"
+                        className="tertiary"
+                        aria-disabled={walk.busy || setup.busy || undefined}
+                        onClick={() => {
+                            if (!walk.busy && !setup.busy) walk.skip('provider');
+                        }}
+                    >
+                        Skip for now
+                    </button>
+                }
+                firstBack={
+                    <a className="setup-back" href={reselectHref(`${pathname}${search}`)}>
+                        Back
+                    </a>
+                }
+                error={setup.error ?? walk.error}
+                finish={{
+                    primary: 'Create and continue',
+                    reason:
+                        (executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
+                        (executor.model.trim() === '' ? 'Choose a model to continue.' : null),
+                    ready: `Creates the ${connection.name.trim()} connection and makes ${executor.name.trim()} your default executor.`,
+                    busy: walk.busy || setup.busy,
+                    busyLabel: 'Saving…',
+                    onFinish: () => void create(),
+                }}
+            />
         ),
-        action: {
-            primary: 'Create and continue',
-            reason,
-            ready: `Creates the ${connection.name.trim()} connection and makes ${executor.name.trim()} your default executor.`,
-            onPrimary: () => void create(),
-        },
     };
 }
 
@@ -271,7 +288,7 @@ export function OnboardingProviderPage() {
     const replace = useReplaceKey(session, read.state === 'set' ? read.executor.connection : null);
     const [picked, setMode] = useState<Mode>('banner');
     const ids = useId();
-    const ctx: Context = { ids, session, walk, setup, connection, executor, replace, setMode };
+    const ctx: Context = { ids, session, walk, setup, connection, executor, replace, setMode, pathname, search };
 
     let view: View;
     if (read.state === 'loading' || read.state === 'error' || !session)
@@ -282,17 +299,19 @@ export function OnboardingProviderPage() {
     return (
         <SetupFrame place="provider" title={TITLE} purpose={view.purpose}>
             {view.body}
-            <SetupActions
-                back={
-                    <a className="setup-back" href={reselectHref(`${pathname}${search}`)}>
-                        Back
-                    </a>
-                }
-                onSkip={() => walk.skip('provider')}
-                busy={walk.busy || setup.busy}
-                error={setup.error ?? walk.error}
-                {...view.action}
-            />
+            {view.action ? (
+                <SetupActions
+                    back={
+                        <a className="setup-back" href={reselectHref(`${pathname}${search}`)}>
+                            Back
+                        </a>
+                    }
+                    onSkip={() => walk.skip('provider')}
+                    busy={walk.busy || setup.busy}
+                    error={setup.error ?? walk.error}
+                    {...view.action}
+                />
+            ) : null}
         </SetupFrame>
     );
 }

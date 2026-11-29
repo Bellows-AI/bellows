@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { createProviderConnection } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';
 import type { Session } from '../api/useSession.js';
-import { SetupPart } from '../onboarding/SetupPart.js';
-import { DialogActions, DialogFrame, SaveFailure } from './DialogFrame.js';
-import { ExecutorCard, executorWait, useExecutorDraft } from './ExecutorCard.js';
-import { ProviderConnectionPart, useProviderConnection } from './ProviderConnectionPart.js';
+import { DialogFrame } from './DialogFrame.js';
+import { type ExecutorDraft, ExecutorCard, executorWait, useExecutorDraft } from './ExecutorCard.js';
+import { useProviderConnection } from './ProviderConnectionPart.js';
+import { ProviderWizard } from './ProviderWizard.js';
 import { useSetupSubmit } from './useSetupSubmit.js';
 
 /** Whether a scope already has an executor that can be its default. */
@@ -20,10 +20,11 @@ export function defaultLabel(scope: ProviderConnectionScope, first: boolean): st
 }
 
 /**
- * Add provider: the two parts onboarding runs — the connection, then an executor on it — in a dialog, with the
- * executor optional and its default box beside it ("Make it my default" / "Make it the organization default", forced on, with
- * "(you have none yet)" / "(the organization has none yet)", while that scope has no executor and no configured default). The connection and executor are saved by the one setup
- * command (`useSetupSubmit`); a connection alone is the plain create.
+ * Add provider: the shared three-step `ProviderWizard` — Provider, Connection, then an optional
+ * executor on it — in a dialog, with the executor's default box beside it ("Make it my default" /
+ * "Make it the organization default", forced on, with "(you have none yet)" / "(the organization has
+ * none yet)", while that scope has no executor and no configured default). The connection and
+ * executor are saved by the one setup command (`useSetupSubmit`); a connection alone is the plain create.
  */
 export function AddProviderDialog({
     open,
@@ -43,12 +44,11 @@ export function AddProviderDialog({
         <DialogFrame
             open={open}
             title="Add provider"
-            purpose="The same two parts as onboarding: the connection, then an executor on it."
+            purpose="The connection, then an executor on it."
             onClose={onClose}
         >
-            {(ids) => (
+            {() => (
                 <AddProviderForm
-                    ids={ids}
                     session={session}
                     scopeHasExecutor={scopeHasExecutor}
                     onClose={onClose}
@@ -59,14 +59,21 @@ export function AddProviderDialog({
     );
 }
 
+/** Why the executor step's primary waits: the executor's name, then its model. Null with an executor, or once named. */
+function executorWaitReason(withExecutor: boolean, executor: ExecutorDraft): string | null {
+    if (!withExecutor) return null;
+    return (
+        (executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
+        (executor.model.trim() === '' ? 'Choose a model to continue.' : null)
+    );
+}
+
 function AddProviderForm({
-    ids,
     session,
     scopeHasExecutor,
     onClose,
     onSaved,
 }: {
-    ids: string;
     session: Session | null;
     scopeHasExecutor: ScopeHasExecutor;
     onClose: () => void;
@@ -82,12 +89,8 @@ function AddProviderForm({
     const makeDefault = first || wantDefault;
     const [plain, setPlain] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
 
-    const reason =
-        connection.reason ??
-        (withExecutor
-            ? ((executor.name.trim() === '' ? 'Give the executor a name.' : null) ??
-              (executor.model.trim() === '' ? 'Choose a model to continue.' : null))
-            : null);
+    const reason = connection.reason ?? executorWaitReason(withExecutor, executor);
+    const executorReason = executorWaitReason(withExecutor, executor);
     const busy = setup.busy || plain.busy;
 
     const save = async () => {
@@ -120,49 +123,55 @@ function AddProviderForm({
     };
 
     return (
-        <>
-            <SetupPart number={1} title="Provider connection">
-                <ProviderConnectionPart draft={connection} orgName={session?.organization.name ?? ''} />
-            </SetupPart>
-            <SetupPart number={2} title="Executor">
-                <label className="settings-toggle">
-                    <input
-                        type="checkbox"
-                        checked={withExecutor}
-                        onChange={(event) => setWithExecutor(event.target.checked)}
-                    />
-                    Also create an executor on it
-                </label>
-                {withExecutor ? (
-                    <>
-                        <ExecutorCard
-                            draft={executor}
-                            scope={connection.scope}
-                            wait={executorWait(connection.check.kind)}
-                            isDefault={makeDefault}
+        <ProviderWizard
+            connection={connection}
+            orgName={session?.organization.name ?? ''}
+            executorTitle="Executor"
+            executor={
+                <>
+                    <label className="settings-toggle">
+                        <input
+                            type="checkbox"
+                            checked={withExecutor}
+                            onChange={(event) => setWithExecutor(event.target.checked)}
                         />
-                        <label className="settings-toggle">
-                            <input
-                                type="checkbox"
-                                checked={makeDefault}
-                                disabled={first}
-                                onChange={(event) => setWantDefault(event.target.checked)}
+                        Also create an executor on it
+                    </label>
+                    {withExecutor ? (
+                        <>
+                            <ExecutorCard
+                                draft={executor}
+                                scope={connection.scope}
+                                wait={executorWait(connection.check.kind)}
+                                isDefault={makeDefault}
                             />
-                            {defaultLabel(connection.scope, first)}
-                        </label>
-                    </>
-                ) : null}
-            </SetupPart>
-            <SaveFailure message={setup.error ?? plain.error} />
-            <DialogActions
-                ids={ids}
-                reason={reason}
-                busy={busy}
-                primary="Create"
-                busyLabel="Saving…"
-                onCancel={onClose}
-                onPrimary={() => void save()}
-            />
-        </>
+                            <label className="settings-toggle">
+                                <input
+                                    type="checkbox"
+                                    checked={makeDefault}
+                                    disabled={first}
+                                    onChange={(event) => setWantDefault(event.target.checked)}
+                                />
+                                {defaultLabel(connection.scope, first)}
+                            </label>
+                        </>
+                    ) : null}
+                </>
+            }
+            leading={
+                <button type="button" onClick={onClose} disabled={busy}>
+                    Cancel
+                </button>
+            }
+            firstBack={null}
+            error={setup.error ?? plain.error}
+            finish={{
+                primary: withExecutor ? 'Create' : 'Create connection',
+                reason: executorReason,
+                busy,
+                busyLabel: 'Saving…',
+                onFinish: () => void save(),
+            }}
+        />
     );
 }

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { ProviderSetupBody } from '../src/api/providerConnections.js';
 import { renderApp } from './dom.js';
 import { board, orgDefault, setupCalls } from './provider-fixtures.js';
+import { next } from './wizard-steps.js';
 
 /**
  * Every `POST /api/provider-connections/setup` body the Connect a provider step sends is one the route accepts. The
@@ -109,6 +110,7 @@ describe('the bodies the Connect a provider step sends', () => {
             subscription: /^Claude subscription/,
         }[provider];
         await user.click(await screen.findByRole('radio', { name: label }));
+        await next(user);
         if (extra.baseUrl !== undefined) {
             if (provider === 'litellm' || provider === 'openai-compatible') {
                 fireEvent.change(screen.getByLabelText(/^(Proxy|Endpoint) URL$/), { target: { value: extra.baseUrl } });
@@ -120,6 +122,7 @@ describe('the bodies the Connect a provider step sends', () => {
         const key = screen.getAllByLabelText(/^(API key|Virtual key|Setup token)$/)[0] as HTMLElement;
         fireEvent.change(key, { target: { value: ' sk-wire-key ' } });
         await waitFor(() => expect(screen.getByRole('status', { name: 'Key check' }).textContent).toContain('✓'));
+        await next(user);
         await user.click(screen.getByRole('button', { name: 'Create and continue' }));
         await waitFor(() => expect(setupCalls(calls)).toHaveLength(1));
         unmount();

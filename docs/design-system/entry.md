@@ -44,5 +44,5 @@ Classes defined here: `login-gate`, `login-card`, `login-button`, `public-brand`
 `setup-tools-retry`, `model-label`, `model-providers`, `model-provider`, `model-provider-head`,
 `model-provider-group`, `model-provider-group-title`, `model-provider-sub`, `model-save-why`, `model-key`, `model-check`,
 `model-fields`, `model-scope`, `model-advanced`, `model-banner-body`, `model-primary`, `ready-summary`, `ready-row`,
-`ready-lamp`, `ready-row-body`, `ready-row-name`, `ready-row-detail`, `ready-starters`, `onboarding-wide`, `setup-part`,
-`setup-part-head`, `num`, `executor-card`, `executor-card-head`, `name`, `chip`, `default`, `wait-note`.
+`ready-lamp`, `ready-row-body`, `ready-row-name`, `ready-row-detail`, `ready-starters`, `onboarding-wide`, `wizard-steps`,
+`wizard-step`, `wizard-body`, `wizard-choice`, `wizard-actions`, `wizard-hint`, `num`, `executor-card`, `executor-card-head`, `name`, `chip`, `default`, `wait-note`.

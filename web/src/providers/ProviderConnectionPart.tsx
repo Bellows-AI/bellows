@@ -8,15 +8,15 @@ import { useId, useState } from 'react';
 import type { SetupConnection } from '../api/providerConnections.js';
 import type { Session } from '../api/useSession.js';
 import { AdvancedBase, KeyField, ProxyField } from './KeyField.js';
-import { ProviderCards } from './ProviderCards.js';
 import { connectionReason, detectProvider, PROVIDER_META, providerChoices } from './providers.js';
 import { ScopeControl } from './ScopeControl.js';
 import { useKeyCheck } from './useKeyCheck.js';
 
 /**
- * Part 1 of a provider setup, shared by onboarding and the settings page: the provider cards, the key with its live
- * check, who uses the connection, its name and, for a gateway, its base URL. `useProviderConnection` holds the draft;
- * the part renders it. Nothing here saves: the caller sends `create()` with the executor that runs on it.
+ * The Connection step's fields, shared by onboarding and the settings page: the key with its live
+ * check, who uses the connection, its name and, for a gateway, its base URL. (The provider cards are
+ * the wizard's Provider step.) `useProviderConnection` holds the draft; the part renders it. Nothing
+ * here saves: the caller sends `create()` with the executor that runs on it.
  */
 export function useProviderConnection(session: Session | null) {
     // Absent (no session yet) is never allowed; the server refuses a token either way.
@@ -79,12 +79,6 @@ export function ProviderConnectionPart({ draft, orgName }: { draft: ProviderConn
     const needsBase = providerRequiresBaseUrl(provider);
     return (
         <>
-            <ProviderCards
-                ids={ids}
-                choices={draft.choices.map((id) => ({ id, ...PROVIDER_META[id] }))}
-                value={provider}
-                onChange={(id) => draft.choose(id as ModelProvider)}
-            />
             {needsBase ? (
                 <ProxyField
                     ids={ids}
