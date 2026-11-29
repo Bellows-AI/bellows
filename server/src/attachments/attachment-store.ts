@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { AttachmentMeta } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
 import { AttachmentUnavailableError } from '../db/attachment-unavailable.js';
 import type { ObjectStore } from '../artifacts/object-store.js';
 import { OBJECT_WRITE_BOUND_MS } from '../db/object-write-fence.js';

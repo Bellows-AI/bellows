@@ -1,4 +1,5 @@
-import type { DateRange, OrganizationMeta, TaskUsageStats, TelemetryStats } from '@factory-ai/core';
+import type { OrganizationMeta, TaskUsageStats, TelemetryStats } from '@factory-ai/core/contract';
+import type { DateRange } from '@factory-ai/core/usage';
 import { usePoll } from './usePoll.js';
 
 export interface TelemetryMeta {

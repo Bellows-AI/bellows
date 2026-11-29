@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core/contract';
 import { zipOf } from './fixtures/files.js';
 import { setRole } from './roles.js';
 import { throughSignIn } from './signin.js';

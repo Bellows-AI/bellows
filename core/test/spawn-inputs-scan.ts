@@ -11,7 +11,7 @@ const { stripComments } = (await import(
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** Where a script named by bare file name (`containerScript('x.cjs')`) lives. */
 const SCRIPT_DIRS = ['driver/src/scripts', 'scripts'];
-/** What `@factory-ai/core` resolves to for a reader: core/dist, which bundles all of core/src. */
+/** What `@factory-ai/core/<entry>` resolves to for a reader: core/dist, which bundles all of core/src. */
 const CORE_ENTRY = 'core/src/';
 const SCRIPT_NAME = /^[\w.-]+\.(?:sh|cjs|mjs)$/;
 const LITERAL = /(['"])((?:\\.|(?!\1)[^\\\n])+)\1/g;
@@ -71,7 +71,7 @@ function namedFrom(file: string): string[] {
     if (found === undefined) {
         const text = stripComments(textOf(file));
         const paths = new Set(stringsOf(text).flatMap((value) => pathsNamedBy(value, file)));
-        if (/from\s+'@factory-ai\/core'/.test(text)) paths.add(CORE_ENTRY); // resolved through core/dist
+        if (/from\s+'@factory-ai\/core\/[\w-]+'/.test(text)) paths.add(CORE_ENTRY); // resolved through core/dist
         found = [...paths];
         named.set(file, found);
     }

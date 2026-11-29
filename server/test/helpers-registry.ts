@@ -1,4 +1,4 @@
-import { modelKeyRequired } from '@factory-ai/core';
+import { modelKeyRequired } from '@factory-ai/core/contract';
 import type { AppConfig } from '../src/config.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';

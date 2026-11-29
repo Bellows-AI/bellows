@@ -1,5 +1,5 @@
 import { Children, type ReactNode } from 'react';
-import type { Tokens, UsageBlock } from '@factory-ai/core';
+import type { Tokens, UsageBlock } from '@factory-ai/core/usage';
 import { TokenFigures } from './TokenFigures.js';
 import { UNASSIGNED_SENTENCES, UNLOCATED_SENTENCE, unresolvedTemporalitySentence } from './usage-format.js';
 

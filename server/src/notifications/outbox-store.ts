@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import type { AdminAction, NotificationEventRow, NotificationKind, SendResult } from '@factory-ai/core';
+import type { AdminAction, NotificationEventRow, NotificationKind, SendResult } from '@factory-ai/core/contract';
 import { backoffAt, MAX_FAILURES, RETRY_CAP_MS } from '../db/outbox-backoff.js';
 import type { SecretStore } from '../secrets/secret-store.js';
 import { readSubscriptionCredential, subscriptionSecretIdentity } from './subscription-credential.js';

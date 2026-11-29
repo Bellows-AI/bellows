@@ -12,7 +12,7 @@ import {
     NO_MODEL_MESSAGE,
     ORG_SCOPE,
     noExecutorMessage,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import {
     type AgentDefault,

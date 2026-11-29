@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { EXECUTOR_TYPES, isModelProvider, MODEL_PROVIDERS, PROVIDER_AGENTS, providerAvailable } from '@factory-ai/core';
+import {
+    EXECUTOR_TYPES,
+    isModelProvider,
+    MODEL_PROVIDERS,
+    PROVIDER_AGENTS,
+    providerAvailable,
+} from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { ModelSetupSave, SelectedExecutorView } from '../src/api/useModelSetup.js';
 import { savedModelChoice } from '../src/model-setup/AgentModelFields.js';

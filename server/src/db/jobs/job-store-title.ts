@@ -6,7 +6,7 @@
  */
 
 import type { JobActionStore } from './job-store-action-types.js';
-import type { TaskTitleOrigin } from '@factory-ai/core';
+import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 import { planLimits } from '../plan-limits.js';

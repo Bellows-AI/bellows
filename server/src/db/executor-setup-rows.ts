@@ -1,5 +1,5 @@
 import type { JSONValue, TransactionSql } from 'postgres';
-import { CLAUDE_CODE, DEFAULT_GATE_FIX_ROUNDS, type ExecutorType } from '@factory-ai/core';
+import { CLAUDE_CODE, DEFAULT_GATE_FIX_ROUNDS, type ExecutorType } from '@factory-ai/core/contract';
 import { assertConnectionSelection } from './executor-connection-selection.js';
 import { ExecutorIdentityError } from './executor-default-store.js';
 import { CLAUDE_MODEL_ENV } from './jobs/job-store-claim-executor.js';

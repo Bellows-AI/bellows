@@ -1,4 +1,4 @@
-import { type ExecutorType, normalizeModelId } from '@factory-ai/core';
+import { type ExecutorType, normalizeModelId } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import { executorTypeLabel } from '../workspace/executors.js';
 import { type ModelSource, modelOptions } from '../workspace/providers.js';

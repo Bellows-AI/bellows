@@ -9,7 +9,7 @@ import {
     ORG_SCOPE,
     RUNNER_MANAGED_KEYS,
     USER_SCOPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { type ConnectionChoices, configOverridesConnection, selectedConnectionError } from './executor-connections.js';
 import { chipConnectionOf, type ChipConnection, normalizedChoices } from './model-catalog.js';
 import { guidedChoiceError, guidedFromConfig, type GuidedChoice } from './executor-guided.js';

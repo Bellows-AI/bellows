@@ -137,7 +137,7 @@ services:
             # core/tsconfig.tsbuildinfo *beside* dist rather than inside it, so that file always
             # comes from the bind mount: shadowing dist alone leaves tsc reading a buildinfo that
             # says the output is current while the directory it names is empty, and it emits
-            # nothing. The server then dies on "Cannot find module @factory-ai/core/dist/index.js",
+            # nothing. The server then dies on "Cannot find module @factory-ai/core/dist/entries/contract.js",
             # which reads as a broken image rather than as a mount. Sharing both keeps the pair
             # consistent, and the emitted JS is platform-independent, so either side can build it.
             - node-modules:/app/node_modules

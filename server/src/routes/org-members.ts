@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES, ROLES, type Role } from '@factory-ai/core';
+import { ERROR_CODES, ROLES, type Role } from '@factory-ai/core/contract';
 import { callerOf } from '../auth/plugin.js';
 import type { GitHubAccount, MembershipReader } from '../auth/membership.js';
 import type { AuthStore } from '../auth/store.js';

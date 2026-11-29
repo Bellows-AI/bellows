@@ -1,4 +1,4 @@
-import type { ExecutorProvider } from '@factory-ai/core';
+import type { ExecutorProvider } from '@factory-ai/core/contract';
 import type { Dispatch, SetStateAction } from 'react';
 import { useKeyCheck } from './useKeyCheck.js';
 import { modelOptions } from '../workspace/providers.js';

@@ -1,4 +1,4 @@
-import type { ModelProvider } from '@factory-ai/core';
+import type { ModelProvider } from '@factory-ai/core/contract';
 import { useEffect, useState } from 'react';
 import { verifyKey } from '../api/useModelSetup.js';
 import { type CheckKind, checkLine, keyRefusal, PROVIDER_META } from '../workspace/providers.js';

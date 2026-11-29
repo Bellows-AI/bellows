@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 import type { GateRunWrite } from '../src/db/jobs/job-store-gate-runs.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';

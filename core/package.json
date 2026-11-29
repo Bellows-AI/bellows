@@ -4,9 +4,21 @@
     "private": true,
     "type": "module",
     "exports": {
-        ".": {
-            "types": "./dist/index.d.ts",
-            "import": "./dist/index.js"
+        "./batch": {
+            "types": "./dist/entries/batch.d.ts",
+            "import": "./dist/entries/batch.js"
+        },
+        "./contract": {
+            "types": "./dist/entries/contract.d.ts",
+            "import": "./dist/entries/contract.js"
+        },
+        "./integrations": {
+            "types": "./dist/entries/integrations.d.ts",
+            "import": "./dist/entries/integrations.js"
+        },
+        "./usage": {
+            "types": "./dist/entries/usage.d.ts",
+            "import": "./dist/entries/usage.js"
         }
     },
     "scripts": {

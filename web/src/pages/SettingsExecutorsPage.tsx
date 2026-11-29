@@ -1,4 +1,4 @@
-import { CLOUD } from '@factory-ai/core';
+import { CLOUD } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type { WorkspaceExecutorFull } from '../api/useWorkspace.js';
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';

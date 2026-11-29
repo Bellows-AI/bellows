@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { TaskTitleOrigin } from '@factory-ai/core';
+import type { TaskTitleOrigin } from '@factory-ai/core/contract';
 import { type AnswerOutcome, postAnswer } from './answer-question.js';
 import { refetchOnVisible } from './usePoll.js';
 import { fetchDepthPages, landRebuild, loadMoreTasksPage, TaskAuthExpired, fetchTaskPage } from './taskPages.js';

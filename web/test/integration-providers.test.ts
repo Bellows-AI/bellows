@@ -5,7 +5,7 @@ import {
     canConnect,
     integrationProvider,
     type IntegrationProvider,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionView } from '../src/api/connections.js';
 import { connectionState, integrationNotice } from '../src/settings/integration-providers.js';

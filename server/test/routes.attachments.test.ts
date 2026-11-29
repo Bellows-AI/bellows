@@ -12,7 +12,7 @@ import {
     MAX_IMAGE_SIDE,
     MAX_REQUEST_BYTES,
     OCTET_STREAM_CONTENT_TYPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildJobFamilyApp } from './harness-job-family.js';

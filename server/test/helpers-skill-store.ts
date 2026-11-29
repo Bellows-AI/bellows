@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isReservedSkillName, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core';
+import { isReservedSkillName, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/integrations';
 import {
     SkillGoneError,
     SkillUnavailableError,

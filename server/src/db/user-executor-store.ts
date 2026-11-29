@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { DEFAULT_GATE_FIX_ROUNDS, ORG_SCOPE, USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
+import { DEFAULT_GATE_FIX_ROUNDS, ORG_SCOPE, USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import { type AgentDefault, type AgentDefaults, agentDefaultMethods } from './agent-default-sql.js';
 import {

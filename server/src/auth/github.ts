@@ -1,5 +1,5 @@
 import type { AuthConfig } from '../config.js';
-import { JSON_CONTENT_TYPE, JSON_HEADERS } from '@factory-ai/core';
+import { JSON_CONTENT_TYPE, JSON_HEADERS } from '@factory-ai/core/contract';
 
 /** What GitHub is asked for, and all it is asked for. */
 export interface GitHubIdentity {

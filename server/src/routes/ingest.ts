@@ -7,7 +7,7 @@ import type { SessionBranchReport, SessionClaimant, TelemetryStore } from '../te
 import { sendFailure } from '../error-handler.js';
 import { storeFor } from './jobs/job-context.js';
 import { SESSION_ID } from './jobs/job-limits.js';
-import { CLAUDE_CODE, CONTENT_TYPE_HEADER, ERROR_CODES, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, CONTENT_TYPE_HEADER, ERROR_CODES, OPENCODE } from '@factory-ai/core/contract';
 
 /**
  * A misconfigured exporter can POST into the same process that serves the SPA, every few

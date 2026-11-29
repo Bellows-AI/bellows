@@ -3,7 +3,7 @@
  * grants (the pool, or named organizations). Split from `plugin.ts`, whose hook calls `enforceWorker` with the
  * matched route pattern and the bearer already read.
  */
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthConfig } from '../config.js';

@@ -1,4 +1,5 @@
-import type { BatchNextAction, BatchPlan, ResolvedBatchPlan, UsageBlock } from '@factory-ai/core';
+import type { BatchNextAction, BatchPlan, ResolvedBatchPlan } from '@factory-ai/core/batch';
+import type { UsageBlock } from '@factory-ai/core/usage';
 
 export const BATCH_DRAFT = 'draft';
 /** The stored freeze flag (`batch_status_ck`, 059): a row is `draft` or `started`, never an end state. */

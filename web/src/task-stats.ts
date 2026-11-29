@@ -1,4 +1,4 @@
-import type { RunUsage, TaskUsage, TokenType, UsageBlock } from '@factory-ai/core';
+import type { RunUsage, TaskUsage, TokenType, UsageBlock } from '@factory-ai/core/usage';
 import type {
     GateActivity,
     GateOutcomeKey,

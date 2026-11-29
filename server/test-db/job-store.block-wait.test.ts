@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { USER_SCOPE } from '@factory-ai/core';
+import { USER_SCOPE } from '@factory-ai/core/contract';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';

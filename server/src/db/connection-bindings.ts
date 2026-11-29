@@ -1,6 +1,6 @@
 import { waitAdvisoryXactLock } from './pool.js';
 import type { Sql, TransactionSql } from 'postgres';
-import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core';
+import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
 import { bindingStanding, type StandingRow } from './binding-standing.js';
 
 /**

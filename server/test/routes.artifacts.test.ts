@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildJobFamilyApp } from './harness-job-family.js';

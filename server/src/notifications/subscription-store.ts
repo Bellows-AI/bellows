@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
-import type { NotificationKind } from '@factory-ai/core';
+import type { NotificationKind } from '@factory-ai/core/contract';
 import {
     type CreatedEnvSecret,
     createEnvSecrets,

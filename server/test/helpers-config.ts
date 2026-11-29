@@ -1,4 +1,4 @@
-import type { TelemetryInput } from '@factory-ai/core';
+import type { TelemetryInput } from '@factory-ai/core/contract';
 import type { DriverCredentialStore } from '../src/auth/driver-credentials.js';
 import type { AppConfig, AuthConfig } from '../src/config.js';
 import { DEFAULT_REQUEST_LIMITS, DEFAULT_STATEMENT_TIMEOUT_MS } from '../src/config-limits.js';

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { NO_MODEL_MESSAGE, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core/contract';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { createProviderConnectionStore, type ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';

@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, CLOUD, ORG_SCOPE } from '@factory-ai/core';
+import { ADMIN_ROLE, CLOUD, ORG_SCOPE } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import {
     clearOrgDefaultExecutor,

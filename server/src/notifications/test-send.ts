@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { NotificationEvent, NotificationKind, SendResult } from '@factory-ai/core';
+import type { NotificationEvent, NotificationKind, SendResult } from '@factory-ai/core/contract';
 import { untilAborted } from '../db/env-secrets.js';
 import { type ConnectorRegistry, deliver } from './connector.js';
 

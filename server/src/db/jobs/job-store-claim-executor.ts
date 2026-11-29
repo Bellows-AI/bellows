@@ -34,7 +34,7 @@ import {
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type { CreateJobStoreDeps } from './job-store-context.js';
 

@@ -1,4 +1,4 @@
-import { COMMAND_LIMIT } from '@factory-ai/core';
+import { COMMAND_LIMIT } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { COMMAND_REPORT_SEPARATOR, renderFailedGates } from './gate-report.js';
 import { readThreadGateReports } from './jobs/job-store-gate-reports.js';

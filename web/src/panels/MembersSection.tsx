@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, type Role } from '@factory-ai/core/contract';
 import { useCallback, useEffect, useState } from 'react';
 import {
     type Invitations,

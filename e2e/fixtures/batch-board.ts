@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { UNKNOWN_BUCKET, emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core';
+import { UNKNOWN_BUCKET, emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import {
     type BatchRecord,
     type BatchReportView,

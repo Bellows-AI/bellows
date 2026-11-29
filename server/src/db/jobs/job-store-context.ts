@@ -3,9 +3,9 @@
  * the context. It value-imports no slice: a suite builds one context and spreads only the `<slice>Methods` it calls.
  */
 
-import { SELF_HOSTED } from '@factory-ai/core';
+import { SELF_HOSTED } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
-import type { DeploymentMode, ExecutorScope } from '@factory-ai/core';
+import type { DeploymentMode, ExecutorScope } from '@factory-ai/core/contract';
 import type { BellowsConfig } from '../../workspace/bellows.js';
 import type { ServiceSpec } from '../../workspace/bellows-services.js';
 import type { EvidencePolicy } from '../evidence-policy.js';

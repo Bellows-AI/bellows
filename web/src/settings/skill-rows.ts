@@ -1,4 +1,4 @@
-import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core';
+import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
 import type { ConnectionView } from '../api/connections.js';
 import type { CatalogRequirements, CatalogSkill, SkillVersion, StoredSkill } from '../api/skills.js';
 

@@ -1,5 +1,5 @@
-import { emptyBlock } from '@factory-ai/core';
-import type { UsageBlock } from '@factory-ai/core';
+import { emptyBlock } from '@factory-ai/core/usage';
+import type { UsageBlock } from '@factory-ai/core/usage';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CoverageNote, ObservedUsageNote } from '../src/components/usage/CoverageNote.js';

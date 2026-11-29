@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ExecutionEvidence } from '@factory-ai/core';
+import type { ExecutionEvidence } from '@factory-ai/core/usage';
 import { emptyUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { point } from './helpers-usage.js';
 

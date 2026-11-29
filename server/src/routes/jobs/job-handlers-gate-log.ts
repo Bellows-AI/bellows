@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UUID } from '../../identifiers.js';
 import { ArtifactIntegrityError, ArtifactObjectMissingError, GATE_STREAM_PREFIX } from '../../db/artifact-store.js';

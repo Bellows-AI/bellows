@@ -4,7 +4,7 @@ import {
     MODEL_PROVIDERS,
     normalizeModelId,
     providerSupportsAgent,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { catalogModels, modelCatalogOf, normalizedChoices } from '../src/workspace/model-catalog.js';
 

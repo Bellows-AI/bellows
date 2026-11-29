@@ -8,7 +8,7 @@ import type { IdempotencyInput } from './job-store-idempotency.js';
 import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope, ExecutorType } from '@factory-ai/core';
+import type { ExecutorScope, ExecutorType } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
 /** The job and thread transitions the board writes: create, follow up, retry, edit, done, stop, remove, waits, reopen, and the worker-initiated suspend and interrupt. */

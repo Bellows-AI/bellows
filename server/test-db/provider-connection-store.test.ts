@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE } from '@factory-ai/core';
+import { MAX_PROVIDER_CONNECTIONS_PER_SCOPE } from '@factory-ai/core/contract';
 import { EnvSecretError, readConnectionCredential } from '../src/db/provider-connection-secrets.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import {

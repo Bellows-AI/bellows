@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from 'react';
 import { useModelSetup } from '../api/useModelSetup.js';
 import type { Session } from '../api/useSession.js';
 import { StateNote } from '../components/StateNote.js';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { bannerOf, canRotate, ConfiguredView, useConfigured } from './ConfiguredBanner.js';
 import { KeyFormView, useKeyForm } from './KeyForm.js';
 import { RotateView, useRotate } from './RotateKey.js';

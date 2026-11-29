@@ -1,4 +1,4 @@
-import { isSendResult, type NotificationEvent, type SendResult } from '@factory-ai/core';
+import { isSendResult, type NotificationEvent, type SendResult } from '@factory-ai/core/contract';
 
 export type ConfigCheck<C> = { ok: true; config: C } | { ok: false; problems: string[] };
 

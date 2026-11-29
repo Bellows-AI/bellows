@@ -1,12 +1,11 @@
+import { checkoutSkillDirsOf, type ExecutorType } from '@factory-ai/core/contract';
 import {
-    checkoutSkillDirsOf,
     isReservedSkillName,
     resolveSkillCatalog,
     type CatalogEntry,
-    type ExecutorType,
     type Skill,
     type SourceSkill,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from './auth/plugin.js';
 import type { SkillStore } from './db/skill-store.js';

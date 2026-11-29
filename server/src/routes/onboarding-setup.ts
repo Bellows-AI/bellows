@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync } from 'fastify';
 import { callerOf } from '../auth/plugin.js';
 import { SETUP_ACTIONS, SETUP_STEPS, type SetupAction, type SetupStep } from '../auth/setup-store.js';

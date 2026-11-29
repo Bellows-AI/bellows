@@ -25,7 +25,7 @@ import {
     TIMED_OUT_EDITS_PER_BUCKET,
     TIMED_OUT_TOKENS_PER_BUCKET,
 } from './synthetic.js';
-import { CLAUDE_CODE } from '@factory-ai/core';
+import { CLAUDE_CODE } from '@factory-ai/core/contract';
 import { plantUsageSpecimen } from './usage-specimen.js';
 
 /** The specimen's timelines start this many days before the seed ran, inside every default window. */

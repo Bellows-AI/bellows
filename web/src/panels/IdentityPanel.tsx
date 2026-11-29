@@ -1,7 +1,7 @@
 import type { Session } from '../api/useSession.js';
 import { KeyValues } from '../components/KeyValues.js';
 import { taskTime } from '../format.js';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 
 /**
  * The read-only identity section of the settings page, and its first consumer of the extended

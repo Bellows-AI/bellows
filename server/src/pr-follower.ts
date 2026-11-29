@@ -1,5 +1,5 @@
-import { READ_BINDING, sameRepo } from '@factory-ai/core';
-import type { PrFacts } from '@factory-ai/core';
+import { READ_BINDING, sameRepo } from '@factory-ai/core/batch';
+import type { PrFacts } from '@factory-ai/core/batch';
 import { createHash } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ProviderMark } from '../src/components/ProviderMark.js';
-import { INTEGRATION_CATALOG } from '@factory-ai/core';
+import { INTEGRATION_CATALOG } from '@factory-ai/core/integrations';
 
 describe('ProviderMark', () => {
     it.each(INTEGRATION_CATALOG.map((provider) => [provider.id, provider.label] as const))(

@@ -5,7 +5,7 @@
  * of `job-handlers-worker.ts` to keep `handleCreateJob` within the repo's complexity/parameter
  * budget (AGENTS.md).
  */
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { workflowsFor } from './job-context.js';
 import { type ResolvedWorkflow, buildWorkflowSelection } from './job-field-validation.js';

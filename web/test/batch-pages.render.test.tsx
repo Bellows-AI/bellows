@@ -1,4 +1,4 @@
-import { validateBatchPlan, type BatchPlan } from '@factory-ai/core';
+import { validateBatchPlan, type BatchPlan } from '@factory-ai/core/batch';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';

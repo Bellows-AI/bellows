@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DateRange, TaskUsageStats, TelemetryStats } from '@factory-ai/core';
+import type { TaskUsageStats, TelemetryStats } from '@factory-ai/core/contract';
+import type { DateRange } from '@factory-ai/core/usage';
 import type { RangeSelection, ScopeSelection } from '../src/components/RangeSelector.js';
 import type { StatsPayload } from '../src/api/useStats.js';
 import {

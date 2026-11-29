@@ -5,7 +5,7 @@ import {
     isModelProvider,
     type ModelProvider,
     OPENCODE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type {
     ModelScopeView,

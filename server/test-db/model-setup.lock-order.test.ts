@@ -1,6 +1,6 @@
 import type { Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { USER_SCOPE } from '@factory-ai/core';
+import { USER_SCOPE } from '@factory-ai/core/contract';
 import { createModelSetupStore, type SetupCommand } from '../src/db/model-setup-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { testSecretStore } from './env-secrets-harness.js';

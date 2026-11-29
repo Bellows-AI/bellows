@@ -1,4 +1,4 @@
-import type { DeploymentMode } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
 import type { ModelSetupView } from '../api/useModelSetup.js';
 import type { WorkspacePayload } from '../api/useWorkspace.js';
 

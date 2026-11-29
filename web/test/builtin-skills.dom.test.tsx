@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';

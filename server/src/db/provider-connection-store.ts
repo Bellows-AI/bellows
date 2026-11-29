@@ -8,7 +8,7 @@ import {
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
     type SelectedConnection,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { waitAdvisoryXactLock } from './pool.js';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import {

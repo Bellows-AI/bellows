@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DeploymentMode } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import { chunkKey } from '../src/artifacts/keys.js';

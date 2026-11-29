@@ -1,4 +1,4 @@
-import { JSON_HEADERS } from '@factory-ai/core';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import { createProviderHttp, MIN_DISPATCH_MS, type ProviderHttp } from '../secrets/provider-http.js';
 import { ProviderFault } from '../secrets/secret-payloads.js';
 import type { UsageKey, UsageRecord } from '../db/commerce-store.js';

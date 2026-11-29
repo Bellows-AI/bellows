@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { notificationEventOf } from '@factory-ai/core';
+import { notificationEventOf } from '@factory-ai/core/contract';
 import type { IdempotencyInput } from '../src/db/jobs/job-store-idempotency.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';

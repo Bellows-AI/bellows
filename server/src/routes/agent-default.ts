@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES, EXECUTOR_TYPES, type ExecutorType } from '@factory-ai/core';
+import { ERROR_CODES, EXECUTOR_TYPES, type ExecutorType } from '@factory-ai/core/contract';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';
 import type { AgentDefault, UserExecutorStore } from '../db/user-executor-store.js';

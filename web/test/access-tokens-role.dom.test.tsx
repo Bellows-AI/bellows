@@ -1,4 +1,4 @@
-import { MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AccountPage } from '../src/pages/AccountPage.js';

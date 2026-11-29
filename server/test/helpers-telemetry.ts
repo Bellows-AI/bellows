@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { rollupsFromFacts, type JobRun, type TelemetryInput } from '@factory-ai/core';
+import type { JobRun, TelemetryInput } from '@factory-ai/core/contract';
+import { rollupsFromFacts } from '@factory-ai/core/usage';
 import type { TaskFacts, TelemetryClient, TelemetryFetch, TelemetryHealth } from '../src/telemetry/client.js';
 import { emptyUsageFacts, factsForTask, taskOfJob } from '../src/db/usage-facts.js';
 import type { UsageFacts } from '../src/db/usage-facts.js';

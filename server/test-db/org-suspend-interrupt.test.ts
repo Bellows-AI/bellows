@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { DeploymentMode } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
 import { type AuthStore, createAuthStore } from '../src/auth/store.js';
 import { UNINSTALL_DELETE_WINDOW_DAYS } from '../src/db/org-status.js';
 import type { PlanLimits } from '../src/db/plan-limits.js';

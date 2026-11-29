@@ -9,7 +9,7 @@ import {
     useRef,
     useState,
 } from 'react';
-import type { AttachmentMeta, ExecutorScope } from '@factory-ai/core';
+import type { AttachmentMeta, ExecutorScope } from '@factory-ai/core/contract';
 import type { Session } from './api/useSession.js';
 import type { freshWorkflowDraft } from './task-composer.js';
 

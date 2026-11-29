@@ -1,4 +1,4 @@
-import { CLOUD, type DeploymentMode } from '@factory-ai/core';
+import { CLOUD, type DeploymentMode } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { LIST_LIMIT, type ObjectStore } from '../artifacts/object-store.js';
 import { startIntervalLoop } from '../interval-loop.js';

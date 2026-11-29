@@ -1,4 +1,4 @@
-import { canConnect, integrationProvider } from '@factory-ai/core';
+import { canConnect, integrationProvider } from '@factory-ai/core/integrations';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { deleteConnection, type ConnectionView, type StartAuthorizationInput } from '../api/connections.js';

@@ -1,5 +1,5 @@
-import { ADMIN_ROLE, CLAUDE_CODE, type DeploymentMode, type Role } from '@factory-ai/core';
-import type { ProviderConnectionMeta, ProviderConnectionModels } from '@factory-ai/core';
+import { ADMIN_ROLE, CLAUDE_CODE, type DeploymentMode, type Role } from '@factory-ai/core/contract';
+import type { ProviderConnectionMeta, ProviderConnectionModels } from '@factory-ai/core/contract';
 import type { ConnectionView } from '../src/api/connections.js';
 import type { OrgExecutorFull, OrgExecutorInput } from '../src/api/orgExecutors.js';
 import type { SubscriptionScope, SubscriptionView } from '../src/api/notificationSubscriptions.js';

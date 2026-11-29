@@ -1,4 +1,4 @@
-import { ERROR_CODES, subscriptionTokenAllowed } from '@factory-ai/core';
+import { ERROR_CODES, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { createUserResolver, resolveBearer } from '../auth/plugin.js';
 import { apiResourceOf } from '../route-class.js';

@@ -11,7 +11,7 @@
  * node's own prompt text, prior output, env values, or credentials — the whole point is that a
  * workflow or task author cannot supply, append, or interpolate a single byte of this text.
  */
-import { OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core';
+import { OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
 import type { ClaimHelperPlan } from './jobs/job-store-claim-types.js';
 import { COLLECT_HELPER_ID, REPLY_HELPER_ID } from './workflows/workflow-blocks/github-review-reconcile.js';
 import { PROBE_HELPER_ID } from './workflows/workflow-blocks/merge-conflict-autofix.js';

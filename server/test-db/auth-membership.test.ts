@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';

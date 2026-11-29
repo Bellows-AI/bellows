@@ -1,4 +1,4 @@
-import { createJiraIntegration, type FetchLike, JIRA_OPERATIONS, runOperation } from '@factory-ai/core';
+import { createJiraIntegration, type FetchLike, JIRA_OPERATIONS, runOperation } from '@factory-ai/core/integrations';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConnectionStore } from '../src/db/connection-store.js';
 import { recoverIntegrations } from '../src/integrations/integration-recovery.js';

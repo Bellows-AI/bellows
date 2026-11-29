@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ExecutorScope, ProviderConnectionMeta } from '@factory-ai/core';
+import type { ExecutorScope, ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { useConnectionModels, useProviderConnections } from '../api/useProviderConnections.js';
 import { connectionOptions, modelNeedsReselection } from '../workspace/executor-connections.js';
 import { type ExecutorDraft, parseExecutorConfig, withModel } from '../workspace/executors.js';

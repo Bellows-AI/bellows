@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
+import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
 import { testOrg } from './fixtures-accounts.js';

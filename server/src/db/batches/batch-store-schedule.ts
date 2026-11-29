@@ -24,7 +24,7 @@ import {
     TASK_SUCCEEDED,
     VERIFY_PASSED,
     type ScheduleDecision,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import type { Sql, TransactionSql } from 'postgres';
 import { judgeGates } from './batch-store-gates.js';
 import {

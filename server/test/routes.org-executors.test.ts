@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core';
+import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core/contract';
 import { buildExecutorsApp } from './harness-settings.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { AppConfig } from '../src/config.js';

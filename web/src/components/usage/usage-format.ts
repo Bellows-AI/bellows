@@ -1,5 +1,5 @@
-import type { TokenType, Tokens, UnassignedReason, UsagePrecision, UsageRow } from '@factory-ai/core';
-import { UNKNOWN_BUCKET, inputTokens } from '@factory-ai/core';
+import type { TokenType, Tokens, UnassignedReason, UsagePrecision, UsageRow } from '@factory-ai/core/usage';
+import { UNKNOWN_BUCKET, inputTokens } from '@factory-ai/core/usage';
 
 /**
  * The dashboard's headline sum: total input plus output, always shown beside its two parts.

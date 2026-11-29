@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES } from '@factory-ai/core';
+import { MAX_FILES_PER_REQUEST, MAX_REQUEST_BYTES } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AttachmentRefusedError } from '../src/db/jobs/job-store-attachments.js';

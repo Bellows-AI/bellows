@@ -9,7 +9,7 @@ import {
     type SkillRequirements,
     SKILL_NAME,
     SKILL_NAME_LIMIT,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 import { parseRepoSkillFrontmatter } from '../github/skill-read.js';
 
 /**

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NotificationEventRow, SendResult } from '@factory-ai/core';
+import type { NotificationEventRow, SendResult } from '@factory-ai/core/contract';
 import { createConnectorRegistry } from '../src/notifications/connector.js';
 import { createNotificationDeliverer, startNotificationDelivery } from '../src/notifications/delivery-loop.js';
 import { productionConnectors } from '../src/notifications/registry.js';

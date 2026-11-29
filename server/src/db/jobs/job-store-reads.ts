@@ -27,7 +27,7 @@ import { abortableSleep } from '../../abortable-sleep.js';
 import { questionsOfJobs } from './job-store-questions.js';
 import { type TaskCursor, decodeCursor, encodeCursor } from '../task-summary.js';
 import { terminalFragment, doneFragment } from './job-store-sql-fragments.js';
-import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core';
+import type { ExecutorScope, TaskTitleOrigin, UserRef } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 
 /** The reads: a job, a thread, the task list, the settle wait, and the scopes artifacts and restore resolve against. */

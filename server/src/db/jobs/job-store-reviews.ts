@@ -9,7 +9,7 @@
  * removal all reach the reviews (`job-store-thread-actions.ts`, `job-store-run-control.ts`, `job-store-worker.ts`).
  */
 
-import { OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core';
+import { OBJECTIVE_MODE, USER_SCOPE, type JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';

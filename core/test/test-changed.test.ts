@@ -16,6 +16,7 @@ interface PlanInput {
     namedBy: (names: string[]) => string[];
     namedInSource: (names: string[]) => string[];
     importers: (files: string[]) => string[];
+    coreImporters?: (files: string[]) => string[];
 }
 const SCRIPT = new URL('../../scripts/test-changed.mjs', import.meta.url).href;
 interface DbPlanInput {
@@ -209,6 +210,104 @@ describe('test:changed plan', () => {
 
     it('plans only the graph step for an empty change', () => {
         expect(vitestArgs(run([]))).toHaveLength(1);
+    });
+});
+
+describe('a changed core module selects the consumers of its entry', () => {
+    const tree = {
+        'core/src/entries/batch.ts': `export * from '../batch-plan.js';`,
+        'core/src/entries/contract.ts': `export * from '../roles.js';`,
+        'core/src/batch-plan.ts': 'export const plan = 1;',
+        'core/src/roles.ts': 'export const ADMIN_ROLE = 1;',
+        'core/src/orphan.ts': 'export const orphan = 1;',
+        'web/src/batch-panel.ts': `import { plan } from '@factory-ai/core/batch';`,
+        'web/src/roles-panel.ts': `import { ADMIN_ROLE } from '@factory-ai/core/contract';`,
+        'web/src/types-only.ts': `import type { plan } from '@factory-ai/core/batch';`,
+        'web/test/batch-panel.test.tsx': `import '../src/batch-panel.js';`,
+        'web/test/roles-panel.test.tsx': `import '../src/roles-panel.js';`,
+        'web/test/types-only.test.tsx': `import '../src/types-only.js';`,
+        'server/test/batch.test.ts': `import { plan } from '@factory-ai/core/batch';`,
+        'server/test/roles.test.ts': `import { ADMIN_ROLE } from '@factory-ai/core/contract';`,
+    };
+    const planFor = (changed: string[]) =>
+        run(changed, {
+            importers: reverseImports(tree),
+            coreImporters: reverseImports(tree, { valueOnly: true }),
+        });
+    const selected = (steps: Step[]) => vitestArgs(steps).flat();
+
+    it('resolves a core entry specifier to the entry file, and follows the entry to its modules', () => {
+        const importers = reverseImports(tree);
+        expect(importers(['core/src/entries/batch.ts']).sort()).toEqual([
+            'server/test/batch.test.ts',
+            'web/src/batch-panel.ts',
+            'web/src/types-only.ts',
+            'web/test/batch-panel.test.tsx',
+            'web/test/types-only.test.tsx',
+        ]);
+        expect(importers(['core/src/batch-plan.ts'])).toContain('web/src/batch-panel.ts');
+    });
+
+    it('runs only the importers of the batch entry for a batch-only module, never widening a package', () => {
+        const steps = planFor(['core/src/batch-plan.ts']);
+        expect(steps[0]?.run).toEqual(['npm', 'run', 'build', '-w', 'core']);
+        expect(steps.some((step) => step.label.startsWith('core changed') || step.label.startsWith('widened'))).toBe(
+            false
+        );
+        const paths = selected(steps);
+        expect(paths).toContain('server/test/batch.test.ts');
+        expect(paths).toContain('web/test/batch-panel.test.tsx');
+        expect(paths).not.toContain('web/test/roles-panel.test.tsx');
+        expect(paths).not.toContain('server/test/roles.test.ts');
+        // A type-only importer never loads the module under test, so it does not run.
+        expect(paths).not.toContain('web/test/types-only.test.tsx');
+        const graph = vitestArgs(steps).find((args) => args.includes('--changed')) ?? [];
+        expect(projects(graph)).toEqual(expect.arrayContaining(['server', 'web', 'dom']));
+    });
+
+    it('selects the consumers of the entry that exports the changed file, and no other entry', () => {
+        const paths = selected(planFor(['core/src/roles.ts']));
+        expect(paths).toContain('server/test/roles.test.ts');
+        expect(paths).toContain('web/test/roles-panel.test.tsx');
+        expect(paths).not.toContain('server/test/batch.test.ts');
+    });
+
+    it('fails open: a core file that no entry reaches widens to every consumer', () => {
+        const steps = planFor(['core/src/orphan.ts']);
+        const widened = steps.find((step) => step.label.startsWith('core changed'));
+        expect(projects(widened?.vitest ?? [])).toEqual(['server', 'web', 'dom']);
+        expect(widened?.label).toContain('core/src/orphan.ts: in no core entry');
+    });
+
+    it('fails open for a core file that is not TypeScript', () => {
+        const steps = planFor(['core/src/data.json']);
+        expect(steps.some((step) => step.label.startsWith(WIDENED))).toBe(true);
+    });
+
+    it('selects the DB suites that import the entry, not the whole DB suite, for a batch-only module', () => {
+        const dbTree = {
+            ...tree,
+            'server/test-db/batch-store.test.ts': `import { plan } from '@factory-ai/core/batch';`,
+        };
+        const result = planDb({
+            changed: ['core/src/batch-plan.ts'],
+            dbTests: ['server/test-db/batch-store.test.ts', 'server/test-db/other.test.ts'],
+            namedByDb: none,
+            namedInSource: none,
+            importers: reverseImports(dbTree, { valueOnly: true }),
+        });
+        expect(result).toEqual({ tests: ['server/test-db/batch-store.test.ts'] });
+    });
+
+    it('runs the whole DB suite for a core file that no entry reaches', () => {
+        const result = planDb({
+            changed: ['core/src/orphan.ts'],
+            dbTests: ['server/test-db/batch-store.test.ts'],
+            namedByDb: none,
+            namedInSource: none,
+            importers: reverseImports(tree, { valueOnly: true }),
+        });
+        expect(result).toHaveProperty('full');
     });
 });
 

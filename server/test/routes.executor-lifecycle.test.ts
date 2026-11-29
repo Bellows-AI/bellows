@@ -1,4 +1,4 @@
-import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core';
+import { executorMissingMessage, noExecutorMessage } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { buildExecutorLifecycleApp } from './harness-settings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';

@@ -1,4 +1,4 @@
-import { MAX_SKILL_FILE_BYTES } from '@factory-ai/core';
+import { MAX_SKILL_FILE_BYTES } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 import { buildSkillsApp } from './harness-settings.js';
 import { createRepoSource } from '../src/github/repo-source.js';

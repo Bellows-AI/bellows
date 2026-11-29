@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import { bad } from '../helpers.js';
 import { parseConnectionIds } from '../../connection-ids.js';

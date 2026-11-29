@@ -11,7 +11,7 @@
  * The counters live in memory and do no I/O, so there is no inconclusive answer to fail open or closed on: a fault
  * in the limiter throws, and Fastify answers that one request 500.
  */
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { AppConfig } from '../config.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';

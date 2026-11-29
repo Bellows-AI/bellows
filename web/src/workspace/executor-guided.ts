@@ -8,7 +8,7 @@ import {
     ENV_NAME,
     guidedExecutorConfig,
     OPENAI_COMPATIBLE_NPM,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { ProviderMeta } from './providers.js';
 import { PROVIDER_META } from './providers.js';
 

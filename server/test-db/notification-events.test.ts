@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { notificationEventOf } from '@factory-ai/core';
+import { notificationEventOf } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';

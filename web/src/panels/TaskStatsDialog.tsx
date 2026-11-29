@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import type { UsageBlock } from '@factory-ai/core';
+import type { UsageBlock } from '@factory-ai/core/usage';
 import type { GateActivity, PrActivity } from '../api/useJobActivity.js';
 import { PulseChart } from '../charts/PulseChart.js';
 import { runDuration } from '../format.js';

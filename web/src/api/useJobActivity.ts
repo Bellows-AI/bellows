@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { TaskUsage, Tokens, UsageBlock } from '@factory-ai/core';
+import type { TaskUsage, Tokens, UsageBlock } from '@factory-ai/core/usage';
 import type { Job } from './useJobs.js';
 import { request } from './request.js';
 

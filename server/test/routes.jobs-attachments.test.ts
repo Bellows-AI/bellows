@@ -1,5 +1,5 @@
-import type { AttachmentMeta } from '@factory-ai/core';
-import { MAX_FILES_PER_REQUEST } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
+import { MAX_FILES_PER_REQUEST } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { AttachmentRefusedError } from '../src/db/jobs/job-store-attachments.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';

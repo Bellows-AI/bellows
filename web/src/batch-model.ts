@@ -9,7 +9,6 @@ import {
     DEFAULT_BATCH_POLICY,
     isAccepted,
     isRetryable,
-    ORG_SCOPE,
     TASK_CANCELLED,
     TASK_FAILED,
     TASK_NO_PR,
@@ -27,8 +26,9 @@ import {
     type BatchStage,
     type BatchTarget,
     type BatchTask,
-    type UsageBlock,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
+import { ORG_SCOPE } from '@factory-ai/core/contract';
+import type { UsageBlock } from '@factory-ai/core/usage';
 
 /**
  * The batch pages' pure model: the draft's immutable edits, what a started batch's tasks mean to a

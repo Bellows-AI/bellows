@@ -11,7 +11,7 @@
  * instead of silently doing nothing.
  */
 
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 
 /** The size cap of a definition, in JSON characters — the same body-limit discipline as commands. */
 export const DEFINITION_LIMIT = 16_384;

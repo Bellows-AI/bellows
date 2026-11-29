@@ -1,4 +1,4 @@
-import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
+import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type {

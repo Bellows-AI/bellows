@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { OBJECTIVE_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';

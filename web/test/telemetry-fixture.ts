@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { TelemetryInput, TelemetryStats, UserRef } from '@factory-ai/core/contract';
 import {
     reduceUsage,
     rollupsFromFacts,
@@ -7,12 +8,9 @@ import {
     telemetryStats,
     usageRangeOf,
     type DateRange,
-    type TelemetryInput,
-    type TelemetryStats,
     type UsageInput,
     type UsageReport,
-    type UserRef,
-} from '@factory-ai/core';
+} from '@factory-ai/core/usage';
 
 /**
  * The committed synthetic usage facts, reduced the way the server does at read time: session

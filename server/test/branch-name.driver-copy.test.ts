@@ -1,4 +1,4 @@
-import { isBranchName } from '@factory-ai/core';
+import { isBranchName } from '@factory-ai/core/batch';
 import { describe, expect, it } from 'vitest';
 import { isBranchName as driverRule } from '../../driver/src/publish/publish-base.js';
 

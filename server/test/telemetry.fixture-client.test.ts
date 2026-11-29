@@ -1,4 +1,4 @@
-import { reduceUsage } from '@factory-ai/core';
+import { reduceUsage } from '@factory-ai/core/usage';
 import { describe, expect, it } from 'vitest';
 import { createFixtureTelemetryClient, createNullTelemetryClient } from '../src/telemetry/fixture-client.js';
 

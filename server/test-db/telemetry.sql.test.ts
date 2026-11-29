@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { reduceUsage, telemetryStats, type TokenType } from '@factory-ai/core';
+import { reduceUsage, telemetryStats, type TokenType } from '@factory-ai/core/usage';
 import type { TelemetryFetch } from '../src/telemetry/client.js';
 import { migrate } from '../src/db/migrate.js';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';

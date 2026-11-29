@@ -1,4 +1,4 @@
-import type { Role } from '@factory-ai/core';
+import type { Role } from '@factory-ai/core/contract';
 import { request } from './request.js';
 
 /**

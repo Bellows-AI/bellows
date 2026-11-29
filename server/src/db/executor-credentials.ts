@@ -1,4 +1,4 @@
-import { ENV_SUBSTITUTION, isCredentialKey, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core';
+import { ENV_SUBSTITUTION, isCredentialKey, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import type {
     SecretDiagnostic,

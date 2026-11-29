@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { emptyBlock, NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core/contract';
+import { emptyBlock } from '@factory-ai/core/usage';
 import { buildBatchesApp } from './harness-settings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';

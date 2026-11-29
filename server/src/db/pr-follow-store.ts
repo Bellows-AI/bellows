@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { nextObservationDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core';
+import { nextObservationDelayMs, OBSERVE_INTERVAL_MS, type ReadErrorKind } from '@factory-ai/core/batch';
 import type { Sql, TransactionSql } from 'postgres';
 import { OBSERVATION_LEASE_MS } from './batches/batch-store-observation.js';
 

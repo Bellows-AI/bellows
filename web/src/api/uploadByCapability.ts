@@ -1,4 +1,4 @@
-import { ATTACHMENT_NAME_HEADER, CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { ATTACHMENT_NAME_HEADER, CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 
 /** The attachment the board stored; the rest of its metadata is the agent's to read. */
 export interface UploadedAttachment {

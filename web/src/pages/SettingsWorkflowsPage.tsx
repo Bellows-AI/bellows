@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useWorkflowsManagement } from '../api/useWorkflows.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { useSettingsPage } from './SettingsLayout.js';

@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, isModelProvider, type ModelProvider } from '@factory-ai/core';
+import { ADMIN_ROLE, isModelProvider, type ModelProvider } from '@factory-ai/core/contract';
 import { useState } from 'react';
 import type { ModelScopeView, SetupScope, UseModelSetup } from '../api/useModelSetup.js';
 import type { Session } from '../api/useSession.js';

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { runOperation } from '@factory-ai/core';
+import { runOperation } from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 import {
     FAKE_TOKEN,

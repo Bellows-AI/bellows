@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AttachmentMeta } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
 import { Icon } from '../components/Icon.js';
 import type { DraftAttachment } from '../composer-draft.js';
 import { sizeLabel } from '../format.js';

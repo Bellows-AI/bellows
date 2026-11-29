@@ -8,7 +8,7 @@ import type {
     JobMode,
     TaskTitleOrigin,
     UserRef,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { PublicationState } from '../pr-lifecycle-store.js';
 import type { JobQuestion } from './job-store-questions.js';
 

@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
 import type { GcsTokenProvider } from './gcs-credentials.js';
 import { LIST_LIMIT, type ObjectStore, type PutResult } from './object-store.js';
 

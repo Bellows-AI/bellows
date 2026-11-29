@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Sql, TransactionSql } from 'postgres';
-import { reduceUsage, type TokenType, type Tokens, type UsageReport } from '@factory-ai/core';
+import { reduceUsage, type TokenType, type Tokens, type UsageReport } from '@factory-ai/core/usage';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../src/telemetry/run-activity.js';
 import { readGlobalReconciliation, readUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';

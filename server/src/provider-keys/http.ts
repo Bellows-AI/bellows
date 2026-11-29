@@ -1,5 +1,5 @@
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core';
+import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { openPinnedGet, PinError, pinnedAddress, type Resolve } from '../net/pinned-request.js';
 
 /**

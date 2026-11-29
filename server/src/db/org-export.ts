@@ -1,4 +1,4 @@
-import { isCredentialKey, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core';
+import { isCredentialKey, STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import type { ObjectStore } from '../artifacts/object-store.js';
 import { TAR_END, tarFile } from '../tar.js';

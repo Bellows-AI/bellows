@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { writeSection } from './gate-report.mjs';
 import { inputMatches, stripComments } from './spawn-inputs.mjs';
-import { importEdges, relativeCandidates } from './import-edges.mjs';
+import { coreEntryOf, importEdges, isCoreEntry, relativeCandidates } from './import-edges.mjs';
 
 const DEFAULT_BASE = 'origin/main';
 /** The label prefix of the plan step that runs every project. */
@@ -20,8 +20,10 @@ const SPAWN_PROJECT = 'spawn';
 /** The spawn-inputs manifest, and the test that pins it against the tree. */
 const SPAWN_INPUTS_FILE = 'vitest.spawn-inputs.json';
 const SPAWN_INPUTS_TEST = 'core/test/spawn-inputs.test.ts';
-// Packages whose in-process suites import `@factory-ai/core` from `core/dist`.
+// Packages whose in-process suites import `@factory-ai/core/<entry>` from `core/dist`. A core file that no entry
+// reaches cannot be narrowed to its importers: it widens to all of them.
 const CORE_CONSUMERS = ['server', 'web', 'dom'];
+const CORE_SRC = 'core/src/';
 const UNIT_TEST = /^(core|server|web|driver|cli)\/test\/.*\.test\.tsx?$/;
 const TEST_TREE = /^(core|server|web|driver|cli)\/test\//;
 // Names too common for a source to be said to load them, and files every package builds from or
@@ -73,8 +75,10 @@ const DB_FULL = [
     [(file) => file.startsWith('server/migrations/'), 'a migration'],
     [(file) => file === 'vitest.db.config.ts' || DB_SETUP.includes(file), 'the DB suite setup'],
     [(file) => SHARED_NAME.test(baseName(file)), 'shared by every package'],
-    [(file) => file.startsWith('core/src/'), 'server imports core/dist, which no import graph sees'],
 ];
+
+/** Whether `file` is, or is value-imported (through `loaders`) by, a `core/src/entries` file. */
+const reachesCoreEntry = (file, loaders) => isCoreEntry(file) || loaders.some(isCoreEntry);
 
 const projectArgs = (projects) => projects.flatMap((name) => ['--project', name]);
 const baseName = (file) => file.slice(file.lastIndexOf('/') + 1);
@@ -88,10 +92,13 @@ const baseName = (file) => file.slice(file.lastIndexOf('/') + 1);
  * - `spawnInputs`: `{ suite: [path or glob] }` (`vitest.spawn-inputs.json`). A suite it lists runs when a declared
  *   input or the suite itself changed, and in no other step; omitted, spawn suites follow the graph and name rules.
  * - `importers(files)`: every file that imports one of `files`, directly or through others.
+ * - `coreImporters(files)`: as `importers`, over value imports only (default `importers`): the files that load
+ *   a core file at run time, through `@factory-ai/core/<entry>` too. A core file reaching no entry is in no
+ *   consumer's graph, so it widens to every consumer of `core/dist`.
  * - `namedInSource(names)`: source files (outside every `test/` directory) that mention any of `names`.
  * - `namedBy(names)`: files under a `test/` directory that mention any of `names`.
  */
-export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, namedInSource, importers }) {
+export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, namedInSource, importers, coreImporters = importers }) {
     const spawning = new Set(spawn);
     const manifest = Object.entries(spawnInputs ?? {});
     const manifested = new Set(manifest.map(([suite]) => suite));
@@ -157,7 +164,17 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
 
     if (spawnInputs && reached.size > 0) named.add(SPAWN_INPUTS_TEST); // a helper that adds a read is pinned here
 
-    const coreChanged = changed.some((file) => file.startsWith('core/src/'));
+    const coreChanged = changed.some((file) => file.startsWith(CORE_SRC));
+    const coreUnmapped = [];
+    for (const file of changed.filter((name) => name.startsWith(CORE_SRC))) {
+        const loaders = GRAPH_FILE.test(file) ? coreImporters([file]) : [];
+        if (!reachesCoreEntry(file, loaders)) {
+            coreUnmapped.push(`${file}: in no core entry, so no consumer's import graph reaches it`);
+            continue;
+        }
+        // Suites outside core load core/dist, which vitest's own graph never follows: name them here.
+        for (const loader of loaders) if (UNIT_TEST.test(loader) && !loader.startsWith('core/')) named.add(loader);
+    }
     const steps = [];
     const build = { label: 'build core (server and web import core/dist)', run: ['npm', 'run', 'build', '-w', 'core'] };
     if (wide.has('all')) {
@@ -167,16 +184,16 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
         });
         return steps;
     }
-    const covered = new Set(coreChanged ? CORE_CONSUMERS : []);
+    const covered = new Set(coreUnmapped.length > 0 ? CORE_CONSUMERS : []);
     for (const pkg of wide.keys()) {
         covered.add(pkg);
         if (pkg === 'web') covered.add('dom');
     }
     if (coreChanged) steps.push(build);
     if (covered.size > 0) {
-        const why = [...wide.values()].flat();
+        const why = [...coreUnmapped, ...[...wide.values()].flat()];
         steps.push({
-            label: `${coreChanged ? 'core changed (server and web import core/dist)' : 'widened'}${why.length > 0 ? `: ${why.join('; ')}` : ''}`,
+            label: `${coreUnmapped.length > 0 ? 'core changed (server and web import core/dist)' : 'widened'}${why.length > 0 ? `: ${why.join('; ')}` : ''}`,
             vitest: ['run', ...projectArgs([...covered])],
         });
         // The spawn tier is in no package project: its suites of a covered package run too.
@@ -271,6 +288,9 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
     for (const file of changed) {
         const rule = DB_FULL.find(([matches]) => matches(file));
         if (rule) full.push(`${file}: ${rule[1]}`);
+        if (file.startsWith(CORE_SRC) && !reachesCoreEntry(file, GRAPH_FILE.test(file) ? importers([file]) : [])) {
+            full.push(`${file}: in no core entry, so no import graph reaches it from the DB suites`);
+        }
         if (full.length > 0) continue;
         if (isDbTest.has(file)) tests.add(file);
         else if (GRAPH_FILE.test(file)) reach([file]);
@@ -293,7 +313,10 @@ export function reverseImports(texts, { valueOnly = false } = {}) {
     const importedBy = new Map();
     for (const [file, text] of Object.entries(texts)) {
         for (const { specifier, typeOnly } of importEdges(file, text, { runtime: valueOnly })) {
-            if (!specifier.startsWith('.') || (valueOnly && typeOnly)) continue;
+            if (valueOnly && typeOnly) continue;
+            const entry = coreEntryOf(specifier);
+            if (entry !== undefined && paths.has(entry)) importedBy.set(entry, [...(importedBy.get(entry) ?? []), file]);
+            if (!specifier.startsWith('.')) continue;
             for (const candidate of relativeCandidates(file, specifier)) {
                 if (paths.has(candidate)) importedBy.set(candidate, [...(importedBy.get(candidate) ?? []), file]);
             }
@@ -441,7 +464,7 @@ function main(argv) {
               }),
               passthrough
           )
-        : plan({ base: mergeBase, changed, added, spawn, spawnInputs: loadSpawnInputs(), namedBy, namedInSource, importers });
+        : plan({ base: mergeBase, changed, added, spawn, spawnInputs: loadSpawnInputs(), namedBy, namedInSource, importers, coreImporters: reverseImports(texts, { valueOnly: true }) });
     if (show) {
         process.stdout.write(`${JSON.stringify({ changed, steps }, null, 2)}\n`);
         return 0;

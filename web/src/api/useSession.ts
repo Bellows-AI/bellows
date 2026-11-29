@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, type DeploymentMode, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, type DeploymentMode, type Role } from '@factory-ai/core/contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request } from './request.js';
 import { reportUnauthenticated, subscribeUnauthenticated } from './unauthenticated.js';

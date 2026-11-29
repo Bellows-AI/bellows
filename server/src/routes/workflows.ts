@@ -7,7 +7,7 @@ import { blockCatalog } from '../db/workflows/workflow-blocks/index.js';
 import { bad, body } from './helpers.js';
 import { repoReason } from '../repo-label.js';
 import { resolveCallerRoute } from './route-guards.js';
-import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 
 export interface WorkflowRouteDeps {
     /**

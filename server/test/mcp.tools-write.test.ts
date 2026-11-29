@@ -1,7 +1,7 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE } from '@factory-ai/core/contract';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';

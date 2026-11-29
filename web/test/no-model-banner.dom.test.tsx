@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DeploymentMode } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
 import type { ModelSetupView } from '../src/api/useModelSetup.js';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { useModelSetup } from '../src/api/useModelSetup.js';

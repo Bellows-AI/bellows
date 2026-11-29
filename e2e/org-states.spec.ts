@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, type Role } from '@factory-ai/core/contract';
 import { ENV_ADMIN_NOTE } from '../web/src/panels/EnvVarsSection.js';
 import { MEMBER_NOTE, NO_SUBSCRIPTIONS_NOTE } from '../web/src/panels/NotificationSubscriptionsPanel.js';
 import { FORBIDDEN, useTheme, watchConsole } from './page-health.js';

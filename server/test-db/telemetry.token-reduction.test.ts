@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { reduceTokenObservations, type TokenObservation, type TokenType } from '@factory-ai/core';
+import { reduceTokenObservations, type TokenObservation, type TokenType } from '@factory-ai/core/usage';
 import { migrate } from '../src/db/migrate.js';
 import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';

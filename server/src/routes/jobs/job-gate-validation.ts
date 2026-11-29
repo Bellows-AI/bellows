@@ -1,4 +1,4 @@
-import { parseGateResult } from '@factory-ai/core';
+import { parseGateResult } from '@factory-ai/core/contract';
 import type { GateReport } from '../../db/jobs/job-store-job-types.js';
 import { UUID } from '../../identifiers.js';
 import { body } from '../helpers.js';

@@ -1,4 +1,4 @@
-import { type NotificationEvent, notificationEventOf } from '@factory-ai/core';
+import { type NotificationEvent, notificationEventOf } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { createConnectorRegistry, deliver } from '../src/notifications/connector.js';
 import { fakeConnector } from './notifications-fake-connector.js';

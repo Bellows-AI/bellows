@@ -9,7 +9,7 @@ import {
     USER_SCOPE,
     type ExecutorScope,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { isBridged } from '../bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';

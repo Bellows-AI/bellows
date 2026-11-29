@@ -3,7 +3,6 @@ import {
     assessPullRequest,
     errorFingerprint,
     GATE_OPEN,
-    HOUR,
     isTransientReadError,
     MERGEABLE_UNKNOWN,
     nextObservationDelayMs,
@@ -17,7 +16,8 @@ import {
     type CheckEvidence,
     type PrFacts,
     type ReadErrorKind,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
+import { HOUR } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { BATCH_ROW_STARTED } from './batch-store-types.js';
 

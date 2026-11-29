@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { CORE_INDEX, CORE_PACKAGE, importEdges, relativeCandidates } from './import-edges.mjs';
+import { coreEntryOf, importEdges, relativeCandidates } from './import-edges.mjs';
 
 export const PACKAGES = ['core', 'server', 'web', 'driver', 'cli'];
 const GRAPH_FILE = /\.(ts|tsx)$/;
@@ -30,8 +30,8 @@ const summarize = (counts) => {
 };
 
 /**
- * The value-import graph over `texts` ({ path: source }). `@factory-ai/core` resolves to `core/src/index.ts`:
- * the `core/dist` coupling `scripts/test-changed.mjs` models, followed through the index's re-exports.
+ * The value-import graph over `texts` ({ path: source }). `@factory-ai/core/<entry>` resolves to `core/src/entries/<entry>.ts`:
+ * the `core/dist` coupling `scripts/test-changed.mjs` models, followed through the entry's re-exports.
  * `importers` maps a file to the files that import it by value.
  */
 export function buildGraph(texts) {
@@ -42,8 +42,10 @@ export function buildGraph(texts) {
         const targets = new Set();
         for (const { specifier, typeOnly } of importEdges(file, text, { runtime: true })) {
             if (typeOnly) continue;
-            if (specifier === CORE_PACKAGE && paths.has(CORE_INDEX)) targets.add(CORE_INDEX);
-            else if (specifier.startsWith('.')) {
+            const entry = coreEntryOf(specifier);
+            if (entry !== undefined) {
+                if (paths.has(entry)) targets.add(entry);
+            } else if (specifier.startsWith('.')) {
                 for (const candidate of relativeCandidates(file, specifier)) if (paths.has(candidate)) targets.add(candidate);
             }
         }

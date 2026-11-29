@@ -4,9 +4,15 @@
 import { posix } from 'node:path';
 import ts from 'typescript';
 
-/** The specifier a bare `@factory-ai/core` import resolves to: `server` and `web` load it from `core/dist`. */
+/** `server` and `web` load `@factory-ai/core/<entry>` from `core/dist`; each entry is a file in `core/src/entries`. */
 export const CORE_PACKAGE = '@factory-ai/core';
-export const CORE_INDEX = 'core/src/index.ts';
+const CORE_ENTRIES = 'core/src/entries/';
+
+/** The source file a `@factory-ai/core/<entry>` specifier resolves to, or undefined for any other specifier. */
+export const coreEntryOf = (specifier) =>
+    specifier.startsWith(`${CORE_PACKAGE}/`) ? `${CORE_ENTRIES}${specifier.slice(CORE_PACKAGE.length + 1)}.ts` : undefined;
+
+export const isCoreEntry = (file) => file.startsWith(CORE_ENTRIES);
 
 // `import type`, or `import { type A, type B }`: stripped before a test runs, so no runtime coupling.
 // The rule of `server/test/import-boundaries.test.ts`.

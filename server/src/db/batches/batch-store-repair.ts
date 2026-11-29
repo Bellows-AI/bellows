@@ -11,7 +11,7 @@ import {
     RECOVERY_INFRA,
     RECOVERY_REPAIR,
     type RepairEvidence,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import type { TransactionSql } from 'postgres';
 import { followUpInTx } from '../jobs/job-store-thread-actions.js';
 import type { GateReport } from '../jobs/job-store-job-types.js';
