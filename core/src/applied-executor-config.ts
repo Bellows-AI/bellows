@@ -10,6 +10,7 @@
 import { credentialsIn, ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTIAL_PREFIX } from './deployment-mode.js';
 import { ENV_NAME, isReservedEnvName } from './env.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
+import type { ProviderCantRunReason } from './provider-connections.js';
 import { type ModelProvider, OPENCODE_PREFIX, PROVIDER_BASE_URL_ENV, PROVIDER_ENV } from './model-providers.js';
 import { CUSTOM_PROVIDER_ID, customModelEntry, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
 
@@ -389,9 +390,9 @@ export function unreadableProviderKeyMessage(names: readonly string[]): string {
 
 /** The sentence a `{provider:NAME}` naming a connection that cannot run fails the task with (deactivated, or its provider not allowed). */
 export function unavailableProviderKeyMessage(
-    entries: readonly { name: string; reason: 'deactivated' | 'not_allowed' }[]
+    entries: readonly { name: string; reason: Exclude<ProviderCantRunReason, 'key_rejected'> }[]
 ): string {
-    const describe = ({ name, reason }: { name: string; reason: 'deactivated' | 'not_allowed' }) =>
+    const describe = ({ name, reason }: { name: string; reason: Exclude<ProviderCantRunReason, 'key_rejected'> }) =>
         `${name} (${reason === 'deactivated' ? 'deactivated' : 'its provider is not allowed here'})`;
     return `The executor references a provider connection that cannot run: ${entries.map(describe).join(', ')}. Reactivate it or reference another under Settings → Providers and executors, then start a new task.`;
 }

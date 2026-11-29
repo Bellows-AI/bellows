@@ -15,7 +15,7 @@ import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
 import { validBase, validKey } from '../provider-keys/input-rules.js';
-import { handleDeactivation, handleMoveAndRemove } from './provider-connections-lifecycle.js';
+import { handleDeactivation, handleMoveAndRemove, handleVerifyConnection } from './provider-connections-lifecycle.js';
 import { refuseUnparsedBody } from './provider-connections-verify.js';
 import {
     CONTROL_BODY_LIMIT,
@@ -357,6 +357,9 @@ export function providerConnectionRoutes(deps: ProviderConnectionRoutesDeps): Fa
         if (deps.providerKeys) {
             app.get(`${PATH}/:id/models`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
                 handleModels(deps, limiter, request, reply)
+            );
+            app.post(`${PATH}/:id/verify`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+                handleVerifyConnection(deps, limiter, request, reply)
             );
             // Beside the models route: the move's reset needs the same live read.
             app.post(`${PATH}/:id/move-and-remove`, { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>

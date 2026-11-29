@@ -189,6 +189,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/provider-connections', 'none', MEMBER_ROLE],
     ['POST', '/api/provider-connections/:id/deactivation', 'none', MEMBER_ROLE],
     ['POST', '/api/provider-connections/:id/move-and-remove', 'none', MEMBER_ROLE],
+    ['POST', '/api/provider-connections/:id/verify', 'none', MEMBER_ROLE],
     ['POST', '/api/tokens', 'none', MEMBER_ROLE],
     ['POST', '/api/tokens/:id/revoke', 'none', MEMBER_ROLE],
     ['POST', '/api/tokens/org', 'none', ADMIN_ROLE],

@@ -33,6 +33,7 @@ interface ConnectionRow {
     secret_ref: string;
     secret_version: string;
     deactivated_at: Date | null;
+    key_rejected_at?: Date | null;
 }
 
 /** Whether a live model list holds the executor's stored model, as the board stores it for the agent. */
@@ -146,12 +147,13 @@ async function moveRows(
 > {
     await waitAdvisoryXactLock(tx, lockKey);
     const [target] = await tx<ConnectionRow[]>`
-        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at from provider_connection
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at, key_rejected_at
+        from provider_connection
         where org_id = ${orgId} and id = ${targetId} and (user_id is null or user_id = ${viewer}::uuid)
         for share
     `;
     const [source] = await tx<ConnectionRow[]>`
-        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at, key_rejected_at
         from provider_connection
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
@@ -159,7 +161,11 @@ async function moveRows(
     if (!source) return { outcome: 'source-missing' };
     if (!target) return { outcome: 'target-missing' };
     const unavailable = providerCantRunReason(
-        { deactivatedAt: target.deactivated_at ?? null, provider: target.provider },
+        {
+            deactivatedAt: target.deactivated_at ?? null,
+            provider: target.provider,
+            keyRejectedAt: target.key_rejected_at ?? null,
+        },
         policy,
         orgId
     );

@@ -1,6 +1,7 @@
-import { ERROR_CODES, PROVIDER_CANT_RUN_MESSAGE } from '@factory-ai/core';
+import { ERROR_CODES, PROVIDER_CANT_RUN_MESSAGE, subscriptionTokenAllowed } from '@factory-ai/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { createRateLimiter } from '../oauth/rate-limit.js';
+import { orgOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad, body as jsonBody, guard } from './helpers.js';
 import {
@@ -196,3 +197,72 @@ const unavailable = (reply: FastifyReply, reason: keyof typeof PROVIDER_CANT_RUN
     reply
         .code(HTTP_CONFLICT)
         .send({ error: PROVIDER_CANT_RUN_MESSAGE[reason], code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason });
+
+
+/**
+ * The live check of a stored key (docs/api.md): the connection's key is spent against its provider once. A "refused"
+ * answer marks the connection key-rejected with the provider's message, a pass clears the mark, and every other answer
+ * (unreachable, unreadable, no credit, a subscription token with no read to make) changes nothing — only an explicit
+ * refusal is evidence. The write is guarded by the key version the check read, so a rotation landing during the check
+ * is never marked by the old key's answer. The owner's act, or an admin's for an org row, like deactivation.
+ */
+export async function handleVerifyConnection(
+    deps: ProviderConnectionRoutesDeps,
+    limiter: ReturnType<typeof createRateLimiter>,
+    request: FastifyRequest,
+    reply: FastifyReply
+) {
+    reply.header('cache-control', 'no-store');
+    const ctx = await contextOf(deps.orgs, request, reply);
+    if (!ctx) return reply;
+    const id = idParam(request, reply);
+    if (id === null) return reply;
+    const verdict = limiter.hit(`${ctx.caller.org.id}:${ctx.caller.user.id}`);
+    if (!verdict.ok) {
+        reply.header('retry-after', String(verdict.retryAfterSeconds));
+        return bad(reply, ERROR_CODES.RATE_LIMITED, 'Too many key checks; try again shortly', HTTP_TOO_MANY);
+    }
+    const found = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => ctx.store.credentialFor(ctx.caller.user.id, id)
+    );
+    if (!found.ok) return reply;
+    if (!found.value) return noSuchConnection(reply);
+    const { connection, key, keyVersion } = found.value;
+    if (connection.scope === 'org' && !ctx.admin) {
+        return bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
+    }
+    const abort = new AbortController();
+    reply.raw.once('close', () => {
+        if (!reply.raw.writableFinished) abort.abort();
+    });
+    const answer = await deps.providerKeys!.verify(
+        {
+            provider: connection.provider,
+            key,
+            baseUrl: connection.baseUrl ?? undefined,
+            subscriptionAllowed: subscriptionTokenAllowed(deps, orgOf(request)),
+        },
+        abort.signal
+    );
+    // A subscription token's check is its format only: no provider answered, so it is no evidence either way.
+    const evidence = connection.provider !== 'subscription';
+    const refused = !answer.ok && answer.code === ERROR_CODES.INVALID_KEY;
+    if (evidence && (answer.ok || refused)) {
+        const written = await guard(
+            reply,
+            (e) => request.log.error({ err: e }),
+            () => ctx.store.setKeyRejection(id, keyVersion, answer.ok ? null : answer.message)
+        );
+        if (!written.ok) return reply;
+    }
+    const current = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => ctx.store.forUser(ctx.caller.user.id, id)
+    );
+    if (!current.ok) return reply;
+    if (!current.value) return noSuchConnection(reply);
+    return reply.code(HTTP_OK).send({ ...answer, connection: current.value });
+}

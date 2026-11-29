@@ -4,6 +4,7 @@
 
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
+import { keyRejectionTarget, markKeyRejected } from './job-store-key-rejected.js';
 import { interruptionsSpent, releaseOpen } from './job-store-interruption-budget.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
 import { fingerprintOf, missedSettle, recordReceipt, settleReplayOf, type SettleKey } from './job-store-receipts.js';
@@ -155,6 +156,7 @@ export async function interruptJob(
         nodeLoss = false,
         daemonLoss = false,
         orgSuspended = false,
+        providerKeyRejected,
     }: Parameters<JobStore['interrupt']>[2]
 ): ReturnType<JobStore['interrupt']> {
     const { sql, orgId, wallTick } = ctx;
@@ -164,26 +166,33 @@ export async function interruptJob(
     // and this one keeps its lease. A Stop already stamped wins over a release, as over a suspend.
     // An attempt already recorded (handed over, or expired and recorded by the claim that took it
     // over, then adopted) is one disruption: refunded once.
-    const entry = sql.json({
-        reason,
-        at: new Date().toISOString(),
-        ...(blocked ? { blocked: true } : {}),
-        ...(requirement ? { requirement: true } : {}),
-        ...(nodeLoss ? { nodeLoss: true } : {}),
-        ...(daemonLoss ? { daemonLoss: true } : {}),
-        ...(orgSuspended ? { orgSuspended: true } : {}),
-        refunded: true,
-    });
+    const entryOf = (keyRejected: boolean) =>
+        sql.json({
+            reason,
+            at: new Date().toISOString(),
+            ...(keyRejected ? { providerKeyRejected: true } : {}),
+            ...(blocked ? { blocked: true } : {}),
+            ...(requirement ? { requirement: true } : {}),
+            ...(nodeLoss ? { nodeLoss: true } : {}),
+            ...(daemonLoss ? { daemonLoss: true } : {}),
+            ...(orgSuspended ? { orgSuspended: true } : {}),
+            refunded: true,
+        });
     // A dockerd loss after two in a row is recorded as an ordinary interruption, unrefunded (`REPEATED_DAEMON_LOSS_NOTE`).
     const repeated = sql`(${release && daemonLoss} and coalesce(interruptions -> -1 ->> 'daemonLoss' = 'true'
         and interruptions -> -2 ->> 'daemonLoss' = 'true', false))`;
-    const recordedEntry = sql`case when ${repeated} then (${entry}::jsonb - 'nodeLoss') || jsonb_build_object(
+    const recordedEntryOf = (keyRejected: boolean) => {
+        const entry = entryOf(keyRejected);
+        return sql`case when ${repeated} then (${entry}::jsonb - 'nodeLoss') || jsonb_build_object(
         'refunded', false, 'reason', ${reason + REPEATED_DAEMON_LOSS_NOTE}::text) else ${entry}::jsonb end`;
+    };
     // Blocked, requirement and org-suspended releases spend no budget, so each is accepted past a spent one; a node
     // loss spends only its own bound, accepted past a spent poison budget (see `releaseOpen`) — a repeated dockerd
-    // loss excepted.
-    const open = sql`case when ${repeated} then not ${interruptionsSpent(sql)}
-        else ${releaseOpen(sql, { release, blocked, requirement, nodeLoss, orgSuspended })} end`;
+    // loss excepted. A key-rejected hand-back is budget-free like a requirement wait: the held queue, not the budget,
+    // bounds it (`keyRejectionTarget`).
+    const openOf = (keyRejected: boolean) =>
+        sql`case when ${repeated} then not ${interruptionsSpent(sql)}
+        else ${releaseOpen(sql, { release, blocked, requirement: requirement || keyRejected, nodeLoss, orgSuspended })} end`;
     const recorded = sql`interruptions @> jsonb_build_array(
         jsonb_build_object('claimSeq', coalesce(${claimSeq}::bigint, claim_seq))
     )`;
@@ -203,11 +212,25 @@ export async function interruptJob(
             nodeLoss,
             daemonLoss,
             ...(orgSuspended ? { orgSuspended } : {}),
+            ...(providerKeyRejected ? { providerKeyRejected: providerKeyRejected.message } : {}),
         }),
     };
     const tally = createTally();
-    const cause = interruptionCause({ release, nodeLoss, daemonLoss, blocked, requirement, orgSuspended, refused });
     const outcome = await sql.begin(async (tx): ReturnType<JobStore['interrupt']> => {
+        const rejectionTarget = release && providerKeyRejected ? await keyRejectionTarget(tx, orgId, id) : null;
+        const keyRejected = rejectionTarget !== null;
+        const open = openOf(keyRejected);
+        const recordedEntry = recordedEntryOf(keyRejected);
+        const cause = interruptionCause({
+            release,
+            nodeLoss,
+            daemonLoss,
+            blocked,
+            requirement,
+            orgSuspended,
+            refused,
+            keyRejected,
+        });
         // A staged conclusion is the attempt's outcome: nothing hands it back instead.
         if (release && (await stagedFingerprint(tx, key)) !== null) return { result: 'conflict' };
         await recordInterruptLaunch(tx, { orgId, id, leaseToken }, { release, refused, claimSeq, open }, recorded);
@@ -241,6 +264,9 @@ export async function interruptJob(
             tally.interrupted(cause, row.refunded);
             if (row.status === 'stopped') await settleIfMergeClosed(ctx, row.root_job_id, tx);
             await settleHandBack(tx, { orgId, id, handedBack: release && requirement });
+            if (rejectionTarget !== null && providerKeyRejected) {
+                await markKeyRejected(tx, orgId, rejectionTarget, providerKeyRejected.message);
+            }
             const answer = { result: 'ok', status: row.status } as const;
             if (release) await recordReceipt(tx, key, answer);
             return answer;
@@ -260,6 +286,7 @@ function interruptionCause(flags: {
     requirement: boolean;
     orgSuspended: boolean;
     refused: boolean;
+    keyRejected: boolean;
 }): InterruptionCause {
     if (!flags.release) return 'adopted';
     // A dockerd loss is sent beside `nodeLoss`: the narrower flag names it.
@@ -267,6 +294,7 @@ function interruptionCause(flags: {
     if (flags.nodeLoss) return 'node_loss';
     if (flags.blocked) return 'blocked';
     if (flags.requirement) return 'requirement';
+    if (flags.keyRejected) return 'key_rejected';
     if (flags.orgSuspended) return 'org_suspended';
     if (flags.refused) return 'refused';
     return 'handback';

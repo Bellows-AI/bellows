@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     type CantRun,
+    KEY_REJECTED_FALLBACK_MESSAGE,
+    keyRejectedMessageOf,
     type NamedConnectionCredential,
     type ConnectionSelectionRefusal,
     MAX_PROVIDER_CONNECTIONS_PER_SCOPE,
@@ -80,7 +82,17 @@ export interface ProviderConnectionStore {
      * that is not a confirmed value of the stored version throws, so a caller never treats an
      * inconclusive read as an absent or wrong key.
      */
-    credentialFor(userId: string, id: string): Promise<{ connection: ProviderConnectionMeta; key: string } | null>;
+    credentialFor(
+        userId: string,
+        id: string
+    ): Promise<{ connection: ProviderConnectionMeta; key: string; keyVersion: string } | null>;
+    /**
+     * Records what a live key check proved about the key at `keyVersion` (`credentialFor`'s): a refusal stamps the
+     * connection key-rejected with the provider's message (sanitized here), a pass (`null`) clears the stamp. Written
+     * only while the row still holds that version, so a rotation that landed during the check is never marked by the
+     * old key's answer. False when the row is gone or the key changed.
+     */
+    setKeyRejection(id: string, keyVersion: string, message: string | null): Promise<boolean>;
     /**
      * The claim's read, on the claim's transaction: the connection a profile selected, judged by `check` (the
      * shared selection rules, which see the row's provider, scope and owner) BEFORE its key is read, then its
@@ -115,10 +127,16 @@ export interface ProviderConnectionStore {
  * What a `{provider:NAME}` reference reads: the key; `unreadable` when the stored secret is confirmed bad; or
  * `unavailable` when the connection cannot run (deactivated, or its provider not allowed here), so no key is read.
  */
+/**
+ * What stops a claim reading a named key. A rejected key is not one: its tasks wait at the queue, and a takeover or a
+ * resumed run is never refused for it (docs/workspace.md), so the claim reads the key and the next refusal hands back.
+ */
+export type ClaimUnavailableReason = Exclude<ProviderCantRunReason, 'key_rejected'>;
+
 export type ClaimNamedKey =
     | { readonly key: string }
     | { readonly unreadable: string }
-    | { readonly unavailable: ProviderCantRunReason };
+    | { readonly unavailable: ClaimUnavailableReason };
 
 /**
  * Whether a connection row can answer a claim for `owner` (null: an organization executor), and why not. The one place
@@ -132,9 +150,14 @@ export function unusableAtClaim(
     owner: string | null,
     policy: SubscriptionTokenPolicy,
     orgId: string
-): 'not_visible' | ProviderCantRunReason | null {
+): 'not_visible' | ClaimUnavailableReason | null {
     if (row.user_id !== null && row.user_id !== owner) return 'not_visible';
-    return providerCantRunReason({ deactivatedAt: row.deactivated_at ?? null, provider: row.provider }, policy, orgId);
+    // `keyRejectedAt` is deliberately not read: see `ClaimUnavailableReason`.
+    return providerCantRunReason(
+        { deactivatedAt: row.deactivated_at ?? null, provider: row.provider },
+        policy,
+        orgId
+    ) as ClaimUnavailableReason | null;
 }
 
 /**
@@ -251,6 +274,8 @@ interface Row {
     secret_ref: string | null;
     secret_version: string | null;
     deactivated_at?: Date | null;
+    key_rejected_at?: Date | null;
+    key_rejected_message?: string | null;
 }
 
 /** The sealed row a superseding write or a fail-closed read starts from: the reference is not null. */
@@ -261,7 +286,8 @@ interface SealedRow extends Row {
 
 /** The columns a metadata answer is built from: never `secret_ref` or `secret_version` unguarded. */
 const META_COLUMNS = (exec: Sql | TransactionSql) =>
-    exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key, deactivated_at`;
+    exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key, deactivated_at,
+        key_rejected_at, key_rejected_message`;
 
 const toMeta = (
     row: {
@@ -334,7 +360,8 @@ export async function replaceConnectionRow(
     }
 ): Promise<{ row: Row; superseded: ReturnType<typeof retiredConnectionSecret> | undefined } | null> {
     const [current] = await tx<SealedRow[]>`
-        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
+        select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
+               key_rejected_at, key_rejected_message
         from provider_connection
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
@@ -345,9 +372,10 @@ export async function replaceConnectionRow(
     const [row] = await tx<Row[]>`
         update provider_connection set
             name = ${name}, base_url = ${baseUrl}, updated_at = now()
-            ${made ? tx`, secret_ref = ${made.ref}, secret_version = ${made.version}` : tx``}
+            -- A replaced key is a fresh start: the provider has not refused it yet.
+            ${made ? tx`, secret_ref = ${made.ref}, secret_version = ${made.version}, key_rejected_at = null, key_rejected_message = null` : tx``}
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
-        returning id, name, provider, user_id, base_url, secret_ref, deactivated_at
+        returning id, name, provider, user_id, base_url, secret_ref, deactivated_at, key_rejected_at, key_rejected_message
     `;
     if (!row) return null;
     return {
@@ -426,16 +454,26 @@ export function connectionSecretDeps({
 }
 
 const cantRunOf = (
-    row: Pick<Row, 'provider' | 'deactivated_at'>,
+    row: Pick<Row, 'provider' | 'deactivated_at' | 'key_rejected_at' | 'key_rejected_message'>,
     policy: SubscriptionTokenPolicy,
     orgId: string
 ): CantRun | null => {
     const reason = providerCantRunReason(
-        { deactivatedAt: row.deactivated_at ?? null, provider: row.provider },
+        {
+            deactivatedAt: row.deactivated_at ?? null,
+            provider: row.provider,
+            keyRejectedAt: row.key_rejected_at ?? null,
+        },
         policy,
         orgId
     );
-    return reason === null ? null : { reason };
+    if (reason === null) return null;
+    if (reason !== 'key_rejected' || !row.key_rejected_at) return { reason };
+    return {
+        reason,
+        rejectedAt: new Date(row.key_rejected_at).toISOString(),
+        message: row.key_rejected_message ?? KEY_REJECTED_FALLBACK_MESSAGE,
+    };
 };
 
 /** `ProviderConnectionStore.claimKeysByName`: one read, the member's own row of a name before the organization's. */
@@ -602,6 +640,19 @@ export function createProviderConnectionStore({
             return rows[0] ? metaOf(rows[0]) : null;
         },
 
+        async setKeyRejection(id, keyVersion, message) {
+            await gate();
+            const rows = await sql<{ id: string }[]>`
+                update provider_connection set
+                    key_rejected_at = ${message === null ? null : sql`coalesce(key_rejected_at, now())`},
+                    key_rejected_message = ${message === null ? null : keyRejectedMessageOf(message)},
+                    updated_at = now()
+                where org_id = ${orgId} and id = ${id} and secret_version = ${keyVersion}
+                returning id
+            `;
+            return rows.length > 0;
+        },
+
         async moveAndRemove(input) {
             await gate();
             const removed = await moveInTransaction(
@@ -645,7 +696,8 @@ export function createProviderConnectionStore({
         async credentialFor(userId, id) {
             await gate();
             const rows = await sql<SealedRow[]>`
-                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at
+                select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
+                       key_rejected_at, key_rejected_message
                 from provider_connection
                 where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
             `;
@@ -659,7 +711,7 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { connection: metaOf(row), key };
+            return { connection: metaOf(row), key, keyVersion: row.secret_version };
         },
     };
 }
