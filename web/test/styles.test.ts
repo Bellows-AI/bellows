@@ -1152,7 +1152,15 @@ describe('the design-system inventory', () => {
     });
 
     it('puts every action row on the shared .action-row primitive', () => {
-        const rows = ['wizard-actions', 'setup-actions', 'picker-actions', 'skill-savebar', 'unsaved-actions', 'settings-actions', 'env-savebar-actions'];
+        const rows = [
+            'wizard-actions',
+            'setup-actions',
+            'picker-actions',
+            'skill-savebar',
+            'unsaved-actions',
+            'settings-actions',
+            'env-savebar-actions',
+        ];
         const seen = new Set<string>();
         const offenders: string[] = [];
         for (const path of walkFiles(webSrc).filter((p) => p.endsWith('.tsx'))) {

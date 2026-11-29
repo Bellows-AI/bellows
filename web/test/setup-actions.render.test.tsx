@@ -15,7 +15,13 @@ const describedText = (html: string): string | null => {
 describe('SetupActions', () => {
     it('keeps the reason as the primary’s hidden description, not a visible line', () => {
         const html = renderToStaticMarkup(
-            <SetupActions primary="Save and continue" reason="Paste a key to continue." busy={false} error={null} onPrimary={noop} />
+            <SetupActions
+                primary="Save and continue"
+                reason="Paste a key to continue."
+                busy={false}
+                error={null}
+                onPrimary={noop}
+            />
         );
         expect(html).toContain('<div class="setup-actions action-row"><button type="button" class="primary"');
         const primary = html.match(/<button[^>]*class="primary"[^>]*>/)?.[0] ?? '';
@@ -27,7 +33,14 @@ describe('SetupActions', () => {
 
     it('describes a ready primary with the ready text, hidden', () => {
         const html = renderToStaticMarkup(
-            <SetupActions primary="Save and continue" reason={null} ready="Creates the connection." busy={false} error={null} onPrimary={noop} />
+            <SetupActions
+                primary="Save and continue"
+                reason={null}
+                ready="Creates the connection."
+                busy={false}
+                error={null}
+                onPrimary={noop}
+            />
         );
         const primary = html.match(/<button[^>]*class="primary"[^>]*>/)?.[0] ?? '';
         expect(primary).not.toContain('aria-disabled');
