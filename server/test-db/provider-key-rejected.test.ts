@@ -285,9 +285,12 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         it.each([
             ['a pasted key', () => ({ ANTHROPIC_AUTH_TOKEN: 'sk-ant-pasted-0123456789abcdef' })],
             ['a {provider:NAME} reference to another connection', () => ({ ANTHROPIC_AUTH_TOKEN: '{provider:Other}' })],
+            ['an {env:NAME} reference', () => ({ ANTHROPIC_AUTH_TOKEN: '{env:PASTED_KEY}' })],
         ])('marks no connection and hands back as an ordinary release for %s', async (_name, envOf) => {
             const { connectionId } = await setup();
             await otherConnection();
+            const vars = [{ name: 'PASTED_KEY', value: 'sk-ant-env-0123456789abcdef', isSecret: true }];
+            expect((await call(admin, 'PUT', '/api/env/org', { vars })).status).toBe(OK);
             await ownKeyExecutor(connectionId, envOf());
             const queued = (await launch(member, { executor: 'Own key', executorScope: 'org' })).json.id as string;
             const claimed = await claim('w1');
@@ -331,6 +334,30 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         expect(await refuse(run.id, takeover!.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
         expect(await claim('w3')).toBeNull();
         expect(await attemptsOf(run.id)).toBe(0);
+    });
+
+    it('keeps the original key version across a takeover: the old key’s refusal never marks the replaced key', async () => {
+        const { connectionId } = await setup();
+        const run = await running();
+        // The key is revoked and replaced while the run's runner (holding the OLD key) lives on; its driver is lost.
+        await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+        await expireLease(sql, run.id);
+
+        const takeover = await claim('w2');
+        expect(takeover?.id).toBe(run.id);
+        expect(takeover?.providerKeyFromConnection).toBe(true);
+        const [recorded] = await sql<{ version: string }[]>`
+            select provider_key_version as version from job where id = ${run.id}
+        `;
+        const [current] = await sql<{ version: string }[]>`
+            select secret_version as version from provider_connection where id = ${connectionId}
+        `;
+        expect(recorded!.version).not.toBe(current!.version);
+
+        // The adopted runner's next turn is refused on the old key: free, and the healthy new key is not marked.
+        expect(await refuse(run.id, takeover!.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+        expect(await attemptsOf(run.id)).toBe(0);
+        expect(await stampOf(connectionId)).toEqual({ at: null, message: null });
     });
 
     it('marks on a refused live check, clears on a passing one, and ignores an inconclusive answer', async () => {

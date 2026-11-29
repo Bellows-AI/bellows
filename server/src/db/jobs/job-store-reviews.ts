@@ -359,6 +359,7 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
     const claim = buildClaimResult(
         {
             ...row!,
+            takeover: false,
             follow_up: false,
             root_command: row!.command,
             skills: [],

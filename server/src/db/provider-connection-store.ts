@@ -293,14 +293,21 @@ const SEALED_COLUMNS = (exec: Sql | TransactionSql) =>
     exec`id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
         key_rejected_at, key_rejected_message`;
 
-/** The claim's credential for a sealed row, with the key version it was read at (`recordKeySource`). */
-const claimAnswer = (row: SealedRow, key: string) => ({
-    credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url },
-    keyVersion: row.secret_version,
-});
-
-/** The visibility predicate every member-shaped read shares: own rows and the organization's. */
-const visibleTo = (sql: Sql, userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
+/** The claim's credential for a sealed row, read fail-closed, with the key version it was read at (`recordClaimedExecutor`). */
+async function claimAnswer(secrets: SecretStore, orgId: string, row: SealedRow) {
+    const key = await readConnectionCredential(secrets, {
+        orgId,
+        userId: row.user_id,
+        connectionId: row.id,
+        name: row.name,
+        ref: row.secret_ref,
+        version: row.secret_version,
+    });
+    return {
+        credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url },
+        keyVersion: row.secret_version,
+    };
+}
 
 const toMeta = (
     row: {
@@ -531,6 +538,8 @@ export function createProviderConnectionStore({
     const policy: SubscriptionTokenPolicy = { deploymentMode, cloudSubscriptionOrgIds };
     const deps = connectionSecretDeps({ sql, orgId, secrets, secretLog, writeDeadlineMs, cleanupDeadlineMs });
     const gate = async () => void (await ready);
+    /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
+    const visibleTo = (userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
     const identityOf = (id: string, owner: string | null) => providerConnectionSecretIdentity(orgId, id, owner);
     const metaOf = (row: Row) => toMeta(row, cantRunOf(row, policy, orgId));
 
@@ -539,7 +548,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<Row[]>`
                 select ${META_COLUMNS(sql)} from provider_connection
-                where org_id = ${orgId} and ${visibleTo(sql, userId)}
+                where org_id = ${orgId} and ${visibleTo(userId)}
                 order by (user_id is not null) desc, created_at, id
             `;
             return rows.map(metaOf);
@@ -549,7 +558,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<Row[]>`
                 select ${META_COLUMNS(sql)} from provider_connection
-                where org_id = ${orgId} and id = ${id} and ${visibleTo(sql, userId)}
+                where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
             `;
             return rows[0] ? metaOf(rows[0]) : null;
         },
@@ -658,15 +667,7 @@ export function createProviderConnectionStore({
                     : null
             );
             if (refusal || !row) return { refusal: refusal ?? MISSING_REFUSAL };
-            const key = await readConnectionCredential(secrets, {
-                orgId,
-                userId: row.user_id,
-                connectionId: row.id,
-                name: row.name,
-                ref: row.secret_ref,
-                version: row.secret_version,
-            });
-            return claimAnswer(row, key);
+            return claimAnswer(secrets, orgId, row);
         },
 
         claimKeysByName: (...args) => readClaimKeysByName({ orgId, secrets, policy, ready }, ...args),
@@ -674,7 +675,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<SealedRow[]>`
                 select ${SEALED_COLUMNS(sql)} from provider_connection
-                where org_id = ${orgId} and id = ${id} and ${visibleTo(sql, userId)}
+                where org_id = ${orgId} and id = ${id} and ${visibleTo(userId)}
             `;
             const row = rows[0];
             if (!row) return null;

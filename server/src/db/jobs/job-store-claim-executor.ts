@@ -346,6 +346,8 @@ export async function resolveClaimExecutor(
  * the agent's auth slot and wins there (`appliedExecutorConfig`), so it is the source UNLESS the executor's own config
  * brings a key of its own — a `{provider:NAME}` or `{env:NAME}` reference, or a pasted or stored credential — which may
  * be what the provider refused. Then no connection is evidence, and none is blamed: the run fails as an ordinary failure.
+ * `credentialsIn` matches ANY credential-named key (an MCP token, say), so such an executor is ineligible for a free
+ * hand-back too: conservative on purpose, never a mark without evidence.
  */
 function keySourceOf(selected: KeySource | null, own: Record<string, unknown> | undefined): KeySource | null {
     if (selected === null) return null;
@@ -387,19 +389,28 @@ export async function recordRunModel(tx: TransactionSql, orgId: string, jobId: s
     await tx`update job set run_model = ${runModel} where org_id = ${orgId} and id = ${jobId}`;
 }
 
-/** Records on the claimed row what its runner got: the model, and which connection's key it holds (`provider_key_*`). */
+/**
+ * Records on the claimed row what its runner got: the model, and which connection's key it holds (`provider_key_*`).
+ * A takeover adopts a runner that still holds the ORIGINAL claim's key, so it keeps the recorded pair (a key replaced
+ * since then must never be blamed for the old key's refusal) and answers it; a claim that starts a runner records its own.
+ */
 export async function recordClaimedExecutor(
     tx: TransactionSql,
     orgId: string,
-    jobId: string,
-    executor: Pick<ResolvedClaimExecutor, 'runModel' | 'keySource'>
-) {
-    await tx`
+    row: { id: string; takeover: boolean },
+    executor: ResolvedClaimExecutor
+): Promise<ResolvedClaimExecutor> {
+    const [kept] = await tx<{ id: string | null; version: string | null }[]>`
         update job set run_model = ${executor.runModel},
-                       provider_key_connection_id = ${executor.keySource?.connectionId ?? null},
-                       provider_key_version = ${executor.keySource?.keyVersion ?? null}
-        where org_id = ${orgId} and id = ${jobId}
+                       provider_key_connection_id = case when ${row.takeover} then provider_key_connection_id
+                           else ${executor.keySource?.connectionId ?? null}::uuid end,
+                       provider_key_version = case when ${row.takeover} then provider_key_version
+                           else ${executor.keySource?.keyVersion ?? null} end
+        where org_id = ${orgId} and id = ${row.id}
+        returning provider_key_connection_id as id, provider_key_version as version
     `;
+    const keySource = kept?.id && kept.version ? { connectionId: kept.id, keyVersion: kept.version } : null;
+    return { ...executor, keySource };
 }
 
 /**
