@@ -32,11 +32,18 @@ const SRC_MODULE = /^(core|server|web|driver|cli)\/src\/.*\.tsx?$/;
 // Suites that read a whole source tree (`readdirSync`, a recursive read) and import nothing from it,
 // so neither the import graph nor a grep reaches them when a module there changes.
 const POLLING = 'core/test/polling-authority.test.ts';
+// Reads the job store tree (`readdirSync`) to pin which modules a slice reaches.
+const TEST_CHANGED = 'core/test/test-changed.test.ts';
 const SOURCE_SCANNERS = {
     core: ['core/test/core-index.test.ts', POLLING],
-    server: [POLLING, 'server/test/import-boundaries.test.ts', 'server/test/area-reach.offline.test.ts'],
+    server: [
+        POLLING,
+        'server/test/import-boundaries.test.ts',
+        'server/test/area-reach.offline.test.ts',
+        TEST_CHANGED,
+    ],
     driver: [POLLING, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
-    web: ['web/test/styles.test.ts', 'web/test/dom-reach.test.ts', 'core/test/test-changed.test.ts'],
+    web: ['web/test/styles.test.ts', 'web/test/dom-reach.test.ts', TEST_CHANGED],
 };
 
 // The DB suites (`vitest.db.config.ts` includes `server/test-db/**/*.test.ts`).
@@ -275,7 +282,7 @@ export function reverseImports(texts, { valueOnly = false } = {}) {
     const paths = new Set(Object.keys(texts));
     const importedBy = new Map();
     for (const [file, text] of Object.entries(texts)) {
-        for (const { specifier, typeOnly } of importEdges(file, text)) {
+        for (const { specifier, typeOnly } of importEdges(file, text, { runtime: valueOnly })) {
             if (!specifier.startsWith('.') || (valueOnly && typeOnly)) continue;
             for (const candidate of relativeCandidates(file, specifier)) {
                 if (paths.has(candidate)) importedBy.set(candidate, [...(importedBy.get(candidate) ?? []), file]);

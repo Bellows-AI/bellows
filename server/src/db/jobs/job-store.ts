@@ -5,7 +5,7 @@
  *
  * - `job-store-types.ts` — `JobStore`, the intersection of the per-concern interfaces each file below declares
  *   beside its implementation; `job-store-job-types.ts` (`Job` and its vocabulary), `job-store-claim-types.ts`
- *   (`Claim`) and `job-store-context.ts` (deps and `JobStoreContext`) hold the shared shapes, and a concern's own
+ *   (`Claim`) and `job-store-context.ts` (deps, `JobStoreContext` and `createJobStoreContext`) hold the shared shapes, and a concern's own
  *   results and read models sit in its file.
  * - `job-store-rows.ts` — row shapes, mappers and the shared SQL fragments.
  * - `job-store-claim.ts` — the worker's claim and the reclaim claim/ack.

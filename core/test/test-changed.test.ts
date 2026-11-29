@@ -77,6 +77,19 @@ describe('test:changed plan', () => {
         expect(steps).toHaveLength(2);
     });
 
+    it('selects the tree-scanning selector test for a changed server module', () => {
+        const steps = run(['server/src/db/jobs/job-store-claim.ts']);
+        expect(vitestArgs(steps).at(-1)).toContain('core/test/test-changed.test.ts');
+    });
+
+    it('selects the tree-scanning selector test for a changed DB fixture module', () => {
+        // `server/test-db` is outside every `<pkg>/test/` tree and nothing names a fixture, so it widens to every project,
+        // the core project (and with it that test) included.
+        const steps = run(['server/test-db/fixtures-jobs.ts']);
+        expect(steps.at(-1)?.label).toContain(WIDENED);
+        expect(projects(steps.at(-1)?.vitest ?? [])).toContain('core');
+    });
+
     it('runs only the suites that name a changed doc, for a docs-only branch', () => {
         const steps = run(['docs/metrics.md']);
         expect(vitestArgs(steps).at(-1)).toEqual([
@@ -502,8 +515,9 @@ describe('value-only import edges', () => {
         ]);
     });
 
-    it('drops only type-only edges when asked, and what they alone reached', () => {
+    it('drops only `import type` edges when asked: an import of inline type names alone still loads the module', () => {
         expect(reverseImports(texts, { valueOnly: true })(['server/src/db/slice.ts']).sort()).toEqual([
+            'server/src/db/inline-typed.ts',
             'server/src/db/lazy.ts',
             'server/src/db/mixed.ts',
             'server/src/db/valued.ts',
