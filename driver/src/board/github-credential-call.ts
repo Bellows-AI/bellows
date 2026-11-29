@@ -1,5 +1,5 @@
-import type { BoardJob } from './board/board.js';
-import { boardCodeOf } from './board/board-retry.js';
+import type { BoardJob } from './board.js';
+import { boardCodeOf } from './board-retry.js';
 
 type Fetch = typeof globalThis.fetch;
 

@@ -21,7 +21,7 @@ import {
 } from '../src/docker/docker-group.js';
 import { bindingVolumeName, ctlVolumeName, supervisorName } from '../src/docker/docker-mailbox.js';
 import { recordDockerKill } from '../src/docker/docker-teardown.js';
-import { serviceRunArgs } from '../src/services.js';
+import { serviceRunArgs } from '../src/services/services.js';
 import { type RunnerFiles, startupRefusalOf } from '../src/docker/docker-runner-support.js';
 import { StartupRefused } from '../src/startup-cause.js';
 import { telemetryConfig, telemetryConfigTar } from '../src/telemetry-config.js';
@@ -41,7 +41,7 @@ import {
     heartbeatPeriodMs,
     orphanBoundMs,
     takeoverBoundMs,
-} from '../src/supervisor-plan.js';
+} from '../src/supervisor/supervisor-plan.js';
 import { REBIND_DEADLINE_MS } from '../src/runner.js';
 import { oneClass } from './fixtures/runner-classes.js';
 

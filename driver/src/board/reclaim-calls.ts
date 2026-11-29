@@ -1,5 +1,5 @@
-import type { Board } from './board/board.js';
-import { markIdlePoll } from './lifecycle-span.js';
+import type { Board } from './board.js';
+import { markIdlePoll } from '../lifecycle-span.js';
 
 /**
  * One row of the board's removed-thread queue: a Remove deleted the thread and left

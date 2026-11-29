@@ -15,6 +15,11 @@ language js
 // 3. `core/src` imports nothing from `server`, and nothing named after the secret store: the portable
 //    integration layer must be structurally unable to reach SecretStore or any long-lived credential.
 //
+// 4. The `driver/src` areas depend one way, bottom to top: board, publish, review and services (which import only
+//    root leaf modules), then gates, supervisor, transcript and runner-plan, then the executors and the loop
+//    (docker, k8s and loop never import one another). An import against that order is an area cycle, which
+//    `core/test/blast-radius.test.ts` also refuses (value imports only: `import type` is no edge); this names the file and the direction at lint time.
+//
 // All are zero violations today, so this is a ratchet: it costs nothing now and refuses the
 // change that would otherwise be discovered by a container build or a stale `core/dist`.
 //
@@ -23,7 +28,7 @@ language js
 // "regex pattern matched 1 variables, but expected 0" at `info` severity once per file and then
 // matches nothing, which looks exactly like a clean ratchet. Check for that message before
 // believing a zero here.
-`import $_ from $source` where {
+`import $_ from $source` as $statement where {
     or {
         and {
             $filename <: or { r".*/driver/src/.*", r".*/driver/test/.*", r".*/cli/src/.*", r".*/cli/test/.*" },
@@ -45,6 +50,174 @@ language js
             register_diagnostic(
                 span = $source,
                 message = "driver may depend on @opentelemetry/*, @fastify/otel and pino only (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/board/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./gates/.*['\"]$",
+                r"^['\"]\.\./supervisor/.*['\"]$",
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./services/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/board may not import gates, supervisor, runner-plan, transcript, services, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/publish/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./gates/.*['\"]$",
+                r"^['\"]\.\./supervisor/.*['\"]$",
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./services/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/publish may not import gates, supervisor, runner-plan, transcript, services, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/review/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./gates/.*['\"]$",
+                r"^['\"]\.\./supervisor/.*['\"]$",
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./services/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/review may not import gates, supervisor, runner-plan, transcript, services, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/services/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./gates/.*['\"]$",
+                r"^['\"]\.\./supervisor/.*['\"]$",
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./board/.*['\"]$",
+                r"^['\"]\.\./publish/.*['\"]$",
+                r"^['\"]\.\./review/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/services may not import gates, supervisor, runner-plan, transcript, board, publish, review, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/gates/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./supervisor/.*['\"]$",
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/gates may not import supervisor, runner-plan, transcript, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/supervisor/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./transcript/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/supervisor may not import runner-plan, transcript, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/transcript/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./runner-plan/.*['\"]$",
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/transcript may not import runner-plan, docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/runner-plan/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/runner-plan may not import docker, k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/docker/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./k8s/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/docker may not import k8s, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/k8s/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./loop/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/k8s may not import docker, loop: the areas depend one way (AGENTS.md)."
+            )
+        },
+        and {
+            $filename <: r".*/driver/src/loop/.*",
+            $statement <: not r"^import\s+type\s[\s\S]*",
+            $source <: or {
+                r"^['\"]\.\./docker/.*['\"]$",
+                r"^['\"]\.\./k8s/.*['\"]$"
+            },
+            register_diagnostic(
+                span = $source,
+                message = "driver/src/loop may not import docker, k8s: the areas depend one way (AGENTS.md)."
             )
         },
         and {

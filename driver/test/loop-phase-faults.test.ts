@@ -30,7 +30,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { BoardJob, HeartbeatVerdict } from '../src/board/board.js';
-import type { HelperPlan, HelperResult } from '../src/helpers.js';
+import type { HelperPlan, HelperResult } from '../src/supervisor/helpers.js';
 import type { Loop } from '../src/loop/loop.js';
 import type { RunOutcome } from '../src/runner.js';
 import { StepChannelClosed } from '../src/step-control.js';

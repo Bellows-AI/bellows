@@ -24,8 +24,8 @@ import type { K8sRequest, K8sResponse } from '../../src/k8s/k8s-transport.js';
 import { jobsPath, runnerJobName, runnerJobSpec } from '../../src/k8s/k8s-podspec.js';
 import { podLogPath } from '../../src/k8s/k8s-auxspec.js';
 import { KUBELET_RESTART_NOTE } from '../../src/k8s/k8s-services.js';
-import { ServicesNotRunning } from '../../src/service-restart.js';
-import type { ServiceSpec } from '../../src/services.js';
+import { ServicesNotRunning } from '../../src/services/service-restart.js';
+import type { ServiceSpec } from '../../src/services/services.js';
 import {
     SUPERVISED,
     job,

@@ -8,10 +8,10 @@ import {
     type StepRequest,
 } from '../../src/supervisor-contract.js';
 import { StepChannelClosed } from '../../src/step-control.js';
-import { lookupHelper } from '../../src/helpers.js';
+import { lookupHelper } from '../../src/supervisor/helpers.js';
 import { REVIEW_REPLY_PROBE_ID } from '../../src/review/review-helpers.js';
 import { receiptedAnswer, receiptOrder } from '../fixtures/helper-receipt-steps.js';
-import type { HelperPlan } from '../../src/helpers.js';
+import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import { gateRequests } from '../../src/k8s/k8s-podfields.js';
 import { jobsPath, runnerJobName, runnerJobSpec } from '../../src/k8s/k8s-podspec.js';
 import { TASK_MOUNT } from '../../src/task-volume.js';

@@ -249,6 +249,22 @@ describe('biome', () => {
         );
 
         it(
+            'a driver area refuses a value import of an area above it, and allows a type import and the same area',
+            async () => {
+                const found = await lintScratch({
+                    'driver/src/gates/up.ts': "import { x } from '../supervisor/x.js';\nexport const up = x;",
+                    'driver/src/gates/type-only.ts': "import type { X } from '../supervisor/x.js';\nexport type T = X;",
+                    'driver/src/gates/down.ts': "import { y } from '../board/y.js';\nexport const down = y;",
+                    'driver/src/gates/same.ts': "import { z } from './z.js';\nexport const same = z;",
+                });
+                expect(found.errored).toEqual([]);
+                const refused = found.messages.filter((m) => /driver\/src\/gates may not import supervisor/.test(m));
+                expect(refused).toHaveLength(1);
+            },
+            BIOME_CHECK_TIMEOUT_MS
+        );
+
+        it(
             'the driver may import node:*, @opentelemetry/*, @fastify/otel and pino, and no other package',
             async () => {
                 const found = await lintScratch({

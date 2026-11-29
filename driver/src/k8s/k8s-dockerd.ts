@@ -1,5 +1,5 @@
 import { DOCKER_HOST_ENV, type RunnerClass } from '../runner-classes.js';
-import { GROUP_UP_WAIT_MS } from '../supervised-steps.js';
+import { GROUP_UP_WAIT_MS } from '../supervisor/supervised-steps.js';
 import { MS_PER_SECOND } from './k8s-transport.js';
 import type { PrivilegedSecurityContext, RunnerMount, RunnerVolume } from './k8s-podfields.js';
 

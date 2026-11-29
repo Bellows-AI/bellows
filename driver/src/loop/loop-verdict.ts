@@ -8,7 +8,7 @@
 
 import type { Board, BoardJob, LeaseState, VerdictEvidence } from '../board/board.js';
 import { runTimeoutMs } from '../claim.js';
-import type { HelperFailureReport } from '../helpers.js';
+import type { HelperFailureReport } from '../supervisor/helpers.js';
 import { type GateFailure, setupFailureNote } from './loop-gates.js';
 import {
     causeOf,

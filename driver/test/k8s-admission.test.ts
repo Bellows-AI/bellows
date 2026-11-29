@@ -8,7 +8,7 @@ import { loadDriverConfig } from '../src/config.js';
 import { DOCKER_SOCK_VOLUME, DOCKERD_CONTAINER } from '../src/k8s/k8s-dockerd.js';
 import { readerJobSpec, runnerJobSpec, secretName, volumeExportJobSpec } from '../src/k8s/k8s-podspec.js';
 import { RUNNER_CLASS_LABEL } from '../src/labels.js';
-import { SERVICE_ADDRESS } from '../src/services.js';
+import { SERVICE_ADDRESS } from '../src/services/services.js';
 import {
     AGENT_CONTAINER,
     GATE_CONTAINER,

@@ -20,7 +20,7 @@ import {
     worktreeBranch,
     checkoutDir,
 } from '../publish/publish.js';
-import { reviewerPlan } from '../runner-plan.js';
+import { reviewerPlan } from './runner-plan.js';
 import { OPENCODE_EXPORT_LIMIT, type RunSession } from '../runner.js';
 import {
     controlTokenOf,
@@ -30,10 +30,10 @@ import {
     type StepHost,
     stepRequest,
     submitStep,
-} from '../supervised-steps.js';
-import { EXPORT_FLUSH_BYTES, EXPORT_FLUSH_MS, EXPORT_SPOOL_MAX_BYTES } from '../transcript-export.js';
+} from '../supervisor/supervised-steps.js';
+import { EXPORT_FLUSH_BYTES, EXPORT_FLUSH_MS, EXPORT_SPOOL_MAX_BYTES } from '../transcript/transcript-export.js';
 import { type StepResult, SUPERVISOR_ENV } from '../supervisor-contract.js';
-import { deliverTaskInputs } from '../task-inputs.js';
+import { deliverTaskInputs } from '../supervisor/task-inputs.js';
 import { OTLP_HEADERS_ENV, otlpHeadersOf } from '../telemetry-config.js';
 
 /**

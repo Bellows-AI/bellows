@@ -1,6 +1,6 @@
-import type { ArtifactManifest, Board, BoardJob, ChunkAnswer } from './board/board.js';
-import { BoardHttpError, uncodedAnswer } from './board/board-retry.js';
-import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, OCTET_STREAM_CONTENT_TYPE } from './http.js';
+import type { ArtifactManifest, Board, BoardJob, ChunkAnswer } from './board.js';
+import { BoardHttpError, uncodedAnswer } from './board-retry.js';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, OCTET_STREAM_CONTENT_TYPE } from '../http.js';
 
 /**
  * The two artifact calls (`PUT /api/jobs/:id/artifact/chunk` and `/manifest`). Neither carries the

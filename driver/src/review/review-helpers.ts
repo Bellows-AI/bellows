@@ -1,6 +1,6 @@
 import { containerScript } from '../container-scripts.js';
 import { reviewCollectScript, reviewReplyScript } from './review.js';
-import type { HelperDescriptor } from '../helpers.js';
+import type { HelperDescriptor } from '../supervisor/helpers.js';
 
 /**
  * The `builtin/github-review-reconcile` block's two driver-side helpers, additive to

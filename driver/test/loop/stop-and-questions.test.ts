@@ -5,7 +5,7 @@ import { ATTEMPTS_SPANNING_LEASE } from '../fixtures/lease-span.js';
 import type { RunOutcome, Runner } from '../../src/runner.js';
 import { readQuestion, recordQuestion } from '../../src/question-control.js';
 import type { ControlEntry } from '../../src/question-control.js';
-import type { HelperPlan } from '../../src/helpers.js';
+import type { HelperPlan } from '../../src/supervisor/helpers.js';
 import { type PublishResult, publishFailed } from '../../src/publish/publish.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import type { GateStack } from '../../src/loop/loop-types.js';

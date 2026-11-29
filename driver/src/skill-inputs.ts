@@ -4,8 +4,8 @@ import { SKILLS_DELIVERY } from './input-control.js';
 import { parseLastJsonLine } from './json-parse.js';
 import { checkoutDir, type SyncResult } from './publish/publish.js';
 import { OPENCODE } from './executors.js';
-import { detailOf, stepRequest, submitStep, type StepHost } from './supervised-steps.js';
-import { deliverTaskInputs, hasInputs, INPUTS_DEADLINE_MS, InputsUnconfirmed } from './task-inputs.js';
+import { detailOf, stepRequest, submitStep, type StepHost } from './supervisor/supervised-steps.js';
+import { deliverTaskInputs, hasInputs, INPUTS_DEADLINE_MS, InputsUnconfirmed } from './supervisor/task-inputs.js';
 import { SKILLS_DIR } from './task-volume.js';
 
 /**

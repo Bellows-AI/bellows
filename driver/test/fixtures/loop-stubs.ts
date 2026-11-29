@@ -23,13 +23,13 @@ import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
 import type { GateTokenRelay } from '../../src/gate-token-control.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
-import type { ReviewControl } from '../../src/supervised-steps.js';
-import type { GateManager, GateRun, GateRunOptions } from '../../src/gate-manager.js';
-import type { GateResult } from '../../src/gate-result.js';
-import type { GateClaim, GateServer } from '../../src/gates.js';
+import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
+import type { GateManager, GateRun, GateRunOptions } from '../../src/gates/gate-manager.js';
+import type { GateResult } from '../../src/gates/gate-result.js';
+import type { GateClaim, GateServer } from '../../src/gates/gates.js';
 import type { FinishRelay } from '../../src/control-channel.js';
-import { measuredRun } from '../../src/gate-record.js';
-import type { HelperResult } from '../../src/helpers.js';
+import { measuredRun } from '../../src/gates/gate-record.js';
+import type { HelperResult } from '../../src/supervisor/helpers.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import type { GateStack, LoopRuntime } from '../../src/loop/loop-types.js';
 import type { PublishOptions, PublishResult, ReclaimResult, SyncResult, TreeProbe } from '../../src/publish/publish.js';
@@ -51,7 +51,7 @@ import type {
     Runner,
     RuntimeSample,
 } from '../../src/runner.js';
-import { failureExcerpt } from '../../src/gate-excerpt.js';
+import { failureExcerpt } from '../../src/gates/gate-excerpt.js';
 import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from '../../src/runner.js';
 import type { StepResult, SupervisorBinding } from '../../src/supervisor-contract.js';
 

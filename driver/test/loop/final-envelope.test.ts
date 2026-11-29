@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import { BoardHttpError } from '../../src/board/board-retry.js';
-import type { GateClaim } from '../../src/gates.js';
+import type { GateClaim } from '../../src/gates/gates.js';
 import { StepChannelClosed } from '../../src/step-control.js';
 import type { PublishResult } from '../../src/publish/publish.js';
 import type { Loop } from '../../src/loop/loop.js';

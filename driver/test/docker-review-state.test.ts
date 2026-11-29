@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { job as suiteJob } from './fixtures/k8s-suite.js';
 import type { StepResult } from '../src/supervisor-contract.js';
-import type { ReviewRun } from '../src/review/review-step.js';
+import type { ReviewRun } from '../src/runner-plan/review-step.js';
 
 // The project shares module state across files (isolate: false): the mock is scoped to this
 // file's own fresh module graph, and dropped after it, so no other file sees it.
 const steps = vi.hoisted(() => ({ run: vi.fn() }));
 vi.resetModules();
-vi.doMock('../src/review/review-step.js', async () => ({
-    ...(await vi.importActual<typeof import('../src/review/review-step.js')>('../src/review/review-step.js')),
+vi.doMock('../src/runner-plan/review-step.js', async () => ({
+    ...(await vi.importActual<typeof import('../src/runner-plan/review-step.js')>('../src/runner-plan/review-step.js')),
     runReviewSteps: steps.run,
 }));
 
@@ -17,7 +17,7 @@ const { runDockerReview } = await import('../src/docker/docker-gate.js');
 const { reviewerName } = await import('../src/docker/docker-group.js');
 
 afterAll(() => {
-    vi.doUnmock('../src/review/review-step.js');
+    vi.doUnmock('../src/runner-plan/review-step.js');
     vi.resetModules();
 });
 

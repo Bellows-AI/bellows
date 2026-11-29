@@ -1,4 +1,12 @@
-import { CLAIM_SEQ_MARK, COMMAND_MARK, JOB_LABEL, LEASE_LABEL, SERVICE_LABEL, SESSION_MARK } from '../labels.js';
+import {
+    boardLabelArgs,
+    CLAIM_SEQ_MARK,
+    COMMAND_MARK,
+    JOB_LABEL,
+    LEASE_LABEL,
+    SERVICE_LABEL,
+    SESSION_MARK,
+} from '../labels.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type DriverConfig, executorImage } from '../config.js';
@@ -20,8 +28,8 @@ import { parseLastJsonLine } from '../json-parse.js';
 import type { ServiceStatus } from '../board/board.js';
 import { BYTES_PER_KIB, commandMark, OPENCODE_EXPORT_LIMIT, type RuntimeSample, type RunSession } from '../runner.js';
 import { boardIdentity, taskMountArgs } from '../task-volume.js';
-import { assertWorktreeResolvable, runnerPlan } from '../runner-plan.js';
-import { agentMailboxArgs, agentRoleArgs, boardLabelArgs, groupNetworkArgs } from './docker-mailbox.js';
+import { assertWorktreeResolvable, runnerPlan } from '../runner-plan/runner-plan.js';
+import { agentMailboxArgs, agentRoleArgs, groupNetworkArgs } from './docker-mailbox.js';
 
 /**
  * The docker twin of the kubernetes pod hardening, on EVERY container this driver

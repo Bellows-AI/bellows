@@ -1,9 +1,9 @@
-import type { BoardJob, BoardThreadFacts } from './board/board.js';
-import { transcriptDir } from './claim.js';
-import { DEFAULT_TASK_VOLUME_EXPORT_ATTEMPTS, EXPORT_GIVE_UP_MIN_SPAN_MS } from './config.js';
-import { VOLUME_EXPORT_CAUSE } from './loop/loop-export.js';
-import type { ReaperArm, ReaperObserver, VolumeThread } from './reaper.js';
-import { generationOfName, taskRootOf } from './task-volume.js';
+import type { BoardJob, BoardThreadFacts } from '../board/board.js';
+import { transcriptDir } from '../claim.js';
+import { DEFAULT_TASK_VOLUME_EXPORT_ATTEMPTS, EXPORT_GIVE_UP_MIN_SPAN_MS } from '../config.js';
+import type { ReaperArm, ReaperObserver, VolumeThread } from '../reaper.js';
+import { VOLUME_EXPORT_CAUSE } from './transcript-export.js';
+import { generationOfName, taskRootOf } from '../task-volume.js';
 
 /**
  * The reaper's export-before-delete: a thread that is not whole may hold transcript records

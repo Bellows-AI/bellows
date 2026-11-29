@@ -171,9 +171,6 @@ export function refusalDiagnosis(method: string, path: string, status: number, b
     return `k8s ${verb} ${resource} answered ${status}${reason}`;
 }
 
-/** The shell convention for a killed process — the docker manager's timeout shape, matched here. */
-export const TIMEOUT_EXIT_CODE = 124;
-
 export interface K8sClaim {
     metadata?: { uid?: string; creationTimestamp?: string | null; annotations?: Record<string, string> };
     data?: { holder?: string; claimSeq?: string };

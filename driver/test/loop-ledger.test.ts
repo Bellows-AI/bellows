@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FailureCause, FailureKind } from '../src/board/board.js';
-import type { HelperFailureReason, HelperFailureReport } from '../src/helpers.js';
+import type { HelperFailureReason, HelperFailureReport } from '../src/supervisor/helpers.js';
 import {
     agentFaults,
     causeOf,

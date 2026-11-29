@@ -1,9 +1,9 @@
 import type { DeclaredGate } from '../board/board.js';
-import { SETUP_FAILED_PREFIX } from '../gate-cause.js';
-import { failureExcerpt } from '../gate-excerpt.js';
-import { gateDeadlineMs, type GateRun } from '../gate-manager.js';
-import { compactResult, type GateResult } from '../gate-result.js';
-import { declaredTimeoutMs } from '../gates.js';
+import { SETUP_FAILED_PREFIX } from '../gates/gate-cause.js';
+import { failureExcerpt } from '../gates/gate-excerpt.js';
+import { gateDeadlineMs, type GateRun } from '../gates/gate-manager.js';
+import { compactResult, type GateResult } from '../gates/gate-result.js';
+import { declaredTimeoutMs } from '../gates/gates.js';
 import { tailBytes } from '../runner.js';
 import type { GateReport } from './loop-gates.js';
 

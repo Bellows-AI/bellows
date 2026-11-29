@@ -17,7 +17,7 @@ import {
     type VolumeExport,
     type VolumeExportAttempt,
     type VolumeExportResult,
-} from './reaper-export.js';
+} from './transcript/reaper-export.js';
 
 const reaperLog = logger('reaper');
 

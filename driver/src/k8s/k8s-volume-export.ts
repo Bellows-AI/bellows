@@ -12,7 +12,7 @@ import {
     volumeExportClock,
     volumeExportEnv,
     volumeExportName,
-} from '../reaper-export.js';
+} from '../transcript/reaper-export.js';
 import type { ReaperArm } from '../reaper.js';
 import { SUPERVISOR_DRAIN_MS } from '../supervisor-contract.js';
 import { jobPodsPath, secretsPath } from './k8s-auxspec.js';

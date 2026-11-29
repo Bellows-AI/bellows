@@ -40,7 +40,7 @@ import {
     sidecarStatuses,
     startServiceFleet,
 } from './k8s-services.js';
-import { groupServices } from '../services.js';
+import { groupServices } from '../services/services.js';
 import { rebindGroup } from './k8s-binding.js';
 import { resizeGateSidecar, resizeReviewerSidecar, runGateInGroup, runReviewInGroup } from './k8s-gate.js';
 import {
@@ -59,7 +59,7 @@ import {
 import { abortableSleep, pollFor, type Sleep, timeLeft } from '../poll.js';
 import { nonEmpty, stringsOnly } from './k8s-shapes.js';
 import type { K8sDeps, K8sRequest, K8sResponse } from './k8s-transport.js';
-import { reviewRunOf } from '../review/review-step.js';
+import { reviewRunOf } from '../runner-plan/review-step.js';
 import { checkoutDir } from '../publish/publish.js';
 import type { ReclaimResult, SyncResult } from '../publish/publish.js';
 import type { StepSink, SupervisorEndpoint } from '../step-control.js';
@@ -74,7 +74,7 @@ import {
     runSyncStep,
     stepHostOf,
     supervisedStepMembers,
-} from '../supervised-steps.js';
+} from '../supervisor/supervised-steps.js';
 import { CLAUDE_CODE, OPENCODE } from '../executors.js';
 import { AGENT_CONTAINER, KILL_WINDDOWN_MS, type SupervisorReport } from '../supervisor-contract.js';
 import { readViaReaderJob, type ReaderResult } from './k8s-reader.js';

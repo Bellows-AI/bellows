@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob, ReviewClaim } from '../src/board/board.js';
 import { RESERVED_ENV_NAMES } from '../src/claim.js';
-import { reviewBudgetMs } from '../src/review/review-step.js';
+import { reviewBudgetMs } from '../src/runner-plan/review-step.js';
 import type { PublishStep } from '../src/publish/publish.js';
 import { TASK_MOUNT } from '../src/task-volume.js';
 import { gitReviewSnapshotScript, reviewRefOf, snapshotTree } from '../src/review/review-snapshot.js';

@@ -299,7 +299,7 @@ describe('test-jobs --changed path-to-phase map', () => {
     // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
     it('runs the full lane for the driver GitHub token ask every task makes', () => {
         for (const file of [
-            'driver/src/github-credential-call.ts',
+            'driver/src/board/github-credential-call.ts',
             'driver/src/loop/loop-github.ts',
             'driver/src/scripts/credential-helper.sh',
         ]) {

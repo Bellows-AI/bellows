@@ -25,7 +25,7 @@ import {
 } from '../src/k8s/k8s-transport.js';
 import { AdoptionBlocked, Inconclusive } from '../src/runner.js';
 import { KILL_WINDDOWN_MS } from '../src/supervisor-contract.js';
-import { finalizeWaitMs } from '../src/supervisor-plan.js';
+import { finalizeWaitMs } from '../src/supervisor/supervisor-plan.js';
 
 const NS = 'factory';
 const job: BoardJob = {

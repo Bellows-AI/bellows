@@ -724,7 +724,7 @@ TOOK_OVER='took over the running agent of claim 1, whose driver was lost'
 EXPIRED='the lease expired: its driver went silent'
 # The adopting claim settles only once the lost driver's supervisor exits, and with no driver left to
 # order its `finish` that is orphanBoundMs after its last answered call (a quarter of the lease,
-# floored at SUPERVISOR_ORPHAN_MIN_MS: 30 s at the lane's lease, driver/src/supervisor-plan.ts), then
+# floored at SUPERVISOR_ORPHAN_MIN_MS: 30 s at the lane's lease, driver/src/supervisor/supervisor-plan.ts), then
 # the lease the adopting claim waits out and the rebind grace it gives a released group, plus a margin
 # for the run itself and its publish.
 LANE_LEASE_S=10

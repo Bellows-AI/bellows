@@ -38,7 +38,7 @@ import {
     serviceGenerationBumpScript,
     serviceGenerationProbeScript,
 } from '../src/container-scripts.js';
-import { HELPER_REGISTRY } from '../src/helpers.js';
+import { HELPER_REGISTRY } from '../src/supervisor/helpers.js';
 import { REVIEW_COLLECT_PROBE_ID, REVIEW_REPLY_PROBE_ID } from '../src/review/review-helpers.js';
 import { SCRIPTS_DIR, pathOf } from './fixtures/scripts-support.js';
 

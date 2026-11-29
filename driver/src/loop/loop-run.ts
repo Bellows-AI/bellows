@@ -1,6 +1,6 @@
 import type { BoardJob, VerdictEvidence } from '../board/board.js';
 import { claimContinuesSession, repoCacheProblem } from '../claim.js';
-import { pickSession } from '../runner-plan.js';
+import { pickSession } from '../runner-plan/runner-plan.js';
 import { evidencePolicyActive, type GatesOutcome } from '../evidence-policy.js';
 import type { DeadService, RunOutcome, RunSession } from '../runner.js';
 import { adoptStep, recordAdopted, runnerClassStep } from './loop-adopt.js';
@@ -52,7 +52,7 @@ import { masterPromptRefusalReason } from '../master-prompt.js';
 import { AGENTLESS_OUTCOME, isAgentless } from './loop-agentless.js';
 import { stepLost } from '../step-control.js';
 import { servicesLost, startServicesStep } from './loop-services.js';
-import { servicePlanRefusal } from '../services.js';
+import { servicePlanRefusal } from '../services/services.js';
 import { attemptAttributes, withLifecycleSpan } from '../lifecycle-span.js';
 import { DaemonLost } from '../dockerd-loss.js';
 import { describeError } from '../log.js';

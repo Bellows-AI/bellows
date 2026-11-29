@@ -7,8 +7,8 @@ import {
     reviewIsLost,
     runReviewSteps,
     withReviewerNote,
-} from '../review/review-step.js';
-import { type GateStepRequest, runGateStep, type StepHost } from '../supervised-steps.js';
+} from '../runner-plan/review-step.js';
+import { type GateStepRequest, runGateStep, type StepHost } from '../supervisor/supervised-steps.js';
 import type { StepResult } from '../supervisor-contract.js';
 import { reviewerName } from './docker-group.js';
 import type { ExecDocker } from './docker-runner-support.js';

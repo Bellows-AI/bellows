@@ -588,7 +588,7 @@
         "docker/skills/factory-linear/linear.cjs",
         "docs/executor-testing.md",
         "docs/jobs.md",
-        "driver/src/github-credential-call.ts",
+        "driver/src/board/github-credential-call.ts",
         "driver/src/k8s/k8s-gate.ts",
         "driver/src/k8s/k8s-runner.ts",
         "driver/src/loop/",

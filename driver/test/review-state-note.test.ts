@@ -5,7 +5,7 @@ import {
     REVIEWER_LOG_TAIL_LINES,
     REVIEWER_READ_MS,
     reviewerStateNote,
-} from '../src/review/review-step.js';
+} from '../src/runner-plan/review-step.js';
 
 describe('the lost-review evidence note', () => {
     it('pins the bounds', () => {

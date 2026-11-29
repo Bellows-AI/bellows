@@ -16,7 +16,7 @@ import {
     type HelperDescriptor,
     type HelperPlan,
     type HelperResult,
-} from '../src/helpers.js';
+} from '../src/supervisor/helpers.js';
 
 /**
  * The shared, platform-agnostic half of the block-helper transport: the registry

@@ -16,14 +16,14 @@ import { join } from 'node:path';
 import type { Board, BoardJob } from '../../src/board/board.js';
 import { BoardHttpError } from '../../src/board/board-retry.js';
 import { envFileBody } from '../../src/claim.js';
-import { createSupervisedGateManager } from '../../src/gate-manager.js';
-import { createGateServer } from '../../src/gates.js';
+import { createSupervisedGateManager } from '../../src/gates/gate-manager.js';
+import { createGateServer } from '../../src/gates/gates.js';
 import { killedOutcome } from '../../src/k8s/k8s-kill.js';
 import { createKillLedger } from '../../src/kill-ledger.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import { type AdoptedRun, type LiveRun, ownGroup, type Read, type Runner } from '../../src/runner.js';
 import { createStepBroker, StepChannelClosed } from '../../src/step-control.js';
-import { orderFinish, orderGo, stepHostOf, stepRequest, submitStep } from '../../src/supervised-steps.js';
+import { orderFinish, orderGo, stepHostOf, stepRequest, submitStep } from '../../src/supervisor/supervised-steps.js';
 import {
     AGENT_MAILBOX_DIR,
     finalReportOf,
@@ -38,7 +38,12 @@ import { StartupRefused } from '../../src/startup-cause.js';
 import { reportFinalized } from '../../src/termination.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { RUN_CONTROL_POLL_MS } from '../../src/supervisor-contract.js';
-import { bindingBody, orphanBoundMs, supervisorLiterals, takeoverBoundMs } from '../../src/supervisor-plan.js';
+import {
+    bindingBody,
+    orphanBoundMs,
+    supervisorLiterals,
+    takeoverBoundMs,
+} from '../../src/supervisor/supervisor-plan.js';
 import { StallWatch } from './host-stall.js';
 import { config as baseConfig, job as baseJob, ok, stubBoard, stubRunner } from './loop-stubs.js';
 import { stopSupervisorsOf, superviseTracked } from './supervisor-tracker.js';
