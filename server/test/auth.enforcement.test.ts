@@ -401,6 +401,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/provider-connections/:id/models', 'user'],
     ['/api/provider-connections/:id/deactivation', 'user'],
     ['/api/provider-connections/:id/move-and-remove', 'user'],
+    ['/api/provider-connections/:id/verify', 'user'],
     // Batches are a person's: no batch path is a worker route or on the organization-token allowlist.
     ...BATCH_PATHS.map(
         ([, path]) => [path.replace(JOB_ID, ':id').replace('/tasks/a/', '/tasks/:key/'), 'user'] as [string, string]
