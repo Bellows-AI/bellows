@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildWorkflowsApp } from './harness-settings.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -94,7 +94,7 @@ async function boot(workflows: WorkflowStore & { created: unknown[]; removed: st
     const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
     const member = auth.seedMember('test-org', 'octocat');
     const config = testConfig({ auth: githubAuth() });
-    const instance = await buildApp({
+    const instance = await buildWorkflowsApp({
         config,
         orgs: staticRegistry({ config, workflows, telemetry: stubTelemetryClient() }),
         auth,
@@ -368,7 +368,7 @@ describe('PUT /api/workflows/:id', () => {
         const config = testConfig({ auth: githubAuth() });
         const auth = memoryAuthStore();
         const admin = auth.seedMember('test-org', 'admin-cat', 'admin');
-        const instance = await buildApp({ config, orgs: staticRegistry({ config }), auth });
+        const instance = await buildWorkflowsApp({ config, orgs: staticRegistry({ config }), auth });
         track(instance);
         const response = await instance.inject({
             method: 'PUT',

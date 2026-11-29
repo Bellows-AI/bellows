@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import { trackApps } from './helpers-http.js';
@@ -43,7 +43,7 @@ function stubStore(answer: Answer = 'ok') {
 
 async function harnessWith(jobs: JobStore): Promise<FastifyInstance> {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs, telemetry: stubTelemetryClient() }),
     });

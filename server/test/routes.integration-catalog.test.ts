@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildConnectionsApp } from './harness-settings.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
 import type { AuthorizationFlow } from '../src/integrations/authorization-flow.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -55,7 +55,7 @@ async function boot({ configured = ['jira'], rows = {}, failList = false, noStor
     } as unknown as ConnectionStore;
     const config = testConfig({ auth: githubAuth() });
     const flow = {} as AuthorizationFlow;
-    const app = await buildApp({
+    const app = await buildConnectionsApp({
         config,
         orgs: staticRegistry({ config, ...(noStore ? {} : { connections }) }),
         auth,

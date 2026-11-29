@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
+import { buildAuthApp } from './harness-settings.js';
 import type { JobMergeStore } from '../src/db/jobs/job-store-merge.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
@@ -30,7 +30,7 @@ async function build(
 ) {
     const store = memoryAuthStore();
     const config = testConfig({ auth: githubAuth(), webhookSecret });
-    const instance = await buildApp({
+    const instance = await buildAuthApp({
         config,
         orgs: staticRegistry({
             config,
