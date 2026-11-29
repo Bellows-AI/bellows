@@ -68,7 +68,11 @@ describe('the cross-org pool', () => {
         const main = read('main.ts');
         expect(main.match(/crossOrgPool\(/g)).toHaveLength(1);
         expect(main.match(/\bcrossOrgSql\b/g)?.length).toBeGreaterThanOrEqual(2);
-        const callees = calleesOf('main.ts', main);
+        // The area wiring main.ts delegates to hands `crossOrg` on too: its calls are pinned alongside.
+        const wiring = sourceFiles(new URL('areas/stores/', SRC).pathname).flatMap((path) =>
+            calleesOf(path, readFileSync(path, 'utf8'))
+        );
+        const callees = [...calleesOf('main.ts', main), ...wiring];
         expect([...new Set(callees)].sort()).toEqual(Object.keys(CROSS_ORG_CALLS).sort());
     });
 

@@ -37,7 +37,7 @@ An organization is one GitHub App installation: it owns the repo list and partit
   ignored** — see [configuration.md](configuration.md).
 - **`createAuthStore` and `createCommercePlanWriter` are the stores that take an organization per call** — the first
   decides whether a caller belongs to an org, the second whether the org a push names exists, so neither can start
-  from `orgs.for()` (null on a database failure too). Every other store binds `orgId` at construction in `orgs.ts`.
+  from `orgs.for()` (null on a database failure too). Every other store binds `orgId` at construction (`orgs.ts`, `areas/stores/`).
 - **A cloud org is active from its first sign-in, on the Free plan**: no pending state, and never unlimited
   (`plan-limits.ts`, `PLAN_DEFAULT_MAX_*`). Only the operator and the App's `installation` webhook move its status; a
   sign-in never does, and a refusal is lifted only by an activate. `server/test-db/org-status.test.ts`.
