@@ -1,6 +1,6 @@
 import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
 import type { FastifyBaseLogger } from 'fastify';
-import type { ArtifactStore } from '../../artifacts/artifact-store.js';
+import type { ArtifactStore } from '../../db/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';
 import type { TranscriptToolStore } from '../../db/jobs/job-store-transcript-tools.js';
 

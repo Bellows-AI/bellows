@@ -1,4 +1,4 @@
-import { SCOPES, type Scope } from './route-class.js';
+import { SCOPES, type Scope } from '../route-class.js';
 
 /** RFC 9728 path-inserted metadata location of the MCP resource, under the board's public origin. */
 export const resourceMetadataUrl = (publicUrl: string): string =>

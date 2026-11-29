@@ -5,7 +5,7 @@ import {
     confirmLabel,
     confirmTitle,
     type ConfirmRequest,
-} from '../panels/org-executor-confirm.js';
+} from './org-executor-confirm.js';
 
 /**
  * The accessible face of the org executor row's Delete and Make personal (issue 411), in the

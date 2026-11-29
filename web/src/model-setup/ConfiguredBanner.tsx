@@ -19,7 +19,7 @@ import { Icon } from '../components/Icon.js';
 import { StateNote } from '../components/StateNote.js';
 import { executorTypeLabel } from '../workspace/executors.js';
 import { AgentModelFields, useAgentModel } from './AgentModelFields.js';
-import { type ModelSource, PROVIDER_META, providerAgents } from './providers.js';
+import { type ModelSource, PROVIDER_META, providerAgents } from '../workspace/providers.js';
 import { useSaveRun } from './SavePrimary.js';
 import { adoptBody, editBody } from './save-body.js';
 import { ScopeControl } from './ScopeControl.js';

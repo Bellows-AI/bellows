@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore } from '../src/db/artifact-store.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { type OrgRetentionDeps, orgRetentionView, runRetentionPass } from '../src/db/org-retention.js';

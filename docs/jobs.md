@@ -31,7 +31,7 @@ verdicts, and the driver is the only process that spawns anything. Graphs are
 | Evidence policy and the completion check | `server/src/db/evidence-policy.ts`, `job-store-evidence.ts`, `server/migrations/053_job_evidence.sql` | `server/test/evidence-policy.test.ts`, `server/test-db/job-store.evidence.test.ts` |
 | Independent reviewer jobs (`review_of`): the row is created `running` and leased in the request under the caller's `claim_seq`, never queued; it has no reclaim of its own, its review root (`<task tree>.reviews/<root>`) lives on the caller's task volume and goes with it | `server/src/db/jobs/job-store-reviews.ts`, `review-prompt.ts`, `server/src/routes/jobs/job-handlers-reviews.ts`, `server/migrations/077_review_inband.sql` | `server/test-db/job-store.reviews.test.ts`, `server/test/review-prompt.test.ts` |
 | Agent questions, capped per `claim_seq` | `server/src/db/jobs/job-store-questions.ts`, `server/src/routes/jobs/job-handlers-questions.ts` | `server/test-db/job-store.questions.test.ts` |
-| Run artifacts: object store, chunk and manifest index ([persistence.md](persistence.md)) | `server/src/artifacts/artifact-store.ts`, `server/migrations/070_artifact_index.sql`, `server/src/routes/jobs/job-handlers-artifacts.ts` | `server/test-db/artifact-store.test.ts`, `server/test/routes.artifacts.test.ts`, `server/test-db/job-store.artifact-scope.test.ts` |
+| Run artifacts: object store, chunk and manifest index ([persistence.md](persistence.md)) | `server/src/db/artifact-store.ts`, `server/migrations/070_artifact_index.sql`, `server/src/routes/jobs/job-handlers-artifacts.ts` | `server/test-db/artifact-store.test.ts`, `server/test/routes.artifacts.test.ts`, `server/test-db/job-store.artifact-scope.test.ts` |
 
 ## Driver and runners
 

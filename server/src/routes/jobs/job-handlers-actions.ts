@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { type BoardScanner, storeFor, telemetryFor } from './job-context.js';
-import { TelemetryError } from '../../telemetry/errors.js';
+import { TelemetryError } from '../../db/telemetry-errors.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../../telemetry/run-activity.js';
 import { retryRefusal, waitControlRefusal } from './job-refusals.js';
 import { guardKeyed, idempotencyOf, sendQueued } from './job-idempotency.js';

@@ -11,7 +11,7 @@
  * caller below it before the handler runs.
  */
 import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
-import type { AppConfig } from '../config.js';
+import type { AppConfig } from './config.js';
 
 /**
  * The board operator's role (`OPERATOR_GITHUB_IDS`): not a membership role but a deployment one, held by the named

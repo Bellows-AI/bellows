@@ -23,7 +23,7 @@ import {
     guidedProvidersFor,
 } from '../workspace/executor-guided.js';
 import { type ExecutorProvider, type ExecutorScope, USER_SCOPE } from '@factory-ai/core';
-import { useDraftReturnHref } from './DraftReturnBanner.js';
+import { useDraftReturnHref } from '../components/DraftReturnBanner.js';
 import {
     AdvancedConfiguration,
     AgentField,
@@ -37,11 +37,11 @@ import {
     RunnerClassField,
 } from './executor-dialog-parts.js';
 import { GuidedProviderFields } from './executor-guided-fields.js';
-import { type ConnectionStep, useConnectionStep } from './executor-connection-step.js';
+import { type ConnectionStep, useConnectionStep } from '../components/executor-connection-step.js';
 import { useGuidedStep } from './executor-guided-step.js';
-import { ProviderCards } from '../model-setup/ProviderCards.js';
+import { ProviderCards } from './ProviderCards.js';
 import type { RunnerClassOption } from '../api/useWorkspace.js';
-import { UnsavedChangesDialog } from './UnsavedChangesDialog.js';
+import { UnsavedChangesDialog } from '../components/UnsavedChangesDialog.js';
 
 /**
  * Add an executor, or edit an existing one (issue 261: guided first, JSON under Advanced).

@@ -15,7 +15,7 @@ import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { AppConfig } from '../config.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';
-import { boundCallerOf } from './bridge-binding.js';
+import { boundCallerOf } from '../bridge-binding.js';
 import { type Principal, type Requirement, requirementOf } from './plugin.js';
 
 const HTTP_TOO_MANY = 429;

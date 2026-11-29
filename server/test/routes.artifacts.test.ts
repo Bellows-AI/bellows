@@ -3,7 +3,7 @@ import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildJobFamilyApp } from './harness-job-family.js';
-import type { ArtifactStore, Manifest, ManifestInput } from '../src/artifacts/artifact-store.js';
+import type { ArtifactStore, Manifest, ManifestInput } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobArtifactScope } from '../src/db/jobs/job-store-job-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
@@ -277,7 +277,7 @@ describe('PUT /api/jobs/:id/artifact/chunk', () => {
     });
 
     it('answers 400 BAD_ARTIFACT for a malformed stream coordinate', async () => {
-        const { InvalidArtifactError } = await import('../src/artifacts/artifact-store.js');
+        const { InvalidArtifactError } = await import('../src/db/artifact-store.js');
         const invalid = {
             putChunk: async () => {
                 throw new InvalidArtifactError('session is not a valid key segment');

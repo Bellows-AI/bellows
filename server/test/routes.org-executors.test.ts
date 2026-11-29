@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connectionSelectionRefusal, type SelectedConnection } from '@factory-ai/core';
 import { buildExecutorsApp } from './harness-settings.js';
-import { bridgedRequestClass } from '../src/auth/bridge-binding.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
 import type { AppConfig } from '../src/config.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { MAX_EXECUTORS_PER_ORG, MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';

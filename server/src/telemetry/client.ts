@@ -1,5 +1,5 @@
 import type { JobRun, TelemetryInput } from '@factory-ai/core';
-import type { UsageFacts } from './usage-facts.js';
+import type { UsageFacts } from '../db/usage-facts.js';
 
 export type TelemetrySource = 'postgres' | 'fixture' | 'off';
 

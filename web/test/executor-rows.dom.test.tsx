@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { confirmLabel, confirmTitle } from '../src/panels/org-executor-confirm.js';
+import { confirmLabel, confirmTitle } from '../src/components/org-executor-confirm.js';
 import {
     ALL_SUSPENDED_NOTE,
     MAKE_DEFAULT_LABEL,

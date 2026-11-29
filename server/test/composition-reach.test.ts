@@ -26,10 +26,10 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^@factory-ai\/core$/,
         /^\.\/areas\//,
         /^\.\/db\/(org-sql|org-retention|stored-repos|tracked-repos)\.js$/,
-        /^\.\/github\/(app-client|app-token|repo-source|local-origin-plan)\.js$/,
+        /^\.\/github\/(app-client|app-token|repo-source)\.js$/,
         /^\.\/(log|stats-service)\.js$/,
         /^\.\/telemetry\/(postgres-client|fixture-client)\.js$/,
-        /^\.\/workspace\/bellows-plan\.js$/,
+        /^\.\/workspace\/(bellows-plan|local-origin-plan)\.js$/,
     ],
     'main.ts': [
         /^\.\/areas\//,

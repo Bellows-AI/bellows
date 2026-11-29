@@ -5,7 +5,7 @@ import {
     confirmLabel,
     confirmTitle,
     confirmedWrite,
-} from '../src/panels/org-executor-confirm.js';
+} from '../src/components/org-executor-confirm.js';
 import { expectNoPlaceholder } from './fixtures.js';
 
 /**

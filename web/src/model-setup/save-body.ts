@@ -1,6 +1,6 @@
 import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core';
 import type { ModelSetupSave, SelectedExecutorView, SetupScope } from '../api/useModelSetup.js';
-import type { ModelSource } from './providers.js';
+import type { ModelSource } from '../workspace/providers.js';
 
 /**
  * The `PUT /api/model-setup` bodies the model setup sends, built in one place so each is one the route accepts

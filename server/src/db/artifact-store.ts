@@ -1,10 +1,10 @@
 import type { Sql } from 'postgres';
-import { chunkKey, checkStreamRef, parseChunkKey, type StreamRef } from './keys.js';
-import type { ObjectStore } from './object-store.js';
-import { sha256Hex } from './sigv4.js';
-import { fencedPut } from '../db/object-write-fence.js';
-import { overStorageAllowance } from '../db/plan-allowances.js';
-import type { PlanLimits } from '../db/plan-limits.js';
+import { chunkKey, checkStreamRef, parseChunkKey, type StreamRef } from '../artifacts/keys.js';
+import type { ObjectStore } from '../artifacts/object-store.js';
+import { sha256Hex } from '../artifacts/sigv4.js';
+import { fencedPut } from './object-write-fence.js';
+import { overStorageAllowance } from './plan-allowances.js';
+import type { PlanLimits } from './plan-limits.js';
 
 /**
  * The artifact index (070) over an object store, bound to one organization like every other store

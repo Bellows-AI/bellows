@@ -6,12 +6,8 @@ import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
-import {
-    AttachmentIntegrityError,
-    AttachmentUnavailableError,
-    attachmentKey,
-    createAttachmentStore,
-} from '../src/attachments/attachment-store.js';
+import { AttachmentIntegrityError, attachmentKey, createAttachmentStore } from '../src/attachments/attachment-store.js';
+import { AttachmentUnavailableError } from '../src/db/attachment-unavailable.js';
 import { createAttachmentCollector } from '../src/attachments/attachment-collector.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
 import { testOrg, testUser } from './fixtures-accounts.js';

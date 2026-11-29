@@ -300,7 +300,7 @@ describe('PUT /api/attachments/uploads/:capability', () => {
     it('is classed open and never reachable through the bridge', async () => {
         const world = await boot();
         const { uploadUrl } = await mint(world);
-        const { bridgedRequestClass } = await import('../src/auth/bridge-binding.js');
+        const { bridgedRequestClass } = await import('../src/bridge-binding.js');
 
         const bridged = await world.app.inject({
             method: 'PUT',

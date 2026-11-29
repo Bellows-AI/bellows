@@ -1,11 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { UUID } from '../../identifiers.js';
-import {
-    ArtifactIntegrityError,
-    ArtifactObjectMissingError,
-    GATE_STREAM_PREFIX,
-} from '../../artifacts/artifact-store.js';
+import { ArtifactIntegrityError, ArtifactObjectMissingError, GATE_STREAM_PREFIX } from '../../db/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { bad } from '../helpers.js';

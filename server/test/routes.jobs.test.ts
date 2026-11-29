@@ -16,7 +16,7 @@ import type {
     SettleOutcome,
     SettleResult,
 } from '../src/db/jobs/job-store-job-types.js';
-import { TelemetryError } from '../src/telemetry/errors.js';
+import { TelemetryError } from '../src/db/telemetry-errors.js';
 import type { ActivityRecords } from '../src/telemetry/run-activity.js';
 import { activityWorld, minute } from './helpers-activity.js';
 import { trackApps } from './helpers-http.js';

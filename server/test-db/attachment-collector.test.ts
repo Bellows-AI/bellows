@@ -7,13 +7,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentCollector, SECOND_DELETE_AFTER_MS } from '../src/attachments/attachment-collector.js';
+import { AttachmentUnavailableError } from '../src/db/attachment-unavailable.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
-import {
-    AttachmentGoneError,
-    AttachmentUnavailableError,
-    attachmentKey,
-    createAttachmentStore,
-} from '../src/attachments/attachment-store.js';
+import { AttachmentGoneError, attachmentKey, createAttachmentStore } from '../src/attachments/attachment-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';

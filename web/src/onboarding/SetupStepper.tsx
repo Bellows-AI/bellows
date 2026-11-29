@@ -1,4 +1,4 @@
-import { NUMBERED_STEPS, reselectHref, type SetupPlace, type SetupState } from '../onboarding/steps.js';
+import { NUMBERED_STEPS, reselectHref, type SetupPlace, type SetupState } from './steps.js';
 
 type Mark = 'current' | 'done' | 'skipped' | 'open';
 

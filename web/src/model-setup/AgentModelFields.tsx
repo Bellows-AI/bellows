@@ -1,7 +1,7 @@
 import { type ExecutorType, normalizeModelId } from '@factory-ai/core';
 import { useState } from 'react';
 import { executorTypeLabel } from '../workspace/executors.js';
-import { type ModelSource, modelOptions } from './providers.js';
+import { type ModelSource, modelOptions } from '../workspace/providers.js';
 
 /** The model select's "Other…" choice: its value is empty, so it is never a model id. */
 const OTHER = '';

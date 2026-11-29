@@ -1,8 +1,8 @@
 import type { Sql } from 'postgres';
 import { rollupsFromFacts, type JobRun } from '@factory-ai/core';
 import type { TaskFacts, TelemetryClient, TelemetryFetch, TelemetryHealth } from './client.js';
-import { TelemetryError } from './errors.js';
-import { readUsageFacts } from './usage-facts.js';
+import { TelemetryError } from '../db/telemetry-errors.js';
+import { readUsageFacts } from '../db/usage-facts.js';
 
 interface RunRow {
     root_job_id: string;

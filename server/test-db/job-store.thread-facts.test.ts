@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { createArtifactStore, type ArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore, type ArtifactStore } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { BACKENDS } from '../test/artifacts-backends.js';

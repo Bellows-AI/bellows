@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { SetupStepper } from '../src/components/SetupStepper.js';
+import { SetupStepper } from '../src/onboarding/SetupStepper.js';
 import { SetupFrame } from '../src/onboarding/SetupFrame.js';
 import {
     nextSetupStep,

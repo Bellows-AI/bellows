@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildJobFamilyApp } from './harness-job-family.js';
-import type { ArtifactStore } from '../src/artifacts/artifact-store.js';
-import { MAX_PAGE_BYTES, STREAM_STATE } from '../src/artifacts/artifact-read.js';
+import type { ArtifactStore } from '../src/db/artifact-store.js';
+import { MAX_PAGE_BYTES, STREAM_STATE } from '../src/db/artifact-read.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRuntime } from '../src/orgs.js';

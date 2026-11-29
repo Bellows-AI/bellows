@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { SetupScope } from '../api/useModelSetup.js';
-import type { ProviderMeta } from './providers.js';
+import type { ProviderMeta } from '../workspace/providers.js';
 import type { KeyCheck } from './useKeyCheck.js';
 
 const MARK: Partial<Record<KeyCheck['kind'], string>> = { ok: '✓ ', warn: '▲ ', bad: '✕ ' };

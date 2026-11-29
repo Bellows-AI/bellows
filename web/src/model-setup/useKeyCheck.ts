@@ -1,7 +1,7 @@
 import type { ModelProvider } from '@factory-ai/core';
 import { useEffect, useState } from 'react';
 import { verifyKey } from '../api/useModelSetup.js';
-import { type CheckKind, checkLine, keyRefusal, PROVIDER_META } from './providers.js';
+import { type CheckKind, checkLine, keyRefusal, PROVIDER_META } from '../workspace/providers.js';
 
 /** How long typing must pause before the key is checked: one call per pasted or settled key. */
 export const CHECK_DEBOUNCE_MS = 350;

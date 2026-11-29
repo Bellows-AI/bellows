@@ -6,7 +6,7 @@ import {
     readTranscript,
     resolveResult,
     type ToolActivity,
-} from '../src/telemetry/transcript-tools.js';
+} from '../src/db/jobs/transcript-tools.js';
 import { claudeCall, claudeResult, GATE } from './helpers-transcript-records.js';
 
 /**

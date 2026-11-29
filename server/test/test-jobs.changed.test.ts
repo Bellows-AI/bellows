@@ -278,16 +278,17 @@ describe('test-jobs --changed path-to-phase map', () => {
         for (const file of [
             'plugin',
             'request-limits',
-            'route-class',
             'session',
             'store',
             'worker-auth',
             'driver-credentials',
             'access-token',
-            'bridge-binding',
             'membership-guard',
         ]) {
             expect(classify([`server/src/auth/${file}.ts`]).selected, file).toBe('full');
+        }
+        for (const file of ['route-class', 'bridge-binding']) {
+            expect(classify([`server/src/${file}.ts`]).selected, file).toBe('full');
         }
     });
 

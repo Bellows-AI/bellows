@@ -6,7 +6,7 @@ import {
     type ChunkRecord,
     type StreamSummary,
 } from './artifact-store.js';
-import type { StreamRef } from './keys.js';
+import type { StreamRef } from '../artifacts/keys.js';
 
 /**
  * The analysis read over the artifact index: a job's streams across attempts, sessions and

@@ -1,6 +1,6 @@
 import { IncomingMessage } from 'node:http';
 import type { Scope } from './route-class.js';
-import type { Caller } from './store.js';
+import type { Caller } from './auth/store.js';
 
 /** A bridged caller always carries its granted scopes: `'all'` is for the credentials that are not scoped. */
 export type BridgedCaller = Caller & { scopes: readonly Scope[] };

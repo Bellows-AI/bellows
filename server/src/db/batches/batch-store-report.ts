@@ -12,7 +12,7 @@ import {
 } from '@factory-ai/core';
 import type { Sql, TransactionSql } from 'postgres';
 import type { TelemetrySource } from '../../telemetry/client.js';
-import { readUsageFacts } from '../../telemetry/usage-facts.js';
+import { readUsageFacts } from '../usage-facts.js';
 import { type BatchPrObservation, readObservations } from './batch-store-observation.js';
 import {
     type BoardMergeRow,

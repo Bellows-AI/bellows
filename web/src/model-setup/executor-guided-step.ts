@@ -1,7 +1,7 @@
 import type { ExecutorProvider } from '@factory-ai/core';
 import type { Dispatch, SetStateAction } from 'react';
-import { useKeyCheck } from '../model-setup/useKeyCheck.js';
-import { modelOptions } from '../model-setup/providers.js';
+import { useKeyCheck } from './useKeyCheck.js';
+import { modelOptions } from '../workspace/providers.js';
 import { applyGuidedChoice, type GuidedChoice } from '../workspace/executor-guided.js';
 import { parseExecutorConfig, readModel, type ExecutorDraft } from '../workspace/executors.js';
 

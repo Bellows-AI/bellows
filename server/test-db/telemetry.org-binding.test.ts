@@ -7,7 +7,7 @@ import { ingestRoutes } from '../src/routes/ingest.js';
 import { recordReportedSession } from '../src/db/jobs/job-store-provenance.js';
 import { backfillMetricPointOrgs } from '../src/telemetry/org-backfill.js';
 import { createPostgresStore, type SessionClaimant } from '../src/telemetry/store.js';
-import { readUsageFacts } from '../src/telemetry/usage-facts.js';
+import { readUsageFacts } from '../src/db/usage-facts.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
 

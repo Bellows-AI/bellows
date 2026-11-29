@@ -9,7 +9,7 @@ import {
     modelCatalogOf,
     normalizedChoices,
 } from '../workspace/model-catalog.js';
-import { type ModelSource, modelOptions } from '../model-setup/providers.js';
+import { type ModelSource, modelOptions } from '../workspace/providers.js';
 import { type SearchRow, SearchSelect } from './SearchSelect.js';
 
 const MODEL_HELP = 'The model the agent runs. Pick one the provider offers, or type any model name it serves.';

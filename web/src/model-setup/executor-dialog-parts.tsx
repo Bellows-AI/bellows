@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { StateNote } from './StateNote.js';
+import { StateNote } from '../components/StateNote.js';
 import { EXECUTOR_TYPES, type ExecutorType, type ProviderConnectionMeta } from '@factory-ai/core';
 import {
     ADD_LABEL,
@@ -27,8 +27,8 @@ import {
     runnerClassOptionLabel,
     SAVE_LABEL,
 } from '../workspace/executors.js';
-import { JsonEditor } from './JsonEditor.js';
-import { PROVIDER_META } from '../model-setup/providers.js';
+import { JsonEditor } from '../components/JsonEditor.js';
+import { PROVIDER_META } from '../workspace/providers.js';
 import { catalogModels, catalogNote, type ModelCatalog } from '../workspace/model-catalog.js';
 
 /**

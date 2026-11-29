@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_TELEMETRY } from './helpers-config.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { ERROR_CODES } from '@factory-ai/core';
-import { TelemetryError } from '../src/telemetry/errors.js';
+import { TelemetryError } from '../src/db/telemetry-errors.js';
 import { storeOutage } from './helpers-outage.js';
 import { HTTP_ACCEPTED, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 import { registerStatsArea } from '../src/areas/stats.js';

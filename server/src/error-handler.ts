@@ -1,6 +1,6 @@
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-import { AttachmentUnavailableError } from './attachments/attachment-store.js';
+import { AttachmentUnavailableError } from './db/attachment-unavailable.js';
 import { EnvSecretError } from './db/env-secrets.js';
 import { SkillUnavailableError } from './db/skill-store.js';
 import { DeadlineError } from './secrets/secret-call.js';

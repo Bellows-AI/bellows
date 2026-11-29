@@ -8,7 +8,7 @@ import {
     providerChoices,
     providerAgents,
     saveReason,
-} from '../src/model-setup/providers.js';
+} from '../src/workspace/providers.js';
 
 /**
  * The model step's pure rules: which provider a pasted key names, which agents and models each provider offers, what

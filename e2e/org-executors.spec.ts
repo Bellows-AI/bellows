@@ -23,7 +23,7 @@ import {
     SUSPEND_LABEL,
     SUSPENDED_LABEL,
 } from '../web/src/panels/WorkspaceExecutorsPanel.js';
-import { confirmLabel, confirmTitle } from '../web/src/panels/org-executor-confirm.js';
+import { confirmLabel, confirmTitle } from '../web/src/components/org-executor-confirm.js';
 import { contextChip } from './executor.js';
 
 /**

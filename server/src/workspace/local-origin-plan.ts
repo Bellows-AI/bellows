@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BELLOWS_FILE, createPlanReader, type PlanRead, type PlanReader } from '../workspace/bellows-plan.js';
+import { BELLOWS_FILE, createPlanReader, type PlanRead, type PlanReader } from './bellows-plan.js';
 import { READ_BINDING, READ_TRANSPORT } from '@factory-ai/core';
-import { MAX_FILE_BYTES, type RepoFileRead } from './file-read.js';
-import { GitHubReadError } from './pr-read.js';
+import { MAX_FILE_BYTES, type RepoFileRead } from '../github/file-read.js';
+import { GitHubReadError } from '../github/pr-read.js';
 import { logger } from '../log.js';
 
 /** `owner/name`, each a plain path segment — a label never resolves outside the origins dir. */

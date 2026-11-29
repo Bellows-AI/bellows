@@ -9,8 +9,8 @@ import {
     guidedExecutorConfig,
     OPENAI_COMPATIBLE_NPM,
 } from '@factory-ai/core';
-import type { ProviderMeta } from '../model-setup/providers.js';
-import { PROVIDER_META } from '../model-setup/providers.js';
+import type { ProviderMeta } from './providers.js';
+import { PROVIDER_META } from './providers.js';
 
 /**
  * The guided provider step: the provider, its key and base URL, and the model the

@@ -7,7 +7,7 @@ import {
     createArtifactStore,
     InvalidArtifactError,
     type ArtifactStore,
-} from '../src/artifacts/artifact-store.js';
+} from '../src/db/artifact-store.js';
 import { chunkKey, type StreamRef } from '../src/artifacts/keys.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { BACKENDS } from '../test/artifacts-backends.js';

@@ -1,6 +1,6 @@
 import type { ExecutorType, ModelProvider } from '@factory-ai/core';
 import { useCallback, useEffect, useRef } from 'react';
-import type { VerifyAnswer } from '../model-setup/providers.js';
+import type { VerifyAnswer } from '../workspace/providers.js';
 import { request } from './request.js';
 import { useResource } from './useResource.js';
 

@@ -6,7 +6,7 @@ import type {
     TokenType,
     UserRef,
 } from '@factory-ai/core';
-import { emptyUsageFacts, type UsageFacts } from '../src/telemetry/usage-facts.js';
+import { emptyUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { TEST_REPO } from './helpers-config.js';
 
 export interface UsageSessionSpec {
