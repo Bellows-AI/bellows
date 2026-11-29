@@ -203,6 +203,50 @@ describe('ci workflows', () => {
         });
     });
 
+    // The pull request gate runs the selection; every other trigger runs the full suites. A schedule only runs from the
+    // default branch, so the nightly lane exists once this reaches main.
+    describe('the pull request gate selects tests, the other triggers run them all', () => {
+        const PULL_REQUEST = "github.event_name == 'pull_request'";
+        const NOT_PULL_REQUEST = "github.event_name != 'pull_request'";
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a workflow expression, not a template
+        const BASE = 'origin/${{ github.base_ref }}';
+        const stepRunning = (job: Job, command: string) => runSteps(job).find((step) => step.run.trim() === command)!;
+
+        it.each([
+            ['validate', 'npm test', 'npm run test:changed'],
+            ['test-db', 'npm run test:db', 'npm run test:changed -- --db'],
+        ])('%s: runs `%s` off a pull request and `%s` on one', (name, full, selected) => {
+            const job = workflow(CI).jobs[name]!;
+            expect(stepRunning(job, full)?.if).toBe(NOT_PULL_REQUEST);
+            const step = stepRunning(job, selected);
+            expect(step?.if).toBe(PULL_REQUEST);
+            expect(step.env).toEqual({ TEST_CHANGED_BASE: BASE });
+        });
+
+        it.each(['validate', 'test-db'])('%s: checks out the whole history so the merge base exists', (name) => {
+            const checkout = workflow(CI).jobs[name]!.steps!.find((step) => step.uses?.startsWith('actions/checkout'))!;
+            expect(checkout.with).toEqual({ 'fetch-depth': 0 });
+        });
+
+        it('runs the selection after the build it depends on', () => {
+            const commands = runs(workflow(CI).jobs.validate!);
+            expect(commands.indexOf('npm run build')).toBeLessThan(commands.indexOf('npm run test:changed'));
+        });
+
+        it('runs the full suites on a nightly schedule, a push to main and a merge-queue candidate', () => {
+            const on = triggers(workflow(CI));
+            expect(on.schedule).toEqual([{ cron: expect.any(String) }]);
+            expect('merge_group' in on && 'workflow_call' in on).toBe(true);
+            expect(on.push!.branches).toContain('main');
+        });
+
+        it('alerts on a red nightly run the way it does on a red main', () => {
+            const job = workflow(CI).jobs['notify-red-main']!;
+            expect(job.if).toContain("github.event_name == 'schedule'");
+            expect(job.if).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+        });
+    });
+
     // Path filters never reach a `workflow_call`, but `[skip ci]` on the tagged commit would skip
     // the tag's push workflow outright.
     it('still validates the release tag through the called workflow', () => {

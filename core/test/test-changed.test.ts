@@ -390,17 +390,21 @@ describe('test:db changed plan', () => {
         expect(runDb(['docs/metrics.md'])).toEqual({ tests: [] });
     });
 
-    it('selects nothing for an unnamed config file in DB mode, where unit mode still widens', () => {
-        expect(runDb(['docker/x/unknown.conf'])).toEqual({ tests: [] });
+    it('runs the whole DB suite for a path nothing names, as unit mode does', () => {
+        const result = runDb(['docker/x/unknown.conf']);
+        expect('full' in result && result.full.join(' ')).toContain('docker/x/unknown.conf');
         expect(run(['docker/x/unknown.conf']).at(-1)?.label).toContain('widened to everything');
     });
 
-    it('selects nothing for a path only a unit test names', () => {
-        // The unit suite that reads it is in no DB project: `namedByDb` greps server/test-db only.
-        const result = runDb(['.github/workflows/ci.yml'], {
-            namedByDb: (names) => (names.includes('ci.yml') ? ['core/test/ci-workflows.test.ts'] : []),
+    it('runs the whole DB suite for a workflow file: only unit suites read it, and none is in a DB project', () => {
+        expect(runDb(['.github/workflows/ci.yml'])).toHaveProperty('full');
+    });
+
+    it('does not run the whole DB suite for a path a DB suite names', () => {
+        const result = runDb(['server/src/seed/data.json'], {
+            namedByDb: (names) => (names.includes('data.json') ? ['server/test-db/seed-cli.test.ts'] : []),
         });
-        expect(result).toEqual({ tests: [] });
+        expect(result).toEqual({ tests: ['server/test-db/seed-cli.test.ts'] });
     });
 
     it('selects the suites that import a test-db helper naming a changed file', () => {
