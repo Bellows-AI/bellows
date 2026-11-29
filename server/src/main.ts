@@ -1,28 +1,27 @@
 import type { Sql } from 'postgres';
+import type { UploadCapabilityStore } from './attachments/upload-capability-store.js';
+import type { OAuthStore } from './auth/oauth-store.js';
 import { buildApp } from './app.js';
-import { callbackPath, createGitHubIdentityClient } from './auth/github.js';
-import { createUploadCapabilityStore, type UploadCapabilityStore } from './attachments/upload-capability-store.js';
-import { createOAuthStore, type OAuthStore } from './auth/oauth-store.js';
-import { startOAuthSweep } from './auth/oauth-sweep.js';
-import { membershipGuardFor } from './auth/membership-guard.js';
-import { bootstrappedDriverCredentials } from './auth/driver-credentials.js';
-import { orgKeyDeriver } from './auth/org-key.js';
-import { createAuthStore } from './auth/store.js';
-import { type AppConfig, resolveConfig, type GitHubConfig } from './config.js';
-import { createProviderKeys } from './provider-keys/verify.js';
-import { LOCAL_ORG_ID } from './identifiers.js';
-import { createAttemptOfLease, createPairMatches } from './db/attempt-of-lease.js';
-import { liveOAuthConnectionsOf } from './db/connection-bindings.js';
-import { createAgentTitle } from './db/agent-title.js';
-import { orgSql } from './db/org-sql.js';
-import { crossOrgPool, requestPools } from './db/pool.js';
-import { createOperationReceipts } from './db/operation-receipts.js';
+import { createAuthStore } from './areas/stores/auth.js';
+import { commercePlanWriter } from './areas/stores/commerce.js';
+import { mcpStores } from './areas/stores/mcp.js';
 import {
     createOrgOfIngest,
     createOrgOfJob,
     createOrgOfLease,
     createOrgOfReclaim,
-} from './db/jobs/job-store-org-resolvers.js';
+    runnerCredentialDeps,
+} from './areas/stores/runner-credentials.js';
+import { telemetryStore } from './areas/stores/stats.js';
+import { callbackPath, createGitHubIdentityClient } from './auth/github.js';
+import { startOAuthSweep } from './auth/oauth-sweep.js';
+import { membershipGuardFor } from './auth/membership-guard.js';
+import { bootstrappedDriverCredentials } from './auth/driver-credentials.js';
+import { orgKeyDeriver } from './auth/org-key.js';
+import { type AppConfig, resolveConfig, type GitHubConfig } from './config.js';
+import { createProviderKeys } from './provider-keys/verify.js';
+import { LOCAL_ORG_ID } from './identifiers.js';
+import { crossOrgPool, requestPools } from './db/pool.js';
 import { createAppSlugProvider } from './github/app-token.js';
 import { startBatchLoops } from './batch-loops.js';
 import { type ArtifactBackend, createArtifactBackend, prepareArtifactBackend } from './artifacts/backend.js';
@@ -30,7 +29,6 @@ import { admissionOccupancy } from './db/jobs/job-store-admission.js';
 import { createServerMetrics, type ServerMetrics } from './metrics.js';
 import { createOrgRegistry, type OrgRegistry } from './orgs.js';
 import type { GithubMint, GithubRevoke } from './routes/github-credential.js';
-import { createPostgresStore } from './telemetry/store.js';
 import { migrate } from './db/migrate.js';
 import { recheckAccounts, startAccountRecheck } from './integrations/account-recheck.js';
 import {
@@ -52,7 +50,6 @@ import { startOrgRetention } from './db/org-retention.js';
 import { startCommerceDelivery } from './commerce/commerce-loop.js';
 import { startNotificationDelivery } from './notifications/delivery-loop.js';
 import { productionConnectors } from './notifications/registry.js';
-import { createCommercePlanWriter } from './db/commerce-plan-writer.js';
 import { createSecretStore, loadSecretBackend } from './secrets/secret-backend.js';
 import type { SecretDiagnostic } from './secrets/secret-store.js';
 import { logger, root } from './log.js';
@@ -88,12 +85,6 @@ function startDeliveries({
         track,
     });
 }
-
-/** The stores the MCP surface adds: the OAuth server's, and the single-use attachment upload capabilities'. */
-const mcpStores = (db: { sql: Sql; ready: Promise<unknown> }) => ({
-    oauth: createOAuthStore(db),
-    uploadCapabilities: createUploadCapabilityStore(db),
-});
 
 /**
  * The garbage collectors run on every replica: unreferenced secret versions and finished operations; abandoned
@@ -241,32 +232,6 @@ function startRecovery({
     );
 }
 
-/**
- * The attempt checks behind the runner credential routes, and the lanes' optional mint and revoke stand-ins. A lease
- * resolves to its org on the cross-org pool; what follows runs on the request pool under that org.
- */
-const runnerCredentialDeps = (
-    db: { sql: Sql; ready: Promise<unknown> },
-    crossOrg: { sql: Sql; ready: Promise<unknown> },
-    options: StartOptions,
-    apiBaseOf: ProviderRegistry['apiBaseOf']
-) => ({
-    attemptOfLease: createAttemptOfLease(crossOrg),
-    pairMatches: createPairMatches(crossOrg),
-    operationReceipts: createOperationReceipts(db),
-    agentTitle: createAgentTitle(db),
-    // The runner helper's connection list: a registered provider's connections, only while it is configured.
-    connectionListing: {
-        connectionsOf: async (orgId: string, rootJobId: string) => {
-            await db.ready;
-            return liveOAuthConnectionsOf(orgSql(db.sql, orgId), orgId, rootJobId);
-        },
-        apiBaseOf,
-    },
-    githubMint: options.githubMint,
-    githubRevoke: options.githubRevoke,
-});
-
 interface StartOptions {
     github?: GitHubConfig;
     githubMint?: GithubMint;
@@ -354,7 +319,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
     // the credential verified at the auth hook — never from the report's repo, which is
     // caller-controlled payload and used to be a cross-tenant write into another installation's
     // telemetry (CWE-862).
-    const store = config.telemetrySource === 'postgres' ? createPostgresStore({ sql }) : undefined;
+    const store = telemetryStore(config, sql);
 
     logger('persist').info(config.databaseUrl.replace(/\/\/[^@]*@/, '//'));
 
@@ -439,10 +404,9 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         // The re-checked store feeds the auth hook (both `mat_` audiences) and the OAuth routes alike.
         oauth: membership.oauth,
         // The branch route's runner credential: the job id + lease token pair a reporter presents
-        // resolves to the org whose attempt it is. Built from the job store's SQL — the one
-        // org-less job query, because the pair's answer IS the org. The worker-route resolvers
-        // beside it are the same direction: a driver credential authenticates the driver, and
-        // the org a call operates on comes from the row its URL names.
+        // resolves to the org whose attempt it is. The worker-route resolvers beside it are the same
+        // direction: a driver credential authenticates the driver, and the org a call operates on
+        // comes from the row its URL names.
         orgOfLease: createOrgOfLease(crossOrg),
         // The OTLP routes' runner credential: the job id + the ingest token its telemetry config carries.
         orgOfIngest: createOrgOfIngest(crossOrg),
@@ -450,7 +414,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         orgOfReclaim: createOrgOfReclaim(crossOrg),
         driverCredentials,
         ...runnerCredentialDeps({ sql, ready }, crossOrg, options, registry.apiBaseOf),
-        commercePlanWriter: createCommercePlanWriter({ sql, ready }),
+        commercePlanWriter: commercePlanWriter({ sql, ready }),
         identity,
         appSlug: config.github.mode === 'app' ? createAppSlugProvider({ github: config.github }).slug : undefined,
         providerKeys: createProviderKeys({ deploymentMode: config.deploymentMode }),
