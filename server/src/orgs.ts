@@ -1,6 +1,6 @@
 import type { Sql } from 'postgres';
 import { orgSql } from './db/org-sql.js';
-import type { ArtifactStore } from './artifacts/artifact-store.js';
+import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
 import { orgRetentionView, type RetentionView } from './db/org-retention.js';
@@ -36,7 +36,7 @@ import { createPostgresTelemetryClient } from './telemetry/postgres-client.js';
 import { createFixtureTelemetryClient, createNullTelemetryClient } from './telemetry/fixture-client.js';
 import type { TelemetryClient } from './telemetry/client.js';
 import { createPlanReader } from './workspace/bellows-plan.js';
-import { createOriginPlanReader } from './github/local-origin-plan.js';
+import { createOriginPlanReader } from './workspace/local-origin-plan.js';
 import { logger } from './log.js';
 import { buildOrgObjectStores, buildOrgStores } from './areas/stores/index.js';
 

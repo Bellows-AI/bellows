@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { boundCallerOf } from '../src/auth/bridge-binding.js';
+import { boundCallerOf } from '../src/mcp/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { createBridge } from '../src/mcp/bridge.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';

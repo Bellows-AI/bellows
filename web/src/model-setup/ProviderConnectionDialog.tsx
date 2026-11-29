@@ -7,10 +7,10 @@ import {
     updateProviderConnection,
 } from '../api/providerConnections.js';
 import { connectionsChanged } from '../api/useProviderConnections.js';
-import { AdvancedBase, KeyField, ProxyField } from '../model-setup/KeyField.js';
-import { ProviderCards } from '../model-setup/ProviderCards.js';
-import { detectProvider, PROVIDER_META, providerChoices } from '../model-setup/providers.js';
-import { useKeyCheck } from '../model-setup/useKeyCheck.js';
+import { AdvancedBase, KeyField, ProxyField } from './KeyField.js';
+import { ProviderCards } from './ProviderCards.js';
+import { detectProvider, PROVIDER_META, providerChoices } from '../workspace/providers.js';
+import { useKeyCheck } from './useKeyCheck.js';
 import { FieldError } from './executor-dialog-parts.js';
 
 /**

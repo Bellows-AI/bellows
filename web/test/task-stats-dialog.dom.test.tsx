@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { JobActivity, ThreadActivity } from '../src/api/useJobActivity.js';
-import { TaskStatsDialog } from '../src/components/TaskStatsDialog.js';
+import { TaskStatsDialog } from '../src/panels/TaskStatsDialog.js';
 import { taskStats } from '../src/task-stats.js';
 import {
     NO_GATES,

@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore } from '../src/auth/store.js';
-import { createArtifactStore, type ArtifactStore } from '../src/artifacts/artifact-store.js';
+import { createArtifactStore, type ArtifactStore } from '../src/db/artifact-store.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';

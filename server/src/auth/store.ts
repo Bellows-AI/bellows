@@ -2,7 +2,7 @@ import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
 import type { Sql } from 'postgres';
 import type { GitHubIdentity } from './github.js';
 import type { MembershipVerdict } from './membership.js';
-import type { Scope } from './route-class.js';
+import type { Scope } from '../mcp/route-class.js';
 import { promoteAdmins } from './admin-promotion.js';
 import { buildRemovalMethods, endMemberships, SYSTEM_ACTOR } from './member-removal.js';
 import { hashToken, mintToken } from './session.js';

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { type UseModelSetup, useModelSetup } from '../api/useModelSetup.js';
 import { useSession } from '../api/useSession.js';
 import { useWorkspace } from '../api/useWorkspace.js';
-import { type NoModelState, noModelState } from '../onboarding/no-model.js';
+import { type NoModelState, noModelState } from './no-model.js';
 import { Icon } from './Icon.js';
 
 /** No workspace read: it is asked for only where it decides the answer. */

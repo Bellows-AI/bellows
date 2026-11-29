@@ -16,8 +16,8 @@ import {
     type UsageInput,
     type UserRef,
 } from '@factory-ai/core';
-import { setOrg } from '../db/org-sql.js';
-import type { CanonicalField } from './metric-map.js';
+import { setOrg } from './org-sql.js';
+import type { CanonicalField } from '../telemetry/metric-map.js';
 
 export { readGlobalReconciliation } from './usage-reconciliation.js';
 

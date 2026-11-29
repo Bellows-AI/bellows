@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildJobFamilyApp } from './harness-job-family.js';
-import type { ArtifactStore, StreamSummary } from '../src/artifacts/artifact-store.js';
+import type { ArtifactStore, StreamSummary } from '../src/db/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';

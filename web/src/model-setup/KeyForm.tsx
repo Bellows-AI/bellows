@@ -6,7 +6,14 @@ import { StateNote } from '../components/StateNote.js';
 import { AgentModelFields, useAgentModel } from './AgentModelFields.js';
 import { AdvancedBase, KeyField, ProxyField, SecretNote } from './KeyField.js';
 import { ProviderCards } from './ProviderCards.js';
-import { agentLock, detectProvider, PROVIDER_META, providerAgents, providerChoices, saveReason } from './providers.js';
+import {
+    agentLock,
+    detectProvider,
+    PROVIDER_META,
+    providerAgents,
+    providerChoices,
+    saveReason,
+} from '../workspace/providers.js';
 import { useSaveRun } from './SavePrimary.js';
 import { createBody } from './save-body.js';
 import { ScopeControl } from './ScopeControl.js';

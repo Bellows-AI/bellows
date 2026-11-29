@@ -4,7 +4,7 @@ import { resolveBatchPlan, taskUsageOf, type BatchPlan, type TokenType } from '@
 import { randomUUID } from 'node:crypto';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { readReport } from '../src/db/batches/batch-store-report.js';
-import { readUsageFacts } from '../src/telemetry/usage-facts.js';
+import { readUsageFacts } from '../src/db/usage-facts.js';
 import { createWorld } from './usage-world.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { claimDue, commitObservation } from '../src/db/batches/batch-store-observation.js';

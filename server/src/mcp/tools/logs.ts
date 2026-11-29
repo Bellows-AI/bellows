@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { inconclusive, judge, refusal, success, type Tagged } from '../result.js';
 import { defineTool, READ_ONLY } from '../tool.js';
 import { CURSOR_CODES, MAX_NAME_CHARS, pageOf, PAGING_INPUT, queryOf } from './paging.js';
-import { encodeCursor as encodeBoardCursor } from '../../artifacts/artifact-read.js';
+import { encodeCursor as encodeBoardCursor } from '../../db/artifact-read.js';
 import { JobIdInput, jobPath } from './runs.js';
 
 /** What one `read_job_log` page may carry: a small default and a hard cap, both in bytes of text. */

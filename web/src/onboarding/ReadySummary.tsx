@@ -5,7 +5,7 @@ import type { UseModelSetup } from '../api/useModelSetup.js';
 import { trackedRepos, type UseRepos } from '../api/useRepos.js';
 import type { Session } from '../api/useSession.js';
 import type { UseWorkspace } from '../api/useWorkspace.js';
-import { PROVIDER_META } from '../model-setup/providers.js';
+import { PROVIDER_META } from '../workspace/providers.js';
 import { connectionState } from '../settings/integration-providers.js';
 import { EXECUTOR_TYPE_META } from '../workspace/executors.js';
 import { reselectHref, setupPath } from './steps.js';

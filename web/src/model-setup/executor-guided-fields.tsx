@@ -1,8 +1,8 @@
 import type { ExecutorProvider, ExecutorType } from '@factory-ai/core';
-import { KeyField } from '../model-setup/KeyField.js';
-import { ProviderCards, type ProviderCard } from '../model-setup/ProviderCards.js';
-import type { ProviderMeta } from '../model-setup/providers.js';
-import type { KeyCheck } from '../model-setup/useKeyCheck.js';
+import { KeyField } from './KeyField.js';
+import { ProviderCards, type ProviderCard } from './ProviderCards.js';
+import type { ProviderMeta } from '../workspace/providers.js';
+import type { KeyCheck } from './useKeyCheck.js';
 import { FieldError } from './executor-dialog-parts.js';
 import { EXECUTOR_TYPE_META } from '../workspace/executors.js';
 import {

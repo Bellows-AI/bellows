@@ -12,9 +12,9 @@ import { SideNav } from './SideNav.js';
 import { AppBar } from './AppBar.js';
 import { MobileNavDialog } from './MobileNavDialog.js';
 import { NoModelBanner } from './NoModelBanner.js';
-import type { NoModelState } from '../onboarding/no-model.js';
+import type { NoModelState } from './no-model.js';
 import { ComposerDraftProvider } from '../composer-draft.js';
-import { useFileDropGuard } from '../panels/AttachmentDropZone.js';
+import { useFileDropGuard } from './AttachmentDropZone.js';
 
 /**
  * Everything both pages share: the range, the scope, the one `/api/stats` poll, and the chrome

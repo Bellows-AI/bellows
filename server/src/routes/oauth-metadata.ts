@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
-import { SCOPES } from '../auth/route-class.js';
+import { SCOPES } from '../mcp/route-class.js';
 import { MCP_PATH } from '../config-mcp.js';
 import { OAUTH_PATHS } from './oauth-http.js';
 

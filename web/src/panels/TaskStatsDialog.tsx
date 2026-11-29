@@ -5,14 +5,19 @@ import type { GateActivity, PrActivity } from '../api/useJobActivity.js';
 import { PulseChart } from '../charts/PulseChart.js';
 import { runDuration } from '../format.js';
 import { coverageNote, gateFigures, prFigures, type RunStat, TOKEN_TYPES, type TaskStats } from '../task-stats.js';
-import { ObservedUsageNote } from './usage/CoverageNote.js';
-import { PrecisionBadge } from './usage/PrecisionBadge.js';
-import { TokenFigures } from './usage/TokenFigures.js';
-import { UsageBreakdown } from './usage/UsageBreakdown.js';
-import { UsageDiagnostics } from './usage/UsageDiagnostics.js';
-import { UsageStateNote } from './usage/UsageStateNote.js';
-import { figure, TOKEN_TYPE_LABELS, UNASSIGNED_SENTENCES, USAGE_TOKEN_TYPES } from './usage/usage-format.js';
-import { ScrollRegion } from './ScrollRegion.js';
+import { ObservedUsageNote } from '../components/usage/CoverageNote.js';
+import { PrecisionBadge } from '../components/usage/PrecisionBadge.js';
+import { TokenFigures } from '../components/usage/TokenFigures.js';
+import { UsageBreakdown } from '../components/usage/UsageBreakdown.js';
+import { UsageDiagnostics } from '../components/usage/UsageDiagnostics.js';
+import { UsageStateNote } from '../components/usage/UsageStateNote.js';
+import {
+    figure,
+    TOKEN_TYPE_LABELS,
+    UNASSIGNED_SENTENCES,
+    USAGE_TOKEN_TYPES,
+} from '../components/usage/usage-format.js';
+import { ScrollRegion } from '../components/ScrollRegion.js';
 
 /** What a figure cell says while its run's telemetry is still being fetched. */
 const LOADING = 'Loading…';

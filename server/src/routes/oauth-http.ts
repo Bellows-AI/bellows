@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createUserResolver } from '../auth/plugin.js';
-import { FULL_SCOPE, SCOPES, apiResourceFor } from '../auth/route-class.js';
+import { FULL_SCOPE, SCOPES, apiResourceFor } from '../mcp/route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from '../auth/session.js';
 import type { OAuthClient, OAuthStore } from '../auth/oauth-store.js';
 import type { AuthStore, Caller } from '../auth/store.js';

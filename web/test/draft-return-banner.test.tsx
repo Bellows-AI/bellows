@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { DraftReturnBanner, useDraftReturnHref, withDraftReturn } from '../src/components/DraftReturnBanner.js';
-import { CredentialsNote } from '../src/components/executor-dialog-parts.js';
+import { CredentialsNote } from '../src/model-setup/executor-dialog-parts.js';
 
 const renderAt = (entry: string) =>
     renderToStaticMarkup(

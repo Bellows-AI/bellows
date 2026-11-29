@@ -15,7 +15,7 @@ import {
     type OrgExecutor,
     type RunnerClassOption,
 } from '../api/useWorkspace.js';
-import { ExecutorDialog } from '../components/ExecutorDialog.js';
+import { ExecutorDialog } from '../model-setup/ExecutorDialog.js';
 import { OrgExecutorConfirmDialog } from '../components/OrgExecutorConfirmDialog.js';
 import type { Session } from '../api/useSession.js';
 import { useOrgRowConfirm } from './useOrgRowConfirm.js';

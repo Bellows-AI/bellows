@@ -76,7 +76,7 @@ begin_phase services
 # --- Declared services and gates in the task pod -----------------------------------
 #
 # The first lane with a `.bellows.yaml` plan. The offline board reads a plan at claim time from the
-# origin over git (REPO_CLONE_BASE; server/src/github/local-origin-plan.ts), so `commit_plan`
+# origin over git (REPO_CLONE_BASE; server/src/workspace/local-origin-plan.ts), so `commit_plan`
 # commits the file — and the lane's gate scripts under lane/ — to the member's origin. The services are native
 # sidecars of the task pod, named on its loopback by hostAliases: the agent (the stub's
 # `factory-stub-services`) and the gate container (lane/reach.sh, the stub image as the gate image)

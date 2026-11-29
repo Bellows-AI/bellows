@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Sql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ARTIFACT_CAUSE, createArtifactStore } from '../src/artifacts/artifact-store.js';
+import { ARTIFACT_CAUSE, createArtifactStore } from '../src/db/artifact-store.js';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';
 import type { ObjectStore } from '../src/artifacts/object-store.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';

@@ -3,7 +3,7 @@ import type { SelectedExecutorView, UseModelSetup } from '../api/useModelSetup.j
 import type { Session } from '../api/useSession.js';
 import { StateNote } from '../components/StateNote.js';
 import { KeyField } from './KeyField.js';
-import { PROVIDER_META, saveReason } from './providers.js';
+import { PROVIDER_META, saveReason } from '../workspace/providers.js';
 import { rotateBody } from './save-body.js';
 import { useSaveRun } from './SavePrimary.js';
 import { useKeyCheck } from './useKeyCheck.js';

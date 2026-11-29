@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { rollupsFromFacts, type JobRun, type TelemetryInput } from '@factory-ai/core';
 import type { TaskFacts, TelemetryClient, TelemetryFetch, TelemetryHealth } from '../src/telemetry/client.js';
-import { emptyUsageFacts, factsForTask, taskOfJob } from '../src/telemetry/usage-facts.js';
-import type { UsageFacts } from '../src/telemetry/usage-facts.js';
+import { emptyUsageFacts, factsForTask, taskOfJob } from '../src/db/usage-facts.js';
+import type { UsageFacts } from '../src/db/usage-facts.js';
 import { parseFixtureFetch } from '../src/telemetry/fixture-client.js';
 
 const TELEMETRY_FIXTURE = new URL('../../core/test/fixtures/telemetry-usage.json', import.meta.url);

@@ -6,7 +6,7 @@ import {
     ArtifactObjectMissingError,
     CHECKPOINT_STREAM,
     type ArtifactStore,
-} from '../../artifacts/artifact-store.js';
+} from '../../db/artifact-store.js';
 import { isKeySegment, type StreamRef } from '../../artifacts/keys.js';
 import type { RestoreScope } from '../../db/restore-types.js';
 import type { OrgRegistry } from '../../orgs.js';

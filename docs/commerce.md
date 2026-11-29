@@ -36,5 +36,5 @@ The wire shapes are `server/src/commerce/commerce-client.ts` (outbound) and `ser
 
 - No UI, no pull: a lost or refused push is the service's to retry.
 - Token usage counts the delta token points (all four types) an org's runs report, by the day the board received them: no cumulative point (no runner exports one), no point stored before `149_plan_allowances.sql`. Tasks running or queued when the allowance is reached may spend past it; a period starting mid-day counts that whole day.
-- A log chunk is not serialized with other chunks, so the chunks in flight at once (each within the stream cap) may pass the storage allowance; follow-ups and retries are not refused for tokens. `server/src/artifacts/artifact-store.ts`, `server/src/db/jobs/job-store-thread-actions.ts`.
+- A log chunk is not serialized with other chunks, so the chunks in flight at once (each within the stream cap) may pass the storage allowance; follow-ups and retries are not refused for tokens. `server/src/db/artifact-store.ts`, `server/src/db/jobs/job-store-thread-actions.ts`.
 - A claim's `launch` moving `unknown` to `observed` after it was reported is not re-reported.

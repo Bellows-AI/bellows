@@ -4,7 +4,7 @@ import type { AuthorRef, Job } from '../api/useJobs.js';
 import { PulseChart } from '../charts/PulseChart.js';
 import { KeyValues } from '../components/KeyValues.js';
 import { RelativeTime } from '../components/RelativeTime.js';
-import { TaskStatsDialog } from '../components/TaskStatsDialog.js';
+import { TaskStatsDialog } from './TaskStatsDialog.js';
 import { figure, precisionMark, TOKEN_TYPE_LABELS, USAGE_TOKEN_TYPES } from '../components/usage/usage-format.js';
 import { wallClock } from '../format.js';
 import {

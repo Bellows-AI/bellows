@@ -4,7 +4,7 @@ import type { Sql, TransactionSql } from 'postgres';
 import { reduceUsage, type TokenType, type Tokens, type UsageReport } from '@factory-ai/core';
 import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
 import { buildRunActivity, gateActivityOf, prActivityOf } from '../src/telemetry/run-activity.js';
-import { readGlobalReconciliation, readUsageFacts, type UsageFacts } from '../src/telemetry/usage-facts.js';
+import { readGlobalReconciliation, readUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { useTestDb } from './harness.js';
 import { createWorld, type World } from './usage-world.js';
 import { jobSlices } from './job-slices.js';

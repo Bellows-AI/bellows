@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelSetupView } from '../src/api/useModelSetup.js';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
-import { showNoModel } from '../src/onboarding/no-model.js';
+import { showNoModel } from '../src/components/no-model.js';
 
 /** "No model yet" only where a task could not run: cloud on no key, self-hosted on no key and no default at all. */
 

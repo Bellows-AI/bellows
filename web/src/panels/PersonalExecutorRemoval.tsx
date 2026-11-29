@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { WorkspaceExecutor } from '../api/useWorkspace.js';
 import { OrgExecutorConfirmDialog } from '../components/OrgExecutorConfirmDialog.js';
-import type { ConfirmRequest } from './org-executor-confirm.js';
+import type { ConfirmRequest } from '../components/org-executor-confirm.js';
 
 /**
  * The personal profile's removal (issue 440): a row click only opens the confirmation, and the

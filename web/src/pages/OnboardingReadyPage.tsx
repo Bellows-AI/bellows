@@ -1,7 +1,7 @@
 import { useModelSetup } from '../api/useModelSetup.js';
 import { useSession } from '../api/useSession.js';
 import { useWorkspace } from '../api/useWorkspace.js';
-import { showNoModel } from '../onboarding/no-model.js';
+import { showNoModel } from '../components/no-model.js';
 import { ReadyStep } from '../onboarding/ReadyStep.js';
 import { SetupFrame } from '../onboarding/SetupFrame.js';
 

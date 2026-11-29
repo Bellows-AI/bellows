@@ -8,13 +8,13 @@ import {
     readPage,
     viewOf,
     type StreamFilter,
-} from '../../artifacts/artifact-read.js';
+} from '../../db/artifact-read.js';
 import {
     type ArtifactStore,
     InvalidArtifactError,
     MANIFEST_STATES,
     type ManifestState,
-} from '../../artifacts/artifact-store.js';
+} from '../../db/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { artifactsFor } from './job-context.js';

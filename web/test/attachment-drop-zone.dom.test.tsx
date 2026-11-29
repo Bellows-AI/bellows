@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { authoredBy, LOCAL_AUTHOR, missingSummaryThread, mockedActivityOf } from '../../e2e/fixtures/threads.js';
-import { AttachmentDropZone } from '../src/panels/AttachmentDropZone.js';
+import { AttachmentDropZone } from '../src/components/AttachmentDropZone.js';
 import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
 import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';

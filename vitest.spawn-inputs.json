@@ -624,8 +624,9 @@
         "server/src/db/*",
         "server/src/telemetry/client.ts",
         "server/src/telemetry/metric-map.ts",
-        "server/src/telemetry/usage-facts.ts",
-        "server/src/telemetry/usage-reconciliation.ts"
+        "server/src/db/usage-facts.ts",
+        "server/src/db/usage-reconciliation.ts",
+        "server/test-db/token-reconciliation.test.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
         "scripts/*",

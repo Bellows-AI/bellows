@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAttachmentLimits, useAttachments } from '../api/useAttachments.js';
 import type { QueueTaskInput } from '../api/taskWrites.js';
-import { AttachmentDropZone } from './AttachmentDropZone.js';
+import { AttachmentDropZone } from '../components/AttachmentDropZone.js';
 import { attachmentHandlers } from './AttachmentPicker.js';
 import { ChatInput, type ChatInputSend } from './ChatInput.js';
 import { type ComposerDraftInput, type ComposerDraftStore, TASK_SCOPE } from '../composer-draft.js';
@@ -12,7 +12,7 @@ import { Icon } from '../components/Icon.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { ModelCombobox, useModelChoices } from '../components/ModelCombobox.js';
 import { SlashSkillMenu, useSlashMenu } from '../components/SlashSkillMenu.js';
-import { WorkflowParameterFields } from '../components/WorkflowParameterFields.js';
+import { WorkflowParameterFields } from './WorkflowParameterFields.js';
 import {
     COMMAND_LIMIT_TEXT,
     type RepoOption,

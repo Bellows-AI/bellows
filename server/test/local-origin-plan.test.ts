@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { READ_TRANSPORT } from '@factory-ai/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createOriginPlanReader } from '../src/github/local-origin-plan.js';
+import { createOriginPlanReader } from '../src/workspace/local-origin-plan.js';
 
 /*
  * The offline board's plan source: the `none` arm has no App client, so it
