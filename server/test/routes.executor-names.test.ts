@@ -104,6 +104,31 @@ describe('POST /api/workspace/executors/names', () => {
         expect(res.body).not.toContain(SECRET_VALUE);
     });
 
+    it('says whether a variable is a secret and which lower scope it shadows, never a value', async () => {
+        const { post, envVars, member } = await boot();
+        await envVars.replaceWorkspace(member.user.id, [
+            { name: 'WORKSPACE_VAR', value: SECRET_VALUE, isSecret: false },
+            { name: 'BOTH_VAR', value: SECRET_VALUE, isSecret: true },
+        ]);
+        const res = await post({ scope: 'personal', repo: 'acme/web', config: CONFIG });
+        const by = Object.fromEntries(res.json().names.map((entry: { name: string }) => [entry.name, entry]));
+        expect(by.WORKSPACE_VAR).toMatchObject({ resolvesIn: 'workspace', secret: false });
+        expect(by.WORKSPACE_VAR.shadows).toBeUndefined();
+        expect(by.BOTH_VAR).toMatchObject({ resolvesIn: 'workspace', secret: true, shadows: 'organization' });
+        expect(by.ORG_VAR).toMatchObject({ resolvesIn: 'organization', secret: true });
+        expect(by.REPO_VAR).toMatchObject({ resolvesIn: 'repository', secret: false });
+        // A repository variable that hides a workspace one names the workspace, the next scope down.
+        await envVars.replaceRepo('admin', 'acme', 'web', [{ name: 'BOTH_VAR', value: SECRET_VALUE, isSecret: false }]);
+        const hidden = (await post({ scope: 'personal', repo: 'acme/web', config: CONFIG })).json().names;
+        expect(hidden.find((entry: { name: string }) => entry.name === 'BOTH_VAR')).toMatchObject({
+            resolvesIn: 'repository',
+            secret: false,
+            shadows: 'workspace',
+        });
+        expect(by.NOWHERE.secret).toBeUndefined();
+        expect(res.body).not.toContain(SECRET_VALUE);
+    });
+
     it('an organization config reads the viewer’s variables, as the claim does, with a note; connections: the organization’s only', async () => {
         const { post } = await boot();
         const res = await post({ scope: 'org', config: CONFIG });

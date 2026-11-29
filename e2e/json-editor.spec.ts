@@ -6,8 +6,9 @@ const CONFIG_JSON_LABEL = 'Configuration JSON';
 const FORMAT_JSON_LABEL = 'Format JSON';
 
 const SHOTS = 'artifacts/ui/json-editor';
-const sample =
-    '{\n  "model": "sonnet",\n  "description": "the quick brown fox jumps over the lazy dog",\n  "count": 12345,\n  "enabled": true\n}';
+/** The sample keeps the card's own model: a different one moves the card and the editor rewrites the text. */
+const sampleFor = (model: string) =>
+    `{\n  "model": ${JSON.stringify(model)},\n  "description": "the quick brown fox jumps over the lazy dog",\n  "count": 12345,\n  "enabled": true\n}`;
 const longConfig = JSON.stringify(
     Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`setting_${i}`, `${'abcdefghij'.repeat(18)}_${i}`])),
     null,
@@ -24,7 +25,8 @@ async function openEditor(page: Page) {
     const input = dialog.getByRole('textbox', { name: CONFIG_JSON_LABEL });
     await input.scrollIntoViewIfNeeded();
     await page.evaluate(() => document.fonts.ready);
-    return { dialog, input };
+    const { model } = JSON.parse(await input.inputValue()) as { model: string };
+    return { dialog, input, sample: sampleFor(model) };
 }
 
 /** Locate the visible glyph, independently of the textarea's font and padding. */
@@ -93,7 +95,7 @@ for (const width of [1440, 390]) {
 
             if (dark)
                 test('clicks land on painted characters across tokens and lines', async ({ page }) => {
-                    const { input } = await openEditor(page);
+                    const { input, sample } = await openEditor(page);
                     await input.fill(sample);
                     await input.scrollIntoViewIfNeeded();
                     const metrics = await input.evaluate((el) => {
@@ -211,7 +213,7 @@ for (const width of [1440, 390]) {
                     page,
                     context,
                 }) => {
-                    const { input } = await openEditor(page);
+                    const { input, sample } = await openEditor(page);
                     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
                     await input.fill(sample);
                     await input.focus();
@@ -279,11 +281,8 @@ for (const width of [1440, 390]) {
                     await clickPaint(page, input, 4);
                     await input.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
                     await expectScrollAligned(input);
-                    await dialog.getByLabel('Agent', { exact: true }).selectOption({ label: 'OpenCode' });
-                    await expect(input).toHaveValue('{}');
-                    await expectScrollAligned(input);
-                    await dialog.getByLabel('Agent', { exact: true }).selectOption({ label: 'Claude Code' });
-                    await expect(input).toHaveValue(`${longConfig.slice(0, offset)}X${longConfig.slice(offset)}`);
+                    await dialog.getByRole('button', { name: 'Reset to generated' }).click();
+                    await expect(input).not.toHaveValue(/setting_/);
                     await expectScrollAligned(input);
                     await input.fill('{"x":1}');
                     await dialog.getByRole('button', { name: FORMAT_JSON_LABEL }).click();
@@ -294,7 +293,7 @@ for (const width of [1440, 390]) {
 
             if (dark && wide)
                 test('forced colors keep one readable editable layer and keyboard focus', async ({ page }) => {
-                    const { input } = await openEditor(page);
+                    const { input, sample } = await openEditor(page);
                     await input.fill(sample);
                     await page.emulateMedia({ forcedColors: 'active' });
                     await expect(page.locator('.json-editor-highlight')).toBeHidden();

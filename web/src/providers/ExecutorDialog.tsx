@@ -1,10 +1,13 @@
 import {
     ADMIN_ROLE,
+    type AppliedFields,
+    appliedExecutorConfig,
+    ownExecutorKeys,
     type ExecutorType,
     type ProviderConnectionMeta,
     type ProviderConnectionScope,
 } from '@factory-ai/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { listOrgExecutorConfigs, type OrgExecutorFull } from '../api/orgExecutors.js';
 import type { ConnectionModels } from '../api/providerConnections.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';
@@ -12,10 +15,10 @@ import type { Session } from '../api/useSession.js';
 import { listExecutorConfigs, type UseWorkspace, type WorkspaceExecutorFull } from '../api/useWorkspace.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { StateNote } from '../components/StateNote.js';
-import { executorSavedMessage, parseExecutorConfig, validateExecutorName, withModel } from '../workspace/executors.js';
+import { executorSavedMessage, parseExecutorConfig, validateExecutorName } from '../workspace/executors.js';
 import { DialogActions, DialogFrame, SaveFailure } from './DialogFrame.js';
 import { ExecutorCard, type ExecutorDraft, type ExecutorStart, useExecutorDraft } from './ExecutorCard.js';
-import { ExecutorAdvanced } from './ExecutorAdvanced.js';
+import { AppliedConfigEditor } from './AppliedConfigEditor.js';
 import { cantRunExplanation, connectionRows, saveReason, validExecutor, writeExecutor } from './executor-form.js';
 import { SCOPE_LABEL, type ExecutorRowView } from './provider-groups.js';
 import { ScopeControl } from './ScopeControl.js';
@@ -61,7 +64,7 @@ const SCOPE_HELP = (admin: boolean, value: ProviderConnectionScope): string =>
 
 /**
  * Add or edit an executor: its provider, who uses it, and the executor card (agent, default model, name) the onboarding
- * step shares, with the stored configuration under Advanced as JSON. An edit sends the row's runner class and gate
+ * step shares, with the applied configuration under Advanced as JSON. An edit sends the row's runner class and gate
  * repair back unchanged, though neither is shown here.
  */
 export function ExecutorDialog({
@@ -173,29 +176,58 @@ function useProviderChoice({ connectionId, editing, connections, admin, row }: F
     return { scope, pickScope, chosen, setChosen, connection };
 }
 
+/** What the generated part is built from: the card's agent and model on the chosen connection. */
+function appliedFields(draft: ExecutorDraft, connection: ProviderConnectionMeta | null): AppliedFields {
+    return {
+        type: draft.agent,
+        provider: connection?.provider ?? null,
+        connectionName: connection?.name ?? null,
+        baseUrl: connection?.baseUrl ?? null,
+        model: draft.model === '' ? null : draft.model,
+    };
+}
+
+const showConfig = (config: Record<string, unknown>): string => JSON.stringify(config, null, 2);
+
 /**
- * The configuration text, and the one setting it shares with the card: a model picked in the card is written into the
- * text, and one typed into the text moves the card.
+ * The configuration text is the APPLIED configuration (`appliedExecutorConfig`: the generated part over the member's own
+ * keys). It is live both ways: a change to the card's provider, agent or model rewrites the generated part and keeps the
+ * member's keys, and a `model` typed into the text moves the card. A save stores `ownExecutorKeys` only.
  */
-function useConfigText(row: FormProps['row'], draft: ExecutorDraft) {
-    const base = (row?.config ?? {}) as Record<string, unknown>;
-    const stored = typeof base.model === 'string' ? base.model : null;
-    const [text, setText] = useState(() => JSON.stringify(withModel(base, stored), null, 2));
+function useConfigText(row: FormProps['row'], draft: ExecutorDraft, connection: ProviderConnectionMeta | null) {
+    const fields = appliedFields(draft, connection);
+    const [text, setText] = useState(() => {
+        const own = ownExecutorKeys((row?.config ?? {}) as Record<string, unknown>, fields);
+        return showConfig(appliedExecutorConfig({ ...fields, own }));
+    });
+    // The fields the text was last generated for: what a regeneration strips, and a change still owed when it differs.
+    const shownFor = useRef(fields);
+    const [typing, setTyping] = useState(false);
     const parsed = parseExecutorConfig(text);
-    const { model } = draft;
+    const fieldsKey = JSON.stringify(fields);
     useEffect(() => {
-        if (!parsed.ok || model === '' || parsed.value.model === model) return;
-        setText(JSON.stringify(withModel(parsed.value, model), null, 2));
-        // `parsed` is derived from `text`, which this writes: only the card's model re-runs it.
-    }, [model]);
+        // Held while the member types (the cursor would jump) or the text is not valid JSON; owed until then.
+        if (typing || !parsed.ok || JSON.stringify(shownFor.current) === fieldsKey) return;
+        const own = ownExecutorKeys(parsed.value, fields, shownFor.current);
+        shownFor.current = fields;
+        const next = appliedExecutorConfig({ ...fields, own });
+        if (JSON.stringify(next) !== JSON.stringify(parsed.value)) setText(showConfig(next));
+    }, [fieldsKey, typing, parsed.ok]);
     const edit = (next: string) => {
         setText(next);
         const result = parseExecutorConfig(next);
-        if (result.ok && typeof result.value.model === 'string' && result.value.model !== model) {
+        if (result.ok && typeof result.value.model === 'string' && result.value.model !== draft.model) {
             draft.setModel(result.value.model);
         }
     };
-    return { text, setText, parsed, edit, storedModel: stored };
+    const reset = () => {
+        shownFor.current = fields;
+        setText(showConfig(appliedExecutorConfig({ ...fields, own: {} })));
+    };
+    /** The member's own keys: what a save stores, the generated part of every connection it has shown taken off. */
+    const own = (previous: AppliedFields[]) =>
+        parsed.ok ? ownExecutorKeys(parsed.value, fields, shownFor.current, ...previous) : null;
+    return { text, setText, parsed, edit, reset, own, setTyping };
 }
 
 /** What an edit's draft starts from: the row's agent and name, and the model its configuration names. */
@@ -216,7 +248,12 @@ function ExecutorForm(props: FormProps) {
         listedModels(models.models),
         executorStart(row)
     );
-    const config = useConfigText(row, draft);
+    const config = useConfigText(row, draft, connection);
+    // The connection the row ran on when opened: a switch must not freeze its generated slots into the own keys.
+    const previousFields = useMemo(() => {
+        const was = connections.find((candidate) => candidate.id === row?.providerConnectionId);
+        return row && was ? [appliedFields(draft, was)] : [];
+    }, []);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
@@ -234,8 +271,9 @@ function ExecutorForm(props: FormProps) {
     const nameError = draft.name.trim() === '' ? null : validateExecutorName(draft.name, existing, row?.name ?? null);
 
     const save = async () => {
-        if (reason !== null || busy || !config.parsed.ok || connection === null) return;
-        const valid = validExecutor({ draft, config: config.parsed.value, row, scope, connection });
+        const own = config.own(previousFields);
+        if (reason !== null || busy || own === null || connection === null) return;
+        const valid = validExecutor({ draft, config: own, row, scope, connection });
         setBusy(true);
         setFailure(null);
         const message = await writeExecutor({ scope, row, lists, valid, saveExecutors: workspace.saveExecutors });
@@ -285,13 +323,16 @@ function ExecutorForm(props: FormProps) {
                 isDefault={false}
                 nameError={nameError}
             />
-            <ExecutorAdvanced
+            <AppliedConfigEditor
                 ids={ids}
                 agent={draft.agent}
+                scope={scope}
                 text={config.text}
                 parsed={config.parsed}
                 onText={config.edit}
                 onFormat={config.setText}
+                onReset={config.reset}
+                onTyping={config.setTyping}
             />
             <SaveFailure message={failure} />
             <DialogActions

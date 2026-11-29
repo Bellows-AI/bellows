@@ -289,6 +289,16 @@
         padding: 6px 0;
     }
 
+    .names-used ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .names-used .name-used.unset {
+        color: var(--lamp-wait);
+    }
+
     .picker-managed ul {
         margin: var(--space-1) 0 0;
         padding-left: 20px;

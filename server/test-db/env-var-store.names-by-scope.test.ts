@@ -26,10 +26,12 @@ describe.skipIf(!enabled)('EnvVarStore.namesByScope', () => {
         await env.replaceWorkspace(BOB_USER.id, [{ name: 'BOB_VAR', value: 'b', isSecret: false }]);
         await env.replaceRepo('admin', 'acme', 'web', [{ name: 'REPO_VAR', value: 'r', isSecret: false }]);
         expect(await env.namesByScope(ALICE_USER.id, null)).toEqual({
-            organization: ['ORG_VAR'],
-            workspace: ['ALICE_VAR'],
+            organization: [{ name: 'ORG_VAR', secret: true }],
+            workspace: [{ name: 'ALICE_VAR', secret: true }],
             repository: [],
         });
-        expect((await env.namesByScope(ALICE_USER.id, 'acme/web')).repository).toEqual(['REPO_VAR']);
+        expect((await env.namesByScope(ALICE_USER.id, 'acme/web')).repository).toEqual([
+            { name: 'REPO_VAR', secret: false },
+        ]);
     });
 });
