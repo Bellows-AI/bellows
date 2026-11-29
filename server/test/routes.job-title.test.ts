@@ -4,7 +4,9 @@ import { buildApp } from '../src/app.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { RenameTaskResult } from '../src/db/jobs/job-store-title.js';
 import { trackApps } from './helpers-http.js';
-import { jobStoreSlice, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /** `PUT /api/jobs/:id/title` — the user's rename: validated here, decided by the store. */
 const track = trackApps();

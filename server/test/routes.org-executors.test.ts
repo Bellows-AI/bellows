@@ -5,15 +5,12 @@ import { bridgedRequestClass } from '../src/auth/bridge-binding.js';
 import type { AppConfig } from '../src/config.js';
 import type { AuthStore } from '../src/auth/store.js';
 import { MAX_EXECUTORS_PER_ORG, MAX_EXECUTORS_PER_USER } from '../src/routes/executor-fields.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import type { MemoryUserExecutorStore } from './helpers-user-executor-store.js';
 import {
     HTTP_BAD_REQUEST,

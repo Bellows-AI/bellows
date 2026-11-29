@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { githubAuth, harness, memoryAuthStore, signedIn, stubTelemetryClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { harness } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE } from './helpers-http.js';
 
 let app: FastifyInstance | null = null;

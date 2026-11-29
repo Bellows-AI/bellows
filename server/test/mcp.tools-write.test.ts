@@ -7,16 +7,12 @@ import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    jobStoreSlice,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
 
 /**

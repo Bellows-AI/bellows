@@ -7,7 +7,9 @@ import { buildApp } from '../src/app.js';
 import { startOtel, type Otel } from '../src/otel.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { root } from '../src/log.js';
-import { staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 const SPAN_KIND_SERVER = 2;
 const CAPABILITY = 'cap_x';

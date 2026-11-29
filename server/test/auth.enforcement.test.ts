@@ -17,21 +17,16 @@ import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import { batchRoutes } from '../src/routes/batches/batches.js';
 import { readVersion } from '../src/version.js';
-import type { MemoryAuthStore } from './helpers.js';
+import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { storeOutage } from './helpers-outage.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
-import {
-    buildWithAuth,
-    githubAuth,
-    makeClaim,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    TEST_DRIVER_CREDENTIAL,
-    telemetryStoreStub,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { makeClaim } from './helpers-claim.js';
+import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL } from './helpers-config.js';
+import { buildWithAuth, telemetryStoreStub } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_ACCEPTED,
     HTTP_CONFLICT,

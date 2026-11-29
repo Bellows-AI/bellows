@@ -4,7 +4,7 @@ import type { AppConfig } from '../src/config.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { createOrgRegistry, planReaderOf, type OrgRegistry } from '../src/orgs.js';
 import { createReferenceSecretStore, createReferenceState } from './secrets-reference-store.js';
-import { testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
 
 /**
  * The registry is the piece that makes "org is a property of the caller" true without threading an

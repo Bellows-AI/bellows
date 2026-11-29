@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { setAuthInfo } from '../src/mcp/auth-info.js';
 import { mcpRoutes } from '../src/mcp/routes.js';
 import { withCaller } from '../src/mcp/server.js';
-import { memoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { HTTP_OK, HTTP_TOO_MANY_REQUESTS, trackApps } from './helpers-http.js';
 
 const track = trackApps();

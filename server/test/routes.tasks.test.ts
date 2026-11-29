@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { JobStore, TaskListFilters, TaskListResponse, TaskSummary } from '../src/db/jobs/job-store-types.js';
 import { encodeCursor } from '../src/db/task-summary.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 import { storeOutage } from './helpers-outage.js';
 

@@ -6,8 +6,12 @@ import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import type { MemoryAuthStore } from './helpers.js';
-import { buildWithAuth, githubAuth, jobStoreSlice, memoryAuthStore, signedIn } from './helpers.js';
+import type { MemoryAuthStore } from './helpers-auth-store.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { buildWithAuth } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice } from './helpers-registry.js';
 import {
     HTTP_ACCEPTED,
     HTTP_BAD_REQUEST,

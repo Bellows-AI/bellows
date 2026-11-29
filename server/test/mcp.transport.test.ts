@@ -16,14 +16,11 @@ import { originPermitted } from '../src/mcp/origin.js';
 import { pipeResponse } from '../src/mcp/pipe.js';
 import { mcpRoutes } from '../src/mcp/routes.js';
 import { withCaller } from '../src/mcp/server.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_FORBIDDEN,

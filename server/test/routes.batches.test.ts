@@ -6,17 +6,13 @@ import type { EnvVarStore } from '../src/db/env-var-store.js';
 import { ConfiguredDefaultUnusableError, type UserExecutorStore } from '../src/db/user-executor-store.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryBatchStore,
-    memoryEnvVarStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    jobStoreSlice,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { memoryBatchStore } from './helpers-batch-store.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,

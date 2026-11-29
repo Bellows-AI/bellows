@@ -7,14 +7,11 @@ import { hashToken } from '../src/auth/session.js';
 import type { AuthConfig } from '../src/config.js';
 import { createServerMetrics, type ServerMetrics } from '../src/metrics.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
 import { metricsHarness, countOf } from './helpers-metrics.js';
 

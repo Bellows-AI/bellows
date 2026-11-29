@@ -9,7 +9,8 @@ import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { CheckpointPointer, RestoreScope, RestoreScopeResult } from '../src/db/restore-types.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
 
 /** Issue #775, slice 3: the restore reads — a live lease sees its own thread's checkpoint and raw transcripts. */
 const track = trackApps();

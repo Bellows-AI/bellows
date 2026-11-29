@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import type { ModelSetupStore, SetupCommand } from '../src/db/model-setup-store.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
 

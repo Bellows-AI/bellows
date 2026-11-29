@@ -12,7 +12,7 @@ import {
 } from '../src/mcp/bounded-wait.js';
 import { registerTools, type ToolRuntime } from '../src/mcp/registry.js';
 import { waitTask } from '../src/mcp/tools/task-wait.js';
-import { memoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 
 const SECOND = 1000;
 const TASK = '11111111-1111-4111-8111-111111111111';

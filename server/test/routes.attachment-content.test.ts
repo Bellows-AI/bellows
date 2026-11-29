@@ -13,7 +13,10 @@ import type { AttachmentSetResult } from '../src/db/jobs/job-store-reads.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import { memoryAttachmentRows, textBytes } from './helpers-attachments.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import {
     HTTP_CONFLICT,
     HTTP_NOT_FOUND,

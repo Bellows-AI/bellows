@@ -29,7 +29,7 @@ import {
 } from './executor-usable.js';
 import { skillCatalog } from '../../skills.js';
 import { bad, body } from '../helpers.js';
-import { parseConnectionIds } from '../connections.js';
+import { parseConnectionIds } from '../../connection-ids.js';
 import { CONTROL_BODY_LIMIT, HTTP_OK, noBoard } from './job-limits.js';
 import {
     validateBaseBranchField,

@@ -5,17 +5,12 @@ import { buildApp } from '../src/app.js';
 import type { CommercePlanWriter } from '../src/db/commerce-plan-writer.js';
 import type { CommerceStore } from '../src/db/commerce-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    TEST_DRIVER_CREDENTIAL,
-    testDriverCredentials,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, TEST_DRIVER_CREDENTIAL, testDriverCredentials, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 
 /**

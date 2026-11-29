@@ -1,7 +1,10 @@
 import { logs } from '@opentelemetry/api';
 import { afterAll, describe, expect, it } from 'vitest';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import { buildWithAuth, githubAuth, memoryAuthStore, stubIdentityClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { buildWithAuth } from './helpers-harness.js';
+import { stubIdentityClient } from './helpers-identity.js';
 import { captureLogs } from './helpers-log.js';
 import { trackApps } from './helpers-http.js';
 

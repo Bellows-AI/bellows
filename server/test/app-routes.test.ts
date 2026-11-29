@@ -2,7 +2,10 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
-import { githubAuth, memoryAuthStore, staticRegistry, telemetryStoreStub, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
 import { trackApps } from './helpers-http.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
 

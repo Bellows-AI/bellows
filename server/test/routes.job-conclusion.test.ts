@@ -6,7 +6,9 @@ import type { JobConclusionStore } from '../src/db/jobs/job-store-conclusions.js
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, stubTelemetryClient, testConfig, jobStoreSlice } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /**
  * Issue #821 (D1): `POST /api/jobs/:id/conclusion` stages the attempt's final envelope under its

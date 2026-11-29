@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_TELEMETRY, harness, stubTelemetryClient } from './helpers.js';
+import { EMPTY_TELEMETRY } from './helpers-config.js';
+import { harness } from './helpers-harness.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { ERROR_CODES } from '@factory-ai/core';
 import { TelemetryError } from '../src/telemetry/errors.js';
 import { storeOutage } from './helpers-outage.js';

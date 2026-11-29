@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveClaimSkills } from '../src/db/jobs/job-store-claim-skills.js';
 import { skillRoutes } from '../src/routes/skills.js';
 import { readBuiltinSkill, readSkillCatalog, skillCatalog } from '../src/skills.js';
-import { staticRegistry } from './helpers.js';
+import { staticRegistry } from './helpers-registry.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const dirs: string[] = [];

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { EMPTY_TELEMETRY, harness, stubTelemetryClient } from './helpers.js';
+import { EMPTY_TELEMETRY } from './helpers-config.js';
+import { harness } from './helpers-harness.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 
 const track = trackApps();

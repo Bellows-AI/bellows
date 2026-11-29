@@ -9,7 +9,11 @@ import type { OrgRuntime } from '../src/orgs.js';
 import { createStatsService } from '../src/stats-service.js';
 import { fakeArtifacts, JOB, LOG, manifest, stream, TRANSCRIPT } from './helpers-artifacts.js';
 import { trackApps } from './helpers-http.js';
-import { githubAuth, memoryAuthStore, signedIn, stubTelemetryClient, testConfig, jobStoreSlice } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /**
  * The analysis reads over the artifact index: pagination across chunks, attempts and
