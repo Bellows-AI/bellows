@@ -1,11 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, jobStoreSlice, testConfig } from './helpers.js';
+import { buildJobsApp } from './harness-area.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
@@ -52,7 +55,7 @@ async function boot(overrides: Record<string, unknown> = {}) {
         ...overrides,
     });
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildJobsApp({
         config,
         orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'Bellows-AI', name: 'bellows.ai' }]), jobs }),
         auth,
@@ -207,7 +210,7 @@ describe('POST /api/jobs/:id/requirements (the runner asks for a connection)', (
             },
         });
         const config = testConfig();
-        const instance = await buildApp({ config, orgs: staticRegistry({ config, jobs }) });
+        const instance = await buildJobsApp({ config, orgs: staticRegistry({ config, jobs }) });
         track(instance);
         return { instance, asks };
     }
@@ -329,7 +332,7 @@ describe('POST /api/jobs/:id/interrupt requirement', () => {
             },
         });
         const config = testConfig();
-        const instance = await buildApp({ config, orgs: staticRegistry({ config, jobs }) });
+        const instance = await buildJobsApp({ config, orgs: staticRegistry({ config, jobs }) });
         track(instance);
         const send = (payload: object) =>
             instance.inject({ method: 'POST', url: `/api/jobs/${ID}/interrupt`, payload });

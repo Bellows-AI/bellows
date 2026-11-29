@@ -1,13 +1,16 @@
 import { ATTACHMENT_NAME_HEADER, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { AttachmentStore } from '../src/attachments/attachment-store.js';
 import type { OrgRegistry } from '../src/orgs.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import { PlanLimitError } from '../src/db/plan-limits.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import { githubAuth, jobStoreSlice, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { buildJobsApp } from './harness-area.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { trackApps } from './helpers-http.js';
 
 /**
@@ -28,7 +31,7 @@ describe('POST /api/jobs past the plan', () => {
             },
         });
         const config = testConfig({ auth: githubAuth() });
-        const app = await buildApp({
+        const app = await buildJobsApp({
             config,
             orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'acme', name: 'web' }]), jobs }),
             auth,
@@ -54,7 +57,7 @@ describe('POST /api/jobs past the plan', () => {
             },
         });
         const config = testConfig({ auth: githubAuth() });
-        const app = await buildApp({
+        const app = await buildJobsApp({
             config,
             orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'acme', name: 'web' }]), jobs }),
             auth,
@@ -87,7 +90,7 @@ describe('POST /api/attachments past the plan', () => {
             ...registry,
             for: async (id) => ({ ...(await registry.for(id))!, attachments }),
         };
-        const app = track(await buildApp({ config, orgs, auth }));
+        const app = track(await buildJobsApp({ config, orgs, auth }));
         const res = await app.inject({
             method: 'POST',
             url: '/api/attachments',

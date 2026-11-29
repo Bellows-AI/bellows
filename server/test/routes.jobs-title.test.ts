@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
+import { buildJobsApp } from './harness-area.js';
 import { trackApps } from './helpers-http.js';
-import { jobStoreSlice, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /** the create body's optional `title`: normalized like a rename, origin `user`, part of the idempotency fingerprint. */
 const track = trackApps();
@@ -27,7 +29,7 @@ async function boot() {
         },
     });
     const config = testConfig();
-    const instance: FastifyInstance = await buildApp({
+    const instance: FastifyInstance = await buildJobsApp({
         config,
         orgs: staticRegistry({
             config,

@@ -87,7 +87,7 @@ See also [organizations.md](organizations.md), [configuration.md](configuration.
   token minted, not the last use); another member's, unknown and ended ids are one 404, and a `mat_` can neither list nor end a grant. `server/src/routes/oauth-grants.ts`,
   `server/test-db/routes.oauth-grants.test.ts`.
 - **No page frames the app:** the CSP carries `frame-ancestors 'none'` and every response `X-Frame-Options: DENY`, so
-  the consent screen cannot be clickjacked. `server/src/app.ts`, `server/test/app.csp.test.ts`.
+  the consent screen cannot be clickjacked. `server/src/app-base.ts`, `server/test/app.csp.test.ts`.
 - **A refresh narrows against the presented token's scopes**, not the family's: once narrowed, a grant cannot widen
   back. A store call that throws on the token, revoke or authorize path is `503`, never `invalid_grant`.
   `server/test-db/routes.oauth-token.test.ts`.
