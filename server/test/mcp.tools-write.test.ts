@@ -2,7 +2,6 @@ import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { NO_MODEL_MESSAGE } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
@@ -10,10 +9,17 @@ import { staticRepoSource } from '../src/github/repo-source.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';
-import { telemetryStoreStub } from './helpers-harness.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerEnvArea } from '../src/areas/env.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerJobsArea, registerEnvArea];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * The task write tools through the real auth plugin and bridge, driven by a v2 client over `POST /api/mcp`, on a

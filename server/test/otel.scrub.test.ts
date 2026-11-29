@@ -3,13 +3,17 @@ import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { context, diag, logs, metrics, trace } from '@opentelemetry/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { startOtel, type Otel } from '../src/otel.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { root } from '../src/log.js';
 import { testConfig } from './helpers-config.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerStatsArea];
+const { buildApp } = forAreas(AREAS);
 
 const SPAN_KIND_SERVER = 2;
 const CAPABILITY = 'cap_x';

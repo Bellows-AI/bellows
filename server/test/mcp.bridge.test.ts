@@ -1,15 +1,22 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { boundCallerOf } from '../src/auth/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { createBridge } from '../src/mcp/bridge.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
-import { telemetryStoreStub } from './helpers-harness.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { registerOperatorArea } from '../src/areas/operator.js';
+import { registerWorkflowsArea } from '../src/areas/workflows.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerMiscArea, registerOperatorArea, registerWorkflowsArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 const FAR = () => Date.now() + 60_000;

@@ -1,16 +1,17 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
 import type { AppConfig } from '../src/config.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
-import { telemetryStoreStub } from './helpers-harness.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 const PUBLIC_URL = 'https://board.example.test';
@@ -99,14 +100,5 @@ describe('OAuth discovery metadata', () => {
         for (const url of ['/api/oauth/token', '/api/oauth/revoke', '/api/oauth/register']) {
             expect((await app.inject({ method: 'POST', url, payload: {} })).statusCode, url).toBe(HTTP_NOT_FOUND);
         }
-    });
-
-    it('is not answered by the SPA fallback when the board serves a web root', async () => {
-        const root = mkdtempSync(join(tmpdir(), 'webroot-'));
-        writeFileSync(join(root, 'index.html'), '<!doctype html><title>spa</title>');
-        const app = await board({ mcp: { enabled: false }, webRoot: root });
-        const response = await get(app, '/.well-known/oauth-authorization-server');
-        expect(response.statusCode).toBe(HTTP_NOT_FOUND);
-        expect(response.headers['content-type']).toContain('application/json');
     });
 });

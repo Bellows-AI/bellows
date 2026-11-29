@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { OAUTH_COOKIE, PENDING_COOKIE } from '../src/auth/session.js';
-import { buildApp } from '../src/app.js';
 import { createRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry, OrgRuntime } from '../src/orgs.js';
 import { createStatsService } from '../src/stats-service.js';
@@ -10,6 +9,11 @@ import { githubAuth, testConfig } from './helpers-config.js';
 import { oneInstallation, stubIdentityClient } from './helpers-identity.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_FOUND, HTTP_OK } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea];
+const { buildApp } = forAreas(AREAS);
 
 const ORG = '999999';
 

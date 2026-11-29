@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
@@ -9,10 +8,17 @@ import { staticRepoSource } from '../src/github/repo-source.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { memoryBatchStore, type MemoryBatchStore } from './helpers-batch-store.js';
 import { githubAuth, testConfig } from './helpers-config.js';
-import { telemetryStoreStub } from './helpers-harness.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerBatchesArea } from '../src/areas/batches.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerJobsArea, registerBatchesArea];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * The batch tools (import, update, validate, start, list, inspect, report, wait, retry, accept, cancel, task list) through the real auth plugin, bridge and batch
