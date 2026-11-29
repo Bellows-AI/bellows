@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { SUPERVISOR_ENV, SUPERVISOR_EXIT } from '../src/supervisor-contract.js';
 import { liveSupervisors, stopSupervisors, superviseTracked } from './fixtures/supervisor-tracker.js';
@@ -123,9 +123,10 @@ function fakeScript(parts: Record<string, string>, verdict: string, before = '')
     return `
         const fs = require('node:fs'); const path = require('node:path');
         fs.mkdirSync(process.env.OUT_DIR, { recursive: true });
-        // Written then renamed, so the test never reads it half-written.
-        fs.writeFileSync(path.join(process.env.OUT_DIR, 'seen-env.json.part'), JSON.stringify(process.env));
-        fs.renameSync(path.join(process.env.OUT_DIR, 'seen-env.json.part'), path.join(process.env.OUT_DIR, 'seen-env.json'));
+        // Beside OUT_DIR, which the stage removes: the test reads it after the stage has finished.
+        const seenAt = path.join(path.dirname(process.env.OUT_DIR), 'seen-env.json');
+        fs.writeFileSync(seenAt + '.part', JSON.stringify(process.env));
+        fs.renameSync(seenAt + '.part', seenAt);
         const parts = ${JSON.stringify(parts)};
         for (const [name, text] of Object.entries(parts)) fs.writeFileSync(path.join(process.env.OUT_DIR, name), text);
         const dir = process.env.OUT_DIR;
@@ -173,6 +174,14 @@ function run(driver: Driver | null, script: string | null, env: Record<string, s
         now ? { now } : {}
     );
     return { done, logs, outDir };
+}
+
+/** The environment the fake checkpoint script received, read after the stage; a missing file is a failure with the stage's log. */
+function seenEnv(outDir: string, logs: string[]): Record<string, string> {
+    const file = join(dirname(outDir), 'seen-env.json');
+    if (!existsSync(file))
+        throw new Error(`the checkpoint script left no seen-env.json; supervisor log:\n${logs.join('\n')}`);
+    return JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
 }
 
 describe('the supervisor’s finalize stage: the checkpoint', () => {
@@ -244,16 +253,11 @@ describe('the supervisor’s finalize stage: the checkpoint', () => {
 
     it('hands the script its tree, branch, directory and database, and none of the supervisor’s credentials', async () => {
         const driver = await startDriver();
-        let seen: Record<string, string> = {};
         const script = fakeScript({ bundle: 'b' }, completeVerdict(['bundle']));
         const supervised = run(driver, script);
-        // The fake wrote its environment beside its parts; read it before the stage cleans up.
         const dir = supervised.outDir;
-        for (let i = 0; i < 200 && !existsSync(join(dir, 'seen-env.json')); i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        if (existsSync(join(dir, 'seen-env.json'))) seen = JSON.parse(readFileSync(join(dir, 'seen-env.json'), 'utf8'));
         await supervised.done;
+        const seen = seenEnv(supervised.outDir, supervised.logs);
 
         expect(seen).toMatchObject({
             CHECKOUT: '/task/factory',
@@ -264,6 +268,14 @@ describe('the supervisor’s finalize stage: the checkpoint', () => {
         expect(Object.keys(seen).filter((name) => name.startsWith('SUPERVISOR_'))).toEqual([]);
     });
 
+    it('keeps the script’s seen environment beside the checkpoint directory after the stage removes it', async () => {
+        const driver = await startDriver();
+        const supervised = run(driver, fakeScript({ bundle: 'b' }, completeVerdict(['bundle'])));
+        await supervised.done;
+        expect(existsSync(supervised.outDir)).toBe(false);
+        expect(existsSync(join(dirname(supervised.outDir), 'seen-env.json'))).toBe(true);
+    });
+
     it('checkpoints a treeless OpenCode run: the script gets the database and no CHECKOUT, and the stream closes complete', async () => {
         const driver = await startDriver();
         const script = fakeScript({ 'opencode.db': 'SQLITE' }, completeVerdict(['opencode.db']));
@@ -271,13 +283,8 @@ describe('the supervisor’s finalize stage: the checkpoint', () => {
             [SUPERVISOR_ENV.checkpointCheckout]: '',
             [SUPERVISOR_ENV.checkpointBranch]: '',
         });
-        const dir = supervised.outDir;
-        let seen: Record<string, string> = {};
-        for (let i = 0; i < 200 && !existsSync(join(dir, 'seen-env.json')); i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        if (existsSync(join(dir, 'seen-env.json'))) seen = JSON.parse(readFileSync(join(dir, 'seen-env.json'), 'utf8'));
         await supervised.done;
+        const seen = seenEnv(supervised.outDir, supervised.logs);
 
         expect(seen).toMatchObject({ OPENCODE_DB: '/task/.factory/opencode/root/opencode/opencode.db' });
         expect(seen).not.toHaveProperty('CHECKOUT');
