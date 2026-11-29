@@ -125,7 +125,12 @@ describe('test:changed plan', () => {
         expect(steps.some((step) => step.label.startsWith('widened to everything'))).toBe(false);
         expect(vitestArgs(steps).at(-1)).toEqual([
             'run',
+            'core/test/blast-radius.test.ts',
             'core/test/polling-authority.test.ts',
+            'core/test/test-changed.db-reach.test.ts',
+            'core/test/test-changed.test.ts',
+            'server/test/area-harness.test.ts',
+            'server/test/area-reach.offline.test.ts',
             'server/test/import-boundaries.test.ts',
             'server/test/site-docs.test.ts',
         ]);
