@@ -204,16 +204,13 @@ describe('the searchable select', () => {
 
     it('opens its list inside the dialog panel that holds it, so the list stacks above the modal', async () => {
         const user = userEvent.setup();
-        const { chip } = mount(
-            {},
-            (tree) => (
-                <div role="dialog" aria-label="Host">
-                    <div className="dialog" data-testid="panel">
-                        {tree}
-                    </div>
+        const { chip } = mount({}, (tree) => (
+            <div role="dialog" aria-label="Host">
+                <div className="dialog" data-testid="panel">
+                    {tree}
                 </div>
-            )
-        );
+            </div>
+        ));
         await user.click(chip);
         expect(screen.getByTestId('panel').contains(search())).toBe(true);
     });
