@@ -1,4 +1,4 @@
-import { modelKeyRequired } from '@factory-ai/core';
+import { modelKeyRequired } from '@factory-ai/core/contract';
 import { createJobStore } from '../../db/jobs/job-store.js';
 import { createPrLifecycleStore } from '../../db/pr-lifecycle-store.js';
 import type { EnvVarStore } from '../../db/env-var-store.js';

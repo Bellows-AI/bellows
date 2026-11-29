@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import { type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core';
+import { type ExecutorScope, ORG_SCOPE, USER_SCOPE } from '@factory-ai/core/contract';
 
 /**
  * The scoped, stable default-executor selection (migration 169): one row per owner — a member, or the organization —

@@ -1,4 +1,4 @@
-import type { IntegrationProvider } from '@factory-ai/core';
+import type { IntegrationProvider } from '@factory-ai/core/integrations';
 import { useId, useState } from 'react';
 import type { ConnectionView } from '../api/connections.js';
 import { useAuthorizationStart } from '../api/useAuthorizationStart.js';

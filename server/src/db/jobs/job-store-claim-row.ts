@@ -1,4 +1,4 @@
-import type { JobMode } from '@factory-ai/core';
+import type { JobMode } from '@factory-ai/core/contract';
 import type { TransactionSql } from 'postgres';
 import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';

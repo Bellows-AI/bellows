@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createUserResolver } from '../auth/plugin.js';
 import { FULL_SCOPE, SCOPES, apiResourceFor } from '../route-class.js';

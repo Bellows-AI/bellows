@@ -1,4 +1,5 @@
-import { INTEGRATION_CATALOG, MODEL_PROVIDERS, type ExecutorType } from '@factory-ai/core';
+import { MODEL_PROVIDERS, type ExecutorType } from '@factory-ai/core/contract';
+import { INTEGRATION_CATALOG } from '@factory-ai/core/integrations';
 import { Link } from 'react-router-dom';
 import type { ConnectionsRead } from '../api/useConnections.js';
 import type { UseModelSetup } from '../api/useModelSetup.js';

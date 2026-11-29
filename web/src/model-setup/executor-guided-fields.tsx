@@ -1,4 +1,4 @@
-import type { ExecutorProvider, ExecutorType } from '@factory-ai/core';
+import type { ExecutorProvider, ExecutorType } from '@factory-ai/core/contract';
 import { KeyField } from './KeyField.js';
 import { ProviderCards, type ProviderCard } from './ProviderCards.js';
 import type { ProviderMeta } from '../workspace/providers.js';

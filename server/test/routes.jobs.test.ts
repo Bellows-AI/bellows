@@ -1,4 +1,4 @@
-import { NO_MODEL_MESSAGE, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';

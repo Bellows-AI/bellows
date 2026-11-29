@@ -5,7 +5,7 @@ import type { JobMergeStore } from '../db/jobs/job-store-merge.js';
 import { INSTALLATION_ACTIONS } from '../db/org-status.js';
 import { describeError } from '../log.js';
 import type { OrgRegistry } from '../orgs.js';
-import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core';
+import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 
 /**
  * A payload big enough for any member or PR event and far above what a real delivery can reach.

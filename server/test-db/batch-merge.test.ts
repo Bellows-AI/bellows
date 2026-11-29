@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { BatchPlan, PrFacts } from '@factory-ai/core';
+import type { BatchPlan, PrFacts } from '@factory-ai/core/batch';
 import { createBatchMerger, type BatchMerger, type MergeClient } from '../src/batch-merger.js';
 import { createBatchPrObserver, type BatchPrObserver } from '../src/batch-pr-observer.js';
 import { createBatchStore } from '../src/db/batches/batch-store.js';

@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 /**
  * Vendor metric name -> canonical field, in one table.
  *

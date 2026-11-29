@@ -1,4 +1,4 @@
-import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core';
+import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';

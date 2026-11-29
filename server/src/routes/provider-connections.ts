@@ -8,7 +8,7 @@ import {
     type ProviderConnectionScope,
     providerAvailable,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';

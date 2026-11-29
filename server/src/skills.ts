@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSkillFrontmatter, type Skill } from '@factory-ai/core';
+import { parseSkillFrontmatter, type Skill } from '@factory-ai/core/integrations';
 
 const SKILLS_DIR = new URL('../../docker/skills/', import.meta.url);
 

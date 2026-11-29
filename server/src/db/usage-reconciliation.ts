@@ -12,7 +12,7 @@ import {
     type Tokens,
     type UnassignedReason,
     type UsageInput,
-} from '@factory-ai/core';
+} from '@factory-ai/core/usage';
 
 /** Where every timed or unlocated token of the store lands, across all organizations. */
 export interface OrgReconciliation {

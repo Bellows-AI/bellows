@@ -4,7 +4,7 @@ import {
     type ProviderConnectionMeta,
     type ProviderConnectionModels,
     type ProviderConnectionScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { request } from './request.js';
 
 /**

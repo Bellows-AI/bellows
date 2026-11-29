@@ -5,7 +5,7 @@ import {
     defineIntegration,
     type FetchLike,
     type IntegrationOperation,
-} from '@factory-ai/core';
+} from '@factory-ai/core/integrations';
 
 /** The portable part of the fake provider: a definition, one read and one write operation. */
 export const FAKE_TOKEN = 'fake-access-token';

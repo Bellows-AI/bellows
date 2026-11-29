@@ -1,4 +1,5 @@
-import { ERROR_CODES, type IntegrationOutcome } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import type { IntegrationOutcome } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { JOB_ID_HEADER, LEASE_TOKEN_HEADER } from '../auth/plugin.js';
 import type { AttemptCheck, AttemptOfLease, LiveAttempt } from '../db/attempt-of-lease.js';

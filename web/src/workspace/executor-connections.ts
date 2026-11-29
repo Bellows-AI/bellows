@@ -8,7 +8,7 @@ import {
     ORG_SCOPE,
     type ProviderConnectionMeta,
     STORED_CREDENTIAL_PREFIX,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 
 /**
  * The executor editor's connection rules, pure (docs/workspace.md): which connections an executor may select, the

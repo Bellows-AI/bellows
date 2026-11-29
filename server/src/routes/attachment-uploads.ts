@@ -1,5 +1,5 @@
 import { Transform } from 'node:stream';
-import { ATTACHMENT_FORMATS, ERROR_CODES, MAX_FILE_BYTES } from '@factory-ai/core';
+import { ATTACHMENT_FORMATS, ERROR_CODES, MAX_FILE_BYTES } from '@factory-ai/core/contract';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { UploadCapabilityStore, UploadGrant } from '../attachments/upload-capability-store.js';

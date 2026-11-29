@@ -1,15 +1,13 @@
 import {
     batchNextAction,
-    batchUsageOf,
-    emptyBlock,
     GATE_PASSED,
     holdsSlot,
     TASK_NO_PR,
     TASK_RETRY,
     TASK_RUNNING,
     VERIFY_FAILED,
-    type UsageBlock,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
+import { batchUsageOf, emptyBlock, type UsageBlock } from '@factory-ai/core/usage';
 import type { Sql, TransactionSql } from 'postgres';
 import type { TelemetrySource } from '../../telemetry/client.js';
 import { readUsageFacts } from '../usage-facts.js';

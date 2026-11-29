@@ -1,4 +1,4 @@
-import { ERROR_CODES, NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core';
+import { ERROR_CODES, NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core/contract';
 import { repoReason } from '../repo-label.js';
 import type { ConnectorRegistry, NotificationConnector } from './connector.js';
 import type { SubscriptionFields } from './subscription-store.js';

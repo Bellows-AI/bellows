@@ -3,7 +3,7 @@ import {
     type DeploymentMode,
     missingProviderSecretMessage,
     STORED_CREDENTIAL_PREFIX,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createEnvVarStore } from '../src/db/env-var-store.js';

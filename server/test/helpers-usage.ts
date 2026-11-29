@@ -1,11 +1,11 @@
+import type { UserRef } from '@factory-ai/core/contract';
 import type {
     BranchEvidence,
     ExecutionEvidence,
     SessionSpan,
     TokenContribution,
     TokenType,
-    UserRef,
-} from '@factory-ai/core';
+} from '@factory-ai/core/usage';
 import { emptyUsageFacts, type UsageFacts } from '../src/db/usage-facts.js';
 import { TEST_REPO } from './helpers-config.js';
 

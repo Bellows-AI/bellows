@@ -204,7 +204,8 @@ cannot tell you:
 - **`core` must be built before `server` or `web` can typecheck or run** — both resolve
   `@factory-ai/core` to `core/dist`. A stale `core/dist` reads as a source bug;
   `npm run build -w core`.
-- **A new `core/src` file must be re-exported from `core/src/index.ts`** or the server reports
+- **A new `core/src` file must be re-exported by exactly one `core/src/entries/<x>.ts`**, and `server`, `web` and
+  `e2e` import the subpath they use (`@factory-ai/core/batch`, never a bare `@factory-ai/core`), or the server reports
   "module has no exported member". `core/test/core-index.test.ts`.
 - **`driver/` and `cli/` import nothing from other packages, `core` included.** They are HTTP clients; a shared type
   is copied, never imported. `driver/` may depend on `@opentelemetry/*`, `@fastify/otel` and `pino`

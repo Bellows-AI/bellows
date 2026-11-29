@@ -1,4 +1,5 @@
 import type { TransactionSql } from 'postgres';
+import type { UserRef } from '@factory-ai/core/contract';
 import {
     reduceTokenObservations,
     resolveOwnership,
@@ -14,8 +15,7 @@ import {
     type TokenTemporality,
     type TokenType,
     type UsageInput,
-    type UserRef,
-} from '@factory-ai/core';
+} from '@factory-ai/core/usage';
 import { setOrg } from './org-sql.js';
 import type { CanonicalField } from '../telemetry/metric-map.js';
 

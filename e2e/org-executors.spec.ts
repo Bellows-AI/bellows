@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { setRole } from './roles.js';
 import { throughSignIn } from './signin.js';
 import {

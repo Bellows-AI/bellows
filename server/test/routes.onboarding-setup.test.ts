@@ -1,4 +1,4 @@
-import { MEMBER_ROLE } from '@factory-ai/core';
+import { MEMBER_ROLE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { buildAuthApp } from './harness-settings.js';
 import { classOf, roleOf } from '../src/route-class.js';

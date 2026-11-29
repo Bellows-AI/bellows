@@ -22,7 +22,7 @@ import {
     VERIFY_PASSED,
     type MergeState,
     type StageVerification,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import type { Sql, TransactionSql } from 'postgres';
 import { ACCEPTANCE_PR_MERGED, BATCH_ROW_STARTED, DECISION_ADVANCE } from './batch-store-types.js';
 

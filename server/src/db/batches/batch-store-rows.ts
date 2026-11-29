@@ -1,12 +1,6 @@
-import type { BatchPlan, ResolvedBatchPlan } from '@factory-ai/core';
-import {
-    awaitsBoardMerge,
-    BATCH_COMPLETION_ACCEPTED,
-    BATCH_COMPLETION_PR,
-    type ExecutorScope,
-    type ExecutorType,
-    TASK_NO_PR,
-} from '@factory-ai/core';
+import type { BatchPlan, ResolvedBatchPlan } from '@factory-ai/core/batch';
+import { awaitsBoardMerge, BATCH_COMPLETION_ACCEPTED, BATCH_COMPLETION_PR, TASK_NO_PR } from '@factory-ai/core/batch';
+import type { ExecutorScope, ExecutorType } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     BATCH_LIST_LIMIT,

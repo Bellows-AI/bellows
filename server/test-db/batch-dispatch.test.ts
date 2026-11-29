@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { resolveBatchPlan, taskUsageOf, type BatchPlan, type TokenType } from '@factory-ai/core';
+import { resolveBatchPlan, type BatchPlan } from '@factory-ai/core/batch';
+import { taskUsageOf, type TokenType } from '@factory-ai/core/usage';
 import { randomUUID } from 'node:crypto';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { readReport } from '../src/db/batches/batch-store-report.js';

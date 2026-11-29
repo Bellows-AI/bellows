@@ -11,7 +11,7 @@ import {
     PROVIDER_AGENTS,
     PROVIDER_ENV,
     providerAvailable,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { ConnectionIntent, SetupCommand } from '../db/model-setup-store.js';
 import type { EnvVarStore } from '../db/env-var-store.js';
 import type { UserExecutorStore } from '../db/user-executor-store.js';

@@ -171,7 +171,7 @@ describe('the integrations catalog', () => {
 
     it('offers a filter only for a category it has a provider in', async () => {
         stubFetch(board());
-        const { INTEGRATION_CATALOG } = await import('@factory-ai/core');
+        const { INTEGRATION_CATALOG } = await import('@factory-ai/core/integrations');
         renderAt(
             <SettingsIntegrationsCatalogPage providers={INTEGRATION_CATALOG.filter((p) => p.id === 'jira')} />,
             PATH
@@ -182,7 +182,7 @@ describe('the integrations catalog', () => {
     });
 
     it('a second oauth provider gets its own state: its own configuration entry and only its own rows', async () => {
-        const { INTEGRATION_CATALOG } = await import('@factory-ai/core');
+        const { INTEGRATION_CATALOG } = await import('@factory-ai/core/integrations');
         const jira = INTEGRATION_CATALOG.find((p) => p.id === 'jira')!;
         const fake = {
             id: 'fake',

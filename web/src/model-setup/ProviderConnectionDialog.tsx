@@ -1,4 +1,4 @@
-import { MODEL_PROVIDERS, type ModelProvider, type ProviderConnectionScope } from '@factory-ai/core';
+import { MODEL_PROVIDERS, type ModelProvider, type ProviderConnectionScope } from '@factory-ai/core/contract';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { useId, useState } from 'react';
 import {

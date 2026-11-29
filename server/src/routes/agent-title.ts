@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import type { AgentTitle, AgentTitleResult } from '../db/agent-title.js';
 import type { AttemptOfLease } from '../db/attempt-of-lease.js';

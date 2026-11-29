@@ -1,10 +1,5 @@
-import {
-    CONTENT_TYPE_HEADER,
-    JSON_CONTENT_TYPE,
-    LINEAR_OPERATIONS,
-    linearApiBase,
-    linearScopesFor,
-} from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { LINEAR_OPERATIONS, linearApiBase, linearScopesFor } from '@factory-ai/core/integrations';
 import type { DiscoveredIdentity, ExchangeResult, OAuthProviderHooks } from '../oauth-provider.js';
 import { combineRegistrations, type ProviderRegistration, type ProviderRegistry } from '../provider-registry.js';
 import { answerOf, isRecord, readCapped } from './oauth-http.js';

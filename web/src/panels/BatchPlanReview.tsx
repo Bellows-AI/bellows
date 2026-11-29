@@ -1,4 +1,4 @@
-import type { BatchPlan } from '@factory-ai/core';
+import type { BatchPlan } from '@factory-ai/core/batch';
 import { KeyValues } from '../components/KeyValues.js';
 import {
     executorLabel,

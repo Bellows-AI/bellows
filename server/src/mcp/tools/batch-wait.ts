@@ -1,4 +1,4 @@
-import type { BatchVerdict } from '@factory-ai/core';
+import type { BatchVerdict } from '@factory-ai/core/batch';
 import { z } from 'zod';
 import {
     boundedWait,

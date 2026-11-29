@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { UsageBlock, UsageRow } from '@factory-ai/core';
+import type { UsageBlock, UsageRow } from '@factory-ai/core/usage';
 import { PrecisionBadge } from './PrecisionBadge.js';
 import { TOKEN_TYPE_LABELS, USAGE_TOKEN_TYPES, figure, isUnknownBucket, rowKey } from './usage-format.js';
 

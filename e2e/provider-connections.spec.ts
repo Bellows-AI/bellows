@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { setRole } from './roles.js';
 import { throughSignIn } from './signin.js';
 import { ADD_LABEL, MODEL_CUSTOM_LABEL, SAVE_LABEL } from '../web/src/workspace/executors.js';

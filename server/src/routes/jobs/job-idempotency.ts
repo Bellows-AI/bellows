@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ConnectionRefusedError } from '../../db/connection-bindings.js';
 import { AttachmentRefusedError } from '../../db/jobs/job-store-attachments.js';

@@ -1,4 +1,4 @@
-import type { PerType } from '@factory-ai/core';
+import type { PerType } from '@factory-ai/core/usage';
 import { OBSERVED_USAGE_NOTE, TOKEN_TYPE_LABELS, USAGE_TOKEN_TYPES, coverageLabel } from './usage-format.js';
 
 /** One sentence per type measured by fewer sessions than contributed; nothing when all did. */

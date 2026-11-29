@@ -12,7 +12,7 @@ import {
     type JobMode,
     type TaskTitleOrigin,
     type UserRef,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { Sql, Fragment, TransactionSql } from 'postgres';
 import type { JobStatus, GateReport, RuntimeVitals, Job, JobInterruption } from './job-store-job-types.js';
 import type { TaskSummary } from './job-store-reads.js';

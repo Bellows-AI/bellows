@@ -1,5 +1,6 @@
 import type { Sql } from 'postgres';
-import { rollupsFromFacts, type JobRun } from '@factory-ai/core';
+import type { JobRun } from '@factory-ai/core/contract';
+import { rollupsFromFacts } from '@factory-ai/core/usage';
 import type { TaskFacts, TelemetryClient, TelemetryFetch, TelemetryHealth } from './client.js';
 import { TelemetryError } from '../db/telemetry-errors.js';
 import { readUsageFacts } from '../db/usage-facts.js';

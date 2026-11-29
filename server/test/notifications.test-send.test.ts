@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NotificationEvent } from '@factory-ai/core';
+import type { NotificationEvent } from '@factory-ai/core/contract';
 import { createConnectorRegistry } from '../src/notifications/connector.js';
 import { sendTestNotification, TEST_SEND_TIMEOUT_MS } from '../src/notifications/test-send.js';
 import { fakeConnector } from './notifications-fake-connector.js';

@@ -14,7 +14,7 @@ import {
     MAX_EVIDENCE_OUTPUT_CHARS,
     planRecovery,
     recoveryBackoffMs,
-} from '../src/index.js';
+} from '../src/entries/batch.js';
 
 const failed = (
     failureKind: string | null,

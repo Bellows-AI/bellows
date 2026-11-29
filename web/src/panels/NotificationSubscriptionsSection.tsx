@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import {
     createSubscription,
     deleteSubscription,

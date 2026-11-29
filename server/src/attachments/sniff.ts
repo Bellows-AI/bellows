@@ -1,4 +1,4 @@
-import { type AttachmentKind, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '@factory-ai/core';
+import { type AttachmentKind, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '@factory-ai/core/contract';
 
 /**
  * Decides what an uploaded file is from its bytes alone. The declared name only picks among the

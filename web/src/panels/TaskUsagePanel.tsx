@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TaskUsageDistribution, TaskUsageStats } from '@factory-ai/core';
+import type { TaskUsageDistribution, TaskUsageStats } from '@factory-ai/core/contract';
 import type { TelemetryMeta } from '../api/useStats.js';
 import { duration, num, tokens } from '../format.js';
 import { ObservedUsageNote } from '../components/usage/CoverageNote.js';

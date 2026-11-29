@@ -6,7 +6,7 @@ import {
     type ModelProvider,
     normalizeModelId,
     PLATFORM_PROVIDER,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { SecretDiagnostic, SecretStore } from '../secrets/secret-store.js';
 import { ExecutorConnectionRefusedError } from './executor-connection-selection.js';
 import { selectDefaultInTx } from './executor-default-store.js';

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 import {
     classifyTranscript,
     readTranscript,

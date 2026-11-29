@@ -1,4 +1,5 @@
-import { ERROR_CODES, type BatchPlan, type BatchPlanIssue } from '@factory-ai/core';
+import type { BatchPlan, BatchPlanIssue } from '@factory-ai/core/batch';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { BATCH_RUNNING, type BatchRecord, type BatchReportView, type BatchSummary } from '../batch-model.js';
 import { request, type RequestOptions } from './request.js';
 import { usePoll } from './usePoll.js';

@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import type { GitHubIdentity } from './github.js';
 import type { MembershipVerdict } from './membership.js';

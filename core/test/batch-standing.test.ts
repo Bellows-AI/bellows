@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchStanding, batchWaitResult, type StandingRecord } from '../src/index.js';
+import { batchStanding, batchWaitResult, type StandingRecord } from '../src/entries/batch.js';
 
 const PR = 'https://example.test/o/api/pull/9';
 

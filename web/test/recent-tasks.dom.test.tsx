@@ -1,4 +1,4 @@
-import { OBJECTIVE_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE } from '@factory-ai/core/contract';
 import { cleanup, render as mount, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';

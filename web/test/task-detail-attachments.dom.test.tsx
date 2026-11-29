@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { AttachmentMeta } from '@factory-ai/core';
+import type { AttachmentMeta } from '@factory-ai/core/contract';
 import { authoredBy, failedGateFollowUpThread, LOCAL_AUTHOR, mockedActivityOf } from '../../e2e/fixtures/threads.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
 import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';

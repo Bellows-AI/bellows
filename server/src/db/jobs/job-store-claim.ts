@@ -4,7 +4,7 @@
  * claim/ack pair. See docs/jobs.md for the lease protocol and docs/workflows.md for the publish flag.
  */
 
-import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core';
+import { OBJECTIVE_MODE, type JobMode } from '@factory-ai/core/contract';
 import { type ClaimConnections, claimConnectionsInTx, rowHeld } from './job-store-connections.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import type { BellowsConfig } from '../../workspace/bellows.js';

@@ -8,7 +8,7 @@ import {
     PLATFORM_PROVIDER,
     PROVIDER_BASE_URL_ENV,
     subscriptionTokenAllowed,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { AppConfig } from '../config.js';

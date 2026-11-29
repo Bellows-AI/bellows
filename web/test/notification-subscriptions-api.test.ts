@@ -1,4 +1,4 @@
-import { SEND_PERMANENT_REASONS, SEND_RETRYABLE_REASONS } from '@factory-ai/core';
+import { SEND_PERMANENT_REASONS, SEND_RETRYABLE_REASONS } from '@factory-ai/core/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createSubscription,

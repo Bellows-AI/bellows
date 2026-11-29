@@ -1,7 +1,7 @@
 /** The claim a driver receives when it takes a job. Types only. */
 
 import type { ClaimAttachment } from './job-store-attachments.js';
-import type { ExecutorType } from '@factory-ai/core';
+import type { ExecutorType } from '@factory-ai/core/contract';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
 import type { BellowsConfig } from '../../workspace/bellows.js';
 import type { LastGateReport } from './job-store-job-types.js';

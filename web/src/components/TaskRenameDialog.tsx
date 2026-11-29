@@ -1,4 +1,4 @@
-import { TASK_TITLE_MAX } from '@factory-ai/core';
+import { TASK_TITLE_MAX } from '@factory-ai/core/contract';
 import { useId, useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog.js';
 

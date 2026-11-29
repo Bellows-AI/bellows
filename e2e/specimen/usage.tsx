@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { emptyBlock } from '@factory-ai/core';
-import type { UsageBlock, UsageRow } from '@factory-ai/core';
+import { emptyBlock } from '@factory-ai/core/usage';
+import type { UsageBlock, UsageRow } from '@factory-ai/core/usage';
 import { CoverageNote, ObservedUsageNote } from '../../web/src/components/usage/CoverageNote.js';
 import { TokenFigures } from '../../web/src/components/usage/TokenFigures.js';
 import { UsageBreakdown } from '../../web/src/components/usage/UsageBreakdown.js';

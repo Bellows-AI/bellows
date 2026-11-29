@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { emptyBlock, inputTokens, telemetryStats } from '@factory-ai/core';
-import type { TelemetryStats, TokenTotals } from '@factory-ai/core';
+import { emptyBlock, inputTokens, telemetryStats } from '@factory-ai/core/usage';
+import type { TelemetryStats, TokenTotals } from '@factory-ai/core/contract';
 import type { TelemetryMeta } from '../src/api/useStats.js';
 import type { StatsPayload } from '../src/api/useStats.js';
 import { UsageByModel, UsageSummaryPanel } from '../src/panels/UsageSummaryPanel.js';
@@ -11,7 +11,7 @@ import { TaskUsagePanel } from '../src/panels/TaskUsagePanel.js';
 import { duration, pct, tokens } from '../src/format.js';
 import { figure, totalTokens } from '../src/components/usage/usage-format.js';
 import { PAD } from '../src/charts/scale.js';
-import type { TaskUsageStats } from '@factory-ai/core';
+import type { TaskUsageStats } from '@factory-ai/core/contract';
 
 /**
  * A render smoke test, not a UI test. It exists because the null-not-zero contract is only

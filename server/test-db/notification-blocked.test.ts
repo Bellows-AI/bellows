@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import type { BatchPlan } from '@factory-ai/core';
+import type { BatchPlan } from '@factory-ai/core/batch';
 import { createBatchStore } from '../src/db/batches/batch-store.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';

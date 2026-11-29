@@ -1,4 +1,4 @@
-import { isSendResult, NOTIFICATION_KINDS, type NotificationKind, type SendResult } from '@factory-ai/core';
+import { isSendResult, NOTIFICATION_KINDS, type NotificationKind, type SendResult } from '@factory-ai/core/contract';
 import { request, type RequestOptions } from './request.js';
 
 /**

@@ -1,4 +1,4 @@
-import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
+import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
 import { useEffect, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { integrationNotice, type IntegrationNotice } from './integration-providers.js';

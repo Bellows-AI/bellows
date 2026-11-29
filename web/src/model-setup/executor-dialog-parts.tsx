@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { StateNote } from '../components/StateNote.js';
-import { EXECUTOR_TYPES, type ExecutorType, type ProviderConnectionMeta } from '@factory-ai/core';
+import { EXECUTOR_TYPES, type ExecutorType, type ProviderConnectionMeta } from '@factory-ai/core/contract';
 import {
     ADD_LABEL,
     ADVANCED_LABEL,

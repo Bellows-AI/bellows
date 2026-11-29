@@ -1,4 +1,4 @@
-import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core';
+import { type ExecutorType, type ModelProvider, normalizeModelId } from '@factory-ai/core/contract';
 import type { ModelSetupSave, SelectedExecutorView, SetupScope } from '../api/useModelSetup.js';
 import type { ModelSource } from '../workspace/providers.js';
 

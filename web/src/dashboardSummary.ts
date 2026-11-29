@@ -1,5 +1,6 @@
-import type { DateRange, TaskUsageStats, TelemetryStats } from '@factory-ai/core';
-import { resolveRange } from '@factory-ai/core';
+import type { TaskUsageStats, TelemetryStats } from '@factory-ai/core/contract';
+import type { DateRange } from '@factory-ai/core/usage';
+import { resolveRange } from '@factory-ai/core/usage';
 import type { StatsPayload } from './api/useStats.js';
 import type { RangeSelection, ScopeSelection } from './components/RangeSelector.js';
 

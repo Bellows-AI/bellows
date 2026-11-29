@@ -6,7 +6,7 @@ import {
     connectionSelectionRefusal,
     type ExecutorType,
     type ModelProvider,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 
 /**
  * A write selecting a provider connection the profile may not use: another member's or a missing one (`missing`), a

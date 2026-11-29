@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UserRef } from '@factory-ai/core';
+import type { UserRef } from '@factory-ai/core/contract';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { TEST_REPO, githubAuth } from './helpers-config.js';
 import { signedIn } from './helpers-identity.js';

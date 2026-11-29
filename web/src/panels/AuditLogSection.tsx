@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useEffect, useId, useState } from 'react';
 import { type AuditEvent, type AuditLog, readAuditLog, saveAuditLog } from '../api/audit.js';
 import type { Session } from '../api/useSession.js';

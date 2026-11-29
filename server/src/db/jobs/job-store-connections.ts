@@ -7,7 +7,8 @@
 import type { JobStoreContext } from './job-store-context.js';
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Sql, TransactionSql } from 'postgres';
-import { type DeploymentMode, requiredProviders } from '@factory-ai/core';
+import type { DeploymentMode } from '@factory-ai/core/contract';
+import { requiredProviders } from '@factory-ai/core/integrations';
 import { orgActiveForClaim } from '../org-status.js';
 import { skillCatalog } from '../../skills.js';
 import {

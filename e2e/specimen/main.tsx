@@ -1,7 +1,7 @@
 import { Fragment, StrictMode } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { OrganizationMeta } from '@factory-ai/core';
+import type { OrganizationMeta } from '@factory-ai/core/contract';
 import { Icon, ICON_NAMES } from '../../web/src/components/Icon.js';
 import { OrgSelector } from '../../web/src/components/OrgSelector.js';
 import { PageHeader } from '../../web/src/components/PageHeader.js';

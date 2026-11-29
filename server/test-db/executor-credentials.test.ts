@@ -1,4 +1,4 @@
-import { STORED_CREDENTIAL_PREFIX } from '@factory-ai/core';
+import { STORED_CREDENTIAL_PREFIX } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { executorCredentialIdentity, type StoredCredential } from '../src/db/executor-credentials.js';

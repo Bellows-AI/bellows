@@ -1,5 +1,5 @@
 import type { ClientRequest, IncomingMessage } from 'node:http';
-import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import {
     openPinnedGet,
     PinError,

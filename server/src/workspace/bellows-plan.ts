@@ -12,7 +12,7 @@
  * unsupported image is refused by the two parsers (`bellows.ts`, `bellows-services.ts`).
  */
 
-import { READ_RATE_LIMITED, READ_TRANSPORT } from '@factory-ai/core';
+import { READ_RATE_LIMITED, READ_TRANSPORT } from '@factory-ai/core/batch';
 import type { GitHubAppClient } from '../github/app-client.js';
 import { GitHubReadError } from '../github/pr-read.js';
 import { BellowsError } from './bellows-grammar.js';

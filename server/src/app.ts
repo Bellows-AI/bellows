@@ -1,4 +1,4 @@
-import type { IntegrationProvider } from '@factory-ai/core';
+import type { IntegrationProvider } from '@factory-ai/core/integrations';
 import type { FastifyBaseLogger, FastifyInstance, FastifyServerOptions } from 'fastify';
 import { createBaseApp } from './app-base.js';
 import { registerAuthArea } from './areas/auth.js';

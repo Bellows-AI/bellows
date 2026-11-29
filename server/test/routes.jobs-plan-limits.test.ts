@@ -1,4 +1,4 @@
-import { ATTACHMENT_NAME_HEADER, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { ATTACHMENT_NAME_HEADER, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { AttachmentStore } from '../src/attachments/attachment-store.js';
 import type { OrgRegistry } from '../src/orgs.js';

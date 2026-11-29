@@ -1,4 +1,4 @@
-import { checkoutSkillDirsOf, EXECUTOR_TYPES } from '@factory-ai/core';
+import { checkoutSkillDirsOf, EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../../driver/src/board/board.js';
 import { checkoutSkillDirsOf as driverDirs } from '../../driver/src/skill-inputs.js';

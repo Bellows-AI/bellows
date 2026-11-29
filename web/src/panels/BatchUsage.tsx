@@ -1,4 +1,4 @@
-import type { UsageBlock } from '@factory-ai/core';
+import type { UsageBlock } from '@factory-ai/core/usage';
 import { CoverageNote, ObservedUsageNote } from '../components/usage/CoverageNote.js';
 import { TokenFigures } from '../components/usage/TokenFigures.js';
 import { UsageBreakdown } from '../components/usage/UsageBreakdown.js';

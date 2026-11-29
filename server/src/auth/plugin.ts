@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig, AuthConfig } from '../config.js';

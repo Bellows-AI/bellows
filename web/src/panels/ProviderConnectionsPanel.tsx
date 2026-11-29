@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { type ReactNode, useState } from 'react';
 import {
     type ConnectionModels as ModelsRead,

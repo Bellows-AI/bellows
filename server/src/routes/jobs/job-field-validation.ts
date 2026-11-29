@@ -1,16 +1,14 @@
+import { isBranchName } from '@factory-ai/core/batch';
 import {
     COMMAND_LIMIT,
-    isBranchName,
     ERROR_CODES,
     MAX_FILES_PER_REQUEST,
     EXECUTOR_SCOPES,
-    MAX_TASK_SKILLS,
     normalizeTaskTitle,
-    SKILL_NAME,
-    SKILL_NAME_LIMIT,
     USER_SCOPE,
-} from '@factory-ai/core';
-import type { ExecutorScope } from '@factory-ai/core';
+} from '@factory-ai/core/contract';
+import { MAX_TASK_SKILLS, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/integrations';
+import type { ExecutorScope } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
 import type { FailureCause, FailureKind, JobOutcome, JobStatus } from '../../db/jobs/job-store-job-types.js';

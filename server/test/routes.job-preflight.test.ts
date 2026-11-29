@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
-import type { ProviderConnectionMeta } from '@factory-ai/core';
+import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core/contract';
+import type { ProviderConnectionMeta } from '@factory-ai/core/contract';
 import { buildJobFamilyApp } from './harness-job-family.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';

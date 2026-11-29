@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useRef, useState } from 'react';
 import { PageHeader } from '../components/PageHeader.js';
 import { BuiltinSkillsSection } from '../panels/BuiltinSkillsSection.js';

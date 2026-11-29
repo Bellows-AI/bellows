@@ -1,4 +1,4 @@
-import { credentialRedirectMessage, ERROR_CODES, type DeploymentMode } from '@factory-ai/core';
+import { credentialRedirectMessage, ERROR_CODES, type DeploymentMode } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';

@@ -16,7 +16,7 @@ import {
     type TokenType,
     type Tokens,
     type UsageBlock,
-} from '@factory-ai/core';
+} from '@factory-ai/core/usage';
 import type { UsageFacts } from '../db/usage-facts.js';
 
 /** One bucket of the run's span: tokens by type (null: type not measured) and edit decisions (null: none measured). */

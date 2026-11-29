@@ -10,7 +10,7 @@
  * The same row names the role every user caller needs (cookie, `fat_` or bridged); the auth hook refuses a
  * caller below it before the handler runs.
  */
-import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { ADMIN_ROLE, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import type { AppConfig } from './config.js';
 
 /**

@@ -1,4 +1,5 @@
-import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, jiraApiBase, jiraScopesFor } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { jiraApiBase, jiraScopesFor } from '@factory-ai/core/integrations';
 import type { DiscoveredIdentity, ExchangeResult, OAuthProviderHooks } from '../oauth-provider.js';
 import { combineRegistrations, type ProviderRegistration, type ProviderRegistry } from '../provider-registry.js';
 import { answerOf, isRecord, readCapped, sortedScopes } from './oauth-http.js';

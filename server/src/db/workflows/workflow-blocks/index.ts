@@ -9,7 +9,7 @@
  * New reserved ids land as new files here plus one registry-array entry; this module and
  * workflow-schema.ts stay untouched by that work.
  */
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import {
     EXPANDED_DEFINITION_LIMIT,
     type AuthoredWorkflowDefinition,

@@ -1,4 +1,4 @@
-import { MEMBER_ROLE, type Role } from '@factory-ai/core';
+import { MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';

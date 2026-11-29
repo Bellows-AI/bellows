@@ -1,4 +1,4 @@
-import type { Initiator, Principal } from '@factory-ai/core';
+import type { Initiator, Principal } from '@factory-ai/core/integrations';
 
 /**
  * Who a credential is resolved for, as the board itself established it. The type is branded with a symbol this

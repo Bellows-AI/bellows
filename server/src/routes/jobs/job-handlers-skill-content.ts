@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER, ERROR_CODES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { SkillGoneError, SkillIntegrityError } from '../../db/skill-store.js';
 import { UUID } from '../../identifiers.js';

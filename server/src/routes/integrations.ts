@@ -1,4 +1,5 @@
-import { canConnect, ERROR_CODES, INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
+import { canConnect, INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { safeReturnPath } from '../auth/session.js';

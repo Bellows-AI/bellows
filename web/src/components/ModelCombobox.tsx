@@ -1,4 +1,4 @@
-import { EXECUTOR_TYPES, type ExecutorType, isModelProvider } from '@factory-ai/core';
+import { EXECUTOR_TYPES, type ExecutorType, isModelProvider } from '@factory-ai/core/contract';
 import type { AnchorSide } from '../anchor.js';
 import { type ModelSetupView, useModelSetup } from '../api/useModelSetup.js';
 import { useConnectionModels } from '../api/useProviderConnections.js';

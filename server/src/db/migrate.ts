@@ -5,7 +5,7 @@ import { LOCAL_ORG_ID } from '../identifiers.js';
 import { describeError } from '../log.js';
 import { liftStatementTimeout } from './pool.js';
 import { TelemetryError } from './telemetry-errors.js';
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 
 /**
  * The .sql files are not compiled by tsc, so the Dockerfile has to copy them explicitly.

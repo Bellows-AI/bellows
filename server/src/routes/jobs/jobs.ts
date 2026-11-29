@@ -33,7 +33,7 @@ import {
     handleWaitCancel,
     handleWaitPoke,
 } from './job-handlers-actions.js';
-import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core/contract';
 import { MAX_CHUNK_BYTES } from '../../db/artifact-store.js';
 import {
     handleArtifactChunk,

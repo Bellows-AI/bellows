@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import type { Launch } from '@factory-ai/core';
+import type { Launch } from '@factory-ai/core/usage';
 import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /**

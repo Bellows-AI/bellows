@@ -1,4 +1,4 @@
-import type { Credential, IntegrationOutcome, UnavailableReason } from '@factory-ai/core';
+import type { Credential, IntegrationOutcome, UnavailableReason } from '@factory-ai/core/integrations';
 import type { Sql } from 'postgres';
 import { grantless, grantStanding } from '../db/binding-standing.js';
 import { grantSecretIdentity } from '../db/connection-grants.js';

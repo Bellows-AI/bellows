@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres';
-import type { AgentProvider, ExecutorType } from '@factory-ai/core';
+import type { AgentProvider, ExecutorType } from '@factory-ai/core/contract';
 
 /**
  * The agent and model a task runs on when no executor profile is named and the member's preference does not resolve

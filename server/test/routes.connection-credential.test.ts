@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { IntegrationOutcome } from '@factory-ai/core';
+import type { IntegrationOutcome } from '@factory-ai/core/integrations';
 import { buildRunnerCredentialsApp } from './harness-settings.js';
 import type { AttemptCheck, AttemptOfLease } from '../src/db/attempt-of-lease.js';
 import type { ResolveResult } from '../src/integrations/credential-resolver.js';

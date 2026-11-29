@@ -1,5 +1,5 @@
 import { type ClipboardEvent, useRef } from 'react';
-import type { AttachmentLimits } from '@factory-ai/core';
+import type { AttachmentLimits } from '@factory-ai/core/contract';
 import { Icon } from '../components/Icon.js';
 
 /** The file input's `accept` for the board's formats, so the system dialog hides what would be refused. */

@@ -9,7 +9,7 @@ import {
     MAX_IMAGE_SIDE,
     MAX_REQUEST_BYTES,
     OCTET_STREAM_CONTENT_TYPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { UploadCapabilityStore } from '../attachments/upload-capability-store.js';
 import type { OrgRegistry } from '../orgs.js';

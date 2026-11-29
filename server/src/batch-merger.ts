@@ -17,7 +17,7 @@ import {
     VERIFY_UNKNOWN,
     type PrFacts,
     type StageVerification,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
 import type { Sql } from 'postgres';
 import {
     batchFenced,

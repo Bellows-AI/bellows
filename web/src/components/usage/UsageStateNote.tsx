@@ -1,4 +1,4 @@
-import type { UsageBlock } from '@factory-ai/core';
+import type { UsageBlock } from '@factory-ai/core/usage';
 
 export const USAGE_STATE_TEXT = {
     loading: 'Loading usage…',

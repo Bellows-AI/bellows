@@ -18,7 +18,7 @@ import {
     TASK_SUCCEEDED,
     type GateEvidence,
     type ScheduleTask,
-} from '../src/index.js';
+} from '../src/entries/batch.js';
 
 const task = (key: string, stage: string, over: Partial<ScheduleTask> = {}): ScheduleTask => ({
     key,

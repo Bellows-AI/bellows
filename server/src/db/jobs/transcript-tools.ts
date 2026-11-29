@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 
 /**
  * Gate runs and pull-request operations read out of an executor's own transcript: the

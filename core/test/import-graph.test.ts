@@ -102,9 +102,9 @@ describe('importEdges', () => {
 const fixture = (files: Record<string, string>): Record<string, string> => files;
 
 describe('analyze', () => {
-    // core/src/index.ts re-exports a and b; b imports c. server/test/x imports core (value), y only its type.
+    // core/src/entries/e.ts re-exports a and b; b imports c. server/test/x imports core (value), y only its type.
     const tree = fixture({
-        'core/src/index.ts': `export * from './a.js'; export * from './b.js';`,
+        'core/src/entries/e.ts': `export * from '../a.js'; export * from '../b.js';`,
         'core/src/a.ts': `export const a = 1;`,
         'core/src/b.ts': `import { c } from './c.js'; export const b = c;`,
         'core/src/c.ts': `export const c = 1;`,
@@ -113,19 +113,19 @@ describe('analyze', () => {
         'core/test/c.test.ts': `import { c } from '../src/c.js';`,
         'core/test/types.test.ts': `import type { d } from '../src/d.js'; type T = typeof import('../src/a.js');`,
         'server/src/s.ts': `export const s = 1;`,
-        'server/test/x.test.ts': `import { a } from '@factory-ai/core'; import { s } from '../src/s.js';`,
-        'server/test/y.test.ts': `import type { a } from '@factory-ai/core';`,
+        'server/test/x.test.ts': `import { a } from '@factory-ai/core/e'; import { s } from '../src/s.js';`,
+        'server/test/y.test.ts': `import type { a } from '@factory-ai/core/e';`,
         'server/test/z.test.ts': `const m = await import('../src/s.js');`,
     });
 
     it('reaches core/src through the core/dist edge from a server test', () => {
         const { hubs } = analyze(tree, { hubs: 10 });
         const reach = Object.fromEntries(hubs.map((hub) => [hub.file, hub.tests]));
-        // a: core a.test, server x.test (through the index). b, c: x.test via index; c also c.test.
+        // a: core a.test, server x.test (through the entry). b, c: x.test via the entry; c also c.test.
         expect(reach['core/src/a.ts']).toBe(2);
         expect(reach['core/src/b.ts']).toBe(1);
         expect(reach['core/src/c.ts']).toBe(2);
-        expect(reach['core/src/index.ts']).toBe(1);
+        expect(reach['core/src/entries/e.ts']).toBe(1);
         expect(reach['core/src/d.ts']).toBe(0);
         expect(reach['server/src/s.ts']).toBe(2); // x.test and the dynamic z.test
     });
@@ -133,7 +133,7 @@ describe('analyze', () => {
     it('computes per-package percentiles and orders the hubs', () => {
         const report = analyze(tree, { hubs: 3 });
         expect(report.tests).toBe(6);
-        // core sources reach 1 (index), 2 (a), 1 (b), 2 (c), 0 (d): sorted 0 1 1 2 2.
+        // core sources reach 1 (entry), 2 (a), 1 (b), 2 (c), 0 (d): sorted 0 1 1 2 2.
         expect(report.packages.core).toEqual({ sources: 5, median: 1, p75: 2, p90: 2 });
         expect(report.packages.server).toEqual({ sources: 1, median: 2, p75: 2, p90: 2 });
         expect(report.hubs).toEqual([
@@ -175,7 +175,7 @@ describe('analyze', () => {
             { sha: '3', files: ['core/src/a.ts', 'core/test/c.test.ts'] }, // a.test, x.test, c.test = 3
             {
                 sha: '4',
-                files: ['core/src/index.ts', 'core/src/a.ts', 'core/src/c.ts', 'server/src/s.ts', 'docs/x.md'],
+                files: ['core/src/entries/e.ts', 'core/src/a.ts', 'core/src/c.ts', 'server/src/s.ts', 'docs/x.md'],
             }, // 4
         ];
         const { replay } = analyze(tree, { commits });

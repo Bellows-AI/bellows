@@ -2,7 +2,12 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { classifyLinearAnswer, LINEAR_OPERATIONS, linearAnswerShape, linearNotFound } from '@factory-ai/core';
+import {
+    classifyLinearAnswer,
+    LINEAR_OPERATIONS,
+    linearAnswerShape,
+    linearNotFound,
+} from '@factory-ai/core/integrations';
 import { describe, expect, it } from 'vitest';
 
 /**

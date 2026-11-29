@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BELLOWS_FILE, createPlanReader, type PlanRead, type PlanReader } from './bellows-plan.js';
-import { READ_BINDING, READ_TRANSPORT } from '@factory-ai/core';
+import { READ_BINDING, READ_TRANSPORT } from '@factory-ai/core/batch';
 import { MAX_FILE_BYTES, type RepoFileRead } from '../github/file-read.js';
 import { GitHubReadError } from '../github/pr-read.js';
 import { logger } from '../log.js';

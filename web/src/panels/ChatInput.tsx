@@ -1,5 +1,5 @@
 import type { ChangeEvent, KeyboardEvent, ReactNode, TextareaHTMLAttributes } from 'react';
-import type { AttachmentLimits } from '@factory-ai/core';
+import type { AttachmentLimits } from '@factory-ai/core/contract';
 import { Icon } from '../components/Icon.js';
 import type { DraftAttachment } from '../composer-draft.js';
 import { AttachmentChips } from './AttachmentList.js';

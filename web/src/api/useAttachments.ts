@@ -5,7 +5,7 @@ import {
     type AttachmentLimits,
     type AttachmentMeta,
     OCTET_STREAM_CONTENT_TYPE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import type { DraftAttachment, FileDraft } from '../composer-draft.js';
 import { request } from './request.js';
 import { newIdempotencyKey } from './useBatches.js';

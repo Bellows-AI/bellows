@@ -60,7 +60,7 @@ Only four kinds of sentence:
 
 1. **Where things live** — the table. The bulk of every doc.
 2. **Cross-file invariants** — a constraint no single file states: build order, "docker change needs
-   its kubernetes counterpart", "a new `core/src` file must be re-exported from `index.ts`". Each
+   its kubernetes counterpart", "a new `core/src` file must be exported by a `core/src/entries` file". Each
    names the file that breaks and, if one exists, the test that fails.
 3. **Non-obvious operational facts** — what a command destroys, what a database name must match,
    which credential a path needs. Facts with consequences outside the process.

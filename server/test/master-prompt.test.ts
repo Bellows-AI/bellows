@@ -1,4 +1,4 @@
-import { OBJECTIVE_MODE, WORKFLOW_MODE } from '@factory-ai/core';
+import { OBJECTIVE_MODE, WORKFLOW_MODE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import {
     MASTER_PROMPT_LIMIT,

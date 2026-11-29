@@ -7,7 +7,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { exists, userRef } from './job-store-rows.js';
 import type { JobStoreContext } from './job-store-context.js';
-import type { UserRef } from '@factory-ai/core';
+import type { UserRef } from '@factory-ai/core/contract';
 
 /** An agent's questions and the member's answers. */
 export interface JobQuestionStore {

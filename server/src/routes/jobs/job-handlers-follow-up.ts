@@ -1,4 +1,4 @@
-import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';

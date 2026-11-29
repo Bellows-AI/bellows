@@ -7,7 +7,7 @@ import {
     OPENCODE,
     PROVIDER_AGENTS,
     providerAvailable,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 
 /**
  * The model step's rules (docs/api.md, `GET`/`PUT /api/model-setup`, `POST /api/model-setup/verify`): what each

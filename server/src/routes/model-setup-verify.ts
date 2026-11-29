@@ -1,4 +1,4 @@
-import { type DeploymentMode, ERROR_CODES, isModelProvider, subscriptionTokenAllowed } from '@factory-ai/core';
+import { type DeploymentMode, ERROR_CODES, isModelProvider, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { createRateLimiter } from '../oauth/rate-limit.js';

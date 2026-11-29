@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { telemetryStats } from '@factory-ai/core';
+import { telemetryStats } from '@factory-ai/core/usage';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StatsPayload } from '../src/api/useStats.js';
 import { LoginGate } from '../src/components/LoginGate.js';

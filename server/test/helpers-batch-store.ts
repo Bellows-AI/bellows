@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
     BATCH_COMPLETION_ACCEPTED,
-    emptyBlock,
     GATE_PASSED,
     holdsSlot,
     isRetryable,
@@ -9,8 +8,8 @@ import {
     TASK_RETRY,
     TASK_SUCCEEDED,
     type BatchPlan,
-    type UsageBlock,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
+import { emptyBlock, type UsageBlock } from '@factory-ai/core/usage';
 import {
     BATCH_DRAFT,
     BATCH_ROW_STARTED,

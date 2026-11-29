@@ -1,4 +1,4 @@
-import type { IntegrationOutcome, UnavailableReason } from '@factory-ai/core';
+import type { IntegrationOutcome, UnavailableReason } from '@factory-ai/core/integrations';
 import type { Sql } from 'postgres';
 import { grantSecretIdentity, type LineageKind } from '../db/connection-grants.js';
 import type { SecretIdentity, SecretStore } from '../secrets/secret-store.js';

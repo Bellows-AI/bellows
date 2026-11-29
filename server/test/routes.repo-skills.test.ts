@@ -1,4 +1,4 @@
-import { READ_FORBIDDEN } from '@factory-ai/core';
+import { READ_FORBIDDEN } from '@factory-ai/core/batch';
 import { describe, expect, it } from 'vitest';
 import type { UserExecutorStore } from '../src/db/user-executor-store.js';
 import { buildSkillsApp } from './harness-settings.js';

@@ -1,5 +1,5 @@
 import { waitAdvisoryXactLock } from '../db/pool.js';
-import type { AttachmentState } from '@factory-ai/core';
+import type { AttachmentState } from '@factory-ai/core/contract';
 import type { Sql, TransactionSql } from 'postgres';
 import { IdempotencyKeyReusedError } from '../db/jobs/job-store-idempotency.js';
 import { openForWrites } from '../db/object-write-fence.js';

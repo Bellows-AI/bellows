@@ -1,4 +1,4 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core';
+import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
 import { CredentialError, type CredentialProvider } from '../artifacts/s3-credentials.js';
 import { type Credentials, sha256Hex, signRequest } from '../artifacts/sigv4.js';
 import type { ObjectClient, ObjectRead } from './external-payloads.js';

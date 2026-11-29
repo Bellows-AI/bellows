@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import { bad } from '../helpers.js';
 import { HTTP_CONFLICT, HTTP_FORBIDDEN, batchesDisabled, notFoundJob } from './job-limits.js';

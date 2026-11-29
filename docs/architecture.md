@@ -41,8 +41,9 @@ Then: [api.md](api.md) · [auth.md](auth.md) · [organizations.md](organizations
   switch never refetches. `server/test/routes.stats.scope.test.ts`.
 - **`buildApp` does not `listen`** — that is what lets `server/test/` drive the whole app
   in-process with `app.inject()` and stubbed clients.
-- **Every module in `core/src` must be re-exported from `core/src/index.ts`**, or the server sees
-  "module has no exported member". `core/test/core-index.test.ts`.
+- **Every module in `core/src` is exported by exactly one `core/src/entries/<x>.ts`** (`contract`, `batch`, `usage`,
+  `integrations`), and consumers import `@factory-ai/core/<x>`; a file in no entry is "no exported member".
+  `core/test/core-index.test.ts`.
 - **The session id is the only join key** between a metric and a checkout:
   `OTEL_METRICS_INCLUDE_SESSION_ID` must stay true, or every session reads as hook-less. A session
   counts only when its repo (the hook's report, else the board execution's) is in the list; the other outcomes are named buckets,

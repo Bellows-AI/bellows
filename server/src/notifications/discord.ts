@@ -1,4 +1,9 @@
-import { JSON_HEADERS, type NotificationEvent, type NotificationKind, type SendResult } from '@factory-ai/core';
+import {
+    JSON_HEADERS,
+    type NotificationEvent,
+    type NotificationKind,
+    type SendResult,
+} from '@factory-ai/core/contract';
 import type { ConfigCheck, NotificationConnector } from './connector.js';
 
 /**

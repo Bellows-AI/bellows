@@ -13,7 +13,7 @@
  * extra namespacing required.
  */
 import type { Sql, TransactionSql } from 'postgres';
-import { USER_SCOPE, type ExecutorScope } from '@factory-ai/core';
+import { USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../../connection-bindings.js';
 import type { JobStorePrs } from '../../jobs/job-store-context.js';
 import { insertAdminActionEvent } from '../../jobs/job-store-admin-event.js';

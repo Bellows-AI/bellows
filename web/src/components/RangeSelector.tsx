@@ -1,4 +1,4 @@
-import type { RangePreset } from '@factory-ai/core';
+import type { RangePreset } from '@factory-ai/core/usage';
 import {
     Dialog,
     DialogBackdrop,

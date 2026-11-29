@@ -1,11 +1,5 @@
-import {
-    CONTENT_TYPE_HEADER,
-    JSON_CONTENT_TYPE,
-    MERGE_ERR_NOT_SENT,
-    MERGE_ERR_UNCERTAIN,
-    READ_TRANSPORT,
-    type PrFacts,
-} from '@factory-ai/core';
+import { MERGE_ERR_NOT_SENT, MERGE_ERR_UNCERTAIN, READ_TRANSPORT, type PrFacts } from '@factory-ai/core/batch';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { GitHubConfig, Repo } from '../config.js';
 import type { InstallationTokenProvider } from './app-token.js';
 import { BranchCursorError, createBranchLister, type BranchPage, type PagedCall } from './branch-list.js';

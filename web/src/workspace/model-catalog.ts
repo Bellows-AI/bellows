@@ -1,4 +1,9 @@
-import { type ExecutorType, type ModelProvider, normalizeModelId, type ProviderConnectionMeta } from '@factory-ai/core';
+import {
+    type ExecutorType,
+    type ModelProvider,
+    normalizeModelId,
+    type ProviderConnectionMeta,
+} from '@factory-ai/core/contract';
 import type { ConnectionModels } from '../api/providerConnections.js';
 import { modelOptions } from './providers.js';
 

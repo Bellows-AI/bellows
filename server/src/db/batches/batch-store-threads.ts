@@ -1,4 +1,4 @@
-import { holdsSlot, TASK_CANCELLED } from '@factory-ai/core';
+import { holdsSlot, TASK_CANCELLED } from '@factory-ai/core/batch';
 import type { Sql } from 'postgres';
 import type { Tx } from './batch-store-repair.js';
 import { BATCH_ROW_STARTED } from './batch-store-types.js';

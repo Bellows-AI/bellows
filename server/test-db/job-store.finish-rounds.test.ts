@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
+import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core/contract';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { insertJobInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';

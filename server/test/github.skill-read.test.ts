@@ -1,4 +1,4 @@
-import { READ_BINDING, READ_FORBIDDEN, READ_NOT_FOUND } from '@factory-ai/core';
+import { READ_BINDING, READ_FORBIDDEN, READ_NOT_FOUND } from '@factory-ai/core/batch';
 import { describe, expect, it } from 'vitest';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import {

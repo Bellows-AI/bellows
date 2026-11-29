@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core';
+import { CLAUDE_CODE, OPENCODE } from '@factory-ai/core/contract';
 import type { FastifyBaseLogger } from 'fastify';
 import type { ArtifactStore } from '../../db/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';

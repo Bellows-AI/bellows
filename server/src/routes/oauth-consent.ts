@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { ConsentView, OAuthClient } from '../auth/oauth-store.js';
 import type { Caller } from '../auth/store.js';

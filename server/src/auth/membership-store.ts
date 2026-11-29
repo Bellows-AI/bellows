@@ -1,4 +1,4 @@
-import { ADMIN_ROLE } from '@factory-ai/core';
+import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import type { Sql } from 'postgres';
 import { recordAudit } from '../db/audit-log.js';
 import { blockMembership, endMemberships, restoreMembership, SYSTEM_ACTOR } from './member-removal.js';

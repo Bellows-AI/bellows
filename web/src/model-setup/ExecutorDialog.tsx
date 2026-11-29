@@ -22,7 +22,7 @@ import {
     guidedFromConfig,
     guidedProvidersFor,
 } from '../workspace/executor-guided.js';
-import { type ExecutorProvider, type ExecutorScope, USER_SCOPE } from '@factory-ai/core';
+import { type ExecutorProvider, type ExecutorScope, USER_SCOPE } from '@factory-ai/core/contract';
 import { useDraftReturnHref } from '../components/DraftReturnBanner.js';
 import {
     AdvancedConfiguration,

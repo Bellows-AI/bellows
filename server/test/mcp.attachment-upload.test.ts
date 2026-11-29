@@ -4,7 +4,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { ATTACHMENT_NAME_HEADER, ERROR_CODES, MAX_FILE_BYTES, OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
+import {
+    ATTACHMENT_NAME_HEADER,
+    ERROR_CODES,
+    MAX_FILE_BYTES,
+    OCTET_STREAM_CONTENT_TYPE,
+} from '@factory-ai/core/contract';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it, vi } from 'vitest';
 import { createFilesystemStore } from '../src/artifacts/fs-store.js';

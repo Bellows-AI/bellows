@@ -2,19 +2,17 @@ import {
     BATCH_COMPLETION_ACCEPTED,
     BATCH_COMPLETION_PR,
     BATCH_POLICIES,
-    EXECUTOR_SCOPES,
     MAX_BATCH_CONCURRENCY,
     MAX_BATCH_STAGES,
     MAX_STAGE_TASKS,
     MIN_BATCH_CONCURRENCY,
-    USER_SCOPE,
     type BatchPlan,
     type BatchPlanIssue,
     type BatchPolicy,
     type BatchStage,
     type BatchTask,
-    type ExecutorScope,
-} from '@factory-ai/core';
+} from '@factory-ai/core/batch';
+import { EXECUTOR_SCOPES, USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import { Children, isValidElement, useId, type ReactNode } from 'react';
 import {
     addStage,

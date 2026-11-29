@@ -1,4 +1,4 @@
-import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '@factory-ai/core';
+import { MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { sniffAttachment } from '../src/attachments/sniff.js';
 import { docxBytes, jpegBytes, pdfBytes, pngBytes, textBytes, webpBytes, zipBytes } from './helpers-attachments.js';

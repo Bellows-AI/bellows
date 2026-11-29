@@ -1,5 +1,5 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
-import type { GateResult } from '@factory-ai/core';
+import type { GateResult } from '@factory-ai/core/contract';
 import { isTerminal, type GateCheck, type Job } from '../api/useJobs.js';
 import type { AnswerOutcome } from '../api/answer-question.js';
 import { Icon } from '../components/Icon.js';

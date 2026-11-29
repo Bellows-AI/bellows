@@ -1,4 +1,4 @@
-import type { ExecutorType, ModelProvider } from '@factory-ai/core';
+import type { ExecutorType, ModelProvider } from '@factory-ai/core/contract';
 import { useCallback, useEffect, useRef } from 'react';
 import type { VerifyAnswer } from '../workspace/providers.js';
 import { request } from './request.js';

@@ -5,7 +5,7 @@ import type {
     GateResult,
     JobMode,
     TaskTitleOrigin,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { usePoll } from './usePoll.js';
 
 /**

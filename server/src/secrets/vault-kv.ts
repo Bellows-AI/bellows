@@ -1,4 +1,4 @@
-import { JSON_HEADERS } from '@factory-ai/core';
+import { JSON_HEADERS } from '@factory-ai/core/contract';
 import type { ObjectClient, ObjectRead } from './external-payloads.js';
 import { DEFAULT_REQUEST_MS, createProviderHttp } from './provider-http.js';
 import { type FaultVerdict, ProviderFault } from './secret-payloads.js';

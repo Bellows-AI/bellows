@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { AttachmentUnavailableError } from './db/attachment-unavailable.js';
 import { EnvSecretError } from './db/env-secrets.js';

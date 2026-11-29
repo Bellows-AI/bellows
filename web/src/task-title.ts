@@ -1,4 +1,4 @@
-import { displayTitle, type TaskTitleOrigin } from '@factory-ai/core';
+import { displayTitle, type TaskTitleOrigin } from '@factory-ai/core/contract';
 
 /** A task id is a uuid; the blank-prompt fallback names it by its first block. */
 const SHORT_ID_LENGTH = 8;

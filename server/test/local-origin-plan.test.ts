@@ -15,7 +15,7 @@ import {
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { READ_TRANSPORT } from '@factory-ai/core';
+import { READ_TRANSPORT } from '@factory-ai/core/batch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOriginPlanReader } from '../src/workspace/local-origin-plan.js';
 

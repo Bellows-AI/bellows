@@ -13,7 +13,7 @@ import {
     ORG_SCOPE,
     USER_SCOPE,
     WORKFLOW_MODE,
-} from '@factory-ai/core';
+} from '@factory-ai/core/contract';
 import { lockThreadRootInTx } from '../connection-bindings.js';
 import { cancelWaitsWithEvent, insertAdminActionEvent } from './job-store-admin-event.js';
 import { addFollowUpBindings, bindOnCreate } from './job-store-connections.js';
