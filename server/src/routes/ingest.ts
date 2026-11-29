@@ -4,7 +4,7 @@ import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
 import { flattenMetrics } from '../telemetry/otlp.js';
 import type { SessionBranchReport, SessionClaimant, TelemetryStore } from '../telemetry/store.js';
-import { sendFailure } from './error-handler.js';
+import { sendFailure } from '../error-handler.js';
 import { storeFor } from './jobs/job-context.js';
 import { SESSION_ID } from './jobs/job-limits.js';
 import { CLAUDE_CODE, CONTENT_TYPE_HEADER, ERROR_CODES, OPENCODE } from '@factory-ai/core';

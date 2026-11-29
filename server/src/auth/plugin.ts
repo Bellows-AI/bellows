@@ -3,7 +3,7 @@ import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { LOCAL_ORG_ID, UUID } from '../identifiers.js';
-import { guard } from '../routes/helpers.js';
+import { guard } from '../error-handler.js';
 import { MCP_ACCESS_PREFIX, ORG_TOKEN_PREFIX, isAccessToken } from './access-token.js';
 import { boundCallerOf } from './bridge-binding.js';
 import type { DriverCredentialStore } from './driver-credentials.js';

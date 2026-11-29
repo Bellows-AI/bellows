@@ -21,7 +21,9 @@ import { createRateLimiter } from '../oauth/rate-limit.js';
 import type { OrgRegistry } from '../orgs.js';
 import type { ProviderKeys, VerifyAnswer } from '../provider-keys/verify.js';
 import type { AppConfig } from '../config.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { badSegment } from '../repo-label.js';
+import { guard } from '../error-handler.js';
 import { refuseUnparsedBody, validBase, validKey } from './model-setup-verify.js';
 
 /**

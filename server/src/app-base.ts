@@ -5,7 +5,7 @@ import { registerAuth } from './auth/plugin.js';
 import { registerRequestRateLimit, trustProxyOf } from './auth/request-limits.js';
 import { UNMATCHED_ROUTE } from './log.js';
 import { registerRouteSpanHook } from './otel-scrub.js';
-import { errorHandler } from './routes/error-handler.js';
+import { errorHandler } from './error-handler.js';
 
 const MS_PER_SECOND = 1000;
 

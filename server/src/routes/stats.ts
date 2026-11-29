@@ -6,7 +6,7 @@ import type { AuthStore, Caller, OrgTokenIdentity } from '../auth/store.js';
 import type { AppConfig } from '../config.js';
 import { LOCAL_ORG_ID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
-import { sendFailure } from './error-handler.js';
+import { sendFailure } from '../error-handler.js';
 import type { StatsScope, StatsService } from '../stats-service.js';
 
 interface StatsQuery {

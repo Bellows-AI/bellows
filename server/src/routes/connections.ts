@@ -3,7 +3,8 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 /**
  * Managed connector connections: which Jira sites an org's tasks may reach, and as whom. This file is who may list or

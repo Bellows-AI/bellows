@@ -6,7 +6,7 @@ import { StateNote } from '../components/StateNote.js';
 import { ThemeSelector } from '../components/ThemeSelector.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { AttachmentDropZone, useFileDropGuard } from '../panels/AttachmentDropZone.js';
-import { sizeLabel } from '../panels/AttachmentList.js';
+import { sizeLabel } from '../format.js';
 
 const CAPABILITY_PREFIX = 'fcu_';
 

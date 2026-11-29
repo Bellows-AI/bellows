@@ -1,0 +1,75 @@
+{
+    "packages": {
+        "core": {
+            "median": 527,
+            "max": 536
+        },
+        "server": {
+            "median": 72,
+            "max": 337
+        },
+        "web": {
+            "median": 12,
+            "max": 104
+        },
+        "driver": {
+            "median": 48,
+            "max": 176
+        },
+        "cli": {
+            "median": 18,
+            "max": 21
+        }
+    },
+    "areaCycles": [
+        [
+            "driver/src/artifact-calls.ts",
+            "driver/src/board",
+            "driver/src/github-credential-call.ts"
+        ],
+        [
+            "driver/src/control-channel.ts",
+            "driver/src/gates.ts",
+            "driver/src/helper-receipts.ts",
+            "driver/src/helpers.ts",
+            "driver/src/review",
+            "driver/src/runner-plan.ts",
+            "driver/src/supervised-steps.ts",
+            "driver/src/supervisor-plan.ts",
+            "driver/src/task-inputs.ts",
+            "driver/src/transcript-export.ts"
+        ],
+        [
+            "driver/src/docker",
+            "driver/src/gate-cause.ts",
+            "driver/src/k8s",
+            "driver/src/loop",
+            "driver/src/reaper-export.ts",
+            "driver/src/services.ts"
+        ],
+        [
+            "server/src/attachments",
+            "server/src/auth",
+            "server/src/db",
+            "server/src/error-handler.ts",
+            "server/src/integrations",
+            "server/src/mcp",
+            "server/src/telemetry"
+        ],
+        [
+            "server/src/github",
+            "server/src/workspace"
+        ],
+        [
+            "web/src/charts",
+            "web/src/components",
+            "web/src/model-setup",
+            "web/src/onboarding",
+            "web/src/panels",
+            "web/src/task-composer.ts",
+            "web/src/task-stats.ts",
+            "web/src/use-composer-draft.ts",
+            "web/src/workspace"
+        ]
+    ]
+}

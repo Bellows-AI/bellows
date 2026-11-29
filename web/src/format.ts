@@ -256,3 +256,12 @@ export function utcRange(from: string | null | undefined, to: string | null | un
 export function tokenPair(t: { input: number | null; output: number | null }): string {
     return `${tokens(t.input)} / ${tokens(t.output)}`;
 }
+
+const KIB = 1024;
+const MIB = KIB * KIB;
+
+export function sizeLabel(bytes: number): string {
+    if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`;
+    if (bytes >= KIB) return `${Math.round(bytes / KIB)} KB`;
+    return `${bytes} B`;
+}

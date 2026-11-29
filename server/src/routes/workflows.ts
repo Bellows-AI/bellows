@@ -4,7 +4,8 @@ import type { OrgRegistry } from '../orgs.js';
 import type { WorkflowStore, WorkflowSummary } from '../db/workflows/workflow-store.js';
 import type { Caller } from '../auth/store.js';
 import { blockCatalog } from '../db/workflows/workflow-blocks/index.js';
-import { bad, body, repoReason } from './helpers.js';
+import { bad, body } from './helpers.js';
+import { repoReason } from '../repo-label.js';
 import { resolveCallerRoute } from './route-guards.js';
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core';
 

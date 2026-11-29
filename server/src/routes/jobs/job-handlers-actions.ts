@@ -13,7 +13,8 @@ import {
     validateVerdictBody,
     validateWaitQuery,
 } from './job-field-validation.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import { markIdlePoll } from '../../board-span.js';

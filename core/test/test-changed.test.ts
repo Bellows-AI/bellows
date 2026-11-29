@@ -70,6 +70,7 @@ describe('test:changed plan', () => {
         ]);
         expect(vitestArgs(steps)[1]).toEqual([
             'run',
+            'core/test/blast-radius.test.ts',
             'core/test/polling-authority.test.ts',
             'driver/test/k8s/pod-spec.test.ts',
             'driver/test/loop-fence.test.ts',
@@ -156,6 +157,7 @@ describe('test:changed plan', () => {
         const steps = run(['driver/test/fixtures/suspend-outage.ts']);
         expect(vitestArgs(steps).at(-1)).toEqual([
             'run',
+            'core/test/blast-radius.test.ts',
             'core/test/vitest-projects.test.ts',
             'driver/test/loop-containment.test.ts',
         ]);
@@ -189,6 +191,12 @@ describe('test:changed plan', () => {
             expect(widened?.label).toContain('added or removed');
             expect(projects(widened?.vitest ?? [])).toEqual(['driver']);
             expect(vitestArgs(steps)).toContainEqual(['run', 'driver/test/scripts-gate-shell.test.ts']);
+        });
+
+        it('still selects the budget test, which no package run contains, when the added file widens the package', () => {
+            const steps = run(['web/src/panels/NewPanel.tsx'], { added: ['web/src/panels/NewPanel.tsx'] });
+            expect(steps.some((step) => step.label.startsWith('widened'))).toBe(true);
+            expect(vitestArgs(steps).flat()).toContain('core/test/blast-radius.test.ts');
         });
     });
 

@@ -26,9 +26,10 @@ import {
 import { ProviderConnectionCapError } from '../db/provider-connection-store.js';
 import type { AgentDefault, UserExecutorStore } from '../db/user-executor-store.js';
 import type { OrgRegistry } from '../orgs.js';
-import { errorHandler } from './error-handler.js';
+import { errorHandler } from '../error-handler.js';
 import { HTTP_CONNECTION_REFUSED, isConnectionRefusal, lifecycleRefusal } from './executor-fields.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 import { commandOf, keyNamesOf, parseSetup } from './model-setup-save.js';
 
 /**

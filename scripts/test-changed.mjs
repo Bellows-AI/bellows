@@ -32,21 +32,26 @@ const SRC_MODULE = /^(core|server|web|driver|cli)\/src\/.*\.tsx?$/;
 // Suites that read a whole source tree (`readdirSync`, a recursive read) and import nothing from it,
 // so neither the import graph nor a grep reaches them when a module there changes.
 const POLLING = 'core/test/polling-authority.test.ts';
+// Walks all five packages' trees for the reach ceiling and the area cycles: any source module moves it.
+const BLAST_RADIUS = 'core/test/blast-radius.test.ts';
 // Reads the job store tree (`readdirSync`) to pin which modules a slice reaches.
 const TEST_CHANGED = 'core/test/test-changed.test.ts';
 // Walks the whole server tree to pin what a job store slice change selects.
 const DB_REACH = 'core/test/test-changed.db-reach.test.ts';
 const SOURCE_SCANNERS = {
-    core: ['core/test/core-index.test.ts', POLLING],
+    core: ['core/test/core-index.test.ts', POLLING, BLAST_RADIUS],
     server: [
         POLLING,
+        BLAST_RADIUS,
         'server/test/import-boundaries.test.ts',
+        'server/test/area-harness.test.ts',
         'server/test/area-reach.offline.test.ts',
         TEST_CHANGED,
         DB_REACH,
     ],
-    driver: [POLLING, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
-    web: ['web/test/styles.test.ts', 'web/test/dom-reach.test.ts', TEST_CHANGED],
+    driver: [POLLING, BLAST_RADIUS, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
+    web: [BLAST_RADIUS, 'web/test/styles.test.ts', 'web/test/dom-reach.test.ts', TEST_CHANGED],
+    cli: [BLAST_RADIUS],
 };
 
 // The DB suites (`vitest.db.config.ts` includes `server/test-db/**/*.test.ts`).
@@ -114,13 +119,15 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
         if (TEST_TREE.test(file)) {
             // A test file or helper added, moved or changed moves the project lists and the test scans.
             named.add('core/test/vitest-projects.test.ts');
+            if (GRAPH_FILE.test(file)) named.add(BLAST_RADIUS); // a test or helper import moves the reach it measures
             if (spawnInputs && spawning.has(file)) named.add(SPAWN_INPUTS_TEST);
             if (GRAPH_FILE.test(file)) classify(namedBy([baseName(file)])); // launched by path
         } else if (spawnInputs && file === SPAWN_INPUTS_FILE) {
             named.add(SPAWN_INPUTS_TEST); // the manifest is read by that test only; the planner reads it, never a suite
         } else if (SRC_MODULE.test(file)) {
             if (addedSet.has(file)) widen(pkg, `${file} was added or removed: directory scans see it`);
-            else for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
+            // Also when the package widens: a scanner of another package (the budget test) is not in that run.
+            for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
             classify(namedBy([baseName(file)])); // a test that reads the module by path
         } else if (/\.md$/.test(file) && !SHARED_NAME.test(baseName(file))) {
             classify(namedBy([baseName(file)]));
