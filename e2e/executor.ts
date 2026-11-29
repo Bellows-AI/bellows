@@ -254,8 +254,14 @@ export async function mockExecutors(
             const { executors } = route.request().postDataJSON() as { executors: Omit<MockExecutor, 'createdAt'>[] };
             held.executors = executors.map((row) => ({ ...row, createdAt: E2E_EXECUTOR.createdAt }));
         }
-        // The personal list declares no runner class: only an organization profile names one.
-        await route.fulfill({ json: { executors: held.executors.map(mockRow), runnerClasses: [] } });
+        // The personal list declares no runner class: only an organization profile names one. Unlike the poll, this
+        // read is the dialog's and carries each row's configuration.
+        await route.fulfill({
+            json: {
+                executors: held.executors.map((row) => ({ ...mockRow(row), config: row.config })),
+                runnerClasses: [],
+            },
+        });
     });
     return held;
 }

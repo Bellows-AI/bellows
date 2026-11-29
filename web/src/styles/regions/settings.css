@@ -1587,6 +1587,7 @@
     @media (max-width: 900px) {
         .scope-detail > summary,
         .provider-foot button,
+        .provider-empty-state button,
         .provider-models button,
         .default-card button,
         .providers-filter [role='radio'],

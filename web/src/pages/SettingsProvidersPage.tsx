@@ -47,7 +47,7 @@ export function SettingsProvidersPage() {
         body = readError ? null : <StateNote state="loading">Loading providers and executors…</StateNote>;
     } else if (empty && !readError) {
         body = (
-            <section className="provider-card provider-empty-state" aria-labelledby="providers-empty-title">
+            <section className="panel provider-card provider-empty-state" aria-labelledby="providers-empty-title">
                 <h2 id="providers-empty-title">{EMPTY_TITLE}</h2>
                 <p className="muted">{EMPTY_BODY}</p>
                 <button type="button" className="primary" onClick={addProvider}>

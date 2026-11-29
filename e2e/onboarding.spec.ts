@@ -161,11 +161,16 @@ test('a first sign-in connects a provider, starts its first task from Ready and 
     };
     expect(connections.connections.filter((c) => c.name === 'Anthropic')).toHaveLength(1);
     // The model the run takes is the executor's own default model, the one the card showed.
-    // The newcomer is the organization's first member, so the executor is the organization's.
-    const configs = (await (await page.request.get('/api/org/executors')).json()) as {
-        executors: { name: string; config: { model?: string } }[];
-    };
-    expect(configs.executors.find((e) => e.name === 'Claude Code · Sonnet')?.config.model).toBe(model);
+    // Whose list holds it depends on the scope the setup chose (the organization's for its first member, the member's
+    // own after earlier specs seeded members), so both configuration reads are searched.
+    type Configs = { executors: { name: string; config: { model?: string } }[] };
+    const orgConfigs = (await (await page.request.get('/api/org/executors')).json()) as Configs;
+    const ownConfigs = (await (await page.request.get('/api/workspace/executors')).json()) as Configs;
+    const configured = [...orgConfigs.executors, ...ownConfigs.executors].filter(
+        (e) => e.name === 'Claude Code · Sonnet'
+    );
+    expect(configured).toHaveLength(1);
+    expect(configured[0]?.config.model).toBe(model);
 
     // The executor is in Settings → Providers and executors after a reload.
     await page.goto('/settings/providers');
