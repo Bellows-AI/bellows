@@ -1,7 +1,7 @@
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { SCOPE_OF_CLASS, bridgeOpen, classOf } from '../src/mcp/route-class.js';
+import { SCOPE_OF_CLASS, bridgeOpen, classOf } from '../src/route-class.js';
 import type { Caller } from '../src/auth/store.js';
 import type { Bridge, BridgeLimits } from '../src/mcp/bridge.js';
 import {

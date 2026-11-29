@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTE_CLASSES, classOf, grantedScopes, roleOf } from '../src/mcp/route-class.js';
+import { ROUTE_CLASSES, classOf, grantedScopes, roleOf } from '../src/route-class.js';
 
 // "Every registered human route is classified" lives in auth.enforcement.test.ts, which already records the full app's
 // routes; a second file mocking fastify beside it would share a module cache and see none of them.

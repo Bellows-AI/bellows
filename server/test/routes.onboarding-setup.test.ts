@@ -1,7 +1,7 @@
 import { MEMBER_ROLE } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
 import { buildAuthApp } from './harness-settings.js';
-import { classOf, roleOf } from '../src/mcp/route-class.js';
+import { classOf, roleOf } from '../src/route-class.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { signedIn } from './helpers-identity.js';

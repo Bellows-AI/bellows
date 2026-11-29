@@ -10,7 +10,7 @@ import {
     type ExecutorScope,
     subscriptionTokenAllowed,
 } from '@factory-ai/core';
-import { isBridged } from '../mcp/bridge-binding.js';
+import { isBridged } from '../bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { Caller } from '../auth/store.js';
 import type { RunnerClassOption } from '../config-runner-classes.js';

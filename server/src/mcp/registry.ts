@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { SCOPE_OF_CLASS, classOf, type Scope } from './route-class.js';
+import { SCOPE_OF_CLASS, classOf, type Scope } from '../route-class.js';
 import type { Caller } from '../auth/store.js';
 import type { Bridge, BridgeRequest } from './bridge.js';
 import { abortableSleep } from '../abortable-sleep.js';

@@ -60,7 +60,7 @@ commit message needs a force-push to fix.
 | Data flow, `server/src/main.ts` wiring, fixtures | [docs/architecture.md](docs/architecture.md) |
 | `core/src/telemetry.ts`, `metrics.ts`, cache/TTL constants | [docs/metrics.md](docs/metrics.md) |
 | `org_id`, `005_organizations.sql`, the org selector | [docs/organizations.md](docs/organizations.md) |
-| `server/src/auth/*`, `010_auth.sql`, session cookie, worker token, route credentials | [docs/auth.md](docs/auth.md) |
+| `server/src/auth/*`, `server/src/route-class.ts`, `010_auth.sql`, session cookie, worker token, route credentials | [docs/auth.md](docs/auth.md) |
 | `server/src/db/connection-store.ts`, `routes/connections.ts`, `054_connections.sql`, `100_legacy_jira_tokens.sql`, `docker/skills/factory-jira/`, `web/src/panels/JiraConnections*` | [docs/connections.md](docs/connections.md), [docs/jira-app-runbook.md](docs/jira-app-runbook.md) |
 | `server/src/db/connection-revocation.ts`, `server/src/integrations/account-recheck.ts`, `background-lease.ts`, `171_connection_revocation.sql` | [docs/connection-revocation.md](docs/connection-revocation.md) |
 | `config.ts`, `.env.example`, compose env blocks, `server/src/github/app-*`, `offline.ts` | [docs/configuration.md](docs/configuration.md) |
@@ -84,7 +84,7 @@ commit message needs a force-push to fix.
 | Plan retention, `retentionDays`, `ARTIFACTS_RETENTION_DAYS`, expiring threads, objects and telemetry | [docs/retention.md](docs/retention.md) |
 | Routes, status codes, query parameters | [docs/api.md](docs/api.md) |
 | `core/src/skills.ts`, `server/src/skills/*`, `server/src/db/skill-store.ts`, `128_skills.sql`, `routes/skills*.ts`, `server/src/skill-catalog.ts`, `docker/skills/` | [docs/skills.md](docs/skills.md) |
-| `server/src/mcp/*`, `POST /api/mcp`, MCP tools, `route-class.ts` | [docs/mcp.md](docs/mcp.md) |
+| `server/src/mcp/*`, `POST /api/mcp`, MCP tools | [docs/mcp.md](docs/mcp.md) |
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |

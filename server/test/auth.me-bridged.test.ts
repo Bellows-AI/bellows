@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bridgedRequestClass } from '../src/mcp/bridge-binding.js';
+import { bridgedRequestClass } from '../src/bridge-binding.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { staticRegistry } from './helpers-registry.js';

@@ -1,6 +1,6 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
-import type { Scope } from './route-class.js';
+import type { Scope } from '../route-class.js';
 import type { Caller } from '../auth/store.js';
 import type { BridgeOutcome, BridgeRequest } from './bridge.js';
 import type { Tagged } from './result.js';

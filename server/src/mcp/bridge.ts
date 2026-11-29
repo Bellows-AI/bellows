@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { bridgedRequestClass, type BridgedCaller } from './bridge-binding.js';
-import { SCOPES } from './route-class.js';
+import { bridgedRequestClass, type BridgedCaller } from '../bridge-binding.js';
+import { SCOPES } from '../route-class.js';
 import type { Caller } from '../auth/store.js';
 
 /** The only client-supplied header a bridged call carries; the caller travels on the request class, never a header. */
