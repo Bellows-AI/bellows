@@ -145,6 +145,39 @@ async function parkPendingSignIn(ctx: CallbackCtx, reply: FastifyReply, info: Pe
     reply.redirect(info.installRequested ? '/onboarding?install=requested' : '/onboarding', HTTP_FOUND);
 }
 
+/*
+ * The GitHub App setup URL lands here.
+ *
+ * The operator points the App's Setup URL at `<publicUrl>/api/auth/github/setup`; GitHub
+ * redirects to it after the install page. `setup_action=install` with an installation id
+ * means an installation now exists — (re)start the sign-in round trip, which is where the
+ * real identity and the membership materialization happen. Arriving WITHOUT an
+ * installation id means the person came back without installing, which the sign-in screen
+ * reports as its own outcome rather than as a failure.
+ * `setup_action=request` without an id is GitHub's request flow: the request went to the owners, so the selection screen reopens with a note instead.
+ */
+async function handleAppSetup(secret: string, request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const query = request.query as { installation_id?: string; setup_action?: string; state?: string };
+    const returnTo = decodeState(query.state, secret)?.returnTo ?? '/';
+    if (query.installation_id && INSTALLATION_ID.test(query.installation_id)) {
+        // The org rides along as the sign-in's preference, and reselect makes an existing
+        // account reopen the choice instead of silently reusing the membership set from
+        // before this installation existed. Completion still decides what to materialize.
+        const restart = new URLSearchParams({ org: query.installation_id, reselect: '1' });
+        if (returnTo !== '/') restart.set('returnTo', returnTo);
+        return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
+    }
+    if (query.setup_action === 'request') {
+        // GitHub's request flow: a member who cannot install asked the organization's owners to.
+        // Nothing is installed yet, and nothing was cancelled — reopen the selection screen, which
+        // says the request was sent.
+        const restart = new URLSearchParams({ reselect: '1', install: 'requested' });
+        if (returnTo !== '/') restart.set('returnTo', returnTo);
+        return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
+    }
+    return reply.redirect(failure(returnTo, 'install_cancelled'), HTTP_FOUND);
+}
+
 interface CallbackInput {
     decoded: DecodedState;
     returnTo: string;
@@ -499,38 +532,7 @@ export const authRoutes =
             listInstallationRepos,
         });
 
-        /*
-         * The GitHub App setup URL lands here.
-         *
-         * The operator points the App's Setup URL at `<publicUrl>/api/auth/github/setup`; GitHub
-         * redirects to it after the install page. `setup_action=install` with an installation id
-         * means an installation now exists — (re)start the sign-in round trip, which is where the
-         * real identity and the membership materialization happen. Arriving WITHOUT an
-         * installation id means the person came back without installing, which the sign-in screen
-         * reports as its own outcome rather than as a failure.
-         * `setup_action=request` without an id is GitHub's request flow: the request went to the owners, so the selection screen reopens with a note instead.
-         */
-        app.get('/api/auth/github/setup', async (request, reply) => {
-            const query = request.query as { installation_id?: string; setup_action?: string; state?: string };
-            const returnTo = decodeState(query.state, secret)?.returnTo ?? '/';
-            if (query.installation_id && INSTALLATION_ID.test(query.installation_id)) {
-                // The org rides along as the sign-in's preference, and reselect makes an existing
-                // account reopen the choice instead of silently reusing the membership set from
-                // before this installation existed. Completion still decides what to materialize.
-                const restart = new URLSearchParams({ org: query.installation_id, reselect: '1' });
-                if (returnTo !== '/') restart.set('returnTo', returnTo);
-                return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
-            }
-            if (query.setup_action === 'request') {
-                // GitHub's request flow: a member who cannot install asked the organization's owners to.
-                // Nothing is installed yet, and nothing was cancelled — reopen the selection screen, which
-                // says the request was sent.
-                const restart = new URLSearchParams({ reselect: '1', install: 'requested' });
-                if (returnTo !== '/') restart.set('returnTo', returnTo);
-                return reply.redirect(`/api/auth/github?${restart}`, HTTP_FOUND);
-            }
-            return reply.redirect(failure(returnTo, 'install_cancelled'), HTTP_FOUND);
-        });
+        app.get('/api/auth/github/setup', (request, reply) => handleAppSetup(secret, request, reply));
 
         app.post('/api/auth/org', { bodyLimit: ORG_SWITCH_BODY_LIMIT }, (request, reply) =>
             handleSwitchOrg({ store, secret, resolveUser }, request, reply)
