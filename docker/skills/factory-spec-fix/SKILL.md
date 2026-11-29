@@ -80,10 +80,20 @@ A task is done only when its last PASS step is green and its commit exists; only
 
 ## Step 5 — Verification
 
-Run the `## Verification` commands in order, through the matching gate when one exists
-(`factory-gate typecheck`, `factory-gate lint`, `factory-gate test`). A failure inside a file some task
-owns → fix it, re-run that command, commit as `fix: <one line>` with the same files rule. A failure
-that needs any other file → stop (Step 8).
+Run the `## Verification` commands in order, each once. Run each through the matching gate when
+one exists (`factory-gate typecheck`, `factory-gate lint`). A test command that names files runs as
+`factory-gate test --filter <file>`, one call per file. Never swap a narrow command for a broader
+one: a file list never becomes the unfiltered `factory-gate test`, and you never run the whole suite
+in your own shell instead.
+
+- A test or check failure inside a file some task owns → fix it, re-run only that command, and
+  commit as `fix: <one line>` under the same files rule.
+- A failure that needs any other file → stop (Step 8).
+- A gate that exceeds its deadline or reports an environment failure (timeout, killed, could not
+  run) → stop (Step 8) after the first time. A rerun hits the same deadline, and working around the
+  deadline is a shortcut.
+- A test that fails once, sits outside every task's `Owns:` files, and passes when re-run alone →
+  record it in the PR body as an unrelated flake and continue.
 
 ## Step 6 — Local review gate
 
@@ -118,6 +128,7 @@ Stop instead of guessing when:
 - an anchor does not match the code (Step 2);
 - a RED step passes, or fails with text other than the spec's;
 - the same failure repeats three times;
+- a gate exceeds its deadline or fails for an environment reason (Step 5);
 - a change needs a file outside the task's `Owns:` line;
 - the spec contradicts itself, the repository's AGENTS.md, a ticket comment or a review comment;
 - the spec asks for a shortcut (a skipped test, a hardcoded id, a disabled check);
