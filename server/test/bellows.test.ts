@@ -316,7 +316,9 @@ describe("parseBellows: this repository's own .bellows.yaml", () => {
     // on main, the merge queue and nightly, and the file says so where the gates are declared.
     it('names CI and its full runs beside the on-demand gates', async () => {
         const text = await readFile(new URL('../../.bellows.yaml', import.meta.url), 'utf8');
-        expect(text).toMatch(/# CI signs off: a pull request runs the same selection; main, the merge queue and nightly run the/);
+        expect(text).toMatch(
+            /# CI signs off: a pull request runs the same selection; main, the merge queue and nightly run the/
+        );
         expect(text).toMatch(/# full npm test and npm run test:db\./);
     });
 
