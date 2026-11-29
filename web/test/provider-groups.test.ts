@@ -181,6 +181,9 @@ describe('providerStatePills', () => {
         expect(providerStatePills({ ...connection('c', 'org'), cantRun: { reason: 'not_allowed' } })).toEqual([
             'Not allowed',
         ]);
+        expect(providerStatePills({ ...connection('c', 'org'), cantRun: { reason: 'key_rejected' } })).toEqual([
+            'Key rejected',
+        ]);
     });
 
     it('reads a payload without cantRun as a provider that can run', () => {

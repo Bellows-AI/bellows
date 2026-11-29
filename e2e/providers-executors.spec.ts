@@ -458,6 +458,72 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
     }
 });
 
+test('a rejected key: the card, the rows and the default say so, and Replace key opens from the card', async ({
+    page,
+}) => {
+    test.setTimeout(120_000);
+    await stubProvider(page);
+    await asAdmin(page);
+    await cleanUp(page);
+    try {
+        const id = await createConnection(page, { scope: 'org', name: NAMES.org, provider: 'anthropic' });
+        for (const name of [EXEC.sonnet, EXEC.opus]) await createOrgExecutor(page, { name, connectionId: id });
+        await page.goto('/settings/providers');
+        await menuAction(page, `executor ${EXEC.sonnet}`, 'Make organization default');
+        await expect(defaults(page, 'Organization default')).toContainText(EXEC.sonnet);
+
+        // The mark is the board's own state (a run's refusal or a live check); the page reads it from the two polls.
+        const cantRun = {
+            reason: 'key_rejected',
+            rejectedAt: '2026-11-27T10:30:00.000Z',
+            message: 'invalid x-api-key',
+        };
+        await page.route('**/api/provider-connections', async (route) => {
+            if (route.request().method() !== 'GET') return route.fallback();
+            const answer = (await (await route.fetch()).json()) as { connections: { id: string }[] };
+            const connections = answer.connections.map((c) => (c.id === id ? { ...c, cantRun } : c));
+            return route.fulfill({ json: { ...answer, connections } });
+        });
+        await page.route('**/api/workspace', async (route) => {
+            const answer = (await (await route.fetch()).json()) as {
+                orgExecutors: { providerConnectionId: string }[];
+                defaultExecutor?: object;
+            };
+            const orgExecutors = answer.orgExecutors.map((r) =>
+                r.providerConnectionId === id ? { ...r, cantRun } : r
+            );
+            const defaultExecutor = answer.defaultExecutor && {
+                ...answer.defaultExecutor,
+                unusable: 'provider_key_rejected',
+            };
+            return route.fulfill({
+                json: { ...answer, orgExecutors, ...(defaultExecutor ? { defaultExecutor } : {}) },
+            });
+        });
+        await page.reload();
+
+        const provider = card(page, NAMES.org);
+        await expect(provider).toContainText('Key rejected');
+        await expect(provider).toContainText(
+            'Anthropic refused this key on 2026-11-27 10:30:00 UTC: invalid x-api-key.'
+        );
+        await expect(row(page, NAMES.org, EXEC.opus)).toContainText('Can’t run');
+        await expect(defaults(page, 'Organization default')).toContainText(
+            `Can’t run: provider ${NAMES.org} is refusing its key.`
+        );
+        for (const theme of ['light', 'dark']) {
+            await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+            await page.screenshot({ path: `${SHOTS}/settings-providers-key-rejected-${theme}.png`, fullPage: true });
+        }
+        await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
+
+        await provider.getByRole('button', { name: 'Replace key' }).click();
+        await expect(page.getByRole('dialog', { name: 'Replace key' })).toBeVisible();
+    } finally {
+        await cleanUp(page);
+    }
+});
+
 test('Move and remove: an unreadable target is an error with Retry, then the executors move and the provider goes', async ({
     page,
 }) => {

@@ -33,6 +33,20 @@ describe('the task page header', () => {
         expect(html).not.toContain('More task actions');
     });
 
+    it('says a rejected key as Provider key rejected, linking to the providers page', () => {
+        const held = {
+            status: 'queued' as const,
+            finishedAt: null,
+            exitCode: null,
+            providerHold: { reason: 'key_rejected' as const, message: 'Waiting: provider Team key refused its key' },
+        };
+        const html = renderHeader({ jobs: [job(held)] });
+
+        expect(html).toContain('Provider key rejected.');
+        expect(html).toContain('Waiting: provider Team key refused its key');
+        expect(html).toMatch(/<a [^>]*href="\/settings\/providers"[^>]*>Providers and executors<\/a>/);
+    });
+
     it('says a provider hold in its own line, not as a review wait', () => {
         const held = {
             status: 'queued' as const,

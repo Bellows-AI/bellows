@@ -17,7 +17,7 @@ The status you see on a task is the state of its newest job, plus what you still
 
 | Status | What it means |
 | --- | --- |
-| <span className="status status-queued">Queued</span> | The job waits for a free runner. If its executor's provider is deactivated or not allowed, the task header says **Waiting: provider NAME is deactivated** (or **not allowed**); it starts once the provider is reactivated or the executor moves to another one. `bellows job get` prints the same line under `waiting:`, and the MCP task detail carries it as `providerHold`. |
+| <span className="status status-queued">Queued</span> | The job waits for a free runner. If its executor's provider is deactivated or not allowed, the task header says **Waiting: provider NAME is deactivated** (or **not allowed**); it starts once the provider is reactivated or the executor moves to another one. If the provider refused its key, the header says **Provider key rejected** and links to Settings; the task starts once the key is replaced. `bellows job get` prints the same line under `waiting:`, and the MCP task detail carries it as `providerHold`. |
 | <span className="status status-running">Running</span> | The agent is working, or the gates are checking its change. |
 | <span className="status status-stopping">Stopping</span> | You asked to stop. The run is winding down. |
 | <span className="status status-question">Needs answer</span> | The agent asked a question and waits for you. See [Run tasks](/guides/run-tasks). |

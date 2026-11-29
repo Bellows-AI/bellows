@@ -1,4 +1,5 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
+import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
 import { isTerminal, type Job } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
@@ -331,7 +332,14 @@ export function TaskControls({
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
             {latestTask.providerHold != null ? (
                 <p className="muted task-wait" role="status">
-                    {latestTask.providerHold.message}. It starts once the provider is back or its executor moves.
+                    {latestTask.providerHold.reason === 'key_rejected' ? (
+                        <>
+                            <b>Provider key rejected.</b> {latestTask.providerHold.message}. It starts once the key is
+                            replaced under <Link to="/settings/providers">Providers and executors</Link>.
+                        </>
+                    ) : (
+                        `${latestTask.providerHold.message}. It starts once the provider is back or its executor moves.`
+                    )}
                 </p>
             ) : null}
             {waiting ? (
