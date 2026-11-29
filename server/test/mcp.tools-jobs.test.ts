@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import type { ArtifactStore } from '../src/artifacts/artifact-store.js';
@@ -12,10 +11,17 @@ import type { OrgRegistry } from '../src/orgs.js';
 import { fakeArtifacts, manifest, stream } from './helpers-artifacts.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
-import { telemetryStoreStub } from './helpers-harness.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { trackApps } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerMcpArea } from '../src/areas/mcp.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerTasksArea } from '../src/areas/tasks.js';
+import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerMcpArea, registerJobsArea, registerTasksArea];
+const { buildApp } = forAreas(AREAS);
 
 /**
  * The task, job, log and question read tools through the real auth plugin and bridge, driven by a v2 client over

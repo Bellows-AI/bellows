@@ -3,10 +3,14 @@ import { createGitHubIdentityClient } from '../src/auth/github.js';
 import { OAUTH_COOKIE, PENDING_COOKIE, decodeState, encodeState } from '../src/auth/session.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { TEST_SESSION_SECRET, githubAuth } from './helpers-config.js';
-import { harness } from './helpers-harness.js';
 import { oneInstallation, stubIdentityClient } from './helpers-identity.js';
 import { ORG, begin, callback, errorOf, pendingRoute, setup, signIn } from './auth.oauth-fixtures.js';
 import { HTTP_FOUND } from './helpers-http.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea];
+const { harness } = forAreas(AREAS);
 
 describe('github sign-in', () => {
     it('sends the browser to GitHub with the state it just set as a cookie', async () => {

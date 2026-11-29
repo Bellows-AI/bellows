@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
 import { createServerMetrics, type AdmissionOccupancy } from '../src/metrics.js';
 import { makeClaim } from './helpers-claim.js';
@@ -8,6 +7,12 @@ import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, trackApps } from './helpers-http.js';
 import { metricsHarness, pointsIn, countOf } from './helpers-metrics.js';
+import { registerMiscArea } from '../src/areas/misc.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerMiscArea, registerJobsArea];
+const { buildApp } = forAreas(AREAS);
 
 const track = trackApps();
 const JOB_ID = '11111111-1111-4111-8111-111111111111';

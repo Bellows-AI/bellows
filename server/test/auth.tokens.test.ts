@@ -9,7 +9,6 @@ import { staticRepoSource } from '../src/github/repo-source.js';
 import type { MemoryAuthStore } from './helpers-auth-store.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
-import { buildWithAuth } from './helpers-harness.js';
 import { signedIn } from './helpers-identity.js';
 import { jobStoreSlice } from './helpers-registry.js';
 import {
@@ -24,6 +23,14 @@ import {
     trackApps,
 } from './helpers-http.js';
 import { storeOutage } from './helpers-outage.js';
+import { registerAuthArea } from '../src/areas/auth.js';
+import { registerJobsArea } from '../src/areas/jobs.js';
+import { registerStatsArea } from '../src/areas/stats.js';
+import { registerOperatorArea } from '../src/areas/operator.js';
+import { forAreas } from './helpers-harness-area.js';
+
+const AREAS = [registerAuthArea, registerJobsArea, registerStatsArea, registerOperatorArea];
+const { buildWithAuth } = forAreas(AREAS);
 
 const ORG = 'test-org';
 const JOB_ID = '11111111-1111-4111-8111-111111111111';
