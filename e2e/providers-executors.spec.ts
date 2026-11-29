@@ -518,7 +518,7 @@ test('a rejected key: the card, the rows and the default say so, and Replace key
         await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
         await provider.getByRole('button', { name: 'Replace key' }).click();
-        await expect(page.getByRole('dialog', { name: 'Replace key' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Replace key' })).toBeVisible();
     } finally {
         await cleanUp(page);
     }
