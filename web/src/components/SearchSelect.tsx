@@ -459,6 +459,8 @@ export function SearchSelect({
                 onClick={() => (open ? close(false) : setOpen(true))}
                 onKeyDown={onTriggerKey}
             />
+            {/* Inside a modal the list joins the dialog panel: a body-level popover stacks under the dialog layer
+                (z 30 < 40), and Headless UI treats anything outside the panel as an outside click. */}
             {open
                 ? createPortal(
                       <div
@@ -488,7 +490,7 @@ export function SearchSelect({
                               onPick={pick}
                           />
                       </div>,
-                      document.body
+                      trigger.current?.closest<HTMLElement>('.dialog') ?? document.body
                   )
                 : null}
         </>
