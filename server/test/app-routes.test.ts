@@ -2,6 +2,9 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
+import type { AgentTitle } from '../src/db/agent-title.js';
+import type { OperationReceipts } from '../src/db/operation-receipts.js';
+import type { ConnectionListing } from '../src/routes/connection-credential.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { telemetryStoreStub } from './helpers-harness.js';
@@ -79,6 +82,48 @@ describe('buildApp route table', () => {
         await app.ready();
         await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
             './__snapshots__/app-routes.optional.txt'
+        );
+    });
+
+    // Each of these gates a route on one dependency; the snapshots above leave them unset.
+    it('registers the runner routes that wait on the receipts, the title write and the connection list', async () => {
+        const config = testConfig();
+        const app = track(
+            await buildApp({
+                config,
+                orgs: staticRegistry({ config }),
+                attemptOfLease: async () => ({ ok: false, pending: false }),
+                pairMatches: async () => ({ ok: false, pending: false }),
+                operationReceipts: {} as OperationReceipts,
+                agentTitle: {} as AgentTitle,
+                connectionListing: {} as ConnectionListing,
+                integrations: {
+                    resolverOf: () => ({
+                        resolveCredential: async () => ({
+                            ok: false as const,
+                            outcome: { outcome: 'forbidden' as const, reason: 'principal-mismatch' as const },
+                        }),
+                    }),
+                },
+                version: '1.2.3',
+            })
+        );
+        await app.ready();
+        await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
+            './__snapshots__/app-routes.runner.txt'
+        );
+    });
+
+    it('registers the MCP endpoint under auth mode none', async () => {
+        const config = testConfig({
+            mcp: { enabled: true, resource: 'http://127.0.0.1:8080/api/mcp', trustedOrigins: [] },
+        });
+        const app = track(
+            await buildApp({ config, orgs: staticRegistry({ config }), auth: memoryAuthStore(), version: '1.2.3' })
+        );
+        await app.ready();
+        await expect(app.printRoutes({ commonPrefix: false, includeHooks: true })).toMatchFileSnapshot(
+            './__snapshots__/app-routes.mcp-none.txt'
         );
     });
 });
