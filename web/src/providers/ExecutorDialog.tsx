@@ -210,6 +210,7 @@ function ExecutorForm(props: FormProps) {
     const isEdit = row !== null;
     const { scope, pickScope, chosen, setChosen, connection } = useProviderChoice(props);
     const models = useConnectionModels(connection?.id ?? null);
+    const explanation = connection ? cantRunExplanation(connection) : null;
     const draft = useExecutorDraft(
         connection?.provider ?? 'anthropic',
         listedModels(models.models),
@@ -258,9 +259,7 @@ function ExecutorForm(props: FormProps) {
                     variant="form"
                     onChange={setChosen}
                 />
-                {connection && cantRunExplanation(connection) ? (
-                    <StateNote state="error">{cantRunExplanation(connection)}</StateNote>
-                ) : null}
+                {explanation ? <StateNote state="error">{explanation}</StateNote> : null}
                 <p className="picker-help">
                     An organization executor can use organization providers only; a personal one, yours or the
                     organization’s.

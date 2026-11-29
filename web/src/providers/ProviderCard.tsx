@@ -14,7 +14,7 @@ import {
     canManage,
     CANT_RUN_EFFECT,
     CANT_RUN_EXECUTOR_PILL,
-    CANT_RUN_SENTENCE,
+    cantRunSentence,
     cantRunCause,
     endpointLabel,
     type ExecutorRowView,
@@ -280,7 +280,7 @@ function CantRunNote({
     return (
         <div className="provider-cant-run" role="note">
             <span>
-                {CANT_RUN_SENTENCE[reason]} {CANT_RUN_EFFECT}
+                {cantRunSentence(connection, reason)} {CANT_RUN_EFFECT}
                 {reason === 'not_allowed' ? ` ${NOT_ALLOWED_FIX}` : ''}
             </span>
             {reason === 'deactivated' && canManage(connection.scope, admin) ? (

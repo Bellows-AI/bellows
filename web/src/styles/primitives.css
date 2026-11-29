@@ -1481,9 +1481,6 @@
         background: var(--accent-wash);
     }
 
-    /* A destructive item keeps its own wash under the keyboard too: `button.danger`'s hover rule
-        only answers the pointer, so without this the red item reads red-on-accent under Tab and
-        red-on-`--bad-wash` under the mouse — the same item, two meanings. */
     .popover-option[aria-disabled='true'] {
         cursor: not-allowed;
         flex-direction: column;
@@ -1496,6 +1493,9 @@
         font-size: var(--text-xs);
     }
 
+    /* A destructive item keeps its own wash under the keyboard too: `button.danger`'s hover rule
+        only answers the pointer, so without this the red item reads red-on-accent under Tab and
+        red-on-`--bad-wash` under the mouse — the same item, two meanings. */
     .popover-option.danger[data-focus] {
         background: var(--bad-wash);
     }

@@ -13,8 +13,7 @@ import type { SearchRow } from '../components/SearchSelect.js';
 import { connectionRefusal } from '../workspace/executor-connections.js';
 import { mergeExecutors, validateExecutorName, type ValidExecutor, withModel } from '../workspace/executors.js';
 import type { ExecutorDraft } from './ExecutorCard.js';
-import { SCOPE_LABEL } from './provider-groups.js';
-import type { ProviderCantRunReason } from '@factory-ai/core';
+import { CANT_RUN_WORD, SCOPE_LABEL } from './provider-groups.js';
 import { PROVIDER_META, providerAgents } from './providers.js';
 
 /**
@@ -40,15 +39,10 @@ export interface SaveFacts {
 /** Why Save waits on a provider that cannot run; also the word under it in the select. */
 export const CANT_RUN_CHOICE = 'Pick a provider that can run.';
 
-const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
-    deactivated: 'deactivated',
-    not_allowed: 'not allowed',
-};
-
 /** Said beside the Provider select when the chosen provider cannot run: why, and that another provider fixes it. */
 export const cantRunExplanation = (connection: ProviderConnectionMeta): string | null =>
     connection.cantRun
-        ? `${connection.name} is ${connection.cantRun.reason === 'deactivated' ? 'deactivated' : 'not allowed on this deployment'}, so this executor can’t run. Pick another provider to make it runnable again; its queued tasks then start.`
+        ? `${connection.name} is ${CANT_RUN_WORD[connection.cantRun.reason]}, so this executor can’t run. Pick another provider to make it runnable again; its queued tasks then start.`
         : null;
 
 /** Why Save waits, in the order the fields read; null once the draft may be saved. */

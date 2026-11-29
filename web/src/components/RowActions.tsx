@@ -35,7 +35,7 @@ function ActionItem({ action }: { action: RowAction }) {
                 onClick={disabled ? undefined : action.onSelect}
             >
                 {action.label}
-                {disabled ? <span className="popover-reason muted">{disabledReason}</span> : null}
+                {disabled ? <span className="popover-reason">{disabledReason}</span> : null}
             </button>
         </MenuItem>
     );

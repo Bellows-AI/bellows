@@ -171,25 +171,24 @@ describe('a member', () => {
 });
 
 describe('an unusable default', () => {
-    it.each([['suspended', /is suspended: a task that names no executor is refused until you resume it/]])(
-        'says why in words: %s',
-        async (unusable, expected) => {
-            const board = twoProviders();
-            stubFetch(
-                boardHandler(board, (call) => {
-                    if (call.url !== '/api/workspace') return;
-                    return {
-                        executors: [],
-                        orgExecutors: [],
-                        defaults: { userExecutorId: null, orgExecutorId: null },
-                        defaultExecutor: { scope: 'org', name: 'Claude Code · Sonnet', unusable },
-                    };
-                })
-            );
-            renderApp(PAGE);
-            expect((await screen.findByRole('alert')).textContent).toMatch(expected);
-        }
-    );
+    it('says why in words: suspended', async () => {
+        const board = twoProviders();
+        stubFetch(
+            boardHandler(board, (call) => {
+                if (call.url !== '/api/workspace') return;
+                return {
+                    executors: [],
+                    orgExecutors: [],
+                    defaults: { userExecutorId: null, orgExecutorId: null },
+                    defaultExecutor: { scope: 'org', name: 'Claude Code · Sonnet', unusable: 'suspended' },
+                };
+            })
+        );
+        renderApp(PAGE);
+        expect((await screen.findByRole('alert')).textContent).toMatch(
+            /is suspended: a task that names no executor is refused until you resume it/
+        );
+    });
 });
 
 describe('a member pinning the organization default', () => {

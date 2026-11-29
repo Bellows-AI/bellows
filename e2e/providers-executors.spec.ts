@@ -431,7 +431,11 @@ test('deactivate → can’t run → reactivate: the card, the rows and the defa
         await expect(defaults(page, 'Organization default')).toContainText(
             `Can’t run: provider ${NAMES.org} is deactivated.`
         );
-        await page.screenshot({ path: `${SHOTS}/settings-providers-deactivated.png`, fullPage: true });
+        for (const theme of ['light', 'dark']) {
+            await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+            await page.screenshot({ path: `${SHOTS}/settings-providers-deactivated-${theme}.png`, fullPage: true });
+        }
+        await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
         // Its executors cannot be made a default: listed, disabled, with the reason.
         await trigger(page, `executor ${EXEC.opus}`).evaluate((element) => element.scrollIntoView({ block: 'center' }));

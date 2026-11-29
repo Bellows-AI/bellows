@@ -139,24 +139,25 @@ export function providerStatePills(connection: ProviderConnectionMeta): readonly
 }
 
 /** What a card says under a provider that cannot run, before the executors table. */
-export const CANT_RUN_SENTENCE: Record<ProviderCantRunReason, string> = {
-    deactivated: 'Deactivated by an admin. The key is kept.',
-    not_allowed: 'Not allowed on this deployment for your organization.',
-};
+export function cantRunSentence(connection: ProviderConnectionMeta, reason: ProviderCantRunReason): string {
+    if (reason === 'not_allowed') return 'Not allowed on this deployment for your organization.';
+    return connection.scope === 'org' ? 'Deactivated by an admin. The key is kept.' : 'Deactivated. The key is kept.';
+}
 
 /** What a provider that cannot run does to its executors, said under its sentence. */
 export const CANT_RUN_EFFECT =
     'Its executors can’t run: a new task naming one is refused, a queued one waits until the provider is back or its executor moves to another provider, and a running one finishes.';
 export const NOT_ALLOWED_FIX = 'Move its executors to an API-key provider.';
 
-const CANT_RUN_CAUSE: Record<ProviderCantRunReason, string> = {
-    deactivated: 'is deactivated',
-    not_allowed: 'is not allowed',
+/** The one reason-to-words map: every sentence, label and menu reason says a provider is this. */
+export const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
+    deactivated: 'deactivated',
+    not_allowed: 'not allowed',
 };
 
 /** "provider X is deactivated": the cause a refusal, a disabled action and a default card each say. */
 export const cantRunCause = (name: string | null, reason: ProviderCantRunReason): string =>
-    `provider ${name ?? 'its provider'} ${CANT_RUN_CAUSE[reason]}`;
+    `${name === null ? 'its provider' : `provider ${name}`} is ${CANT_RUN_WORD[reason]}`;
 
 /** The amber default card's sentence. */
 export const cantRunDefaultNote = (name: string | null, reason: ProviderCantRunReason): string =>

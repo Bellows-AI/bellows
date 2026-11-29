@@ -2,7 +2,12 @@ import type { ProviderConnectionMeta } from '@factory-ai/core';
 import type { ReactNode } from 'react';
 import { ProviderMark } from '../components/ProviderMark.js';
 import { executorTypeLabel } from '../workspace/executors.js';
-import { AGENT_DEFAULT_LABEL, cantRunDefaultNote, type ExecutorRowView } from './provider-groups.js';
+import {
+    AGENT_DEFAULT_LABEL,
+    CANT_RUN_EXECUTOR_PILL,
+    cantRunDefaultNote,
+    type ExecutorRowView,
+} from './provider-groups.js';
 
 /** One default as the strip shows it: the executor, and the connection it runs on when the member may see it. */
 function DefaultCard({
@@ -29,6 +34,7 @@ function DefaultCard({
                 <span className="default-card-value">
                     {connection ? <ProviderMark provider={connection.provider} decorative /> : null}
                     <span>{row.name}</span>
+                    {row.cantRun ? <span className="pill pill-warn">{CANT_RUN_EXECUTOR_PILL}</span> : null}
                 </span>
             ) : (
                 <span className="default-card-value muted">None</span>

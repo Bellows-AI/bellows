@@ -73,13 +73,17 @@ describe('a deactivated provider', () => {
         }
     });
 
-    it('offers Deactivate to an admin on an organization provider and Reactivate on a deactivated one', async () => {
-        stubFetch(boardHandler(board()));
+    it('offers Deactivate to an admin on an organization provider, and Reactivate on a deactivated one', async () => {
+        stubFetch(boardHandler(board({}, providerConnection('Gone', { cantRun: DEACTIVATED }))));
         const user = userEvent.setup();
         renderApp(PAGE);
-        const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
-        expect(within(menu).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
-        expect(within(menu).queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
+        const healthy = await openMenu(user, await card('Backup'), 'provider Backup');
+        expect(within(healthy).getByRole('menuitem', { name: 'Deactivate' })).toBeTruthy();
+        expect(within(healthy).queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
+        await user.keyboard('{Escape}');
+        const off = await openMenu(user, await card('Gone'), 'provider Gone');
+        expect(within(off).getByRole('menuitem', { name: 'Reactivate' })).toBeTruthy();
+        expect(within(off).queryByRole('menuitem', { name: 'Deactivate' })).toBeNull();
     });
 
     it('gives a member Deactivate on their own provider only, never on an organization one', async () => {
@@ -180,6 +184,36 @@ describe('Deactivate and Reactivate', () => {
     });
 });
 
+describe('wording by scope', () => {
+    it('says "by an admin" only for an organization provider', async () => {
+        const mine = providerConnection('My OpenAI', {
+            provider: 'openai',
+            scope: 'personal',
+            cantRun: DEACTIVATED,
+        });
+        const state = board({}, providerConnection('Anthropic', { cantRun: DEACTIVATED }));
+        state.providerConnections.push(mine);
+        stubFetch(boardHandler(state));
+        renderApp(PAGE);
+        expect((await card('Anthropic')).textContent).toMatch(/Deactivated by an admin\. The key is kept\./);
+        const own = (await card('My OpenAI')).textContent ?? '';
+        expect(own).toMatch(/Deactivated\. The key is kept\./);
+        expect(own).not.toMatch(/by an admin/);
+    });
+
+    it('warns an org deactivation about executors the admin cannot see, and says so when none are visible', async () => {
+        const state = board({ orgDefaultId: null });
+        stubFetch(boardHandler(state));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        await menuItem(user, await card('Anthropic'), 'provider Anthropic', 'Deactivate');
+        expect((await screen.findByRole('dialog')).textContent).toMatch(/Executors you cannot see stop too/);
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+        await menuItem(user, await card('Backup'), 'provider Backup', 'Deactivate');
+        expect((await screen.findByRole('dialog')).textContent).toMatch(/No executor you can see uses it/);
+    });
+});
+
 describe('a provider that is not allowed', () => {
     it('shows the Not allowed pill and asks to move its executors, with no Reactivate or Deactivate', async () => {
         const user = userEvent.setup();
@@ -208,6 +242,7 @@ describe('the amber default card', () => {
         await card('Anthropic');
         const org = screen.getByRole('group', { name: 'Organization default' });
         expect(org.className).toMatch(/is-cant-run/);
+        expect(within(org).getByText('Can’t run')).toBeTruthy();
         expect(org.textContent).toContain(
             `Can’t run: provider Anthropic ${cause}. Tasks that name no executor are refused until you fix it or pick another default.`
         );
