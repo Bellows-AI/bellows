@@ -5,7 +5,8 @@
 #                  and a fresh checkout has no core/dist for server and web to resolve.
 #   --db           the server/test-db suites; npm run test:db builds core itself (pretest:db).
 # A change the selector reaches nothing with passes, with the selector's own line saying so; a selector
-# that cannot answer fails the gate, never skips it. CI's npm test stays the merge gate.
+# that cannot answer fails the gate, never skips it. CI runs the same selection on a pull request; main,
+# the merge queue and nightly run the full suites.
 # Both gates declare `filter: true`: a non-empty GATE_FILTER (factory-gate test --filter '<files>') runs
 # exactly those files, word-split and unglobbed, instead of the selection — no base, no selector. The
 # gates that run at finish are never filtered.
