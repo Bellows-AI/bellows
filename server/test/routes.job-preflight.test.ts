@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NO_MODEL_MESSAGE, noExecutorMessage } from '@factory-ai/core';
 import type { ProviderConnectionMeta } from '@factory-ai/core';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { OrgRuntime } from '../src/orgs.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
 import type { EnvVarStore } from '../src/db/env-var-store.js';
@@ -125,7 +125,7 @@ async function boot(scenario: Scenario = {}) {
         auth: githubAuth(),
         ...(scenario.cloudEnv ? { deploymentMode: 'cloud' as const } : {}),
     });
-    const app = await buildApp({
+    const app = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({
             config,
