@@ -107,7 +107,7 @@ async function redirectToInstallPage(
         if (!slug) throw new Error('no slug provider');
         // GitHub hands `state` back to the setup URL, which is how the destination survives the
         // round trip through the install page.
-        const state = encodeURIComponent(encodeState(returnTo, ctx.secret, undefined, reselect));
+        const state = encodeURIComponent(encodeState(returnTo, ctx.secret, undefined, { reselect }));
         reply.redirect(`https://github.com/apps/${slug}/installations/new?state=${state}`, HTTP_FOUND);
     } catch (e) {
         request.log.error({ err: e }, 'could not resolve the App slug for the install redirect');
@@ -450,7 +450,7 @@ export const authRoutes =
             // has a stored choice — the only surface for changing it, because the GitHub
             // user token that enumerated the installations is discarded at sign-in and cannot be
             // re-asked outside an OAuth round trip.
-            const state = encodeState(returnTo, secret, org, query.reselect === '1');
+            const state = encodeState(returnTo, secret, org, { reselect: query.reselect === '1' });
             // The same signed value goes to GitHub and into the cookie; the callback requires both
             // and that they match. GitHub echoes the one it was given, so an attacker who starts a
             // flow in their own browser cannot make a victim's browser complete it — the victim's
