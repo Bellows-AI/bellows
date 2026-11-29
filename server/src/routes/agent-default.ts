@@ -3,7 +3,8 @@ import { ERROR_CODES, EXECUTOR_TYPES, type ExecutorType } from '@factory-ai/core
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { OrgRegistry } from '../orgs.js';
 import type { AgentDefault, UserExecutorStore } from '../db/user-executor-store.js';
-import { bad, guard } from './helpers.js';
+import { bad } from './helpers.js';
+import { guard } from '../error-handler.js';
 
 const HTTP_OK = 200;
 const HTTP_UNAUTHORIZED = 401;

@@ -9,7 +9,7 @@ import {
 import type { DraftAttachment, FileDraft } from '../composer-draft.js';
 import { request } from './request.js';
 import { newIdempotencyKey } from './useBatches.js';
-import { sizeLabel } from '../panels/AttachmentList.js';
+import { sizeLabel } from '../format.js';
 
 const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 

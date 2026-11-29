@@ -32,11 +32,20 @@ const SRC_MODULE = /^(core|server|web|driver|cli)\/src\/.*\.tsx?$/;
 // Suites that read a whole source tree (`readdirSync`, a recursive read) and import nothing from it,
 // so neither the import graph nor a grep reaches them when a module there changes.
 const POLLING = 'core/test/polling-authority.test.ts';
+// Walks all five packages' trees for the reach ceiling and the area cycles: any source module moves it.
+const BLAST_RADIUS = 'core/test/blast-radius.test.ts';
 const SOURCE_SCANNERS = {
-    core: ['core/test/core-index.test.ts', POLLING],
-    server: [POLLING, 'server/test/import-boundaries.test.ts', 'server/test/area-reach.offline.test.ts'],
-    driver: [POLLING, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
-    web: ['web/test/styles.test.ts', 'web/test/dom-reach.test.ts', 'core/test/test-changed.test.ts'],
+    core: ['core/test/core-index.test.ts', POLLING, BLAST_RADIUS],
+    server: [
+        POLLING,
+        BLAST_RADIUS,
+        'server/test/import-boundaries.test.ts',
+        'server/test/area-harness.test.ts',
+        'server/test/area-reach.offline.test.ts',
+    ],
+    driver: [POLLING, BLAST_RADIUS, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
+    web: [BLAST_RADIUS, 'web/test/styles.test.ts', 'web/test/dom-reach.test.ts', 'core/test/test-changed.test.ts'],
+    cli: [BLAST_RADIUS],
 };
 
 // The DB suites (`vitest.db.config.ts` includes `server/test-db/**/*.test.ts`).
@@ -104,6 +113,7 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
         if (TEST_TREE.test(file)) {
             // A test file or helper added, moved or changed moves the project lists and the test scans.
             named.add('core/test/vitest-projects.test.ts');
+            if (GRAPH_FILE.test(file)) named.add(BLAST_RADIUS); // a test or helper import moves the reach it measures
             if (spawnInputs && spawning.has(file)) named.add(SPAWN_INPUTS_TEST);
             if (GRAPH_FILE.test(file)) classify(namedBy([baseName(file)])); // launched by path
         } else if (spawnInputs && file === SPAWN_INPUTS_FILE) {

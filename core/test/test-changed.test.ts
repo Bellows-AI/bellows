@@ -70,6 +70,7 @@ describe('test:changed plan', () => {
         ]);
         expect(vitestArgs(steps)[1]).toEqual([
             'run',
+            'core/test/blast-radius.test.ts',
             'core/test/polling-authority.test.ts',
             'driver/test/k8s/pod-spec.test.ts',
             'driver/test/loop-fence.test.ts',
@@ -143,6 +144,7 @@ describe('test:changed plan', () => {
         const steps = run(['driver/test/fixtures/suspend-outage.ts']);
         expect(vitestArgs(steps).at(-1)).toEqual([
             'run',
+            'core/test/blast-radius.test.ts',
             'core/test/vitest-projects.test.ts',
             'driver/test/loop-containment.test.ts',
         ]);

@@ -2,15 +2,7 @@ import { useState } from 'react';
 import type { AttachmentMeta } from '@factory-ai/core';
 import { Icon } from '../components/Icon.js';
 import type { DraftAttachment } from '../composer-draft.js';
-
-const KIB = 1024;
-const MIB = KIB * KIB;
-
-export function sizeLabel(bytes: number): string {
-    if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`;
-    if (bytes >= KIB) return `${Math.round(bytes / KIB)} KB`;
-    return `${bytes} B`;
-}
+import { sizeLabel } from '../format.js';
 
 /** The upload's state, said to screen readers only: the square itself shows it. */
 function stateText(item: DraftAttachment): string {

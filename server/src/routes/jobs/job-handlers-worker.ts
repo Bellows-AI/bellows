@@ -30,10 +30,9 @@ import {
     validateVerdictBody,
 } from './job-field-validation.js';
 import { validateGates } from './job-gate-validation.js';
-import { abortOnClose, effectiveCatalog, installedNames, standingOf, storedOf } from '../../skill-catalog.js';
-import type { ExecutorTypeRead } from '../../skill-catalog.js';
-import { skillCatalog } from '../../skills.js';
-import { bad, body, checkReposVisible, guard } from '../helpers.js';
+import { refusedAsUnknownSkill } from './job-skill-refusal.js';
+import { bad, body, checkReposVisible } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveLeasedRoute, resolveClaimRoute, resolveJobRoute } from '../route-guards.js';
 import { UUID } from '../../identifiers.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
@@ -42,7 +41,6 @@ import {
     HTTP_CONFLICT,
     HTTP_FORBIDDEN,
     HTTP_NO_CONTENT,
-    HTTP_NOT_FOUND,
     HTTP_OK,
     HTTP_UNAVAILABLE,
     LEASE_BATCH_MAX,
@@ -169,44 +167,6 @@ async function checkedTarget(
     }
     if (await refusedAsUnknownBranch(orgs, request, reply, { repo, baseBranch: result.value })) return undefined;
     return result.value;
-}
-
-/**
- * The create body's `skills` names, resolved through the one catalog at the task's base branch. Refuses
- * with `404 UNKNOWN_SKILL` only a name the catalog and a CONFIRMED repository read both lack; a read that failed,
- * timed out or could not parse that name's directory accepts it (the claim and the runner are the backstops). True
- * once the refusal has landed on `reply`.
- */
-async function refusedAsUnknownSkill(
-    orgs: OrgRegistry,
-    request: FastifyRequest,
-    reply: FastifyReply,
-    opts: { names: readonly string[]; repo: string | null; baseBranch: string | null; executorType: ExecutorTypeRead }
-): Promise<boolean> {
-    const { names, repo, baseBranch, executorType } = opts;
-    if (names.length === 0) return false;
-    const rt = await orgs.for(orgOf(request));
-    const catalog = await effectiveCatalog({
-        builtin: skillCatalog(),
-        read: rt?.repoSkills,
-        repo,
-        branch: baseBranch,
-        executorType,
-        signal: abortOnClose(reply),
-        need: names,
-        stored: storedOf(rt, request),
-        onUnconfirmed: (err) => request.log.warn({ err }, 'repo skills read inconclusive; accepting'),
-    });
-    const unknown = names.filter((name) => standingOf(catalog, name) === 'absent');
-    if (unknown.length === 0) return false;
-    const named = unknown.map((name) => `"${name}"`).join(', ');
-    bad(
-        reply,
-        ERROR_CODES.UNKNOWN_SKILL,
-        `unknown skill ${named} (installed: ${installedNames(catalog).join(', ')})`,
-        HTTP_NOT_FOUND
-    );
-    return true;
 }
 
 /**

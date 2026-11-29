@@ -9,7 +9,8 @@ import { ERROR_CODES } from '@factory-ai/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { workflowsFor } from './job-context.js';
 import { type ResolvedWorkflow, buildWorkflowSelection } from './job-field-validation.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { HTTP_NOT_FOUND } from './job-limits.js';
 
 type NamedWorkflowStore = NonNullable<Awaited<ReturnType<typeof workflowsFor>>>;

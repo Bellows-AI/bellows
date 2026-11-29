@@ -1,0 +1,46 @@
+{
+    "packages": {
+        "core": {
+            "median": 532,
+            "max": 541
+        },
+        "server": {
+            "median": 72,
+            "max": 340
+        },
+        "web": {
+            "median": 12,
+            "max": 104
+        },
+        "driver": {
+            "median": 48,
+            "max": 176
+        },
+        "cli": {
+            "median": 18,
+            "max": 21
+        }
+    },
+    "areaCycles": [
+        [
+            "server/src/artifacts",
+            "server/src/auth",
+            "server/src/db",
+            "server/src/integrations",
+            "server/src/mcp",
+            "server/src/secrets",
+            "server/src/telemetry"
+        ],
+        [
+            "server/src/github",
+            "server/src/workspace"
+        ],
+        [
+            "web/src/components",
+            "web/src/model-setup",
+            "web/src/onboarding",
+            "web/src/panels",
+            "web/src/workspace"
+        ]
+    ]
+}

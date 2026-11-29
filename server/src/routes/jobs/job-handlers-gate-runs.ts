@@ -15,7 +15,8 @@ import {
     type FinishPassWrite,
 } from '../../db/jobs/job-store-finish-passes.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import {
     CONTROL_BODY_LIMIT,
     GATE_NAME_LIMIT,

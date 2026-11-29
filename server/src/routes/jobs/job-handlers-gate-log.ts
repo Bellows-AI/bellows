@@ -8,7 +8,8 @@ import {
 } from '../../artifacts/artifact-store.js';
 import type { StreamRef } from '../../artifacts/keys.js';
 import type { OrgRegistry } from '../../orgs.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolve, type Resolved } from './job-handlers-restore.js';
 import { CONTROL_BODY_LIMIT, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAVAILABLE } from './job-limits.js';
 

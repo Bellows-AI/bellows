@@ -26,7 +26,8 @@ import {
     noBoard,
     notFoundJob,
 } from './job-limits.js';
-import { bad, body, guard } from '../helpers.js';
+import { bad, body } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { resolveJobRoute } from '../route-guards.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { TranscriptToolStore } from '../../db/jobs/job-store-transcript-tools.js';

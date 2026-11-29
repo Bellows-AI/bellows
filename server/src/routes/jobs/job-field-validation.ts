@@ -42,7 +42,7 @@ import {
     executorReason,
     leaseSeconds,
 } from './job-limits.js';
-import { repoReason } from '../helpers.js';
+import { repoReason } from '../../repo-label.js';
 import { MS_PER_SECOND } from '../auth-shared.js';
 import { MAX_AGENT_MODEL_LENGTH } from '../agent-default.js';
 

@@ -6,7 +6,8 @@ import type {
     ServiceStatus,
     TranscriptExportVitals,
 } from '../../db/jobs/job-store-job-types.js';
-import { bad, badSegment } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { badSegment } from '../../repo-label.js';
 
 /**
  * Size limits, HTTP status constants and the small shared response shapes every job route in

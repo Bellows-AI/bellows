@@ -22,7 +22,8 @@ import {
 } from '../../db/user-executor-store.js';
 import type { OrgRuntime } from '../../orgs.js';
 import type { ExecutorTypeRead } from '../../skill-catalog.js';
-import { bad, guard } from '../helpers.js';
+import { bad } from '../helpers.js';
+import { guard } from '../../error-handler.js';
 import { HTTP_CONFLICT, HTTP_NOT_FOUND, HTTP_UNAVAILABLE } from './job-limits.js';
 
 export const executorTypeOf = (type: string): ExecutorTypeRead =>

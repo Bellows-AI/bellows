@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { errorHandler } from '../src/routes/error-handler.js';
+import { errorHandler } from '../src/error-handler.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth } from './helpers-config.js';
 import { memoryEnvVarStore } from './helpers-env-var-store.js';

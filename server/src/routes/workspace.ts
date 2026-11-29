@@ -8,7 +8,9 @@ import {
 } from '@factory-ai/core';
 import { isBridged } from '../auth/bridge-binding.js';
 import { callerOf, orgOf } from '../auth/plugin.js';
-import { bad, badSegment, body as jsonBody, guard } from './helpers.js';
+import { bad, body as jsonBody } from './helpers.js';
+import { badSegment } from '../repo-label.js';
+import { guard } from '../error-handler.js';
 import {
     executorFieldRefusal,
     executorFieldStatus,
