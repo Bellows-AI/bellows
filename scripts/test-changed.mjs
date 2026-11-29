@@ -33,6 +33,9 @@ const SOURCE_SCANNERS = {
     driver: [POLLING, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
     web: ['web/test/styles.test.ts'],
 };
+// The user docs: this suite walks `site/` with readdirSync and names no page, so no grep finds it
+// for a changed page. A suite that does name the page (the k8s docs test) is still found by name.
+const SITE_DOCS = 'server/test/site-docs.test.ts';
 
 // The DB suites (`vitest.db.config.ts` includes `server/test-db/**/*.test.ts`).
 const DB_ROOT = 'server/test-db';
@@ -95,6 +98,9 @@ export function plan({ base, changed, added = [], spawn, namedBy, namedInSource,
             if (addedSet.has(file)) widen(pkg, `${file} was added or removed: directory scans see it`);
             else for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
             classify(namedBy([baseName(file)])); // a test that reads the module by path
+        } else if (file.startsWith('site/') && !SHARED_NAME.test(baseName(file))) {
+            named.add(SITE_DOCS);
+            classify(namedBy([baseName(file)])); // a suite that names the page, besides the site-docs walk
         } else if (/\.md$/.test(file) && !SHARED_NAME.test(baseName(file))) {
             classify(namedBy([baseName(file)]));
             if (file.startsWith('docs/design-system/')) named.add('web/test/styles.test.ts');
