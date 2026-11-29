@@ -267,7 +267,7 @@ describe('GET /api/integrations/:provider/callback', () => {
         // The detector works: any other route logs its request line, query included.
         await ctx.app.inject({
             method: 'GET',
-            url: `/api/version?code=${SECRET_CODE}`,
+            url: `/api/integrations?code=${SECRET_CODE}`,
             headers: { cookie: ctx.cookie },
         });
         expect(leaks().length).toBeGreaterThan(0);

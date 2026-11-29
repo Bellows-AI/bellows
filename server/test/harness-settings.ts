@@ -103,13 +103,12 @@ export async function buildExecutorLifecycleApp(deps: AreaDeps<'orgs'>): Promise
     return app;
 }
 
-/** The connections routes with the tasks area, whose create takes the connection ids. */
-export async function buildConnectionTasksApp(
+/** The connections routes with the jobs area, whose task create takes the connection ids. */
+export async function buildConnectionJobsApp(
     deps: AreaDeps<'orgs' | 'integrations' | 'destroyRevokedSecret'>
 ): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);
     await registerConnectionsArea(app, deps);
-    await registerTasksArea(app, deps);
     await registerJobsArea(app, deps);
     return app;
 }

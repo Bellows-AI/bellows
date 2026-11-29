@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildConnectionTasksApp } from './harness-settings.js';
+import { buildConnectionJobsApp } from './harness-settings.js';
 import type { DestroyRevokedSecret } from '../src/routes/connections.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
@@ -99,7 +99,7 @@ async function boot(options: BootOptions = {}) {
         },
     });
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildConnectionTasksApp({
+    const app = await buildConnectionJobsApp({
         config,
         orgs: staticRegistry({
             config,
