@@ -4,7 +4,9 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
 import type { MetricRow } from '../src/telemetry/otlp.js';
 import type { SessionBranchReport, SessionClaimant, TelemetryStore } from '../src/telemetry/store.js';
-import { githubAuth, memoryAuthStore, staticRegistry, testConfig, jobStoreSlice } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
 import {
     HTTP_ACCEPTED,
     HTTP_BAD_REQUEST,

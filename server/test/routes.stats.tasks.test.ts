@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_REPO, harness, stubTelemetryClient, usageFactsOf } from './helpers.js';
+import { TEST_REPO } from './helpers-config.js';
+import { harness } from './helpers-harness.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { usageFactsOf } from './helpers-usage.js';
 import { trackApps } from './helpers-http.js';
 
 const track = trackApps();

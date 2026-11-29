@@ -5,14 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { OAuthStore } from '../src/auth/oauth-store.js';
 import type { AppConfig } from '../src/config.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, HTTP_OK, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 
 const track = trackApps();

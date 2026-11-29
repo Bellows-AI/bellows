@@ -8,15 +8,12 @@ import type { EnvVarStore } from '../src/db/env-var-store.js';
 import type { SkillStore } from '../src/db/skill-store.js';
 import type { Resolution, ResolveRefusal } from '../src/db/connection-bindings.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
 import { memorySkillStore } from './helpers-skill-store.js';

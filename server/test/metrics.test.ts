@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { JobClaimStore } from '../src/db/jobs/job-store-claim.js';
 import { createServerMetrics, type AdmissionOccupancy } from '../src/metrics.js';
-import { jobStoreSlice, makeClaim, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { makeClaim } from './helpers-claim.js';
+import { testConfig } from './helpers-config.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_NOT_FOUND, trackApps } from './helpers-http.js';
 import { metricsHarness, pointsIn, countOf } from './helpers-metrics.js';
 

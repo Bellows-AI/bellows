@@ -14,14 +14,11 @@ import type { Claim, JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import {
-    githubAuth,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from '../test/helpers.js';
+import { githubAuth, testConfig } from '../test/helpers-config.js';
+import { telemetryStoreStub } from '../test/helpers-harness.js';
+import { signedIn } from '../test/helpers-identity.js';
+import { staticRegistry } from '../test/helpers-registry.js';
+import { stubTelemetryClient } from '../test/helpers-telemetry.js';
 import { BATCH_REPO, batchPlan, headOf, prTask, rootOf, startBatch } from './batch-fixtures.js';
 import { oauthConnection, testOrg } from './fixtures.js';
 import { useTestDb } from './harness.js';

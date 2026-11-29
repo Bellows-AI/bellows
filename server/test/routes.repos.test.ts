@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { GitHubAppClient, InstallationListing } from '../src/github/app-client.js';
 import { createRepoSource } from '../src/github/repo-source.js';
-import { listingClient, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { listingClient } from './helpers-app-client.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
 
 const track = trackApps();

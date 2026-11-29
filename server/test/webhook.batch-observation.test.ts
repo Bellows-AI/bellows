@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { BatchPrObserver } from '../src/batch-pr-observer.js';
 import type { RefreshHint } from '../src/db/batches/batch-store-observation.js';
-import { githubAuth, memoryAuthStore, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_OK, HTTP_UNAUTHORIZED } from './helpers-http.js';
 
 /**

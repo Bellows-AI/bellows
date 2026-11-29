@@ -4,7 +4,9 @@ import { buildApp } from '../src/app.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, stubTelemetryClient, testConfig, jobStoreSlice } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry, jobStoreSlice } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 
 /**
  * Issue #829 (G6): `POST /api/jobs/:id/phase-checkpoint` records a post-run phase's outcome under

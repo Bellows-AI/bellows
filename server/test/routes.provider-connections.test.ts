@@ -9,7 +9,10 @@ import {
     type ProviderConnectionStore,
 } from '../src/db/provider-connection-store.js';
 import type { AppConfig } from '../src/config.js';
-import { githubAuth, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CREATED,

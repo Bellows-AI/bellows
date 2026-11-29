@@ -14,16 +14,12 @@ import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { SESSION_COOKIE, hashToken, sign } from '../src/auth/session.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import type { OrgRegistry } from '../src/orgs.js';
-import { TEST_SESSION_SECRET } from './helpers-config.js';
+import { TEST_SESSION_SECRET, githubAuth, testConfig } from './helpers-config.js';
 import { memoryAttachmentRows, pdfBytes, pngBytes, textBytes } from './helpers-attachments.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_PAYLOAD_TOO_LARGE, trackApps } from './helpers-http.js';
 import { memoryUploadCapabilities } from './helpers-upload-capability.js';
 

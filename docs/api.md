@@ -54,7 +54,7 @@ codes, query parameters and error codes are read there, never restated here.
 - Artifact upload is authorized by the claim sequence the request names, never by the lease; a read of
   another org's job is `404`. `server/test/routes.artifacts.test.ts`, `server/test/routes.artifacts-read.test.ts`.
 - Job routes register only when `buildApp` is given a job store, workspace routes only with a `userExecutors`
-  store. `server/src/app.ts`.
+  store. `server/src/areas/jobs.ts`, `server/src/areas/executors.ts`.
 - The organization is the credential's, never a request field; `?org=` only selects among the caller's
   memberships. `server/test/routes.stats.organization.test.ts`, [organizations.md](organizations.md).
 - Lease-guarded worker routes answer `409 LEASE_LOST`; only `heartbeat`'s is a kill order ([jobs.md](jobs.md)).

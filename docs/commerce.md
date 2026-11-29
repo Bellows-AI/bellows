@@ -14,7 +14,7 @@ Optional link to an external commerce service, off by default: the service pushe
 | Allowances (`max_tokens` per period, `max_storage_bytes`): a task or batch create past the tokens is refused, an attachment upload past the storage too, a log chunk recorded `org_quota`; the `org_token_usage` rollup the ingest keeps | `server/src/db/plan-allowances.ts`, `server/migrations/149_plan_allowances.sql`, `server/src/telemetry/store.ts`, `server/src/routes/plan-limit.ts` | `server/test-db/plan-allowances.test.ts`, `server/test/routes.jobs-plan-limits.test.ts` |
 | Outbound `POST {COMMERCE_URL}/v1/orgs/{orgId}/usage` | `server/src/commerce/commerce-client.ts` | `server/test/commerce-client.test.ts` |
 | Delivery loop, every replica, `commerce_usage` pass | `server/src/commerce/commerce-loop.ts`, `server/src/interval-loop.ts`, `server/src/main.ts` | `server/test/commerce-loop.test.ts`, `server/test/interval-loop.test.ts` |
-| `GET /api/commerce`, `PUT /api/commerce/orgs/:orgId/plan` | `server/src/routes/commerce.ts`, `server/src/app.ts` | `server/test/routes.commerce.test.ts` |
+| `GET /api/commerce`, `PUT /api/commerce/orgs/:orgId/plan` | `server/src/routes/commerce.ts`, `server/src/areas/commerce.ts` | `server/test/routes.commerce.test.ts` |
 | The `commerce` credential class | `server/src/auth/plugin.ts` | `server/test/auth.enforcement.test.ts` |
 
 The wire shapes are `server/src/commerce/commerce-client.ts` (outbound) and `server/src/routes/commerce.ts` (inbound); both carry the one bearer `COMMERCE_TOKEN`.

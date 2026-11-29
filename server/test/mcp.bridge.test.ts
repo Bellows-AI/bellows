@@ -4,14 +4,11 @@ import { buildApp } from '../src/app.js';
 import { boundCallerOf } from '../src/auth/bridge-binding.js';
 import type { Caller } from '../src/auth/store.js';
 import { createBridge } from '../src/mcp/bridge.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import { HTTP_FORBIDDEN, HTTP_OK, trackApps } from './helpers-http.js';
 
 const track = trackApps();

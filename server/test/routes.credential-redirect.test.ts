@@ -1,13 +1,11 @@
 import { ERROR_CODES, type DeploymentMode } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
-import {
-    githubAuth,
-    harness,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { harness } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { HTTP_BAD_REQUEST, HTTP_CREATED, HTTP_OK, trackApps } from './helpers-http.js';
 
 /**

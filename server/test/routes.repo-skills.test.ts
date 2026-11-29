@@ -5,15 +5,12 @@ import { buildApp } from '../src/app.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { createRepoSource } from '../src/github/repo-source.js';
 import { skillCatalog } from '../src/skills.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { listingClient } from './helpers-app-client.js';
 import { HTTP_BAD_REQUEST, HTTP_OK, trackApps } from './helpers-http.js';
 

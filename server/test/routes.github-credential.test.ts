@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import type { AttemptCheck, AttemptOfLease, PairCheck, PairMatches } from '../src/db/attempt-of-lease.js';
 import type { InstallationTokenProvider, MintedToken, RevokeOutcome } from '../src/github/app-token.js';
-import { githubAuth, memoryAuthStore, staticRegistry, stubTelemetryClient, testConfig } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { TEST_DRIVER_CREDENTIAL, githubAuth, testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_GATEWAY,
     HTTP_CONFLICT,
@@ -12,7 +15,6 @@ import {
     HTTP_UNAUTHORIZED,
     trackApps,
 } from './helpers-http.js';
-import { TEST_DRIVER_CREDENTIAL } from './helpers-config.js';
 
 /**
  * Offline: the runner GitHub credential route's HTTP contract (docs/connections.md) against a stub

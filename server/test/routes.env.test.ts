@@ -2,16 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { EnvSecretError } from '../src/db/env-secrets.js';
 import type { RepoSource } from '../src/github/repo-source.js';
-import {
-    githubAuth,
-    harness,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    signedIn,
-    staticRegistry,
-    testConfig,
-    type MemoryEnvVarStore,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { memoryEnvVarStore, type MemoryEnvVarStore } from './helpers-env-var-store.js';
+import { harness } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
 import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, trackApps } from './helpers-http.js';
 
 /**

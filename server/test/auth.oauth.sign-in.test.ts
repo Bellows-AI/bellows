@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGitHubIdentityClient } from '../src/auth/github.js';
 import { OAUTH_COOKIE, PENDING_COOKIE, decodeState, encodeState } from '../src/auth/session.js';
-import { githubAuth, harness, memoryAuthStore, oneInstallation, stubIdentityClient } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { TEST_SESSION_SECRET, githubAuth } from './helpers-config.js';
+import { harness } from './helpers-harness.js';
+import { oneInstallation, stubIdentityClient } from './helpers-identity.js';
 import { ORG, begin, callback, errorOf, pendingRoute, setup, signIn } from './auth.oauth-fixtures.js';
-import { TEST_SESSION_SECRET } from './helpers-config.js';
 import { HTTP_FOUND } from './helpers-http.js';
 
 describe('github sign-in', () => {

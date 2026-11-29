@@ -12,7 +12,7 @@ import {
     type ToolRuntime,
 } from '../src/mcp/registry.js';
 import { DESTRUCTIVE, READ_ONLY, WRITES, defineTool } from '../src/mcp/tool.js';
-import { memoryAuthStore } from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 
 describe('the static registry', () => {
     it('lists tools in a deterministic order with unique names', () => {

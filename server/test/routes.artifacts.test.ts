@@ -8,7 +8,8 @@ import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobArtifactScope, JobStore } from '../src/db/jobs/job-store-types.js';
 import { UNATTRIBUTED_MEMBER } from '../src/routes/jobs/job-handlers-artifacts.js';
 import { trackApps } from './helpers-http.js';
-import { staticRegistry, testConfig } from './helpers.js';
+import { testConfig } from './helpers-config.js';
+import { staticRegistry } from './helpers-registry.js';
 
 const track = trackApps();
 

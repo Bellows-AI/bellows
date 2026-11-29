@@ -3,17 +3,12 @@ import { buildApp } from '../src/app.js';
 import type { AuthConfig } from '../src/config.js';
 import type { CommercePlanWriter, PlanPush, PlanVerdict } from '../src/db/commerce-plan-writer.js';
 import type { CommerceStore } from '../src/db/commerce-store.js';
-import {
-    githubAuth,
-    memoryAuthStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    telemetryStoreStub,
-    testConfig,
-    TEST_DRIVER_CREDENTIAL,
-    testDriverCredentials,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
+import { telemetryStoreStub } from './helpers-harness.js';
+import { signedIn } from './helpers-identity.js';
+import { staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CONFLICT,
