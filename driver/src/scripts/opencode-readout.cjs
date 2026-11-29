@@ -69,6 +69,23 @@ const STREAM_NORMALIZED = 'normalized';
 const rawReplacer = (_key, value) =>
     value instanceof Uint8Array ? { $blob: Buffer.from(value).toString('base64') } : value;
 
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
+/**
+ * The provider's auth refusal an assistant message's error states: HTTP 401/403 or opencode's provider-auth error.
+ * @param {any} error
+ * @param {unknown} message
+ */
+const authRefusalOf = (error, message) => {
+    if (!error) return null;
+    const status = Number(error.data?.statusCode ?? error.statusCode);
+    if (status !== HTTP_UNAUTHORIZED && status !== HTTP_FORBIDDEN && error.name !== 'ProviderAuthError') return null;
+    return {
+        status: status === HTTP_FORBIDDEN ? HTTP_FORBIDDEN : HTTP_UNAUTHORIZED,
+        message: String(message ?? '').slice(0, SUMMARY_MAX_CHARS),
+    };
+};
+
 /** @param {string} text */
 const parseJson = (text) => {
     try {
@@ -261,11 +278,7 @@ try {
             // history, and only the final rejection explains how the run ended.
             const message = d.error && (d.error.data?.message ?? d.error.message);
             if (typeof message === 'string' && message) error = message;
-            const status = d.error ? Number(d.error.data?.statusCode ?? d.error.statusCode) : null;
-            authRefusal =
-                d.error && (status === 401 || status === 403 || d.error.name === 'ProviderAuthError')
-                    ? { status: status === 403 ? 403 : 401, message: String(message ?? '').slice(0, SUMMARY_MAX_CHARS) }
-                    : null;
+            authRefusal = authRefusalOf(d.error, message);
         }
         let summary = null;
         let blocked = null;

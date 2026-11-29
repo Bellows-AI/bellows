@@ -198,7 +198,6 @@ const unavailable = (reply: FastifyReply, reason: keyof typeof PROVIDER_CANT_RUN
         .code(HTTP_CONFLICT)
         .send({ error: PROVIDER_CANT_RUN_MESSAGE[reason], code: ERROR_CODES.PROVIDER_UNAVAILABLE, reason });
 
-
 /**
  * The live check of a stored key (docs/api.md): the connection's key is spent against its provider once. A "refused"
  * answer marks the connection key-rejected with the provider's message, a pass clears the mark, and every other answer
@@ -246,17 +245,8 @@ export async function handleVerifyConnection(
         },
         abort.signal
     );
-    // A subscription token's check is its format only: no provider answered, so it is no evidence either way.
-    const evidence = connection.provider !== 'subscription';
-    const refused = !answer.ok && answer.code === ERROR_CODES.INVALID_KEY;
-    if (evidence && (answer.ok || refused)) {
-        const written = await guard(
-            reply,
-            (e) => request.log.error({ err: e }),
-            () => ctx.store.setKeyRejection(id, keyVersion, answer.ok ? null : answer.message)
-        );
-        if (!written.ok) return reply;
-    }
+    const stored = await recordCheck({ store: ctx.store, reply, request }, { connection, id, keyVersion }, answer);
+    if (!stored) return reply;
     const current = await guard(
         reply,
         (e) => request.log.error({ err: e }),
@@ -265,4 +255,23 @@ export async function handleVerifyConnection(
     if (!current.ok) return reply;
     if (!current.value) return noSuchConnection(reply);
     return reply.code(HTTP_OK).send({ ...answer, connection: current.value });
+}
+
+/**
+ * Writes what a live check proved: a refusal marks, a pass clears, anything else is no evidence. A subscription token's
+ * check is its format only (no provider answered), so it is none either way. False once a failure was answered.
+ */
+async function recordCheck(
+    { store, reply, request }: { store: Context['store']; reply: FastifyReply; request: FastifyRequest },
+    key: { connection: { provider: string }; id: string; keyVersion: string },
+    answer: { ok: true } | { ok: false; code: string; message: string }
+): Promise<boolean> {
+    const refused = !answer.ok && answer.code === ERROR_CODES.INVALID_KEY;
+    if (key.connection.provider === 'subscription' || !(answer.ok || refused)) return true;
+    const written = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => store.setKeyRejection(key.id, key.keyVersion, answer.ok ? null : answer.message)
+    );
+    return written.ok;
 }

@@ -196,7 +196,9 @@ describe('the claude-code close-time provider auth refusal', () => {
 
     it('reads a 403 and the CLI invalid-key error as refusals', () => {
         expect(refusalOf(error('API Error: 403 forbidden for this key'))).toMatchObject({ status: 403 });
-        expect(refusalOf(error('Invalid API key · Fix external API key', { error: 'authentication_failed' }))).toMatchObject({
+        expect(
+            refusalOf(error('Invalid API key · Fix external API key', { error: 'authentication_failed' }))
+        ).toMatchObject({
             status: 401,
         });
     });
@@ -212,6 +214,8 @@ describe('the claude-code close-time provider auth refusal', () => {
         const refused = error('API Error: 401 {"error":{"message":"invalid x-api-key"}}');
         const spoke = JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: 'done' } });
         expect(refusalOf(refused, spoke)).toBeNull();
-        expect(refusalOf(JSON.stringify({ type: 'assistant', message: { content: 'API Error: 401 in the agent text' } }))).toBeNull();
+        expect(
+            refusalOf(JSON.stringify({ type: 'assistant', message: { content: 'API Error: 401 in the agent text' } }))
+        ).toBeNull();
     });
 });

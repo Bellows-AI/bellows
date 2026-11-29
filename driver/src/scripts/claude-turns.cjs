@@ -134,6 +134,12 @@ try {
     console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal }));
 } catch (e) {
     console.log(
-        JSON.stringify({ turns: null, summary: null, blocked: null, providerAuthRefusal: null, error: e instanceof Error ? e.message : String(e) })
+        JSON.stringify({
+            turns: null,
+            summary: null,
+            blocked: null,
+            providerAuthRefusal: null,
+            error: e instanceof Error ? e.message : String(e),
+        })
     );
 }

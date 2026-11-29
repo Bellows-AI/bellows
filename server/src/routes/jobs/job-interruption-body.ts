@@ -37,9 +37,7 @@ function providerKeyRejectedOf(raw: unknown, release: boolean): { message: strin
 }
 
 /** The interruption body's fields, or the refusal message for the first bad one. */
-export function interruptionOf(
-    raw: Record<string, unknown>
-):
+export function interruptionOf(raw: Record<string, unknown>):
     | ({
           reason: string;
           release: boolean;

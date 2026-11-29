@@ -62,9 +62,7 @@ describe('a run whose key the provider refused', () => {
     });
 
     it('never marks a run that did not start: it stays a refused start', async () => {
-        const board = await run(
-            ok({ exitCode: null, started: false, output: 'boom', providerAuthRefusal: refused })
-        );
+        const board = await run(ok({ exitCode: null, started: false, output: 'boom', providerAuthRefusal: refused }));
 
         expect(board.interrupted).toMatchObject([{ refused: true }]);
         expect(board.interrupted[0]).not.toHaveProperty('providerKeyRejected');

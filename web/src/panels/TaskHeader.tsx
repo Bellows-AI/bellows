@@ -261,6 +261,22 @@ export function TaskHeader({
     );
 }
 
+/** The line a task held by its executor's provider says; a rejected key says so and links to the fix. */
+function ProviderHoldNote({ hold }: { hold: NonNullable<Job['providerHold']> }) {
+    return (
+        <p className="muted task-wait" role="status">
+            {hold.reason === 'key_rejected' ? (
+                <>
+                    <b>Provider key rejected.</b> {hold.message}. It starts once the key is replaced under{' '}
+                    <Link to="/settings/providers">Providers and executors</Link>.
+                </>
+            ) : (
+                `${hold.message}. It starts once the provider is back or its executor moves.`
+            )}
+        </p>
+    );
+}
+
 /**
  * The right column's first tile: the task's wall clock, its state pill (the page's one live
  * region), the live summary, a review wait in words, and one small primary action plus the
@@ -330,18 +346,7 @@ export function TaskControls({
                 ) : null}
             </p>
             {summary !== null ? <p className="task-summary">{summary}</p> : null}
-            {latestTask.providerHold != null ? (
-                <p className="muted task-wait" role="status">
-                    {latestTask.providerHold.reason === 'key_rejected' ? (
-                        <>
-                            <b>Provider key rejected.</b> {latestTask.providerHold.message}. It starts once the key is
-                            replaced under <Link to="/settings/providers">Providers and executors</Link>.
-                        </>
-                    ) : (
-                        `${latestTask.providerHold.message}. It starts once the provider is back or its executor moves.`
-                    )}
-                </p>
-            ) : null}
+            {latestTask.providerHold != null ? <ProviderHoldNote hold={latestTask.providerHold} /> : null}
             {waiting ? (
                 <p className="muted task-wait">
                     {PRODUCT_NAME} is waiting for review — no executor is occupied while it waits. Waiting since{' '}

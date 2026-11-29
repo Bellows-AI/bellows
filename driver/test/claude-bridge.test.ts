@@ -668,8 +668,11 @@ cp.spawn = (...args) => {
 });
 
 describe('claude-bridge provider auth refusal marker', () => {
-    const resultOf = (event: Record<string, unknown>) => ({ FAKE_RESULT: JSON.stringify({ type: 'result', ...event }) });
-    const markerLines = (stderr: string) => stderr.split('\n').filter((line) => line.startsWith('FACTORY_PROVIDER_AUTH_REFUSED:'));
+    const resultOf = (event: Record<string, unknown>) => ({
+        FAKE_RESULT: JSON.stringify({ type: 'result', ...event }),
+    });
+    const markerLines = (stderr: string) =>
+        stderr.split('\n').filter((line) => line.startsWith('FACTORY_PROVIDER_AUTH_REFUSED:'));
 
     it('prints the marker once when the final result is a 401 authentication error', async () => {
         const result = await run({

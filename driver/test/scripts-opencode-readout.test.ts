@@ -177,6 +177,33 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: errors and turn
         expect(answer.error).toBe('transient 500, retried through');
     });
 
+    it('lifts a final 401/403 as the auth refusal, and none for a 5xx, a timeout or one the run recovered from', () => {
+        const refusal = (statusCode: number, message: string) => ({
+            role: 'assistant',
+            error: { name: 'APIError', data: { message, statusCode } },
+        });
+        const refusalAfter = (...messages: object[]) => {
+            const db = new DatabaseSync(fx.dbPath());
+            for (const message of messages) insertMessage(db, 'ses_mine', message);
+            db.close();
+            return fx.run(fx.dbPath(), MINE).answer.authRefusal;
+        };
+        expect(refusalAfter(refusal(401, 'invalid x-api-key'))).toEqual({ status: 401, message: 'invalid x-api-key' });
+        expect(refusalAfter(refusal(403, 'forbidden'))).toMatchObject({ status: 403 });
+        expect(refusalAfter(refusal(529, 'overloaded'))).toBeNull();
+        expect(
+            refusalAfter({ role: 'assistant', error: { name: 'APIError', data: { message: 'timed out' } } })
+        ).toBeNull();
+        expect(
+            refusalAfter(refusal(401, 'invalid x-api-key'), {
+                role: 'assistant',
+                finish: 'stop',
+                tokens: { total: 5 },
+                cost: 0,
+            })
+        ).toBeNull();
+    });
+
     it('answers a session with no errors as error null', () => {
         const db = new DatabaseSync(fx.dbPath());
         insertMessage(db, 'ses_mine', { role: 'assistant', finish: 'stop', tokens: { total: 5 }, cost: 0 });

@@ -259,7 +259,11 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         fake.reply('/v1/models', unauthorized);
         const refused = await verify();
         expect(refused.status).toBe(OK);
-        expect(refused.json).toMatchObject({ ok: false, code: 'INVALID_KEY', connection: { cantRun: { reason: 'key_rejected' } } });
+        expect(refused.json).toMatchObject({
+            ok: false,
+            code: 'INVALID_KEY',
+            connection: { cantRun: { reason: 'key_rejected' } },
+        });
         expect(refused.body).not.toContain(KEY);
         const first = await stampOf(connectionId);
         expect(first.at).not.toBeNull();
