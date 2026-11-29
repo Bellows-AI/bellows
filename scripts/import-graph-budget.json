@@ -13,7 +13,7 @@
             "max": 104
         },
         "driver": {
-            "median": 48,
+            "median": 41,
             "max": 176
         },
         "cli": {
@@ -22,31 +22,6 @@
         }
     },
     "areaCycles": [
-        [
-            "driver/src/artifact-calls.ts",
-            "driver/src/board",
-            "driver/src/github-credential-call.ts"
-        ],
-        [
-            "driver/src/control-channel.ts",
-            "driver/src/gates.ts",
-            "driver/src/helper-receipts.ts",
-            "driver/src/helpers.ts",
-            "driver/src/review",
-            "driver/src/runner-plan.ts",
-            "driver/src/supervised-steps.ts",
-            "driver/src/supervisor-plan.ts",
-            "driver/src/task-inputs.ts",
-            "driver/src/transcript-export.ts"
-        ],
-        [
-            "driver/src/docker",
-            "driver/src/gate-cause.ts",
-            "driver/src/k8s",
-            "driver/src/loop",
-            "driver/src/reaper-export.ts",
-            "driver/src/services.ts"
-        ],
         [
             "server/src/attachments",
             "server/src/auth",

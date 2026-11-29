@@ -6,13 +6,13 @@
  */
 
 import type { FailureCause, FailureKind } from '../board/board.js';
-import type { HelperFailureReason, HelperFailureReport } from '../helpers.js';
-import { gateCauseOf } from '../gate-cause.js';
+import type { HelperFailureReason, HelperFailureReport } from '../supervisor/helpers.js';
+import { gateCauseOf } from '../gates/gate-cause.js';
 import type { GateFailure } from './loop-gates.js';
 import type { PublishResult } from '../publish/publish.js';
 import { serviceHint } from '../runner.js';
-import { SPOOL_FULL_CAUSE } from '../transcript-export.js';
-import { MISSING_SERVICE_STATE } from '../services.js';
+import { SPOOL_FULL_CAUSE } from '../transcript/transcript-export.js';
+import { MISSING_SERVICE_STATE } from '../services/services.js';
 import type { DeadService, RunOutcome } from '../runner.js';
 
 /** One terminal condition of the attempt. */

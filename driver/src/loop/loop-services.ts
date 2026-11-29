@@ -4,7 +4,7 @@ import { faultHalt, startupHaltOf, supervisorLossFlag } from './loop-fence.js';
 import type { AttemptCtx, LoopRuntime, SetupConclusion } from './loop-types.js';
 import { STOOD_DOWN } from './loop-types.js';
 import { type DeadService, Inconclusive, type RunOutcome } from '../runner.js';
-import { ServicesNotRunning } from '../service-restart.js';
+import { ServicesNotRunning } from '../services/service-restart.js';
 import { StartupRefused } from '../startup-cause.js';
 import { stepLost } from '../step-control.js';
 import { describeError } from '../log.js';

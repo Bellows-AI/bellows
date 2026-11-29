@@ -9,7 +9,7 @@
 
 import type { BoardJob } from '../board/board.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../board/board-phase-checkpoints.js';
-import type { HelperFailureReport } from '../helpers.js';
+import type { HelperFailureReport } from '../supervisor/helpers.js';
 import type { GateFailure, GateReport } from './loop-gates.js';
 import type { AttemptCtx } from './loop-types.js';
 import type { PublishResult } from '../publish/publish.js';

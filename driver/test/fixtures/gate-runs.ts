@@ -1,6 +1,6 @@
 import type { BoardJob } from '../../src/board/board.js';
 import type { GateRunRecord } from '../../src/board/board-gate-runs.js';
-import { gateIdentity } from '../../src/gate-identity.js';
+import { gateIdentity } from '../../src/gates/gate-identity.js';
 import { stableGateEnvBody } from '../../src/loop/loop-gates.js';
 
 /** The tree a recorded pass and the completion probe agree on in the reuse suites. */

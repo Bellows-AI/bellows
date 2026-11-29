@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { loadDriverConfig } from '../src/config.js';
-import { createSupervisedGateManager } from '../src/gate-manager.js';
+import { createSupervisedGateManager } from '../src/gates/gate-manager.js';
 import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT } from '../src/runner.js';
 import type { StepResult } from '../src/supervisor-contract.js';
 

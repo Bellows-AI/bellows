@@ -1,10 +1,10 @@
-import type { BoardJob } from './board/board.js';
-import type { ClaimAttachment } from './board/board-attachments.js';
-import { attachmentExtractScript, attachmentFetchScript } from './container-scripts.js';
-import { parseLastJsonLine } from './json-parse.js';
-import type { SyncResult } from './publish/publish.js';
+import type { BoardJob } from '../board/board.js';
+import type { ClaimAttachment } from '../board/board-attachments.js';
+import { attachmentExtractScript, attachmentFetchScript } from '../container-scripts.js';
+import { parseLastJsonLine } from '../json-parse.js';
+import type { SyncResult } from '../publish/publish.js';
 import { detailOf, stepRequest, submitStep, type StepHost } from './supervised-steps.js';
-import { attachmentsDir } from './task-volume.js';
+import { attachmentsDir } from '../task-volume.js';
 
 /** The inputs step's own bound: one absolute deadline for every request, retry and sleep of the script. */
 export const INPUTS_DEADLINE_MS = 600_000;

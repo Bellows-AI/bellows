@@ -17,7 +17,7 @@ import type { K8sDeps, K8sRequest } from '../../src/k8s/k8s-transport.js';
 import { POLL_MS } from '../../src/k8s/k8s-transport.js';
 import { GROUP_END_WAIT_MS } from '../../src/k8s/k8s-teardown.js';
 import { readVerdict } from '../../src/k8s/k8s-poll.js';
-import { finishRelayBoundMs, heartbeatPeriodMs, takeoverBoundMs } from '../../src/supervisor-plan.js';
+import { finishRelayBoundMs, heartbeatPeriodMs, takeoverBoundMs } from '../../src/supervisor/supervisor-plan.js';
 import { readerJobSpec, runnerJobName, runnerJobSpec, secretName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
 import { GATE_GID } from '../../src/claim.js';

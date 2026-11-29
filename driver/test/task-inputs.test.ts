@@ -5,7 +5,7 @@ import { attachmentsDir } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import type { StepSink } from '../src/step-control.js';
 import { SUPERVISOR_ENV, type StepRequest } from '../src/supervisor-contract.js';
-import { deliverTaskInputs, INPUTS_DEADLINE_MS } from '../src/task-inputs.js';
+import { deliverTaskInputs, INPUTS_DEADLINE_MS } from '../src/supervisor/task-inputs.js';
 
 const ROOT = '11111111-1111-4111-8111-111111111111';
 const FILE: ClaimAttachment = {

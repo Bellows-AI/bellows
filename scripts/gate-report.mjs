@@ -1,4 +1,4 @@
-// What a gate command records beside its output, for the driver to carry to the board (driver/src/gate-result.ts).
+// What a gate command records beside its output, for the driver to carry to the board (driver/src/gates/gate-result.ts).
 // A gate runs with FACTORY_GATE_RUN naming its request directory; `$FACTORY_GATE_RUN/report/<section>.json` is the
 // mailbox: the gate loop keeps the directory in the answer even when the gate is killed at its deadline, so a section is
 // written whole (rename) and early. Outside a gate (no FACTORY_GATE_RUN) every call here does nothing.

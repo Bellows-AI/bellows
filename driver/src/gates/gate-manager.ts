@@ -1,18 +1,18 @@
 import type { Attributes } from '@opentelemetry/api';
-import type { BoardJob } from './board/board.js';
-import type { DriverConfig } from './config.js';
-import type { GateOutcome } from './driver-metrics.js';
-import { CONTAINER_GONE } from './exec-codes.js';
+import type { BoardJob } from '../board/board.js';
+import type { DriverConfig } from '../config.js';
+import type { GateOutcome } from '../driver-metrics.js';
+import { CONTAINER_GONE } from '../exec-codes.js';
 import { type GateResources, type GateResult, gateResultOf } from './gate-result.js';
 import { type GateExecution, type GateMeasure, measuredRun } from './gate-record.js';
-import { annotateActiveSpan, withChildSpan } from './lifecycle-span.js';
-import { GATE_IMAGE, GATE_KEY } from './publish/publish.js';
+import { annotateActiveSpan, withChildSpan } from '../lifecycle-span.js';
+import { GATE_IMAGE, GATE_KEY } from '../publish/publish.js';
 import { failureExcerpt } from './gate-excerpt.js';
-import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from './runner.js';
-import { StepTokenUnanswered } from './step-control.js';
-import type { GateStepRequest } from './supervised-steps.js';
-import type { StepResult } from './supervisor-contract.js';
-import { TASK_MOUNT } from './task-volume.js';
+import { ARTIFACT_LIMIT, REPORT_BYTE_LIMIT, tailKept } from '../runner.js';
+import { StepTokenUnanswered } from '../step-control.js';
+import type { GateStepRequest } from '../supervisor/supervised-steps.js';
+import type { StepResult } from '../supervisor-contract.js';
+import { TASK_MOUNT } from '../task-volume.js';
 
 /**
  * The gates of an attempt: every declared gate and the `environment.setup` run in the attempt's own task

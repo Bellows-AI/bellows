@@ -11,3 +11,9 @@
  * silently disarms that seam.
  */
 export const CONTAINER_GONE = 125;
+
+/** The exit code a killed run resolves with — the SIGKILL status docker's killed container answers. */
+export const KILLED_EXIT_CODE = 137;
+
+/** The shell convention for a process killed by its timeout. */
+export const TIMEOUT_EXIT_CODE = 124;

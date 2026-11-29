@@ -3,7 +3,7 @@ import type { BoardJob } from '../board/board.js';
 import { describeError } from '../log.js';
 import { checkoutKey } from '../publish/publish.js';
 import { SUPERVISOR_ENV } from '../supervisor-contract.js';
-import { takeoverBoundMs } from '../supervisor-plan.js';
+import { takeoverBoundMs } from '../supervisor/supervisor-plan.js';
 import { clearPendingQuestions } from './loop-attempt.js';
 import type { JobState } from './loop-attempt.js';
 import { attachConnection } from './loop-connection.js';

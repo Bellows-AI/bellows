@@ -3,7 +3,7 @@ import type { BoardJob } from '../src/board/board.js';
 import type { CheckpointPointer, CheckpointRead } from '../src/board/board-checkpoint.js';
 import { loadDriverConfig } from '../src/config.js';
 import type { StepSink } from '../src/step-control.js';
-import { runSyncStep } from '../src/supervised-steps.js';
+import { runSyncStep } from '../src/supervisor/supervised-steps.js';
 import { SUPERVISOR_ENV, type StepRequest } from '../src/supervisor-contract.js';
 import {
     CheckpointUnrestorable,

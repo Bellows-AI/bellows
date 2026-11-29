@@ -10,7 +10,7 @@ import type { LoopRuntime } from './loop-types.js';
 import type { ExportRun } from './loop-export.js';
 import type { PublishResult } from '../publish/publish.js';
 import { RUN_CONTROL_POLL_MS } from '../supervisor-contract.js';
-import { heartbeatPeriodMs } from '../supervisor-plan.js';
+import { heartbeatPeriodMs } from '../supervisor/supervisor-plan.js';
 import type { KillRecord } from '../termination.js';
 import type { TimeoutActivity } from '../timeout-note.js';
 import { describeError } from '../log.js';

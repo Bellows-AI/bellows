@@ -4,8 +4,8 @@ import type { GateRunRecord, GateRunSource } from '../board/board-gate-runs.js';
 import { envFileBody, setupTimeoutMs } from '../claim.js';
 import { tailBytes, type DeadService } from '../runner.js';
 import { stepLost } from '../step-control.js';
-import type { GateRun } from '../gate-manager.js';
-import { declaredTimeoutMs, type GateLedger } from '../gates.js';
+import type { GateRun } from '../gates/gate-manager.js';
+import { declaredTimeoutMs, type GateLedger } from '../gates/gates.js';
 import {
     fitReport,
     type GateTiming,
@@ -14,10 +14,10 @@ import {
     settledGate,
     type OutputBudgets,
 } from './gate-settled.js';
-import type { GateResult } from '../gate-result.js';
-import { gateIdentity, orgKeyOf } from '../gate-identity.js';
-import { recordGateRun, type GateEnd } from '../gate-record.js';
-import { SETUP_FAILED_PREFIX } from '../gate-cause.js';
+import type { GateResult } from '../gates/gate-result.js';
+import { gateIdentity, orgKeyOf } from '../gates/gate-identity.js';
+import { recordGateRun, type GateEnd } from '../gates/gate-record.js';
+import { SETUP_FAILED_PREFIX } from '../gates/gate-cause.js';
 import { GATE_RUNS_READ_MS, reusableRun, reusedReport } from './gate-reuse.js';
 import { down, raceStep } from './loop-attempt.js';
 import { SUPERVISOR_ENV } from '../supervisor-contract.js';

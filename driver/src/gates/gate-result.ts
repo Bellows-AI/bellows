@@ -1,4 +1,4 @@
-import type { GateReportFiles } from './supervisor-contract.js';
+import type { GateReportFiles } from '../supervisor-contract.js';
 
 /**
  * The structured result of one gate run, recorded beside its output tail: what a tail cannot say. The gate command

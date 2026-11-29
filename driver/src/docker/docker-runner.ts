@@ -27,7 +27,7 @@ import { readSupervisorState, supervisorServing } from './docker-group-probe.js'
 import { StartupRefused } from '../startup-cause.js';
 import { createKillLedger, type KillLedger } from '../kill-ledger.js';
 import { SUPERVISOR_CHECKPOINT_MS, SUPERVISOR_EXIT } from '../supervisor-contract.js';
-import { agentBackstopMs, spentMs } from '../supervisor-plan.js';
+import { agentBackstopMs, spentMs } from '../supervisor/supervisor-plan.js';
 import { rm, writeFile } from 'node:fs/promises';
 import type { Board, BoardJob } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
@@ -45,10 +45,10 @@ import {
     type StepHost,
     stepHostOf,
     supervisedStepMembers,
-} from '../supervised-steps.js';
-import { reviewRunOf } from '../review/review-step.js';
+} from '../supervisor/supervised-steps.js';
+import { reviewRunOf } from '../runner-plan/review-step.js';
 import { checkoutDir, type ReclaimResult, type SyncResult } from '../publish/publish.js';
-import { groupServices, missingDeclaredServices, serviceContainerName } from '../services.js';
+import { groupServices, missingDeclaredServices, serviceContainerName } from '../services/services.js';
 import { containerName, parseDockerServiceExit, parseDockerServicePs } from './docker.js';
 import {
     appendTailKept,

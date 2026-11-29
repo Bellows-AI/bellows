@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob, DeclaredGate } from '../src/board/board.js';
-import { AD_HOC_MAX_MINUTES } from '../src/gate-manager.js';
+import { AD_HOC_MAX_MINUTES } from '../src/gates/gate-manager.js';
 import { finishGates, toolManifest, toolOf } from '../src/tools.js';
 import { gatedJob, job } from './fixtures/loop-stubs.js';
 

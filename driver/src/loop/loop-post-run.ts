@@ -4,7 +4,7 @@
  */
 
 import { evidenceDecision, gatesEvidenceOf } from '../evidence-policy.js';
-import type { HelperFailureReport } from '../helpers.js';
+import type { HelperFailureReport } from '../supervisor/helpers.js';
 import { interruptDecision, setupDecision, supervisorLossFlag } from './loop-fence.js';
 import { stepLost } from '../step-control.js';
 import { runPostHelperPhase } from './loop-helpers.js';

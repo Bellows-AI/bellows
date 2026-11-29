@@ -2,7 +2,7 @@
 # their own uid in group 1000, so a gate writes the tree they share group-writable.
 # The declared command is $1, one argv element, run exactly as `sh -c <command>` would run it.
 umask 002
-# Setup only (FACTORY_GATE_SETUP, set by driver/src/gates.ts): a file the tool uid created is owned by
+# Setup only (FACTORY_GATE_SETUP, set by driver/src/gates/gates.ts): a file the tool uid created is owned by
 # it, and `chmod` (npm's bin links) needs ownership, not group write. Replace each such file in the
 # tree with a copy this uid owns, group-writable so the tool uid can still edit it; a rename needs only
 # the group-writable directory. node_modules and .git are skipped: setup rebuilds the first, the second

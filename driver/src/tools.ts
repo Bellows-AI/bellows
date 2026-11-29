@@ -1,5 +1,5 @@
 import type { BoardJob, DeclaredGate } from './board/board.js';
-import { AD_HOC_MAX_MINUTES } from './gate-manager.js';
+import { AD_HOC_MAX_MINUTES } from './gates/gate-manager.js';
 import { checkoutKey } from './publish/publish.js';
 
 /** A declared gate: a command with a verdict, run at finish unless the repository marks it `on_demand`. */

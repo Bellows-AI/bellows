@@ -7,7 +7,7 @@ import { tailBytes } from '../runner.js';
 import { stepLost } from '../step-control.js';
 import { GATE_RUNS_READ_MS } from './gate-reuse.js';
 import { down, raceStep, settling, updateRunDeadline } from './loop-attempt.js';
-import { describeResult } from '../gate-result.js';
+import { describeResult } from '../gates/gate-result.js';
 import { type GateFailure, type GateSession, probeTreeNow } from './loop-gates.js';
 import { type GatesPhase, runGatePass } from './loop-gate-pass.js';
 import { servicesLost } from './loop-services.js';

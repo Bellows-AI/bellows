@@ -1,14 +1,14 @@
-import type { ServiceStatus } from './board/board.js';
+import type { ServiceStatus } from '../board/board.js';
 import {
     DEAD_SERVICE_STATES,
     Inconclusive,
     SERVICE_READY_POLL_MS,
     SERVICE_RESTART_TIMEOUT_MS,
     SERVICE_RESTART_TIMEOUT_S,
-} from './runner.js';
-import { pollFor, type Sleep } from './poll.js';
+} from '../runner.js';
+import { pollFor, type Sleep } from '../poll.js';
 import type { ServiceSpec } from './services.js';
-import { stepLost } from './step-control.js';
+import { stepLost } from '../step-control.js';
 
 /**
  * A fleet that was started but never ran — a service listed dead, or one still not running when

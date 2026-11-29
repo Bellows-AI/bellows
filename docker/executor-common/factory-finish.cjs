@@ -35,7 +35,7 @@ const FINISH_PATH = '/gate/finish';
 const EXIT_BLOCK = 10;
 /** The pause between asks. */
 const RETRY_STEP_MS = 5_000;
-/** The driver's own value for a default config (`FINISH_RETRY_ENV`, driver/src/runner-plan.ts). */
+/** The driver's own value for a default config (`FINISH_RETRY_ENV`, driver/src/runner-plan/runner-plan.ts). */
 const DEFAULT_WINDOW_MS = 640_000;
 /** The supervisor's relay socket in the agent's mailbox (`RELAY_SOCKET` of control-proxy.cjs). */
 const RELAY_SOCKET = 'control.sock';

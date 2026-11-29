@@ -1,8 +1,8 @@
 import type { BoardJob } from '../board/board.js';
 import { UUID } from '../claim.js';
-import { BOARD_LABEL, ROLE_LABEL } from '../labels.js';
+import { ROLE_LABEL } from '../labels.js';
 import { AGENT_CONTAINER, type Mailbox, MAILBOXES, SUPERVISOR_BINDING } from '../supervisor-contract.js';
-import { agentMailboxEnv } from '../supervisor-plan.js';
+import { agentMailboxEnv } from '../supervisor/supervisor-plan.js';
 
 /**
  * The docker spelling of the supervisor's mailboxes (`supervisor-contract.ts`): one named volume per
@@ -51,6 +51,4 @@ export const agentMailboxArgs = (job: BoardJob): string[] => [
 ];
 
 /** The role label the agent container carries beside the job and lease pair. */
-/** The board the group object is made for (`boardIdentity`): what the docker reaper scopes its scan and removals by. */
-export const boardLabelArgs = (board: string): string[] => ['--label', `${BOARD_LABEL}=${board}`];
 export const agentRoleArgs = (): string[] => ['--label', `${ROLE_LABEL}=${AGENT_CONTAINER}`];

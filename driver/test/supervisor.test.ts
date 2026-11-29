@@ -28,7 +28,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { readRepoFile as read } from './fixtures/repo-files.js';
 import { liveSupervisors, stopSupervisors, superviseTracked } from './fixtures/supervisor-tracker.js';
-import { bindingBody } from '../src/supervisor-plan.js';
+import { bindingBody } from '../src/supervisor/supervisor-plan.js';
 import {
     AGENT_MAILBOX_DIR,
     GATE_CANCEL_GRACE_MS,

@@ -23,11 +23,11 @@ import {
     reviewIsLost,
     runReviewSteps,
     withReviewerNote,
-} from '../review/review-step.js';
+} from '../runner-plan/review-step.js';
 import type { GateSizing, ReviewerSizing } from '../runner.js';
-import { type GateStepRequest, runGateStep } from '../supervised-steps.js';
+import { type GateStepRequest, runGateStep } from '../supervisor/supervised-steps.js';
 import { GATE_CONTAINER, REVIEWER_CONTAINER, type StepResult } from '../supervisor-contract.js';
-import { gateImageOf } from '../supervisor-plan.js';
+import { gateImageOf } from '../supervisor/supervisor-plan.js';
 
 /**
  * The kubernetes half of the gates: a gate is a supervised step in the attempt's pod,

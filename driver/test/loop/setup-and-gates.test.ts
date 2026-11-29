@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import { Inconclusive } from '../../src/runner.js';
-import type { GateRun } from '../../src/gate-manager.js';
+import type { GateRun } from '../../src/gates/gate-manager.js';
 import { setupTimeoutMs } from '../../src/claim.js';
-import { ServicesNotRunning } from '../../src/service-restart.js';
+import { ServicesNotRunning } from '../../src/services/service-restart.js';
 import { config, drive, gatedJob, job, ok, stubBoard, stubGateStack, stubRunner } from '../fixtures/loop-stubs.js';
 
 // Issue #733: environment.setup runs in the task worktree before the agent's first turn.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactResult, describeResult, gateResultOf, resourcesOf } from '../src/gate-result.js';
+import { compactResult, describeResult, gateResultOf, resourcesOf } from '../src/gates/gate-result.js';
 
 const line = (s: { t: number; cpu: string; load: number; avail: number; throttled: string }): string =>
     `t=${s.t} cpu=${s.cpu} load=${s.load} mem=${s.avail}/4096000 throttled=${s.throttled}\n`;

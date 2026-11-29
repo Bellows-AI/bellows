@@ -8,7 +8,7 @@ import { taskVolumesPath } from '../src/k8s/k8s-task-volume.js';
 import type { K8sMethod, K8sRequest, K8sResponse } from '../src/k8s/k8s-transport.js';
 import type { VolumeExportChannel, VolumeExportProof } from '../src/loop/loop-export.js';
 import type { VolumeThread } from '../src/reaper.js';
-import { VOLUME_EXPORT_CLEANUP_MS } from '../src/reaper-export.js';
+import { VOLUME_EXPORT_CLEANUP_MS } from '../src/transcript/reaper-export.js';
 
 /**
  * The kubernetes arm of the reaper's export-before-delete: the one-shot exporter pod over

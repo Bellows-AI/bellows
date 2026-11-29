@@ -3,7 +3,7 @@ import { isAgentless } from './loop-agentless.js';
 import { blockedHalt, faultHalt, releaseAbandonedAdoption } from './loop-fence.js';
 import { type AdoptedRecord, type AttemptCtx, type SetupConclusion, STOOD_DOWN } from './loop-types.js';
 import { AdoptionBlocked, LeftoverTerminating, type AdoptedRun, type LiveRun, type Read } from '../runner.js';
-import { awaitFirstContact, controlTokenOf } from '../supervised-steps.js';
+import { awaitFirstContact, controlTokenOf } from '../supervisor/supervised-steps.js';
 import { SUPERVISOR_ENV, SUPERVISOR_REBIND_DELIVERY_MS } from '../supervisor-contract.js';
 import { runnerClassRefusal } from '../runner-classes.js';
 import { describeError } from '../log.js';

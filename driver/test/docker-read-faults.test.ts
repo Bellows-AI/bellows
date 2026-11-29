@@ -21,7 +21,7 @@ import type { ExecDocker } from '../src/docker/docker-runner-support.js';
 import { createDockerRunner } from '../src/docker/docker-runner.js';
 import { createReaper } from '../src/reaper.js';
 import { commandMark } from '../src/runner.js';
-import { forgetDeclaredServices, recordDeclaredServices } from '../src/services.js';
+import { forgetDeclaredServices, recordDeclaredServices } from '../src/services/services.js';
 import { TASK_ROOT_LABEL } from '../src/task-volume.js';
 import { type DockerSpecial, routedDocker } from './fixtures/docker-daemon.js';
 import {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { parseLastJsonLine } from './json-parse.js';
-import { REVIEW_HELPER_DESCRIPTORS } from './review/review-helpers.js';
+import { parseLastJsonLine } from '../json-parse.js';
+import { REVIEW_HELPER_DESCRIPTORS } from '../review/review-helpers.js';
 
 /**
  * The generic block-helper transport: one allowlisted, board-owned script an
@@ -28,7 +28,7 @@ import { REVIEW_HELPER_DESCRIPTORS } from './review/review-helpers.js';
  * the same reason `noop` does.
  */
 
-const script = (name: string): string => readFileSync(new URL(`./scripts/${name}`, import.meta.url), 'utf8');
+const script = (name: string): string => readFileSync(new URL(`../scripts/${name}`, import.meta.url), 'utf8');
 
 /** Before the node's agent run, gating its launch; after it, gating publish. */
 export type HelperPhase = 'pre' | 'post';
