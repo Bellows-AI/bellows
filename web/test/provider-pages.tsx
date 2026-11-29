@@ -5,6 +5,9 @@ import { inSettings, inShell, renderPage } from './dom.js';
 
 const PROVIDER_ROUTES: RouteObject[] = [
     { path: 'onboarding/provider', element: <OnboardingProviderPage /> },
+    // Where the step sends the member next; only the pathname matters.
+    { path: 'onboarding/tools', element: <div /> },
+    { path: '/', element: <div /> },
     inShell(inSettings({ path: 'providers', element: <SettingsProvidersPage /> })),
 ];
 

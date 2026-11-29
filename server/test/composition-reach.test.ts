@@ -38,7 +38,7 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^\.\/artifacts\/(backend|fs-store)\.js$/,
         /^\.\/attachments\/attachment-collector\.js$/,
         /^\.\/commerce\/commerce-loop\.js$/,
-        /^\.\/db\/(pool|migrate|org-purge|org-retention)\.js$/,
+        /^\.\/db\/(pool|migrate|org-purge|org-retention|executor-provider-migration)\.js$/,
         /^\.\/db\/jobs\/job-store-admission\.js$/,
         /^\.\/github\/app-token\.js$/,
         /^\.\/integrations\//,
