@@ -13,7 +13,8 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { GitHubReadError } from '../src/github/pr-read.js';
 import { createPrFollower, type PrFollower } from '../src/pr-follower.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 import {
     batchPlan,
     checks,

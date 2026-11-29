@@ -6,7 +6,7 @@ import { createIntegrationRuntime } from '../src/integrations/integration-recove
 import { jiraRegistration } from '../src/integrations/providers/jira.js';
 import { contextOfSession } from '../src/integrations/trusted-context.js';
 import { type FakeAtlassian, startFakeAtlassian } from '../test/fake-atlassian.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { bindConnections, lineageHarness, newRoot } from './integration-store-faults.js';
 import {

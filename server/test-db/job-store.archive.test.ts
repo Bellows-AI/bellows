@@ -5,7 +5,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { TaskState } from '../src/db/jobs/job-store-reads.js';
 import { useTestDb } from './harness.js';
-import { craftJob, testOrg, testUser, type CraftShape } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, type CraftShape } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

@@ -8,7 +8,7 @@ import { createConnectionGrants } from '../src/db/connection-grants.js';
 import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 
 /**
  * 155 contracts the managed-connections model: it drops 094's rollout bridge (`job.jira_connection_id`,

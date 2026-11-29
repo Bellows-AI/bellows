@@ -40,7 +40,7 @@ export function buildGraph(texts) {
     const imports = new Map();
     for (const [file, text] of Object.entries(texts)) {
         const targets = new Set();
-        for (const { specifier, typeOnly } of importEdges(file, text)) {
+        for (const { specifier, typeOnly } of importEdges(file, text, { runtime: true })) {
             if (typeOnly) continue;
             if (specifier === CORE_PACKAGE && paths.has(CORE_INDEX)) targets.add(CORE_INDEX);
             else if (specifier.startsWith('.')) {
@@ -78,10 +78,10 @@ function testsReaching(graph) {
     return reach;
 }
 
-/** The area of a source file: its first directory under `<pkg>/src/`, or `<pkg>/src` for a file directly in it. */
+/** The area of a source file: its first directory under `<pkg>/src/`; a file directly in `<pkg>/src` is its own node. */
 export function areaOf(file) {
     const [pkg, , dir, rest] = file.split('/');
-    return rest === undefined ? `${pkg}/src` : `${pkg}/src/${dir}`;
+    return rest === undefined ? file : `${pkg}/src/${dir}`;
 }
 
 /** Areas that import each other, directly or through others: each strongly connected set of two or more. */

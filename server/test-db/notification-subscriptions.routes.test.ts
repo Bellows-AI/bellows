@@ -15,7 +15,7 @@ import {
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /**
  * the subscription routes through the real app, org registry and auth store. Two orgs, so

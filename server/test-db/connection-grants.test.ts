@@ -7,7 +7,7 @@ import { createConnectionGrants, grantSecretIdentity, type ConnectionGrants } fr
 import { createGrantLineage } from '../src/integrations/grant-lineage.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { testSecretStore } from './env-secrets-harness.js';
 
 /** the grant is the unit that owns a refresh lineage; connections reference it. */

@@ -7,7 +7,8 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { seedEncryptedRow, testSecretStore } from './env-secrets-harness.js';
-import { account, mustCreate, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 import { MutableKeys } from './secrets-postgres-harness.js';
 

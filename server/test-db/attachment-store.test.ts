@@ -14,7 +14,8 @@ import {
 } from '../src/attachments/attachment-store.js';
 import { createAttachmentCollector } from '../src/attachments/attachment-collector.js';
 import { createAttachmentRows } from '../src/attachments/attachment-rows.js';
-import { craftJob, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /** The attachment index (115) over a filesystem object store: the state machine and its scoping, on a real database. */

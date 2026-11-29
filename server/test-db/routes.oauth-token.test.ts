@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { hashToken } from '../src/auth/session.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { REDIRECT } from './oauth-rig.js';
 import {

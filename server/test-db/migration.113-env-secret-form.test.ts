@@ -8,7 +8,7 @@ import { migrate } from '../src/db/migrate.js';
 import { createSecretRef } from '../src/secrets/secret-input.js';
 import { seedEncryptedRow, testSecretStore } from './env-secrets-harness.js';
 import { assertTestDatabase } from './harness.js';
-import { randomGithubId } from './fixtures.js';
+import { randomGithubId } from './fixtures-accounts.js';
 
 /**
  * 113 is the contract for 093. A database still holding a plaintext secret refuses it, naming the

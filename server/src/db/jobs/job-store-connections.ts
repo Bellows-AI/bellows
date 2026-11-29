@@ -4,6 +4,8 @@
  * The stores they call are `connection-bindings.ts`; this file is only where the job store's rows meet them.
  */
 
+import type { JobStoreContext } from './job-store-context.js';
+import type { JobActionStore } from './job-store-action-types.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { type DeploymentMode, requiredProviders } from '@factory-ai/core';
 import { orgActiveForClaim } from '../org-status.js';
@@ -328,5 +330,18 @@ export async function claimConnectionsInTx(
     return {
         dismissed: await dismissedProvidersInTx(tx, orgId, rootJobId),
         outcomes: await takeConnectionOutcomesInTx(tx, { orgId, jobId: job.id, claimSeq, takeover }),
+    };
+}
+
+/** The connection-binding slice of the store: a task's binding and dismissal of a connection requirement. */
+export function connectionMethods(ctx: JobStoreContext): Pick<JobActionStore, 'bindConnection' | 'dismissRequirement'> {
+    return {
+        async bindConnection(id, input, userId) {
+            return bindConnectionRow(ctx.sql, { orgId: ctx.orgId, id, userId, ...input });
+        },
+
+        async dismissRequirement(id, provider, userId) {
+            return dismissRequirementRow(ctx.sql, { orgId: ctx.orgId, id, provider, userId });
+        },
     };
 }

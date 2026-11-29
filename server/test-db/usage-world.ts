@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import type { Launch } from '@factory-ai/core';
-import { account, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /**
  * Builds the rows the usage reader joins, through plain inserts, with every identifier generated

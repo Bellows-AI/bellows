@@ -14,7 +14,8 @@ import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
-import { lapseDeferral, mustCreate, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

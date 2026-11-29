@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { APPROVE, authorize, authorizeParams, startBoard, type Board } from './oauth-http-rig.js';
 import { CALLBACK_PORT, LOCALHOST, MemoryProvider, freePort } from './oauth-sdk-rig.js';

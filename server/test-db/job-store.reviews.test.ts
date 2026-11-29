@@ -10,7 +10,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, spendInterruptionBudget, testOrg, withoutTransitionGuard } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { spendInterruptionBudget, withoutTransitionGuard } from './fixtures-jobs.js';
 
 /** Independent reviewer invocation on a real database: the SQL is what is under test. */
 

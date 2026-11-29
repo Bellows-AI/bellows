@@ -5,7 +5,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { batchPlan, BATCH_REPO, startBatch } from './batch-fixtures.js';
-import { startRow, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { startRow } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

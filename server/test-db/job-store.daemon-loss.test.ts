@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createJobStore, INTERRUPTION_BUDGET, REPEATED_DAEMON_LOSS_NOTE } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 /**
  * A docker class's daemon lost under a failed gate is handed back flagged `daemonLoss` beside

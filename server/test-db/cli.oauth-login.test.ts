@@ -15,7 +15,7 @@ import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { signedIn } from '../test/helpers-identity.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { APPROVE, BUILTIN, FORM, seedBuiltinClient } from './oauth-http-rig.js';
 import { buildWorld, type OAuthWorld } from './oauth-rig.js';

@@ -12,7 +12,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * The agent's own title write (`POST /api/jobs/:id/agent-title`) on a real database: the

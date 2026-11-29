@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DEFAULT_GATE_FIX_ROUNDS } from '@factory-ai/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import postgres, { type Sql } from 'postgres';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { assertTestDatabase } from './harness.js';
 
 /**

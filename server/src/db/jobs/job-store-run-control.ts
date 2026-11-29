@@ -2,6 +2,7 @@
  * What stops or parks a run: stop, suspend and the interruption a lost or blocked lease records.
  */
 
+import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
 import { interruptionsSpent, releaseOpen } from './job-store-interruption-budget.js';
@@ -344,4 +345,21 @@ async function missedInterrupt(
     if (!held) return { result: 'missing' };
     if (!held.held) return { result: 'lost' };
     return held.recorded ? { result: 'ok', status: held.status } : { result: 'exhausted' };
+}
+
+/** The run-control slice of the store: stop, suspend, interrupt. */
+export function runControlMethods(ctx: JobStoreContext): Pick<JobActionStore, 'stop' | 'suspend' | 'interrupt'> {
+    return {
+        async stop(id, stoppedBy) {
+            return stopJob(ctx, id, stoppedBy);
+        },
+
+        async interrupt(id, leaseToken, interruption) {
+            return interruptJob(ctx, id, leaseToken, interruption);
+        },
+
+        async suspend(id, leaseToken) {
+            return suspendJob(ctx, id, leaseToken);
+        },
+    };
 }

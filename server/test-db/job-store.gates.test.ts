@@ -6,7 +6,8 @@ import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { account, lapseDeferral, randomGithubId, testOrg } from './fixtures.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
+import { lapseDeferral } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

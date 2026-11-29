@@ -7,7 +7,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { UNINSTALL_DELETE_WINDOW_DAYS } from '../src/db/org-status.js';
 import type { PlanLimits } from '../src/db/plan-limits.js';
-import { craftJob, randomGithubId, spendInterruptionBudget, testOrg, testUser } from './fixtures.js';
+import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, spendInterruptionBudget } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

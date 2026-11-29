@@ -11,7 +11,7 @@ import { type FakeProvider, modelList, openRouterKey, serverError, startFakeProv
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { useTestDb } from './harness.js';
-import { randomGithubId, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
 
 /**
  * The provider connection routes through the real app, org registry, store and secret store, with the

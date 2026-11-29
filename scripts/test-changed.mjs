@@ -34,6 +34,8 @@ const SRC_MODULE = /^(core|server|web|driver|cli)\/src\/.*\.tsx?$/;
 const POLLING = 'core/test/polling-authority.test.ts';
 // Walks all five packages' trees for the reach ceiling and the area cycles: any source module moves it.
 const BLAST_RADIUS = 'core/test/blast-radius.test.ts';
+// Reads the job store tree (`readdirSync`) to pin which modules a slice reaches.
+const TEST_CHANGED = 'core/test/test-changed.test.ts';
 const SOURCE_SCANNERS = {
     core: ['core/test/core-index.test.ts', POLLING, BLAST_RADIUS],
     server: [
@@ -42,9 +44,10 @@ const SOURCE_SCANNERS = {
         'server/test/import-boundaries.test.ts',
         'server/test/area-harness.test.ts',
         'server/test/area-reach.offline.test.ts',
+        TEST_CHANGED,
     ],
     driver: [POLLING, BLAST_RADIUS, 'driver/test/loop-fence.test.ts', 'driver/test/k8s/pod-spec.test.ts'],
-    web: [BLAST_RADIUS, 'web/test/styles.test.ts', 'web/test/dom-reach.test.ts', 'core/test/test-changed.test.ts'],
+    web: [BLAST_RADIUS, 'web/test/styles.test.ts', 'web/test/dom-reach.test.ts', TEST_CHANGED],
     cli: [BLAST_RADIUS],
 };
 
@@ -120,7 +123,8 @@ export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, n
             named.add(SPAWN_INPUTS_TEST); // the manifest is read by that test only; the planner reads it, never a suite
         } else if (SRC_MODULE.test(file)) {
             if (addedSet.has(file)) widen(pkg, `${file} was added or removed: directory scans see it`);
-            else for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
+            // Also when the package widens: a scanner of another package (the budget test) is not in that run.
+            for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
             classify(namedBy([baseName(file)])); // a test that reads the module by path
         } else if (/\.md$/.test(file) && !SHARED_NAME.test(baseName(file))) {
             classify(namedBy([baseName(file)]));
@@ -278,14 +282,15 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
 
 /**
  * `importers` over `texts` ({ path: source }): the relative imports of TypeScript files, reversed. Type-only
- * edges count: this selects tests, and a type change must still reach its importers.
+ * edges count by default: this selects tests, and a type change must still reach its importers. `valueOnly` drops
+ * them, for a selection of suites that run (never of what typechecks): a type-only edge is erased before a suite loads.
  */
-export function reverseImports(texts) {
+export function reverseImports(texts, { valueOnly = false } = {}) {
     const paths = new Set(Object.keys(texts));
     const importedBy = new Map();
     for (const [file, text] of Object.entries(texts)) {
-        for (const { specifier } of importEdges(file, text)) {
-            if (!specifier.startsWith('.')) continue;
+        for (const { specifier, typeOnly } of importEdges(file, text, { runtime: valueOnly })) {
+            if (!specifier.startsWith('.') || (valueOnly && typeOnly)) continue;
             for (const candidate of relativeCandidates(file, specifier)) {
                 if (paths.has(candidate)) importedBy.set(candidate, [...(importedBy.get(candidate) ?? []), file]);
             }
@@ -407,7 +412,16 @@ function main(argv) {
     );
     const importers = reverseImports(texts);
     const steps = db
-        ? dbSteps(planDb({ changed, dbTests: listDbTests(), namedByDb, namedInSource, importers }), passthrough)
+        ? dbSteps(
+              planDb({
+                  changed,
+                  dbTests: listDbTests(),
+                  namedByDb,
+                  namedInSource,
+                  importers: reverseImports(texts, { valueOnly: true }),
+              }),
+              passthrough
+          )
         : plan({ base: mergeBase, changed, added, spawn, spawnInputs: loadSpawnInputs(), namedBy, namedInSource, importers });
     if (show) {
         process.stdout.write(`${JSON.stringify({ changed, steps }, null, 2)}\n`);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 import { type LaneRig, REASONS, interruptionsOf, laneRig } from './lane-rows.js';
 import { useTestDb } from './harness.js';
 

@@ -273,3 +273,16 @@ export type AnswerQuestionResult =
     | { result: 'refused'; reason: 'expired' | 'closed' }
     | { result: 'invalid'; message: string }
     | { result: 'unknown' };
+
+/** The question slice of the store: the agent's ask and the member's answer. */
+export function questionMethods(ctx: JobStoreContext): JobQuestionStore {
+    return {
+        async askQuestion(id, leaseToken, ask) {
+            return askQuestionReport(ctx, id, leaseToken, ask);
+        },
+
+        async answerQuestion(id, questionId, answers, answeredBy) {
+            return answerQuestionBy(ctx, { id, questionId, answers, answeredBy });
+        },
+    };
+}

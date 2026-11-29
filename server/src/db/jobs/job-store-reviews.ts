@@ -461,3 +461,16 @@ export type RequestReviewResult =
 export type ReadReviewResult =
     | { result: 'ok'; review: ReviewView; claim?: Claim }
     | { result: 'lost' | 'missing' | 'unknown' };
+
+/** The review slice of the store: a run's request for a reviewer and its read of the verdict. */
+export function reviewMethods(ctx: JobStoreContext): JobReviewStore {
+    return {
+        async requestReview(id, leaseToken, request) {
+            return requestReviewFor(ctx, id, leaseToken, request);
+        },
+
+        async readReview(id, leaseToken, key) {
+            return readReviewFor(ctx, id, leaseToken, key);
+        },
+    };
+}

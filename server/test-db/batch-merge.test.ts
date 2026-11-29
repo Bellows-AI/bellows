@@ -12,7 +12,7 @@ import { createPrLifecycleStore, type PrLifecycleStore } from '../src/db/pr-life
 import { GitHubMergeError } from '../src/github/pr-merge.js';
 import { GitHubReadError, type BranchState } from '../src/github/pr-read.js';
 import { useTestDb } from './harness.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { batchPlan, checks, facts, prTask, recordPr, rootOf, setSucceeded, startBatch } from './batch-fixtures.js';
 
 /**

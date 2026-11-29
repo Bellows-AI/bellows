@@ -10,7 +10,8 @@ import {
     type ClaimObserver,
 } from '../src/db/jobs/job-store-admission.js';
 import { useTestDb } from './harness.js';
-import { craftJob, spendInterruptionBudget, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { craftJob, spendInterruptionBudget } from './fixtures-jobs.js';
 import { holder, parkedReader, pool, waitForLockWait } from './lock-order-harness.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);

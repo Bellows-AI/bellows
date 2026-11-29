@@ -5,7 +5,8 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { mustCreate } from './fixtures-jobs.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

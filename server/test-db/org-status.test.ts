@@ -10,7 +10,8 @@ import { OrgInactiveError } from '../src/db/org-status.js';
 import { PlanLimitError, type PlanLimits, planLimits } from '../src/db/plan-limits.js';
 import type { DeploymentMode } from '@factory-ai/core';
 import { batchPlan, prTask } from './batch-fixtures.js';
-import { craftJob, expireLease, randomGithubId, testOrg, testUser, withoutTransitionGuard } from './fixtures.js';
+import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
+import { craftJob, expireLease, withoutTransitionGuard } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**

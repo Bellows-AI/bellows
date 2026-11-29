@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -15,7 +16,6 @@ interface Report {
 interface Graph {
     analyze: (texts: Record<string, string>, options: { hubs: number }) => Report;
     buildGraph: (texts: Record<string, string>) => { imports: Map<string, string[]> };
-    areaOf: (file: string) => string;
     areaCycles: (graph: { imports: Map<string, string[]> }) => string[][];
     PACKAGES: string[];
 }
@@ -25,12 +25,13 @@ interface Budget {
 }
 
 const ROOT = new URL('../../', import.meta.url);
-const { analyze, buildGraph, areaOf, areaCycles, PACKAGES } = (await import(
+const { analyze, buildGraph, areaCycles, PACKAGES } = (await import(
     new URL('scripts/import-graph.mjs', ROOT).href
 )) as Graph;
 const budget = JSON.parse(readFileSync(new URL('scripts/import-graph-budget.json', ROOT), 'utf8')) as Budget;
 
-const SKIPPED_DIRS = new Set(['node_modules', 'dist']);
+// The ignored directories of .gitignore, so the walk sees what `git ls-files` lists without spawning git.
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'dist-types', 'coverage', 'playwright-report', 'artifacts']);
 
 function walk(dir: string, prefix: string, into: Record<string, string>): void {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -45,7 +46,7 @@ let tree: Record<string, string> | undefined;
 const treeTexts = (): Record<string, string> => {
     if (tree === undefined) {
         tree = {};
-        for (const pkg of PACKAGES) walk(join(ROOT.pathname, pkg), `${pkg}/`, tree);
+        for (const pkg of PACKAGES) walk(join(fileURLToPath(ROOT), pkg), `${pkg}/`, tree);
     }
     return tree;
 };
@@ -75,16 +76,9 @@ function reachBreaches(texts: Record<string, string>, ceiling: Budget['packages'
     });
 }
 
-/** Cycles among the named areas (the files directly in `<pkg>/src` are the composition root, left out). */
+/** The area cycles `scripts/import-graph.mjs` reports (a root file is its own node), minus the recorded ones. */
 function cycleBreaches(texts: Record<string, string>, allowed: string[][]): string[] {
-    const named = (file: string) => !areaOf(file).endsWith('/src');
-    const { imports } = buildGraph(texts);
-    const cycles = areaCycles({
-        imports: new Map(
-            [...imports].filter(([file]) => named(file)).map(([file, targets]) => [file, targets.filter(named)])
-        ),
-    });
-    return cycles
+    return areaCycles(buildGraph(texts))
         .filter((cycle) => !allowed.some((known) => cycle.every((area) => known.includes(area))))
         .map((cycle) => `area cycle: ${cycle.join(' <-> ')}`);
 }
@@ -129,12 +123,23 @@ describe('area cycles', () => {
         expect(cycleBreaches(two, [['server/src/a', 'server/src/b']])).toEqual([]);
     });
 
-    it('keeps the composition root out of the cycles: every area imports its config', () => {
+    it('a root file importing an area is no cycle while no area imports it back', () => {
         const rooted = {
             'server/src/config.ts': `import './a/x.js';`,
-            'server/src/a/x.ts': `import '../config.js';`,
+            'server/src/a/x.ts': `export {};`,
         };
         expect(cycleBreaches(rooted, [])).toEqual([]);
+    });
+
+    it('catches a cycle routed through a root file', () => {
+        const through = {
+            'server/src/a/x.ts': `import '../shared.js';`,
+            'server/src/shared.ts': `import './b/y.js';`,
+            'server/src/b/y.ts': `import '../a/x.js';`,
+        };
+        expect(cycleBreaches(through, [])).toEqual([
+            'area cycle: server/src/a <-> server/src/b <-> server/src/shared.ts',
+        ]);
     });
 
     it('holds the real tree to the recorded cycles; routes, notifications and the web api are in none', () => {

@@ -5,15 +5,9 @@ import { createJobStore } from '../src/db/jobs/job-store.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { useTestDb } from './harness.js';
-import {
-    expectStillLocked,
-    expireLease,
-    holdLock,
-    mustCreate,
-    randomGithubId,
-    spendInterruptionBudget,
-    testOrg,
-} from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { expireLease, mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
+import { expectStillLocked, holdLock } from './fixtures-locks.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 

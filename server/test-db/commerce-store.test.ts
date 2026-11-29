@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import { createCommerceStore, type CommerceStore, type UsageLease } from '../src/db/commerce-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 
 /** the per-org usage outbox over `job_execution`, and the member read of the pushed plan. */
 const enabled = Boolean(process.env.DATABASE_URL);

@@ -16,7 +16,7 @@ import {
 } from '../src/db/skill-store.js';
 import { createSkillCollector } from '../src/skills/skill-collector.js';
 import { bundleFromSkillMd } from '../src/skills/skill-bundle.js';
-import { testOrg, testUser } from './fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
 /** The skill store and its retention sweep (docs/skills.md) on a real database and a filesystem object store. */

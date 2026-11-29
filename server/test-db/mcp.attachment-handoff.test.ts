@@ -22,7 +22,7 @@ import { pdfBytes, pngBytes, textBytes } from '../test/helpers-attachments.js';
 import { telemetryStoreStub } from '../test/helpers-harness.js';
 import { staticRegistry } from '../test/helpers-registry.js';
 import { stubTelemetryClient } from '../test/helpers-telemetry.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { buildWorld, grant, okGrant, type OAuthWorld } from './oauth-rig.js';
 

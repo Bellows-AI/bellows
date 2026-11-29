@@ -6,7 +6,8 @@ import type { GateRunWrite } from '../src/db/jobs/job-store-gate-runs.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import { useTestDb } from './harness.js';
-import { expireLease, testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
+import { expireLease } from './fixtures-jobs.js';
 
 /**
  * Issue #983: every gate execution leaves a row on the board under the attempt's lease — a `running`

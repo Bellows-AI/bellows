@@ -167,3 +167,12 @@ async function commitOne(
     `;
     return completeInTx(tx, ctx, { id, leaseToken, result: staged!.result, staged: { policy: staged!.policy } }, tally);
 }
+
+/** The conclusion slice of the store: the staged final envelope. */
+export function conclusionMethods(ctx: JobStoreContext): JobConclusionStore {
+    return {
+        async stageConclusion(id, leaseToken, result, leaseSeconds) {
+            return stageConclusion(ctx, { id, leaseToken }, result, leaseSeconds);
+        },
+    };
+}

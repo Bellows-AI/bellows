@@ -8,7 +8,8 @@ import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
 import { sweepRuntimeWakes } from '../src/db/workflows/workflow-blocks/runtime.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { useTestDb } from './harness.js';
-import { mustCreate, randomGithubId, spendInterruptionBudget, testOrg } from './fixtures.js';
+import { randomGithubId, testOrg } from './fixtures-accounts.js';
+import { mustCreate, spendInterruptionBudget } from './fixtures-jobs.js';
 
 /**
  * The merged-PR closure against a real database: a verified merge delivery closes

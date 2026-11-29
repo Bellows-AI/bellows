@@ -3,7 +3,7 @@ import type { Sql } from 'postgres';
 import { hashToken } from '../src/auth/session.js';
 import { createOAuthStore } from '../src/auth/oauth-store.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures.js';
+import { testOrg } from './fixtures-accounts.js';
 import { buildWorld, exchange, grant, okGrant, pkceChallenge, REDIRECT, VERIFIER, testClock } from './oauth-rig.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
