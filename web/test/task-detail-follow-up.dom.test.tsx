@@ -10,10 +10,25 @@ import {
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
-import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
+import {
+    inSettings,
+    inShell,
+    inTasks,
+    OPEN_BOARD_SESSION,
+    renderPage,
+    stubFetch,
+    stubObjectUrls,
+    type FetchCall,
+} from './dom.js';
 
 const renderPageAt = (path: string) =>
-    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
+    renderPage(path, [
+        inShell(
+            inTasks({ path: ':id', element: <TaskDetailPage /> }),
+            // The composer's Repositories link; only the pathname matters.
+            inSettings({ path: 'repos', element: <div /> })
+        ),
+    ]);
 
 /**
  * A thread's follow-up draft lives in the shell's draft store, not in the composer: the text, the

@@ -1,9 +1,9 @@
 import { ADMIN_ROLE } from '@factory-ai/core';
 import { cleanup, configure, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { createMemoryRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
-import { afterEach, vi } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 import { LOCAL_AUTHOR } from '../../e2e/fixtures/threads.js';
 import type { Session } from '../src/api/useSession.js';
 import { AppShell } from '../src/components/AppShell.js';
@@ -26,11 +26,16 @@ import { ThemeProvider } from '../src/theme.js';
 // the same contention the 30s testTimeout in vitest.config.ts absorbs.
 configure({ asyncUtilTimeout: 10_000 });
 
+/** Addresses a page under test navigated to that the suite did not mount; see `Unmounted`. */
+const unmounted: string[] = [];
+
 afterEach(() => {
+    const visited = unmounted.splice(0);
     cleanup();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+    expect(visited, 'the test navigated to routes its suite did not mount').toEqual([]);
 });
 
 // jsdom lacks these; Headless UI and the theme controller reach for them on mount.
@@ -147,10 +152,29 @@ export function acceptJsdomSignals() {
     );
 }
 
+/**
+ * The test shell's catch-all. An address the suite did not mount fails the test in `afterEach`,
+ * instead of silently landing elsewhere. The loader records it at navigation time, before any
+ * render, so a test that stops waiting at the new pathname still fails. The real app's own catch-all
+ * is covered by the whole-app suites (`dom-app.tsx`).
+ */
+function Unmounted() {
+    return <div data-testid="unmounted-route">{useLocation().pathname}</div>;
+}
+const UNMOUNTED: RouteObject = {
+    path: '*',
+    element: <Unmounted />,
+    loader: ({ request }) => {
+        const { pathname, search } = new URL(request.url);
+        unmounted.push(`${pathname}${search}`);
+        return null;
+    },
+};
+
 /** Mounts `routes` at `path` under a memory data router. */
 export function renderPage(path: string, routes: RouteObject[]) {
     acceptJsdomSignals();
-    const router = createMemoryRouter(routes, { initialEntries: [path] });
+    const router = createMemoryRouter([...routes, UNMOUNTED], { initialEntries: [path] });
     const view = render(
         <ThemeProvider>
             <RouterProvider router={router} />
@@ -166,7 +190,7 @@ export const inShell = (...children: RouteObject[]): RouteObject => ({
             <AppShell />
         </SetupRedirect>
     ),
-    children: [...children, { path: '*', element: <Navigate to="/" replace /> }],
+    children: [...children, UNMOUNTED],
 });
 
 /** `/settings/*`: the area layout that owns the workspace and environment polls. */

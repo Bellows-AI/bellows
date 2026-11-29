@@ -12,7 +12,11 @@ import { memberSession } from './fixtures.js';
 import { connection } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
-    renderPage(path, [{ path: 'onboarding/tools', element: <OnboardingToolsPage /> }]);
+    renderPage(path, [
+        { path: 'onboarding/tools', element: <OnboardingToolsPage /> },
+        // Where Continue and Skip lead; only the pathname matters.
+        { path: 'onboarding/ready', element: <div /> },
+    ]);
 
 /**
  * Setup step 3, Connect your issue tracker: GitHub is always connected, every configured OAuth provider of the

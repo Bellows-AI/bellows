@@ -5,6 +5,8 @@ import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js
 import { DashboardPage } from '../src/pages/DashboardPage.js';
 import { BatchesPage } from '../src/pages/BatchesPage.js';
 import { TaskInboxPage } from '../src/pages/TaskInboxPage.js';
+import { BatchDetailPage } from '../src/pages/BatchDetailPage.js';
+import { BatchNewPage } from '../src/pages/BatchNewPage.js';
 import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
 import { inBatches, inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 
@@ -13,7 +15,11 @@ const renderPageAt = (path: string) =>
         inShell(
             { index: true, element: <DashboardPage /> },
             inTasks({ index: true, element: <TaskInboxPage /> }, { path: ':id', element: <TaskDetailPage /> }),
-            inBatches({ index: true, element: <BatchesPage /> })
+            inBatches(
+                { index: true, element: <BatchesPage /> },
+                { path: 'new', element: <BatchNewPage /> },
+                { path: ':id', element: <BatchDetailPage /> }
+            )
         ),
     ]);
 

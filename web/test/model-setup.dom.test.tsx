@@ -11,6 +11,9 @@ import { memberSession } from './fixtures.js';
 const renderPageAt = (path: string) =>
     renderPage(path, [
         { path: 'onboarding/model', element: <OnboardingModelPage /> },
+        // Where the step leads next; only the pathname matters.
+        { path: 'onboarding/tools', element: <div /> },
+        { path: 'onboarding/ready', element: <div /> },
         inShell(inSettings({ path: 'model', element: <SettingsModelPage /> })),
     ]);
 

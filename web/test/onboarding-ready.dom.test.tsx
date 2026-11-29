@@ -15,7 +15,8 @@ const renderPageAt = (path: string) =>
     renderPage(path, [
         { path: 'onboarding/ready', element: <OnboardingReadyPage /> },
         { path: 'onboarding/model', element: <OnboardingModelPage /> },
-        inShell(inTasks({ path: ':id', element: <TaskDetailPage /> })),
+        // Where the page sends the member next; only the pathname matters.
+        inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }), { path: 'settings', element: <div /> }),
     ]);
 
 /**
