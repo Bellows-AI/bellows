@@ -19,8 +19,7 @@ export async function writeKeyRejection(
     const rows = await sql<{ id: string }[]>`
         update provider_connection set
             key_rejected_at = ${message === null ? null : sql`coalesce(key_rejected_at, now())`},
-            key_rejected_message = ${message === null ? null : keyRejectedMessageOf(message)},
-            updated_at = now()
+            key_rejected_message = ${message === null ? null : keyRejectedMessageOf(message)}
         where org_id = ${orgId} and id = ${id} and secret_version = ${version}
         returning id
     `;

@@ -431,6 +431,13 @@ if [ "$STATUS" -eq 1 ] && [ -e "$FACTORY_STOP_MARKER" ] && [ -e "$FACTORY_STOP_M
     STATUS=0
 fi
 
+# A run the provider refused the key of says so on the output tail (auth-refusal-tail.cjs) for the driver, which reads it
+# only when the close-time session read cannot. Printed only on an explicit 401/403 or invalid-key signal; any failure of
+# the helper is silent. A clean exit has no refusal to report.
+if [ "$STATUS" -ne 0 ]; then
+    node --disable-warning=ExperimentalWarning /usr/local/bin/auth-refusal-tail.cjs 2>/dev/null || true
+fi
+
 # The run is over: stop the sampler and the watcher and reap them before the close-time sample,
 # which is the last thing that runs.
 stop_helper "$REPORTER_PID"

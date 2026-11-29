@@ -303,7 +303,7 @@ export async function supervisorLossFlag(
  * permanent cause for the refused start, which is a configuration fault (`startupHalt`). That refusal
  * is decided first: it ran no agent, so no supervisor loss beside it outranks it.
  */
-export function unreportedDecision(outcome: RunOutcome): EndDecision | null {
+export function unreportedDecision(outcome: RunOutcome, keyFromConnection: boolean): EndDecision | null {
     const why = neverStartedWhy(outcome);
     if (why !== null && outcome.startupCause && !transientStartup(outcome.startupCause)) {
         return setupDecision(startupHalt(outcome.startupCause, outcome.output.trim()));
@@ -315,7 +315,8 @@ export function unreportedDecision(outcome: RunOutcome): EndDecision | null {
     }
     if (why !== null) return interruptDecision(why, outcome.exitCode, true);
     // Only a run that reached the provider can be refused by it: the agent ran, and its key was turned away.
-    const refusal = providerAuthRefusalOf(outcome);
+    // And only when the board says the key was one connection's: any other key is the task's own, a plain failure.
+    const refusal = keyFromConnection ? providerAuthRefusalOf(outcome) : null;
     return refusal === null ? null : providerKeyRejectedDecision(refusal, outcome.exitCode);
 }
 

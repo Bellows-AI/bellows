@@ -101,7 +101,7 @@ export interface ProviderConnectionStore {
         exec: Sql | TransactionSql,
         id: string,
         check: (connection: SelectedConnection | null) => ConnectionSelectionRefusal | null
-    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential }>;
+    ): Promise<{ refusal: ConnectionSelectionRefusal } | { credential: NamedConnectionCredential; keyVersion: string }>;
     /** The stored keys of the connections `{provider:NAME}` references name (`ClaimConnectionReader.claimKeysByName`). */
     claimKeysByName(
         exec: Sql | TransactionSql,
@@ -293,12 +293,14 @@ const SEALED_COLUMNS = (exec: Sql | TransactionSql) =>
     exec`id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
         key_rejected_at, key_rejected_message`;
 
+/** The claim's credential for a sealed row, with the key version it was read at (`recordKeySource`). */
+const claimAnswer = (row: SealedRow, key: string) => ({
+    credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url },
+    keyVersion: row.secret_version,
+});
+
 /** The visibility predicate every member-shaped read shares: own rows and the organization's. */
 const visibleTo = (sql: Sql, userId: string) => sql`(user_id = ${userId}::uuid or user_id is null)`;
-
-/** The rows one scope holds: the organization's, or the member's own. */
-const ownedBy = (sql: Sql, scope: ProviderConnectionScope, userId: string) =>
-    scope === 'org' ? sql`user_id is null` : sql`user_id = ${userId}::uuid`;
 
 const toMeta = (
     row: {
@@ -556,7 +558,7 @@ export function createProviderConnectionStore({
             await gate();
             const rows = await sql<{ count: number }[]>`
                 select count(*)::int as count from provider_connection
-                where org_id = ${orgId} and ${ownedBy(sql, scope, userId)}
+                where org_id = ${orgId} and ${scope === 'org' ? sql`user_id is null` : sql`user_id = ${userId}::uuid`}
             `;
             return rows[0]?.count ?? 0;
         },
@@ -664,7 +666,7 @@ export function createProviderConnectionStore({
                 ref: row.secret_ref,
                 version: row.secret_version,
             });
-            return { credential: { provider: row.provider, name: row.name, key, baseUrl: row.base_url } };
+            return claimAnswer(row, key);
         },
 
         claimKeysByName: (...args) => readClaimKeysByName({ orgId, secrets, policy, ready }, ...args),

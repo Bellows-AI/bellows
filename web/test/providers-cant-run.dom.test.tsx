@@ -153,6 +153,19 @@ describe('a provider whose key was rejected', () => {
         expect(within(menu).getByRole('menuitem', { name: 'Replace key' })).toBeTruthy();
     });
 
+    it.each([
+        ['deactivated', DEACTIVATED, ['Replace key', 'Reactivate'], ['Deactivate']],
+        ['not allowed', NOT_ALLOWED, ['Replace key'], ['Deactivate', 'Reactivate']],
+        ['key rejected', KEY_REJECTED, ['Replace key', 'Deactivate'], ['Reactivate']],
+    ])('lists the provider menu actions a %s provider allows, and only those', async (_name, cantRun, shown, hidden) => {
+        stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun }))));
+        const user = userEvent.setup();
+        renderApp(PAGE);
+        const menu = await openMenu(user, await card('Anthropic'), 'provider Anthropic');
+        for (const label of shown) expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
+        for (const label of hidden) expect(within(menu).queryByRole('menuitem', { name: label })).toBeNull();
+    });
+
     it('opens the Replace key dialog from the card button', async () => {
         stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: KEY_REJECTED }))));
         const user = userEvent.setup();

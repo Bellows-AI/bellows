@@ -191,6 +191,8 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: errors and turn
         expect(refusalAfter(refusal(401, 'invalid x-api-key'))).toEqual({ status: 401, message: 'invalid x-api-key' });
         expect(refusalAfter(refusal(403, 'forbidden'))).toMatchObject({ status: 403 });
         expect(refusalAfter(refusal(529, 'overloaded'))).toBeNull();
+        expect(refusalAfter({ role: 'assistant', error: { name: 'ProviderAuthError', data: { message: 'no credentials' } } })).toBeNull();
+        expect(refusalAfter({ role: 'assistant', error: { name: 'APIError', data: { message: 'authentication_error: bad key' } } })).toMatchObject({ status: 401 });
         expect(
             refusalAfter({ role: 'assistant', error: { name: 'APIError', data: { message: 'timed out' } } })
         ).toBeNull();

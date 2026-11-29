@@ -276,8 +276,9 @@ export interface Job {
     waitingSince: string | null;
     waitTerminalReason: string | null;
     /**
-     * Why this queued task, never started, is held by its executor's provider (deactivated, not allowed, key rejected) — its own
-     * field, never a PR-review wait. `message` is the sentence to show. Null elsewhere; a deactivated or not-allowed hold ends once the task has run, a key-rejected one does not.
+     * Why this queued task is held by its executor's provider, its own field, never a PR-review wait. `message` is the
+     * sentence to show. A deactivated or not-allowed hold lasts only while the task has never started; a key-rejected one
+     * also holds a task a run handed back. Null elsewhere.
      */
     providerHold: { reason: 'deactivated' | 'not_allowed' | 'key_rejected'; message: string } | null;
     /** The run's agent questions, oldest first; empty on list responses and runs that asked none. */

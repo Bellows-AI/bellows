@@ -16,13 +16,13 @@ import type { GateStepRequest, ReviewControl } from './supervised-steps.js';
 import type { StepResult, SupervisorBinding } from './supervisor-contract.js';
 import type { KillRecord } from './termination.js';
 
-/** What the board is told afterwards. `timedOut` is reported as a failure, with a reason. */
 /** The provider's refusal of the run's key: HTTP 401/403 (or the invalid-key error) and the provider's own sentence. */
 export interface ProviderAuthRefusal {
     status: number;
     message: string;
 }
 
+/** What the board is told afterwards. `timedOut` is reported as a failure, with a reason. */
 export interface RunOutcome {
     exitCode: number | null;
     output: string;

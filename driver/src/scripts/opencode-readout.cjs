@@ -71,18 +71,22 @@ const rawReplacer = (_key, value) =>
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
+const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key|incorrect api key/i;
 /**
- * The provider's auth refusal an assistant message's error states: HTTP 401/403 or opencode's provider-auth error.
+ * The provider's auth refusal an assistant message's error states: an explicit HTTP 401/403, or the provider's
+ * invalid-key error type (a 401). Nothing else counts — an error with no status or invalid-key signal is no refusal.
  * @param {any} error
  * @param {unknown} message
  */
 const authRefusalOf = (error, message) => {
     if (!error) return null;
+    const text = String(message ?? '');
     const status = Number(error.data?.statusCode ?? error.statusCode);
-    if (status !== HTTP_UNAUTHORIZED && status !== HTTP_FORBIDDEN && error.name !== 'ProviderAuthError') return null;
+    const explicit = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+    if (!explicit && !INVALID_KEY.test(text)) return null;
     return {
-        status: status === HTTP_FORBIDDEN ? HTTP_FORBIDDEN : HTTP_UNAUTHORIZED,
-        message: String(message ?? '').slice(0, SUMMARY_MAX_CHARS),
+        status: explicit ? status : HTTP_UNAUTHORIZED,
+        message: text.slice(0, SUMMARY_MAX_CHARS),
     };
 };
 

@@ -10,8 +10,8 @@ import { drive, job, ok, stubBoard, stubRunner } from '../fixtures/loop-stubs.js
  */
 const refused = { status: 401, message: 'invalid x-api-key' };
 
-async function run(outcome: ReturnType<typeof ok>) {
-    const board = stubBoard([job(1)]);
+async function run(outcome: ReturnType<typeof ok>, keyFromConnection = true) {
+    const board = stubBoard([{ ...job(1), providerKeyFromConnection: keyFromConnection }]);
     await drive({ ...board, runner: stubRunner(async () => outcome) });
     return board.board;
 }
@@ -59,6 +59,14 @@ describe('a run whose key the provider refused', () => {
         const board = await run(ok({ exitCode: 1, output: `${PROVIDER_AUTH_MARKER} 401 x`, summary: 'did the work' }));
 
         expect(board.interrupted).toEqual([]);
+    });
+
+    it('ends as an ordinary failure when the board says the key was not one connection’s', async () => {
+        const board = await run(ok({ exitCode: 1, providerAuthRefusal: refused }), false);
+
+        expect(board.interrupted).toEqual([]);
+        expect(board.completed).toHaveLength(1);
+        expect(board.completed[0]).toMatchObject({ status: 'failed' });
     });
 
     it('never marks a run that did not start: it stays a refused start', async () => {

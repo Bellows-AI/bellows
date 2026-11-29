@@ -23,7 +23,7 @@ import {
     orgAdmission,
     repoRoom,
 } from './job-store-admission.js';
-import { type ResolvedClaimExecutor, recordRunModel, resolveClaimExecutor } from './job-store-claim-executor.js';
+import { type ResolvedClaimExecutor, recordClaimedExecutor, resolveClaimExecutor } from './job-store-claim-executor.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -574,7 +574,7 @@ async function assembleClaim(
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
     const executor = await resolveClaimExecutor(tx, ctx, row);
-    await recordRunModel(tx, orgId, row.id, executor.runModel);
+    await recordClaimedExecutor(tx, orgId, row.id, executor);
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
     const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);
@@ -954,6 +954,7 @@ export function buildClaimResult(
         leaseExpiresAt: row.lease_expires_at.toISOString(),
         executorType,
         executorRefusal,
+        providerKeyFromConnection: resolved.keySource !== null,
         runnerClass: resolved.runnerClass,
         skillRefusal,
         skillPin: row.skill_pin,

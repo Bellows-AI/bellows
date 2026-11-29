@@ -465,8 +465,8 @@ describe('node loss is flagged on structured evidence only', () => {
         const base = { exitCode: null, output: '', timedOut: false, started: true, infraLoss: 'the pod was deleted' };
         const flagged: RunOutcome = { ...base, infraNodeLoss: true };
 
-        expect(unreportedDecision(flagged)).toMatchObject({ kind: 'interrupt', nodeLoss: true });
-        expect(unreportedDecision(base)).not.toHaveProperty('nodeLoss');
+        expect(unreportedDecision(flagged, true)).toMatchObject({ kind: 'interrupt', nodeLoss: true });
+        expect(unreportedDecision(base, true)).not.toHaveProperty('nodeLoss');
     });
 
     describe('a lost supervisor', () => {

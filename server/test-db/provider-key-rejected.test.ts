@@ -149,7 +149,7 @@ const refuse = async (jobId: string, leaseToken: string, message = REFUSAL) =>
         release: true,
         providerKeyRejected: { message },
     });
-/** Starts a run, so the key was in use, then waits so a later replacement is strictly newer. */
+/** Starts a run: its claim read the connection's key, so a refusal of it is the connection's. */
 const running = async () => {
     const queued = (await launch(member)).json.id as string;
     const claimed = await claim('w1');
@@ -220,7 +220,7 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         expect((await launch(member)).status).toBe(CREATED);
     });
 
-    it('does not mark a key replaced since the run began, and records an ordinary hand-back instead', async () => {
+    it('hands back free without marking when the key was replaced since the run began', async () => {
         const { connectionId } = await setup();
         const run = await running();
         await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
@@ -228,18 +228,99 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         const answer = await refuse(run.id, run.leaseToken);
 
         expect(answer).toMatchObject({ result: 'ok', status: 'queued' });
+        expect(await attemptsOf(run.id)).toBe(0);
         expect(await stampOf(connectionId)).toEqual({ at: null, message: null });
-        // The ordinary release is bounded by the interruption budget, never held and re-run for ever.
+        // The next claim runs on the new key; a refusal of THAT one would mark.
+        expect((await claim('w2'))?.env?.ANTHROPIC_API_KEY).toBe(NEW_KEY);
+    });
+
+    it('hands back every concurrent run for free when a revoked key is refused under several at once', async () => {
+        const { connectionId } = await setup();
+        const first = await running();
+        const second = (await launch(member)).json.id as string;
         const claimed = await claim('w2');
-        expect(claimed?.id).toBe(run.id);
+        expect(claimed?.id).toBe(second);
+
+        // Both hand-backs race on the one connection: neither deadlocks, both see the same mark.
+        const answers = await Promise.all([refuse(first.id, first.leaseToken), refuse(second, claimed!.leaseToken)]);
+
+        expect(answers).toEqual([
+            { result: 'ok', status: 'queued' },
+            { result: 'ok', status: 'queued' },
+        ]);
+        for (const id of [first.id, second]) {
+            expect(await attemptsOf(id)).toBe(0);
+            const [row] = await sql<{ entry: { refunded: boolean; providerKeyRejected: boolean } }[]>`
+                select interruptions -> -1 as entry from job where id = ${id}
+            `;
+            expect(row!.entry).toMatchObject({ refunded: true, providerKeyRejected: true });
+        }
+        expect((await stampOf(connectionId)).at).not.toBeNull();
+        expect(await claim('w3')).toBeNull();
+    });
+
+    describe('a key that did not come from the selected connection', () => {
+        /** An org executor whose own config brings a key of its own (`env`), on the connection `connectionId`. */
+        const ownKeyExecutor = async (connectionId: string, env: Record<string, string>) => {
+            const created = await call(admin, 'POST', '/api/org/executors', {
+                name: 'Own key',
+                type: 'claude-code',
+                config: { model: 'claude-sonnet-4-5', env },
+                gateFixRounds: 3,
+                runnerClass: null,
+                providerConnectionId: connectionId,
+            });
+            expect(created.status).toBe(CREATED);
+        };
+        const otherConnection = async () =>
+            (
+                await call(admin, 'POST', CONNECTIONS, {
+                    scope: 'org',
+                    name: 'Other',
+                    provider: 'anthropic',
+                    key: NEW_KEY,
+                })
+            ).json.id as string;
+
+        it.each([
+            ['a pasted key', () => ({ ANTHROPIC_AUTH_TOKEN: 'sk-ant-pasted-0123456789abcdef' })],
+            ['a {provider:NAME} reference to another connection', () => ({ ANTHROPIC_AUTH_TOKEN: '{provider:Other}' })],
+        ])('marks no connection and hands back as an ordinary release for %s', async (_name, envOf) => {
+            const { connectionId } = await setup();
+            await otherConnection();
+            await ownKeyExecutor(connectionId, envOf());
+            const queued = (await launch(member, { executor: 'Own key', executorScope: 'org' })).json.id as string;
+            const claimed = await claim('w1');
+            expect(claimed?.id).toBe(queued);
+            expect(claimed?.providerKeyFromConnection).toBe(false);
+
+            await refuse(queued, claimed!.leaseToken);
+
+            expect((await stampOf(connectionId)).at).toBeNull();
+            const [row] = await sql<{ entry: Record<string, unknown> }[]>`
+                select interruptions -> -1 as entry from job where id = ${queued}
+            `;
+            expect(row!.entry).not.toHaveProperty('providerKeyRejected');
+            expect(await connectionOf(connectionId)).toMatchObject({ cantRun: null });
+        });
+
+        it('records the selected connection as the key source for a plain executor', async () => {
+            await setup();
+            const queued = (await launch(member)).json.id as string;
+            const claimed = await claim('w1');
+            expect(claimed?.id).toBe(queued);
+            expect(claimed?.providerKeyFromConnection).toBe(true);
+        });
     });
 
     it('never refuses a running takeover for the rejection, and the next refusal hands back again', async () => {
-        const { connectionId } = await setup();
+        await setup();
         const run = await running();
-        // Another run's refusal marked the connection while this one still runs.
-        await sql`update provider_connection set key_rejected_at = now(), key_rejected_message = 'refused'
-                  where id = ${connectionId}`;
+        // Another run's refusal marks the connection (the real path) while this one still runs.
+        const other = (await launch(member)).json.id as string;
+        const otherClaim = await claim('w-other');
+        expect(otherClaim?.id).toBe(other);
+        await refuse(other, otherClaim!.leaseToken);
         await expireLease(sql, run.id);
 
         const takeover = await claim('w2');
