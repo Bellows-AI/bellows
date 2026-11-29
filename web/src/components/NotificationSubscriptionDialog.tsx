@@ -200,7 +200,7 @@ export function NotificationSubscriptionDialog({
                         </p>
                     ) : null}
                     {/* type="button" throughout: a submitting form would be blocked by form-action 'none'. */}
-                    <div className="picker-actions">
+                    <div className="picker-actions action-row">
                         <button type="button" onClick={close} disabled={busy}>
                             Cancel
                         </button>

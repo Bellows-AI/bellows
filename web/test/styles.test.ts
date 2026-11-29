@@ -1132,6 +1132,41 @@ describe('the design-system inventory', () => {
         expect(body('.action-row > :is(p, span)')).toMatch(/flex:\s*1 1 16rem/);
         expect(body('.action-row > :is(p, span)')).toMatch(/min-width:\s*0/);
     });
+
+    it('leaves no private no-wrap copy beside the action row', () => {
+        for (const rel of ['styles/regions/entry.css', 'styles/regions/settings.css']) {
+            const preludes = rules(stripComments(readFileSync(join(webSrc, rel), 'utf8'))).map(([p]) =>
+                p.replace(/\s+/g, ' ').trim()
+            );
+            expect(preludes).not.toContain('.setup-actions .tertiary');
+            expect(preludes).not.toContain('.env-savebar-actions button');
+            expect(preludes).not.toContain('.settings-actions button, .repo-table button');
+        }
+        const settings = rules(stripComments(readFileSync(join(webSrc, 'styles/regions/settings.css'), 'utf8')));
+        expect(
+            settings.some(
+                ([prelude, text]) =>
+                    prelude.replace(/\s+/g, ' ').trim() === '.repo-table button' && /white-space:\s*nowrap/.test(text)
+            )
+        ).toBe(true);
+    });
+
+    it('puts every action row on the shared .action-row primitive', () => {
+        const rows = ['wizard-actions', 'setup-actions', 'picker-actions', 'skill-savebar', 'unsaved-actions', 'settings-actions', 'env-savebar-actions'];
+        const seen = new Set<string>();
+        const offenders: string[] = [];
+        for (const path of walkFiles(webSrc).filter((p) => p.endsWith('.tsx'))) {
+            for (const match of readFileSync(path, 'utf8').matchAll(/className="([^"]+)"/g)) {
+                const names = match[1]!.split(/\s+/);
+                const row = rows.find((name) => names.includes(name));
+                if (!row) continue;
+                seen.add(row);
+                if (match[1] !== `${row} action-row`) offenders.push(`${basename(path)}: ${match[1]}`);
+            }
+        }
+        expect(offenders).toEqual([]);
+        expect([...seen].sort()).toEqual([...rows].sort());
+    });
 });
 
 describe('the inline variables editor', () => {

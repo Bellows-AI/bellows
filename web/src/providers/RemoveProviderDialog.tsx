@@ -119,7 +119,7 @@ function MoveAndRemove({
                 </StateNote>
             )}
             <SaveFailure message={failure?.message ?? null} />
-            <div className="picker-actions">
+            <div className="picker-actions action-row">
                 <button type="button" onClick={onClose} disabled={busy}>
                     Cancel
                 </button>

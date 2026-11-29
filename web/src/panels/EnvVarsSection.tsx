@@ -361,7 +361,7 @@ function EnvSaveBar({ editor }: { editor: EnvEditor }) {
                     {saveState.saveError}
                 </p>
             ) : null}
-            <div className="env-savebar-actions">
+            <div className="env-savebar-actions action-row">
                 {editor.dirty ? <span className="settings-dirty">{UNSAVED_CHANGES_LABEL}</span> : null}
                 <button type="button" onClick={editor.discard} disabled={locked}>
                     Discard

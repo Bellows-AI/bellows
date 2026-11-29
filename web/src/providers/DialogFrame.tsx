@@ -67,7 +67,7 @@ export function DialogActions({
     onPrimary: () => void;
 }) {
     return (
-        <div className="picker-actions">
+        <div className="picker-actions action-row">
             {reason && !hideHint && !busy ? (
                 <p className="picker-save-hint" id={`${ids}-hint`}>
                     {reason}
