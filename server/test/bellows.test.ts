@@ -312,11 +312,14 @@ describe("parseBellows: this repository's own .bellows.yaml", () => {
         }
     });
 
-    // The test and test:db gates run only the suites the change reaches; the full suites stay CI's merge
-    // gate, and the file says so where the gates are declared.
-    it('names CI as the merge gate beside the on-demand gates', async () => {
+    // The test and test:db gates run only the suites the change reaches; CI signs off, with the full suites
+    // on main, the merge queue and nightly, and the file says so where the gates are declared.
+    it('names CI and its full runs beside the on-demand gates', async () => {
         const text = await readFile(new URL('../../.bellows.yaml', import.meta.url), 'utf8');
-        expect(text).toMatch(/# CI's npm test and npm run test:db stay the merge gate/);
+        expect(text).toMatch(
+            /# CI signs off: a pull request runs the same selection; main, the merge queue and nightly run the/
+        );
+        expect(text).toMatch(/# full npm test and npm run test:db\./);
     });
 
     // The gates run in the dev runner image a release publishes, pinned to one release tag: a moving

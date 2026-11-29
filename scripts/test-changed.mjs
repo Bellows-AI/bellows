@@ -4,7 +4,8 @@
 //
 // Vitest's `--changed` follows imports only. This adds the two couplings it cannot see: `server`
 // and `web` import `@factory-ai/core` from `core/dist`, and tests read docs, shell scripts,
-// migrations, charts and skills by path. `npm test` and `npm run test:db` on CI stay the merge gate.
+// migrations, charts and skills by path. CI runs it on a pull request; pushes to main, the merge queue, the nightly
+// schedule and a release run the full `npm test` and `npm run test:db`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -257,8 +258,8 @@ export function selectionOf(steps, changedCount, base) {
 
 /**
  * The DB suites a set of changed files reaches: `{ full: [why] }` for the whole suite, or
- * `{ tests }`, possibly empty. Unlike `plan`, a path nothing names selects nothing: CI's full
- * `test:db` run is the backstop.
+ * `{ tests }`, possibly empty. Fails open as `plan` does: a path that is not TypeScript or a doc and that nothing
+ * in `server/test-db` or the sources names runs the whole suite.
  *
  * - `dbTests`: every DB test file. `namedByDb(names)`: files under `server/test-db` naming any of `names`.
  * - `namedInSource` and `importers`: as for `plan`.
@@ -275,6 +276,7 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
         const hits = namedByDb(names);
         select(hits);
         select(importers(hits.filter((hit) => hit.startsWith(`${DB_ROOT}/`) && !isDbTest.has(hit))));
+        return hits.length;
     };
     // DB suites that import a source, or name it or a non-test importer of it (launched by path).
     const reach = (files) => {
@@ -295,9 +297,11 @@ export function planDb({ changed, dbTests, namedByDb, namedInSource, importers }
         if (isDbTest.has(file)) tests.add(file);
         else if (GRAPH_FILE.test(file)) reach([file]);
         else {
-            naming([baseName(file)]);
+            const named = naming([baseName(file)]);
             const loaders = namedInSource([baseName(file)]);
             if (loaders.length > 0) reach(loaders);
+            // A doc is read by name only, as in `plan`; any other unnamed path is unclassified.
+            if (named + loaders.length === 0 && !/\.md$/.test(file)) full.push(`${file}: nothing in the tests or sources names it`);
         }
     }
     return full.length > 0 ? { full } : { tests: [...tests].sort() };

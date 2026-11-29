@@ -6,7 +6,8 @@ environment:
     gates:
          # lint and typecheck run at the finish, one after another. The test suites are on demand: the
          # agent runs the ones its change needs while it works, and CI signs off.
-         # CI's npm test and npm run test:db stay the merge gate.
+         # CI signs off: a pull request runs the same selection; main, the merge queue and nightly run the
+         # full npm test and npm run test:db.
          # An on_demand gate runs only ad hoc, which waits at most 10 minutes, so each declares 10.
          # test and test:db run only the suites the change since origin/$BELLOWS_BASE_BRANCH reaches
          # (scripts/gate-test-changed.sh). Each test gate builds core itself (the script, pretest:db,

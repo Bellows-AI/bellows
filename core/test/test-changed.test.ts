@@ -390,17 +390,21 @@ describe('test:db changed plan', () => {
         expect(runDb(['docs/metrics.md'])).toEqual({ tests: [] });
     });
 
-    it('selects nothing for an unnamed config file in DB mode, where unit mode still widens', () => {
-        expect(runDb(['docker/x/unknown.conf'])).toEqual({ tests: [] });
+    it('runs the whole DB suite for a path nothing names, as unit mode does', () => {
+        const result = runDb(['docker/x/unknown.conf']);
+        expect('full' in result && result.full.join(' ')).toContain('docker/x/unknown.conf');
         expect(run(['docker/x/unknown.conf']).at(-1)?.label).toContain('widened to everything');
     });
 
-    it('selects nothing for a path only a unit test names', () => {
-        // The unit suite that reads it is in no DB project: `namedByDb` greps server/test-db only.
-        const result = runDb(['.github/workflows/ci.yml'], {
-            namedByDb: (names) => (names.includes('ci.yml') ? ['core/test/ci-workflows.test.ts'] : []),
+    it('runs the whole DB suite for a workflow file: only unit suites read it, and none is in a DB project', () => {
+        expect(runDb(['.github/workflows/ci.yml'])).toHaveProperty('full');
+    });
+
+    it('does not run the whole DB suite for a path a DB suite names', () => {
+        const result = runDb(['server/src/seed/data.json'], {
+            namedByDb: (names) => (names.includes('data.json') ? ['server/test-db/seed-cli.test.ts'] : []),
         });
-        expect(result).toEqual({ tests: [] });
+        expect(result).toEqual({ tests: ['server/test-db/seed-cli.test.ts'] });
     });
 
     it('selects the suites that import a test-db helper naming a changed file', () => {
@@ -523,6 +527,17 @@ describe('test:changed plan with the spawn-inputs manifest', () => {
         expect(projects(graphStep(steps))).not.toContain('spawn');
         for (const suite of Object.keys(MANIFEST)) expect(mentions(steps, suite)).toBe(false);
     });
+
+    // The suite scans every tracked file for ticket keys, so a key can arrive with any changed path.
+    it.each(['server/src/routes/env.ts', 'docs/metrics.md'])(
+        'selects the tree-wide ticket-key scan for %s, from the real manifest',
+        (file) => {
+            const manifestUrl = new URL('../../vitest.spawn-inputs.json', import.meta.url);
+            const real = JSON.parse(readFileSync(manifestUrl, 'utf8')) as Record<string, string[]>;
+            const steps = run([file], { spawnInputs: real, spawn: Object.keys(real), namedBy: () => [] });
+            expect(mentions(steps, 'core/test/no-ticket-keys.test.ts')).toBe(true);
+        }
+    );
 
     it('excludes manifest suites from the graph step when a spawn suite is not in the manifest', () => {
         const steps = manifestRun(['server/src/routes/env.ts'], { spawn: [...SPAWN, 'cli/test/package.test.ts'] });
