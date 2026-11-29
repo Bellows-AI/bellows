@@ -86,7 +86,8 @@ export const RULES = [
     // to an area marked NONE or to one phase moves its rule here in the same change. Unproven stays full.
     [/^server\/migrations\//, FULL, 'the schema every board migrates at boot'],
     [/^core\/src\//, FULL, 'shared with the board through the core index re-export; a path cannot show which board module uses it'],
-    [/^server\/src\/(main|app|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
+    [/^server\/src\/(main|app|app-base|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
+    [/^server\/src\/areas\//, FULL, 'the app composition: each area registers its routes for buildApp'],
     [/^server\/src\/(routes\/jobs|db\/jobs|db\/workflows)\//, FULL, 'the job, claim and workflow path every phase runs'],
     [/^server\/src\/(workspace|github|artifacts|telemetry|notifications)\//, FULL, 'plan reads, GitHub reads, artifacts, runner telemetry and the notification outbox every board runs'],
     [/^server\/src\/secrets\/rotate-(cli|args)\.ts$/, NONE, 'the rotation command line, not called by any jobs phase'],
@@ -174,7 +175,7 @@ export const RULES = [
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
     [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
-    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|mcp-kind-client\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|import-(edges|graph)\.mjs|gate-jq\.sh|pin-digests\.sh)$/, NONE, 'not part of the docker lane'],
+    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|mcp-kind-client\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|gate-jq\.sh|pin-digests\.sh)$/, NONE, 'not part of the docker lane'],
 
     [/^(docker-compose\.yml|package\.json|package-lock\.json|tsconfig(\.base)?\.json|VERSION|Makefile|\.dockerignore)$/, FULL, 'what the lane builds and boots'],
 

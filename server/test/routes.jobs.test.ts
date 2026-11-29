@@ -1,7 +1,6 @@
 import { NO_MODEL_MESSAGE, OBJECTIVE_MODE, USER_SCOPE, WORKFLOW_MODE } from '@factory-ai/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
 import { LOCAL_ORG_ID } from '../src/identifiers.js';
 import { type RepoSource, type StaticRepoSource, staticRepoSource } from '../src/github/repo-source.js';
 import type { OrgRuntime } from '../src/orgs.js';
@@ -50,21 +49,16 @@ import type { OrgDemand } from '../src/db/jobs/job-store-admission.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import type { BatchStore } from '../src/db/batches/batch-store-types.js';
+import { buildJobsApp } from './harness-area.js';
 import { memoryBatchStore } from './helpers-batch-store.js';
-import {
-    githubAuth,
-    jobStoreSlice,
-    makeClaim,
-    memoryAuthStore,
-    memoryEnvVarStore,
-    memoryUserExecutorStore,
-    signedIn,
-    staticRegistry,
-    stubTelemetryClient,
-    testConfig,
-    TEST_DRIVER_CREDENTIAL,
-    testDriverCredentials,
-} from './helpers.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { makeClaim } from './helpers-claim.js';
+import { githubAuth, testConfig, TEST_DRIVER_CREDENTIAL, testDriverCredentials } from './helpers-config.js';
+import { memoryEnvVarStore } from './helpers-env-var-store.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
+import { stubTelemetryClient } from './helpers-telemetry.js';
+import { memoryUserExecutorStore } from './helpers-user-executor-store.js';
 import { storeOutage } from './helpers-outage.js';
 
 const track = trackApps();
@@ -607,7 +601,7 @@ async function harnessWith(
     repos: RepoSource = staticRepoSource([TRACKED, { owner: 'owner', name: 'name' }])
 ) {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildJobsApp({
         config,
         orgs: staticRegistry({ config, jobs, workflows, telemetry, repos }),
     });
@@ -638,7 +632,7 @@ async function harnessOfBoards(boards: readonly (readonly [string, StoreStub])[]
             ];
         })
     );
-    const instance = await buildApp({
+    const instance = await buildJobsApp({
         config,
         auth: memoryAuthStore(),
         driverCredentials: testDriverCredentials,
@@ -1064,7 +1058,7 @@ describe('POST /api/jobs skill selection', () => {
         });
     const harnessReading = async (jobs: StoreStub, repoSkills: ReturnType<typeof readOf>) => {
         const config = testConfig();
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             orgs: staticRegistry({
                 config,
@@ -1673,7 +1667,7 @@ describe('POST /api/jobs/leases — the orphan reaper’s batched lookup (issue 
         const repos = staticRepoSource([]);
         const telemetry = stubTelemetryClient();
         const jobs = stubStore();
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             auth: memoryAuthStore(),
             driverCredentials: testDriverCredentials,
@@ -1718,7 +1712,7 @@ describe('POST /api/jobs/leases — the orphan reaper’s batched lookup (issue 
     // default dev workflow would 503 the reaper forever.
     it('answers the local org board under AUTH_MODE=none even when foreign org rows exist', async () => {
         const config = testConfig();
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             orgs: {
                 for: async (orgId) =>
@@ -2645,7 +2639,7 @@ describe('lifecycle actor attribution', () => {
         const auth = memoryAuthStore();
         const config = testConfig({ auth: githubAuth() });
         const store = stubStore();
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             orgs: staticRegistry({
                 config,
@@ -2805,7 +2799,7 @@ describe('lifecycle actor attribution', () => {
     ])('%s refusal names the admin path', async (_verb, url, payload, options) => {
         const auth = memoryAuthStore();
         const config = testConfig({ auth: githubAuth() });
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             orgs: staticRegistry({
                 config,
@@ -3199,7 +3193,7 @@ describe('POST /api/jobs/:id/done', () => {
             },
         };
         const config = testConfig();
-        const app = track(await buildApp({ config, orgs: staticRegistry({ config, jobs, batches }) }));
+        const app = track(await buildJobsApp({ config, orgs: staticRegistry({ config, jobs, batches }) }));
         return { instance: app, calls };
     }
 
@@ -4816,7 +4810,7 @@ describe('POST /api/jobs in cloud: a task needs a model credential (NO_MODEL)', 
             },
         });
         const config = testConfig({ auth: githubAuth(), deploymentMode: 'cloud', ...overrides });
-        const instance = await buildApp({
+        const instance = await buildJobsApp({
             config,
             orgs: staticRegistry({
                 config,

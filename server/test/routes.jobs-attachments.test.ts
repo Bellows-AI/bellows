@@ -1,12 +1,15 @@
 import type { AttachmentMeta } from '@factory-ai/core';
 import { MAX_FILES_PER_REQUEST } from '@factory-ai/core';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
 import { AttachmentRefusedError } from '../src/db/jobs/job-store-attachments.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
-import { githubAuth, jobStoreSlice, memoryAuthStore, signedIn, staticRegistry, testConfig } from './helpers.js';
+import { buildJobsApp } from './harness-area.js';
+import { memoryAuthStore } from './helpers-auth-store-credentials.js';
+import { githubAuth, testConfig } from './helpers-config.js';
+import { signedIn } from './helpers-identity.js';
+import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import {
     HTTP_BAD_REQUEST,
     HTTP_CREATED,
@@ -46,7 +49,7 @@ async function boot(overrides: Record<string, unknown> = {}) {
         ...overrides,
     });
     const config = testConfig({ auth: githubAuth() });
-    const app = await buildApp({
+    const app = await buildJobsApp({
         config,
         orgs: staticRegistry({ config, repos: staticRepoSource([{ owner: 'acme', name: 'web' }]), jobs }),
         auth,

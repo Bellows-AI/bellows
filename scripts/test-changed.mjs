@@ -9,12 +9,17 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { writeSection } from './gate-report.mjs';
+import { inputMatches } from './spawn-inputs.mjs';
 import { importEdges, relativeCandidates } from './import-edges.mjs';
 
 const DEFAULT_BASE = 'origin/main';
 /** The label prefix of the plan step that runs every project. */
 const WIDENED_TO_ALL = 'widened to everything';
 const PROJECTS = ['core', 'server', 'web', 'driver', 'cli', 'dom', 'spawn'];
+const SPAWN_PROJECT = 'spawn';
+/** The spawn-inputs manifest, and the test that pins it against the tree. */
+const SPAWN_INPUTS_FILE = 'vitest.spawn-inputs.json';
+const SPAWN_INPUTS_TEST = 'core/test/spawn-inputs.test.ts';
 // Packages whose in-process suites import `@factory-ai/core` from `core/dist`.
 const CORE_CONSUMERS = ['server', 'web', 'dom'];
 const UNIT_TEST = /^(core|server|web|driver|cli)\/test\/.*\.test\.tsx?$/;
@@ -65,12 +70,18 @@ const baseName = (file) => file.slice(file.lastIndexOf('/') + 1);
  *
  * - `changed`: repo-relative paths changed since the base; `added`: those added or removed.
  * - `spawn`: the spawn-tier test files (`vitest.spawn-tests.json`).
+ * - `spawnInputs`: `{ suite: [path or glob] }` (`vitest.spawn-inputs.json`). A suite it lists runs when a declared
+ *   input or the suite itself changed, and in no other step; omitted, spawn suites follow the graph and name rules.
  * - `importers(files)`: every file that imports one of `files`, directly or through others.
  * - `namedInSource(names)`: source files (outside every `test/` directory) that mention any of `names`.
  * - `namedBy(names)`: files under a `test/` directory that mention any of `names`.
  */
-export function plan({ base, changed, added = [], spawn, namedBy, namedInSource, importers }) {
+export function plan({ base, changed, added = [], spawn, spawnInputs, namedBy, namedInSource, importers }) {
     const spawning = new Set(spawn);
+    const manifest = Object.entries(spawnInputs ?? {});
+    const manifested = new Set(manifest.map(([suite]) => suite));
+    const reached = new Set(); // manifest suites whose input, or which themselves, changed
+    const declaring = (file) => manifest.filter(([, inputs]) => inputs.some((input) => inputMatches(input, file)));
     const addedSet = new Set(added);
     const named = new Set();
     const helpers = new Set();
@@ -87,10 +98,16 @@ export function plan({ base, changed, added = [], spawn, namedBy, namedInSource,
 
     for (const file of changed) {
         const pkg = file.split('/')[0];
+        const declaredBy = declaring(file);
+        for (const [suite] of declaredBy) reached.add(suite);
+        if (manifested.has(file)) reached.add(file);
         if (TEST_TREE.test(file)) {
             // A test file or helper added, moved or changed moves the project lists and the test scans.
             named.add('core/test/vitest-projects.test.ts');
+            if (spawnInputs && spawning.has(file)) named.add(SPAWN_INPUTS_TEST);
             if (GRAPH_FILE.test(file)) classify(namedBy([baseName(file)])); // launched by path
+        } else if (spawnInputs && file === SPAWN_INPUTS_FILE) {
+            named.add(SPAWN_INPUTS_TEST); // the manifest is read by that test only; the planner reads it, never a suite
         } else if (SRC_MODULE.test(file)) {
             if (addedSet.has(file)) widen(pkg, `${file} was added or removed: directory scans see it`);
             else for (const scanner of SOURCE_SCANNERS[pkg] ?? []) named.add(scanner);
@@ -105,7 +122,9 @@ export function plan({ base, changed, added = [], spawn, namedBy, namedInSource,
             const readers = namedBy([baseName(file)]);
             const loaders = namedInSource([baseName(file)]);
             loaded.push(...loaders);
-            if (classify(readers) + loaders.length === 0) widen('all', `${file}: nothing in the tests or sources names it`);
+            // Only an exact declaration is a positive mapping: a directory or glob entry selects its suite and still widens.
+            const exact = declaredBy.filter(([, inputs]) => inputs.includes(file)).length;
+            if (classify(readers) + loaders.length + exact === 0) widen('all', `${file}: nothing in the tests or sources names it`);
         }
     }
     // A source that loads a changed file by name is as good as changed: its importers' suites run.
@@ -118,6 +137,8 @@ export function plan({ base, changed, added = [], spawn, namedBy, namedInSource,
         ...throughLoaders,
     ].filter((file) => TEST_TREE.test(file) && !UNIT_TEST.test(file));
     if (reaching.length > 0) classify(namedBy([...new Set(reaching.map(baseName))]));
+
+    if (spawnInputs && reached.size > 0) named.add(SPAWN_INPUTS_TEST); // a helper that adds a read is pinned here
 
     const coreChanged = changed.some((file) => file.startsWith('core/src/'));
     const steps = [];
@@ -143,26 +164,45 @@ export function plan({ base, changed, added = [], spawn, namedBy, namedInSource,
         });
         // The spawn tier is in no package project: its suites of a covered package run too.
         const spawned = spawn
+            .filter((file) => !manifested.has(file))
             .filter((file) => [...covered].some((pkg) => file.startsWith(`${pkg === 'dom' ? 'web' : pkg}/`)))
             .sort();
         if (spawned.length > 0) {
             steps.push({ label: 'spawn suites of the widened packages', vitest: ['run', ...spawned] });
         }
     }
-    // Spawn-tier suites join the import-graph step: they run when a file they import changed, or
-    // when they changed themselves, and in no other case.
-    steps.push({
-        label: `import graph since ${base}`,
-        vitest: ['run', '--changed', base, '--passWithNoTests', ...projectArgs(PROJECTS.filter((name) => !covered.has(name)))],
-    });
+    // A manifest suite is in no step but its own: the graph never reaches it. The spawn project leaves the graph
+    // step when the manifest covers every spawn suite, else the manifest's suites are excluded from it.
+    const uncovered = spawn.filter((file) => !manifested.has(file));
+    const keepSpawn = manifested.size === 0 || uncovered.length > 0;
+    const excluded = manifest.flatMap(([suite]) => ['--exclude', suite]);
+    // Spawn-tier suites outside the manifest join the import-graph step: they run when a file they import
+    // changed, or when they changed themselves, and in no other case.
+    const graphProjects = PROJECTS.filter((name) => !covered.has(name) && (name !== SPAWN_PROJECT || keepSpawn));
+    if (graphProjects.length > 0) {
+        steps.push({
+            label: `import graph since ${base}`,
+            vitest: [
+                'run',
+                '--changed',
+                base,
+                '--passWithNoTests',
+                ...(graphProjects.includes(SPAWN_PROJECT) ? excluded : []),
+                ...projectArgs(graphProjects),
+            ],
+        });
+    }
     const inCovered = (file) => covered.has(file.split('/')[0]) && !spawning.has(file);
-    const byPath = [...named].filter((file) => !inCovered(file)).sort();
+    const byPath = [...named].filter((file) => !inCovered(file) && !manifested.has(file)).sort();
     if (byPath.length > 0) steps.push({ label: 'tests that read a changed file by path', vitest: ['run', ...byPath] });
     if (helpers.size > 0) {
         steps.push({
             label: 'tests that import a test helper that reads a changed file by path',
-            vitest: ['related', '--run', ...[...helpers].sort()],
+            vitest: ['related', '--run', ...excluded, ...[...helpers].sort()],
         });
+    }
+    if (reached.size > 0) {
+        steps.push({ label: 'spawn suites whose declared input changed', vitest: ['run', ...[...reached].sort()] });
     }
     return steps;
 }
@@ -291,6 +331,25 @@ const listDbTests = () =>
         .filter((file) => file.endsWith('.test.ts'))
         .sort();
 
+const SPAWN_INPUTS_URL = new URL(`../${SPAWN_INPUTS_FILE}`, import.meta.url);
+
+/**
+ * The spawn-inputs manifest: `{ suite: [path or glob] }`. A missing file, bad JSON or an entry that is not a
+ * non-empty array of strings throws: a manifest that cannot be read must not select nothing.
+ */
+export function loadSpawnInputs(url = SPAWN_INPUTS_URL) {
+    const manifest = JSON.parse(readFileSync(url, 'utf8'));
+    if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) {
+        throw new Error(`${SPAWN_INPUTS_FILE}: expected an object of suite -> input paths`);
+    }
+    for (const [suite, inputs] of Object.entries(manifest)) {
+        if (!Array.isArray(inputs) || inputs.length === 0 || inputs.some((input) => typeof input !== 'string')) {
+            throw new Error(`${SPAWN_INPUTS_FILE}: ${suite} must list its input paths as a non-empty array of strings`);
+        }
+    }
+    return manifest;
+}
+
 /** The DB plan as runnable steps: none when no DB suite is reached. */
 function dbSteps(planned, passthrough) {
     if ('full' in planned) {
@@ -339,7 +398,7 @@ function main(argv) {
     const importers = reverseImports(texts);
     const steps = db
         ? dbSteps(planDb({ changed, dbTests: listDbTests(), namedByDb, namedInSource, importers }), passthrough)
-        : plan({ base: mergeBase, changed, added, spawn, namedBy, namedInSource, importers });
+        : plan({ base: mergeBase, changed, added, spawn, spawnInputs: loadSpawnInputs(), namedBy, namedInSource, importers });
     if (show) {
         process.stdout.write(`${JSON.stringify({ changed, steps }, null, 2)}\n`);
         return 0;
