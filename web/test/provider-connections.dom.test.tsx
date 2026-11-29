@@ -2,8 +2,12 @@ import { ADMIN_ROLE, MEMBER_ROLE } from '@factory-ai/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { renderApp, stubFetch } from './dom.js';
+import { SettingsModelPage } from '../src/pages/SettingsModelPage.js';
+import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
 import { boardHandler, listedModels, personalExecutor, providerConnection, settingsBoard } from './settings-board.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ path: 'model', element: <SettingsModelPage /> }))]);
 
 /**
  * Settings → Model → Provider connections, on the real page over a stubbed board that stores what the connection
@@ -41,7 +45,7 @@ describe('Settings → Model: provider connections', () => {
         const board = settingsBoard({ role: MEMBER_ROLE, providerConnections: [org, mine] });
         const calls = stubFetch(withSetup(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
 
         // The organization's row can be looked at, not changed.
         const teamRow = await row('Team key');
@@ -88,7 +92,7 @@ describe('Settings → Model: provider connections', () => {
         const board = settingsBoard({ role: ADMIN_ROLE, providerConnections: [org] });
         const calls = stubFetch(withSetup(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await user.click(await screen.findByRole('button', { name: 'Add connection' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add provider connection' });
         await user.selectOptions(within(dialog).getByLabelText('Who can use it'), 'org');
@@ -107,7 +111,7 @@ describe('Settings → Model: provider connections', () => {
         const addDialog = async (session: { deploymentMode: 'self-hosted' | 'cloud'; subscriptionToken: boolean }) => {
             stubFetch(withSetup(settingsBoard({ role: ADMIN_ROLE, ...session })));
             const user = userEvent.setup({ delay: null });
-            renderApp('/settings/model');
+            renderPageAt('/settings/model');
             await user.click(await screen.findByRole('button', { name: 'Add connection' }));
             const dialog = await screen.findByRole('dialog', { name: 'Add provider connection' });
             within(dialog).getByRole('radio', { name: /^Anthropic/ });
@@ -139,7 +143,7 @@ describe('Settings → Model: provider connections', () => {
         const board = settingsBoard({ providerConnections: [mine], connectionKeys: { [mine.id]: 'sk-ant-old-key' } });
         const calls = stubFetch(withSetup(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
 
         // Rename: no key field exists, and the write carries only what changed.
         await user.click(within(await row('My key')).getByRole('button', { name: 'Edit' }));
@@ -201,7 +205,7 @@ describe('Settings → Model: provider connections', () => {
                     : undefined
             )
         );
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await row('Team key');
         await openMenu(user, 'Team key');
         await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
@@ -218,7 +222,7 @@ describe('Settings → Model: provider connections', () => {
         const board = settingsBoard({ providerConnections: [mine] });
         const calls = stubFetch(withSetup(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await row('My key');
         await openMenu(user, 'My key');
         await user.click(screen.getByRole('menuitem', { name: 'Remove' }));
@@ -246,7 +250,7 @@ describe('Settings → Model: provider connections', () => {
         });
         stubFetch(withSetup(board));
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await row('Empty one');
 
         const show = async (name: string) => {
@@ -291,7 +295,7 @@ describe('Settings → Model: provider connections', () => {
             )
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         const section = await panel();
         await within(section).findByText('No provider connection store for this organization');
         expect(within(section).queryByText(/No provider connections yet/)).toBeNull();
@@ -313,7 +317,7 @@ describe('Settings → Model: provider connections', () => {
             )
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         const section = await panel();
         await within(section).findByText(/No provider connections yet/);
 
@@ -346,7 +350,7 @@ describe('Settings → Model: provider connections', () => {
             )
         );
         const user = userEvent.setup({ delay: null });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await row('My key');
         await user.click(within(await panel()).getByRole('button', { name: 'Add connection' }));
         const dialog = await screen.findByRole('dialog', { name: 'Add provider connection' });

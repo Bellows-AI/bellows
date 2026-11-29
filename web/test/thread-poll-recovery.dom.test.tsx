@@ -4,7 +4,11 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
 import { RouteError } from '../src/components/RouteError.js';
-import { OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
 
 /** a failed thread tick keeps the poll alive, says so with a Retry, and heals on its own. */
 const TASK = publishedThread[0]!.id;
@@ -26,7 +30,7 @@ function board(replies: (number | 'ok')[]) {
 describe('thread poll after a failed tick', () => {
     it('keeps polling, then clears the error and shows the thread once the board answers', async () => {
         const calls = board([503, 'ok']);
-        renderApp(`/tasks/${TASK}`);
+        renderPageAt(`/tasks/${TASK}`);
         // The page also reads the sidebar list, which this board answers 404: several alerts, one ours.
         expect((await screen.findAllByRole('alert')).map((alert) => alert.textContent).join(' ')).toContain(
             'board unavailable'
@@ -40,7 +44,7 @@ describe('thread poll after a failed tick', () => {
 
     it('Retry fetches the thread at once', async () => {
         const calls = board([503, 503, 503, 'ok']);
-        renderApp(`/tasks/${TASK}`);
+        renderPageAt(`/tasks/${TASK}`);
         const retry = await screen.findByRole('button', { name: 'Retry' });
         const before = threadFetches(calls).length;
         await act(async () => {

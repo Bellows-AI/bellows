@@ -2,7 +2,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { authoredBy, LOCAL_AUTHOR, missingSummaryThread, mockedActivityOf } from '../../e2e/fixtures/threads.js';
-import { type FetchCall, type FetchReply, OPEN_BOARD_SESSION, renderApp, stubFetch } from './dom.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchCall, type FetchReply } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inTasks({ path: ':id', element: <TaskDetailPage /> }))]);
 
 /**
  * Renaming a task from its header: the dialog sends the revision the page rendered, a stale
@@ -49,7 +53,7 @@ describe('the rename dialog', () => {
     it('sends the title and revision, closes, and the header shows it though the thread is terminal', async () => {
         const user = userEvent.setup();
         const { puts, threadReads } = board(() => ({ title: 'Fix the login crash', origin: 'user', revision: 1 }));
-        renderApp(`/tasks/${ID}`);
+        renderPageAt(`/tasks/${ID}`);
         const dialog = await openDialog(user);
         const field = dialog.getByLabelText('Task title') as HTMLInputElement;
         expect(field.value).toBe('seed task');
@@ -83,7 +87,7 @@ describe('the rename dialog', () => {
             }
             return { title: 'Mine', origin: 'user', revision: 4 };
         });
-        renderApp(`/tasks/${ID}`);
+        renderPageAt(`/tasks/${ID}`);
         const dialog = await openDialog(user);
         const field = dialog.getByLabelText('Task title') as HTMLInputElement;
         await user.clear(field);
@@ -100,7 +104,7 @@ describe('the rename dialog', () => {
     it('disables Save for a blank title', async () => {
         const user = userEvent.setup();
         board(() => ({ status: 500 }));
-        renderApp(`/tasks/${ID}`);
+        renderPageAt(`/tasks/${ID}`);
         const dialog = await openDialog(user);
         await user.clear(dialog.getByLabelText('Task title'));
         expect((dialog.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);

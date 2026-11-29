@@ -13,7 +13,14 @@ import {
     mockedActivityOf,
     type ThreadJob,
 } from '../../e2e/fixtures/threads.js';
-import { type FetchCall, OPEN_BOARD_SESSION, renderApp, stubFetch, stubObjectUrls } from './dom.js';
+import { TaskComposerPage } from '../src/pages/TaskComposerPage.js';
+import { TaskDetailPage } from '../src/pages/TaskDetailPage.js';
+import { inShell, inTasks, OPEN_BOARD_SESSION, renderPage, stubFetch, stubObjectUrls, type FetchCall } from './dom.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        inShell(inTasks({ path: 'new', element: <TaskComposerPage /> }, { path: ':id', element: <TaskDetailPage /> })),
+    ]);
 
 /**
  * The Model control on both composers: "Default" sends nothing, a pick or a typed name rides the body
@@ -69,7 +76,7 @@ function openComposer(workspace: WorkspacePayload) {
             return { status: 201, body: { id: LAUNCHED_ID, status: 'queued' } };
         }
     });
-    const view = renderApp('/tasks/new');
+    const view = renderPageAt('/tasks/new');
     const launched = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/jobs').map((c) => c.body);
     return { ...view, launched };
 }
@@ -169,7 +176,7 @@ describe('the follow-up Model control', () => {
             if (match && jobs.some((j) => j.id === match[1]))
                 return match[2] === 'thread' ? { jobs } : mockedActivityOf(jobs);
         });
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
         return () => calls.filter((c) => c.method === 'POST' && /\/follow-up$/.test(c.url)).map((c) => c.body);
     }
 
@@ -300,7 +307,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('selected executor determines model source', async () => {
         const user = userEvent.setup();
         const { modelReads } = board({ state: 'listed', models: ['claude-live-1', 'claude-live-2'] });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
 
         // The default executor has no connection: today's curated list, and no connection read at all.
@@ -325,7 +332,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('manual model entry survives unsupported or failed discovery', async () => {
         const user = userEvent.setup();
         const { launched } = board({ state: 'failed', code: 'UPSTREAM', message: 'The provider is unreachable.' });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
         await pickExecutor(user, 'routed');
 
@@ -347,7 +354,7 @@ describe('the Model chip follows the selected executor connection', () => {
     it('says a successful empty list apart from an unsupported one', async () => {
         const user = userEvent.setup();
         board({ state: 'listed', models: [] });
-        renderApp('/tasks/new');
+        renderPageAt('/tasks/new');
         await screen.findByLabelText('What should the agent do?');
         await pickExecutor(user, 'routed');
         await user.click(modelPicker());
@@ -378,7 +385,7 @@ describe('the Model chip follows the selected executor connection', () => {
                 return match[2] === 'thread' ? { jobs } : mockedActivityOf(jobs);
             }
         });
-        renderApp(`/tasks/${jobs[0]!.id}`);
+        renderPageAt(`/tasks/${jobs[0]!.id}`);
         await screen.findByLabelText('Ask for a follow-up');
         await user.click(modelPicker());
         const list = await screen.findByRole('listbox');

@@ -5,8 +5,12 @@ import type { ModelSetupView } from '../src/api/useModelSetup.js';
 import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { useModelSetup } from '../src/api/useModelSetup.js';
 import { NoModelBanner } from '../src/components/NoModelBanner.js';
-import { type FetchCall, renderApp, renderAt, stubFetch } from './dom.js';
+import { SettingsOverviewPage } from '../src/pages/SettingsOverviewPage.js';
+import { inSettings, inShell, renderAt, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { memberSession } from './fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [inShell(inSettings({ index: true, element: <SettingsOverviewPage /> }))]);
 
 /**
  * The shell's "No model yet" banner: shown only on a confirmed `effective: null` where a task could not
@@ -168,7 +172,7 @@ describe('the No model yet banner', () => {
 
     it('sits in the app shell above the page', async () => {
         board(NONE);
-        renderApp('/settings');
+        renderPageAt('/settings');
         await screen.findByText(new RegExp(TEXT));
         expect(document.querySelector('main#main-content > .no-model-banner')).toBeTruthy();
     });
@@ -191,7 +195,7 @@ describe('the shell says when the No model yet decision is made', () => {
             if (call.url === '/api/workspace') return workspace;
             if (call.url === '/api/model-setup') return NONE;
         });
-        renderApp('/settings');
+        renderPageAt('/settings');
         await waitFor(() => expect(shellState()).toBe('pending'));
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 50));
@@ -206,21 +210,21 @@ describe('the shell says when the No model yet decision is made', () => {
 
     it('hidden after a confirmed key', async () => {
         board(SAVED);
-        renderApp('/settings');
+        renderPageAt('/settings');
         await waitFor(() => expect(shellState()).toBe('hidden'));
         expect(banner()).toBeNull();
     });
 
     it('shown after a confirmed none', async () => {
         board(NONE);
-        renderApp('/settings');
+        renderPageAt('/settings');
         await waitFor(() => expect(shellState()).toBe('shown'));
         expect(banner()).toBeTruthy();
     });
 
     it('hidden after a failed read', async () => {
         board({ status: 500 });
-        renderApp('/settings');
+        renderPageAt('/settings');
         await waitFor(() => expect(shellState()).toBe('hidden'));
         expect(banner()).toBeNull();
     });

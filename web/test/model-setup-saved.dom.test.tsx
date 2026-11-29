@@ -2,8 +2,17 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../src/api/useSession.js';
 import { ModelSetup } from '../src/model-setup/ModelSetupForm.js';
-import { renderApp, renderAt, stubFetch, type FetchCall } from './dom.js';
+import { OnboardingModelPage } from '../src/pages/OnboardingModelPage.js';
+import { SettingsModelPage } from '../src/pages/SettingsModelPage.js';
+import { inSettings, inShell, renderAt, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { memberSession } from './fixtures.js';
+
+const renderPageAt = (path: string) =>
+    renderPage(path, [
+        { path: 'onboarding/model', element: <OnboardingModelPage /> },
+        // Where Continue leads (returnTo); only the pathname matters.
+        inShell(inSettings({ path: 'model', element: <SettingsModelPage /> }), { path: 'tasks', element: <div /> }),
+    ]);
 
 /**
  * What is saved survives a save the member did not change: a saved model the list does not name stays as "Other…"
@@ -142,7 +151,7 @@ describe('the adoption with the platform model on and an org key', () => {
 
     it('onboarding Continue sends the none intent: the route picks the platform model', async () => {
         const calls = board({ ...setup, org: { ...setup.org, agentType: null, model: null } });
-        renderApp('/onboarding/model?returnTo=%2Ftasks');
+        renderPageAt('/onboarding/model?returnTo=%2Ftasks');
         await screen.findByText('Bellows AI already has a model.');
         fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
         await waitFor(() => expect(putBody(calls)).toEqual(expected));
@@ -150,7 +159,7 @@ describe('the adoption with the platform model on and an org key', () => {
 
     it('Settings → Model Save sends the same none intent', async () => {
         const calls = board({ ...setup, org: { ...setup.org, agentType: null, model: null } });
-        renderApp('/settings/model');
+        renderPageAt('/settings/model');
         await screen.findByText('Bellows AI already has a model.');
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(putBody(calls)).toEqual(expected));

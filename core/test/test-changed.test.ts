@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /** The planner behind `npm run test:changed`; fixtures stand in for git, so nothing here spawns. */
@@ -341,6 +342,34 @@ describe('what the gate records of its selection', () => {
         const core = selectionOf(run(['core/src/a.ts']), 2, 'abc123');
         expect(core.mode).toBe('changed');
         expect(core.reason).toContain('core changed');
+    });
+});
+
+describe('what a changed web panel selects over the real tree', () => {
+    const ROOT = new URL('../../', import.meta.url).pathname;
+    const texts = Object.fromEntries(
+        readdirSync(`${ROOT}web`, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+            .map((entry) => `${entry.parentPath}/${entry.name}`.slice(ROOT.length))
+            .filter((file) => /^web\/(src|test)\//.test(file))
+            .map((file) => [file, readFileSync(`${ROOT}${file}`, 'utf8')])
+    );
+    const domSuites = Object.keys(texts).filter((file) => file.endsWith('.dom.test.tsx'));
+
+    it('selects the DOM suites of the pages rendering the panel, and no other', () => {
+        const selected = reverseImports(texts)(['web/src/components/JiraConnectionDialog.tsx']).filter((file) =>
+            file.endsWith('.dom.test.tsx')
+        );
+        // The suites mounting the page that renders it, and the suites that mount the whole app.
+        expect(selected.sort()).toEqual([
+            'web/test/auth.dom.test.tsx',
+            'web/test/integrations-catalog.dom.test.tsx',
+            'web/test/integrations-overview.dom.test.tsx',
+            'web/test/integrations-state-matrix.dom.test.tsx',
+            'web/test/navigation.dom.test.tsx',
+            'web/test/onboarding-steps.dom.test.tsx',
+        ]);
+        expect(domSuites.length).toBeGreaterThan(selected.length);
     });
 });
 
