@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { OCTET_STREAM_CONTENT_TYPE } from '@factory-ai/core';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import { buildApp } from '../src/app.js';
+import { buildJobFamilyApp } from './harness-job-family.js';
 import type { ArtifactStore, Manifest, ManifestInput } from '../src/artifacts/artifact-store.js';
 import type { StreamRef } from '../src/artifacts/keys.js';
 import type { JobArtifactScope, JobStore } from '../src/db/jobs/job-store-types.js';
@@ -90,7 +90,7 @@ async function boot(
     extra: Partial<JobStore> = {}
 ): Promise<FastifyInstance> {
     const config = testConfig();
-    const instance = await buildApp({
+    const instance = await buildJobFamilyApp({
         config,
         orgs: staticRegistry({ config, jobs: scopeOnlyStore(scope, extra), artifacts }),
     });
