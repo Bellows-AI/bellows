@@ -126,7 +126,7 @@ export function UnsavedChangesDialog({
                         {unsavedDialogTitle()}
                     </DialogTitle>
                     <p>{unsavedDialogBody(labels)}</p>
-                    <div className="unsaved-actions">
+                    <div className="unsaved-actions action-row">
                         <button ref={continueRef} type="button" className="chat-resume" onClick={onClose}>
                             Continue editing
                         </button>

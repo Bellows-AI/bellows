@@ -94,6 +94,28 @@ test('a first sign-in connects a provider, starts its first task from Ready and 
     const model = modelChip?.replace(/^Default model: /, '') ?? '';
     expect(model).toBe('claude-sonnet-e2e');
     await page.screenshot({ path: 'artifacts/ui/onboarding-provider-checked.png', fullPage: true });
+    // No footer label wraps, wide or phone-narrow: the hint wraps or drops above instead.
+    const wrappedFooter = () =>
+        page.locator('.wizard-actions').evaluate((row) =>
+            [...row.querySelectorAll<HTMLButtonElement>('button')]
+                .filter((button) => button.offsetParent !== null && button.textContent?.trim())
+                .filter((button) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(button);
+                    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+                })
+                .map((button) => button.textContent?.trim())
+        );
+    const viewport = page.viewportSize();
+    for (const size of [
+        { width: 1180, height: 900 },
+        { width: 360, height: 800 },
+    ]) {
+        await page.setViewportSize(size);
+        expect(await wrappedFooter(), `${size.width}px`).toEqual([]);
+    }
+    await page.screenshot({ path: 'artifacts/ui/onboarding-provider-footer-narrow.png', fullPage: true });
+    if (viewport) await page.setViewportSize(viewport);
     await page.getByRole('button', { name: 'Create and continue' }).click();
 
     await expect(page).toHaveURL(/\/onboarding\/tools\?returnTo=%2F$/, { timeout: 60_000 });

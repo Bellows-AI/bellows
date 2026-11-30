@@ -187,7 +187,7 @@ function SaveBar({
     onSave: () => void;
 }) {
     return (
-        <div className="skill-savebar">
+        <div className="skill-savebar action-row">
             {dirty ? <span className="settings-dirty">{UNSAVED_CHANGES_LABEL}</span> : null}
             <button type="button" disabled={busy} onClick={onLeave}>
                 {dirty ? 'Discard' : 'Cancel'}

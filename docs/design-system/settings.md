@@ -32,5 +32,6 @@ The settings area. `web/src/styles/regions/settings.css`; shared system:
 - A settings table reflows into `table-cards` at ≤640px rather than widening its scroll region;
   every cell names itself with `data-label`.
 - The settings column (`.settings-content`) is wide enough for a table row's tags to stay on one line at
-  desktop width, and an icon button or a tab count shares its label's line. `web/test/styles.test.ts`,
+  desktop width, and an icon button or a tab count shares its label's line; action rows use the shared
+  `action-row` primitive (`docs/design-system.md`). `web/test/styles.test.ts`,
   `e2e/notification-subscriptions.spec.ts`, `e2e/workspace.spec.ts` (no action wraps at 1024px).

@@ -121,7 +121,7 @@ function ExecutorLoader(props: LoaderProps) {
         return (
             <>
                 <StateNote state="error">{read.error}</StateNote>
-                <div className="picker-actions">
+                <div className="picker-actions action-row">
                     <button type="button" onClick={props.onClose}>
                         Cancel
                     </button>
@@ -142,7 +142,7 @@ function ExecutorLoader(props: LoaderProps) {
         return (
             <>
                 <StateNote state="error">“{editing.name}” no longer exists — refresh the page.</StateNote>
-                <div className="picker-actions">
+                <div className="picker-actions action-row">
                     <button type="button" className="primary" onClick={props.onClose}>
                         OK
                     </button>

@@ -4,8 +4,8 @@ import { StateNote } from '../components/StateNote.js';
 /**
  * A step's action row: Back (when the step has one), Skip for now (when it can be skipped) and the one primary action.
  * A busy or waiting primary is `aria-disabled`, never `disabled`, and the walk ignores a second press; `reason` is the
- * line under it that says what it waits for (`null` once it may run, absent for a primary that never waits; `ready` then takes its place). A failed
- * save is the shared alert above the row.
+ * primary's hidden description (screen readers only) that says what it waits for (`null` once it may run, absent for a
+ * primary that never waits; `ready` then takes its place). A failed save is the shared alert above the row.
  */
 export function SetupActions({
     back,
@@ -32,31 +32,29 @@ export function SetupActions({
     return (
         <>
             {error ? <StateNote state="error">{error}</StateNote> : null}
-            <div className="setup-actions">
+            <div className="setup-actions action-row">
                 {back ?? null}
                 {onSkip ? (
                     <button type="button" className="tertiary" aria-disabled={busy || undefined} onClick={onSkip}>
                         Skip for now
                     </button>
                 ) : null}
-                <div className="model-primary">
-                    <button
-                        type="button"
-                        className="primary"
-                        aria-disabled={waiting || undefined}
-                        aria-describedby={reason === undefined ? undefined : why}
-                        onClick={() => {
-                            if (!waiting) onPrimary();
-                        }}
-                    >
-                        {primary}
-                    </button>
-                    {reason === undefined ? null : (
-                        <p className="model-save-why" id={why}>
-                            {reason ?? ready}
-                        </p>
-                    )}
-                </div>
+                <button
+                    type="button"
+                    className="primary"
+                    aria-disabled={waiting || undefined}
+                    aria-describedby={reason === undefined ? undefined : why}
+                    onClick={() => {
+                        if (!waiting) onPrimary();
+                    }}
+                >
+                    {primary}
+                </button>
+                {reason === undefined ? null : (
+                    <span className="visually-hidden" id={why}>
+                        {reason ?? ready}
+                    </span>
+                )}
             </div>
         </>
     );

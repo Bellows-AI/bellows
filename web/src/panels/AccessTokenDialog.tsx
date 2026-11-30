@@ -127,7 +127,7 @@ export function AccessTokenDialog({
                                 ) : null}
                             </div>
                             {/* type="button" throughout: a submitting form would be blocked by form-action 'none'. */}
-                            <div className="picker-actions">
+                            <div className="picker-actions action-row">
                                 <button type="button" onClick={onCancel} disabled={busy}>
                                     Cancel
                                 </button>
@@ -163,7 +163,7 @@ export function AccessTokenDialog({
                                     {copied ? 'Copied' : 'Copy'}
                                 </button>
                             </div>
-                            <div className="picker-actions">
+                            <div className="picker-actions action-row">
                                 <button type="button" className="primary" onClick={onDone}>
                                     Done
                                 </button>

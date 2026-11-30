@@ -24,7 +24,7 @@ export function SettingsSaveActions({
     // Pristine means no bar at all; saving and error feedback live outside it, so they survive the unmount.
     if (!dirty && !saving) return null;
     return (
-        <div className="settings-actions">
+        <div className="settings-actions action-row">
             {dirty ? <span className="settings-dirty">{UNSAVED_CHANGES_LABEL}</span> : null}
             <button type="button" onClick={onCancel} disabled={!dirty || saving}>
                 Cancel

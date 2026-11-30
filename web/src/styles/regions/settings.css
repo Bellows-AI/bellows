@@ -308,7 +308,7 @@
     .picker-save-hint {
         color: var(--ink-muted);
         font-size: var(--text-sm);
-        margin: 0 auto 0 0;
+        margin: 0;
     }
 
     /* The Advanced JSON editor: a line-number gutter beside a transparent textarea laid exactly
@@ -629,8 +629,7 @@
         margin-right: auto;
     }
 
-    /* Action words never wrap (acceptance at 1024px): a button grows, its label stays whole. */
-    .settings-actions button,
+    /* A table cell's action word never wraps; action rows get this from .action-row. */
     .repo-table button {
         white-space: nowrap;
     }
@@ -1193,10 +1192,6 @@
         margin: 0;
     }
 
-    .env-savebar-actions button {
-        white-space: nowrap;
-    }
-
     .env-savebar-actions {
         align-items: center;
         display: flex;
@@ -1226,6 +1221,7 @@
 
         .env-savebar-actions .settings-dirty {
             font-size: var(--text-xs);
+            white-space: nowrap;
         }
 
         .env-row,
