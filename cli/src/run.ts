@@ -59,6 +59,8 @@ const LIST_LIMIT_MAX = 200;
 /** How long one wait holds for by default, and the longest single hold the board allows. */
 const WAIT_TOTAL_DEFAULT_S = 300;
 const WAIT_POLL_MAX_S = 60;
+/** The pause after a poll that ended with no verdict from the board, before the wait asks again. */
+const WAIT_NO_VERDICT_PAUSE_MS = 2_000;
 const MS_PER_SECOND = 1000;
 
 const JSON_FLAG = '--json';
@@ -262,8 +264,10 @@ function terminalOutcome(wait: JobWait): CommandResult['outcome'] {
  * The wait. Each poll is a settle long-poll the BOARD holds, and the board says why it returned:
  * `terminal` (the head's verdict is in), `parked` (an open workflow wait nothing here can move)
  * or `timeout` (the hold elapsed, thread still moving). Only a `timeout` is re-issued; nothing is
- * inferred from how long a poll took. No sleep anywhere — the holding happens server-side, and
- * the last poll asks only for what is left of the budget rather than the full cap.
+ * inferred from how long a poll took. The holding happens server-side, and the last poll asks only
+ * for what is left of the budget rather than the full cap. A poll that ends with no verdict (a
+ * proxy's page, no answer) is asked again after a short pause while the budget lasts; the budget
+ * ending on one is `unreachable`.
  */
 async function runWait(args: readonly string[], io: RunIo): Promise<CommandResult> {
     const parsed = parseOrUsage(() =>
@@ -283,11 +287,25 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
     const deadline = now() + total * MS_PER_SECOND;
     const client = boardFor(io, deadline);
     let last: JobWait | null = null;
+    // The last poll's no-verdict error, cleared by any answer: what the end of the budget reports.
+    let noVerdict: BoardError | null = null;
     for (;;) {
         const remainingMs = deadline - now();
         if (remainingMs <= 0) break;
         const hold = Math.min(WAIT_POLL_MAX_S, Math.ceil(remainingMs / MS_PER_SECOND));
-        last = await client.waitForJob(id, hold);
+        try {
+            last = await client.waitForJob(id, hold);
+        } catch (error) {
+            // A proxy's page or a dropped connection says nothing about the task: keep waiting
+            // within the budget. A coded refusal, a malformed answer or an interrupt ends it now.
+            if (!(error instanceof BoardError) || !isNoVerdict(error) || io.signal?.aborted) throw error;
+            noVerdict = error;
+            const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());
+            if (pauseMs > 0) await (io.sleep ?? realClock.sleep)(pauseMs, io.signal);
+            if (io.signal?.aborted) throw error;
+            continue;
+        }
+        noVerdict = null;
         if (last.result === 'terminal') {
             return {
                 outcome: terminalOutcome(last),
@@ -305,6 +323,7 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
             };
         }
     }
+    if (noVerdict) throw noVerdict;
     return {
         outcome: OUTCOME.timeout,
         data: last
