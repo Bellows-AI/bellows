@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/run.js';
 import { USAGE } from '../src/usage.js';
-import { recordingBoard, ENV, json, NO_SETTINGS } from './harness.js';
+import { recordingBoard, ENV, json, NO_SETTINGS, steppingClock } from './harness.js';
 
 const job = (overrides: Record<string, unknown> = {}) => ({
     id: 'job-1',
@@ -60,15 +60,6 @@ function clockOf(...stamps: readonly number[]): () => number {
         const stamp = stamps[read++];
         if (stamp === undefined) throw new Error(`the clock was read ${read} times, ${stamps.length} stamps given`);
         return stamp;
-    };
-}
-
-/** A clock that advances `stepMs` on every read — for loops whose read count is not the point. */
-function steppingClock(stepMs: number): () => number {
-    let now = 0;
-    return () => {
-        now += stepMs;
-        return now;
     };
 }
 

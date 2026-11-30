@@ -76,3 +76,12 @@ export async function runCli(
     const code = await run(argv, b.io);
     return { code, out: b.out.join(''), err: b.err.join(''), sent: b.sent };
 }
+
+/** A clock that advances `stepMs` on every read — for loops whose read count is not the point. */
+export function steppingClock(stepMs: number): () => number {
+    let now = 0;
+    return () => {
+        now += stepMs;
+        return now;
+    };
+}
