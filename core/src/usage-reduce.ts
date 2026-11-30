@@ -12,7 +12,7 @@ import {
     partitionByRange,
 } from './token-contributions.js';
 import { type Destination, type Timeline, assignContribution, buildTimeline } from './usage-segments.js';
-import { canonicalTask, resolveOwnership, sessionKeyId } from './usage-ownership.js';
+import { canonicalTask, groupBy, resolveOwnership, sessionKeyId } from './usage-ownership.js';
 import {
     type DiagnosticBucket,
     type ExecutionEvidence,
@@ -120,7 +120,11 @@ function buildBlock(items: readonly Item[], extras: readonly Extra[], endsAfterN
     const assignedItems: Item[] = [];
     for (const item of items) {
         if (item.dest.kind === 'run') assignedItems.push(item);
-        else reasons.set(item.dest.reason, [...(reasons.get(item.dest.reason) ?? []), item]);
+        else {
+            const group = reasons.get(item.dest.reason);
+            if (group) group.push(item);
+            else reasons.set(item.dest.reason, [item]);
+        }
     }
     const keys = new Set(items.map((i) => i.keyId));
     const unlocated = extras.filter((e) => e.c.kind === 'unlocated').map((e) => e.c);
@@ -299,15 +303,6 @@ function account(input: UsageInput, opts: UsageOptions): Account {
     return out;
 }
 
-function runsOf(board: readonly ExecutionEvidence[], taskId: string): Map<string, ExecutionEvidence[]> {
-    const runs = new Map<string, ExecutionEvidence[]>();
-    for (const e of board) {
-        if (canonicalTask(e) !== taskId) continue;
-        runs.set(e.jobId, [...(runs.get(e.jobId) ?? []), e]);
-    }
-    return runs;
-}
-
 function runUsage(
     jobId: string,
     rows: readonly ExecutionEvidence[],
@@ -334,15 +329,42 @@ function runUsage(
     };
 }
 
-function taskView(acc: Account, taskId: string, includeIdleRuns: boolean, endsAfterNow: boolean): TaskUsage {
-    const items = acc.items.filter((i) => i.taskId === taskId);
-    const extras = acc.extras.filter((e) => e.taskId === taskId);
-    const rowsByRun = runsOf(acc.board, taskId);
-    const assigned = new Map<string, Item[]>();
-    for (const item of items) {
-        if (item.dest.kind !== 'run') continue;
-        assigned.set(item.dest.jobId, [...(assigned.get(item.dest.jobId) ?? []), item]);
+/** Each task's items, extras and runs, grouped once per call: what every task view reads instead of re-filtering. */
+interface TaskIndex {
+    items: Map<string, Item[]>;
+    extras: Map<string, Extra[]>;
+    runs: Map<string, Map<string, ExecutionEvidence[]>>;
+}
+
+function indexByTask(acc: Account): TaskIndex {
+    const items = groupBy(
+        acc.items.filter((i) => i.taskId !== null),
+        (i) => i.taskId as string
+    );
+    const extras = groupBy(
+        acc.extras.filter((e) => e.taskId !== null),
+        (e) => e.taskId as string
+    );
+    const runs = new Map<string, Map<string, ExecutionEvidence[]>>();
+    for (const [taskId, rows] of groupBy(acc.board, canonicalTask)) {
+        runs.set(
+            taskId,
+            groupBy(rows, (e) => e.jobId)
+        );
     }
+    return { items, extras, runs };
+}
+
+const isKnownTask = (index: TaskIndex, taskId: string): boolean => index.runs.has(taskId) || index.items.has(taskId);
+
+function taskView(index: TaskIndex, taskId: string, includeIdleRuns: boolean, endsAfterNow: boolean): TaskUsage {
+    const items = index.items.get(taskId) ?? [];
+    const extras = index.extras.get(taskId) ?? [];
+    const rowsByRun = index.runs.get(taskId) ?? new Map<string, ExecutionEvidence[]>();
+    const assigned = groupBy(
+        items.filter((i) => i.dest.kind === 'run'),
+        (i) => (i.dest as { jobId: string }).jobId
+    );
     const jobIds = includeIdleRuns ? [...rowsByRun.keys()] : [...assigned.keys()];
     const runs = jobIds
         .filter((id) => rowsByRun.has(id))
@@ -361,11 +383,7 @@ function taskView(acc: Account, taskId: string, includeIdleRuns: boolean, endsAf
 
 function series(items: readonly Item[], granularity: 'day' | 'week', now: Date): UsageReport['series'] {
     if (items.length === 0) return [];
-    const buckets = new Map<string, Item[]>();
-    for (const item of items) {
-        const start = bucketStartOf(item.c.observedAt as string, granularity);
-        buckets.set(start, [...(buckets.get(start) ?? []), item]);
-    }
+    const buckets = groupBy(items, (item) => bucketStartOf(item.c.observedAt as string, granularity));
     const starts = [...buckets.keys()].sort(compareText);
     const stepDays = granularity === 'day' ? 1 : WEEK_DAYS;
     const current = bucketStartOf(now.toISOString(), granularity);
@@ -390,6 +408,7 @@ function series(items: readonly Item[], granularity: 'day' | 'week', now: Date):
 
 export function reduceUsage(input: UsageInput, opts: UsageOptions): UsageReport {
     const acc = account(input, opts);
+    const index = indexByTask(acc);
     const rangeEndsAfterNow = opts.range !== null && epochMs(opts.range.to) > opts.now.getTime();
     const taskIds = [
         ...new Set([...acc.items, ...acc.extras].map((i) => i.taskId).filter((t): t is string => t !== null)),
@@ -404,7 +423,7 @@ export function reduceUsage(input: UsageInput, opts: UsageOptions): UsageReport 
     );
     return {
         eligible: buildBlock(acc.items, acc.extras, rangeEndsAfterNow),
-        tasks: taskIds.map((id) => taskView(acc, id, false, rangeEndsAfterNow)),
+        tasks: taskIds.map((id) => taskView(index, id, false, rangeEndsAfterNow)),
         series: series(acc.items, opts.granularity ?? 'day', opts.now),
         diagnostics: {
             sessionsWithoutHook: withoutHook.size,
@@ -414,14 +433,12 @@ export function reduceUsage(input: UsageInput, opts: UsageOptions): UsageReport 
     };
 }
 
-const isKnownTask = (acc: Account, taskId: string): boolean =>
-    acc.board.some((e) => canonicalTask(e) === taskId) || acc.items.some((i) => i.taskId === taskId);
-
 /** All-time usage of one canonical task, reviews folded in, every known run listed. Null when no evidence names it. */
 export function taskUsageOf(input: UsageInput, taskId: string, now: Date): TaskUsage | null {
     const acc = account(input, { range: null, now });
-    if (!isKnownTask(acc, taskId)) return null;
-    return taskView(acc, taskId, true, false);
+    const index = indexByTask(acc);
+    if (!isKnownTask(index, taskId)) return null;
+    return taskView(index, taskId, true, false);
 }
 
 /**
@@ -435,10 +452,11 @@ export function batchUsageOf(
     now: Date
 ): { tasks: Map<string, TaskUsage | null>; total: UsageBlock } {
     const acc = account(input, { range: null, now });
+    const index = indexByTask(acc);
     const wanted = new Set(taskIds);
     const tasks = new Map<string, TaskUsage | null>();
     for (const id of wanted) {
-        tasks.set(id, isKnownTask(acc, id) ? taskView(acc, id, true, false) : null);
+        tasks.set(id, isKnownTask(index, id) ? taskView(index, id, true, false) : null);
     }
     const inBatch = (taskId: string | null): boolean => taskId !== null && wanted.has(taskId);
     return {
