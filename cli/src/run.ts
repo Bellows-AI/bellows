@@ -118,14 +118,17 @@ function boardFor(io: RunIo, deadlineAt?: number): BoardClient {
 }
 
 /** The one positional every action command takes, and nothing else. */
-function onlyId(args: readonly string[], verb: string, options: Record<string, { type: 'boolean' }> = {}) {
+function onlyId(args: readonly string[], verb: string, options: Record<string, { type: 'boolean' | 'string' }> = {}) {
     const parsed = parseOrUsage(() =>
         parseArgs({ args: [...args], allowPositionals: true, options: { ...JSON_OPTION, ...options } })
     );
     if (parsed.positionals.length !== 1) {
         throw new UsageError(`${verb} needs exactly one job id\n\n${USAGE}`);
     }
-    return { id: parsed.positionals[0]!, values: parsed.values as { json?: boolean; yes?: boolean; force?: boolean } };
+    return {
+        id: parsed.positionals[0]!,
+        values: parsed.values as { json?: boolean; force?: boolean; timeout?: string; 'idempotency-key'?: string },
+    };
 }
 
 /** A command that did what it was asked: the board's payload, and its one-line rendering. */
@@ -243,21 +246,11 @@ function waitData(id: string, wait: JobWait, budgetSeconds: number) {
 
 /** How a terminal head's verdict ends the command — the run's own verdict, nothing downstream of it. */
 function terminalOutcome(wait: JobWait): CommandResult['outcome'] {
-    switch (wait.headStatus) {
-        case 'succeeded':
-            return OUTCOME.succeeded;
-        case 'failed':
-        case 'dead':
-            return OUTCOME.failed;
-        case 'stopped':
-            return OUTCOME.cancelled;
-        default:
-            throw new BoardError(
-                `the board settled a wait on a head in status "${wait.headStatus}"`,
-                HTTP_OK,
-                MALFORMED_RESPONSE_CODE
-            );
-    }
+    const status = wait.headStatus;
+    if (status === 'succeeded') return OUTCOME.succeeded;
+    if (status === 'failed' || status === 'dead') return OUTCOME.failed;
+    if (status === 'stopped') return OUTCOME.cancelled;
+    throw new BoardError(`the board settled a wait on a head in status "${status}"`, HTTP_OK, MALFORMED_RESPONSE_CODE);
 }
 
 /**
@@ -270,18 +263,8 @@ function terminalOutcome(wait: JobWait): CommandResult['outcome'] {
  * ending on one is `unreachable`.
  */
 async function runWait(args: readonly string[], io: RunIo): Promise<CommandResult> {
-    const parsed = parseOrUsage(() =>
-        parseArgs({
-            args: [...args],
-            allowPositionals: true,
-            options: { ...JSON_OPTION, timeout: { type: 'string' } },
-        })
-    );
-    if (parsed.positionals.length !== 1) {
-        throw new UsageError('wait needs exactly one job id\n\n' + USAGE);
-    }
-    const id = parsed.positionals[0]!;
-    const total = parseWaitTimeout(parsed.values.timeout);
+    const { id, values } = onlyId(args, 'wait', { timeout: { type: 'string' } });
+    const total = parseWaitTimeout(values.timeout);
     const now = io.now ?? Date.now;
     // The client shares the wait's deadline, so its attempts and backoff cannot outlive the budget.
     const deadline = now() + total * MS_PER_SECOND;
@@ -296,32 +279,12 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
         try {
             last = await client.waitForJob(id, hold);
         } catch (error) {
-            // A proxy's page or a dropped connection says nothing about the task: keep waiting
-            // within the budget. A coded refusal, a malformed answer or an interrupt ends it now.
-            if (!(error instanceof BoardError) || !isNoVerdict(error) || io.signal?.aborted) throw error;
-            noVerdict = error;
-            const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());
-            if (pauseMs > 0) await (io.sleep ?? realClock.sleep)(pauseMs, io.signal);
-            if (io.signal?.aborted) throw error;
+            noVerdict = await recoverNoVerdict(error, deadline, now, io);
             continue;
         }
         noVerdict = null;
-        if (last.result === 'terminal') {
-            return {
-                outcome: terminalOutcome(last),
-                data: waitData(id, last, total),
-                stdout: `${renderJobLine(last.job)}\n`,
-            };
-        }
-        if (last.result === 'parked') {
-            return {
-                outcome: OUTCOME.needsAttention,
-                data: waitData(id, last, total),
-                stderr:
-                    `${last.headStatus}, parked on a workflow wait (${last.waitReason ?? 'unnamed'}): ${id}\n` +
-                    `the task's head run is ${last.headJobId}; nothing a wait does moves a parked thread\n`,
-            };
-        }
+        const settled = settledResult(id, last, total);
+        if (settled) return settled;
     }
     if (noVerdict) throw noVerdict;
     return {
@@ -331,6 +294,36 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
             : { result: 'timeout', runId: id, budgetSeconds: total, taskId: null, headRunId: null },
         stderr: `still ${last?.headStatus ?? 'unsettled'} after ${total}s: ${id}\n`,
     };
+}
+
+/**
+ * A poll that ended with no verdict from the board: a proxy's page or a dropped connection says
+ * nothing about the task, so the wait keeps asking within its budget — pausing `WAIT_NO_VERDICT_PAUSE_MS`
+ * (capped by what is left) between such polls. A coded refusal, a malformed answer or an interrupt
+ * ends the wait at once; so does an interrupt that lands during the pause.
+ */
+async function recoverNoVerdict(error: unknown, deadline: number, now: () => number, io: RunIo): Promise<BoardError> {
+    if (!(error instanceof BoardError) || !isNoVerdict(error) || io.signal?.aborted) throw error;
+    const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());
+    if (pauseMs > 0) await (io.sleep ?? realClock.sleep)(pauseMs, io.signal);
+    if (io.signal?.aborted) throw error;
+    return error;
+}
+
+/** How a settled wait ends the command, or null while the board says the thread is still moving. */
+function settledResult(id: string, wait: JobWait, total: number): CommandResult | null {
+    if (wait.result === 'timeout') return null;
+    const data = waitData(id, wait, total);
+    if (wait.result === 'parked') {
+        return {
+            outcome: OUTCOME.needsAttention,
+            data,
+            stderr:
+                `${wait.headStatus}, parked on a workflow wait (${wait.waitReason ?? 'unnamed'}): ${id}\n` +
+                `the task's head run is ${wait.headJobId}; nothing a wait does moves a parked thread\n`,
+        };
+    }
+    return { outcome: terminalOutcome(wait), data, stdout: `${renderJobLine(wait.job)}\n` };
 }
 
 async function runFollowUp(args: readonly string[], io: RunIo): Promise<CommandResult> {
@@ -359,14 +352,9 @@ async function runFollowUp(args: readonly string[], io: RunIo): Promise<CommandR
 }
 
 async function runRetry(args: readonly string[], io: RunIo): Promise<CommandResult> {
-    const parsed = parseOrUsage(() =>
-        parseArgs({ args: [...args], allowPositionals: true, options: { ...JSON_OPTION, ...IDEMPOTENCY_KEY_OPTION } })
-    );
-    if (parsed.positionals.length !== 1) {
-        throw new UsageError(`retry needs exactly one job id\n\n${USAGE}`);
-    }
-    const key = parsed.values['idempotency-key'];
-    const created = await recoverable(() => boardFor(io).retry(parsed.positionals[0]!, key), key);
+    const { id, values } = onlyId(args, 'retry', IDEMPOTENCY_KEY_OPTION);
+    const key = values['idempotency-key'];
+    const created = await recoverable(() => boardFor(io).retry(id, key), key);
     return createdResult(created);
 }
 
