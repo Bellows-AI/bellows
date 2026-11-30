@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { json, refusal, runCli } from './harness.js';
+import { json, refusal, runCli, steppingClock } from './harness.js';
 
 const BATCH = '11111111-1111-4111-8111-111111111111';
 const CONNECTION = '3f2b6c1e-0000-4000-8000-000000000001';
@@ -151,11 +151,13 @@ describe('a transient proxy answer that outlasts the read retries', () => {
     it.each([502, 503, 504, 500])('job wait on a %i exits 7 as unreachable, without the HTML body', async (status) => {
         const answer = () => new Response(PROXY_PAGE, { status, headers: { 'content-type': 'text/html' } });
 
-        const human = await runCli(['job', 'wait', 'job-1', '--timeout', '3000'], answer);
+        const human = await runCli(['job', 'wait', 'job-1', '--timeout', '60'], answer, { now: steppingClock(1000) });
         expect(human.code).toBe(7);
         expect(human.err).not.toContain('<');
 
-        const machine = await runCli(['job', 'wait', 'job-1', '--timeout', '3000', '--json'], answer);
+        const machine = await runCli(['job', 'wait', 'job-1', '--timeout', '60', '--json'], answer, {
+            now: steppingClock(1000),
+        });
         expect(machine.code).toBe(7);
         const envelope = JSON.parse(machine.out);
         expect(envelope).toMatchObject({ ok: false, outcome: 'unreachable', exitCode: 7 });

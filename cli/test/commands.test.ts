@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/run.js';
 import { USAGE } from '../src/usage.js';
-import { recordingBoard, ENV, json, NO_SETTINGS } from './harness.js';
+import { recordingBoard, ENV, json, NO_SETTINGS, steppingClock } from './harness.js';
 
 const job = (overrides: Record<string, unknown> = {}) => ({
     id: 'job-1',
@@ -770,13 +770,52 @@ describe('--json on every outcome', () => {
         expect(calls.map((call) => call.method)).toEqual(['GET']);
     });
 
-    it('ends a wait unreachable, not timed out, when a poll ends on a proxy 503 and FACTORY_READ_RETRIES is 0', async () => {
-        const { out, io } = harness({ ...ENV, FACTORY_READ_RETRIES: '0' }, () => new Response('down', { status: 503 }));
+    it('ends a wait unreachable after its budget when every poll ends on a proxy 503', async () => {
+        const { out, calls, io } = harness(
+            { ...ENV, FACTORY_READ_RETRIES: '0' },
+            () => new Response('down', { status: 503 }),
+            steppingClock(1000)
+        );
 
-        const code = await run(['job', 'wait', 'job-1', '--json'], io);
+        const code = await run(['job', 'wait', 'job-1', '--timeout', '60', '--json'], io);
 
         expect(code).toBe(7);
         expect(JSON.parse(out.join(''))).toMatchObject({ outcome: 'unreachable', error: { status: 503 } });
+        expect(calls.length).toBeGreaterThan(1);
+    });
+
+    it('keeps waiting through a proxy 502 that outlasts the read retries and ends on the terminal row', async () => {
+        const { out, calls, io } = harness(
+            { ...ENV, FACTORY_READ_RETRIES: '0' },
+            (index) =>
+                index === 0 ? new Response('<html>bad gateway</html>', { status: 502 }) : json(waitBody('terminal')),
+            steppingClock(1000)
+        );
+
+        const code = await run(['job', 'wait', 'job-1', '--timeout', '60', '--json'], io);
+
+        expect(code).toBe(0);
+        expect(JSON.parse(out.join(''))).toMatchObject({ ok: true });
+        expect(calls).toHaveLength(2);
+    });
+
+    it('ends a wait interrupted during its own pause after a no-verdict poll, with no further poll', async () => {
+        const controller = new AbortController();
+        const { out, calls, io } = harness(
+            { ...ENV, FACTORY_READ_RETRIES: '0' },
+            () => new Response('down', { status: 503 }),
+            steppingClock(1000)
+        );
+
+        const code = await run(['job', 'wait', 'job-1', '--timeout', '60', '--json'], {
+            ...io,
+            signal: controller.signal,
+            sleep: async () => controller.abort(),
+        });
+
+        expect(code).toBe(130);
+        expect(JSON.parse(out.join(''))).toMatchObject({ outcome: 'interrupted' });
+        expect(calls.map((call) => call.method)).toEqual(['GET']);
     });
 
     it('ends a wait on the terminal row when a 502 inside the read retries is followed by it', async () => {
