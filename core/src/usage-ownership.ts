@@ -15,7 +15,7 @@ export const sessionKeyId = (agent: string, sessionId: string): string => JSON.s
 export const canonicalTask = (e: Pick<ExecutionEvidence, 'requestingRootJobId' | 'rootJobId'>): string =>
     e.requestingRootJobId ?? e.rootJobId;
 
-function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
+export function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
     const out = new Map<string, T[]>();
     for (const row of rows) {
         const key = keyOf(row);
