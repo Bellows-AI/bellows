@@ -122,7 +122,10 @@ RUN case "$TARGETARCH" in amd64) sha="$GH_SHA256_amd64" ;; arm64) sha="$GH_SHA25
 # platform package (@anthropic-ai/claude-code-linux-x64). `.exe` is the package's name for it on
 # every platform; the file is an ELF. Unlike opencode below, only the one platform package
 # resolves, so there is no second copy to delete.
-ARG CLAUDE_CODE_VERSION=2.1.287
+# The CLI ships built-in plugins (seen first on this bump to 2.1.333), all enabled. The
+# enabledPlugins of managed-settings.json turns every one off, and test.sh's `no plugin installed`
+# check fails when a new one appears.
+ARG CLAUDE_CODE_VERSION=2.1.333
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && npm cache clean --force
 

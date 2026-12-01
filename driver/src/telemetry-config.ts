@@ -73,6 +73,16 @@ export function claudeManagedSettings(endpoint: string): string {
             CLAUDE_CODE_SHELL: TOOL_SHELL,
             SHELL: TOOL_SHELL,
         },
+        // The CLI's built-in plugins (seen first on 2.1.333) all start enabled; a headless run keeps none of
+        // them, so the runner behaves as it did before they existed.
+        enabledPlugins: {
+            'cc-plugin-agents-md@builtin': false,
+            'cc-plugin-plugin-authoring@builtin': false,
+            'cc-plugin-privacy@builtin': false,
+            'cc-plugin-sec-default@builtin': false,
+            'cc-plugin-telemetry@builtin': false,
+            'cc-plugin-verbs@builtin': false,
+        },
         // A headless run's permission prompt ends in a deny; these routine commands must not ask.
         // Auto mode is pinned, never left to the CLI's default: a session that came up in default
         // mode had every command outside this list denied (runner-plan.ts passes the flag too).
