@@ -123,7 +123,7 @@ RUN apt-get update \
 # The `opencode --version` is the guard, not a smoke test: if a future npm ever resolves the
 # baseline package into the hardlink instead, this build fails here rather than shipping an image
 # whose CLI is missing. docker/opencode-executor/test.sh asserts the directory stays gone.
-ARG OPENCODE_VERSION=1.18.34
+ARG OPENCODE_VERSION=1.19.6
 RUN npm install -g opencode-ai@${OPENCODE_VERSION} \
     && rm -rf /usr/local/lib/node_modules/opencode-ai/node_modules/opencode-linux-x64-baseline \
     && opencode --version \
