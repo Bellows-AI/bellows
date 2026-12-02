@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -70,5 +70,30 @@ describe('the factory-fix skill', () => {
         expect(overlay).toContain('npm run test:jobs -- --changed origin/main');
         expect(overlay).toContain('A failed lane is not rerun to find its cause');
         expect(read('docker/skills/factory-fix/SKILL.md')).toContain('`<repo root>/.claude/factory-fix.md`');
+    });
+
+    it('the marketplace serves factory-fix from docker/skills with its three agents', () => {
+        const marketplace = JSON.parse(read('.claude-plugin/marketplace.json'));
+        const entry = marketplace.plugins.find((plugin: { name: string }) => plugin.name === 'factory-fix');
+        expect(entry.source).toEqual('./docker/skills');
+        expect(entry.strict).toEqual(false);
+        expect(entry.skills).toEqual(['./factory-fix']);
+        expect(entry.agents).toEqual([
+            './factory-fix/agents/fix-planner.md',
+            './factory-fix/agents/implementer.md',
+            './factory-fix/agents/reviewer.md',
+        ]);
+        for (const p of [...entry.skills, ...entry.agents]) {
+            expect(existsSync(new URL(`../../docker/skills/${p.slice(2)}`, import.meta.url))).toBe(true);
+        }
+    });
+
+    it('this repository enables factory-fix from its own marketplace', () => {
+        const settings = JSON.parse(read('.claude/settings.json'));
+        expect(settings.extraKnownMarketplaces['factory-ai'].source).toEqual({
+            source: 'github',
+            repo: 'Bellows-AI/bellows',
+        });
+        expect(settings.enabledPlugins['factory-fix@factory-ai']).toEqual(true);
     });
 });
