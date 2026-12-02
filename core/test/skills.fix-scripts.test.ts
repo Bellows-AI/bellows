@@ -119,7 +119,6 @@ describe('the fix skills', () => {
     });
 
     it('iterate on the focused suite and run the full suite once, as the ship gate', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
         expect(overlay()).toContain('`sh HEAVY npx vitest run --changed $BASE`');
         expect(overlay()).toContain('The full `npm test` runs once, as the Phase 5 gate');
         expect(codex()).toContain('re-run the focused suite');
@@ -132,7 +131,9 @@ describe('the fix skills', () => {
         expect(overlay()).toContain('`sh HEAVY npm run test:changed -- HEAD`');
         expect(fix).toContain('**Fresh runner images before the first slice that needs them.**');
         expect(overlay()).toContain('`npx vitest run --project <pkg>`');
-        expect(readFileSync(new URL('../../.claude/skills/ui-fix/SKILL.md', import.meta.url), 'utf8')).toContain('`npm run test:changed`');
+        expect(readFileSync(new URL('../../.claude/skills/ui-fix/SKILL.md', import.meta.url), 'utf8')).toContain(
+            '`npm run test:changed`'
+        );
         expect(readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8')).toContain('npm run test:changed ');
     });
 
@@ -164,7 +165,6 @@ describe('the fix skills', () => {
     });
 
     it('rerun a failed lane only after a reproducing test or an environmental verdict', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
         expect(overlay()).toContain('**A failed lane is not rerun to find its cause.**');
         expect(overlay()).toContain('The same case failing twice is never environmental: reproduce it.');
     });
