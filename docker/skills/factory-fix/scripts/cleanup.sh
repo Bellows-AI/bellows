@@ -4,7 +4,7 @@
 # of its worktrees (<repo>-fix-<N> or <repo>-fix-<N>-<suffix>), and test-leaked orphans. The
 # worktrees and branches stay — they hold the PR. Prints each removal; exits 1 if any failed.
 #
-#   sh cleanup.sh <issue-tag>     # an issue number (4242) or a lowercase tracker key (eng-12)
+#   sh cleanup.sh <issue-tag>     # run from the repository's main checkout
 set -u
 
 n="${1:-}"
@@ -16,7 +16,7 @@ echo "$n" | grep -qE '^([0-9]+|[a-z][a-z0-9]*-[0-9]+)$' || {
 }
 tag="fix$n"
 named() { grep -E "^$tag(-|\$)"; }
-root="$(cd "$(dirname "$0")/../../.." && pwd)"
+root="$(pwd)"
 failed=0
 run() {
     echo "cleanup: $*"

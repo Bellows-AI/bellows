@@ -21,8 +21,9 @@ import { afterEach, describe, expect, it } from 'vitest';
  */
 
 const skill = fileURLToPath(new URL('../../.claude/skills/fix/', import.meta.url));
-const HEAVY = join(skill, 'heavy.sh');
-const CLEANUP = join(skill, 'cleanup.sh');
+const scripts = fileURLToPath(new URL('../../docker/skills/factory-fix/scripts/', import.meta.url));
+const HEAVY = join(scripts, 'heavy.sh');
+const CLEANUP = join(scripts, 'cleanup.sh');
 const codex = () => readFileSync(join(skill, 'blocks/review-codex.md'), 'utf8');
 
 const dirs: string[] = [];
@@ -98,8 +99,8 @@ const deadPid = () => spawnSync('true').pid!;
 describe('the fix skills', () => {
     it('route heavy commands and cleanup through these scripts', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        expect(fix).toContain('`<root>/.claude/skills/fix/heavy.sh`');
-        expect(fix).toContain('`<root>/.claude/skills/fix/cleanup.sh`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/cleanup.sh`');
         expect(fix).toContain('`sh CLEANUP <N>` run');
         expect(codex()).toContain('`sh HEAVY codex exec');
     });
@@ -415,6 +416,15 @@ describe('cleanup.sh', () => {
     it('refuses anything but an issue number or a lowercase tracker key', () => {
         for (const arg of [[], ['fix4242'], ['ENG-12'], ['eng'], ['eng-12-x'], ['4242\nx']])
             expect(spawnSync('sh', [CLEANUP, ...arg]).status, String(arg)).toBe(2);
+    });
+
+    it('resolves the repository root from its working directory', () => {
+        const dir = scratch();
+        mkdirSync(join(dir, 'scripts'));
+        writeFileSync(join(dir, 'scripts/kind-cluster.sh'), '#!/bin/sh\nexit 0', { mode: 0o755 });
+        const { env } = fakes(dir, join(dir, 'repo-fix-4242'), '4242');
+        const run = spawnSync('sh', [CLEANUP, '4242'], { cwd: dir, env, encoding: 'utf8' });
+        expect(run.stdout).toContain(`cleanup: sh ${join(dir, 'scripts/kind-cluster.sh')} delete fix4242`);
     });
 
     it.each(['4242', 'eng-42'])(

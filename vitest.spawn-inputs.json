@@ -40,9 +40,10 @@
         "scripts/release.sh"
     ],
     "core/test/skills.fix-scripts.test.ts": [
-        ".claude/agents/implementer.md",
+        ".claude/factory-fix.md",
         ".claude/skills/fix/",
-        "AGENTS.md"
+        "AGENTS.md",
+        "docker/skills/factory-fix/"
     ],
     "core/test/test-changed.git.test.ts": [
         "scripts/*",

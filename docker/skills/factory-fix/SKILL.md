@@ -12,6 +12,13 @@ without pausing for approval at each step. The task's objective, the repo's own 
 the board's policy come first; use the steps that fit and skip the ones that do not. It stops for
 exactly two things: an infrastructure blocker it cannot fix, and a genuine contradiction (Step 7).
 
+## Files
+
+| File | Read where |
+| --- | --- |
+| `/usr/local/share/factory-skills/factory-fix/scripts/heavy.sh` | LOCAL only |
+| `/usr/local/share/factory-skills/factory-fix/scripts/cleanup.sh` | LOCAL only |
+
 **The order is a suggestion, not a graph.** Go back whenever the evidence says so — a red gate, a
 review finding, a ticket comment you missed, a wrong module — and redo the steps that revision
 invalidates. Evidence from before a revision (a green gate, a clean review) does not carry over:

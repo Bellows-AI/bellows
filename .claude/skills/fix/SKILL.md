@@ -27,8 +27,10 @@ Two blocks plug into the phases below; a skill that wraps this one names its own
 
 Several fix runs share one host, and unqueued suites saturate it until tests time out. Two scripts
 beside this file prevent that; call them by absolute path from the main checkout — HEAVY is
-`<root>/.claude/skills/fix/heavy.sh`, CLEANUP is `<root>/.claude/skills/fix/cleanup.sh`. These rules
-cover every command this skill names below.
+`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`, CLEANUP is
+`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/cleanup.sh`. These rules
+cover every command this skill names below. Run CLEANUP with the main checkout as the working
+directory.
 
 - Heavy commands run as `sh HEAVY <command>`: `npm test`, `npm run typecheck`, `npm run build`, a
   directory-wide `npx vitest run <dir>`, `npx vitest run --changed`, `npm run test:changed`, `docker build`, `make runners`
