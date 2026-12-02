@@ -71,6 +71,29 @@ describe('appliedExecutorConfig', () => {
         });
     });
 
+    it('declares a 32000-token output default for an OpenAI-compatible model', () => {
+        const applied = appliedExecutorConfig({ ...CUSTOM, own: {} });
+        const model = (applied as { provider: { custom: { models: Record<string, unknown> } } }).provider.custom.models[
+            'local-a'
+        ];
+        expect((model as { limit: unknown }).limit).toEqual({ context: 200000, output: 32000 });
+    });
+
+    it('lets the profile’s own limit for the connection’s model win over the default', () => {
+        const withLimit = (limit: Record<string, number>) => ({
+            provider: { custom: { models: { 'local-a': { limit } } } },
+        });
+        const modelOf = (applied: unknown) =>
+            (applied as { provider: { custom: { models: Record<string, unknown> } } }).provider.custom.models['local-a'];
+        expect(modelOf(appliedExecutorConfig({ ...CUSTOM, own: withLimit({ context: 1000000, output: 65536 }) }))).toEqual({
+            name: 'local-a',
+            tool_call: true,
+            limit: { context: 1000000, output: 65536 },
+        });
+        const partial = modelOf(appliedExecutorConfig({ ...CUSTOM, own: withLimit({ output: 65536 }) }));
+        expect((partial as { limit: unknown }).limit).toEqual({ context: 200000, output: 65536 });
+    });
+
     it('generates nothing for a key when the executor has no connection', () => {
         expect(
             appliedExecutorConfig({ ...CLAUDE, provider: null, connectionName: null, own: { env: { A: 'b' } } })
@@ -95,6 +118,12 @@ describe('ownExecutorKeys', () => {
         }
         const applied = appliedExecutorConfig({ ...OPENCODE_FIELDS, own: opencodeOwn });
         expect(ownExecutorKeys(applied, OPENCODE_FIELDS)).toEqual(opencodeOwn);
+    });
+
+    it('keeps an own limit on save and never stores the generated default', () => {
+        const own = { provider: { custom: { models: { 'local-a': { limit: { context: 1000000, output: 65536 } } } } } };
+        expect(ownExecutorKeys(appliedExecutorConfig({ ...CUSTOM, own }), CUSTOM)).toEqual(own);
+        expect(ownExecutorKeys(appliedExecutorConfig({ ...CUSTOM, own: {} }), CUSTOM)).toEqual({});
     });
 });
 
