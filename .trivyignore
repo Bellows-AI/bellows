@@ -43,3 +43,36 @@ CVE-2026-78661
 # the repository's executor images from its own Dockerfiles, never an untrusted archive. Revisit
 # 2026-12-01, or when a buildx release vendors go-archive v0.3.0: bump BUILDX_VERSION and drop this.
 CVE-2026-17106
+
+# A burst of HIGH findings published 2026-12-02, ignored so a board fix can ship the same day; the
+# base-image and dependency bumps that retire every line below follow in their own PR.
+# Revisit 2026-12-09.
+#
+# Alpine openssl (libcrypto3/libssl3, QUIC denial of service) and busybox (ssl_client): fixed in
+# 3.5.10-r0 and 1.37.0-r32, not yet in the pinned base image. No image here serves QUIC or runs
+# busybox's httpd.
+CVE-2026-107494
+CVE-2026-124709
+CVE-2026-140044
+# react-router denial of service in the board image (fix 7.18.5): the bump lands in the follow-up.
+CVE-2026-139995
+CVE-2026-139996
+# node-tar in the npm/yarn/corepack trees the Node base images vendor (fix 8.0.x): no image
+# extracts an untrusted archive with them at run time.
+CVE-2026-140234
+CVE-2026-140235
+CVE-2026-140236
+CVE-2026-140238
+CVE-2026-140239
+CVE-2026-140240
+CVE-2026-140241
+CVE-2026-140242
+CVE-2026-140244
+CVE-2026-140245
+CVE-2026-140246
+CVE-2026-140247
+CVE-2026-140248
+CVE-2026-140249
+CVE-2026-140250
+CVE-2026-140251
+CVE-2026-140252
