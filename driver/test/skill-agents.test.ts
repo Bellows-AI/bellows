@@ -65,6 +65,7 @@ describe('skill-agents', () => {
 
     it('hiding factory-fix removes only its own links', () => {
         bakeSource();
+        expect(run('').status).toBe(0); // the state after R1.S1: the three links exist
         writeFileSync(join(agents, 'mine.md'), 'the thread wrote this\n');
         symlinkSync('/elsewhere/x', join(agents, 'other.md'));
         const got = run('factory-jira,factory-fix');
@@ -96,6 +97,7 @@ describe('skill-agents', () => {
     });
 
     it('links nothing when the source dir is absent', () => {
+        rmSync(src, { recursive: true, force: true });
         const got = run('');
         expect(got.status).toBe(0);
         expect(readdirSync(agents)).toEqual([]);
