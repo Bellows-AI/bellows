@@ -84,8 +84,12 @@ describe('appliedExecutorConfig', () => {
             provider: { custom: { models: { 'local-a': { limit } } } },
         });
         const modelOf = (applied: unknown) =>
-            (applied as { provider: { custom: { models: Record<string, unknown> } } }).provider.custom.models['local-a'];
-        expect(modelOf(appliedExecutorConfig({ ...CUSTOM, own: withLimit({ context: 1000000, output: 65536 }) }))).toEqual({
+            (applied as { provider: { custom: { models: Record<string, unknown> } } }).provider.custom.models[
+                'local-a'
+            ];
+        expect(
+            modelOf(appliedExecutorConfig({ ...CUSTOM, own: withLimit({ context: 1000000, output: 65536 }) }))
+        ).toEqual({
             name: 'local-a',
             tool_call: true,
             limit: { context: 1000000, output: 65536 },

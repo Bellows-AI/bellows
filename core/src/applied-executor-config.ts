@@ -150,7 +150,8 @@ function generatedOver(own: Config, fields: AppliedFields): Config {
     const block = mergeOver(ownProvider, generated.block);
     const name = fields.provider === 'openai-compatible' ? customModelName(fields.model) : null;
     const limit = name ? ownModelLimit(ownProvider, name) : {};
-    const withLimit = name && Object.keys(limit).length > 0 ? mergeOver(block, { models: { [name]: { limit } } }) : block;
+    const withLimit =
+        name && Object.keys(limit).length > 0 ? mergeOver(block, { models: { [name]: { limit } } }) : block;
     return { provider: { ...providers, [generated.id]: withLimit } };
 }
 
@@ -172,7 +173,11 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     if (!name) return own;
     const limit = ownModelLimit(own, name);
     const models = asRecord(own.models);
-    return withPruned(own, 'models', Object.keys(limit).length > 0 ? { ...models, [name]: { limit } } : withoutKey(models, name));
+    return withPruned(
+        own,
+        'models',
+        Object.keys(limit).length > 0 ? { ...models, [name]: { limit } } : withoutKey(models, name)
+    );
 }
 
 /** A key the member pasted and the secret store holds (a saved row's marker): their own, kept; the generated slot wins at claim. */
