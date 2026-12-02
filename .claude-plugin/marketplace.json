@@ -1,5 +1,5 @@
 {
-    "name": "factory-ai",
+    "name": "bellows-ai",
     "description": "Plugins for the Factory Stats dashboard, which correlates AI coding-agent usage with pull request outcomes.",
     "owner": {
         "name": "Factory Stats"

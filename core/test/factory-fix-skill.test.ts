@@ -90,10 +90,10 @@ describe('the factory-fix skill', () => {
 
     it('this repository enables factory-fix from its own marketplace', () => {
         const settings = JSON.parse(read('.claude/settings.json'));
-        expect(settings.extraKnownMarketplaces['factory-ai'].source).toEqual({
+        expect(settings.extraKnownMarketplaces['bellows-ai'].source).toEqual({
             source: 'github',
             repo: 'Bellows-AI/bellows',
         });
-        expect(settings.enabledPlugins['factory-fix@factory-ai']).toEqual(true);
+        expect(settings.enabledPlugins['factory-fix@bellows-ai']).toEqual(true);
     });
 });

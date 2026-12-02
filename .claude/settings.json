@@ -15,7 +15,7 @@
         "OTEL_LOG_TOOL_DETAILS": "0"
     },
     "extraKnownMarketplaces": {
-        "factory-ai": { "source": { "source": "github", "repo": "Bellows-AI/bellows" } }
+        "bellows-ai": { "source": { "source": "github", "repo": "Bellows-AI/bellows" } }
     },
-    "enabledPlugins": { "factory-fix@factory-ai": true }
+    "enabledPlugins": { "factory-fix@bellows-ai": true }
 }

@@ -30,9 +30,11 @@ it and this file disagree.
 
 ## Files
 
-Every file below ships at `/usr/local/share/factory-skills/factory-fix/<path>` — where a Bellows
-task reads it — and is LOCAL: local.md uses them; a Bellows task needs none unless its repo's
-overlay routes to one.
+FILES is where this skill's files live: `/usr/local/share/factory-skills/factory-fix` in a Bellows
+task, `${CLAUDE_PLUGIN_ROOT}/factory-fix` on a developer machine (the image path below does not
+exist there). The table names each file by its Bellows-task path; on a developer machine read the
+same `<path>` under `${CLAUDE_PLUGIN_ROOT}/factory-fix`. Every file is LOCAL: local.md uses them; a
+Bellows task needs none unless its repo's overlay routes to one.
 
 | File | Read where |
 | --- | --- |
@@ -51,9 +53,9 @@ overlay routes to one.
 ## Repo overlay
 
 `<repo root>/.claude/factory-fix.md`, when it exists, names this repository's commands and rules;
-it wins over discovered ones. An overlay may name `sh HEAVY <command>`; that means
-`sh /usr/local/share/factory-skills/factory-fix/scripts/heavy.sh <command>` — a LOCAL helper a
-Bellows task runs by this absolute path.
+it wins over discovered ones. An overlay may name `sh HEAVY <command>`; HEAVY is a LOCAL helper:
+- LOCAL, developer machine: `${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`
+- LOCAL helper in a Bellows task: `/usr/local/share/factory-skills/factory-fix/scripts/heavy.sh`
 
 ## Practices — read first
 

@@ -5,6 +5,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -424,7 +425,10 @@ describe('cleanup.sh', () => {
         writeFileSync(join(dir, 'scripts/kind-cluster.sh'), '#!/bin/sh\nexit 0', { mode: 0o755 });
         const { env } = fakes(dir, join(dir, 'repo-fix-4242'), '4242');
         const run = spawnSync('sh', [CLEANUP, '4242'], { cwd: dir, env, encoding: 'utf8' });
-        expect(run.stdout).toContain(`cleanup: sh ${join(dir, 'scripts/kind-cluster.sh')} delete fix4242`);
+        // The script reads its root from the working directory, which a symlinked tmpdir (macOS /tmp) resolves.
+        expect(run.stdout).toContain(
+            `cleanup: sh ${join(realpathSync(dir), 'scripts/kind-cluster.sh')} delete fix4242`
+        );
     });
 
     it.each(['4242', 'eng-42'])(
