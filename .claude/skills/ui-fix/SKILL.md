@@ -5,7 +5,7 @@ description: Fix a UI defect in the Factory dashboard end to end — reproduce i
 
 # Fix a UI defect end to end
 
-Fix the UI defect given as a GitHub issue or described in chat. The flow mirrors the [`fix`](../fix/SKILL.md)
+Fix the UI defect given as a GitHub issue or described in chat. The flow mirrors the `factory-fix` skill (`docker/skills/factory-fix/local.md`)
 skill — worktree, TDD, review gate, PR — with two additions: the reproduction is driven by what the
 page shows, and nothing ships until Playwright has verified the fix in a real browser.
 
@@ -25,7 +25,7 @@ page shows, and nothing ships until Playwright has verified the fix in a real br
 
 ## Phase 1 — Worktree and baseline
 
-Run the `fix` skill's Phase 1 verbatim: sibling worktree off the default branch, branch
+Run `factory-fix`'s local Phase 1 (`docker/skills/factory-fix/local.md`) verbatim: sibling worktree off the default branch, branch
 `fix/<issue-number>-<slug>`, `cp -cR node_modules`, copy gitignored local files (`.env` and the
 like), and `npm test` proving the tree runs — all inside it from here on. The Factory task exception
 (current branch already `factory/<uuid>` → the worktree exists, never switch branches) carries over

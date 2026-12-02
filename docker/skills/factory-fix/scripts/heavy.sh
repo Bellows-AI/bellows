@@ -3,7 +3,7 @@
 # saturating one machine.
 #
 #   sh heavy.sh <command> [args...]               # takes 1 of FACTORY_HEAVY_SLOTS (default 2)
-#   sh heavy.sh --exclusive <command> [args...]   # takes every slot: fixed ports, kind, test:jobs
+#   sh heavy.sh --exclusive <command> [args...]   # takes every slot: fixed ports, clusters, lanes
 #
 # State lives in FACTORY_HEAVY_DIR (default ~/.cache/factory-heavy): one file per held slot, its
 # first field the holder pid, changed only under the mkdir mutex. A slot whose holder died is

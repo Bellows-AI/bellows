@@ -16,9 +16,12 @@ const scripts = Object.keys((JSON.parse(read('package.json')) as { scripts: Reco
 describe('the release skill', () => {
     it('is named after its directory and hands work to skills that exist', () => {
         expect(skill).toMatch(/^---\nname: release\n/);
-        for (const sibling of ['fix', 'batch-control']) {
+        for (const [sibling, path] of [
+            ['factory-fix', 'docker/skills/factory-fix/SKILL.md'],
+            ['batch-control', '.claude/skills/batch-control/SKILL.md'],
+        ] as const) {
             expect(skill).toContain(`\`${sibling}\``);
-            expect(existsSync(new URL(`.claude/skills/${sibling}/SKILL.md`, root))).toBe(true);
+            expect(existsSync(new URL(path, root)), path).toBe(true);
         }
     });
 

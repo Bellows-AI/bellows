@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements one commit of a plan in a given worktree, test first, and returns a short status. Spawned by the fix skill and by implement-project, one per commit, never a fork.
+description: Implements one commit of a plan in a given worktree, test first, and returns a short status. Spawned by the factory-fix skill, one per commit, never a fork.
 tools: Read, Edit, Write, Bash, Grep, Glob
 model: opus
 ---
