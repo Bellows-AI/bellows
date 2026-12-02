@@ -499,6 +499,9 @@
         "driver/test/fixtures/scripts-support.ts",
         "scripts/"
     ],
+    "driver/test/skill-agents.test.ts": [
+        "docker/executor-common/skill-agents.cjs"
+    ],
     "driver/test/skill-inputs.test.ts": [
         ".claude/skills/",
         "driver/src/",
