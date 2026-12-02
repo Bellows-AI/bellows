@@ -43,7 +43,8 @@
         ".claude/factory-fix.md",
         ".claude/skills/ui-fix/SKILL.md",
         "AGENTS.md",
-        "docker/skills/factory-fix/"
+        "docker/skills/factory-fix/",
+        "scripts/"
     ],
     "core/test/test-changed.git.test.ts": [
         "scripts/*",
