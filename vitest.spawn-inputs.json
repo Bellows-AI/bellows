@@ -41,7 +41,7 @@
     ],
     "core/test/skills.fix-scripts.test.ts": [
         ".claude/factory-fix.md",
-        ".claude/skills/fix/",
+        ".claude/skills/ui-fix/SKILL.md",
         "AGENTS.md",
         "docker/skills/factory-fix/"
     ],

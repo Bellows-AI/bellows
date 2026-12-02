@@ -1,9 +1,9 @@
----
-name: fix
-description: Fix a GitHub issue end-to-end in an isolated git worktree — fetch with gh, plan with the fix-planner subagent, TDD implementation, review loop with the reviewer subagent, commit, push, open PR, then wait for GitHub review and address every comment in a bounded loop. Trigger phrases: "/fix", "fix this issue", "fix the GitHub issue", "work on issue #N".
----
+# factory-fix — developer machine
 
-# Fix a GitHub issue end-to-end
+Read after SKILL.md when `command -v factory-gate` fails. Where this file and SKILL.md disagree,
+this file wins. The implementer follows SKILL.md's TDD practice.
+
+FILES is `${CLAUDE_PLUGIN_ROOT}/factory-fix`.
 
 Fix the issue given as the argument. Run all seven phases in order, autonomously — do not
 pause for approval between phases; stop only when genuinely blocked (see the stop conditions in
@@ -16,12 +16,15 @@ main checkout.
 
 Two blocks plug into the phases below; a skill that wraps this one names its own.
 
-- **Issue source** — default `<root>/.claude/skills/fix/blocks/source-github.md`. It defines the
+- **Issue source** — `${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/linear.md` when the argument
+  matches `[A-Z][A-Z0-9]*-[0-9]+` or is a `linear.app` URL, else
+  `${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/github.md`. It defines the
   argument it takes, REF (how prose, briefs and the PR name the issue), `<N>` (the tag every name
   below carries: worktree, branch, `fix<N>` resources, CLEANUP), and the steps this skill calls by
   name: **Fetch**, **Close line**, **File a follow-up**, **After the PR**.
-- **Reviewer** — default: the `reviewer` subagent of Phase 4. A review block
-  (`<root>/.claude/skills/fix/blocks/review-codex.md`) adds to and replaces phases as it states.
+- **Reviewer** — `review-codex.md` when `command -v codex && codex login status` exits 0, else the
+  `factory-fix:reviewer` agent of Phase 4. A review block
+  (`${CLAUDE_PLUGIN_ROOT}/factory-fix/review-codex.md`) adds to and replaces phases as it states.
 
 ## Heavy commands and cleanup
 
@@ -32,24 +35,9 @@ beside this file prevent that; call them by absolute path from the main checkout
 cover every command this skill names below. Run CLEANUP with the main checkout as the working
 directory.
 
-- Heavy commands run as `sh HEAVY <command>`: `npm test`, `npm run typecheck`, `npm run build`, a
-  directory-wide `npx vitest run <dir>`, `npx vitest run --changed`, `npm run test:changed`, `docker build`, `make runners`
-  and `codex exec`. A
-  single-file `npx vitest run <path>` and `npm run lint:changed` run bare.
-- Lanes with fixed ports or project names run as `sh HEAVY --exclusive <command>`:
-  `npm run test:jobs`, `npm run test:k8s`, `npm run verify:ui`.
-- `test:jobs` lanes: iterate and check a PR with `npm run test:jobs -- --changed origin/main` (or
-  `--phase a,b` for a hand-picked pair); it prints the phases it chose and why, and runs the full lane
-  itself when a shared file changed. The full default `npm run test:jobs` runs once at the end of a PR
-  series and on `main`, not per PR. Within one slice no lane runs between commits; a runtime or
-  protocol slice runs its covering `test:jobs --phase` once, before review. The kind lane
-  (`test:k8s --cluster`) runs once at the end of a series, never per slice.
-- **A failed lane is not rerun to find its cause.** After `test:jobs`, `test:k8s` or `verify:ui`
-  fails, that lane runs again only once the plan file records one of two things. Either a test
-  outside the lane that reproduces the failure — red before the fix, green after (Phase 3, RED) —
-  or an environmental verdict quoting its evidence (exit 137/143, `fork: Resource temporarily
-  unavailable`, an out-of-memory kill, host load far above the core count), which allows one rerun.
-  The same case failing twice is never environmental: reproduce it.
+The repository's commands for this step — full or focused tests, typecheck, lint and format — from
+the overlay, else AGENTS.md / CLAUDE.md.
+
 - **Gate evidence names what it ran on.** Every suite, gate and lane result you record carries the
   commit sha it ran on, and a lane's also the runner image id with its build time. A result from
   another commit, or from an image built before that commit, does not count. A check that something
@@ -76,8 +64,9 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
 
 - **Read narrowly, suites to disk, wait in one call.** Locate with `git grep -n` and read at most
   ~150 lines, never `cat` a whole source file or doc to look for something, and never re-read a range already in context unless it changed; run every suite to a log and read only the verdict and the failures; wait for a
-  background command or `Monitor` once, never in a loop of sleeps or status checks. The
-  `implementer` agent (`.claude/agents/implementer.md`) carries these rules; any other agent you
+  background command or `Monitor` once, never in a loop of sleeps or status checks.   The
+  `factory-fix:implementer` agent (`${CLAUDE_PLUGIN_ROOT}/factory-fix/agents/implementer.md`)
+  carries these rules; any other agent you
   spawn gets them copied into its brief.
 - **One implementer per commit, in sequence.** Implementation stays in this conversation by
   default. When the plan spans several commits and you delegate them, spawn one agent per commit:
@@ -90,7 +79,7 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
   stack of plan, amendments and reviews for the agent to reconcile; the acceptance tests and the
   command that verifies them; where it writes its notes. Its return, under 200 words, says which of
   implemented, committed (sha), verified (command and exit code), blocked or interrupted it is.
-- **Implementers are fresh `implementer` agents, never forks.** A fork starts with this whole conversation.
+- **Implementers are fresh `factory-fix:implementer` agents, never forks.** A fork starts with this whole conversation.
   A review round's fixes go back to the implementer that wrote the commit, by `SendMessage` with
   the findings file's path. Only a stuck or lost implementer is replaced, by a fresh agent briefed
   with the findings file and its handoff.
@@ -131,16 +120,15 @@ thread's pull request build on.
    the main checkout when possible (`cp -cR <root>/node_modules <worktree>/node_modules` — APFS
    copy-on-write, near-instant), falling back to `npm install`. Copy any gitignored local files
    the toolchain needs too (`.env` and the like).
-4. Prove the worktree can actually run tests before moving on: `npm run build -w core`, then one
-   file, `npx vitest run core/test/core-index.test.ts`. The full suite waits for the Phase 5 gate.
+4. Prove the worktree runs tests with one single-file test command the repository names.
 5. Record the worktree path as WORKTREE. From now on every command runs with WORKTREE as its
    working directory — absolute path, never a relative `cd`.
 
-## Phase 2 — Plan (fix-planner subagent)
+## Phase 2 — Plan (factory-fix:fix-planner subagent)
 
 - Gather context: AGENTS.md and the docs file covering the area the issue concerns, read from
   WORKTREE.
-- Spawn the `fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
+- Spawn the `factory-fix:fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
   the repository root is WORKTREE and its plan path is PLAN=`<scratchpad>/plan-<N>.md`. It writes
   the plan there and returns under 200 words: root cause, blockers, design forks, the path (a
   planner that cannot write returns the plan, and you write it to PLAN). Trust
@@ -165,70 +153,43 @@ thread's pull request build on.
   is irreversible or outward-facing (data loss, publishing, deleting shared resources), which
   still asks. An ambiguity in the issue itself stays a `BLOCKER`.
 - **Hazard check before the first review round.** Check the plan's Hazards section against the
-  fix-planner's list (every hazard line in its output format) and amend gaps yourself, so review
+  `factory-fix:fix-planner`'s list (every hazard line in its output format) and amend gaps yourself, so review
   rounds spend themselves on new problems, not on classes the list already names. Do the same on
   the diff before the first Phase 4 round.
 
 ## Phase 3 — Implement, TDD
 
-The suite commands here are the focused suite (below) and `npm run typecheck`. Single file:
-`npx vitest run <path>`. The full `npm test` runs once, as the Phase 5 gate — never per iteration.
+The repository's commands for this step — full or focused tests, typecheck, lint and format — from
+the overlay, else AGENTS.md / CLAUDE.md.
 
 **Focused suite** — every test the change can reach, run from WORKTREE with
 BASE=`git merge-base HEAD origin/<default-branch>`:
 
-`sh HEAVY npm run test:changed -- $BASE` runs all three of the following in one go: it builds core
-when `core/src` changed, and maps a changed non-TypeScript file to the suites that name it. Spawn-tier
-suites (`vitest.spawn-tests.json`) run only when a file they import or name changed. To iterate on
-one package, `npx vitest run --project <pkg>`.
-
-- `sh HEAVY npx vitest run --changed $BASE` — each test file whose import graph reaches a file
-  changed since BASE, uncommitted work included.
-- The diff touches `core/src`: `npm run build -w core`, then also
-  `sh HEAVY npx vitest run server/test web/test` — they import `@factory-ai/core` from
-  `core/dist`, which the graph does not follow back to `core/src`.
 - The diff touches a file tests read by path rather than import (docs, `.sh`, `.sql`,
   `driver/src/scripts/*`, `charts/`, skills): also each test that names it,
   `git grep -l <basename> -- '*/test/*' e2e`.
 
-**Per slice, the slice's own reach; per issue, the branch's.** In a series of slice commits, each
-slice runs `sh HEAVY npm run test:changed -- HEAD` — the same mapping, limited to that slice's
-uncommitted work — plus `npm run typecheck`, `npm run lint:changed` and the slice's own lane or
-`test:db` when the plan names one. The branch-wide `sh HEAVY npm run test:changed -- $BASE` runs
-once per issue, after the last slice and before the first review round. A one-commit fix runs the
+**Per slice, the slice's own reach; per issue, the branch's.** A one-commit fix runs the
 branch-wide form only.
 
-**Fresh runner images before the first slice that needs them.** When the plan touches `docker/`,
-`driver/src/scripts/` or anything a lane copies into a runner image, run `sh HEAVY make runners`
-in WORKTREE before the first slice that runs `test:jobs` or `test:k8s --cluster`, and again after
-a merge of the default branch that changed those paths. A lane against an image built before the
-commit it tests is not evidence.
-
-Style is enforced by biome — run `npm run lint:changed` before
-committing (only the files the branch touched, at low CPU priority; never the whole-repo
-`npm run lint`, which CI runs), and `npm run lint:changed -- --write` (or `npm run format` for pure
-format drift) to settle what it flags.
+**Fresh runner images before the first slice that needs them.** A lane against an image built
+before the commit it tests is not evidence.
 
 In order:
 
 1. RED: write a test that reproduces the issue. Run it (in WORKTREE) and confirm it FAILS for the
    expected reason — a setup error is not a red. Prefer an integration test — the real modules
    together, only the outermost boundary faked, timers compressed — over a slow real lane: it
-   runs in seconds, so it is where the fix is prototyped and debugged. A failure a lane
-   (`test:jobs`, `test:k8s`) reports is reproduced this way before the lane runs again; the lane
-   only confirms the fix.
+   runs in seconds, so it is where the fix is prototyped and debugged.
 2. GREEN: write the minimum implementation that makes it pass. No features beyond the issue, no
    speculative abstractions.
-3. Run the focused suite plus `npm run typecheck` (in a slice series, the per-slice form above). If
+3. If
    existing tests break, fix them before proceeding — never delete or skip a test to get green. Never weaken one either without asking
    the user first: an assertion made conditional, a looser threshold, excused cases or seeds, a
    longer timeout so it passes. An agent that needs it stops and reports instead. Telling the user
    after a merge is not asking.
 4. Tests must be isolated from each other and never hardcode database ids or environment-specific
    values.
-
-Build coupling to remember: `server` and `web` resolve `@factory-ai/core` to `core/dist` — if
-type errors point into core, run `npm run build -w core` before hunting source bugs.
 
 ## Phase 4 — Review loop (max 10 rounds)
 
@@ -238,7 +199,7 @@ For each round, up to 10 (autonomous runs included):
    uncommitted changes staged first into a temp view if needed — the reviewer must see everything
    you changed).
 2. Write the diff to `<scratchpad>/diff-<N>-r<round>.patch` — never into this conversation — and
-   spawn the `reviewer` subagent (task tool) with: that path, the issue title and body, and a
+   spawn the `factory-fix:reviewer` subagent (task tool) with: that path, the issue title and body, and a
    one-paragraph summary of the approach.
 3. Triage its findings:
    - Blockers (bugs, broken error handling, missing coverage for the change, security issues):
@@ -265,8 +226,6 @@ Pre-flight (all inside WORKTREE):
   run — revert it; never mix it into the PR.
 - `git log --oneline -10` — match the repo's existing commit message style.
 - Stage only the files your change touched. Never commit secrets, keys, or .env files.
-- The gate: the full `sh HEAVY npm test`, `npm run typecheck` and `npm run lint:changed`, once,
-  here. A failure is fixed and the gate re-run before anything is committed.
 
 Then:
 
@@ -280,12 +239,10 @@ Then:
    - Merge, never rebase: Phase 6 keeps appending commits to a public branch, and a merge commit
      never needs the forbidden force-push.
    - On conflict, resolve each hunk to the correct combined result — never a blanket
-     `--ours`/`--theirs`. In files your change did not touch, take the default branch's side;
-     where it touched the same lines as the fix, combine both intents (re-read the issue and the
-     planner output if the intent is unclear — that is a stop condition, not a guess).
-   - After every merge that brought commits in — clean, fast-forward or conflict-resolved —
-     re-run the full gate: `npm test`, `npm run typecheck` and `npm run lint:changed`.
-   - Record the pre-merge commit (`git rev-parse HEAD`) before each merge.
+      `--ours`/`--theirs`. In files your change did not touch, take the default branch's side;
+      where it touched the same lines as the fix, combine both intents (re-read the issue and the
+      planner output if the intent is unclear — that is a stop condition, not a guess).
+    - Record the pre-merge commit (`git rev-parse HEAD`) before each merge.
    - If conflict resolution fails while the merge is still in progress, run `git merge --abort`,
      fetch again (the default branch may have moved under you), and spend the second attempt.
      `git merge --abort` only aborts a merge in progress; it does not undo a completed one.
@@ -309,8 +266,8 @@ worktree whose PR is open.
 
 ## Phase 6 — Wait for CI and human review (max 5 rounds)
 
-This repo runs CI on every PR to `main` (`.github/workflows/ci.yml`: `validate` and `test-db`);
-no review bots are installed, so never wait for bot comments. One round = one wait, one fetch, one
+Learn the repository's CI jobs and review setup (bots, required reviewers) from the overlay, else
+from `gh pr checks` and the PR's past reviews. One round = one wait, one fetch, one
 address cycle; loop until the checks are green and no unaddressed human comments remain:
 
 1. Wait for the checks in one call: `gh pr checks <PR_NUMBER> --watch > <log> 2>&1` with
@@ -321,18 +278,15 @@ address cycle; loop until the checks are green and no unaddressed human comments
    line-level comments: `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`. Read the review
    summary bodies too, not just the line comments — a "Request changes" verdict is ground for
    another round even with no line comments. No comments is a finished loop, not a reason to wait.
-2. Address the **line-level comments** by invoking the **`github-review-fix`** skill on this PR.
-   It owns every mechanical step through to verifying each reply landed; the conversation keeps
-   only its ambiguity gate (next step).
+2. Address every **line-level comment** whose thread's last reply is not yours: fix it with the
+   full Phase 3 discipline, then reply in its thread —
+   `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments/<comment_id>/replies -f body="✅ Fixed in <sha> — <what changed and why>"`.
+   After pushing, re-fetch the line comments and confirm each reply landed; re-post any missing one.
 3. Handle what the skill hands back, and what it does not cover:
    - A comment that is ambiguous or contradicts the code, the issue, or another comment → its
      ambiguity gate: STOP and ask the user. Never invent a resolution.
-   - **PR-level comments and review-summary bodies** (the skill covers line comments only): judge
-     each point yourself. Fix what is real with the full Phase 3 discipline — RED test first,
-     minimal fix, the focused suite + `npm run typecheck` + `npm run lint:changed` — and run one Phase 4
-     reviewer round on the new diff before pushing.
 4. Every addressed comment gets a reply saying what was fixed and how — never a bare
-   "fixed in <sha>". github-review-fix posts its own; for the ones you handled:
+   "fixed in <sha>". For the ones you handled:
    `gh pr comment <PR_NUMBER> --body "✅ Fixed in <sha> — <what changed and why>"`. Each push
    re-triggers CI — return to step 1 for the next round.
 

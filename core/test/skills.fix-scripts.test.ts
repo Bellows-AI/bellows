@@ -20,11 +20,12 @@ import { afterEach, describe, expect, it } from 'vitest';
  * processes; docker, kind and git are fakes on PATH that log their argv.
  */
 
-const skill = fileURLToPath(new URL('../../.claude/skills/fix/', import.meta.url));
+const skill = fileURLToPath(new URL('../../docker/skills/factory-fix/', import.meta.url));
 const scripts = fileURLToPath(new URL('../../docker/skills/factory-fix/scripts/', import.meta.url));
 const HEAVY = join(scripts, 'heavy.sh');
 const CLEANUP = join(scripts, 'cleanup.sh');
-const codex = () => readFileSync(join(skill, 'blocks/review-codex.md'), 'utf8');
+const overlay = () => readFileSync(new URL('../../.claude/factory-fix.md', import.meta.url), 'utf8');
+const codex = () => readFileSync(join(skill, 'review-codex.md'), 'utf8');
 
 const dirs: string[] = [];
 const children: ChildProcess[] = [];
@@ -98,7 +99,7 @@ const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
     it('route heavy commands and cleanup through these scripts', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`');
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/cleanup.sh`');
         expect(fix).toContain('`sh CLEANUP <N>` run');
@@ -106,57 +107,56 @@ describe('the fix skills', () => {
     });
 
     it('plug an issue source and a reviewer into one workflow', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        const github = readFileSync(join(skill, 'blocks/source-github.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const github = readFileSync(join(skill, 'sources/github.md'), 'utf8');
         for (const step of ['**Fetch**', '**Close line**', '**File a follow-up**', '**After the PR**']) {
             expect(fix).toContain(step);
             expect(github).toContain(step);
         }
         expect(github).toContain('`Fixes #<N>`');
-        const local = readFileSync(join(skill, '../fix-local/SKILL.md'), 'utf8');
-        expect(local).toContain('`<repo root>/.claude/skills/fix/blocks/source-github.md`');
-        expect(local).toContain('`<repo root>/.claude/skills/fix/blocks/review-codex.md`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/github.md`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/review-codex.md`');
     });
 
     it('iterate on the focused suite and run the full suite once, as the ship gate', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        expect(fix).toContain('`sh HEAVY npx vitest run --changed $BASE`');
-        expect(fix).toContain('The full `npm test` runs once, as the Phase 5 gate');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        expect(overlay()).toContain('`sh HEAVY npx vitest run --changed $BASE`');
+        expect(overlay()).toContain('The full `npm test` runs once, as the Phase 5 gate');
         expect(codex()).toContain('re-run the focused suite');
     });
 
     it('iterate on test:changed or one project, in AGENTS.md and both fix skills', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        expect(fix).toContain('`sh HEAVY npm run test:changed -- $BASE`');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        expect(overlay()).toContain('`sh HEAVY npm run test:changed -- $BASE`');
         expect(fix).toContain("**Per slice, the slice's own reach; per issue, the branch's.**");
-        expect(fix).toContain('`sh HEAVY npm run test:changed -- HEAD`');
+        expect(overlay()).toContain('`sh HEAVY npm run test:changed -- HEAD`');
         expect(fix).toContain('**Fresh runner images before the first slice that needs them.**');
-        expect(fix).toContain('`npx vitest run --project <pkg>`');
-        expect(readFileSync(join(skill, '../ui-fix/SKILL.md'), 'utf8')).toContain('`npm run test:changed`');
-        expect(readFileSync(join(skill, '../../../AGENTS.md'), 'utf8')).toContain('npm run test:changed ');
+        expect(overlay()).toContain('`npx vitest run --project <pkg>`');
+        expect(readFileSync(new URL('../../.claude/skills/ui-fix/SKILL.md', import.meta.url), 'utf8')).toContain('`npm run test:changed`');
+        expect(readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8')).toContain('npm run test:changed ');
     });
 
     it('fix a review finding by its class, sweep accepted classes and defer out-of-path defects', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
         expect(fix).toContain('**Fix the class, not the line.**');
         expect(fix).toContain('`deferred: <ref>`');
         expect(fix).toContain("The cap is the user's to raise, never the run's.");
         expect(codex()).toContain('the sweep block');
         expect(codex()).toContain('No major issue means the round passes.');
         expect(codex()).toContain('only a major defect counts as a blocker');
-        expect(readFileSync(join(skill, '../../agents/fix-planner.md'), 'utf8')).toContain('- **Hazards**:');
+        expect(readFileSync(join(skill, 'agents/fix-planner.md'), 'utf8')).toContain('- **Hazards**:');
     });
 
     it('bound context: narrow reads, logs on disk, one wait, one implementer per commit, no context cap', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        const implementer = readFileSync(join(skill, '../../agents/implementer.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const implementer = readFileSync(join(skill, 'agents/implementer.md'), 'utf8');
         expect(fix).toContain('**Read narrowly, suites to disk, wait in one call.**');
-        expect(fix).toContain('.claude/agents/implementer.md');
+        expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/factory-fix/agents/implementer.md');
         expect(implementer).toContain('**Read narrowly.**');
         expect(implementer).toContain('**Suite output stays on disk.**');
         expect(implementer).toContain('**Wait in one call.**');
         expect(fix).toContain('never two agents on the same\n  commit or tree');
-        expect(fix).toContain('**Implementers are fresh `implementer` agents, never forks.**');
+        expect(fix).toContain('**Implementers are fresh `factory-fix:implementer` agents, never forks.**');
         // A context cap made agents stop mid-task and lose what a handoff note did not carry.
         expect(fix).not.toContain('tokens of context.**');
         expect(fix).toContain('`<scratchpad>/diff-<N>-r<round>.patch`');
@@ -164,13 +164,13 @@ describe('the fix skills', () => {
     });
 
     it('rerun a failed lane only after a reproducing test or an environmental verdict', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        expect(fix).toContain('**A failed lane is not rerun to find its cause.**');
-        expect(fix).toContain('The same case failing twice is never environmental: reproduce it.');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        expect(overlay()).toContain('**A failed lane is not rerun to find its cause.**');
+        expect(overlay()).toContain('The same case failing twice is never environmental: reproduce it.');
     });
 
     it('brief agents with one spec, keep plans on disk, revise them, and hand off only a stuck agent', () => {
-        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
         for (const rule of [
             '**Brief contract.**',
             '**Handoff notes only for a stuck agent.**',
@@ -185,7 +185,7 @@ describe('the fix skills', () => {
             expect(fix).toContain(rule);
         expect(fix).not.toMatch(/~150 turns|~200K tokens/);
         expect(fix).not.toMatch(/CodeRabbit|Greptile/);
-        const planner = readFileSync(join(skill, '../../agents/fix-planner.md'), 'utf8');
+        const planner = readFileSync(join(skill, 'agents/fix-planner.md'), 'utf8');
         expect(planner).toContain('tools: Read, Grep, Glob, Write');
         expect(planner).toContain('You write exactly one file: the plan path your brief names.');
         expect(codex()).toContain('The plan: read <PLAN, the plan file');
@@ -193,14 +193,14 @@ describe('the fix skills', () => {
     });
 
     it("count heavy.sh's host-kill rerun as the one environmental rerun", () => {
-        expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
+        expect(readFileSync(join(skill, 'local.md'), 'utf8')).toContain(
             'That rerun is the one an environmental verdict allows — a second failure is real.'
         );
     });
 
     it('schedule no model check-ins on background agents', () => {
         // A 20-minute tick woke a 250-520K-token conversation ~100 times a week to report nothing.
-        expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).not.toMatch(/send_later|every 20 minutes/);
+        expect(readFileSync(join(skill, 'local.md'), 'utf8')).not.toMatch(/send_later|every 20 minutes/);
     });
 });
 

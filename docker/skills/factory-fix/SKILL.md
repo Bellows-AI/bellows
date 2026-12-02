@@ -1,6 +1,6 @@
 ---
 name: factory-fix
-description: Optional playbook for fixing a backend bug end to end under TDD — pull the ticket, locate the module, build a test harness if the module has none, reproduce the bug with a failing test at the right layer, fix it, generalize the repro into the permanent suite, and publish the pull request through the driver. Use when asked to "fix the backend bug", "work ticket ABC-1234", "take this bug end to end", or when handed a bug ticket with no further instructions. Stack-agnostic: it discovers the test runner and commands from the repo. Not for frontend/browser bugs.
+description: Fix an issue end to end under TDD — fetch it, reproduce it with a failing test, fix, review, publish the PR and land it. Runs inside a Bellows task and on a developer machine as the factory-fix Claude Code plugin, where it adds a worktree, a planner, implementer and reviewer agents and a CI/review loop. Use when asked to "fix the bug", "fix this issue", "work ticket ABC-1234", or handed a ticket with no further instructions.
 metadata:
   requires-tools: git
 ---
@@ -12,13 +12,6 @@ without pausing for approval at each step. The task's objective, the repo's own 
 the board's policy come first; use the steps that fit and skip the ones that do not. It stops for
 exactly two things: an infrastructure blocker it cannot fix, and a genuine contradiction (Step 7).
 
-## Files
-
-| File | Read where |
-| --- | --- |
-| `/usr/local/share/factory-skills/factory-fix/scripts/heavy.sh` | LOCAL only |
-| `/usr/local/share/factory-skills/factory-fix/scripts/cleanup.sh` | LOCAL only |
-
 **The order is a suggestion, not a graph.** Go back whenever the evidence says so — a red gate, a
 review finding, a ticket comment you missed, a wrong module — and redo the steps that revision
 invalidates. Evidence from before a revision (a green gate, a clean review) does not carry over:
@@ -28,6 +21,36 @@ publication rules, the credentials you are given. This file only suggests how to
 
 Everything here is stack-agnostic. **Discover the project's conventions first (Step 0) and use
 them** — the commands in this skill are placeholders, not literals.
+
+## Where you run
+
+`command -v factory-gate` succeeds → a Bellows task: follow this file alone. Otherwise → a
+developer machine (LOCAL): also read `${CLAUDE_PLUGIN_ROOT}/factory-fix/local.md`; it wins where
+it and this file disagree.
+
+## Files
+
+Every file below ships at `/usr/local/share/factory-skills/factory-fix/<path>` — where a Bellows
+task reads it — and is LOCAL: only local.md uses it.
+
+| File | Read where |
+| --- | --- |
+| `/usr/local/share/factory-skills/factory-fix/local.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/review-codex.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/agents/fix-planner.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/agents/implementer.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/agents/reviewer.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/scripts/heavy.sh` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/scripts/cleanup.sh` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/sources/github.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/sources/linear.md` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/sources/fetch-linear-issue.sh` | LOCAL |
+| `/usr/local/share/factory-skills/factory-fix/sources/file-linear-followup.sh` | LOCAL |
+
+## Repo overlay
+
+`<repo root>/.claude/factory-fix.md`, when it exists, names this repository's commands and rules;
+it wins over discovered ones.
 
 ## Practices — read first
 
@@ -86,7 +109,7 @@ Before touching anything, read the repo's own instructions — `AGENTS.md`, `CLA
 | Branch and commit conventions | `git log --oneline -20`, existing branch names, PR templates |
 | Base branch | default branch, or a release/hotfix branch if the ticket targets a patch |
 
-Write nothing down as a plan file. Carry it. **If the repo documents a rule that contradicts this
+Write nothing down as a plan file. Carry it. (LOCAL: local.md's plan file replaces this.) **If the repo documents a rule that contradicts this
 skill, the repo wins** — say so and follow the repo.
 
 ## Step 1 — Get the ticket
@@ -100,6 +123,8 @@ a subtask, read the parent too.
 
 If the ticket is frontend-only, or targets a different service than the one checked out, stop and
 say so rather than fixing the wrong thing.
+
+LOCAL: local.md's issue source fetches it.
 
 ## Step 2 — Locate the module
 
@@ -149,6 +174,8 @@ Stay on the task branch the checkout is on: commit and push there, never cut, ch
 branch, and never `git worktree add` — the driver checkpoints and publishes only this tree. The ticket's target
 version only picks the pull request's base: a patch release means the corresponding hotfix branch, anything else
 the project's development branch. Several candidate hotfix branches → ask.
+
+LOCAL: local.md's Phase 1 picks the branch.
 
 ### 5.2 Identify the state the bug needs
 
@@ -224,6 +251,8 @@ a commit already on the remote.
 
 ### 5.13 Publish the pull request
 
+LOCAL: local.md's Phase 5 and Phase 6 replace this step.
+
 Push the task branch and open (or update) the pull request yourself with `git push` and `gh pr
 create`, or ask the driver to do it (see the factory-github skill) —
 either lands on the same pull request. Run the declared gates that cover your change first and fix a red one before you push;
@@ -231,6 +260,8 @@ report any that were unavailable. Finish with the work committed on the task
 branch.
 
 ## Step 6 — Land the PR (one loop, max 5 iterations)
+
+LOCAL: local.md's Phase 5 and Phase 6 replace this step.
 
 On the run that fixed the ticket there is nothing to poll; finish at 5.13. On a follow-up run,
 after review feedback arrives, the PR exists and this loop applies. Per iteration:
