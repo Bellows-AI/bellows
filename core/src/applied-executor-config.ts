@@ -130,6 +130,13 @@ const withoutKey = (value: Config, key: string): Config => withPruned(value, key
 
 const asRecord = (value: unknown): Config => (isRecord(value) ? value : {});
 
+/** The profile's own `limit` keys for the connection's model: those that differ from the generated default. */
+function ownModelLimit(block: Config, name: string): Config {
+    const limit = asRecord(asRecord(asRecord(block.models)[name]).limit);
+    const defaults: Config = customModelEntry.limit;
+    return Object.fromEntries(Object.entries(limit).filter(([key, value]) => defaults[key] !== value));
+}
+
 /** The generated part of an applied config's `env` or `provider`, laid over the executor's own. */
 function generatedOver(own: Config, fields: AppliedFields): Config {
     if (fields.type === CLAUDE_CODE) {
@@ -139,8 +146,13 @@ function generatedOver(own: Config, fields: AppliedFields): Config {
     const generated = fields.type === OPENCODE ? openCodeBlock(fields) : null;
     if (generated === null) return {};
     const providers = asRecord(own.provider);
-    const block = mergeOver(asRecord(providers[generated.id]), generated.block);
-    return { provider: { ...providers, [generated.id]: block } };
+    const ownProvider = asRecord(providers[generated.id]);
+    const block = mergeOver(ownProvider, generated.block);
+    const name = fields.provider === 'openai-compatible' ? customModelName(fields.model) : null;
+    const limit = name ? ownModelLimit(ownProvider, name) : {};
+    const withLimit =
+        name && Object.keys(limit).length > 0 ? mergeOver(block, { models: { [name]: { limit } } }) : block;
+    return { provider: { ...providers, [generated.id]: withLimit } };
 }
 
 /** The applied configuration: the generated part laid over the executor's own keys. Never mutates `own`. */
@@ -158,7 +170,14 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     if (fields.provider !== 'openai-compatible') return own;
     own = withoutKey(withoutKey(own, 'npm'), 'name');
     const name = customModelName(fields.model);
-    return name ? withPruned(own, 'models', withoutKey(asRecord(own.models), name)) : own;
+    if (!name) return own;
+    const limit = ownModelLimit(own, name);
+    const models = asRecord(own.models);
+    return withPruned(
+        own,
+        'models',
+        Object.keys(limit).length > 0 ? { ...models, [name]: { limit } } : withoutKey(models, name)
+    );
 }
 
 /** A key the member pasted and the secret store holds (a saved row's marker): their own, kept; the generated slot wins at claim. */

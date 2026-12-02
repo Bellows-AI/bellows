@@ -21,9 +21,12 @@ export function customProviderId(baseUrl: string): string {
     return slug || 'custom';
 }
 
-/** The declared model entry opencode needs for an id no catalog carries (the lane's own shape). */
+/**
+ * The declared model entry opencode needs for an id no catalog carries (the lane's own shape).
+ * The output cap is OpenCode's own per-response ceiling; a profile's own `limit` on the model wins.
+ */
 export const customModelEntry = {
     name: '',
     tool_call: true,
-    limit: { context: 200_000, output: 8192 },
+    limit: { context: 200_000, output: 32_000 },
 };
