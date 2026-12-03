@@ -112,11 +112,21 @@ cmd_ship() {
     local changed
     changed="$(grf_dirty_manifest | grep -vxF -f "$GRF_RUN/baseline.tsv" | cut -f2- || true)"
     [ -n "$changed" ] || grf_die "nothing changed since the baseline — the agents edited nothing"
-    echo "$GRF_PROG: staging"
-    printf '  %s\n' $changed
-    printf '%s\n' $changed | tr '\n' '\0' | xargs -0 git add --
 
-    git commit -m "$msg"
+    # One path per line, read quoted: a path with a space (`docs/my guide.md`) must never be
+    # word-split into two. The same list is the commit's pathspec, so the commit holds exactly
+    # the post-baseline edits — anything staged before the baseline (another ticket's work)
+    # stays staged and is never shipped.
+    local paths=() path
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        paths+=("$path")
+    done <<< "$changed"
+    echo "$GRF_PROG: staging"
+    printf '%s\n' "${paths[@]}" | sed 's/^/  /'
+    git add -- "${paths[@]}"
+
+    git commit -m "$msg" --only -- "${paths[@]}"
     local sha
     sha="$(git rev-parse --short HEAD)"
 

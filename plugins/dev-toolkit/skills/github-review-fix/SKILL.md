@@ -44,7 +44,8 @@ Everything else: call the script and read its output.
 - **Never assume a stack.** The commands come from `pr-review-contract.sh` output, not memory of
   another repo.
 - **One commit for the whole run**, made by `gate ship` — which refuses if the tree changed after
-  the checks went green.
+  the checks went green, and commits only the paths edited after the `baseline` step: anything
+  staged before the run (another ticket's work) stays staged and is never shipped.
 - **Threaded replies only.** `reply-batch` posts under each line comment. A PR-level comment is not
   a reply: the answered filter reads the last comment *in the thread*.
 

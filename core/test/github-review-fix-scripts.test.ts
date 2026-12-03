@@ -419,4 +419,56 @@ describe('pr-review-gate.sh', () => {
         expect(noBase.status).not.toBe(0);
         expect(noBase.stderr).toContain('no baseline for this run');
     });
+
+    it('ship commits only the paths edited after the baseline — a file staged before it stays staged', () => {
+        const ws = workspace([
+            { match: 'nameWithOwner', body: { nameWithOwner: REPO } },
+            { match: '--json number', body: { number: 7 } },
+        ]);
+        const { repo, origin, git } = gitRepo(ws.dir);
+
+        // Another ticket's work sits in the index before the baseline.
+        writeFileSync(join(repo, 'staged.txt'), 'someone else staged this\n');
+        git(['add', 'staged.txt']);
+        const base = run(GATE, ['baseline', PR, REPO], ws.env, repo);
+        expect(base.stdout, base.stderr).toContain('baseline of 3 already-dirty path(s)');
+
+        // The agent edits one file after the baseline; the gate runs the repo's own command.
+        writeFileSync(join(repo, 'fix.txt'), 'the fix\n');
+        expect(run(GATE, ['check', 'true'], ws.env, repo).status).toBe(0);
+
+        const ship = run(GATE, ['ship', '-m', 'fix review comments'], ws.env, repo);
+        expect(ship.status, ship.stderr).toBe(0);
+        // The commit carries only the agents' edit.
+        expect(git(['show', '--name-only', '--format=', 'HEAD']).stdout.trim()).toBe('fix.txt');
+        // The pre-baseline staging survives, uncommitted and unshipped.
+        expect(git(['status', '--porcelain']).stdout).toContain('A  staged.txt');
+        expect(
+            spawnSync('git', ['log', '--format=%s', '-1', 'main'], { cwd: origin, encoding: 'utf8' }).stdout.trim()
+        ).toBe('fix review comments');
+    });
+
+    it('ship handles a path with a space', () => {
+        const ws = workspace([
+            { match: 'nameWithOwner', body: { nameWithOwner: REPO } },
+            { match: '--json number', body: { number: 7 } },
+        ]);
+        const { repo, origin, git } = gitRepo(ws.dir);
+
+        const base = run(GATE, ['baseline', PR, REPO], ws.env, repo);
+        expect(base.status, base.stderr).toBe(0);
+
+        // The agent's edit lands in a file whose name carries a space.
+        mkdirSync(join(repo, 'docs'), { recursive: true });
+        writeFileSync(join(repo, 'docs/my guide.md'), 'the fix\n');
+        expect(run(GATE, ['check', 'true'], ws.env, repo).status).toBe(0);
+
+        const ship = run(GATE, ['ship', '-m', 'fix review comments'], ws.env, repo);
+        expect(ship.status, ship.stderr).toBe(0);
+        expect(ship.stdout).toContain('docs/my guide.md');
+        expect(git(['show', '--name-only', '--format=', 'HEAD']).stdout.trim()).toBe('docs/my guide.md');
+        expect(
+            spawnSync('git', ['log', '--format=%s', '-1', 'main'], { cwd: origin, encoding: 'utf8' }).stdout.trim()
+        ).toBe('fix review comments');
+    });
 });
