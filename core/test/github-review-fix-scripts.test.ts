@@ -574,4 +574,33 @@ describe('pr-review-gate.sh', () => {
             spawnSync('git', ['log', '--format=%s', '-1', 'main'], { cwd: origin, encoding: 'utf8' }).stdout.trim()
         ).toBe('fix review comments');
     });
+
+    it('ship handles a path git would quote — non-ASCII arrives as raw bytes, not C-quoted', () => {
+        const ws = workspace([
+            { match: 'nameWithOwner', body: { nameWithOwner: REPO } },
+            { match: '--json number', body: { number: 7 } },
+        ]);
+        const { repo, origin, git } = gitRepo(ws.dir);
+
+        const base = run(GATE, ['baseline', PR, REPO], ws.env, repo);
+        expect(base.status, base.stderr).toBe(0);
+
+        // core.quotepath (on by default) would C-quote this path in git's text output, so the
+        // manifest must be read NUL-delimited: the quoted spelling matches no file, and staging
+        // it would die at `git add`.
+        const fixed = join(repo, 'docs/über.md');
+        mkdirSync(dirname(fixed), { recursive: true });
+        writeFileSync(fixed, 'the fix\n');
+        expect(run(GATE, ['check', 'true'], ws.env, repo).status).toBe(0);
+
+        const ship = run(GATE, ['ship', '-m', 'fix review comments'], ws.env, repo);
+        expect(ship.status, ship.stderr).toBe(0);
+        expect(ship.stdout).toContain('docs/über.md');
+        expect(
+            git(['-c', 'core.quotepath=off', 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD']).stdout.trim()
+        ).toBe('docs/über.md');
+        expect(
+            spawnSync('git', ['log', '--format=%s', '-1', 'main'], { cwd: origin, encoding: 'utf8' }).stdout.trim()
+        ).toBe('fix review comments');
+    });
 });
