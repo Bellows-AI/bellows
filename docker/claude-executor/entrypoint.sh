@@ -102,6 +102,9 @@ for skill in /usr/local/share/factory-skills/*/; do
 done
 chmod 0755 "$HIDDEN_VIEW"
 
+# The factory-fix agents follow the skill: linked into the CLI's agents directory while it is offered.
+node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/factory-skills/factory-fix/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
+
 # A pinned workspace skill must win over a same-name skill of the checkout. The managed skills path outranks
 # the project's, so each pinned name is linked into this view, to the bundle the driver installed under
 # FACTORY_SKILLS_PATH. The view is world-readable, so the tool uid reads the bundle through the link. An empty

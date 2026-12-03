@@ -33,6 +33,14 @@ describe('the factory-fix skill', () => {
         expect(skill).toContain('Stay on the task branch the checkout is on');
     });
 
+    it('names the agents for a claude-run task', () => {
+        const skill = read('docker/skills/factory-fix/SKILL.md');
+        expect(skill).toContain('`subagent_type: fix-planner`');
+        expect(skill).toContain('`subagent_type: reviewer`');
+        expect(skill).toContain('On opencode, skip this.');
+        expect(skill).toContain('`reviewer` when listed');
+    });
+
     it('keeps worktrees, heavy.sh and cleanup.sh out of the cloud path', () => {
         const skill = read('docker/skills/factory-fix/SKILL.md');
         expect(skill).not.toMatch(/(?<!never `)git worktree add|cp -cR/);

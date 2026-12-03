@@ -136,6 +136,8 @@ check 'a malformed hidden list ends the run before the CLI (exit 78)' 'exit 78' 
     'claude-executor --version >/dev/null 2>&1; echo "exit $?"'
 check 'a view that is a symlink is refused (exit 78)' 'exit 78' docker run --rm -e FACTORY_HIDDEN_SKILLS= --entrypoint sh "$IMAGE" -c \
     'ln -s /etc /tmp/.factory-skills; claude-executor --version >/dev/null 2>&1; echo "exit $?"'
+check 'the factory-fix agents follow the skill visibility' 'ok' docker run --rm -v "$VOL:/cfg" -e CLAUDE_CONFIG_DIR=/cfg --entrypoint sh "$IMAGE" -c \
+    'claude-executor -p seed >/dev/null 2>&1; [ "$(readlink /cfg/agents/fix-planner.md)" = /usr/local/share/factory-skills/factory-fix/agents/fix-planner.md ] || exit 1; FACTORY_HIDDEN_SKILLS=factory-fix claude-executor -p seed >/dev/null 2>&1; [ ! -e /cfg/agents/fix-planner.md ] && [ ! -L /cfg/agents/fix-planner.md ] && echo ok'
 
 # The skills are managed: read from the one path the tool uid can read, never copied
 # into the seeded volume, where the CLI would load the private-dir copy first.

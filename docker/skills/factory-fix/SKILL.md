@@ -28,6 +28,13 @@ them** — the commands in this skill are placeholders, not literals.
 developer machine (LOCAL): also read `${CLAUDE_PLUGIN_ROOT}/factory-fix/local.md`; it wins where
 it and this file disagree.
 
+## Agents in a Bellows task
+
+On the claude executor the agents fix-planner, implementer and reviewer are listed: plan with
+`subagent_type: fix-planner` before Step 5, telling it to write the plan to
+`$TMPDIR/factory-fix-plan.md`, then follow that file; run the [Local review gate](#local-review-gate) with
+`subagent_type: reviewer`. On opencode, skip this.
+
 ## Files
 
 FILES is where this skill's files live: `/usr/local/share/factory-skills/factory-fix` in a Bellows
@@ -114,7 +121,8 @@ Before touching anything, read the repo's own instructions — `AGENTS.md`, `CLA
 | Branch and commit conventions | `git log --oneline -20`, existing branch names, PR templates |
 | Base branch | default branch, or a release/hotfix branch if the ticket targets a patch |
 
-Write nothing down as a plan file. Carry it. (LOCAL: local.md's plan file replaces this.) **If the repo documents a rule that contradicts this
+Write nothing down as a plan file. Carry it. (LOCAL: local.md's plan file replaces this.) (On the
+claude executor: the planner's `$TMPDIR/factory-fix-plan.md` is the one plan file.) **If the repo documents a rule that contradicts this
 skill, the repo wins** — say so and follow the repo.
 
 ## Step 1 — Get the ticket
@@ -332,7 +340,7 @@ loop:
 **Use the merge-base form before the first push.** A fixed `HEAD~N` offset silently drops the
 earliest commits.
 
-Run the review as a subagent (Claude Code: `code-reviewer`, else `general-purpose`; OpenCode:
+Run the review as a subagent (Claude Code: `reviewer` when listed, else `general-purpose`; OpenCode:
 `general`) with the diff, or through a headless CLI if the environment has one. Skip pure style
 nitpicks the linter already owns. If the review raises something that genuinely contradicts the
 ticket or a practice above, treat it as Step 7 rather than degrading the fix to comply.
