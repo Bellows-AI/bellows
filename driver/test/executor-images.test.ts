@@ -1451,6 +1451,7 @@ describe('the executor PR boundary', () => {
             'docker/skills/factory-gates/SKILL.md',
             'docker/skills/factory-fix/SKILL.md',
             'docker/skills/factory-pr-land/SKILL.md',
+            'docker/skills/factory-spec-fix/SKILL.md',
             'plugins/dev-toolkit/skills/fix/SKILL.md',
             'plugins/dev-toolkit/skills/fix/practice.md',
             'docker/opencode-executor/opencode-home/AGENTS.md',
@@ -1469,6 +1470,7 @@ describe('the executor PR boundary', () => {
             'docker/skills/factory-gates/SKILL.md',
             'docker/skills/factory-fix/SKILL.md',
             'docker/skills/factory-pr-land/SKILL.md',
+            'docker/skills/factory-spec-fix/SKILL.md',
             'docker/opencode-executor/opencode-home/AGENTS.md',
         ];
         for (const skill of skills) {
