@@ -28,7 +28,7 @@ All built-in names start with `factory-`.
 | `factory-github` | Works with GitHub through `gh`: PR reviews, line comments, CI status, issues, replies. |
 | `factory-jira` | Reads, searches and comments on Jira work items using the task's Jira connection. |
 | `factory-linear` | Reads, searches and comments on Linear issues using the task's Linear connection. |
-| `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. |
+| `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. The `dev-toolkit` plugin carries the same loop for Claude Code. |
 | `factory-review` | Asks an independent reviewer to review the work in a separate run. |
 | `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR. Stops and asks when the code and the spec disagree. |
 | `factory-task-title` | Sets a short title for the task in the task list. |
@@ -49,9 +49,10 @@ claude plugin marketplace add Bellows-AI/bellows
 claude plugin install dev-toolkit@bellows-ai
 ```
 
-Invoke `/dev-toolkit:fix <issue>` to fix an issue end to end, and `/dev-toolkit:github-review-fix [PR]`
+Invoke `/dev-toolkit:fix <issue>` to fix an issue end to end, `/dev-toolkit:github-review-fix [PR]`
 to address a pull request's unanswered line-level review comments — one commit, a threaded reply
-per comment. A repository can add `.claude/dev-toolkit.md` to name
+per comment — and `/dev-toolkit:pr-land` to take a pushed pull request to landable: wait for CI,
+fix red checks, answer the review. A repository can add `.claude/dev-toolkit.md` to name
 its own test, lint and slow commands, and the skills follow those instead of guessing them.
 
 ## Add a skill to your repository
