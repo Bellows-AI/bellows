@@ -59,16 +59,19 @@ for (const name of entries) {
         continue;
     }
     // A link an older layout baked can dangle once its target is gone; one named like a baked
-    // agent is replaced, any other dangling link stays.
+    // agent is replaced, any other dangling link stays. "Dangling" is a confirmed absence of the
+    // target only: ENOENT and ENOTDIR. Any other stat failure is unconfirmed — the link stays and
+    // the run refuses, never deleting on a read it could not make.
     if (!sources?.includes(name)) continue;
     try {
         fs.statSync(entry);
         continue; // resolves, and not into the source dir: a foreign link by a baked name
-    } catch {
+    } catch (err) {
+        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') refuse(`cannot read ${entry}: ${err.code}`);
         try {
             fs.unlinkSync(entry);
-        } catch (err) {
-            refuse(`cannot remove ${entry}: ${err.code}`);
+        } catch (unlinkErr) {
+            refuse(`cannot remove ${entry}: ${unlinkErr.code}`);
         }
     }
 }
