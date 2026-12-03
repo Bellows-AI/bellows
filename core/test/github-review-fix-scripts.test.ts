@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -547,8 +547,9 @@ describe('pr-review-gate.sh', () => {
         expect(base.status, base.stderr).toBe(0);
 
         // The agent's edit lands in a file whose name carries a space.
-        mkdirSync(join(repo, 'docs'), { recursive: true });
-        writeFileSync(join(repo, 'docs/my guide.md'), 'the fix\n');
+        const spaced = join(repo, 'docs/my guide.md');
+        mkdirSync(dirname(spaced), { recursive: true });
+        writeFileSync(spaced, 'the fix\n');
         expect(run(GATE, ['check', 'true'], ws.env, repo).status).toBe(0);
 
         const ship = run(GATE, ['ship', '-m', 'fix review comments'], ws.env, repo);
