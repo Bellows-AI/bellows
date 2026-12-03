@@ -159,7 +159,7 @@ describe('the dev-toolkit plugin', () => {
                 '**Paste code blocks as given.**',
                 '**Order is fixed.**',
                 '**Test output goes to files.**',
-                '**Run the spec\'s commands as written.**',
+                "**Run the spec's commands as written.**",
                 'heavy.sh',
                 '**Never hardcode ids, never disable or skip a test, never `--no-verify`.**',
                 '## Step 2 — Check the anchors before any edit',
