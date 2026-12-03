@@ -23,6 +23,7 @@
         "scripts/*"
     ],
     "core/test/github-review-fix-scripts.test.ts": [
+        "core/test/fixtures/github-review-fix/",
         "plugins/dev-toolkit/skills/github-review-fix/"
     ],
     "core/test/import-graph.git.test.ts": [

@@ -13,10 +13,43 @@ import { afterEach, describe, expect, it } from 'vitest';
  */
 
 const SKILL = fileURLToPath(new URL('../../plugins/dev-toolkit/skills/github-review-fix/', import.meta.url));
+const FIX = join(SKILL, 'pr-review-fix.sh');
 const GATE = join(SKILL, 'pr-review-gate.sh');
+const RESOLVE = join(SKILL, 'pr-review-resolve.sh');
 const REPO = 'o/r';
 const PR = '7';
 const RUN_DIR_NAME = 'o-r-7';
+const ME = 'dev';
+const REVIEWER = 'reviewer';
+
+/** A recorded `gh` payload: readFileSync on a URL built from this prefix. */
+const fixture = (name: string): unknown =>
+    JSON.parse(readFileSync(new URL(`./fixtures/github-review-fix/${name}`, import.meta.url), 'utf8'));
+
+/** The latest PR-level comment, the one `list` fetches for context. */
+const LATEST_COMMENT = {
+    comments: [{ author: { login: REVIEWER }, body: 'Overall: the retry logic needs a second look' }],
+};
+
+/** Routes every list/status run needs: who we are, the latest PR comment, and the comment pages. */
+const ghRoutes = (comments: unknown, extra: Route[] = []): Route[] => [
+    ...extra,
+    { match: 'api user', body: { login: ME } },
+    { match: '--json author', body: { author: { login: ME } } },
+    { match: '--json comments', body: LATEST_COMMENT },
+    { match: 'pulls/7/comments', body: comments },
+];
+
+/** The payload `list` writes, seeded straight into a run dir for plan/reply-batch/status. */
+const seedPayload = (
+    unanswered: Array<{ id: number; path: string; line: number; body: string; author: string; diff_hunk: string }>
+) => ({
+    pr: 7,
+    repo: REPO,
+    run_dir: 'seeded',
+    latest_pr_comment: {},
+    unanswered,
+});
 
 /** One canned `gh` answer: the first route whose `match` sits in the joined argv wins. */
 interface Route {
@@ -115,6 +148,237 @@ const gitRepo = (dir: string) => {
     git(['remote', 'add', 'origin', origin]);
     return { repo, origin, git };
 };
+
+describe('pr-review-fix.sh list', () => {
+    it("drops a thread whose last comment is ours and keeps one whose last word is the reviewer's", () => {
+        const ws = workspace(ghRoutes(fixture('pages-mixed.json')));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        const payload = JSON.parse(out.stdout);
+        expect(payload.pr).toBe(7);
+        expect(payload.repo).toBe(REPO);
+        expect(payload.latest_pr_comment).toEqual({
+            author: REVIEWER,
+            body: 'Overall: the retry logic needs a second look',
+        });
+        // Thread 201 ends in our reply, so it is answered; 210's last word is the reviewer's.
+        expect(payload.unanswered).toEqual([
+            {
+                id: 210,
+                path: 'src/open.ts',
+                line: 8,
+                body: 'this branch is unreachable when the list is empty',
+                diff_hunk: '@@ -8,2 +8,5 @@\n if (!list) {\n-return;\n+return null;',
+                author: REVIEWER,
+                html_url: 'https://github.com/o/r/pull/7#discussion_r210',
+            },
+        ]);
+    });
+
+    it('list keeps a root comment with no reply and reads every page', () => {
+        const ws = workspace(ghRoutes(fixture('pages-two.json')));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        const payload = JSON.parse(out.stdout);
+        expect(payload.unanswered.map((comment: { id: number }) => comment.id)).toEqual([301, 302]);
+        expect(payload.unanswered.every((comment: { line: number }) => typeof comment.line === 'number')).toBe(true);
+        // The fetch is one paginated call, slurped: both fixture pages reached the payload.
+        const fetch = ws.calls().find((argv) => argv.includes('--paginate'));
+        expect(fetch).toContain('repos/o/r/pulls/7/comments');
+        expect(fetch).toContain('--slurp');
+    });
+
+    it('list falls back to the PR author when gh api user fails', () => {
+        const ws = workspace(ghRoutes(fixture('pages-mixed.json'), [{ match: 'api user', exit: 1 }]));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        // The author login drives the same answered rule: 201 (ours) dropped, 210 kept.
+        expect(JSON.parse(out.stdout).unanswered.map((comment: { id: number }) => comment.id)).toEqual([210]);
+        expect(ws.calls().some((argv) => argv.join(' ').includes('--json author'))).toBe(true);
+    });
+
+    it('list exits non-zero and writes no unanswered list when the comments fetch fails', () => {
+        const ws = workspace([
+            { match: 'api user', body: { login: ME } },
+            { match: 'pulls/7/comments', exit: 1 },
+        ]);
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status).not.toBe(0);
+        // An unconfirmed read never becomes an empty unanswered list.
+        const list = join(ws.runDir, 'unanswered.json');
+        expect(existsSync(list) ? readFileSync(list, 'utf8') : '').toBe('');
+    });
+});
+
+describe('pr-review-fix.sh plan', () => {
+    const seed = seedPayload([
+        {
+            id: 501,
+            path: 'src/a.ts',
+            line: 10,
+            body: 'comment one on a',
+            author: REVIEWER,
+            diff_hunk: '@@ -10,1 +10,2 @@',
+        },
+        {
+            id: 502,
+            path: 'src/a.ts',
+            line: 20,
+            body: 'comment two on a',
+            author: REVIEWER,
+            diff_hunk: '@@ -20,1 +20,3 @@',
+        },
+        { id: 503, path: 'src/b.ts', line: 5, body: 'comment on b', author: REVIEWER, diff_hunk: '@@ -5,1 +5,2 @@' },
+    ]);
+
+    it('plan writes one brief per file holding every comment on that file, and the manifest lists their ids', () => {
+        const ws = workspace([]);
+        mkdirSync(ws.runDir, { recursive: true });
+        writeFileSync(join(ws.runDir, 'unanswered.json'), JSON.stringify(seed));
+        const { repo } = gitRepo(ws.dir);
+        const out = run(FIX, ['plan', PR, REPO], ws.env, repo);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([
+            { file: 'src/a.ts', brief: join(ws.runDir, 'briefs', '01-src-a-ts.md'), comment_ids: [501, 502] },
+            { file: 'src/b.ts', brief: join(ws.runDir, 'briefs', '02-src-b-ts.md'), comment_ids: [503] },
+        ]);
+        const a = readFileSync(join(ws.runDir, 'briefs', '01-src-a-ts.md'), 'utf8');
+        expect(a).toContain('### comment 501 — src/a.ts:10 (by reviewer)');
+        expect(a).toContain('comment one on a');
+        expect(a).toContain('comment two on a');
+        expect(a).toContain('@@ -10,1 +10,2 @@');
+        expect(a).not.toContain('comment on b');
+        expect(readFileSync(join(ws.runDir, 'briefs', '02-src-b-ts.md'), 'utf8')).toContain('comment on b');
+        // The brief is self-contained: the static rules and the exact return format travel inside it.
+        expect(a).toContain(readFileSync(join(SKILL, 'brief-rules.md'), 'utf8'));
+        expect(a).toContain('501: <what changed and why, one line>');
+    });
+
+    it('plan refuses an empty unanswered list', () => {
+        const ws = workspace([]);
+        mkdirSync(ws.runDir, { recursive: true });
+        writeFileSync(join(ws.runDir, 'unanswered.json'), JSON.stringify({ ...seed, unanswered: [] }));
+        const { repo } = gitRepo(ws.dir);
+        const out = run(FIX, ['plan', PR, REPO], ws.env, repo);
+        expect(out.status).not.toBe(0);
+        expect(out.stderr).toContain('nothing to plan');
+    });
+});
+
+describe('pr-review-fix.sh reply-batch', () => {
+    it('reply-batch skips UNGROUNDED and stale ids, appends the pushed sha, and fails when it posted nothing', () => {
+        const ws = workspace([
+            { match: '/replies', body: { html_url: 'https://github.com/o/r/pull/7#discussion_r501' } },
+        ]);
+        mkdirSync(ws.runDir, { recursive: true });
+        writeFileSync(
+            join(ws.runDir, 'unanswered.json'),
+            JSON.stringify(
+                seedPayload([
+                    { id: 501, path: 'a', line: 1, body: 'x' },
+                    { id: 502, path: 'a', line: 2, body: 'y' },
+                ])
+            )
+        );
+        writeFileSync(join(ws.runDir, 'sha'), 'abc1234');
+        const resolutions = join(ws.dir, 'resolutions.txt');
+        writeFileSync(
+            resolutions,
+            [
+                '# pasted verbatim from the agents',
+                '501: reworked the loop to early-return',
+                '',
+                '502: UNGROUNDED — the hunk no longer exists',
+                '999: stale comment fix',
+                '',
+            ].join('\n')
+        );
+
+        const out = run(FIX, ['reply-batch', resolutions, PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('replied 501');
+        expect(out.stdout).toContain('skip 502 — UNGROUNDED');
+        expect(out.stderr).toContain('SKIP 999');
+        expect(readFileSync(join(ws.runDir, 'replied.tsv'), 'utf8')).toContain(
+            '501\treworked the loop to early-return (abc1234)'
+        );
+        const post = ws.calls().find((argv) => argv.join(' ').includes('/replies'));
+        expect(post?.join(' ')).toContain('body=reworked the loop to early-return (abc1234)');
+
+        // Nothing posted is not success: a run whose every line is UNGROUNDED or stale fails.
+        const empty = workspace([
+            { match: '/replies', body: { html_url: 'https://github.com/o/r/pull/7#discussion_r' } },
+        ]);
+        mkdirSync(empty.runDir, { recursive: true });
+        writeFileSync(
+            join(empty.runDir, 'unanswered.json'),
+            JSON.stringify(seedPayload([{ id: 501, path: 'a', line: 1, body: 'x' }]))
+        );
+        const skipped = join(empty.dir, 'resolutions.txt');
+        writeFileSync(skipped, ['501: UNGROUNDED — no test to ground it', '999: stale fix', ''].join('\n'));
+        const nothing = run(FIX, ['reply-batch', skipped, PR, REPO], empty.env);
+        expect(nothing.status).not.toBe(0);
+        expect(nothing.stderr).toContain('posted nothing');
+    });
+});
+
+describe('pr-review-fix.sh status', () => {
+    it('status fails while a replied thread is still unanswered, and when nothing was replied but threads are open', () => {
+        // The reviewer came back after our reply: the thread we replied to is still open.
+        const stuck = workspace(ghRoutes(fixture('pages-reviewer-replied.json')));
+        mkdirSync(stuck.runDir, { recursive: true });
+        writeFileSync(join(stuck.runDir, 'replied.tsv'), '201\tfixed in abc1234\n');
+        const out = run(FIX, ['status', PR, REPO], stuck.env);
+        expect(out.status).toBe(1);
+        expect(out.stderr).toContain('replied but still unanswered — 201');
+
+        // A run that never replied, with threads still open, is not a pass either.
+        const idle = workspace(ghRoutes(fixture('pages-mixed.json')));
+        const out2 = run(FIX, ['status', PR, REPO], idle.env);
+        expect(out2.status).toBe(1);
+        expect(out2.stderr).toContain('posted no replies, yet threads are still unanswered');
+    });
+
+    it("status passes once every replied thread's last comment is ours", () => {
+        const ws = workspace(ghRoutes(fixture('pages-all-ours.json')));
+        mkdirSync(ws.runDir, { recursive: true });
+        writeFileSync(join(ws.runDir, 'replied.tsv'), '201\tfixed in abc1234\n402\tmoved in def5678\n');
+        const out = run(FIX, ['status', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('all 2 replied thread(s) confirmed answered');
+    });
+
+    it('status fails when the re-fetch fails', () => {
+        const ws = workspace([
+            { match: 'api user', body: { login: ME } },
+            { match: 'pulls/7/comments', exit: 1 },
+        ]);
+        mkdirSync(ws.runDir, { recursive: true });
+        writeFileSync(join(ws.runDir, 'replied.tsv'), '201\tfixed in abc1234\n');
+        const out = run(FIX, ['status', PR, REPO], ws.env);
+        // A failed read is never "confirmed".
+        expect(out.status).not.toBe(0);
+        expect(out.stdout).not.toContain('confirmed');
+    });
+});
+
+describe('pr-review-resolve.sh', () => {
+    it('resolve applies the same last-word-is-ours rule as list', () => {
+        const ws = workspace([
+            { match: 'api user', body: { login: ME } },
+            { match: 'graphql', body: fixture('threads-mixed.json') },
+        ]);
+        const out = run(RESOLVE, [PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        // The thread whose last word is ours is resolvable; the reviewer's open thread is left alone.
+        expect(out.stdout).toContain('2 threads, 2 unresolved, 1 answered and resolvable');
+        expect(out.stdout).toContain('src/done.ts  root=reviewer  last=dev  replies=1');
+        expect(out.stdout).not.toContain('src/open.ts');
+        expect(out.stdout).toContain('dry run');
+        // A dry run resolves nothing.
+        expect(ws.calls().filter((argv) => argv.join(' ').includes('resolveReviewThread'))).toEqual([]);
+    });
+});
 
 describe('pr-review-gate.sh', () => {
     it('baseline then check then ship stages and commits only the file edited after the baseline', () => {
