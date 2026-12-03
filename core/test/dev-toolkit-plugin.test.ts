@@ -159,7 +159,7 @@ describe('the dev-toolkit plugin', () => {
                 '**Paste code blocks as given.**',
                 '**Order is fixed.**',
                 '**Test output goes to files.**',
-                '**Run the spec’s commands as written.**',
+                '**Run the spec\'s commands as written.**',
                 'heavy.sh',
                 '**Never hardcode ids, never disable or skip a test, never `--no-verify`.**',
                 '## Step 2 — Check the anchors before any edit',
@@ -169,9 +169,10 @@ describe('the dev-toolkit plugin', () => {
                 '## Step 9 — Done',
                 'gh pr create',
                 '/dev-toolkit:pr-land',
+                // Whitespace-tolerant: the clause wraps across lines in the skill's prose.
                 'owned files only, failing test first, Step 5 and Step 6 before every push',
             ])
-                expect(core).toContain(pin);
+                expect(core.replace(/\s+/g, ' ')).toContain(pin);
         });
     });
 

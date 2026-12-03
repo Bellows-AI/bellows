@@ -91,7 +91,7 @@ describe('the factory-spec-fix skill', () => {
         // Gates: one file per call, and never the unfiltered gate instead.
         expect(wrapper).toContain('factory-gate test --filter');
         expect(wrapper).toContain('one call per file');
-        expect(wrapper).toContain('never the unfiltered `factory-gate test`');
+        expect(wrapper).toContain('never becomes the unfiltered `factory-gate test`');
         // The task branch, and the board's publish.
         expect(wrapper).toContain('Stay on the task branch the checkout is on');
         expect(wrapper).toContain('never `git worktree add`');
@@ -102,7 +102,9 @@ describe('the factory-spec-fix skill', () => {
         expect(wrapper).toContain('override does not apply');
         // The follow-up loop is factory-pr-land's, under the core's Step 7 constraints.
         expect(wrapper).toContain('factory-pr-land');
-        expect(wrapper).toContain('owned files only, failing test first, Step 5 and Step 6 before every push');
+        expect(wrapper.replace(/\s+/g, ' ')).toContain(
+            'owned files only, failing test first, Step 5 and Step 6 before every push'
+        );
         // No marker anywhere → factory-fix: the routing sentence the counterpart keeps.
         expect(wrapper).toContain('use **factory-fix**');
     });
