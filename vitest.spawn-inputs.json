@@ -288,7 +288,7 @@
         "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/pr-land-status-script.test.ts": [
-        "docker/skills/factory-pr-land/pr-status.sh"
+        "plugins/dev-toolkit/skills/pr-land/pr-status.sh"
     ],
     "driver/test/pr-summary.test.ts": [
         "driver/src/scripts/git-probe.cjs",

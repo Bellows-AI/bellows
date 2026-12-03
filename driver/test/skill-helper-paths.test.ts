@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
  */
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
 const SKILLS = join(ROOT, 'docker', 'skills');
+const TOOLKIT_SRC = join(ROOT, 'plugins', 'dev-toolkit');
 const FIXED_ROOT = '/usr/local/share/factory-skills';
 const PRIVATE_DIRS = ['/home/node/.claude', '/home/node/.config/opencode'];
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -28,11 +29,26 @@ const helpers = (): string[] => {
     return out;
 };
 
+// The dev-toolkit plugin's helper files, relative to the plugin root: they bake at
+// /usr/local/share/bellows-toolkit/<helper>, so a wrapper names them by that path.
+const toolkitHelpers = (): string[] => {
+    const out: string[] = [];
+    const walk = (dir: string): void => {
+        for (const entry of readdirSync(dir)) {
+            const path = join(dir, entry);
+            if (statSync(path).isDirectory()) walk(path);
+            else if (entry !== 'SKILL.md') out.push(relative(TOOLKIT_SRC, path));
+        }
+    };
+    walk(TOOLKIT_SRC);
+    return out;
+};
+
 describe('skill helper scripts reach the tool uid', () => {
     it('there is at least one helper to check', () => {
-        expect(helpers()).toContain('factory-pr-land/pr-status.sh');
         expect(helpers()).toContain('factory-jira/jira.cjs');
         expect(helpers()).toContain('factory-linear/linear.cjs');
+        expect(toolkitHelpers()).toContain('skills/pr-land/pr-status.sh');
     });
 
     it.each(['docker/claude-executor/Dockerfile', 'docker/opencode-executor/Dockerfile'])(
@@ -81,5 +97,18 @@ describe('skill helper scripts reach the tool uid', () => {
             expect(skill, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/skills/fix/${helper}`);
         }
         expect(skill).not.toMatch(/<this skill directory>|next to this file/);
+    });
+
+    it('every toolkit helper a wrapper names is named by its baked path', () => {
+        for (const helper of toolkitHelpers()) {
+            const base = helper.slice(helper.lastIndexOf('/') + 1);
+            for (const dir of readdirSync(SKILLS)) {
+                const skill = join(SKILLS, dir, 'SKILL.md');
+                if (!existsSync(skill)) continue;
+                const text = readFileSync(skill, 'utf8');
+                if (!text.includes(base)) continue;
+                expect(text, `${dir} names ${helper}`).toContain(`${TOOLKIT_ROOT}/${helper}`);
+            }
+        }
     });
 });

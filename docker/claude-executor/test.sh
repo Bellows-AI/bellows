@@ -43,6 +43,10 @@ check 'skills present'         'factory-fix'      run --entrypoint ls "$IMAGE" /
 # The dev-toolkit plugin bakes beside the built-in skills, root-owned, from its own context.
 check 'toolkit present'        'dev-toolkit'      run --entrypoint ls "$IMAGE" /usr/local/share/bellows-toolkit
 check 'the practice is readable by the tool uid' 'readable' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'as_tool() { setpriv --reuid=1001 --regid=1000 --clear-groups "$@"; }; as_tool head -1 /usr/local/share/bellows-toolkit/skills/fix/practice.md >/dev/null && echo readable'
+# The pr-land helper moved into the plugin: it must run as the tool uid and refuse a usage error
+# with its own exit 2 — the refusal the loop treats as an unreadable pull request.
+check 'pr-status.sh runs as the tool uid' 'runs, exit 2' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c \
+    'as_tool() { setpriv --reuid=1001 --regid=1000 --clear-groups "$@"; }; out="$(as_tool sh /usr/local/share/bellows-toolkit/skills/pr-land/pr-status.sh --timeout 2>&1)"; code=$?; [ "$out" = "pr-status: --timeout needs a value" ] && [ "$code" -eq 2 ] && echo "runs, exit 2"'
 check 'every built-in skill is under factory-' 'ok' run --entrypoint sh "$IMAGE" -c 'for s in /usr/local/share/factory-skills/*/; do case "$(basename "$s")" in factory-*) ;; *) echo "bad:$s"; exit 1;; esac; done; echo ok'
 
 # The entrypoint's own contract: land in $WORKDIR, refuse a missing one.

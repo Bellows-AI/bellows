@@ -88,6 +88,14 @@ case "$toolkit_read" in
 'readable') ok 'the practice is readable by the tool uid' ;;
 *) bad 'the practice is readable by the tool uid' "got: $toolkit_read" ;;
 esac
+# The pr-land helper moved into the plugin: it must run as the tool uid and refuse a usage error
+# with its own exit 2 — the refusal the loop treats as an unreadable pull request.
+toolkit_pr_status="$(docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c \
+    'out="$(setpriv --reuid=1001 --regid=1000 --clear-groups sh /usr/local/share/bellows-toolkit/skills/pr-land/pr-status.sh --timeout 2>&1)"; code=$?; [ "$out" = "pr-status: --timeout needs a value" ] && [ "$code" -eq 2 ] && echo runs-exit-2')"
+case "$toolkit_pr_status" in
+'runs-exit-2') ok 'pr-status.sh runs as the tool uid' ;;
+*) bad 'pr-status.sh runs as the tool uid' "got: $toolkit_pr_status" ;;
+esac
 case "$listed" in
 *"/skills/fix/SKILL.md"*) bad 'opencode does not discover the plugin fix skill' 'listed' ;;
 *) ok 'opencode does not discover the plugin fix skill' ;;
