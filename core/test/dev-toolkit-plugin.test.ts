@@ -112,7 +112,7 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
-    it('the pr-land core reproduces checks with the repository\'s own commands and names no factory- tool', () => {
+    it("the pr-land core reproduces checks with the repository's own commands and names no factory- tool", () => {
         const core = read(`${PLUGIN}/skills/pr-land/SKILL.md`);
         expect(core.startsWith('---\nname: pr-land\n')).toBe(true);
         // The helper ships inside the plugin, reached through its root, never a baked path.
