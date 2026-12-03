@@ -115,7 +115,8 @@ describe('the dev-toolkit plugin', () => {
     it('resolves every ${CLAUDE_PLUGIN_ROOT} path to a file the plugin ships', () => {
         for (const file of files()) {
             const text = readFileSync(file, 'utf8');
-            for (const [, path] of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+)/g)) {
+            for (const match of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([A-Za-z0-9_./-]+)/g)) {
+                const path = match[1]!;
                 expect(existsSync(join(PLUGIN_DIR, path)), `${rel(file)}: ${path}`).toBe(true);
             }
         }
