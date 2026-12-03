@@ -112,6 +112,18 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
+    it('the pr-land core reproduces checks with the repository\'s own commands and names no factory- tool', () => {
+        const core = read(`${PLUGIN}/skills/pr-land/SKILL.md`);
+        expect(core.startsWith('---\nname: pr-land\n')).toBe(true);
+        // The helper ships inside the plugin, reached through its root, never a baked path.
+        expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/skills/pr-land/pr-status.sh');
+        expect(core).not.toContain('/usr/local/share/');
+        // A red check is reproduced with the repository's own commands, where the fix core reads
+        // them from; the platform's gates stay the wrapper's business.
+        expect(core).toContain('from the overlay, else AGENTS.md / CLAUDE.md');
+        expect(core).not.toMatch(/factory-/);
+    });
+
     it('github-review-fix runs baseline before it fans out the fix agents', () => {
         const skill = read(`${PLUGIN}/skills/github-review-fix/SKILL.md`);
         const baseline = skill.indexOf('pr-review-gate.sh" baseline');

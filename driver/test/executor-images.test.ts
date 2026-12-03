@@ -1499,14 +1499,19 @@ describe('the executor PR boundary', () => {
     });
 
     it('the factory-pr-land skill waits and fixes but never merges, closes or bypasses (issue #729)', () => {
-        const text = read('docker/skills/factory-pr-land/SKILL.md');
-        expect(text).toContain('sh /usr/local/share/factory-skills/factory-pr-land/pr-status.sh');
-        expect(text).toContain('At most 5 fix-and-push iterations.');
-        expect(text).toContain('At most 45 minutes of waiting in total');
-        expect(text).toContain('Never merge, close or reopen the pull request, and never enable auto-merge.');
-        expect(text).not.toMatch(/^\s*gh pr (merge|close|reopen|checkout)\b/m);
-        expect(text).not.toMatch(/^\s*git (push --force|rebase|switch|checkout)\b/m);
-        expect(text).not.toMatch(/--auto\b/);
+        const wrapper = read('docker/skills/factory-pr-land/SKILL.md');
+        const core = read('plugins/dev-toolkit/skills/pr-land/SKILL.md');
+        // The wrapper names the helper by its baked path and keeps the never-merge policy; the
+        // loop, its caps and the merge discipline are the core's.
+        expect(wrapper).toContain('sh /usr/local/share/bellows-toolkit/skills/pr-land/pr-status.sh');
+        expect(wrapper).toContain('Never merge, close or reopen the pull request, and never enable auto-merge.');
+        expect(core).toContain('At most 5 fix-and-push iterations.');
+        expect(core).toContain('At most 45 minutes of waiting in total');
+        for (const text of [wrapper, core]) {
+            expect(text).not.toMatch(/^\s*gh pr (merge|close|reopen|checkout)\b/m);
+            expect(text).not.toMatch(/^\s*git (push --force|rebase|switch|checkout)\b/m);
+            expect(text).not.toMatch(/--auto\b/);
+        }
     });
 
     it('the opencode fence leaves gh pr create and gh pr checkout to the agent', () => {
