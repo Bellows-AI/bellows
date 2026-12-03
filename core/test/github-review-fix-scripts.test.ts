@@ -171,6 +171,7 @@ describe('pr-review-fix.sh list', () => {
                 diff_hunk: '@@ -8,2 +8,5 @@\n if (!list) {\n-return;\n+return null;',
                 author: REVIEWER,
                 html_url: 'https://github.com/o/r/pull/7#discussion_r210',
+                replies: [],
             },
         ]);
     });
@@ -207,6 +208,56 @@ describe('pr-review-fix.sh list', () => {
         // An unconfirmed read never becomes an empty unanswered list.
         const list = join(ws.runDir, 'unanswered.json');
         expect(existsSync(list) ? readFileSync(list, 'utf8') : '').toBe('');
+    });
+
+    it('list exits non-zero on an unconfirmed comments answer — empty output or a null page', () => {
+        for (const body of ['', [null]]) {
+            const ws = workspace(ghRoutes(body));
+            const out = run(FIX, ['list', PR, REPO], ws.env);
+            // gh answered successfully but the read proved nothing: inconclusive, never "no work".
+            expect(out.status, `body=${JSON.stringify(body)}: ${out.stderr}`).not.toBe(0);
+            const list = join(ws.runDir, 'unanswered.json');
+            expect(existsSync(list) ? readFileSync(list, 'utf8') : '').toBe('');
+        }
+    });
+
+    it('list treats a confirmed empty page as zero comments', () => {
+        const ws = workspace(ghRoutes([[]]));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout).unanswered).toEqual([]);
+    });
+
+    it('list carries the thread replies and the brief renders them after the root comment', () => {
+        // The reviewer came back after our "fixed in abc1234" reply: the live objection is in the
+        // thread's last reply, so it must reach the agent — in the payload and in the brief.
+        const ws = workspace(ghRoutes(fixture('pages-reviewer-replied.json')));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout).unanswered).toEqual([
+            {
+                id: 201,
+                path: 'src/done.ts',
+                line: 3,
+                body: 'please handle the error path here',
+                diff_hunk: '@@ -1,3 +1,4 @@\n const x = read();',
+                author: REVIEWER,
+                html_url: 'https://github.com/o/r/pull/7#discussion_r201',
+                replies: [
+                    { author: ME, body: 'fixed in abc1234 — the error path now returns' },
+                    { author: REVIEWER, body: 'no, still wrong at line 40' },
+                ],
+            },
+        ]);
+
+        // The brief for the file shows the follow-up objection, not just the root comment.
+        const { repo } = gitRepo(ws.dir);
+        const planned = run(FIX, ['plan', PR, REPO], ws.env, repo);
+        expect(planned.status, planned.stderr).toBe(0);
+        const brief = readFileSync(join(ws.runDir, 'briefs', '01-src-done-ts.md'), 'utf8');
+        expect(brief).toContain('### comment 201 — src/done.ts:3 (by reviewer)');
+        expect(brief).toContain('no, still wrong at line 40');
+        expect(brief).toContain('Reply by dev');
     });
 });
 
@@ -360,6 +411,18 @@ describe('pr-review-fix.sh status', () => {
         expect(out.status).not.toBe(0);
         expect(out.stdout).not.toContain('confirmed');
     });
+
+    it('status exits non-zero when the re-fetch answer is empty or a null page — never "confirmed"', () => {
+        for (const body of ['', [null]]) {
+            const ws = workspace(ghRoutes(body));
+            mkdirSync(ws.runDir, { recursive: true });
+            writeFileSync(join(ws.runDir, 'replied.tsv'), '201\tfixed in abc1234\n');
+            const out = run(FIX, ['status', PR, REPO], ws.env);
+            // An unconfirmed read is inconclusive: no thread is "confirmed answered" over it.
+            expect(out.status, `body=${JSON.stringify(body)}: ${out.stderr}`).not.toBe(0);
+            expect(out.stdout).not.toContain('confirmed');
+        }
+    });
 });
 
 describe('pr-review-resolve.sh', () => {
@@ -377,6 +440,31 @@ describe('pr-review-resolve.sh', () => {
         expect(out.stdout).toContain('dry run');
         // A dry run resolves nothing.
         expect(ws.calls().filter((argv) => argv.join(' ').includes('resolveReviewThread'))).toEqual([]);
+    });
+
+    it('resolve exits non-zero on an unconfirmed threads answer, and nothing-to-do on a confirmed empty one', () => {
+        const routes = (body: unknown): Route[] => [
+            { match: 'api user', body: { login: ME } },
+            { match: 'graphql', body },
+        ];
+        // Empty output, a null page, a page without nodes: inconclusive, never "nothing to do".
+        for (const body of [
+            '',
+            [null],
+            { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null } } } } } },
+        ]) {
+            const ws = workspace(routes(body));
+            const out = run(RESOLVE, [PR, REPO], ws.env);
+            expect(out.status, `body=${JSON.stringify(body)}: ${out.stderr}`).not.toBe(0);
+            expect(out.stdout).not.toContain('nothing to do');
+        }
+        // A page whose nodes array is present and empty is a confirmed zero.
+        const ws = workspace(
+            routes({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } })
+        );
+        const out = run(RESOLVE, [PR, REPO], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('nothing to do');
     });
 });
 

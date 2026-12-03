@@ -100,9 +100,25 @@ GRAPHQL
 
 # --paginate walks reviewThreads via $endCursor; each page arrives as its own
 # JSON object, so slurp them into one array of threads.
+#
+# An unconfirmed read never becomes "nothing to do": gh answering successfully
+# but printing nothing, a null page or a page without an array of
+# reviewThreads.nodes is inconclusive and fails here, naming the read. Only
+# pages whose nodes array is present — empty included — pass.
 threads="$(gh api graphql --paginate \
   -f query="$QUERY" -F owner="$OWNER" -F name="$NAME" -F pr="$PR" \
-  | jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[]]')"
+  | jq -s -e '
+      # --paginate always emits at least one page, so an empty stream is a broken read.
+      if length == 0 then error("threads fetch: no pages came back")
+      else
+          map(
+              if (getpath(["data", "repository", "pullRequest", "reviewThreads", "nodes"]) | type) == "array"
+              then .data.repository.pullRequest.reviewThreads.nodes
+              else error("threads fetch: a page carries no reviewThreads.nodes array")
+              end
+          )
+          | add // []
+      end')"
 
 # Pass the payload on stdin, never as an argv string: a busy PR's thread list
 # blows past ARG_MAX and jq dies with "Argument list too long".

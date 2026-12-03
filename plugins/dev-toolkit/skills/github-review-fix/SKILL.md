@@ -57,7 +57,8 @@ Everything else: call the script and read its output.
 ```
 `ARG` is the PR number or URL if the user gave one; omit otherwise (auto-detects from the branch).
 Output: `{ pr, repo, run_dir, latest_pr_comment, unanswered: [ {id, path, line, body, diff_hunk,
-author, html_url} ] }`.
+author, html_url, replies: [ {author, body} ]} ] }` — `replies` is the thread's follow-up
+conversation after the root comment, chronological; the brief renders it too.
 
 `unanswered` empty → tell the user "no open review comments to address" and STOP.
 
