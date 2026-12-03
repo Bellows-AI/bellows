@@ -112,6 +112,15 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
+    it('github-review-fix runs baseline before it fans out the fix agents', () => {
+        const skill = read(`${PLUGIN}/skills/github-review-fix/SKILL.md`);
+        const baseline = skill.indexOf('pr-review-gate.sh" baseline');
+        // The baseline must sit inside step 5, ahead of the `Agent` calls it precedes: without it
+        // `ship` refuses ("no baseline for this run") and a literal reading of the skill dead-ends.
+        expect(baseline).toBeGreaterThan(-1);
+        expect(skill.indexOf('One `Agent` call')).toBeGreaterThan(baseline);
+    });
+
     it('resolves every ${CLAUDE_PLUGIN_ROOT} path to a file the plugin ships', () => {
         for (const file of files()) {
             const text = readFileSync(file, 'utf8');

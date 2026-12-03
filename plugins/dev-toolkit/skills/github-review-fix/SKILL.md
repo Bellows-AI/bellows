@@ -17,7 +17,7 @@ S="${CLAUDE_PLUGIN_ROOT}/skills/github-review-fix"
 | `$S/pr-review-fix.sh list` | fetch + filter answered threads |
 | `$S/pr-review-contract.sh` | discover the repo's test/lint/build commands |
 | `$S/pr-review-fix.sh plan` | bucket by file, write one agent brief per file |
-| `$S/pr-review-gate.sh changed \| check \| ship` | verify agents' edits, run the checks, commit + push |
+| `$S/pr-review-gate.sh baseline \| changed \| check \| ship` | record pre-existing dirt; verify agents' edits, run the checks, commit + push |
 | `$S/pr-review-fix.sh reply-batch` | one threaded reply per comment |
 | `$S/pr-review-fix.sh status` | prove the replies landed |
 | `$S/pr-review-resolve.sh` | optionally collapse answered threads |
@@ -74,6 +74,11 @@ the test suites the changed files belong to). If the repo documents none, say so
 report and fall back to what the scripts found in `package.json` / `Makefile`.
 
 ### 5. Fan out, one agent per brief
+First record what was already dirty, so `ship` stages only the agents' edits and never whatever
+else the tree held:
+```bash
+"$S/pr-review-gate.sh" baseline
+```
 One `Agent` call per manifest entry, **all in a single message** so they run in parallel:
 
 > Fix the review comments on `<file>` in PR #<pr>. Your complete instructions — the comments, the
