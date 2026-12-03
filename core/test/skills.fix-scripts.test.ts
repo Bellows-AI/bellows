@@ -565,7 +565,7 @@ describe('cleanup.sh', () => {
                 env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
                 encoding: 'utf8',
             });
-            expect(run.status).toBe(0, run.stderr);
+            expect(run.status).toBe(0);
             const calls = readFileSync(log, 'utf8');
             // The hook removed every fix<n> cluster through the repo's own helper.
             expect(calls).toContain(`kind-cluster delete fix${tag}`);
