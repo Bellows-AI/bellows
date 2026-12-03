@@ -42,7 +42,7 @@ const ghRoutes = (comments: unknown, extra: Route[] = []): Route[] => [
 
 /** The payload `list` writes, seeded straight into a run dir for plan/reply-batch/status. */
 const seedPayload = (
-    unanswered: Array<{ id: number; path: string; line: number; body: string; author: string; diff_hunk: string }>
+    unanswered: Array<{ id: number; path: string; line: number; body: string; author?: string; diff_hunk?: string }>
 ) => ({
     pr: 7,
     repo: REPO,
