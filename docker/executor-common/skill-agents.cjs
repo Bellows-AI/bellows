@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// Links the baked factory-fix agents into the CLI's agents directory while the skill is offered.
+// Links the baked fix agents into the CLI's agents directory while the fix skill is offered.
 //
 //   skill-agents.cjs <source dir> <agents dir> <hidden list, comma-separated>
 //
 // Only a symlink whose target lies inside <source dir> is ours: it is removed on every start and re-made
-// unless factory-fix is hidden. A regular file or a foreign link stays; a link whose target cannot be read stays.
+// unless the fix skill is hidden. A dangling link named like a baked agent is a leftover of an older
+// layout, and is replaced too; any other dangling link, a regular file or a foreign link stays.
 // Every refusal is one stderr line and exit 78.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,6 +18,17 @@ const refuse = (why) => {
 };
 const [src, agents, hidden = ''] = process.argv.slice(2);
 if (!src || !agents) refuse('usage: skill-agents.cjs <source dir> <agents dir> <hidden list>');
+
+// The source is read before anything is removed: the dangling rule below needs the baked names.
+// An unreadable source is refused only after the links are cleaned, so a start always leaves the
+// agents directory consistent with what it could read.
+let sources = null;
+let srcError = null;
+try {
+    sources = fs.readdirSync(src).filter((name) => name.endsWith('.md'));
+} catch (err) {
+    srcError = err.code === 'ENOENT' ? null : err.code; // absent is fine: no agents baked, nothing to link
+}
 
 let entries;
 try {
@@ -38,22 +50,32 @@ for (const name of entries) {
     } catch {
         continue; // not a link, or unreadable: never ours to remove
     }
-    if (!target.startsWith(src + path.sep)) continue;
+    if (target.startsWith(src + path.sep)) {
+        try {
+            fs.unlinkSync(entry);
+        } catch (err) {
+            refuse(`cannot remove ${entry}: ${err.code}`);
+        }
+        continue;
+    }
+    // A link an older layout baked can dangle once its target is gone; one named like a baked
+    // agent is replaced, any other dangling link stays.
+    if (!sources?.includes(name)) continue;
     try {
-        fs.unlinkSync(entry);
-    } catch (err) {
-        refuse(`cannot remove ${entry}: ${err.code}`);
+        fs.statSync(entry);
+        continue; // resolves, and not into the source dir: a foreign link by a baked name
+    } catch {
+        try {
+            fs.unlinkSync(entry);
+        } catch (err) {
+            refuse(`cannot remove ${entry}: ${err.code}`);
+        }
     }
 }
 if (hidden.split(',').includes('factory-fix')) process.exit(0);
+if (srcError) refuse(`cannot read ${src}: ${srcError}`);
+if (!sources) process.exit(0); // no agents baked: nothing to link
 
-let sources = [];
-try {
-    sources = fs.readdirSync(src).filter((name) => name.endsWith('.md'));
-} catch (err) {
-    if (err.code === 'ENOENT') process.exit(0); // no factory-fix agents baked: nothing to link
-    refuse(`cannot read ${src}: ${err.code}`);
-}
 for (const name of sources) {
     try {
         fs.symlinkSync(path.join(src, name), path.join(agents, name));

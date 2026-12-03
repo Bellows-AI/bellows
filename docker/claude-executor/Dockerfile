@@ -4,7 +4,7 @@
 # the CLI, the config under claude-home/ and the skills shared with opencode-executor, which arrive
 # as the named `skills` context:
 #
-#   docker build --build-context skills=docker/skills --build-context common=docker/executor-common -t claude-executor docker/claude-executor
+#   docker build --build-context skills=docker/skills --build-context toolkit=plugins/dev-toolkit --build-context common=docker/executor-common -t claude-executor docker/claude-executor
 #
 # debian rather than alpine: the CLI ships prebuilt glibc binaries (ripgrep among them) that fail
 # at runtime on musl, and the failure surfaces as an empty search result rather than an error.
@@ -169,6 +169,11 @@ COPY --from=skills --chown=root:root . /usr/local/share/factory-skills/
 # per-thread config dir on a runner's: a path the tool uid could not read, on some runs only.
 # One tree, one path, and the agent cannot edit it.
 RUN chmod -R u=rwX,go=rX /usr/local/share/factory-skills
+# The dev-toolkit plugin (plugins/dev-toolkit/), from its own named context so the image still
+# carries no application code — root-owned and world-readable for the same reason as the skills:
+# the fix practice's helper scripts run from here on a runner too.
+COPY --from=toolkit --chown=root:root . /usr/local/share/bellows-toolkit/
+RUN chmod -R u=rwX,go=rX /usr/local/share/bellows-toolkit
 RUN mkdir -p /etc/claude-code/.claude \
     && ln -s /tmp/.factory-skills /etc/claude-code/.claude/skills
 

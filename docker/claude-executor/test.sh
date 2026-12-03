@@ -29,7 +29,7 @@ check() { # check <name> <expected substring> <docker args...>
 }
 
 echo "building $IMAGE"
-docker build -q --build-context skills="$HERE/../skills" --build-context common="$HERE/../executor-common" -t "$IMAGE" "$HERE" >/dev/null || { echo "build failed"; exit 1; }
+docker build -q --build-context skills="$HERE/../skills" --build-context toolkit="$HERE/../../plugins/dev-toolkit" --build-context common="$HERE/../executor-common" -t "$IMAGE" "$HERE" >/dev/null || { echo "build failed"; exit 1; }
 
 run() { docker run --rm -v "$REPO:/workspace" "$@"; }
 
@@ -40,6 +40,9 @@ check 'gh installed'           'gh version'       run --entrypoint gh "$IMAGE" -
 check 'no plugin installed'    'No plugins installed' run --entrypoint claude "$IMAGE" plugin list
 check 'CLAUDE.md present'      'Agent guide'      run --entrypoint head "$IMAGE" -1 /home/node/.claude/CLAUDE.md
 check 'skills present'         'factory-fix'      run --entrypoint ls "$IMAGE" /usr/local/share/factory-skills
+# The dev-toolkit plugin bakes beside the built-in skills, root-owned, from its own context.
+check 'toolkit present'        'dev-toolkit'      run --entrypoint ls "$IMAGE" /usr/local/share/bellows-toolkit
+check 'the practice is readable by the tool uid' 'readable' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'as_tool() { setpriv --reuid=1001 --regid=1000 --clear-groups "$@"; }; as_tool head -1 /usr/local/share/bellows-toolkit/skills/fix/practice.md >/dev/null && echo readable'
 check 'every built-in skill is under factory-' 'ok' run --entrypoint sh "$IMAGE" -c 'for s in /usr/local/share/factory-skills/*/; do case "$(basename "$s")" in factory-*) ;; *) echo "bad:$s"; exit 1;; esac; done; echo ok'
 
 # The entrypoint's own contract: land in $WORKDIR, refuse a missing one.
@@ -136,8 +139,12 @@ check 'a malformed hidden list ends the run before the CLI (exit 78)' 'exit 78' 
     'claude-executor --version >/dev/null 2>&1; echo "exit $?"'
 check 'a view that is a symlink is refused (exit 78)' 'exit 78' docker run --rm -e FACTORY_HIDDEN_SKILLS= --entrypoint sh "$IMAGE" -c \
     'ln -s /etc /tmp/.factory-skills; claude-executor --version >/dev/null 2>&1; echo "exit $?"'
-check 'the factory-fix agents follow the skill visibility' 'ok' docker run --rm -v "$VOL:/cfg" -e CLAUDE_CONFIG_DIR=/cfg --entrypoint sh "$IMAGE" -c \
-    'claude-executor -p seed >/dev/null 2>&1; [ "$(readlink /cfg/agents/fix-planner.md)" = /usr/local/share/factory-skills/factory-fix/agents/fix-planner.md ] || exit 1; FACTORY_HIDDEN_SKILLS=factory-fix claude-executor -p seed >/dev/null 2>&1; [ ! -e /cfg/agents/fix-planner.md ] && [ ! -L /cfg/agents/fix-planner.md ] && echo ok'
+check 'the fix agents follow the skill visibility' 'ok' docker run --rm -v "$VOL:/cfg" -e CLAUDE_CONFIG_DIR=/cfg --entrypoint sh "$IMAGE" -c \
+    'claude-executor -p seed >/dev/null 2>&1; [ "$(readlink /cfg/agents/fix-planner.md)" = /usr/local/share/bellows-toolkit/agents/fix-planner.md ] || exit 1; FACTORY_HIDDEN_SKILLS=factory-fix claude-executor -p seed >/dev/null 2>&1; [ ! -e /cfg/agents/fix-planner.md ] && [ ! -L /cfg/agents/fix-planner.md ] && echo ok'
+# A volume that survives an image update can carry a dangling link an older layout baked; the next
+# start replaces one named like a baked agent and leaves any other dangling link alone.
+check 'a dangling link named like a baked agent is replaced' 'ok' docker run --rm -v "$VOL:/cfg" -e CLAUDE_CONFIG_DIR=/cfg --entrypoint sh "$IMAGE" -c \
+    'mkdir -p /cfg/agents && ln -s /usr/local/share/factory-skills/factory-fix/agents/fix-planner.md /cfg/agents/fix-planner.md && ln -s /elsewhere/gone.md /cfg/agents/thread-link.md && claude-executor -p seed >/dev/null 2>&1; [ "$(readlink /cfg/agents/fix-planner.md)" = /usr/local/share/bellows-toolkit/agents/fix-planner.md ] || exit 1; [ "$(readlink /cfg/agents/thread-link.md)" = /elsewhere/gone.md ] || exit 1; echo ok'
 
 # The skills are managed: read from the one path the tool uid can read, never copied
 # into the seeded volume, where the CLI would load the private-dir copy first.

@@ -36,8 +36,9 @@ guard as a guardrail), and the shared `factory-launch` entrypoint, tool shell an
 ## Commands
 
 ```bash
-# The shared skills arrive as the named `skills` build context. OPENCODE_VERSION overrides the pin.
-docker build --build-context skills=docker/skills --build-context common=docker/executor-common -t opencode-executor docker/opencode-executor
+# The shared skills and the dev-toolkit plugin arrive as the named `skills` and `toolkit` build
+# contexts. OPENCODE_VERSION overrides the pin.
+docker build --build-context skills=docker/skills --build-context toolkit=plugins/dev-toolkit --build-context common=docker/executor-common -t opencode-executor docker/opencode-executor
 make runners                                       # both executor images
 docker/opencode-executor/test.sh                   # builds opencode-executor-test, checks it
 docker run --rm -e ANTHROPIC_API_KEY -v "$PWD:/workspace" \
