@@ -40,6 +40,7 @@
         "scripts/release.sh"
     ],
     "core/test/skills.fix-scripts.test.ts": [
+        ".claude/dev-toolkit-cleanup.sh",
         ".claude/dev-toolkit.md",
         ".claude/skills/ui-fix/SKILL.md",
         "AGENTS.md",
