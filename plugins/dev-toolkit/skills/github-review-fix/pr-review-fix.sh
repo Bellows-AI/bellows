@@ -48,20 +48,40 @@ fetch_payload() {
     #
     # An unconfirmed read never becomes "no work": gh answering successfully but
     # printing nothing, a null, a null page or a non-array page is inconclusive
-    # and fails right here, naming the read. Only a confirmed empty page (`[[]]`)
-    # passes as zero comments.
+    # and fails right here, naming the read. The outer -s requires exactly one
+    # document — bare `jq -e` misses an empty stdin, which jq 1.6 exits 0 on —
+    # and only a confirmed empty page (`[[]]`) passes as zero comments.
     gh api "repos/$GRF_REPO/pulls/$GRF_PR/comments" --paginate --slurp |
-        jq -e '
-            if type != "array" then error("comments fetch: expected an array of pages, got \(type)")
-            elif any(.[]; type != "array") then error("comments fetch: a page is not an array")
-            else (add // [])
+        jq -s -e '
+            if length != 1 then
+                error("comments fetch: expected one slurped page array, got \(length) documents")
+            else
+                .[0] as $pages
+                | if ($pages | type) != "array" then
+                    error("comments fetch: expected an array of pages, got \($pages | type)")
+                elif any($pages[]; type != "array") then
+                    error("comments fetch: a page is not an array")
+                else
+                    ($pages | add // [])
+                end
             end
         ' > "$GRF_RUN/comments.json"
 
-    # Latest PR-level (issue) comment, for context. Empty object if none.
+    # Latest PR-level (issue) comment, for context. Empty object if none — the
+    # response confirmed there is no comment, which is different from nothing
+    # having come back: gh --jq prints exactly one value, and an unconfirmed
+    # read (empty output) fails here instead of reading as "no context".
     gh pr view "$GRF_PR" --repo "$GRF_REPO" --json comments \
-        --jq '(.comments // []) | last | if . == null then {} else {author: (.author.login // "?"), body: (.body // "")} end' \
-        > "$GRF_RUN/latest.json"
+        --jq '(.comments // []) | last | if . == null then {} else {author: (.author.login // "?"), body: (.body // "")} end' |
+        jq -s -e '
+            if length != 1 then
+                error("latest comment read: expected one object, got \(length) documents")
+            elif (.[0] | type) != "object" then
+                error("latest comment read: expected an object, got \(.[0] | type)")
+            else
+                .[0]
+            end
+        ' > "$GRF_RUN/latest.json"
 
     # A root comment has in_reply_to_id == null; GitHub points every reply's
     # in_reply_to_id at the thread root, so a thread is the root plus its replies

@@ -221,6 +221,16 @@ describe('pr-review-fix.sh list', () => {
         }
     });
 
+    it('list exits non-zero when the latest-comment read comes back empty', () => {
+        // The empty route shadows the real latest-comment answer: gh exits 0 and prints nothing.
+        const ws = workspace(ghRoutes(fixture('pages-mixed.json'), [{ match: '--json comments', body: '' }]));
+        const out = run(FIX, ['list', PR, REPO], ws.env);
+        // An unconfirmed read is inconclusive — never "no PR-level context".
+        expect(out.status, out.stderr).not.toBe(0);
+        const list = join(ws.runDir, 'unanswered.json');
+        expect(existsSync(list) ? readFileSync(list, 'utf8') : '').toBe('');
+    });
+
     it('list treats a confirmed empty page as zero comments', () => {
         const ws = workspace(ghRoutes([[]]));
         const out = run(FIX, ['list', PR, REPO], ws.env);
