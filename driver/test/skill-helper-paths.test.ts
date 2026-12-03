@@ -52,4 +52,34 @@ describe('skill helper scripts reach the tool uid', () => {
             expect(skill, helper).not.toMatch(/<this skill directory>|next to this file/);
         }
     });
+
+    // The dev-toolkit plugin bakes beside the built-in skills at its own root. Its helpers must
+    // reach the tool uid the same way: root-owned, world-readable, outside both config homes —
+    // even opencode's, which it never lists as a skill.
+    const TOOLKIT_ROOT = '/usr/local/share/bellows-toolkit';
+
+    it.each(['docker/claude-executor/Dockerfile', 'docker/opencode-executor/Dockerfile'])(
+        '%s installs plugins/dev-toolkit root-owned and world-readable outside the config directory',
+        (dockerfile) => {
+            const text = read(dockerfile);
+            expect(text).toContain(`COPY --from=toolkit --chown=root:root . ${TOOLKIT_ROOT}/\n`);
+            expect(text).toContain(`RUN chmod -R u=rwX,go=rX ${TOOLKIT_ROOT}\n`);
+            for (const dir of PRIVATE_DIRS) expect(TOOLKIT_ROOT.startsWith(dir)).toBe(false);
+        }
+    );
+
+    it('the fix skill names its helpers under ${CLAUDE_PLUGIN_ROOT}, never the skill directory', () => {
+        const skill = read('plugins/dev-toolkit/skills/fix/SKILL.md');
+        for (const helper of [
+            'scripts/heavy.sh',
+            'scripts/cleanup.sh',
+            'sources/github.md',
+            'sources/linear.md',
+            'sources/fetch-linear-issue.sh',
+            'sources/file-linear-followup.sh',
+        ]) {
+            expect(skill, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/skills/fix/${helper}`);
+        }
+        expect(skill).not.toMatch(/<this skill directory>|next to this file/);
+    });
 });

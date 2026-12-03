@@ -23,7 +23,7 @@ All built-in names start with `factory-`.
 
 | Skill | What it does |
 | --- | --- |
-| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR. Also installable in Claude Code. |
+| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR. The `dev-toolkit` plugin carries the same practice for Claude Code. |
 | `factory-gates` | Runs the repository's gates from `.bellows.yaml`, or any command in its environment image with `factory-exec`, and reads their output. See [Gates](/guides/gates). |
 | `factory-github` | Works with GitHub through `gh`: PR reviews, line comments, CI status, issues, replies. |
 | `factory-jira` | Reads, searches and comments on Jira work items using the task's Jira connection. |
@@ -39,16 +39,18 @@ A task doesn't offer the agent a skill whose connection it doesn't hold, unless 
 
 An organization admin can switch a built-in skill off with `PUT /api/org/skills/builtin/<name>/enabled` and the body `{"enabled": false}`. A switched-off skill leaves the menu and is hidden from new tasks in that organization.
 
-## Use factory-fix in Claude Code
+## Use dev-toolkit in Claude Code
 
-On a developer machine, install the same skill a Bellows task runs as a Claude Code plugin:
+On a developer machine, install the environment-agnostic fix practice a Bellows task runs, as a
+Claude Code plugin:
 
 ```bash
 claude plugin marketplace add Bellows-AI/bellows
-claude plugin install factory-fix@bellows-ai
+claude plugin install dev-toolkit@bellows-ai
 ```
 
-Invoke it with `/factory-fix:factory-fix <issue>`. A repository can add `.claude/factory-fix.md` to name its own test, lint and slow commands, and the skill follows those instead of guessing them.
+Invoke it with `/dev-toolkit:fix <issue>`. A repository can add `.claude/dev-toolkit.md` to name
+its own test, lint and slow commands, and the skill follows those instead of guessing them.
 
 ## Add a skill to your repository
 

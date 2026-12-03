@@ -1,4 +1,4 @@
-# factory-fix overlay — this repository
+# dev-toolkit overlay — this repository
 
 ## Heavy commands
 

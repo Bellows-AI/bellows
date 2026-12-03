@@ -140,10 +140,18 @@ wait_for_host() {
     done
 }
 # Kills test runners whose parent is gone: vitest workers (they retitle themselves `node (vitest
-# N)`), and anything naming vitest under the directory that holds this checkout and its worktrees.
+# N)`), and anything naming vitest under the directory that holds this checkout and its worktrees —
+# the parent of the enclosing git repository, resolved from the working directory. An override
+# narrows the sweep; a checkout that cannot be confirmed skips it. The sweep never widens to /.
 sweep_orphans() {
     [ "$guard" = 0 ] && return 0
-    under="${FACTORY_HEAVY_SWEEP_UNDER:-$(cd "$(dirname "$0")/../../../.." && pwd -P)/}"
+    under="${FACTORY_HEAVY_SWEEP_UNDER:-}"
+    if [ -z "$under" ]; then
+        root="$(git rev-parse --show-toplevel 2>/dev/null)" && [ -n "$root" ] &&
+            under="$(cd "$(dirname "$root")" && pwd -P)/" || under=''
+    fi
+    [ -n "$under" ] || return 0
+    [ "$under" != "/" ] || return 0
     victims="$(ps -wwAo pid=,ppid=,command= | awk -v under="$under" '
         $2 != 1 { next }
         { cmd = $0; sub(/^ *[0-9]+ +[0-9]+ +/, "", cmd) }

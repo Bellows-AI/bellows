@@ -120,10 +120,10 @@ jobs:
                     # The build contexts the two executors share, the same flags `make runners` passes.
                     - name: claude-executor
                       context: docker/claude-executor
-                      args: --build-context skills=docker/skills --build-context common=docker/executor-common
+                      args: --build-context skills=docker/skills --build-context toolkit=plugins/dev-toolkit --build-context common=docker/executor-common
                     - name: opencode-executor
                       context: docker/opencode-executor
-                      args: --build-context skills=docker/skills --build-context common=docker/executor-common
+                      args: --build-context skills=docker/skills --build-context toolkit=plugins/dev-toolkit --build-context common=docker/executor-common
                     # The image this repository's own .bellows.yaml gates run in.
                     - name: dev-runner
                       context: docker/dev-runner

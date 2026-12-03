@@ -21,11 +21,12 @@ import { afterEach, describe, expect, it } from 'vitest';
  * processes; docker, kind and git are fakes on PATH that log their argv.
  */
 
-const skill = fileURLToPath(new URL('../../docker/skills/factory-fix/', import.meta.url));
-const scripts = fileURLToPath(new URL('../../docker/skills/factory-fix/scripts/', import.meta.url));
+const skill = fileURLToPath(new URL('../../plugins/dev-toolkit/skills/fix/', import.meta.url));
+const agents = fileURLToPath(new URL('../../plugins/dev-toolkit/agents/', import.meta.url));
+const scripts = fileURLToPath(new URL('../../plugins/dev-toolkit/skills/fix/scripts/', import.meta.url));
 const HEAVY = join(scripts, 'heavy.sh');
 const CLEANUP = join(scripts, 'cleanup.sh');
-const overlay = () => readFileSync(new URL('../../.claude/factory-fix.md', import.meta.url), 'utf8');
+const overlay = () => readFileSync(new URL('../../.claude/dev-toolkit.md', import.meta.url), 'utf8');
 const codex = () => readFileSync(join(skill, 'review-codex.md'), 'utf8');
 
 const dirs: string[] = [];
@@ -100,23 +101,23 @@ const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
     it('route heavy commands and cleanup through these scripts', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
-        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`');
-        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/cleanup.sh`');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/cleanup.sh`');
         expect(fix).toContain('`sh CLEANUP <N>` run');
         expect(codex()).toContain('`sh HEAVY codex exec');
     });
 
     it('plug an issue source and a reviewer into one workflow', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         const github = readFileSync(join(skill, 'sources/github.md'), 'utf8');
         for (const step of ['**Fetch**', '**Close line**', '**File a follow-up**', '**After the PR**']) {
             expect(fix).toContain(step);
             expect(github).toContain(step);
         }
         expect(github).toContain('`Fixes #<N>`');
-        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/github.md`');
-        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/factory-fix/review-codex.md`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/github.md`');
+        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`');
     });
 
     it('iterate on the focused suite and run the full suite once, as the ship gate', () => {
@@ -126,7 +127,7 @@ describe('the fix skills', () => {
     });
 
     it('iterate on test:changed or one project, in AGENTS.md and both fix skills', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         expect(overlay()).toContain('`sh HEAVY npm run test:changed -- $BASE`');
         expect(fix).toContain("**Per slice, the slice's own reach; per issue, the branch's.**");
         expect(overlay()).toContain('`sh HEAVY npm run test:changed -- HEAD`');
@@ -139,26 +140,26 @@ describe('the fix skills', () => {
     });
 
     it('fix a review finding by its class, sweep accepted classes and defer out-of-path defects', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         expect(fix).toContain('**Fix the class, not the line.**');
         expect(fix).toContain('`deferred: <ref>`');
         expect(fix).toContain("The cap is the user's to raise, never the run's.");
         expect(codex()).toContain('the sweep block');
         expect(codex()).toContain('No major issue means the round passes.');
         expect(codex()).toContain('only a major defect counts as a blocker');
-        expect(readFileSync(join(skill, 'agents/fix-planner.md'), 'utf8')).toContain('- **Hazards**:');
+        expect(readFileSync(join(agents, 'fix-planner.md'), 'utf8')).toContain('- **Hazards**:');
     });
 
     it('bound context: narrow reads, logs on disk, one wait, one implementer per commit, no context cap', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
-        const implementer = readFileSync(join(skill, 'agents/implementer.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const implementer = readFileSync(join(agents, 'implementer.md'), 'utf8');
         expect(fix).toContain('**Read narrowly, suites to disk, wait in one call.**');
-        expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/factory-fix/agents/implementer.md');
+        expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/agents/implementer.md');
         expect(implementer).toContain('**Read narrowly.**');
         expect(implementer).toContain('**Suite output stays on disk.**');
         expect(implementer).toContain('**Wait in one call.**');
         expect(fix).toContain('never two agents on the same\n  commit or tree');
-        expect(fix).toContain('**Implementers are fresh `factory-fix:implementer` agents, never forks.**');
+        expect(fix).toContain('**Implementers are fresh `dev-toolkit:implementer` agents, never forks.**');
         // A context cap made agents stop mid-task and lose what a handoff note did not carry.
         expect(fix).not.toContain('tokens of context.**');
         expect(fix).toContain('`<scratchpad>/diff-<N>-r<round>.patch`');
@@ -171,7 +172,7 @@ describe('the fix skills', () => {
     });
 
     it('brief agents with one spec, keep plans on disk, revise them, and hand off only a stuck agent', () => {
-        const fix = readFileSync(join(skill, 'local.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         for (const rule of [
             '**Brief contract.**',
             '**Handoff notes only for a stuck agent.**',
@@ -186,7 +187,7 @@ describe('the fix skills', () => {
             expect(fix).toContain(rule);
         expect(fix).not.toMatch(/~150 turns|~200K tokens/);
         expect(fix).not.toMatch(/CodeRabbit|Greptile/);
-        const planner = readFileSync(join(skill, 'agents/fix-planner.md'), 'utf8');
+        const planner = readFileSync(join(agents, 'fix-planner.md'), 'utf8');
         expect(planner).toContain('tools: Read, Grep, Glob, Write');
         expect(planner).toContain('You write exactly one file: the plan path your brief names.');
         expect(codex()).toContain('The plan: read <PLAN, the plan file');
@@ -194,14 +195,14 @@ describe('the fix skills', () => {
     });
 
     it("count heavy.sh's host-kill rerun as the one environmental rerun", () => {
-        expect(readFileSync(join(skill, 'local.md'), 'utf8')).toContain(
+        expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain(
             'That rerun is the one an environmental verdict allows — a second failure is real.'
         );
     });
 
     it('schedule no model check-ins on background agents', () => {
         // A 20-minute tick woke a 250-520K-token conversation ~100 times a week to report nothing.
-        expect(readFileSync(join(skill, 'local.md'), 'utf8')).not.toMatch(/send_later|every 20 minutes/);
+        expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).not.toMatch(/send_later|every 20 minutes/);
     });
 });
 
@@ -283,8 +284,8 @@ describe('heavy.sh host guard', () => {
             },
         };
     };
-    const runHeavy = (env: NodeJS.ProcessEnv, args: string[]) => {
-        const child = spawn('sh', [HEAVY, ...args], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const runHeavy = (env: NodeJS.ProcessEnv, args: string[], cwd?: string) => {
+        const child = spawn('sh', [HEAVY, ...args], { env, cwd, stdio: ['ignore', 'ignore', 'pipe'] });
         children.push(child);
         let stderr = '';
         child.stderr.on('data', (chunk: Buffer) => {
@@ -384,6 +385,69 @@ describe('heavy.sh host guard', () => {
         await until(() => orphans.every((pid) => !alive(pid)));
         expect(alive(parented.pid!)).toBe(true);
     }, 15_000);
+
+    // The default sweep root is the parent of the enclosing git repository, resolved from the working
+    // directory — the directory that holds this checkout and its worktrees. Shared orphan scaffolding,
+    // without the overrides the guarded() helper sets.
+    const sweepEnv = (dir: string) => {
+        const probe = join(dir, 'host');
+        writeFileSync(probe, '1 8 50');
+        return { ...heavyEnv(join(dir, 'state')), FACTORY_HEAVY_GUARD: '1', FACTORY_HEAVY_PROBE: `cat ${probe}` };
+    };
+    // Started from a shell that exits at once, so PID 1 adopts it. A subreaper (some CI containers)
+    // adopts instead — not this host's shape; the caller skips.
+    const startOrphan = async (ctx: { skip(): void }, cmd: string): Promise<number | null> => {
+        const pid = Number(
+            spawnSync('sh', ['-c', `${cmd} >/dev/null 2>&1 & echo $!`], { encoding: 'utf8' }).stdout.trim()
+        );
+        const ppid = () => spawnSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
+        for (let i = 0; i < 40 && ppid() !== '1'; i++) await sleep(50);
+        if (ppid() !== '1') {
+            spawnSync('kill', ['-KILL', String(pid)]);
+            ctx.skip();
+            return null;
+        }
+        return pid;
+    };
+    // A zombie still answers `kill -0`; only a readable `Z` state counts as ended.
+    const orphanAlive = (pid: number) => {
+        if (spawnSync('kill', ['-0', String(pid)]).status !== 0) return false;
+        const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+        return !(ps.status === 0 && ps.stdout.trim().startsWith('Z'));
+    };
+
+    it('sweeps the checkout’s parent directory by default, so a worktree sibling’s runners die too', async (ctx) => {
+        const dir = scratch();
+        const checkouts = join(dir, 'checkouts');
+        const repo = join(checkouts, 'repo');
+        spawnSync('git', ['init', '-q', repo]);
+        const runner = join(checkouts, 'repo-x/node_modules/vitest/runner.js');
+        mkdirSync(join(checkouts, 'repo-x/node_modules/vitest'), { recursive: true });
+        writeFileSync(runner, 'setInterval(() => {}, 1000);\n');
+        const pid = await startOrphan(ctx, `node ${runner}`);
+        if (pid === null) return;
+
+        const run = runHeavy(sweepEnv(dir), ['true'], repo);
+        expect(await run.done).toBe(0);
+        expect(run.stderr()).toContain('killing orphaned test runners');
+        await until(() => !orphanAlive(pid));
+    }, 15_000);
+
+    it('sweeps nothing by path outside a git checkout: an unconfirmed root never widens to /', async (ctx) => {
+        const dir = scratch();
+        const plain = join(dir, 'plain');
+        mkdirSync(join(plain, 'vitest'), { recursive: true });
+        const runner = join(plain, 'vitest/runner.js');
+        writeFileSync(runner, 'setInterval(() => {}, 1000);\n');
+        const pid = await startOrphan(ctx, `node ${runner}`);
+        if (pid === null) return;
+
+        const run = runHeavy(sweepEnv(dir), ['true'], plain);
+        expect(await run.done).toBe(0);
+        expect(run.stderr()).not.toContain('killing orphaned test runners');
+        expect(orphanAlive(pid)).toBe(true);
+        spawnSync('kill', ['-KILL', String(pid)]);
+    }, 15_000);
 });
 
 describe('cleanup.sh', () => {
@@ -423,12 +487,93 @@ describe('cleanup.sh', () => {
         const dir = scratch();
         mkdirSync(join(dir, 'scripts'));
         writeFileSync(join(dir, 'scripts/kind-cluster.sh'), '#!/bin/sh\nexit 0', { mode: 0o755 });
+        // The repository's hook mirrors this repo's own: it prefers scripts/kind-cluster.sh and prints
+        // the removal line the core cleanup used to print itself. It gets the raw tag and adds the
+        // fix prefix itself.
+        mkdirSync(join(dir, '.claude'));
+        writeFileSync(
+            join(dir, '.claude/dev-toolkit-cleanup.sh'),
+            [
+                '#!/bin/sh',
+                'for c in $(kind get clusters 2>/dev/null | grep -E "^fix$1(-|$)"); do',
+                '    echo "cleanup: sh $(pwd)/scripts/kind-cluster.sh delete $c"',
+                '    sh "$(pwd)/scripts/kind-cluster.sh" delete "$c"',
+                'done',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
         const { env } = fakes(dir, join(dir, 'repo-fix-4242'), '4242');
         const run = spawnSync('sh', [CLEANUP, '4242'], { cwd: dir, env, encoding: 'utf8' });
-        // The script reads its root from the working directory, which a symlinked tmpdir (macOS /tmp) resolves.
+        // The script reads its root from the working directory, which a symlinked tmpdir (macOS /tmp)
+        // resolves, and runs the hook there with the tag.
         expect(run.stdout).toContain(
             `cleanup: sh ${join(realpathSync(dir), 'scripts/kind-cluster.sh')} delete fix4242`
         );
+    });
+
+    it('runs the repository cleanup hook, passes its output through and folds its failure into the exit status', () => {
+        const dir = scratch();
+        const worktree = join(dir, 'repo-fix-4242');
+        mkdirSync(worktree);
+        mkdirSync(join(dir, '.claude'));
+        writeFileSync(join(dir, '.claude/dev-toolkit-cleanup.sh'), '#!/bin/sh\necho "hook ran for $1"\nexit 1\n', {
+            mode: 0o755,
+        });
+        const { env } = fakes(dir, worktree, '4242');
+        const run = spawnSync('sh', [CLEANUP, '4242'], { cwd: dir, env, encoding: 'utf8' });
+        // The hook gets the raw issue tag, never the fix<n> prefix it would otherwise double.
+        expect(run.stdout).toContain(`cleanup: sh ${join(realpathSync(dir), '.claude/dev-toolkit-cleanup.sh')} 4242`);
+        expect(run.stdout).toContain('hook ran for 4242');
+        expect(run.stderr).toContain('cleanup: FAILED');
+        expect(run.status).toBe(1);
+    });
+
+    // The real hook, against a kind whose cluster list shrinks as clusters are deleted: the hook's
+    // scripts/kind-cluster.sh delete (which also removes the shared registry) runs for every
+    // fix<n> cluster BEFORE the generic kind teardown, which by then has nothing left to catch.
+    // A raw issue tag is what the hook documents, numeric or tracker-keyed.
+    it('runs the real repository hook with the raw tag before the generic kind teardown', () => {
+        for (const tag of ['4242', 'eng-12']) {
+            const dir = scratch();
+            mkdirSync(join(dir, '.claude'));
+            mkdirSync(join(dir, 'scripts'));
+            const bin = join(dir, 'bin');
+            mkdirSync(bin);
+            const log = join(dir, 'calls');
+            writeFileSync(
+                join(dir, '.claude/dev-toolkit-cleanup.sh'),
+                readFileSync(new URL('../../.claude/dev-toolkit-cleanup.sh', import.meta.url))
+            );
+            writeFileSync(join(dir, 'scripts/kind-cluster.sh'), `#!/bin/sh\necho "kind-cluster $*" >> ${log}\n`, {
+                mode: 0o755,
+            });
+            const state = join(dir, 'clusters');
+            writeFileSync(state, `fix${tag}\nfix${tag}-lane\nfactory\nfix${tag}0\n`);
+            writeFileSync(
+                join(bin, 'kind'),
+                [
+                    '#!/bin/sh',
+                    `case "$1 $2" in`,
+                    `'get clusters') cat ${state} ;;`,
+                    `'delete cluster') grep -vFx "$4" ${state} > ${state}.2 && mv ${state}.2 ${state} ;;`,
+                    'esac',
+                ].join('\n'),
+                { mode: 0o755 }
+            );
+            const run = spawnSync('sh', [CLEANUP, tag], {
+                cwd: dir,
+                env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+                encoding: 'utf8',
+            });
+            expect(run.status).toBe(0);
+            const calls = readFileSync(log, 'utf8');
+            // The hook removed every fix<n> cluster through the repo's own helper.
+            expect(calls).toContain(`kind-cluster delete fix${tag}`);
+            expect(calls).toContain(`kind-cluster delete fix${tag}-lane`);
+            // And the generic kind loop found nothing left: the hook's deletes came first.
+            expect(calls).not.toContain('kind delete cluster');
+            expect(calls).not.toContain(`delete fix${tag}0`);
+        }
     });
 
     it.each(['4242', 'eng-42'])(
@@ -456,8 +601,9 @@ describe('cleanup.sh', () => {
                 `for p in ${named.pid} ${inside.pid}; do while kill -0 $p 2>/dev/null; do /bin/sleep 0.05; done; done`
             );
 
-            // Async, so the children's exits are reaped while the script still waits on them.
-            const run = spawn('sh', [CLEANUP, tag], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+            // Async, so the children's exits are reaped while the script still waits on them. The scratch
+            // cwd keeps this repo's own hook (and scripts/kind-cluster.sh) out of the run.
+            const run = spawn('sh', [CLEANUP, tag], { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'] });
             let stderr = '';
             run.stderr.on('data', (chunk: Buffer) => {
                 stderr += chunk.toString();
@@ -508,7 +654,7 @@ describe('cleanup.sh', () => {
             dir,
             `while [ ! -s ${join(dir, 'sentinel.pid')} ]; do /bin/sleep 0.05; done; kill -TERM $(cat ${join(dir, 'sentinel.pid')}); while kill -0 $(cat ${join(dir, 'sentinel.pid')}) 2>/dev/null; do /bin/sleep 0.05; done`
         );
-        const run = spawn('sh', [CLEANUP, '4242'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const run = spawn('sh', [CLEANUP, '4242'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
         let stdout = '';
         run.stdout.on('data', (chunk: Buffer) => {
             stdout += chunk.toString();
@@ -544,6 +690,7 @@ describe('cleanup.sh', () => {
 
             // Only the kill is asserted: the stripped PATH fails the cluster teardown, not under test here.
             const run = spawnSync('/bin/sh', [CLEANUP, '4242'], {
+                cwd: dir,
                 env: { ...env, PATH: `${join(dir, 'bin')}:${tools}` },
                 encoding: 'utf8',
             });

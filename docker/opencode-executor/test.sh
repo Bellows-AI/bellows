@@ -34,7 +34,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "building $IMAGE"
-docker build -q --build-context skills=../skills --build-context common=../executor-common -t "$IMAGE" . >/dev/null || {
+docker build -q --build-context skills=../skills --build-context toolkit=../../plugins/dev-toolkit --build-context common=../executor-common -t "$IMAGE" . >/dev/null || {
     echo 'test.sh: build failed'
     exit 1
 }
@@ -74,6 +74,24 @@ for skill in "$HERE"/../skills/*/; do
     *) bad "opencode discovers the $name skill" "listed: $listed" ;;
     esac
 done
+
+# The dev-toolkit plugin bakes root-owned at its own root, readable by the tool uid, and its fix
+# skill is not one opencode lists: it is reached through the factory-fix wrapper, not discovered.
+toolkit_list="$(docker run --rm --entrypoint ls "$IMAGE" /usr/local/share/bellows-toolkit)"
+case "$toolkit_list" in
+*dev-toolkit*) ok 'the dev-toolkit plugin is baked at /usr/local/share/bellows-toolkit' ;;
+*) bad 'the dev-toolkit plugin is baked at /usr/local/share/bellows-toolkit' "listed: $toolkit_list" ;;
+esac
+toolkit_read="$(docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c \
+    'setpriv --reuid=1001 --regid=1000 --clear-groups head -1 /usr/local/share/bellows-toolkit/skills/fix/practice.md >/dev/null && echo readable')"
+case "$toolkit_read" in
+'readable') ok 'the practice is readable by the tool uid' ;;
+*) bad 'the practice is readable by the tool uid' "got: $toolkit_read" ;;
+esac
+case "$listed" in
+*"/skills/fix/SKILL.md"*) bad 'opencode does not discover the plugin fix skill' 'listed' ;;
+*) ok 'opencode does not discover the plugin fix skill' ;;
+esac
 
 # The baked policy, exactly: permissionless inside the workspace, hard gates outside. "ask" is
 # unusable headless — an unanswered ask auto-rejects — so nothing may resolve to it. The read

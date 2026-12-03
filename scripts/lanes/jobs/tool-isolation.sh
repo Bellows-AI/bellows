@@ -87,8 +87,15 @@ skill_helper_lane() { # skill_helper_lane <claude|opencode>
         return
     fi
     while IFS= read -r rel; do helpers+=("${rel#./}"); done < <(cd docker/skills && find . -type f ! -name SKILL.md | LC_ALL=C sort)
+    # The dev-toolkit plugin's helper files bake at their own root; the prefix picks the root below.
+    while IFS= read -r rel; do helpers+=("toolkit/${rel#./}"); done < <(cd plugins/dev-toolkit && find . -type f ! -name SKILL.md | LC_ALL=C sort)
     [ "${#helpers[@]}" -gt 0 ] || { bad "$cli runs skill helpers as the tool uid" "no helper file under docker/skills"; return; }
-    for rel in "${helpers[@]}"; do probes+=("/usr/local/share/factory-skills/$rel"); done
+    for rel in "${helpers[@]}"; do
+        case "$rel" in
+        toolkit/*) probes+=("/usr/local/share/bellows-toolkit/${rel#toolkit/}") ;;
+        *) probes+=("/usr/local/share/factory-skills/$rel") ;;
+        esac
+    done
     if [ "$cli" = claude ]; then control="/workspace/.factory/t/skills/${helpers[0]}"; else control=/workspace/.factory/opencode/probe/opencode/opencode.db; fi
     probes+=("$control")
     # A docker volume, as the task volume is: a macOS bind mount maps every uid to the host user and
@@ -132,9 +139,9 @@ skill_helper_lane() { # skill_helper_lane <claude|opencode>
     done
     seen="$(probe_outcome "$((${#helpers[@]} + 1))")"
     if [ "$status" = 0 ] && [ "$counts" = 1 ] && [ -z "$not_open" ]; then
-        ok "$cli: every skill helper under docker/skills opens for the tool uid at its fixed path"
+        ok "$cli: every skill and toolkit helper opens for the tool uid at its fixed path"
     else
-        bad "$cli: every skill helper under docker/skills opens for the tool uid at its fixed path" \
+        bad "$cli: every skill and toolkit helper opens for the tool uid at its fixed path" \
             "exit $status, tool results $counts, not open:${not_open:- none}, result $result: $(tail -5 "$work/$name.log")"
     fi
     if [ "$seen" = denied ]; then

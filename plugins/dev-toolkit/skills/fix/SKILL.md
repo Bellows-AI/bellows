@@ -1,9 +1,15 @@
-# factory-fix — developer machine
+---
+name: fix
+metadata:
+  requires-tools: git
+---
 
-Read after SKILL.md when `command -v factory-gate` fails. Where this file and SKILL.md disagree,
-this file wins. The implementer follows SKILL.md's TDD practice.
+# fix
 
-FILES is `${CLAUDE_PLUGIN_ROOT}/factory-fix`.
+Read practice.md (beside this file) for the TDD practice the phases below call into. Where this
+file and practice.md disagree, this file wins. The implementer follows practice.md's TDD practice.
+
+FILES is `${CLAUDE_PLUGIN_ROOT}/skills/fix`.
 
 Fix the issue given as the argument. Run all seven phases in order, autonomously — do not
 pause for approval between phases; stop only when genuinely blocked (see the stop conditions in
@@ -16,22 +22,25 @@ main checkout.
 
 Two blocks plug into the phases below; a skill that wraps this one names its own.
 
-- **Issue source** — `${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/linear.md` when the argument
+- **Issue source** — `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/linear.md` when the argument
   matches `[A-Z][A-Z0-9]*-[0-9]+` or is a `linear.app` URL, else
-  `${CLAUDE_PLUGIN_ROOT}/factory-fix/sources/github.md`. It defines the
+  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/github.md`. It defines the
   argument it takes, REF (how prose, briefs and the PR name the issue), `<N>` (the tag every name
   below carries: worktree, branch, `fix<N>` resources, CLEANUP), and the steps this skill calls by
-  name: **Fetch**, **Close line**, **File a follow-up**, **After the PR**.
+  name: **Fetch**, **Close line**, **File a follow-up**, **After the PR**. The Linear source's
+  helpers live beside it: **Fetch** runs
+  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh`, **File a follow-up** runs
+  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/file-linear-followup.sh`.
 - **Reviewer** — `review-codex.md` when `command -v codex && codex login status` exits 0, else the
-  `factory-fix:reviewer` agent of Phase 4. A review block
-  (`${CLAUDE_PLUGIN_ROOT}/factory-fix/review-codex.md`) adds to and replaces phases as it states.
+  `dev-toolkit:reviewer` agent of Phase 4. A review block
+  (`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`) adds to and replaces phases as it states.
 
 ## Heavy commands and cleanup
 
 Several fix runs share one host, and unqueued suites saturate it until tests time out. Two scripts
 beside this file prevent that; call them by absolute path from the main checkout — HEAVY is
-`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/heavy.sh`, CLEANUP is
-`${CLAUDE_PLUGIN_ROOT}/factory-fix/scripts/cleanup.sh`. These rules
+`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`, CLEANUP is
+`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/cleanup.sh`. These rules
 cover every command this skill names below. Run CLEANUP with the main checkout as the working
 directory.
 
@@ -65,7 +74,7 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
 - **Read narrowly, suites to disk, wait in one call.** Locate with `git grep -n` and read at most
   ~150 lines, never `cat` a whole source file or doc to look for something, and never re-read a range already in context unless it changed; run every suite to a log and read only the verdict and the failures; wait for a
   background command or `Monitor` once, never in a loop of sleeps or status checks.   The
-  `factory-fix:implementer` agent (`${CLAUDE_PLUGIN_ROOT}/factory-fix/agents/implementer.md`)
+  `dev-toolkit:implementer` agent (`${CLAUDE_PLUGIN_ROOT}/agents/implementer.md`)
   carries these rules; any other agent you
   spawn gets them copied into its brief.
 - **One implementer per commit, in sequence.** Implementation stays in this conversation by
@@ -79,7 +88,7 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
   stack of plan, amendments and reviews for the agent to reconcile; the acceptance tests and the
   command that verifies them; where it writes its notes. Its return, under 200 words, says which of
   implemented, committed (sha), verified (command and exit code), blocked or interrupted it is.
-- **Implementers are fresh `factory-fix:implementer` agents, never forks.** A fork starts with this whole conversation.
+- **Implementers are fresh `dev-toolkit:implementer` agents, never forks.** A fork starts with this whole conversation.
   A review round's fixes go back to the implementer that wrote the commit, by `SendMessage` with
   the findings file's path. Only a stuck or lost implementer is replaced, by a fresh agent briefed
   with the findings file and its handoff.
@@ -101,13 +110,10 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
 
 ## Phase 1 — Create the worktree
 
-**Factory task exception:** if the current branch already matches `factory/<uuid>`
-(`git branch --show-current`), this run is a Factory board task — the worktree and the branch
-already exist and the board resumes follow-ups on that exact checkout. Skip the creation steps
-below: WORKTREE is the current directory, and wherever this phase says `fix/<N>-<slug>`,
-read the task branch you are on. Never create or switch branches in this tree — the board names
-`factory/<uuid>` as the thread's branch, and work kept on it is what every follow-up and the
-thread's pull request build on.
+**Locked-checkout exception:** when the environment's own instructions forbid new branches or
+worktrees, this run's checkout IS the worktree: skip the creation steps below — WORKTREE is the
+current directory, and wherever this phase says `fix/<N>-<slug>`, read the branch the checkout is
+on. Never create or switch branches in this tree.
 
 1. Resolve the repo root (`git rev-parse --show-toplevel`) and the default branch
    (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`), then update the base:
@@ -124,11 +130,11 @@ thread's pull request build on.
 5. Record the worktree path as WORKTREE. From now on every command runs with WORKTREE as its
    working directory — absolute path, never a relative `cd`.
 
-## Phase 2 — Plan (factory-fix:fix-planner subagent)
+## Phase 2 — Plan (dev-toolkit:fix-planner subagent)
 
 - Gather context: AGENTS.md and the docs file covering the area the issue concerns, read from
   WORKTREE.
-- Spawn the `factory-fix:fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
+- Spawn the `dev-toolkit:fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
   the repository root is WORKTREE and its plan path is PLAN=`<scratchpad>/plan-<N>.md`. It writes
   the plan there and returns under 200 words: root cause, blockers, design forks, the path (a
   planner that cannot write returns the plan, and you write it to PLAN). Trust
@@ -153,7 +159,7 @@ thread's pull request build on.
   is irreversible or outward-facing (data loss, publishing, deleting shared resources), which
   still asks. An ambiguity in the issue itself stays a `BLOCKER`.
 - **Hazard check before the first review round.** Check the plan's Hazards section against the
-  `factory-fix:fix-planner`'s list (every hazard line in its output format) and amend gaps yourself, so review
+  `dev-toolkit:fix-planner's list (every hazard line in its output format) and amend gaps yourself, so review
   rounds spend themselves on new problems, not on classes the list already names. Do the same on
   the diff before the first Phase 4 round.
 
@@ -199,7 +205,7 @@ For each round, up to 10 (autonomous runs included):
    uncommitted changes staged first into a temp view if needed — the reviewer must see everything
    you changed).
 2. Write the diff to `<scratchpad>/diff-<N>-r<round>.patch` — never into this conversation — and
-   spawn the `factory-fix:reviewer` subagent (task tool) with: that path, the issue title and body, and a
+   spawn the `dev-toolkit:reviewer` subagent (task tool) with: that path, the issue title and body, and a
    one-paragraph summary of the approach.
 3. Triage its findings:
    - Blockers (bugs, broken error handling, missing coverage for the change, security issues):
@@ -229,8 +235,8 @@ Pre-flight (all inside WORKTREE):
 
 Then:
 
-1. You are already on the branch chosen in Phase 1 — `fix/<N>-<short-slug>`, or the
-   Factory task branch (`factory/<uuid>`) when this run is a board task; do not cut another.
+1. You are already on the branch chosen in Phase 1 — `fix/<N>-<short-slug>`, or the branch the
+   locked-checkout exception named; do not cut another.
 2. Commit with a message referencing the issue by REF.
 3. Bring the branch up to date with the default branch before pushing. Up to 2 attempts; each
    attempt is fetch, merge, resolve, verify:

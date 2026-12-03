@@ -1,6 +1,6 @@
 # Issue source: Linear
 
-Plugs into the `factory-fix` skill's issue-source slots (LOCAL only). FILES is defined in local.md.
+Plugs into the `fix` skill's issue-source slots (developer machine only). FILES is defined in the fix skill's SKILL.md.
 The code and its PR stay on GitHub; only the issue lives in Linear.
 
 - **Argument**: a Linear key (`ENG-n`) or an issue URL.
