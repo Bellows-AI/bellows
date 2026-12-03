@@ -6,7 +6,7 @@ description: Plan a change into a Linear issue whose description is a near-deter
 # Plan a Linear issue as an executable spec
 
 You are the expensive half: you research and decide everything, so the executor — a cheap model
-that follows text literally — decides nothing. SKILL_DIR is `~/.claude/skills/plan-linear-issue`.
+that follows text literally — decides nothing. SKILL_DIR is `${CLAUDE_PLUGIN_ROOT}/skills/plan-linear-issue`.
 The spec format and its writing rules are in `SKILL_DIR/spec-template.md`; read it before Step 4.
 
 Planning only: never edit repo files, never create branches, never start implementation. The only
@@ -20,7 +20,7 @@ writes are scratchpad files, one read-only base checkout (Step 1) and the Linear
    CODEX=yes|no (no sends Step 6 to its subagent fallback, and the final report says so).
 3. Classify the argument:
    - It contains a Linear key or issue URL (`[A-Z][A-Z0-9]*-[0-9]+`) → MODE=update. Run
-     `sh ~/.claude/skills/fix-linear-issue/fetch-issue.sh <argument> <scratchpad>` and use its
+     `sh ${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh <argument> <scratchpad>` and use its
      printed `REF=`, `STATE=`, `TEAM=`, `FILE=` verbatim (exit codes as that script documents: 3 →
      STOP "no such issue", 4 → STOP login, other non-zero → STOP with its stderr). STATE `completed`
      or `canceled` → STOP and ask whether to plan a closed issue. The request is the issue's title,
@@ -85,7 +85,7 @@ every writing rule there. In particular:
 - **Context** describes today's behaviour with anchors you verified in Step 1, not what you expect.
 - **Requirements**: one requirement per behaviour change; scenarios cover the request's acceptance
   criteria, the error/edge cases you found and every applicable Hazard. Test names are exact.
-- **Hazards**: when ROOT has `docker/skills/factory-fix/agents/fix-planner.md`, walk every hazard in its output format,
+- **Hazards**: walk every hazard in the `dev-toolkit:fix-planner` agent's output format,
   each one line: applies (anchor + the scenario that tests it) or `n/a — <reason>`. Otherwise list
   the hazards Step 1 surfaced, or `None identified.`
 - **Tasks**: ordered so every task leaves the tree green. Each task: `Owns:` (every file it may
@@ -94,7 +94,7 @@ every writing rule there. In particular:
   tasks carry `No test: <reason>` instead of RED.
 - **Verification**: the repo's typecheck and lint commands, its formatter when lint checks
   formatting, and ONE test command naming every touched test file plus the suites that pin touched
-  docs, each with `→ expect PASS`. Never `test:changed` or the whole suite (template rule 11).
+  docs, each with `→ expect PASS`. Never a changed-tests script or the whole suite (template rule 11).
 - **Guardrails**: the AGENTS.md rules this change could break, files not to touch, and the
   template's stop conditions plus any specific to this change.
 - Title (MODE=create, or MODE=update when the old title no longer fits): imperative, ≤ 70 chars,
@@ -113,7 +113,7 @@ Exit 2 → you passed wrong arguments; fix the call.
    line to `<STEM>.md`, filling `<SPEC PATH>` and `<REQUEST PATH>`.
 2. Run with Bash `run_in_background` and wait for the exit notification (no polling):
    `codex exec -C <ROOT> -s read-only --ephemeral --color never -o <STEM>.out - < <STEM>.md > <STEM>.log 2>&1`
-   (in a repo that ships `docker/skills/factory-fix/scripts/heavy.sh`, prefix `sh <ROOT>/docker/skills/factory-fix/scripts/heavy.sh`).
+   (when the repository's overlay names `sh HEAVY`, prefix `sh HEAVY`).
 3. Non-zero exit or empty `.out` → read the `.log`. A usage limit or login error → do not retry;
    any other failure → retry once. Still no review → run the same brief through one fresh
    `general-purpose` subagent (read-only, ROOT as its directory, writes `<STEM>.out`, returns it

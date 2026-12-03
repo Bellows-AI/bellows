@@ -9,7 +9,7 @@ You orchestrate. The scripts do the work. Every mechanical step is a script call
 hand-roll `gh api`, do not assemble agent prompts by hand, do not `git commit` yourself.
 
 ```
-S="${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/github-review-fix}"
+S="${CLAUDE_PLUGIN_ROOT}/skills/github-review-fix"
 ```
 
 | Script | Owns |

@@ -12,17 +12,10 @@
             "version": "0.1.0"
         },
         {
-            "name": "factory-fix",
-            "source": "./docker/skills",
-            "strict": false,
-            "description": "Fix an issue end to end under TDD: plan, implement test first, review, publish and land the PR. Same skill a Bellows task runs.",
-            "version": "0.1.0",
-            "skills": ["./factory-fix"],
-            "agents": [
-                "./factory-fix/agents/fix-planner.md",
-                "./factory-fix/agents/implementer.md",
-                "./factory-fix/agents/reviewer.md"
-            ]
+            "name": "dev-toolkit",
+            "source": "./plugins/dev-toolkit",
+            "description": "The agnostic fix workflow: a test-first bugfix practice with a planner, fresh implementers, a reviewer and the heavy/cleanup helpers, specialized by the environment that serves it.",
+            "version": "0.1.0"
         }
     ]
 }

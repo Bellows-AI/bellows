@@ -1,6 +1,6 @@
 # Issue source: GitHub
 
-The `factory-fix` skill (local.md)'s default issue source. Each item below fills the slot of the same name in `local.md`.
+The `fix` skill's default issue source. Each item below fills the slot of the same name in SKILL.md.
 
 - **Argument**: an issue number or URL.
 - **REF**: `#<number>` — how prose, briefs and the PR name the issue.

@@ -219,7 +219,7 @@ lines.forEach((l, i) => {
     if (/\bRun: [^`]/.test(l)) err(i + 1, 'Run: command must be backticked');
     if (sec === 'Verification' && /\bRun: /.test(l)) {
         const cmd = backticked(l)[0] ?? '';
-        if (/\bnpm (run )?test(\s|$)|test:changed|test:jobs|test:k8s|\bvitest run\s*$|\bvitest run --project\b/.test(cmd))
+        if (/\bnpm (run )?test(\s|$)|\btest:[a-z][a-z-]*\b|\bvitest run\s*$|\bvitest run --project\b/.test(cmd))
             err(i + 1, `Verification runs the whole suite (\`${cmd}\`); name the touched test files instead`);
     }
     if (!STRICT.has(sec)) return;

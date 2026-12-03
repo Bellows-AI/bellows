@@ -40,10 +40,10 @@
         "scripts/release.sh"
     ],
     "core/test/skills.fix-scripts.test.ts": [
-        ".claude/factory-fix.md",
+        ".claude/dev-toolkit.md",
         ".claude/skills/ui-fix/SKILL.md",
         "AGENTS.md",
-        "docker/skills/factory-fix/",
+        "plugins/dev-toolkit/",
         "scripts/"
     ],
     "core/test/test-changed.git.test.ts": [
@@ -171,6 +171,7 @@
         "driver/package.json",
         "driver/src/",
         "driver/test/docker/",
+        "plugins/dev-toolkit/",
         "driver/test/fixtures/gate-env.ts",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/tracked-files.ts",
@@ -605,6 +606,7 @@
         "docker/claude-executor/claude-home/settings.json",
         "docker/executor-common/",
         "docker/opencode-executor/*",
+        "plugins/dev-toolkit/",
         "docker/skills/factory-jira/SKILL.md",
         "docker/skills/factory-linear/linear.cjs",
         "docs/executor-testing.md",

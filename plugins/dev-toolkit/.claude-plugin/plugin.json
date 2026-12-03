@@ -1,0 +1,8 @@
+{
+    "name": "dev-toolkit",
+    "description": "The agnostic fix workflow: a test-first bugfix practice with a planner, fresh implementers, a reviewer and the heavy/cleanup helpers, specialized by the environment that serves it",
+    "version": "0.1.0",
+    "author": {
+        "name": "Factory Stats"
+    }
+}

@@ -17,5 +17,5 @@
     "extraKnownMarketplaces": {
         "bellows-ai": { "source": { "source": "github", "repo": "Bellows-AI/bellows" } }
     },
-    "enabledPlugins": { "factory-fix@bellows-ai": true }
+    "enabledPlugins": { "dev-toolkit@bellows-ai": true }
 }

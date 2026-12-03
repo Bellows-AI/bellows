@@ -28,8 +28,7 @@ run() {
 
 if command -v kind >/dev/null 2>&1; then
     for c in $(kind get clusters 2>/dev/null | named); do
-        # kind-cluster.sh also removes the shared registry with the last cluster.
-        if [ -f "$root/scripts/kind-cluster.sh" ]; then run sh "$root/scripts/kind-cluster.sh" delete "$c"; else run kind delete cluster --name "$c"; fi
+        run kind delete cluster --name "$c"
     done
 fi
 
@@ -78,9 +77,6 @@ for wt in $(git -C "$root" worktree list --porcelain | sed -n 's/^worktree //p' 
         done
     fi
 done
-# Progress filters the driver tests spawn from any checkout outlive their parent and never exit.
-pids="$pids $(echo "$procs" | awk -v under="$(dirname "$root")/" \
-    '$2 == 1 && index($0, under) && /docker\/claude-executor\/claude-progress\.cjs/ {print $1}')"
 
 victims=''
 for pid in $(echo "$pids" | tr ' ' '\n' | grep -E '^[0-9]+$' | sort -un); do
@@ -119,6 +115,17 @@ if [ -n "$victims" ]; then
     for pid in $victims; do
         kill -0 "$pid" 2>/dev/null && run kill -KILL "$pid"
     done
+fi
+
+# The repository's own extra teardown — a kind-cluster helper, the progress filters its own test
+# runs leak — lives in a hook beside its instructions, so it follows the repo without forking this
+# script. Its output passes through; a failure folds into the exit status.
+if [ -f "$root/.claude/dev-toolkit-cleanup.sh" ]; then
+    echo "cleanup: sh $root/.claude/dev-toolkit-cleanup.sh $tag"
+    sh "$root/.claude/dev-toolkit-cleanup.sh" "$tag" || {
+        echo "cleanup: FAILED sh $root/.claude/dev-toolkit-cleanup.sh $tag" >&2
+        failed=1
+    }
 fi
 
 [ "$failed" -eq 0 ] && echo "cleanup: $tag clean"
