@@ -451,7 +451,13 @@ describe('pr-review-resolve.sh', () => {
         for (const body of [
             '',
             [null],
-            { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null } } } } } },
+            {
+                data: {
+                    repository: {
+                        pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null } } },
+                    },
+                },
+            },
         ]) {
             const ws = workspace(routes(body));
             const out = run(RESOLVE, [PR, REPO], ws.env);
@@ -460,7 +466,15 @@ describe('pr-review-resolve.sh', () => {
         }
         // A page whose nodes array is present and empty is a confirmed zero.
         const ws = workspace(
-            routes({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } })
+            routes({
+                data: {
+                    repository: {
+                        pullRequest: {
+                            reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+                        },
+                    },
+                },
+            })
         );
         const out = run(RESOLVE, [PR, REPO], ws.env);
         expect(out.status, out.stderr).toBe(0);
