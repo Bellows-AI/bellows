@@ -488,13 +488,14 @@ describe('cleanup.sh', () => {
         mkdirSync(join(dir, 'scripts'));
         writeFileSync(join(dir, 'scripts/kind-cluster.sh'), '#!/bin/sh\nexit 0', { mode: 0o755 });
         // The repository's hook mirrors this repo's own: it prefers scripts/kind-cluster.sh and prints
-        // the removal line the core cleanup used to print itself.
+        // the removal line the core cleanup used to print itself. It gets the raw tag and adds the
+        // fix prefix itself.
         mkdirSync(join(dir, '.claude'));
         writeFileSync(
             join(dir, '.claude/dev-toolkit-cleanup.sh'),
             [
                 '#!/bin/sh',
-                'for c in $(kind get clusters 2>/dev/null | grep -E "^$1(-|$)"); do',
+                'for c in $(kind get clusters 2>/dev/null | grep -E "^fix$1(-|$)"); do',
                 '    echo "cleanup: sh $(pwd)/scripts/kind-cluster.sh delete $c"',
                 '    sh "$(pwd)/scripts/kind-cluster.sh" delete "$c"',
                 'done',
@@ -520,9 +521,59 @@ describe('cleanup.sh', () => {
         });
         const { env } = fakes(dir, worktree, '4242');
         const run = spawnSync('sh', [CLEANUP, '4242'], { cwd: dir, env, encoding: 'utf8' });
-        expect(run.stdout).toContain('hook ran for fix4242');
+        // The hook gets the raw issue tag, never the fix<n> prefix it would otherwise double.
+        expect(run.stdout).toContain(`cleanup: sh ${join(realpathSync(dir), '.claude/dev-toolkit-cleanup.sh')} 4242`);
+        expect(run.stdout).toContain('hook ran for 4242');
         expect(run.stderr).toContain('cleanup: FAILED');
         expect(run.status).toBe(1);
+    });
+
+    // The real hook, against a kind whose cluster list shrinks as clusters are deleted: the hook's
+    // scripts/kind-cluster.sh delete (which also removes the shared registry) runs for every
+    // fix<n> cluster BEFORE the generic kind teardown, which by then has nothing left to catch.
+    // A raw issue tag is what the hook documents, numeric or tracker-keyed.
+    it('runs the real repository hook with the raw tag before the generic kind teardown', () => {
+        for (const tag of ['4242', 'eng-12']) {
+            const dir = scratch();
+            mkdirSync(join(dir, '.claude'));
+            mkdirSync(join(dir, 'scripts'));
+            const bin = join(dir, 'bin');
+            mkdirSync(bin);
+            const log = join(dir, 'calls');
+            writeFileSync(
+                join(dir, '.claude/dev-toolkit-cleanup.sh'),
+                readFileSync(new URL('../../.claude/dev-toolkit-cleanup.sh', import.meta.url))
+            );
+            writeFileSync(join(dir, 'scripts/kind-cluster.sh'), `#!/bin/sh\necho "kind-cluster $*" >> ${log}\n`, {
+                mode: 0o755,
+            });
+            const state = join(dir, 'clusters');
+            writeFileSync(state, `fix${tag}\nfix${tag}-lane\nfactory\nfix${tag}0\n`);
+            writeFileSync(
+                join(bin, 'kind'),
+                [
+                    '#!/bin/sh',
+                    `case "$1 $2" in`,
+                    `'get clusters') cat ${state} ;;`,
+                    `'delete cluster') grep -vFx "$4" ${state} > ${state}.2 && mv ${state}.2 ${state} ;;`,
+                    'esac',
+                ].join('\n'),
+                { mode: 0o755 }
+            );
+            const run = spawnSync('sh', [CLEANUP, tag], {
+                cwd: dir,
+                env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+                encoding: 'utf8',
+            });
+            expect(run.status).toBe(0, run.stderr);
+            const calls = readFileSync(log, 'utf8');
+            // The hook removed every fix<n> cluster through the repo's own helper.
+            expect(calls).toContain(`kind-cluster delete fix${tag}`);
+            expect(calls).toContain(`kind-cluster delete fix${tag}-lane`);
+            // And the generic kind loop found nothing left: the hook's deletes came first.
+            expect(calls).not.toContain('kind delete cluster');
+            expect(calls).not.toContain(`delete fix${tag}0`);
+        }
     });
 
     it.each(['4242', 'eng-42'])(

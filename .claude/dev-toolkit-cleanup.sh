@@ -1,7 +1,10 @@
 #!/bin/sh
-# This repository's extra teardown for a fix run's issue tag, called by the fix skill's cleanup
-# script with the tag as its only argument. Anything repo-specific that the generic cleanup does
-# not know about goes here, not in a fork of that script.
+# This repository's extra teardown for a fix run, called by the fix skill's cleanup script with
+# the raw issue tag (`4242`, `eng-12`) as its only argument — never the `fix<n>` resource prefix.
+# It runs before the generic kind and docker teardown, so repo-specific removal wins: the
+# kind-cluster helper below also removes the shared registry with the last cluster. Anything
+# repo-specific that the generic cleanup does not know about goes here, not in a fork of that
+# script.
 set -u
 
 tag="${1:-}"

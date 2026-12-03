@@ -26,6 +26,20 @@ run() {
     }
 }
 
+# The repository's own extra teardown — a kind-cluster helper, the progress filters its own test
+# runs leak — lives in a hook beside its instructions, so it follows the repo without forking this
+# script. It runs FIRST, before the generic kind and docker teardown below, so repo-specific
+# removal (scripts/kind-cluster.sh also removes the shared registry with the last cluster) wins
+# and the generic loops only catch leftovers. It gets the raw issue tag ($n, not the fix<n>
+# prefix); its output passes through, and a failure folds into the exit status.
+if [ -f "$root/.claude/dev-toolkit-cleanup.sh" ]; then
+    echo "cleanup: sh $root/.claude/dev-toolkit-cleanup.sh $n"
+    sh "$root/.claude/dev-toolkit-cleanup.sh" "$n" || {
+        echo "cleanup: FAILED sh $root/.claude/dev-toolkit-cleanup.sh $n" >&2
+        failed=1
+    }
+fi
+
 if command -v kind >/dev/null 2>&1; then
     for c in $(kind get clusters 2>/dev/null | named); do
         run kind delete cluster --name "$c"
@@ -115,17 +129,6 @@ if [ -n "$victims" ]; then
     for pid in $victims; do
         kill -0 "$pid" 2>/dev/null && run kill -KILL "$pid"
     done
-fi
-
-# The repository's own extra teardown — a kind-cluster helper, the progress filters its own test
-# runs leak — lives in a hook beside its instructions, so it follows the repo without forking this
-# script. Its output passes through; a failure folds into the exit status.
-if [ -f "$root/.claude/dev-toolkit-cleanup.sh" ]; then
-    echo "cleanup: sh $root/.claude/dev-toolkit-cleanup.sh $tag"
-    sh "$root/.claude/dev-toolkit-cleanup.sh" "$tag" || {
-        echo "cleanup: FAILED sh $root/.claude/dev-toolkit-cleanup.sh $tag" >&2
-        failed=1
-    }
 fi
 
 [ "$failed" -eq 0 ] && echo "cleanup: $tag clean"
