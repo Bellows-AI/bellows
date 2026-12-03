@@ -17,9 +17,10 @@ const SCRIPT = join(
     '..',
     '..',
     '..',
-    'docker',
+    'plugins',
+    'dev-toolkit',
     'skills',
-    'factory-pr-land',
+    'pr-land',
     'pr-status.sh'
 );
 
