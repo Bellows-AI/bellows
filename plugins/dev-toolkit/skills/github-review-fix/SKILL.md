@@ -17,7 +17,7 @@ S="${CLAUDE_PLUGIN_ROOT}/skills/github-review-fix"
 | `$S/pr-review-fix.sh list` | fetch + filter answered threads |
 | `$S/pr-review-contract.sh` | discover the repo's test/lint/build commands |
 | `$S/pr-review-fix.sh plan` | bucket by file, write one agent brief per file |
-| `$S/pr-review-gate.sh changed \| check \| ship` | verify agents' edits, run the checks, commit + push |
+| `$S/pr-review-gate.sh baseline \| changed \| check \| ship` | record pre-existing dirt; verify agents' edits, run the checks, commit + push |
 | `$S/pr-review-fix.sh reply-batch` | one threaded reply per comment |
 | `$S/pr-review-fix.sh status` | prove the replies landed |
 | `$S/pr-review-resolve.sh` | optionally collapse answered threads |
@@ -44,7 +44,8 @@ Everything else: call the script and read its output.
 - **Never assume a stack.** The commands come from `pr-review-contract.sh` output, not memory of
   another repo.
 - **One commit for the whole run**, made by `gate ship` — which refuses if the tree changed after
-  the checks went green.
+  the checks went green, and commits only the paths edited after the `baseline` step: anything
+  staged before the run (another ticket's work) stays staged and is never shipped.
 - **Threaded replies only.** `reply-batch` posts under each line comment. A PR-level comment is not
   a reply: the answered filter reads the last comment *in the thread*.
 
@@ -56,7 +57,8 @@ Everything else: call the script and read its output.
 ```
 `ARG` is the PR number or URL if the user gave one; omit otherwise (auto-detects from the branch).
 Output: `{ pr, repo, run_dir, latest_pr_comment, unanswered: [ {id, path, line, body, diff_hunk,
-author, html_url} ] }`.
+author, html_url, replies: [ {author, body} ]} ] }` — `replies` is the thread's follow-up
+conversation after the root comment, chronological; the brief renders it too.
 
 `unanswered` empty → tell the user "no open review comments to address" and STOP.
 
@@ -74,6 +76,11 @@ the test suites the changed files belong to). If the repo documents none, say so
 report and fall back to what the scripts found in `package.json` / `Makefile`.
 
 ### 5. Fan out, one agent per brief
+First record what was already dirty, so `ship` stages only the agents' edits and never whatever
+else the tree held:
+```bash
+"$S/pr-review-gate.sh" baseline
+```
 One `Agent` call per manifest entry, **all in a single message** so they run in parallel:
 
 > Fix the review comments on `<file>` in PR #<pr>. Your complete instructions — the comments, the
