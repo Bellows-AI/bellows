@@ -166,6 +166,14 @@ describe('the fix skills', () => {
         expect(fix).toContain('`gh pr checks <PR_NUMBER> --watch');
     });
 
+    it('land line comments through github-review-fix, with a fallback', () => {
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        // Phase 6 names the shipped skill for line comments instead of hand-rolling every reply.
+        expect(fix).toContain('/dev-toolkit:github-review-fix <PR_NUMBER>');
+        // The hand-rolled reply survives only for the case the skill cannot run.
+        expect(fix).toContain('`gh` or `jq` missing, or its `status` step fails twice');
+    });
+
     it('rerun a failed lane only after a reproducing test or an environmental verdict', () => {
         expect(overlay()).toContain('**A failed lane is not rerun to find its cause.**');
         expect(overlay()).toContain('The same case failing twice is never environmental: reproduce it.');

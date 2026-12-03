@@ -284,8 +284,11 @@ address cycle; loop until the checks are green and no unaddressed human comments
    line-level comments: `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments`. Read the review
    summary bodies too, not just the line comments — a "Request changes" verdict is ground for
    another round even with no line comments. No comments is a finished loop, not a reason to wait.
-2. Address every **line-level comment** whose thread's last reply is not yours: fix it with the
-   full Phase 3 discipline, then reply in its thread —
+2. Address every **line-level comment** whose thread's last reply is not yours through
+   `/dev-toolkit:github-review-fix <PR_NUMBER>`: it fixes under the full Phase 3 discipline, gates,
+   commits once, posts a threaded reply per comment and verifies every reply landed. Only when the
+   skill cannot run — `gh` or `jq` missing, or its `status` step fails twice — fall back to
+   hand-rolling: fix it with the full Phase 3 discipline, then reply in its thread —
    `gh api repos/<owner>/<repo>/pulls/<PR_NUMBER>/comments/<comment_id>/replies -f body="✅ Fixed in <sha> — <what changed and why>"`.
    After pushing, re-fetch the line comments and confirm each reply landed; re-post any missing one.
 3. Handle what the skill hands back, and what it does not cover:
