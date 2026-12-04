@@ -1,0 +1,20 @@
+# Tracker: Linear
+
+Plugs into the `fix` skill's issue-source slots (developer machine only). The code and its PR stay
+on GitHub; only the issue lives in Linear.
+
+- **Argument**: a Linear key (`ENG-n`) or an issue URL. **REF** is the key, `ENG-n`; **`<N>`** is
+  the key lowercased, `eng-n` — worktree `<repo>-fix-eng-n`, branch `fix/eng-n-<slug>` (the key in
+  the branch name makes Linear link the PR), resources `fixeng-n-<what>`, `sh CLEANUP eng-n`.
+- **Fetch**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>` — prints
+  the tokens the fix skill reads, `TEAM=` included. `STATE` is the normalized `open` or `closed`;
+  `RAW_STATE` carries the tracker's own spelling, for reports only. Exit 4: `linear` or `jq`
+  missing, or not logged in → STOP: tell the user to run `linear auth login`.
+- **Close line**: `Fixes <REF>` — Linear's GitHub integration closes the issue when the PR merges.
+- **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>" <that file>`. It creates
+  the issue in the same team, related to REF, and prints `REF=` (the new key — record
+  `deferred: <that key>`) and `URL=`. A non-zero exit: report its stderr and record the defect as
+  `deferred: unfiled — <one line>` in the PR body instead.
+- **After the PR**: `linear issue link <REF> <PR URL> --title "PR #<number>" --no-input`. A
+  failure only gets reported; the PR body's close line still links it.
