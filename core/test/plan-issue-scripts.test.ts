@@ -6,7 +6,6 @@ import {
     readFileSync,
     rmSync,
     statSync,
-    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,26 +14,25 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 /**
- * The plan-linear-issue scripts, characterized against a fake `linear` CLI: a shell fake on PATH
- * answers `auth whoami` and `api` from environment variables, and lint-spec runs against a
- * disposable repo root holding the fixture's anchors. No network, no host linear login, and every
- * scratch directory goes away in afterEach. The lint-spec rule cases are characterization — they
- * pin the linter as it ships; the publish-spec usage and read-verdict cases drove the script
- * changes they assert.
+ * The plan-issue skill: lint-spec.mjs characterized against a disposable repo root holding the
+ * fixture's anchors, and the skill text pinned to the tracker-agnostic flow — detect.sh classifies
+ * the argument, the per-tracker fetch.sh reads, the tracker's publish.sh writes. No network, no
+ * tracker login, and every scratch directory goes away in afterEach. The lint-spec rule cases are
+ * characterization — they pin the linter as it ships; the skill-text cases drove the rename they
+ * assert. The publish scripts themselves are characterized in trackers-scripts.test.ts.
  */
 
-const SKILL = fileURLToPath(new URL('../../plugins/dev-toolkit/skills/plan-linear-issue/', import.meta.url));
+const SKILL = fileURLToPath(new URL('../../plugins/dev-toolkit/skills/plan-issue/', import.meta.url));
 const LINT = join(SKILL, 'lint-spec.mjs');
-const PUBLISH = join(SKILL, 'publish-spec.sh');
-const MARKER = '<!-- plan-linear-issue spec v1 -->';
-const VALID = readFileSync(new URL('./fixtures/plan-linear-issue/spec-valid.md', import.meta.url), 'utf8');
+const MARKER = '<!-- plan-issue spec v1 -->';
+const VALID = readFileSync(new URL('./fixtures/plan-issue/spec-valid.md', import.meta.url), 'utf8');
 
 const dirs: string[] = [];
 afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const scratch = () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pli-scripts-'));
+    const dir = mkdtempSync(join(tmpdir(), 'pi-scripts-'));
     dirs.push(dir);
     return dir;
 };
@@ -72,9 +70,6 @@ const swap = (text: string, a: string, b: string): string =>
     text.replace(a, '@@SWAP@@').replace(b, a).replace('@@SWAP@@', b);
 
 const lint = (spec: string, root: string) => spawnSync(process.execPath, [LINT, spec, root], { encoding: 'utf8' });
-/** As the skill invokes it: `sh publish-spec.sh …` (the file carries no exec bit). */
-const publish = (args: string[], env: NodeJS.ProcessEnv) =>
-    spawnSync('sh', [PUBLISH, ...args], { env, encoding: 'utf8' });
 
 describe('lint-spec.mjs', () => {
     it('accepts a minimal valid spec', () => {
@@ -334,261 +329,7 @@ describe('lint-spec.mjs', () => {
     });
 });
 
-/** A bin dir holding only `sh` and `head`, so usage errors surface before any tool or login check. */
-const usageWorkspace = () => {
-    const dir = scratch();
-    const bin = join(dir, 'bin');
-    mkdirSync(bin);
-    const resolve = (tool: string): string => {
-        const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
-        expect(found, `no ${tool} on the host to symlink`).toBeTruthy();
-        return found;
-    };
-    symlinkSync(resolve('sh'), join(bin, 'sh'));
-    symlinkSync(resolve('head'), join(bin, 'head'));
-    const spec = join(dir, 'spec.md');
-    writeFileSync(spec, `${MARKER}\nbody\n`);
-    const other = join(dir, 'not-a-spec.txt');
-    writeFileSync(other, 'plain notes\n');
-    return { spec, other, env: { ...process.env, PATH: bin } };
-};
-
-describe('publish-spec.sh usage', () => {
-    it('refuses bad usage with exit 2 before it looks for linear', () => {
-        const ws = usageWorkspace();
-        for (const args of [
-            [],
-            ['frobnicate'],
-            ['create', 'TEAM', 'A title'],
-            ['create', 'TEAM', 'A title', ws.spec, 'Project', 'ABC-1', 'extra'],
-            ['update', 'ABC-1'],
-            ['update', 'ABC-1', ws.spec, 'A title', 'extra'],
-        ]) {
-            const out = publish(args, ws.env);
-            expect(out.status, `args=${JSON.stringify(args)}: ${out.stderr}`).toBe(2);
-            expect(out.stderr).toContain('usage: publish-spec.sh');
-        }
-        const notSpec = publish(['create', 'TEAM', 'A title', ws.other], ws.env);
-        expect(notSpec.status, notSpec.stderr).toBe(2);
-        expect(notSpec.stderr).toContain('is not a spec file');
-    });
-
-    it('still reports missing tools with exit 4 once the usage is valid', () => {
-        const ws = usageWorkspace();
-        const out = publish(['create', 'TEAM', 'A title', ws.spec], ws.env);
-        expect(out.status, out.stderr).toBe(4);
-        expect(out.stderr).toContain('linear not on PATH');
-    });
-});
-
-/**
- * A fake `linear` on PATH: `auth whoami` succeeds, `api` prints `PLI_LINEAR_API` (or
- * `PLI_LINEAR_MUTATE` for a mutation query) and exits `PLI_LINEAR_API_EXIT`. Every `api` call is
- * appended to the returned `log`, so a test can assert a write never happened.
- */
-const linearWorkspace = (api: string, mutate = '', apiExit = 0) => {
-    const dir = scratch();
-    const bin = join(dir, 'bin');
-    mkdirSync(bin);
-    const log = join(dir, 'calls.log');
-    writeFileSync(
-        join(bin, 'linear'),
-        [
-            '#!/bin/sh',
-            '[ "$1" = auth ] && [ "$2" = whoami ] && exit 0',
-            'if [ "$1" = api ]; then',
-            '    echo "$*" >> "$PLI_LINEAR_LOG"',
-            '    case "$*" in',
-            "    *'mutation('*) printf '%s' \"$PLI_LINEAR_MUTATE\" ;;",
-            '    *) printf \'%s\' "$PLI_LINEAR_API" ;;',
-            '    esac',
-            '    exit "$PLI_LINEAR_API_EXIT"',
-            'fi',
-            'echo "fake linear: unexpected call: $*" >&2',
-            'exit 99',
-            '',
-        ].join('\n'),
-        { mode: 0o755 }
-    );
-    const spec = join(dir, 'spec.md');
-    writeFileSync(spec, `${MARKER}\nbody\n`);
-    return {
-        spec,
-        log,
-        env: {
-            ...process.env,
-            PATH: `${bin}:${process.env.PATH}`,
-            PLI_LINEAR_API: api,
-            PLI_LINEAR_MUTATE: mutate,
-            PLI_LINEAR_API_EXIT: String(apiExit),
-            PLI_LINEAR_LOG: log,
-        },
-    };
-};
-
-describe('publish-spec.sh lookups', () => {
-    it('reports an unreadable team answer as 5 and a confirmed empty one as 3', () => {
-        for (const { why, api, apiExit, status, stderr } of [
-            { why: 'garbage text', api: 'linear: not json', apiExit: 0, status: 5, stderr: 'could not read team' },
-            {
-                why: 'a GraphQL errors answer',
-                api: '{"errors":[{"message":"nope"}]}',
-                apiExit: 0,
-                status: 5,
-                stderr: 'could not read team',
-            },
-            { why: 'a non-zero exit', api: 'linear: refused', apiExit: 1, status: 5, stderr: 'could not read team' },
-            { why: 'an empty object', api: '{}', apiExit: 0, status: 5, stderr: 'could not read team' },
-            { why: 'a bare null', api: 'null', apiExit: 0, status: 5, stderr: 'could not read team' },
-            { why: 'a bare array', api: '[]', apiExit: 0, status: 5, stderr: 'could not read team' },
-            {
-                why: 'a data object without teams',
-                api: '{"data":{}}',
-                apiExit: 0,
-                status: 5,
-                stderr: 'could not read team',
-            },
-            {
-                why: 'an empty teams list',
-                api: '{"data":{"teams":{"nodes":[]}}}',
-                apiExit: 0,
-                status: 3,
-                stderr: 'team not found',
-            },
-        ]) {
-            const ws = linearWorkspace(api, '', apiExit);
-            const out = publish(['create', 'TEAM', 'A title', ws.spec], ws.env);
-            expect(out.status, `${why}: ${out.stderr}`).toBe(status);
-            expect(out.stderr, why).toContain(stderr);
-        }
-    });
-
-    it('reports an unreadable issue answer as 5 and a confirmed missing issue as 3', () => {
-        for (const { why, api, apiExit, status, stderr } of [
-            { why: 'garbage text', api: 'linear: not json', apiExit: 0, status: 5, stderr: 'could not read issue' },
-            {
-                why: 'a GraphQL errors answer',
-                api: '{"errors":[{"message":"nope"}]}',
-                apiExit: 0,
-                status: 5,
-                stderr: 'could not read issue',
-            },
-            { why: 'a non-zero exit', api: 'linear: refused', apiExit: 1, status: 5, stderr: 'could not read issue' },
-            { why: 'an empty object', api: '{}', apiExit: 0, status: 5, stderr: 'could not read issue' },
-            { why: 'a bare null', api: 'null', apiExit: 0, status: 5, stderr: 'could not read issue' },
-            { why: 'a bare array', api: '[]', apiExit: 0, status: 5, stderr: 'could not read issue' },
-            {
-                why: 'a data object without an issue',
-                api: '{"data":{}}',
-                apiExit: 0,
-                status: 5,
-                stderr: 'could not read issue',
-            },
-            { why: 'no such issue', api: '{"data":{"issue":null}}', apiExit: 0, status: 3, stderr: 'issue not found' },
-        ]) {
-            const ws = linearWorkspace(api, '', apiExit);
-            const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-            expect(out.status, `${why}: ${out.stderr}`).toBe(status);
-            expect(out.stderr, why).toContain(stderr);
-        }
-    });
-
-    it('exits 5 when the write is not confirmed, and 0 with REF and URL when it is', () => {
-        const refused = linearWorkspace(
-            '{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}',
-            '{"data":{"issueCreate":{"success":false,"issue":null}}}'
-        );
-        const out = publish(['create', 'TEAM', 'A title', refused.spec], refused.env);
-        expect(out.status, out.stderr).toBe(5);
-
-        const ok = linearWorkspace(
-            '{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}',
-            '{"data":{"issueCreate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
-        );
-        const good = publish(['create', 'TEAM', 'A title', ok.spec], ok.env);
-        expect(good.status, good.stderr).toBe(0);
-        expect(good.stdout).toContain('REF=ABC-1');
-        expect(good.stdout).toContain('URL=https://linear.app/example');
-    });
-});
-
-describe('publish-spec.sh never acts on an unconfirmed answer', () => {
-    it('stops the update when the issue answer carries errors beside the issue, before any write', () => {
-        const ws = linearWorkspace(
-            '{"data":{"issue":{"id":"issue-1","description":null}},"errors":[{"message":"description could not be resolved"}]}',
-            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
-        );
-        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-        expect(out.status, out.stderr).toBe(5);
-        expect(out.stderr).toContain('could not read');
-        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
-    });
-
-    it('refuses to overwrite when the preserve comment is not confirmed', () => {
-        for (const mutate of [
-            '{"data":{"commentCreate":{"success":false}}}',
-            '{"data":{"commentCreate":{"success":{}}}}',
-        ]) {
-            const ws = linearWorkspace(
-                '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
-                mutate
-            );
-            const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-            expect(out.status, `${mutate}: ${out.stderr}`).toBe(5);
-            expect(out.stderr, mutate).toContain('could not preserve the old description');
-            expect(readFileSync(ws.log, 'utf8'), mutate).not.toContain('issueUpdate');
-        }
-    });
-
-    it('writes only after the preserve comment and the update are both confirmed', () => {
-        const ws = linearWorkspace(
-            '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
-            '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
-        );
-        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-        expect(out.status, out.stderr).toBe(0);
-        expect(out.stdout).toContain('REF=ABC-1');
-        expect(out.stdout).toContain('URL=https://linear.app/example');
-        const log = readFileSync(ws.log, 'utf8');
-        expect(log).toContain('commentCreate');
-        expect(log).toContain('issueUpdate');
-    });
-
-    it('stops the update when the issue answer omits the description, before any write', () => {
-        const ws = linearWorkspace(
-            '{"data":{"issue":{"id":"issue-1"}}}',
-            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
-        );
-        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-        expect(out.status, out.stderr).toBe(5);
-        expect(out.stderr).toContain('could not read');
-        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
-    });
-
-    it('never reports a write the answer does not confirm with success', () => {
-        const refusedCreate =
-            '{"data":{"issueCreate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
-        const ws = linearWorkspace('{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}', refusedCreate);
-        const created = publish(['create', 'TEAM', 'A title', ws.spec], ws.env);
-        expect(created.status, created.stderr).toBe(5);
-        expect(created.stdout).not.toContain('REF=');
-
-        const refusedUpdate =
-            '{"data":{"issueUpdate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
-        const read = '{"data":{"issue":{"id":"issue-1","description":null}}}';
-        const plain = linearWorkspace(read, refusedUpdate);
-        const plainOut = publish(['update', 'ABC-1', plain.spec], plain.env);
-        expect(plainOut.status, plainOut.stderr).toBe(5);
-        expect(plainOut.stdout).not.toContain('REF=');
-
-        const titled = linearWorkspace(read, refusedUpdate);
-        const titledOut = publish(['update', 'ABC-1', titled.spec, 'A title'], titled.env);
-        expect(titledOut.status, titledOut.stderr).toBe(5);
-        expect(titledOut.stdout).not.toContain('REF=');
-    });
-});
-
-describe('the plan-linear-issue skill text', () => {
+describe('the plan-issue skill text', () => {
     const walk = (dir: string): string[] => {
         const out: string[] = [];
         for (const entry of readdirSync(dir)) {
@@ -598,17 +339,50 @@ describe('the plan-linear-issue skill text', () => {
         }
         return out;
     };
-    const skill = readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
+    // Read lazily: the pins below fail per case, never as one file-level collection error.
+    const skill = () => readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
 
     it('hands the spec to /dev-toolkit:spec-fix in the description and Step 8, never fix-linear-issue', () => {
-        expect(skill).toMatch(/^description:.*\/dev-toolkit:spec-fix/m);
-        expect(skill).toContain('next command: `/dev-toolkit:spec-fix <REF>`');
-        expect(skill).not.toContain('fix-linear-issue');
+        const text = skill();
+        expect(text).toMatch(/^description:.*\/dev-toolkit:spec-fix/m);
+        expect(text).toContain('next command: `/dev-toolkit:spec-fix <REF>`');
+        expect(text).not.toContain('fix-linear-issue');
+    });
+
+    it('Step 0 classifies with detect.sh, asks once when the tracker is ambiguous, and fetches through the trackers', () => {
+        const text = skill();
+        expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh');
+        expect(text).toContain('detect.sh --target');
+        expect(text).toContain('ask the user once which tracker');
+        expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh');
+        expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh');
+        expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh');
+    });
+
+    it('Step 7 publishes through the tracker backends, the GitHub update keeping the original argument', () => {
+        const text = skill();
+        expect(text).toContain('trackers/linear/publish.sh');
+        expect(text).toContain('trackers/github/publish.sh');
+        expect(text).toContain('Jira publish not available yet');
+        expect(text).toContain('original issue argument');
+        expect(text).not.toContain('publish-spec.sh');
     });
 
     it('defaults the team to the user, the single listed team, or a question — never a workspace key', () => {
-        expect(skill).toContain('`linear team list`');
-        expect(skill).not.toMatch(/TEAM=`[A-Z]+`/);
+        const text = skill();
+        expect(text).toContain('`linear team list`');
+        expect(text).not.toMatch(/TEAM=`[A-Z]+`/);
         for (const file of walk(SKILL)) expect(readFileSync(file, 'utf8'), file).not.toContain('ENG-');
+    });
+
+    it('names plan-linear-issue nowhere in the repository', () => {
+        // Assembled from segments so this file never matches the needle it greps for.
+        const needle = ['plan', 'linear', 'issue'].join('-');
+        const out = spawnSync('git', ['grep', '-I', '-l', '--', needle], {
+            cwd: fileURLToPath(new URL('../..', import.meta.url)),
+            encoding: 'utf8',
+        });
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toBe('');
     });
 });

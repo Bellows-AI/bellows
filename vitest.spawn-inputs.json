@@ -32,9 +32,9 @@
     "core/test/no-ticket-keys.test.ts": [
         "**"
     ],
-    "core/test/plan-linear-issue-scripts.test.ts": [
-        "core/test/fixtures/plan-linear-issue/",
-        "plugins/dev-toolkit/skills/plan-linear-issue/"
+    "core/test/plan-issue-scripts.test.ts": [
+        "core/test/fixtures/plan-issue/",
+        "plugins/dev-toolkit/skills/plan-issue/"
     ],
     "core/test/opencode-custom-endpoint.test.ts": [
         "core/src/deployment-mode.ts",
@@ -63,7 +63,7 @@
         "plugins/dev-toolkit/trackers/",
         "plugins/dev-toolkit/skills/fix/SKILL.md",
         "plugins/dev-toolkit/skills/spec-fix/SKILL.md",
-        "plugins/dev-toolkit/skills/plan-linear-issue/SKILL.md",
+        "plugins/dev-toolkit/skills/plan-issue/SKILL.md",
         ".claude/dev-toolkit.md"
     ],
     "core/test/vitest-projects.test.ts": [
