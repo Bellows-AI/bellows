@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,8 +80,8 @@ const env = (path: string, vars: Record<string, string> = {}) => ({
     PATH: path,
     ...vars,
 });
-const run = (script: string, args: string[], vars: NodeJS.ProcessEnv) =>
-    spawnSync('sh', [script, ...args], { env: vars, encoding: 'utf8' });
+const run = (script: string, args: string[], vars: NodeJS.ProcessEnv, cwd?: string) =>
+    spawnSync('sh', [script, ...args], { env: vars, encoding: 'utf8', cwd });
 
 /** Installs the fake `linear` CLI: `auth whoami` answers TK_LINEAR_WHOAMI (default 0), `api` prints
  * TK_LINEAR_API — or TK_LINEAR_CURSOR once the call carries a cursor variable, or TK_LINEAR_MUTATE
@@ -121,6 +130,46 @@ const ghFake = (path: string) => {
             '    exit ${TK_GH_CREATE_EXIT:-0}',
             'fi',
             'echo "fake gh: unexpected call: $*" >&2',
+            'exit 99',
+            '',
+        ].join('\n'),
+        { mode: 0o755 }
+    );
+};
+
+/** Installs the fake `acli`: `jira auth status` prints `Site: TK_ACLI_SITE` (when set) and exits
+ * TK_ACLI_AUTH (default 0); `jira workitem view <KEY>` prints the TK_ACLI_VIEW_<KEY with - as _>
+ * answer and exits TK_ACLI_VIEW_EXIT — except the key named by TK_ACLI_FAIL_KEY, which prints
+ * TK_ACLI_FAIL_OUT and exits TK_ACLI_FAIL_EXIT (default 1); `jira workitem create` prints
+ * TK_ACLI_CREATE and exits TK_ACLI_CREATE_EXIT; `jira workitem link create` exits TK_ACLI_LINK_EXIT.
+ * Every call is logged to TK_ACLI_LOG. */
+const acliFake = (path: string) => {
+    writeFileSync(
+        join(path, 'acli'),
+        [
+            '#!/bin/sh',
+            'echo "$*" >> "$TK_ACLI_LOG"',
+            'if [ "$1 $2 $3" = "jira auth status" ]; then',
+            '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
+            '    exit ${TK_ACLI_AUTH:-0}',
+            'fi',
+            'if [ "$1 $2 $3" = "jira workitem view" ]; then',
+            '    if [ "$4" = "$TK_ACLI_FAIL_KEY" ]; then',
+            '        printf \'%s\' "$TK_ACLI_FAIL_OUT"',
+            '        exit ${TK_ACLI_FAIL_EXIT:-1}',
+            '    fi',
+            "    key=\"$(printf '%s' \"$4\" | tr '[:lower:]-' '[:upper:]_')\"",
+            '    eval "printf \'%s\' \\"\\$TK_ACLI_VIEW_$key\\""',
+            '    exit ${TK_ACLI_VIEW_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3" = "jira workitem create" ]; then',
+            '    printf \'%s\' "$TK_ACLI_CREATE"',
+            '    exit ${TK_ACLI_CREATE_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3 $4" = "jira workitem link create" ]; then',
+            '    exit ${TK_ACLI_LINK_EXIT:-0}',
+            'fi',
+            'echo "fake acli: unexpected call: $*" >&2',
             'exit 99',
             '',
         ].join('\n'),
@@ -276,20 +325,84 @@ const ghIssue = (state: string, body = 'Steps:\n\n1. open the list') =>
         ],
     });
 
+/** The smallest ADF nodes the Jira converter answers for. Synthetic fixtures only. */
+const adfText = (text: string, marks: Array<Record<string, unknown>> = []) => ({
+    type: 'text',
+    text,
+    ...(marks.length > 0 ? { marks } : {}),
+});
+const adfParagraph = (...content: Array<Record<string, unknown>>) => ({ type: 'paragraph', content });
+const adfDoc = (...content: Array<Record<string, unknown>>) => ({ type: 'doc', version: 1, content });
+
+/** A `acli jira workitem view --json` answer for the happy path: parent, two subtasks in mixed
+ * states, labels, two comments arriving out of order (the fetch must sort them oldest first), and
+ * an ADF description. Field overrides land on `fields`. */
+const jiraComment = (author: string, created: string, body: string) => ({
+    author: { displayName: author },
+    created,
+    body: adfDoc(adfParagraph(adfText(body))),
+});
+const jiraIssue = (fields: Record<string, unknown> = {}) =>
+    JSON.stringify({
+        key: 'ABC-12',
+        fields: {
+            summary: 'Notes list returns 500 when a note has no title',
+            description: adfDoc(adfParagraph(adfText('The list endpoint crashes on an empty note title.'))),
+            status: { name: 'In Progress', statusCategory: { key: 'new' } },
+            labels: ['bug', 'web'],
+            parent: { key: 'ABC-9', fields: { summary: 'Notes reliability' } },
+            subtasks: [
+                {
+                    key: 'ABC-13',
+                    fields: { summary: 'Add a regression test', status: { statusCategory: { key: 'new' } } },
+                },
+                {
+                    key: 'ABC-10',
+                    fields: { summary: 'Ship the fix', status: { statusCategory: { key: 'done' } } },
+                },
+            ],
+            issuetype: { name: 'Bug' },
+            comment: {
+                comments: [
+                    jiraComment('Bob', '2026-02-02T10:00:00.000+0000', 'second'),
+                    jiraComment('Ada', '2026-02-01T10:00:00.000+0000', 'first'),
+                ],
+                total: 2,
+                maxResults: 2,
+                startAt: 0,
+            },
+            ...fields,
+        },
+    });
+
+/** The parent's own `view` answer: fetch reads its description for parent.body. */
+const JIRA_PARENT = JSON.stringify({
+    key: 'ABC-9',
+    fields: {
+        summary: 'Notes reliability',
+        description: adfDoc(adfParagraph(adfText('Make the notes area dependable.'))),
+        status: { name: 'Open', statusCategory: { key: 'new' } },
+        labels: [],
+        issuetype: { name: 'Task' },
+        comment: { comments: [], total: 0, maxResults: 0, startAt: 0 },
+    },
+});
+
 describe('detect.sh', () => {
     it.each([
         ['https://github.com/example/repo/issues/12', 'github'],
         ['#12', 'github'],
         ['12', 'github'],
         ['https://linear.app/example/issue/eng-12/notes-list-returns-500', 'linear'],
-        ['ABC-12', 'linear'],
-        ['ENG-1', 'linear'],
-        ['A-9', 'linear'],
         ['https://linear.app/team-1/issue/ENG-12/title', 'linear'],
         ['https://linear.app/ws/issue/eng-12/slug?x=1', 'linear'],
         ['https://github.com/example/repo/issues/12#issuecomment-123', 'github'],
         ['https://github.com/example/repo/issues/12?x=1', 'github'],
         ['https://github.com/example/repo/issues/12/', 'github'],
+        ['https://example.atlassian.net/browse/ABC-12', 'jira'],
+        ['https://example.atlassian.net/browse/abc-12?x=1', 'jira'],
+        ['https://example.atlassian.net/browse/ABC-12#y', 'jira'],
+        ['https://example.atlassian.net/browse/ABC-12/', 'jira'],
     ])('routes %s to %s', (argument, tracker) => {
         const out = run(DETECT, [argument], env(bin(['sh', 'grep', 'head', 'tr'])));
         expect(out.status, out.stderr).toBe(0);
@@ -310,6 +423,8 @@ describe('detect.sh', () => {
         ['a github url with a junk tail', 'https://github.com/example/repo/issues/12abc'],
         ['a linear url without an issue path', 'https://linear.app/example/team'],
         ['a linear url whose issue segment is junk', 'https://linear.app/example/issue/junk'],
+        ['an atlassian browse url with junk', 'https://example.atlassian.net/browse/junk'],
+        ['an atlassian browse url with a tail', 'https://example.atlassian.net/browse/ABC-12/x'],
     ])('refuses %s with exit 2', (_label, argument) => {
         const out = run(DETECT, [argument], env(bin(['sh'])));
         expect(out.status, JSON.stringify(argument)).toBe(2);
@@ -322,6 +437,137 @@ describe('detect.sh', () => {
             expect(out.status, String(args.length)).toBe(2);
             expect(out.stderr).toContain('usage: detect.sh');
         }
+    });
+});
+
+describe('detect.sh: bare keys, the overlay and the logged-in CLI', () => {
+    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+    /** A temp git repo, optionally carrying the repository overlay with its tracker line. */
+    const gitRepo = (overlay?: string) => {
+        const dir = scratch();
+        const init = spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' });
+        expect(init.status, init.stderr).toBe(0);
+        if (overlay !== undefined) {
+            mkdirSync(join(dir, '.claude'));
+            writeFileSync(join(dir, '.claude', 'dev-toolkit.md'), overlay);
+        }
+        return dir;
+    };
+
+    /** A one-command fake CLI: it logs its argv to TK_PROBE_LOG and exits its own variable's value. */
+    const probeFake = (path: string, name: string, exitVar: string) => {
+        writeFileSync(
+            join(path, name),
+            ['#!/bin/sh', 'echo "$*" >> "$TK_PROBE_LOG"', `exit "\${${exitVar}:-0}"`, ''].join('\n'),
+            { mode: 0o755 }
+        );
+    };
+
+    /** Both tracker CLIs installed on a PATH with the overlay tools; each exits its own value. */
+    const probed = (linearExit: string, acliExit: string) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'git', 'grep', 'head']);
+        probeFake(binDir, 'linear', 'TK_PROBE_LINEAR');
+        probeFake(binDir, 'acli', 'TK_PROBE_ACLI');
+        const log = join(dir, 'probe.log');
+        return {
+            log,
+            vars: env(binDir, { TK_PROBE_LOG: log, TK_PROBE_LINEAR: linearExit, TK_PROBE_ACLI: acliExit }),
+        };
+    };
+
+    it.each([['ABC-12'], ['ENG-1'], ['A-9']])(
+        'routes the bare key %s to linear when only linear is logged in',
+        (key) => {
+            const ws = probed('0', '1');
+            const out = run(DETECT, [key], ws.vars, gitRepo());
+            expect(out.status, out.stderr).toBe(0);
+            expect(out.stdout).toBe('TRACKER=linear\n');
+            expect(readFileSync(ws.log, 'utf8')).toContain('auth whoami');
+        }
+    );
+
+    it('routes a bare key to linear when acli is not installed at all', () => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'git', 'grep', 'head']);
+        probeFake(binDir, 'linear', 'TK_PROBE_LINEAR');
+        const log = join(dir, 'probe.log');
+        const out = run(DETECT, ['ABC-12'], env(binDir, { TK_PROBE_LOG: log }), gitRepo());
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=linear\n');
+    });
+
+    it('routes a bare key to jira when only acli is logged in', () => {
+        const ws = probed('1', '0');
+        const out = run(DETECT, ['ABC-12'], ws.vars, gitRepo());
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=jira\n');
+        expect(readFileSync(ws.log, 'utf8')).toContain('auth status');
+    });
+
+    it('routes a bare key to jira when linear is not installed at all', () => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'git', 'grep', 'head']);
+        probeFake(binDir, 'acli', 'TK_PROBE_ACLI');
+        const log = join(dir, 'probe.log');
+        const out = run(DETECT, ['ABC-12'], env(binDir, { TK_PROBE_LOG: log }), gitRepo());
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=jira\n');
+    });
+
+    it.each([
+        ['both logged in', '0', '0'],
+        ['neither logged in', '1', '1'],
+    ])('answers a bare key with exit 6 when %s — ambiguous, never a guess', (_label, linearExit, acliExit) => {
+        const ws = probed(linearExit, acliExit);
+        const out = run(DETECT, ['ABC-12'], ws.vars, gitRepo());
+        expect(out.status, out.stdout).toBe(6);
+        expect(out.stderr).toContain('ambiguous key: name the tracker');
+    });
+
+    it('answers a bare key with exit 6 when neither CLI is installed', () => {
+        const out = run(DETECT, ['ABC-12'], env(bin(['sh', 'git', 'grep', 'head'])), gitRepo());
+        expect(out.status, out.stdout).toBe(6);
+        expect(out.stderr).toContain('ambiguous key: name the tracker');
+    });
+
+    it.each([
+        ['jira', 'Issue tracker: jira\n'],
+        ['linear', 'Issue tracker: linear\n'],
+    ])('the overlay line "%s" decides a bare key without probing any CLI', (tracker, line) => {
+        const ws = probed('0', '0');
+        const out = run(DETECT, ['ABC-12'], ws.vars, gitRepo(`# dev-toolkit overlay\n\n${line}`));
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe(`TRACKER=${tracker}\n`);
+        // The overlay decided: no tracker CLI was probed.
+        expect(readFileSync(ws.log, 'utf8')).toBe('');
+    });
+
+    it.skipIf(isRoot)('exits 5 when the overlay is present but unreadable — never "no overlay"', () => {
+        const repo = gitRepo('Issue tracker: jira\n');
+        chmodSync(join(repo, '.claude', 'dev-toolkit.md'), 0o000);
+        const out = run(DETECT, ['ABC-12'], env(bin(['sh', 'git', 'grep', 'head'])), repo);
+        expect(out.status, out.stdout).toBe(5);
+        expect(out.stderr).toContain('not readable');
+    });
+
+    it('refuses an overlay naming another tracker with exit 2', () => {
+        const out = run(
+            DETECT,
+            ['ABC-12'],
+            env(bin(['sh', 'git', 'grep', 'head'])),
+            gitRepo('Issue tracker: gitlab\n')
+        );
+        expect(out.status, out.stdout).toBe(2);
+        expect(out.stderr).toContain('usage: detect.sh');
+    });
+
+    it('falls through an overlay without an Issue tracker line to the logged-in CLI', () => {
+        const ws = probed('0', '1');
+        const out = run(DETECT, ['ABC-12'], ws.vars, gitRepo('# dev-toolkit overlay\n\n## Heavy commands\n'));
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=linear\n');
     });
 });
 
@@ -673,6 +919,481 @@ describe('github fetch.sh', () => {
     });
 });
 
+describe('jira adf.mjs', () => {
+    const ADF = join(TRACKERS, 'jira', 'adf.mjs');
+    const adf = (mode: string, doc: unknown) =>
+        spawnSync(process.execPath, [ADF, mode], { input: JSON.stringify(doc), encoding: 'utf8' });
+
+    it('renders the sampled nodes to markdown-ish text', () => {
+        const doc = adfDoc(
+            { type: 'heading', attrs: { level: 2 }, content: [adfText('Why')] },
+            {
+                type: 'paragraph',
+                content: [
+                    adfText('The list endpoint crashes; see '),
+                    adfText('the report', [{ type: 'link', attrs: { href: 'https://example.test/report' } }]),
+                    adfText(' from '),
+                    { type: 'mention', attrs: { id: 'acc-1', text: 'Ada' } },
+                    adfText('.'),
+                ],
+            },
+            {
+                type: 'bulletList',
+                content: [
+                    { type: 'listItem', content: [adfParagraph(adfText('open the list'))] },
+                    { type: 'listItem', content: [adfParagraph(adfText('add a note'))] },
+                ],
+            },
+            {
+                type: 'orderedList',
+                content: [
+                    { type: 'listItem', content: [adfParagraph(adfText('reproduce'))] },
+                    { type: 'listItem', content: [adfParagraph(adfText('close'))] },
+                ],
+            },
+            { type: 'codeBlock', content: [adfText('GET /notes\n500')] },
+            { type: 'paragraph', content: [adfText('line one'), { type: 'hardBreak' }, adfText('line two')] },
+            { type: 'panel', content: [adfParagraph(adfText('kept text'))] }
+        );
+        const out = adf('text', doc);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe(
+            '## Why\n' +
+                '\n' +
+                'The list endpoint crashes; see [the report](https://example.test/report) from @Ada.\n' +
+                '\n' +
+                '- open the list\n- add a note\n' +
+                '\n' +
+                '1. reproduce\n2. close\n' +
+                '\n' +
+                '```\nGET /notes\n500\n```\n' +
+                '\n' +
+                'line one\nline two\n' +
+                '\n' +
+                'kept text'
+        );
+    });
+
+    it('answers a null document with an empty text', () => {
+        const out = adf('text', null);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('');
+    });
+
+    it('prints the spec code text and exits 0 only for the titled expand holding one code block', () => {
+        const codeText = `${MARKER}\n\n## Requirements\n\nThe endpoint rejects an empty note title.`;
+        const expand = (title: string, blocks: number, firstLine = codeText) => ({
+            type: 'expand',
+            attrs: { title },
+            content: Array.from(
+                { length: blocks },
+                () => ({ type: 'codeBlock', content: [adfText(firstLine)] }) as Record<string, unknown>
+            ),
+        });
+        const good = adfDoc(adfParagraph(adfText('Context.')), expand('Spec (plan-issue v1)', 1));
+        const yes = adf('spec', good);
+        expect(yes.status, yes.stderr).toBe(0);
+        expect(yes.stdout).toBe(codeText);
+        expect(adf('spec', adfDoc(expand('Spec (plan-issue v1)', 2))).status).toBe(1);
+        expect(adf('spec', adfDoc(expand('Spec (other)', 1))).status).toBe(1);
+        expect(adf('spec', adfDoc(expand('Spec (plan-issue v1)', 1, 'not the marker'))).status).toBe(1);
+        expect(adf('spec', adfDoc(adfParagraph(adfText('no expand')))).status).toBe(1);
+    });
+
+    it('exits 2 on malformed JSON', () => {
+        const out = spawnSync(process.execPath, [ADF, 'text'], { input: 'not json', encoding: 'utf8' });
+        expect(out.status).toBe(2);
+    });
+});
+
+describe('jira fetch.sh', () => {
+    const FETCH = join(TRACKERS, 'jira', 'fetch.sh');
+    const workspace = (views: Record<string, string>, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq', 'node']);
+        acliFake(binDir);
+        const log = join(dir, 'acli.log');
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const envVars: Record<string, string> = { TK_ACLI_SITE: 'example.atlassian.net', TK_ACLI_LOG: log };
+        for (const [key, answer] of Object.entries(views)) {
+            envVars[`TK_ACLI_VIEW_${key.replaceAll('-', '_')}`] = answer;
+        }
+        return { log, out, vars: env(binDir, { ...envVars, ...vars }) };
+    };
+    const tokens = (stdout: string) =>
+        Object.fromEntries(
+            stdout
+                .split('\n')
+                .filter((line) => line.includes('='))
+                .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+        );
+    const views = (log: string) =>
+        readFileSync(log, 'utf8')
+            .split('\n')
+            .filter((line) => line.includes(' workitem view '));
+
+    it('prints every token and writes the normalized JSON shape', () => {
+        const ws = workspace({ 'ABC-12': jiraIssue(), 'ABC-9': JIRA_PARENT });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toEqual({
+            REF: 'ABC-12',
+            N: 'abc-12',
+            STATE: 'open',
+            RAW_STATE: 'In Progress',
+            TRACKER: 'jira',
+            FILE: `${ws.out}/issue-abc-12.json`,
+            SPEC: 'no',
+        });
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-12.json'), 'utf8'));
+        expect(Object.keys(issue)).toEqual([
+            'ref',
+            'title',
+            'body',
+            'state',
+            'rawState',
+            'labels',
+            'parent',
+            'children',
+            'comments',
+            'url',
+            'extra',
+        ]);
+        expect(issue.ref).toBe('ABC-12');
+        expect(issue.state).toBe('open');
+        expect(issue.rawState).toBe('In Progress');
+        expect(issue.body).toBe('The list endpoint crashes on an empty note title.');
+        expect(issue.labels).toEqual(['bug', 'web']);
+        expect(issue.parent).toEqual({
+            ref: 'ABC-9',
+            title: 'Notes reliability',
+            body: 'Make the notes area dependable.',
+        });
+        expect(issue.children).toEqual([
+            { ref: 'ABC-13', title: 'Add a regression test', state: 'open' },
+            { ref: 'ABC-10', title: 'Ship the fix', state: 'closed' },
+        ]);
+        // Oldest first, whatever order the tracker answered.
+        expect(issue.comments).toEqual([
+            { author: 'Ada', createdAt: '2026-02-01T10:00:00.000+0000', body: 'first' },
+            { author: 'Bob', createdAt: '2026-02-02T10:00:00.000+0000', body: 'second' },
+        ]);
+        expect(issue.url).toBe('https://example.atlassian.net/browse/ABC-12');
+        expect(issue.extra).toEqual({ type: 'Bug' });
+        // The parent arrived from a second view of its key.
+        expect(views(ws.log)).toHaveLength(2);
+        expect(views(ws.log)[1]).toContain('view ABC-9');
+    });
+
+    it('routes a key carried by an atlassian url, uppercased like a bare key', () => {
+        const ws = workspace({ 'ABC-12': jiraIssue({ parent: null, subtasks: [] }) });
+        const out = run(FETCH, ['https://example.atlassian.net/browse/abc-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ REF: 'ABC-12', N: 'abc-12' });
+        expect(views(ws.log)).toHaveLength(1);
+    });
+
+    it('reports a done status category as STATE=closed', () => {
+        const ws = workspace({
+            'ABC-12': jiraIssue({
+                status: { name: 'Done', statusCategory: { key: 'done' } },
+                parent: null,
+                subtasks: [],
+            }),
+        });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ STATE: 'closed', RAW_STATE: 'Done' });
+    });
+
+    it('converts the sampled ADF nodes into the body text', () => {
+        const description = adfDoc(
+            { type: 'heading', attrs: { level: 2 }, content: [adfText('Why')] },
+            {
+                type: 'paragraph',
+                content: [
+                    adfText('The list endpoint crashes; see '),
+                    adfText('the report', [{ type: 'link', attrs: { href: 'https://example.test/report' } }]),
+                    adfText(' from '),
+                    { type: 'mention', attrs: { id: 'acc-1', text: 'Ada' } },
+                    adfText('.'),
+                ],
+            },
+            { type: 'bulletList', content: [{ type: 'listItem', content: [adfParagraph(adfText('open the list'))] }] },
+            { type: 'orderedList', content: [{ type: 'listItem', content: [adfParagraph(adfText('reproduce'))] }] },
+            { type: 'codeBlock', content: [adfText('GET /notes\n500')] },
+            { type: 'paragraph', content: [adfText('line one'), { type: 'hardBreak' }, adfText('line two')] },
+            { type: 'panel', content: [adfParagraph(adfText('kept text'))] }
+        );
+        const ws = workspace({
+            'ABC-12': jiraIssue({ description, parent: null, subtasks: [], comment: { comments: [], total: 0 } }),
+        });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-12.json'), 'utf8'));
+        expect(issue.body).toBe(
+            '## Why\n' +
+                '\n' +
+                'The list endpoint crashes; see [the report](https://example.test/report) from @Ada.\n' +
+                '\n' +
+                '- open the list\n' +
+                '\n' +
+                '1. reproduce\n' +
+                '\n' +
+                '```\nGET /notes\n500\n```\n' +
+                '\n' +
+                'line one\nline two\n' +
+                '\n' +
+                'kept text'
+        );
+    });
+
+    it('takes SPEC=yes from the titled expand and reads the body from its code block byte for byte', () => {
+        const codeText = `${MARKER}\n\n## Requirements\n\nThe endpoint rejects an empty note title.`;
+        const description = adfDoc(adfParagraph(adfText('Some context before the spec.')), {
+            type: 'expand',
+            attrs: { title: 'Spec (plan-issue v1)' },
+            content: [{ type: 'codeBlock', content: [adfText(codeText)] }],
+        });
+        const ws = workspace({
+            'ABC-12': jiraIssue({ description, parent: null, subtasks: [], comment: { comments: [], total: 0 } }),
+        });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ SPEC: 'yes' });
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-12.json'), 'utf8'));
+        expect(issue.body).toBe(codeText);
+    });
+
+    it.each([
+        [
+            'an expand with two code blocks',
+            {
+                type: 'expand',
+                attrs: { title: 'Spec (plan-issue v1)' },
+                content: [
+                    { type: 'codeBlock', content: [adfText(`${MARKER}\nbody`)] },
+                    { type: 'codeBlock', content: [adfText('second')] },
+                ],
+            },
+        ],
+        [
+            'an expand with the wrong title',
+            {
+                type: 'expand',
+                attrs: { title: 'Spec (other)' },
+                content: [{ type: 'codeBlock', content: [adfText(`${MARKER}\nbody`)] }],
+            },
+        ],
+    ])('treats %s as no spec', (_label, expand) => {
+        const description = adfDoc(adfParagraph(adfText('Context before the spec.')), expand);
+        const ws = workspace({
+            'ABC-12': jiraIssue({ description, parent: null, subtasks: [], comment: { comments: [], total: 0 } }),
+        });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ SPEC: 'no' });
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-12.json'), 'utf8'));
+        expect(issue.body).toContain('Context before the spec.');
+    });
+
+    it("answers the confirmed missing issue with exit 3, passing Jira's message through", () => {
+        const ws = workspace(
+            {},
+            {
+                TK_ACLI_FAIL_KEY: 'ABC-12',
+                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_FAIL_EXIT: '1',
+            }
+        );
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stdout).toBe(3);
+        expect(out.stderr).toContain('does not exist or you do not have permission');
+    });
+
+    it.each([
+        [
+            'a failed call without the not-found text',
+            { TK_ACLI_FAIL_KEY: 'ABC-12', TK_ACLI_FAIL_OUT: 'acli: connection refused', TK_ACLI_FAIL_EXIT: '1' },
+        ],
+        ['garbage text', { TK_ACLI_VIEW_ABC_12: 'acli: not json at all' }],
+        ['an empty answer', { TK_ACLI_VIEW_ABC_12: '' }],
+        ['a bare null', { TK_ACLI_VIEW_ABC_12: 'null' }],
+        ['an answer without fields', { TK_ACLI_VIEW_ABC_12: '{"key":"ABC-12"}' }],
+        ['an auth answer without a Site line', { TK_ACLI_SITE: '' }],
+    ])('treats %s as an unreadable answer, exit 5', (_label, vars) => {
+        const ws = workspace({}, vars);
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(existsSync(join(ws.out, 'issue-abc-12.json')), _label).toBe(false);
+    });
+
+    it('treats an answer for another key as unreadable, exit 5', () => {
+        const ws = workspace({ 'ABC-12': jiraIssue() }, { TK_ACLI_VIEW_ABC_12: '{"key":"ABC-99","fields":{}}' });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(existsSync(join(ws.out, 'issue-abc-12.json'))).toBe(false);
+    });
+
+    it('treats a comment total larger than the comments returned as unreadable, exit 5 — never a truncation', () => {
+        const ws = workspace({
+            'ABC-12': jiraIssue({
+                comment: {
+                    comments: [jiraComment('Ada', '2026-02-01T10:00:00.000+0000', 'only one')],
+                    total: 3,
+                    maxResults: 3,
+                    startAt: 0,
+                },
+                parent: null,
+                subtasks: [],
+            }),
+        });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('comment');
+        expect(existsSync(join(ws.out, 'issue-abc-12.json'))).toBe(false);
+    });
+
+    it('treats a failing parent view as unreadable, exit 5 — no file written', () => {
+        const ws = workspace(
+            { 'ABC-12': jiraIssue() },
+            {
+                TK_ACLI_FAIL_KEY: 'ABC-9',
+                TK_ACLI_FAIL_OUT: 'acli: connection refused',
+                TK_ACLI_FAIL_EXIT: '1',
+            }
+        );
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(existsSync(join(ws.out, 'issue-abc-12.json'))).toBe(false);
+    });
+
+    it('exits 4 when acli, jq or node is missing or acli is not logged in', () => {
+        const dir = scratch();
+        const outDir = join(dir, 'out');
+        mkdirSync(outDir);
+        const withoutAcli = bin(['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq', 'node']);
+        const out = run(FETCH, ['ABC-12', outDir], env(withoutAcli));
+        expect(out.status, out.stderr).toBe(4);
+        expect(out.stderr).toContain('acli not on PATH');
+
+        const bare = bin(['sh', 'grep', 'head', 'sed', 'tr', 'rm']);
+        acliFake(bare);
+        const withoutJq = run(FETCH, ['ABC-12', outDir], env(bare));
+        expect(withoutJq.status, withoutJq.stderr).toBe(4);
+        expect(withoutJq.stderr).toContain('jq not on PATH');
+
+        const withJq = bin(['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq']);
+        acliFake(withJq);
+        const withoutNode = run(FETCH, ['ABC-12', outDir], env(withJq));
+        expect(withoutNode.status, withoutNode.stderr).toBe(4);
+        expect(withoutNode.stderr).toContain('node not on PATH');
+
+        const loggedOut = workspace({ 'ABC-12': jiraIssue() }, { TK_ACLI_AUTH: '1' });
+        const auth = run(FETCH, ['ABC-12', loggedOut.out], loggedOut.vars);
+        expect(auth.status, auth.stderr).toBe(4);
+        expect(auth.stderr).toContain('acli jira auth login');
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        // No acli, jq or node on this PATH: every refusal below must come from the usage checks.
+        const path = bin(['sh']);
+        const missing = join(scratch(), 'not-a-dir');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['one argument', ['ABC-12']],
+            ['a missing out-dir', ['ABC-12', missing]],
+            ['a bare word', ['justwords', join(scratch(), 'out')]],
+            ['a linear url', ['https://linear.app/example/issue/ENG-12', join(scratch(), 'out')]],
+            ['a browse url with junk', ['https://example.atlassian.net/browse/junk', join(scratch(), 'out')]],
+            ['a browse url with a tail', ['https://example.atlassian.net/browse/ABC-12/x', join(scratch(), 'out')]],
+        ] as Array<[string, string[]]>) {
+            const out = run(FETCH, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: fetch.sh');
+        }
+    });
+});
+
+describe('jira followup', () => {
+    const FOLLOWUP = join(TRACKERS, 'jira', 'followup.sh');
+    const jiraFollowup = (create: string, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        acliFake(binDir);
+        const log = join(dir, 'acli.log');
+        const body = join(dir, 'body.md');
+        writeFileSync(body, 'Found while fixing ABC-12: the same crash also hits the archive view.\n');
+        return {
+            log,
+            body,
+            vars: env(binDir, {
+                TK_ACLI_SITE: 'example.atlassian.net',
+                TK_ACLI_LOG: log,
+                TK_ACLI_CREATE: create,
+                ...vars,
+            }),
+        };
+    };
+
+    it('creates the follow-up task in the same project, relates it, and prints REF and URL', () => {
+        const ws = jiraFollowup('{"key":"ABC-13"}');
+        const out = run(FOLLOWUP, ['ABC-12', 'Archive view crashes on an empty note title', ws.body], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-13');
+        expect(out.stdout).toContain('URL=https://example.atlassian.net/browse/ABC-13');
+        const calls = readFileSync(ws.log, 'utf8');
+        expect(calls).toContain('workitem create --project ABC');
+        expect(calls).toContain('--description-file');
+        expect(calls).toContain('link create --out ABC-13 --in ABC-12 --type Relates');
+    });
+
+    it('reports a failed link and still exits 0 with the new issue', () => {
+        const ws = jiraFollowup('{"key":"ABC-13"}', { TK_ACLI_LINK_EXIT: '1' });
+        const out = run(FOLLOWUP, ['ABC-12', 'A title', ws.body], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stderr).toContain('warning');
+        expect(out.stdout).toContain('REF=ABC-13');
+        expect(out.stdout).toContain('URL=https://example.atlassian.net/browse/ABC-13');
+    });
+
+    it.each([
+        ['an empty answer', ''],
+        ['garbage', 'acli: refused'],
+        ['an answer without a key', '{}'],
+        ['an answer with a junk key', '{"key":"junk"}'],
+    ])('never reports a create the answer does not confirm with a valid key: %s', (_label, create) => {
+        const ws = jiraFollowup(create);
+        const out = run(FOLLOWUP, ['ABC-12', 'A title', ws.body], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(out.stdout, _label).not.toContain('REF=');
+    });
+
+    it('treats a failed create as not confirmed, exit 5', () => {
+        const ws = jiraFollowup('{}', { TK_ACLI_CREATE_EXIT: '1' });
+        const out = run(FOLLOWUP, ['ABC-12', 'A title', ws.body], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('REF=');
+    });
+
+    it('refuses bad usage before any tool check', () => {
+        const path = bin(['sh']);
+        const body = join(scratch(), 'body.md');
+        writeFileSync(body, 'body\n');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['a missing body file', ['ABC-12', 'A title', join(scratch(), 'gone.md')]],
+            ['a REF from another backend', ['#12', 'A title', body]],
+            ['an unkeyed REF', ['ABC', 'A title', body]],
+        ] as Array<[string, string[]]>) {
+            const out = run(FOLLOWUP, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: followup.sh');
+        }
+    });
+});
+
 describe('followup.sh', () => {
     const linearFollowup = (mutate: string, vars: Record<string, string> = {}) => {
         const dir = scratch();
@@ -804,8 +1525,11 @@ describe('the skill texts that call the trackers', () => {
             'trackers/github/followup.sh',
             'trackers/linear/fetch.sh',
             'trackers/linear/followup.sh',
+            'trackers/jira/fetch.sh',
+            'trackers/jira/followup.sh',
             'trackers/github/README.md',
             'trackers/linear/README.md',
+            'trackers/jira/README.md',
         ])
             expect(FIX, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/${helper}`);
         // The normalized contract, in the skill's own words: one state spelling for every backend.
@@ -813,6 +1537,13 @@ describe('the skill texts that call the trackers', () => {
         expect(FIX).toContain('`RAW_STATE`');
         expect(FIX).toContain('Use the printed values verbatim');
         expect(FIX).toContain('/dev-toolkit:spec-fix');
+    });
+
+    it('the fix skill routes Jira through the same trackers and asks once on an ambiguous key', () => {
+        expect(FIX).toContain('`TRACKER=jira`');
+        // An ambiguous bare key (detect's exit 6) is a question to the user, not a guess.
+        expect(FIX).toContain('exit 6');
+        expect(FIX).toContain('ask the user once which tracker');
     });
 
     it('the fix skill stops on every failed fetch and never derives a token', () => {
@@ -826,8 +1557,10 @@ describe('the skill texts that call the trackers', () => {
         expect(SPEC_FIX).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh');
         expect(SPEC_FIX).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh');
         expect(SPEC_FIX).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh');
+        expect(SPEC_FIX).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh');
         expect(SPEC_FIX).toContain('SPEC=yes');
         expect(SPEC_FIX).toContain('is a STOP, never "no spec → use fix"');
+        expect(SPEC_FIX).toContain('ask the user once which tracker');
         expect(SPEC_FIX).not.toContain('gh issue view');
     });
 
