@@ -82,3 +82,30 @@ describe('the factory-fix skill', () => {
         }
     });
 });
+
+describe('the factory-spec-fix skill', () => {
+    it('the factory-spec-fix wrapper names factory-gate and reads the toolkit core', () => {
+        const wrapper = read('docker/skills/factory-spec-fix/SKILL.md');
+        expect(wrapper).toContain('/usr/local/share/bellows-toolkit/skills/spec-fix/SKILL.md');
+        expect(wrapper).toContain('`command -v factory-gate`');
+        // Gates: one file per call, and never the unfiltered gate instead.
+        expect(wrapper).toContain('factory-gate test --filter');
+        expect(wrapper).toContain('one call per file');
+        expect(wrapper).toContain('never becomes the unfiltered `factory-gate test`');
+        // The task branch, and the board's publish.
+        expect(wrapper).toContain('Stay on the task branch the checkout is on');
+        expect(wrapper).toContain('never `git worktree add`');
+        expect(wrapper).not.toMatch(/(?<!never `)git worktree add/);
+        expect(wrapper).toContain('factory-control publish');
+        expect(wrapper).toContain('`gh pr create`');
+        // The board decides the task's base: the core's Base-branch override does not apply here.
+        expect(wrapper).toContain('override does not apply');
+        // The follow-up loop is factory-pr-land's, under the core's Step 7 constraints.
+        expect(wrapper).toContain('factory-pr-land');
+        expect(wrapper.replace(/\s+/g, ' ')).toContain(
+            'owned files only, failing test first, Step 5 and Step 6 before every push'
+        );
+        // No marker anywhere → factory-fix: the routing sentence the counterpart keeps.
+        expect(wrapper).toContain('use **factory-fix**');
+    });
+});

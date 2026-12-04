@@ -120,6 +120,16 @@ describe('the fix skills', () => {
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`');
     });
 
+    it('hand a spec-shaped issue to spec-fix instead of planning it', () => {
+        const linear = readFileSync(join(skill, 'sources/linear.md'), 'utf8');
+        const github = readFileSync(join(skill, 'sources/github.md'), 'utf8');
+        // SPEC=yes is a routing verdict the fetch script already decided; fix never plans from a spec.
+        expect(linear).toContain('`/dev-toolkit:spec-fix`');
+        // GitHub has no fetch script: the body's first line is checked against the marker the linter enforces.
+        expect(github).toContain('`/dev-toolkit:spec-fix`');
+        expect(github).toContain('<!-- plan-linear-issue spec v1 -->');
+    });
+
     it('iterate on the focused suite and run the full suite once, as the ship gate', () => {
         expect(overlay()).toContain('`sh HEAVY npx vitest run --changed $BASE`');
         expect(overlay()).toContain('The full `npm test` runs once, as the Phase 5 gate');

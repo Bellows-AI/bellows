@@ -124,6 +124,69 @@ describe('the dev-toolkit plugin', () => {
         expect(core).not.toMatch(/factory-/);
     });
 
+    describe('the spec-fix skill', () => {
+        const core = read(`${PLUGIN}/skills/spec-fix/SKILL.md`);
+
+        it('the spec-fix core names no factory- tool and takes a spec from a Linear key, a GitHub issue or a file', () => {
+            expect(core.startsWith('---\nname: spec-fix\n')).toBe(true);
+            // Agnostic like the fix and pr-land cores: the wrapper owns the platform tools and paths.
+            expect(core).not.toMatch(/factory-/);
+            expect(core).not.toContain('/usr/local/share/');
+            // Linear: the fix skill's fetch script; SPEC=yes is what makes the description a spec.
+            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh');
+            expect(core).toContain('SPEC=yes');
+            // GitHub: the body's first line is the marker the linter enforces.
+            expect(core).toContain('gh issue view');
+            expect(core).toContain('<!-- plan-linear-issue spec v1 -->');
+            // A failed read is a stop; only a clean read without the marker routes to fix.
+            expect(core).toContain('is a STOP, never "no spec → use fix"');
+            expect(core).toContain('/dev-toolkit:fix');
+        });
+
+        it('the spec-fix core branches from and targets the spec’s Base branch', () => {
+            // The worktree follows the fix skill's local phase by reference, with one override: the
+            // spec's own base branch wins over default-branch discovery, for the worktree and the PR.
+            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/skills/fix/SKILL.md');
+            expect(core).toContain('Phase 1');
+            expect(core).toContain('origin/<spec base>');
+            expect(core).toContain('--base <spec base>');
+        });
+
+        it('the spec-fix core creates the worktree before it checks the anchors', () => {
+            // A spec whose Base branch is a feature branch has anchors the checkout the run starts
+            // in does not: checked there, a valid spec stops wrongly. The worktree step comes
+            // first, and the anchor check runs inside the worktree it created, at the spec's base.
+            const worktree = core.indexOf('## Step 2 — Worktree');
+            const anchors = core.indexOf('## Step 3 — Check the anchors before any edit');
+            expect(worktree).toBeGreaterThan(-1);
+            expect(anchors).toBeGreaterThan(worktree);
+            expect(core.slice(anchors)).toContain('Inside the worktree');
+        });
+
+        it('the spec-fix core keeps the literal-executor discipline and hands follow-ups to pr-land', () => {
+            for (const pin of [
+                '**Follow, do not decide.**',
+                '**Only the files a task owns.**',
+                '**Paste code blocks as given.**',
+                '**Order is fixed.**',
+                '**Test output goes to files.**',
+                "**Run the spec's commands as written.**",
+                'heavy.sh',
+                '**Never hardcode ids, never disable or skip a test, never `--no-verify`.**',
+                '## Step 3 — Check the anchors before any edit',
+                '## Step 4 — Each task, in order',
+                '## Step 6 — Local review gate',
+                '## Step 8 — Stop and ask',
+                '## Step 9 — Done',
+                'gh pr create',
+                '/dev-toolkit:pr-land',
+                // Whitespace-tolerant: the clause wraps across lines in the skill's prose.
+                'owned files only, failing test first, Step 5 and Step 6 before every push',
+            ])
+                expect(core.replace(/\s+/g, ' ')).toContain(pin);
+        });
+    });
+
     it('github-review-fix runs baseline before it fans out the fix agents', () => {
         const skill = read(`${PLUGIN}/skills/github-review-fix/SKILL.md`);
         const baseline = skill.indexOf('pr-review-gate.sh" baseline');
