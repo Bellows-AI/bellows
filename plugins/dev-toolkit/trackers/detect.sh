@@ -11,13 +11,21 @@
 #   TRACKER=linear   (a linear.app/.../issue/<KEY>-<n> URL, or a bare KEY-n)
 #   TRACKER=jira     (a <site>.atlassian.net/browse/<KEY>-<n> URL, or a bare KEY-n)
 #
+#   sh detect.sh --target
+#   TRACKER=github|linear|jira  (which tracker a free-text request should publish to)
+#
+# --target answers for a free-text request, where the argument carries no tracker shape: the
+# overlay line decides (`github` counts here); without it, the one tracker CLI of the three that is
+# installed and logged in does; with none or with more than one, the target is ambiguous and only
+# the user can say.
+#
 # Exit: 2 on anything it cannot classify, 5 when the overlay exists but cannot be read, 6 when a
-# bare key is ambiguous. The caller runs the chosen backend's fetch.sh next, and both agree on the
-# same URL shapes: every URL that detects must also fetch.
+# bare key or a target is ambiguous. The caller runs the chosen backend's fetch.sh next, and both
+# agree on the same URL shapes: every URL that detects must also fetch.
 set -u
 
 usage() {
-    echo 'usage: detect.sh <argument>' >&2
+    echo 'usage: detect.sh [--target] <argument>' >&2
     exit 2
 }
 # A tracker key: letters, then letters or digits, one dash, then one or more digits — nothing
@@ -41,9 +49,63 @@ is_key() {
         *) return 1 ;;
     esac
 }
+# The repository overlay answers which tracker owns an argument, without touching any CLI: echoes
+# github, linear or jira; returns 1 when there is no overlay or no Issue tracker line; exits 5 when
+# an overlay exists but cannot be read and 2 when its line names something else — a decision
+# against every backend.
+overlay_tracker() {
+    top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=
+    [ -n "$top" ] && [ -e "$top/.claude/dev-toolkit.md" ] || return 1
+    overlay="$top/.claude/dev-toolkit.md"
+    # A present overlay that cannot be read is not the same as no overlay: stop.
+    if [ ! -r "$overlay" ]; then
+        echo "detect: the repository overlay $overlay is not readable" >&2
+        exit 5
+    fi
+    grep -q '^Issue tracker:' "$overlay" || return 1
+    case "$(grep '^Issue tracker:' "$overlay" | head -n 1)" in
+        'Issue tracker: jira') echo jira ;;
+        'Issue tracker: linear') echo linear ;;
+        'Issue tracker: github') echo github ;;
+        *) usage ;;
+    esac
+}
 [ $# -eq 1 ] || usage
 arg="$1"
 case "$arg" in
+    # A free-text request carries no tracker shape: the overlay or the logged-in CLI of three
+    # answers which tracker it should publish to.
+    '--target')
+        decision="$(overlay_tracker)"
+        case "$?" in
+            5) exit 5 ;;
+            2) exit 2 ;;
+            0)
+                echo "TRACKER=$decision"
+                exit 0
+                ;;
+        esac
+        # Probe only what is installed: a CLI that is not on PATH cannot be logged in.
+        gh_ok=no
+        command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1 && gh_ok=yes
+        linear_ok=no
+        command -v linear >/dev/null 2>&1 && linear auth whoami --no-input >/dev/null 2>&1 && linear_ok=yes
+        acli_ok=no
+        command -v acli >/dev/null 2>&1 && acli jira auth status >/dev/null 2>&1 && acli_ok=yes
+        if [ "$gh_ok" = yes ] && [ "$linear_ok" = no ] && [ "$acli_ok" = no ]; then
+            echo 'TRACKER=github'
+            exit 0
+        elif [ "$linear_ok" = yes ] && [ "$gh_ok" = no ] && [ "$acli_ok" = no ]; then
+            echo 'TRACKER=linear'
+            exit 0
+        elif [ "$acli_ok" = yes ] && [ "$gh_ok" = no ] && [ "$linear_ok" = no ]; then
+            echo 'TRACKER=jira'
+            exit 0
+        else
+            echo 'detect: ambiguous target: name the tracker — add `Issue tracker: github`, `Issue tracker: linear` or `Issue tracker: jira` to .claude/dev-toolkit.md' >&2
+            exit 6
+        fi
+        ;;
     # An argument carrying a space is prose, never an issue reference.
     *' '*) usage ;;
 esac
@@ -108,26 +170,20 @@ case "$arg" in
     *)
         is_key "$arg" || usage
         # The repository overlay answers first, without touching any CLI.
-        top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=
-        if [ -n "$top" ] && [ -e "$top/.claude/dev-toolkit.md" ]; then
-            overlay="$top/.claude/dev-toolkit.md"
-            # A present overlay that cannot be read is not the same as no overlay: stop.
-            if [ ! -r "$overlay" ]; then
-                echo "detect: the repository overlay $overlay is not readable" >&2
-                exit 5
-            fi
-            if grep -q '^Issue tracker:' "$overlay"; then
-                case "$(grep '^Issue tracker:' "$overlay" | head -n 1)" in
-                    'Issue tracker: jira') echo 'TRACKER=jira' ;;
-                    'Issue tracker: linear') echo 'TRACKER=linear' ;;
-                    # A line naming something else is a decision against both backends.
-                    *) usage ;;
+        decision="$(overlay_tracker)"
+        case "$?" in
+            5) exit 5 ;;
+            2) exit 2 ;;
+            0)
+                case "$decision" in
+                    # GitHub has no keys: an overlay naming it decides against both key trackers.
+                    github) usage ;;
+                    *) echo "TRACKER=$decision" ;;
                 esac
                 exit 0
-            fi
-            # No Issue tracker line: the overlay does not decide, the logged-in CLI does.
-        fi
-        # Probe only what is installed: a CLI that is not on PATH cannot be logged in.
+                ;;
+        esac
+        # No overlay decision: the logged-in CLI does.
         linear_ok=no
         command -v linear >/dev/null 2>&1 && linear auth whoami --no-input >/dev/null 2>&1 && linear_ok=yes
         acli_ok=no

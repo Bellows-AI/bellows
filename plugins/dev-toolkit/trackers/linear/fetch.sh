@@ -12,7 +12,7 @@
 #   TEAM=ENG
 #   TRACKER=linear
 #   FILE=<out-dir>/issue-eng-12.json
-#   SPEC=yes|no               (yes: the body's first non-blank line is the plan-linear-issue spec marker)
+#   SPEC=yes|no               (yes: the body's first non-blank line is the plan-issue spec marker)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
 # ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body}],
@@ -237,7 +237,7 @@ printf '%s' "$raw" | jq \
 body="$(jq -r '.body // ""' "$file")"
 spec=no
 case "$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{p;q;}')" in
-    '<!-- plan-linear-issue spec v1 -->') spec=yes ;;
+    '<!-- plan-issue spec v1 -->') spec=yes ;;
 esac
 
 echo "REF=$ref"

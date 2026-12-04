@@ -1,12 +1,12 @@
 // Convert an Atlassian Document Format (ADF) document to markdown-ish plain text, or extract a
-// plan-linear-issue spec from it. The document arrives as JSON on stdin; there is no network and
+// plan-issue spec from it. The document arrives as JSON on stdin; there is no network and
 // no dependency. `node adf.mjs text` prints the converted text; `node adf.mjs spec` prints the
 // spec's code-block text and exits 0 only when the document holds an expand titled exactly
 // "Spec (plan-issue v1)" with exactly one child — a code block — whose first line is the spec
 // marker; otherwise it prints nothing and exits 1. Malformed JSON exits 2.
 import { readFileSync } from 'node:fs';
 
-const MARKER = '<!-- plan-linear-issue spec v1 -->';
+const MARKER = '<!-- plan-issue spec v1 -->';
 const SPEC_TITLE = 'Spec (plan-issue v1)';
 const FENCE = '```';
 

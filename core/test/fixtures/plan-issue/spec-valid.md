@@ -1,4 +1,4 @@
-<!-- plan-linear-issue spec v1 -->
+<!-- plan-issue spec v1 -->
 ## Why
 
 The export button does nothing when the list is empty: a click is silent and no file is written.

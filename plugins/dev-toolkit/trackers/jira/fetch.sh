@@ -3,7 +3,7 @@
 # shape whatever tracker owns the issue, so a caller never reads Jira's field names. The answer's
 # ADF bodies — the description, every comment body, the parent's description — are converted to
 # markdown-ish plain text by adf.mjs beside this script. A description that hides a
-# plan-linear-issue spec in an expand node makes the spec's code block the body, byte for byte.
+# plan-issue spec in an expand node makes the spec's code block the body, byte for byte.
 #
 #   sh fetch.sh <KEY-or-URL> <out-dir>
 #   REF=ABC-12

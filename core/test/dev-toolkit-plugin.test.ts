@@ -158,7 +158,7 @@ describe('the dev-toolkit plugin', () => {
             expect(core).toContain('SPEC=yes');
             // No inline gh: the fetch script owns every tracker call.
             expect(core).not.toContain('gh issue view');
-            expect(core).toContain('<!-- plan-linear-issue spec v1 -->');
+            expect(core).toContain('<!-- plan-issue spec v1 -->');
             // A failed read is a stop; only a clean read without the marker routes to fix.
             expect(core).toContain('is a STOP, never "no spec → use fix"');
             expect(core).toContain('/dev-toolkit:fix');

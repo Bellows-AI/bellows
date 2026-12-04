@@ -16,12 +16,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 /**
  * The dev-toolkit tracker backends (plugins/dev-toolkit/trackers): one detect.sh that routes an
- * issue argument to a backend, and per-backend fetch.sh / followup.sh pairs answering one contract
- * — the same tokens and one normalized JSON shape whatever tracker owns the issue. Run against
- * fake `gh` / `linear` binaries on a temp PATH that log their argv; jq is real, the host's logins
- * are never reached, and every scratch directory goes away in afterEach. The exit codes are the
- * contract: 2 usage, 3 confirmed not found, 4 tool missing or not logged in, 5 unreadable or
- * malformed — a failed read never becomes "not found", an empty answer or a written file.
+ * issue argument — and, in its --target mode, a free-text target — to a backend, per-backend
+ * fetch.sh / followup.sh pairs and publish.sh writers answering one contract — the same tokens and
+ * one normalized shape whatever tracker owns the issue. Run against fake `gh` / `linear` / `acli`
+ * binaries on a temp PATH that log their argv; jq is real, the host's logins are never reached, and
+ * every scratch directory goes away in afterEach. The exit codes are the contract: 2 usage, 3
+ * confirmed not found, 4 tool missing or not logged in, 5 unreadable or malformed — a failed read
+ * never becomes "not found", an empty answer or a written file.
  */
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -29,11 +30,10 @@ const TRACKERS = fileURLToPath(new URL('../../plugins/dev-toolkit/trackers/', im
 const DETECT = join(TRACKERS, 'detect.sh');
 const FIX = readFileSync(new URL('../../plugins/dev-toolkit/skills/fix/SKILL.md', import.meta.url), 'utf8');
 const SPEC_FIX = readFileSync(new URL('../../plugins/dev-toolkit/skills/spec-fix/SKILL.md', import.meta.url), 'utf8');
-const PLAN = readFileSync(
-    new URL('../../plugins/dev-toolkit/skills/plan-linear-issue/SKILL.md', import.meta.url),
-    'utf8'
-);
-const MARKER = '<!-- plan-linear-issue spec v1 -->';
+// Read lazily: the skill lands with its rename, and the pins below fail per case until it does.
+const PLAN = () =>
+    readFileSync(new URL('../../plugins/dev-toolkit/skills/plan-issue/SKILL.md', import.meta.url), 'utf8');
+const MARKER = '<!-- plan-issue spec v1 -->';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -173,6 +173,30 @@ const acliFake = (path: string) => {
             'exit 99',
             '',
         ].join('\n'),
+        { mode: 0o755 }
+    );
+};
+
+/** Whether the tests run as root: chmod-based unreadability checks do not bite for root. */
+const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+
+/** A temp git repo, optionally carrying the repository overlay with its tracker line. */
+const gitRepo = (overlay?: string) => {
+    const dir = scratch();
+    const init = spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' });
+    expect(init.status, init.stderr).toBe(0);
+    if (overlay !== undefined) {
+        mkdirSync(join(dir, '.claude'));
+        writeFileSync(join(dir, '.claude', 'dev-toolkit.md'), overlay);
+    }
+    return dir;
+};
+
+/** A one-command fake CLI: it logs its argv to TK_PROBE_LOG and exits its own variable's value. */
+const probeFake = (path: string, name: string, exitVar: string) => {
+    writeFileSync(
+        join(path, name),
+        ['#!/bin/sh', 'echo "$0 $*" >> "$TK_PROBE_LOG"', `exit "\${${exitVar}:-0}"`, ''].join('\n'),
         { mode: 0o755 }
     );
 };
@@ -441,29 +465,6 @@ describe('detect.sh', () => {
 });
 
 describe('detect.sh: bare keys, the overlay and the logged-in CLI', () => {
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-
-    /** A temp git repo, optionally carrying the repository overlay with its tracker line. */
-    const gitRepo = (overlay?: string) => {
-        const dir = scratch();
-        const init = spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' });
-        expect(init.status, init.stderr).toBe(0);
-        if (overlay !== undefined) {
-            mkdirSync(join(dir, '.claude'));
-            writeFileSync(join(dir, '.claude', 'dev-toolkit.md'), overlay);
-        }
-        return dir;
-    };
-
-    /** A one-command fake CLI: it logs its argv to TK_PROBE_LOG and exits its own variable's value. */
-    const probeFake = (path: string, name: string, exitVar: string) => {
-        writeFileSync(
-            join(path, name),
-            ['#!/bin/sh', 'echo "$*" >> "$TK_PROBE_LOG"', `exit "\${${exitVar}:-0}"`, ''].join('\n'),
-            { mode: 0o755 }
-        );
-    };
-
     /** Both tracker CLIs installed on a PATH with the overlay tools; each exits its own value. */
     const probed = (linearExit: string, acliExit: string) => {
         const dir = scratch();
@@ -570,6 +571,94 @@ describe('detect.sh: bare keys, the overlay and the logged-in CLI', () => {
         const out = run(DETECT, ['ABC-12'], ws.vars, gitRepo('# dev-toolkit overlay\n\n## Heavy commands\n'));
         expect(out.status, out.stderr).toBe(0);
         expect(out.stdout).toBe('TRACKER=linear\n');
+    });
+});
+
+describe('detect.sh --target', () => {
+    /** All three tracker CLIs installed as recording fakes; each exits its own variable's value. */
+    const targeted = (ghExit: string, linearExit: string, acliExit: string) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'git', 'grep', 'head']);
+        probeFake(binDir, 'gh', 'TK_PROBE_GH');
+        probeFake(binDir, 'linear', 'TK_PROBE_LINEAR');
+        probeFake(binDir, 'acli', 'TK_PROBE_ACLI');
+        const log = join(dir, 'probe.log');
+        // The log exists even when the overlay decided and nothing was probed.
+        writeFileSync(log, '');
+        return {
+            log,
+            vars: env(binDir, {
+                TK_PROBE_LOG: log,
+                TK_PROBE_GH: ghExit,
+                TK_PROBE_LINEAR: linearExit,
+                TK_PROBE_ACLI: acliExit,
+            }),
+        };
+    };
+
+    it.each<[string, [string, string, string], string]>([
+        ['github', ['0', '1', '1'], 'gh auth status'],
+        ['linear', ['1', '0', '1'], 'whoami'],
+        ['jira', ['1', '1', '0'], 'acli jira auth status'],
+    ])('the one logged-in CLI of three decides: %s', (tracker, [ghExit, linearExit, acliExit], probe) => {
+        const ws = targeted(ghExit, linearExit, acliExit);
+        const out = run(DETECT, ['--target'], ws.vars, gitRepo());
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe(`TRACKER=${tracker}\n`);
+        // Counting the logged-in CLIs means probing each one; the winner's probe ran.
+        expect(readFileSync(ws.log, 'utf8'), tracker).toContain(probe);
+    });
+
+    it.each([
+        ['gh and linear logged in', '0', '0', '1'],
+        ['all three logged in', '0', '0', '0'],
+        ['none logged in', '1', '1', '1'],
+    ])('answers with exit 6 when %s — ambiguous, never a guess', (_label, ghExit, linearExit, acliExit) => {
+        const ws = targeted(ghExit, linearExit, acliExit);
+        const out = run(DETECT, ['--target'], ws.vars, gitRepo());
+        expect(out.status, out.stdout).toBe(6);
+        expect(out.stderr).toContain('ambiguous target: name the tracker');
+    });
+
+    it.each([
+        ['github', 'Issue tracker: github\n'],
+        ['linear', 'Issue tracker: linear\n'],
+        ['jira', 'Issue tracker: jira\n'],
+    ])('the overlay line "%s" decides the target without probing any CLI', (tracker, line) => {
+        const ws = targeted('0', '0', '0');
+        const out = run(DETECT, ['--target'], ws.vars, gitRepo(`# dev-toolkit overlay\n\n${line}`));
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe(`TRACKER=${tracker}\n`);
+        // The overlay decided: no tracker CLI was probed.
+        expect(readFileSync(ws.log, 'utf8')).toBe('');
+    });
+
+    it('refuses an overlay naming another tracker with exit 2', () => {
+        const ws = targeted('0', '0', '0');
+        const out = run(DETECT, ['--target'], ws.vars, gitRepo('Issue tracker: gitlab\n'));
+        expect(out.status, out.stdout).toBe(2);
+        expect(out.stderr).toContain('usage: detect.sh');
+    });
+
+    it.skipIf(isRoot)('exits 5 when the overlay is present but unreadable — never "no overlay"', () => {
+        const repo = gitRepo('Issue tracker: github\n');
+        chmodSync(join(repo, '.claude', 'dev-toolkit.md'), 0o000);
+        const out = run(DETECT, ['--target'], env(bin(['sh', 'git', 'grep', 'head'])), repo);
+        expect(out.status, out.stdout).toBe(5);
+        expect(out.stderr).toContain('not readable');
+    });
+
+    it('refuses extra arguments with exit 2', () => {
+        const out = run(DETECT, ['--target', 'ABC-1'], env(bin(['sh'])), gitRepo());
+        expect(out.status, out.stdout).toBe(2);
+        expect(out.stderr).toContain('usage: detect.sh');
+    });
+
+    it('falls through an overlay without an Issue tracker line to the logged-in CLI', () => {
+        const ws = targeted('0', '1', '1');
+        const out = run(DETECT, ['--target'], ws.vars, gitRepo('# dev-toolkit overlay\n\n## Heavy commands\n'));
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=github\n');
     });
 });
 
@@ -1646,6 +1735,523 @@ describe('followup.sh', () => {
     });
 });
 
+describe('linear publish.sh', () => {
+    const PUBLISH = join(TRACKERS, 'linear', 'publish.sh');
+    /** The tools the publish script runs, with the fake `linear`: the PATH is the bin dir alone. */
+    const workspace = (api: string, mutate = '', vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'head', 'tr', 'jq', 'mktemp', 'rm']);
+        linearFake(binDir);
+        const log = join(dir, 'linear.log');
+        const spec = join(dir, 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        return {
+            spec,
+            log,
+            vars: env(binDir, { TK_LINEAR_API: api, TK_LINEAR_MUTATE: mutate, TK_LINEAR_LOG: log, ...vars }),
+        };
+    };
+
+    it('refuses bad usage with exit 2 before it looks for linear', () => {
+        // No linear and no jq on this PATH: every refusal below must come from the usage checks.
+        const path = bin(['sh', 'head']);
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const other = join(scratch(), 'not-a-spec.txt');
+        writeFileSync(other, 'plain notes\n');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['an unknown command', ['frobnicate']],
+            ['a create without a spec', ['create', 'TEAM', 'A title']],
+            ['a create with too many arguments', ['create', 'TEAM', 'A title', spec, 'Project', 'ABC-1', 'extra']],
+            ['an update without a spec', ['update', 'ABC-1']],
+            ['an update with too many arguments', ['update', 'ABC-1', spec, 'A title', 'extra']],
+        ] as Array<[string, string[]]>) {
+            const out = run(PUBLISH, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: publish.sh');
+        }
+        const notSpec = run(PUBLISH, ['create', 'TEAM', 'A title', other], env(path));
+        expect(notSpec.status, notSpec.stderr).toBe(2);
+        expect(notSpec.stderr).toContain('is not a spec file');
+    });
+
+    it('still reports missing tools with exit 4 once the usage is valid', () => {
+        const path = bin(['sh', 'head']);
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const out = run(PUBLISH, ['create', 'TEAM', 'A title', spec], env(path));
+        expect(out.status, out.stderr).toBe(4);
+        expect(out.stderr).toContain('linear not on PATH');
+    });
+
+    it('reports an unreadable team answer as 5 and a confirmed empty one as 3', () => {
+        for (const { why, api, apiExit, status, stderr } of [
+            { why: 'garbage text', api: 'linear: not json', apiExit: '0', status: 5, stderr: 'could not read team' },
+            {
+                why: 'a GraphQL errors answer',
+                api: '{"errors":[{"message":"nope"}]}',
+                apiExit: '0',
+                status: 5,
+                stderr: 'could not read team',
+            },
+            { why: 'a non-zero exit', api: 'linear: refused', apiExit: '1', status: 5, stderr: 'could not read team' },
+            { why: 'an empty object', api: '{}', apiExit: '0', status: 5, stderr: 'could not read team' },
+            { why: 'a bare null', api: 'null', apiExit: '0', status: 5, stderr: 'could not read team' },
+            { why: 'a bare array', api: '[]', apiExit: '0', status: 5, stderr: 'could not read team' },
+            {
+                why: 'a data object without teams',
+                api: '{"data":{}}',
+                apiExit: '0',
+                status: 5,
+                stderr: 'could not read team',
+            },
+            {
+                why: 'an empty teams list',
+                api: '{"data":{"teams":{"nodes":[]}}}',
+                apiExit: '0',
+                status: 3,
+                stderr: 'team not found',
+            },
+        ]) {
+            const ws = workspace(api, '', { TK_LINEAR_API_EXIT: apiExit });
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${why}: ${out.stderr}`).toBe(status);
+            expect(out.stderr, why).toContain(stderr);
+        }
+    });
+
+    it('reports an unreadable issue answer as 5 and a confirmed missing issue as 3', () => {
+        for (const { why, api, apiExit, status, stderr } of [
+            { why: 'garbage text', api: 'linear: not json', apiExit: '0', status: 5, stderr: 'could not read issue' },
+            {
+                why: 'a GraphQL errors answer',
+                api: '{"errors":[{"message":"nope"}]}',
+                apiExit: '0',
+                status: 5,
+                stderr: 'could not read issue',
+            },
+            { why: 'a non-zero exit', api: 'linear: refused', apiExit: '1', status: 5, stderr: 'could not read issue' },
+            { why: 'an empty object', api: '{}', apiExit: '0', status: 5, stderr: 'could not read issue' },
+            { why: 'a bare null', api: 'null', apiExit: '0', status: 5, stderr: 'could not read issue' },
+            { why: 'a bare array', api: '[]', apiExit: '0', status: 5, stderr: 'could not read issue' },
+            {
+                why: 'a data object without an issue',
+                api: '{"data":{}}',
+                apiExit: '0',
+                status: 5,
+                stderr: 'could not read issue',
+            },
+            {
+                why: 'no such issue',
+                api: '{"data":{"issue":null}}',
+                apiExit: '0',
+                status: 3,
+                stderr: 'issue not found',
+            },
+        ]) {
+            const ws = workspace(api, '', { TK_LINEAR_API_EXIT: apiExit });
+            const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
+            expect(out.status, `${why}: ${out.stderr}`).toBe(status);
+            expect(out.stderr, why).toContain(stderr);
+        }
+    });
+
+    it('exits 5 when the write is not confirmed, and 0 with REF and URL when it is', () => {
+        const refused = workspace(
+            '{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}',
+            '{"data":{"issueCreate":{"success":false,"issue":null}}}'
+        );
+        const out = run(PUBLISH, ['create', 'TEAM', 'A title', refused.spec], refused.vars);
+        expect(out.status, out.stderr).toBe(5);
+
+        const ok = workspace(
+            '{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}',
+            '{"data":{"issueCreate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const good = run(PUBLISH, ['create', 'TEAM', 'A title', ok.spec], ok.vars);
+        expect(good.status, good.stderr).toBe(0);
+        expect(good.stdout).toContain('REF=ABC-1');
+        expect(good.stdout).toContain('URL=https://linear.app/example');
+    });
+
+    it('stops the update when the issue answer carries errors beside the issue, before any write', () => {
+        const ws = workspace(
+            '{"data":{"issue":{"id":"issue-1","description":null}},"errors":[{"message":"description could not be resolved"}]}',
+            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not read');
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+    });
+
+    it('refuses to overwrite when the preserve comment is not confirmed', () => {
+        for (const mutate of [
+            '{"data":{"commentCreate":{"success":false}}}',
+            '{"data":{"commentCreate":{"success":{}}}}',
+        ]) {
+            const ws = workspace('{"data":{"issue":{"id":"issue-1","description":"the old description"}}}', mutate);
+            const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
+            expect(out.status, `${mutate}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, mutate).toContain('could not preserve the old description');
+            expect(readFileSync(ws.log, 'utf8'), mutate).not.toContain('issueUpdate');
+        }
+    });
+
+    it('writes only after the preserve comment and the update are both confirmed', () => {
+        const ws = workspace(
+            '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
+            '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-1');
+        expect(out.stdout).toContain('URL=https://linear.app/example');
+        const log = readFileSync(ws.log, 'utf8');
+        expect(log).toContain('commentCreate');
+        expect(log).toContain('issueUpdate');
+    });
+
+    it('stops the update when the issue answer omits the description, before any write', () => {
+        const ws = workspace(
+            '{"data":{"issue":{"id":"issue-1"}}}',
+            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not read');
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+    });
+
+    it('never reports a write the answer does not confirm with success', () => {
+        const refusedCreate =
+            '{"data":{"issueCreate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
+        const ws = workspace('{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}', refusedCreate);
+        const created = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+        expect(created.status, created.stderr).toBe(5);
+        expect(created.stdout).not.toContain('REF=');
+
+        const refusedUpdate =
+            '{"data":{"issueUpdate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
+        const read = '{"data":{"issue":{"id":"issue-1","description":null}}}';
+        const plain = workspace(read, refusedUpdate);
+        const plainOut = run(PUBLISH, ['update', 'ABC-1', plain.spec], plain.vars);
+        expect(plainOut.status, plainOut.stderr).toBe(5);
+        expect(plainOut.stdout).not.toContain('REF=');
+
+        const titled = workspace(read, refusedUpdate);
+        const titledOut = run(PUBLISH, ['update', 'ABC-1', titled.spec, 'A title'], titled.vars);
+        expect(titledOut.status, titledOut.stderr).toBe(5);
+        expect(titledOut.stdout).not.toContain('REF=');
+    });
+});
+
+describe('github publish.sh', () => {
+    const PUBLISH = join(TRACKERS, 'github', 'publish.sh');
+    const GH_URL = 'https://github.com/example/repo/issues/7';
+
+    interface GhState {
+        number?: number;
+        title?: string;
+        body?: string | null;
+        url?: string;
+        comments?: Array<{ body: string }>;
+    }
+    const stateOf = (file: string): GhState => JSON.parse(readFileSync(file, 'utf8')) as GhState;
+    const calls = (log: string) => readFileSync(log, 'utf8').split('\n').filter(Boolean);
+
+    /** A stateful fake `gh`: auth status exits TK_GH_AUTH; issue view prints the JSON state at
+     * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
+     * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
+     * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
+     * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
+     * an issue call; it is never interesting). */
+    const ghStateFake = (path: string) => {
+        writeFileSync(
+            join(path, 'gh'),
+            [
+                '#!/bin/sh',
+                'if [ "$1 $2" = "auth status" ]; then',
+                '    exit ${TK_GH_AUTH:-0}',
+                'fi',
+                'echo "$*" >> "$TK_GH_LOG"',
+                'if [ "$1 $2" = "issue view" ]; then',
+                '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
+                '        printf \'%s\' "$TK_GH_VIEW_RAW"',
+                '        exit ${TK_GH_VIEW_EXIT:-0}',
+                '    fi',
+                '    jq -c \'.\' "$TK_GH_STATE"',
+                '    exit ${TK_GH_VIEW_EXIT:-0}',
+                'fi',
+                'prev=',
+                'title=',
+                'file=',
+                'for a in "$@"; do',
+                '    [ "$prev" = "--title" ] && title=$a',
+                '    [ "$prev" = "--body-file" ] && file=$a',
+                '    prev=$a',
+                'done',
+                'if [ "$1 $2" = "issue create" ]; then',
+                '    if [ "${TK_GH_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
+                '        tmp="$(mktemp)"',
+                '        jq --arg t "$title" --rawfile b "$file" \'.title = $t | .body = $b | .number = (.number // 7) | .url = (.url // "https://github.com/example/repo/issues/7")\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+                '        rm -f "$tmp"',
+                '    fi',
+                '    printf \'%s\\n\' "${TK_GH_CREATE_OUT:-https://github.com/example/repo/issues/7}"',
+                '    exit ${TK_GH_CREATE_EXIT:-0}',
+                'fi',
+                'if [ "$1 $2" = "issue comment" ]; then',
+                '    if [ "${TK_GH_COMMENT_EXIT:-0}" -eq 0 ] && [ -z "${TK_GH_COMMENT_SILENT:-}" ] && [ -n "$file" ]; then',
+                '        tmp="$(mktemp)"',
+                '        jq --rawfile b "$file" \'.comments = ((.comments // []) + [{author: {login: "preserver"}, createdAt: "2026-01-01T00:00:00.000Z", body: $b}])\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+                '        rm -f "$tmp"',
+                '    fi',
+                '    exit ${TK_GH_COMMENT_EXIT:-0}',
+                'fi',
+                'if [ "$1 $2" = "issue edit" ]; then',
+                '    if [ "${TK_GH_EDIT_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
+                '        tmp="$(mktemp)"',
+                '        jq --arg t "$title" --rawfile b "$file" --arg d "${TK_GH_EDIT_DELTA:-}" \'.body = ($b + $d) | .title = (if $t == "" then .title else $t end)\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+                '        rm -f "$tmp"',
+                '    fi',
+                '    exit ${TK_GH_EDIT_EXIT:-0}',
+                'fi',
+                'echo "fake gh: unexpected call: $*" >&2',
+                'exit 99',
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+    };
+
+    const workspace = (state: unknown, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'head', 'grep', 'tr', 'jq', 'mktemp', 'rm', 'mv']);
+        ghStateFake(binDir);
+        const log = join(dir, 'gh.log');
+        const stateFile = join(dir, 'state.json');
+        writeFileSync(stateFile, JSON.stringify(state));
+        const spec = join(dir, 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        return {
+            log,
+            state: stateFile,
+            spec,
+            vars: env(binDir, { TK_GH_LOG: log, TK_GH_STATE: stateFile, ...vars }),
+        };
+    };
+
+    it('refuses bad usage with exit 2 before it looks for gh', () => {
+        // No gh and no jq on this PATH: every refusal below must come from the usage checks.
+        const path = bin(['sh', 'head']);
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const other = join(scratch(), 'not-a-spec.txt');
+        writeFileSync(other, 'plain notes\n');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['an unknown command', ['frobnicate']],
+            ['a create without a spec', ['create', 'A title']],
+            ['an update without a spec', ['update', '#7']],
+            ['an empty issue argument', ['update', '', spec]],
+            ['an update with too many arguments', ['update', '#7', spec, 'A title', 'extra']],
+        ] as Array<[string, string[]]>) {
+            const out = run(PUBLISH, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: publish.sh');
+        }
+        const notSpec = run(PUBLISH, ['create', 'A title', other], env(path));
+        expect(notSpec.status, notSpec.stderr).toBe(2);
+        expect(notSpec.stderr).toContain('is not a spec file');
+    });
+
+    it('exits 4 when gh is missing or not logged in', () => {
+        const path = bin(['sh', 'head', 'grep', 'tr', 'jq', 'mktemp', 'rm']);
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const missing = run(PUBLISH, ['create', 'A title', spec], env(path));
+        expect(missing.status, missing.stderr).toBe(4);
+        expect(missing.stderr).toContain('gh not on PATH');
+
+        const ws = workspace({}, { TK_GH_AUTH: '1' });
+        const loggedOut = run(PUBLISH, ['create', 'A title', ws.spec], ws.vars);
+        expect(loggedOut.status, loggedOut.stderr).toBe(4);
+        expect(loggedOut.stderr).toContain('not logged in');
+    });
+
+    it('creates the issue and prints REF and URL only after the read-back confirms the body', () => {
+        const ws = workspace({});
+        const out = run(PUBLISH, ['create', 'A title', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=#7');
+        expect(out.stdout).toContain(`URL=${GH_URL}`);
+        const st = stateOf(ws.state);
+        expect(st.title).toBe('A title');
+        expect(st.body).toBe(`${MARKER}\nbody\n`);
+        const log = calls(ws.log);
+        expect(log).toHaveLength(2);
+        expect(log[0]).toContain('issue create --title A title --body-file');
+        expect(log[1]).toBe(`issue view ${GH_URL} --json number,body,url`);
+    });
+
+    it('passes --label through for every label', () => {
+        const ws = workspace({});
+        const out = run(PUBLISH, ['create', 'A title', ws.spec, 'bug', 'web'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const log = calls(ws.log);
+        expect(log[0]).toContain('--label bug');
+        expect(log[0]).toContain('--label web');
+    });
+
+    it('never reports a create the answer does not confirm', () => {
+        const failed = workspace({}, { TK_GH_CREATE_EXIT: '1' });
+        const out = run(PUBLISH, ['create', 'A title', failed.spec], failed.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('REF=');
+        expect(stateOf(failed.state).body).toBeUndefined();
+        expect(calls(failed.log)).toHaveLength(1);
+
+        const noUrl = workspace({}, { TK_GH_CREATE_OUT: 'Creating issue example/repo#77' });
+        const quiet = run(PUBLISH, ['create', 'A title', noUrl.spec], noUrl.vars);
+        expect(quiet.status, quiet.stderr).toBe(5);
+        expect(quiet.stdout).not.toContain('REF=');
+    });
+
+    it('preserves the old description as a comment, then edits, and prints REF and URL', () => {
+        const ws = workspace({ number: 7, title: 'Old title', body: 'the old description', url: GH_URL, comments: [] });
+        const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=#7');
+        expect(out.stdout).toContain(`URL=${GH_URL}`);
+        const st = stateOf(ws.state);
+        expect(st.body).toBe(`${MARKER}\nbody\n`);
+        expect(st.title).toBe('Old title');
+        expect(st.comments).toHaveLength(1);
+        expect(st.comments?.[0]?.body).toBe(
+            '**Description before the spec** (preserved by plan-issue):\n\nthe old description\n'
+        );
+        const log = calls(ws.log);
+        expect(log).toHaveLength(5);
+        expect(log[0]).toBe('issue view #7 --json number,body,url');
+        expect(log[1]).toContain('issue comment #7 --body-file ');
+        expect(log[2]).toBe('issue view #7 --json comments');
+        expect(log[3]).toBe(`issue edit #7 --body-file ${ws.spec}`);
+        expect(log[4]).toBe('issue view #7 --json number,body,url');
+    });
+
+    it('reads the updated title back when a title is given', () => {
+        const ws = workspace({ number: 7, title: 'Old title', body: null, url: GH_URL, comments: [] });
+        const out = run(PUBLISH, ['update', '#7', ws.spec, 'New title'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=#7');
+        const st = stateOf(ws.state);
+        expect(st.title).toBe('New title');
+        expect(st.body).toBe(`${MARKER}\nbody\n`);
+        const log = calls(ws.log);
+        // An empty old body preserves nothing: view, edit, read-back.
+        expect(log).toHaveLength(3);
+        expect(log[0]).toBe('issue view #7 --json number,body,url');
+        expect(log[1]).toBe(`issue edit #7 --title New title --body-file ${ws.spec}`);
+        expect(log[2]).toBe('issue view #7 --json number,body,url,title');
+    });
+
+    it.each([
+        ['an empty body', ''],
+        ['a blank body', '   \n\n'],
+        ['a body that is already the spec', `${MARKER}\nbody\n`],
+    ])('skips the preserve comment for %s', (_label, old) => {
+        const ws = workspace({ number: 7, title: 'T', body: old, url: GH_URL, comments: [] });
+        const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const log = calls(ws.log);
+        expect(log).toHaveLength(3);
+        expect(log.some((call) => call.startsWith('issue comment'))).toBe(false);
+    });
+
+    it('never edits when the preserve comment is not confirmed', () => {
+        for (const [label, vars] of [
+            ['a failed comment call', { TK_GH_COMMENT_EXIT: '1' }],
+            ['a comment that never lands', { TK_GH_COMMENT_SILENT: '1' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace(
+                { number: 7, title: 'T', body: 'the old description', url: GH_URL, comments: [] },
+                vars
+            );
+            const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('could not preserve the old description; description left unchanged');
+            expect(stateOf(ws.state).body, label).toBe('the old description');
+            expect(
+                calls(ws.log).some((call) => call.startsWith('issue edit')),
+                label
+            ).toBe(false);
+        }
+    });
+
+    it.each([
+        ['garbage text', 'gh: not json at all', ''],
+        ['a non-zero exit', 'gh: authentication required', '1'],
+        ['an empty answer', '', ''],
+        ['a bare null', 'null', ''],
+        ['a number that is not a number', '{"number":"7","body":"x","url":"u"}', ''],
+        ['an answer without a body', '{"number":7,"url":"u"}', ''],
+    ])('treats %s as an unreadable answer, exit 5', (_label, raw, viewExit) => {
+        const ws = workspace(
+            { number: 7, body: 'old', url: GH_URL },
+            { TK_GH_VIEW_RAW: raw, TK_GH_VIEW_EXIT: viewExit }
+        );
+        const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(calls(ws.log).some((call) => call.startsWith('issue comment') || call.startsWith('issue edit'))).toBe(
+            false
+        );
+    });
+
+    it('answers a confirmed missing issue with exit 3', () => {
+        const ws = workspace(
+            {},
+            {
+                TK_GH_VIEW_RAW: 'gh: Could not resolve to an Issue with the number 7.',
+                TK_GH_VIEW_EXIT: '1',
+            }
+        );
+        const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+        expect(out.status, out.stdout).toBe(3);
+        expect(out.stderr).toContain('not found');
+    });
+
+    it('never reports an edit the read-back does not confirm', () => {
+        const failed = workspace(
+            { number: 7, title: 'T', body: 'the old description', url: GH_URL, comments: [] },
+            { TK_GH_EDIT_EXIT: '1' }
+        );
+        const out = run(PUBLISH, ['update', '#7', failed.spec], failed.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('REF=');
+        expect(stateOf(failed.state).body).toBe('the old description');
+
+        const drifted = workspace(
+            { number: 7, title: 'T', body: 'the old description', url: GH_URL, comments: [] },
+            { TK_GH_EDIT_DELTA: ' drifted' }
+        );
+        const driftedOut = run(PUBLISH, ['update', '#7', drifted.spec], drifted.vars);
+        expect(driftedOut.status, driftedOut.stderr).toBe(5);
+        expect(driftedOut.stderr).toContain('does not match the spec');
+        expect(stateOf(drifted.state).body).toBe(`${MARKER}\nbody\n drifted`);
+    });
+
+    it('updates the issue the argument names, verbatim', () => {
+        const url = 'https://github.com/other/repo/issues/7';
+        const ws = workspace({ number: 7, title: 'T', body: 'the old description', url, comments: [] });
+        const out = run(PUBLISH, ['update', url, ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=#7');
+        // The URL is handed to every gh call exactly as it arrived, never rebuilt from #n.
+        for (const call of calls(ws.log)) expect(call.split(' ')[2], call).toBe(url);
+    });
+});
+
 describe('the skill texts that call the trackers', () => {
     it('the fix skill routes through detect.sh and the backend scripts', () => {
         for (const helper of [
@@ -1693,11 +2299,14 @@ describe('the skill texts that call the trackers', () => {
         expect(SPEC_FIX).not.toContain('gh issue view');
     });
 
-    it('plan-linear-issue Step 0 reads the moved linear fetch and stops on a closed issue', () => {
-        expect(PLAN).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh');
-        expect(PLAN).toContain('STATE=`closed`');
+    it('plan-issue reads the issue through the per-tracker fetch backends and stops on a closed issue', () => {
+        const plan = PLAN();
+        expect(plan).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh');
+        expect(plan).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh');
+        expect(plan).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh');
+        expect(plan).toContain('STATE=`closed`');
         // Callers read only the normalized tokens: no raw Linear state spelling survives.
-        expect(PLAN).not.toMatch(/completed|canceled/);
+        expect(plan).not.toMatch(/completed|canceled/);
     });
 
     it('the old per-source docs are gone', () => {
