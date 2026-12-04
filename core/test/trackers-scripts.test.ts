@@ -471,6 +471,8 @@ describe('detect.sh: bare keys, the overlay and the logged-in CLI', () => {
         probeFake(binDir, 'linear', 'TK_PROBE_LINEAR');
         probeFake(binDir, 'acli', 'TK_PROBE_ACLI');
         const log = join(dir, 'probe.log');
+        // The log exists even when the overlay decided and nothing was probed.
+        writeFileSync(log, '');
         return {
             log,
             vars: env(binDir, { TK_PROBE_LOG: log, TK_PROBE_LINEAR: linearExit, TK_PROBE_ACLI: acliExit }),
