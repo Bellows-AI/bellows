@@ -1,8 +1,8 @@
 #!/bin/sh
 # Publish a linted spec to Linear, confirmed through the GraphQL answer, and print the issue's tokens.
 #
-#   sh publish-spec.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]
-#   sh publish-spec.sh update <REF> <spec-file> [<title>]
+#   sh publish.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]
+#   sh publish.sh update <REF> <spec-file> [<title>]
 #   REF=ABC-12
 #   URL=https://linear.app/...
 #
@@ -13,15 +13,15 @@
 #       an unconfirmed write.
 set -u
 
-MARKER='<!-- plan-linear-issue spec v1 -->'
+MARKER='<!-- plan-issue spec v1 -->'
 usage() {
-    echo 'usage: publish-spec.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]' >&2
-    echo '       publish-spec.sh update <REF> <spec-file> [<title>]' >&2
+    echo 'usage: publish.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]' >&2
+    echo '       publish.sh update <REF> <spec-file> [<title>]' >&2
     exit 2
 }
 spec_ok() {
     [ -f "$1" ] && [ "$(head -n 1 "$1")" = "$MARKER" ] || {
-        echo "publish-spec: $1 is not a spec file (first line must be $MARKER)" >&2
+        echo "publish: $1 is not a spec file (first line must be $MARKER)" >&2
         exit 2
     }
 }
@@ -48,12 +48,12 @@ update)
 esac
 for tool in linear jq; do
     command -v "$tool" >/dev/null 2>&1 || {
-        echo "publish-spec: $tool not on PATH" >&2
+        echo "publish: $tool not on PATH" >&2
         exit 4
     }
 done
 linear auth whoami --no-input >/dev/null 2>&1 || {
-    echo 'publish-spec: linear is not logged in — run: linear auth login' >&2
+    echo 'publish: linear is not logged in — run: linear auth login' >&2
     exit 4
 }
 # api <absent-jq> <value-path> <query> [--variable …]: prints the value, or exits
@@ -73,7 +73,7 @@ api() {
     code=$?
     state="$(printf '%s' "$out" | jq -r 'if type == "object" then (if ((.errors // []) | length) > 0 then "errors" else "clean" end) else "json" end' 2>/dev/null)"
     if [ "$code" -ne 0 ] || [ "$state" != clean ]; then
-        echo "publish-spec: could not read $path:" >&2
+        echo "publish: could not read $path:" >&2
         printf '%s\n' "$out" | head -n 20 >&2
         return 5
     fi
@@ -85,7 +85,7 @@ api() {
         printf '%s' "$val"
         return 0
     fi
-    echo "publish-spec: could not read $path:" >&2
+    echo "publish: could not read $path:" >&2
     printf '%s\n' "$out" | head -n 20 >&2
     return 5
 }
@@ -96,10 +96,10 @@ print_issue() {
 # answer is "<thing> not found", anything else could not be read.
 not_found() {
     if [ "$1" -eq 3 ]; then
-        echo "publish-spec: $2 not found: $3" >&2
+        echo "publish: $2 not found: $3" >&2
         exit 3
     fi
-    echo "publish-spec: could not read $2: $3" >&2
+    echo "publish: could not read $2: $3" >&2
     exit 5
 }
 
@@ -144,7 +144,7 @@ update)
     if [ -n "$(printf '%s' "$old" | tr -d '[:space:]')" ] && [ "$(printf '%s\n' "$old" | head -n 1)" != "$MARKER" ]; then
         keep="$(mktemp)"
         {
-            echo '**Description before the spec** (preserved by plan-linear-issue):'
+            echo '**Description before the spec** (preserved by plan-issue):'
             echo
             printf '%s\n' "$old"
         } >"$keep"
@@ -152,7 +152,7 @@ update)
             'mutation($issue: String!, $body: String!) { commentCreate(input: { issueId: $issue, body: $body }) { success } }' \
             >/dev/null || {
             rm -f "$keep"
-            echo 'publish-spec: could not preserve the old description; description left unchanged' >&2
+            echo 'publish: could not preserve the old description; description left unchanged' >&2
             exit 5
         }
         rm -f "$keep"

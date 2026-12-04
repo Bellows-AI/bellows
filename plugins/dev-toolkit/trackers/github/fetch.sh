@@ -9,7 +9,7 @@
 #   RAW_STATE=OPEN            (GitHub's own state spelling, for reports only)
 #   TRACKER=github
 #   FILE=<out-dir>/issue-12.json
-#   SPEC=yes|no               (yes: the body's first non-blank line is the plan-linear-issue spec marker)
+#   SPEC=yes|no               (yes: the body's first non-blank line is the plan-issue spec marker)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
 # (always null), children (always []), comments ([{author,createdAt,body}], oldest first), url,
@@ -127,7 +127,7 @@ printf '%s' "$raw" | jq \
 body="$(jq -r '.body // ""' "$file")"
 spec=no
 case "$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{p;q;}')" in
-    '<!-- plan-linear-issue spec v1 -->') spec=yes ;;
+    '<!-- plan-issue spec v1 -->') spec=yes ;;
 esac
 
 echo "REF=$ref"

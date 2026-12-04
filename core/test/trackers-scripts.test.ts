@@ -196,7 +196,7 @@ const gitRepo = (overlay?: string) => {
 const probeFake = (path: string, name: string, exitVar: string) => {
     writeFileSync(
         join(path, name),
-        ['#!/bin/sh', 'echo "$*" >> "$TK_PROBE_LOG"', `exit "\${${exitVar}:-0}"`, ''].join('\n'),
+        ['#!/bin/sh', 'echo "$0 $*" >> "$TK_PROBE_LOG"', `exit "\${${exitVar}:-0}"`, ''].join('\n'),
         { mode: 0o755 }
     );
 };
@@ -1962,18 +1962,19 @@ describe('github publish.sh', () => {
      * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
      * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
      * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
-     * to the body the edit records. Every call is logged to TK_GH_LOG. */
+     * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
+     * an issue call; it is never interesting). */
     const ghStateFake = (path: string) => {
         writeFileSync(
             join(path, 'gh'),
             [
                 '#!/bin/sh',
-                'echo "$*" >> "$TK_GH_LOG"',
                 'if [ "$1 $2" = "auth status" ]; then',
                 '    exit ${TK_GH_AUTH:-0}',
                 'fi',
+                'echo "$*" >> "$TK_GH_LOG"',
                 'if [ "$1 $2" = "issue view" ]; then',
-                '    if [ -n "${TK_GH_VIEW_RAW:-}" ]; then',
+                '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
                 "        printf '%s' \"$TK_GH_VIEW_RAW\"",
                 '        exit ${TK_GH_VIEW_EXIT:-0}',
                 '    fi',
@@ -2023,7 +2024,7 @@ describe('github publish.sh', () => {
 
     const workspace = (state: unknown, vars: Record<string, string> = {}) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'head', 'grep', 'tr', 'jq', 'mktemp', 'rm']);
+        const binDir = bin(['sh', 'head', 'grep', 'tr', 'jq', 'mktemp', 'rm', 'mv']);
         ghStateFake(binDir);
         const log = join(dir, 'gh.log');
         const stateFile = join(dir, 'state.json');
@@ -2124,7 +2125,9 @@ describe('github publish.sh', () => {
         expect(st.body).toBe(`${MARKER}\nbody\n`);
         expect(st.title).toBe('Old title');
         expect(st.comments).toHaveLength(1);
-        expect(st.comments?.[0]?.body).toBe('the old description');
+        expect(st.comments?.[0]?.body).toBe(
+            '**Description before the spec** (preserved by plan-issue):\n\nthe old description\n'
+        );
         const log = calls(ws.log);
         expect(log).toHaveLength(5);
         expect(log[0]).toBe('issue view #7 --json number,body,url');

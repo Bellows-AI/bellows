@@ -9,10 +9,11 @@ on GitHub; only the issue lives in Jira, reached through the `acli` CLI.
 - **Fetch**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh <argument> <scratchpad>` — prints the
   tokens the fix skill reads, `TEAM=` excluded. `STATE` is the normalized `open` or `closed`
   (closed when Jira's status category is `done`); `RAW_STATE` carries Jira's own status name, for
-  reports only. `SPEC=` says whether the description carried a plan-linear-issue spec in an expand
+  reports only. `SPEC=` says whether the description carried a plan-issue spec in an expand
   node titled "Spec (plan-issue v1)" — when `yes`, the fetched body is the spec's text, byte for
   byte. Exit 4: `acli`, `jq` or `node` missing, or not logged in → STOP: tell the user to run
   `acli jira auth login`.
+- **Publish a spec**: not available yet — publish through the Linear or GitHub tracker instead.
 - **Close line**: `Fixes <REF>` — Jira's GitHub integration closes the issue when the PR merges.
 - **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/followup.sh <REF> "<title>" <that file>`. It creates a

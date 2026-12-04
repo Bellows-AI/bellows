@@ -1,4 +1,4 @@
-# Spec template (plan-linear-issue spec v1)
+# Spec template (plan-issue spec v1)
 
 OpenSpec-shaped (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks), extended
 with what a literal, low-reasoning executor needs: verified anchors, exact commands with expected
@@ -43,7 +43,7 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
 Copy from the marker line to the end. Keep headings exactly (the linter matches them).
 
 ````markdown
-<!-- plan-linear-issue spec v1 -->
+<!-- plan-issue spec v1 -->
 ## Why
 
 <1–3 sentences: the problem, who hits it, the evidence (error text, exit code, timing). No names.>

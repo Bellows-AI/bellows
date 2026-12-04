@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lint a plan-linear-issue spec (v1) so a literal executor can follow it without deciding anything.
+// Lint a plan-issue spec (v1) so a literal executor can follow it without deciding anything.
 //
 //   node lint-spec.mjs <spec.md> <repo-root>
 //
@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const MARKER = '<!-- plan-linear-issue spec v1 -->';
+const MARKER = '<!-- plan-issue spec v1 -->';
 const SECTIONS = [
     'Why',
     'What Changes',

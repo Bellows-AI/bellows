@@ -10,6 +10,12 @@ on GitHub; only the issue lives in Linear.
   the tokens the fix skill reads, `TEAM=` included. `STATE` is the normalized `open` or `closed`;
   `RAW_STATE` carries the tracker's own spelling, for reports only. Exit 4: `linear` or `jq`
   missing, or not logged in → STOP: tell the user to run `linear auth login`.
+- **Publish a spec**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/publish.sh create <TEAM-KEY>
+  "<title>" <spec-file> [<project-name> [<parent-REF>]]` creates the issue; `sh
+  .../trackers/linear/publish.sh update <REF> <spec-file> ["<title>"]` rewrites one, preserving
+  the old description as a comment. It prints `REF=` and `URL=`. Exit 2 usage, 3 team/parent/issue
+  not found by the answer's shape, 4 `linear`/`jq` missing or not logged in, 5 an unconfirmed
+  answer.
 - **Close line**: `Fixes <REF>` — Linear's GitHub integration closes the issue when the PR merges.
 - **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>" <that file>`. It creates
