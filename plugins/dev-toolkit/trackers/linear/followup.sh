@@ -48,6 +48,13 @@ created="$(linear api --no-input --variable "team=$team_id" --variable "title=$2
 new_ref="$(printf '%s' "$created" | jq -r '.data.issueCreate.issue.identifier // empty' 2>/dev/null)"
 new_url="$(printf '%s' "$created" | jq -r '.data.issueCreate.issue.url // empty' 2>/dev/null)"
 new_id="$(printf '%s' "$created" | jq -r '.data.issueCreate.issue.id // empty' 2>/dev/null)"
+# The create is confirmed, but its identity is a read: a success answer that carries no
+# identifier or URL is unreadable, never a REF= the caller cannot use.
+[ -n "$new_ref" ] && [ -n "$new_url" ] || {
+    echo 'followup: the confirmed create carried no readable issue identity:' >&2
+    printf '%s\n' "$created" | head -n 20 >&2
+    exit 5
+}
 # The relation is a convenience; the issue exists either way, so a failure here only warns — and an
 # answer that carries no issue id skips it rather than failing a confirmed create.
 if [ -n "$new_id" ]; then

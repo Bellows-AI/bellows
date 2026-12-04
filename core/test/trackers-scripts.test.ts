@@ -214,6 +214,53 @@ const LINEAR_ENDLESS_PAGE = JSON.stringify({
     },
 });
 
+/** Page 2 answers that ride GraphQL errors beside their nodes: a partial page is never a read. */
+const LINEAR_PARTIAL_COMMENT_PAGE = JSON.stringify({
+    data: {
+        issue: {
+            comments: {
+                nodes: [{ body: 'page 2', createdAt: '2026-02-02T10:00:00.000Z', user: { name: 'Second' } }],
+                pageInfo: { hasNextPage: false, endCursor: null },
+            },
+        },
+    },
+    errors: [{ message: 'late' }],
+});
+
+/** An issue whose children have a second page, for the children-paging tests. */
+const LINEAR_CHILDREN_PAGES = JSON.stringify({
+    data: {
+        issue: {
+            identifier: 'ENG-12',
+            title: 'Notes list returns 500 when a note has no title',
+            description: '## Why\n\nThe list endpoint crashes on an empty note title.',
+            url: 'https://linear.app/example/issue/eng-12/notes-list-returns-500',
+            branchName: 'eng-12-notes-list-returns-500',
+            state: { name: 'In Progress', type: 'started' },
+            team: { key: 'ENG', name: 'Engineering' },
+            labels: { nodes: [] },
+            parent: null,
+            children: {
+                nodes: [{ identifier: 'ENG-13', title: 'Add a regression test', state: { type: 'backlog' } }],
+                pageInfo: { hasNextPage: true, endCursor: 'c1' },
+            },
+            comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
+        },
+    },
+});
+
+const LINEAR_PARTIAL_CHILD_PAGE = JSON.stringify({
+    data: {
+        issue: {
+            children: {
+                nodes: [{ identifier: 'ENG-14', title: 'Ship the fix', state: { type: 'completed' } }],
+                pageInfo: { hasNextPage: false, endCursor: null },
+            },
+        },
+    },
+    errors: [{ message: 'late' }],
+});
+
 /** A `gh issue view --json` answer: gh returns labels and comment authors as objects. */
 const ghIssue = (state: string, body = 'Steps:\n\n1. open the list') =>
     JSON.stringify({
@@ -236,6 +283,8 @@ describe('detect.sh', () => {
         ['12', 'github'],
         ['https://linear.app/example/issue/eng-12/notes-list-returns-500', 'linear'],
         ['ABC-12', 'linear'],
+        ['ENG-1', 'linear'],
+        ['A-9', 'linear'],
     ])('routes %s to %s', (argument, tracker) => {
         const out = run(DETECT, [argument], env(bin(['sh', 'grep', 'head', 'tr'])));
         expect(out.status, out.stderr).toBe(0);
@@ -249,6 +298,10 @@ describe('detect.sh', () => {
         ['another host', 'https://gitlab.com/example/repo/-/issues/3'],
         ['a bare word', 'justwords'],
         ['a number with a tail', '12abc'],
+        ['a key with a second dash', 'A-x-1'],
+        ['a dash with no key', '-12'],
+        ['a bare hash', '#'],
+        ['a github lookalike host', 'https://github.com.evil.com/example/repo/issues/1'],
     ])('refuses %s with exit 2', (_label, argument) => {
         const out = run(DETECT, [argument], env(bin(['sh'])));
         expect(out.status, JSON.stringify(argument)).toBe(2);
@@ -372,8 +425,18 @@ describe('linear fetch.sh', () => {
     });
 
     it.each([
+        ['comments', LINEAR_MORE_PAGES, LINEAR_PARTIAL_COMMENT_PAGE],
+        ['children', LINEAR_CHILDREN_PAGES, LINEAR_PARTIAL_CHILD_PAGE],
+    ])('exits 5 when a %s page rides GraphQL errors beside its nodes', (_field, page1, partial) => {
+        const ws = workspace(page1, { TK_LINEAR_CURSOR: partial });
+        const out = run(FETCH, ['ENG-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain(`GraphQL errors in a ${_field} page`);
+        expect(existsSync(join(ws.out, 'issue-eng-12.json'))).toBe(false);
+    });
+
+    it.each([
         ['an errors answer naming the issue', '{"errors":[{"message":"Issue not found"}]}', '0'],
-        ['an explicit null issue', '{"data":{"issue":null}}', '0'],
         ['a failed call naming the issue', 'linear: could not find it', '1'],
     ])('answers %s as not found, exit 3', (_label, api, apiExit) => {
         const ws = workspace(api, { TK_LINEAR_API_EXIT: apiExit });
@@ -388,6 +451,7 @@ describe('linear fetch.sh', () => {
         ['errors riding beside the issue', `${LINEAR_ISSUE.slice(0, -1)},"errors":[{"message":"late"}]}`, '0'],
         ['a non-zero exit without a not-found text', 'linear: connection refused', '1'],
         ['a bare null', 'null', '0'],
+        ['an explicit null issue', '{"data":{"issue":null}}', '0'],
         ['data without an issue key', '{"data":{}}', '0'],
         [
             'an answer lacking the state',
@@ -528,6 +592,8 @@ describe('github fetch.sh', () => {
     it.each([
         ['a failed call', 'gh: authentication required', '1'],
         ['garbage text', 'gh: not json at all', '0'],
+        ['an empty answer', '', '0'],
+        ['a bare null', 'null', '0'],
     ])('treats %s as an unreadable answer, exit 5', (_label, view, viewExit) => {
         const ws = workspace(view, { TK_GH_VIEW_EXIT: viewExit });
         const out = run(FETCH, ['12', ws.out], ws.vars);
@@ -611,6 +677,7 @@ describe('followup.sh', () => {
             ['garbage', 'linear: refused'],
             ['success false', '{"data":{"issueCreate":{"success":false,"issue":null}}}'],
             ['a success object', '{"data":{"issueCreate":{"success":{},"issue":{"identifier":"ENG-77","url":"u"}}}}'],
+            ['a confirmed create with no identity', '{"data":{"issueCreate":{"success":true,"issue":null}}}'],
             ['an unreadable team answer', '{"data":{}}'],
         ] as Array<[string, string]>) {
             const ws = linearFollowup(mutate);

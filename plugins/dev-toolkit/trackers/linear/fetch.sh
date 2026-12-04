@@ -32,8 +32,24 @@ out="$2"
     echo "fetch: no such directory: $out" >&2
     usage
 }
-# ENG-n, or a URL whose path carries it (https://linear.app/<ws>/issue/ENG-n/<slug>).
-ref="$(printf '%s\n' "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+# A bare ENG-n, or a linear.app URL whose path carries it (https://linear.app/<ws>/issue/ENG-n/<slug>).
+# A bare argument must be a key and nothing else — a key buried in junk is not an issue reference.
+case "$1" in
+    *linear.app/*)
+        ref="$(printf '%s\n' "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+        ;;
+    *)
+        ref=
+        case "$1" in
+            [A-Za-z]*)
+                case "$1" in
+                    *[!A-Za-z0-9-]*) usage ;;
+                esac
+                printf '%s\n' "$1" | grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' && ref="$(printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]')"
+                ;;
+        esac
+        ;;
+esac
 [ -n "$ref" ] || usage
 
 for tool in linear jq; do
@@ -77,13 +93,9 @@ if [ "$(printf '%s' "$raw" | jq -r '.data | type' 2>/dev/null)" != object ]; the
     exit 5
 fi
 if [ "$(printf '%s' "$raw" | jq -r '.data | has("issue")')" = true ]; then
-    issue_type="$(printf '%s' "$raw" | jq -r '.data.issue | type')"
-    if [ "$issue_type" = null ]; then
-        # A present-but-null issue is a confirmed absence.
-        echo "fetch: issue not found: $ref" >&2
-        exit 3
-    fi
-    [ "$issue_type" = object ] || {
+    [ "$(printf '%s' "$raw" | jq -r '.data.issue | type')" = object ] || {
+        # A null or otherwise non-object issue is an unconfirmed read: the tracker did not say
+        # the issue is missing, so it is unreadable — never a not-found verdict.
         echo "fetch: answer for $ref has a malformed issue" >&2
         exit 5
     }
@@ -141,6 +153,14 @@ pages_of() {
         p_rc=$?
         if [ $p_rc -ne 0 ] || ! printf '%s' "$p_answer" | jq -e . >/dev/null 2>&1; then
             echo "fetch: no readable answer for $ref (a $p_field page, exit $p_rc):" >&2
+            printf '%s\n' "$p_answer" | head -n 20 >&2
+            exit 5
+        fi
+        if printf '%s' "$p_answer" | jq -e '.errors' >/dev/null 2>&1; then
+            # A page that arrives with GraphQL errors is a partial read at best: the nodes it
+            # carries must not be merged into a successful answer. Never a not-found verdict —
+            # page 1 already answered for the issue.
+            echo "fetch: GraphQL errors in a $p_field page for $ref:" >&2
             printf '%s\n' "$p_answer" | head -n 20 >&2
             exit 5
         fi

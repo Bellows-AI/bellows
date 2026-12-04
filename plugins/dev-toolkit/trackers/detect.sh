@@ -21,11 +21,11 @@ case "$arg" in
     *' '*) usage ;;
 esac
 case "$arg" in
-    *github.com*/issues/*) echo 'TRACKER=github' ;;
-    *linear.app*) echo 'TRACKER=linear' ;;
+    *github.com/*/issues/*) echo 'TRACKER=github' ;;
+    *linear.app/*) echo 'TRACKER=linear' ;;
     '#'*)
         case "$arg" in
-            '#'*[!0-9]*) usage ;;
+            '#'|'#'*[!0-9]*) usage ;;
             *) echo 'TRACKER=github' ;;
         esac
         ;;
@@ -36,9 +36,23 @@ case "$arg" in
         esac
         ;;
     *)
-        # A tracker key: letters, a dash, then digits.
+        # A tracker key: letters, then letters or digits, a dash, then one or more digits —
+        # and nothing else. The last dash separates the key from its number.
         case "$arg" in
-            [A-Za-z]*-[0-9]*[0-9]) echo 'TRACKER=linear' ;;
+            *[!A-Za-z0-9-]*) usage ;;
+        esac
+        suffix="${arg##*-}"
+        prefix="${arg%-*}"
+        case "$suffix" in
+            ''|*[!0-9]*) usage ;;
+        esac
+        case "$prefix" in
+            [A-Za-z]*)
+                case "$prefix" in
+                    ''|*[!A-Za-z0-9]*) usage ;;
+                    *) echo 'TRACKER=linear' ;;
+                esac
+                ;;
             *) usage ;;
         esac
         ;;

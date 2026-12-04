@@ -30,7 +30,7 @@ out="$2"
     usage
 }
 case "$1" in
-    *github.com*/issues/*) num="${1##*/}" ;;
+    *github.com/*/issues/*) num="${1##*/}" ;;
     '#'*) num="${1#'#'}" ;;
     [0-9]*) num="$1" ;;
     *) usage ;;

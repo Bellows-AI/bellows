@@ -59,6 +59,10 @@ task: the failing test first, one commit per task, and a stop the moment the cod
 disagree. A repository can add `.claude/dev-toolkit.md` to name
 its own test, lint and slow commands, and the skills follow those instead of guessing them.
 
+The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
+`linear` for Linear issues and `jq` on your `PATH`. A skill stops and tells you what to fix rather
+than guessing when a tool is missing or an answer cannot be read.
+
 ## Add a skill to your repository
 
 Commit a folder under `.claude/skills/` with a `SKILL.md`:
