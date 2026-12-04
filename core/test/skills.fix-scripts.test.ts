@@ -436,7 +436,9 @@ describe('heavy.sh host guard', () => {
 
     it('sweeps the checkout’s parent directory by default, so a worktree sibling’s runners die too', async (ctx) => {
         const dir = scratch();
-        const checkouts = join(dir, 'checkouts');
+        // The sweep root is physical (`pwd -P`), so on a symlinked tmpdir (macOS /var/folders) the
+        // orphan's command line must carry the resolved path for the sweep to match it.
+        const checkouts = join(realpathSync(dir), 'checkouts');
         const repo = join(checkouts, 'repo');
         spawnSync('git', ['init', '-q', repo]);
         const runner = join(checkouts, 'repo-x/node_modules/vitest/runner.js');
