@@ -45,10 +45,11 @@ The core's steps stand, with these pieces swapped in:
   suite in your own shell instead.
 - **No HEAVY here.** The core's overlay rule does not apply; this run gets the image to itself and
   runs its commands directly — through the gates where the repository has them.
-- **Step 3's worktree is the task branch.** Stay on the task branch the checkout is on: commit and
+- **Step 2's worktree is the task branch.** Stay on the task branch the checkout is on: commit and
   push there, never cut, check out or switch to another branch, and never `git worktree add` — the
-  driver checkpoints and publishes only this tree. The core's Base-branch override does not apply:
-  the board decides the task's base.
+  driver checkpoints and publishes only this tree. The core's Step 3 anchor check runs here too,
+  on the task branch, and the Base-branch override does not apply: the board decides the task's
+  base.
 - **Step 5's deadline**: a gate that exceeds its deadline or reports an environment failure
   (timeout, killed, could not run) → stop (the core's Step 8) after the first time. A rerun hits
   the same deadline, and working around the deadline is a shortcut.

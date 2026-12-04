@@ -173,7 +173,7 @@ describe('the dev-toolkit plugin', () => {
                 "**Run the spec's commands as written.**",
                 'heavy.sh',
                 '**Never hardcode ids, never disable or skip a test, never `--no-verify`.**',
-                '## Step 2 — Check the anchors before any edit',
+                '## Step 3 — Check the anchors before any edit',
                 '## Step 4 — Each task, in order',
                 '## Step 6 — Local review gate',
                 '## Step 8 — Stop and ask',

@@ -51,19 +51,7 @@ a spec file. Whatever it names must start with the marker line
    decision or the scope → stop (Step 8). A comment headed "Description before the spec" is
    history; ignore it.
 
-## Step 2 — Check the anchors before any edit
-
-For every row of `## Context` and every `` `path` › `symbol` `` in `## Tasks` whose line does not say
-`(new)`:
-
-```bash
-git grep -n -F '<symbol>' -- '<path>'
-```
-
-No match, a missing file, or code that plainly does not do what `## Context` says it does today → stop
-(Step 8) and report each mismatch. Do not edit anything until every anchor matches.
-
-## Step 3 — Worktree
+## Step 2 — Worktree
 
 Everything from the first edit on runs inside a dedicated git worktree, created as
 `${CLAUDE_PLUGIN_ROOT}/skills/fix/SKILL.md` Phase 1 creates it, with `<N>` from the spec's source:
@@ -74,6 +62,18 @@ choosing, kept consistent for the run. One override:
   worktree off `origin/<spec base>` (`git worktree add … origin/<spec base>`) and open the pull
   request against it (`gh pr create --base <spec base>`). With no `Base branch` line, Phase 1's
   default branch stands.
+
+## Step 3 — Check the anchors before any edit
+
+Inside the worktree Step 2 created, for every row of `## Context` and every `` `path` › `symbol` ``
+in `## Tasks` whose line does not say `(new)`:
+
+```bash
+git grep -n -F '<symbol>' -- '<path>'
+```
+
+No match, a missing file, or code that plainly does not do what `## Context` says it does today → stop
+(Step 8) and report each mismatch. Do not edit anything until every anchor matches.
 
 ## Step 4 — Each task, in order
 
@@ -120,7 +120,7 @@ that asks for something the spec does not say → stop (Step 8), do not implemen
 ## Step 7 — Publish
 
 Push the branch and open (or update) the pull request with `git push` and
-`gh pr create --base <the branch Step 3 chose>`; the PR body names the spec's ticket and lists
+`gh pr create --base <the branch Step 2 chose>`; the PR body names the spec's ticket and lists
 every task with its commit.
 
 On a follow-up run with review feedback (the **`/dev-toolkit:pr-land`** skill covers the loop):
@@ -132,7 +132,7 @@ outside the spec → stop (Step 8).
 
 Stop instead of guessing when:
 
-- an anchor does not match the code (Step 2);
+- an anchor does not match the code (Step 3);
 - a RED step passes, or fails with text other than the spec's;
 - the same failure repeats three times;
 - a change needs a file outside the task's `Owns:` line;
