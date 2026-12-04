@@ -33,19 +33,33 @@ out="$2"
     usage
 }
 # A bare ENG-n, or a linear.app URL whose path carries it (https://linear.app/<ws>/issue/ENG-n/<slug>).
-# A bare argument must be a key and nothing else — a key buried in junk is not an issue reference.
+# The key is the path segment right after /issue/ — never a workspace slug that merely looks like
+# a key — under the same anchored check a bare key gets; a fragment, a query or the slug may
+# follow. detect.sh applies the same rule, so every URL it routes here also fetches.
 case "$1" in
     *linear.app/*)
-        ref="$(printf '%s\n' "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+        ref=
+        case "$1" in
+            *'/issue/'*)
+                seg="${1#*'/issue/'}"
+                key="${seg%%/*}"
+                key="${key%%'?'*}"
+                key="${key%%'#'*}"
+                case "$key" in
+                    [A-Za-z]*)
+                        printf '%s\n' "$key" | grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' &&
+                            ref="$(printf '%s\n' "$key" | tr '[:lower:]' '[:upper:]')"
+                        ;;
+                esac
+                ;;
+        esac
         ;;
     *)
         ref=
         case "$1" in
             [A-Za-z]*)
-                case "$1" in
-                    *[!A-Za-z0-9-]*) usage ;;
-                esac
-                printf '%s\n' "$1" | grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' && ref="$(printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]')"
+                printf '%s\n' "$1" | grep -qE '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' &&
+                    ref="$(printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]')"
                 ;;
         esac
         ;;

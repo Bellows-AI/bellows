@@ -30,7 +30,23 @@ out="$2"
     usage
 }
 case "$1" in
-    *github.com/*/issues/*) num="${1##*/}" ;;
+    *github.com/*/issues/*)
+        # The number is the path segment right after /issues/; a fragment, a query or a single
+        # trailing slash may follow, anything else is not an issue URL — the same rule detect.sh
+        # applies, so every URL it routes here also fetches.
+        seg="${1#*'/issues/'}"
+        num="${seg%%[!0-9]*}"
+        rest="${seg#"$num"}"
+        case "$num" in
+            '' | *[!0-9]*) usage ;;
+        esac
+        case "$rest" in
+            '' | '#'*) ;;
+            '?'*) ;;
+            '/') ;;
+            *) usage ;;
+        esac
+        ;;
     '#'*) num="${1#'#'}" ;;
     [0-9]*) num="$1" ;;
     *) usage ;;

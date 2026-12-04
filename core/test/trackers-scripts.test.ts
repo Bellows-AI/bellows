@@ -285,6 +285,11 @@ describe('detect.sh', () => {
         ['ABC-12', 'linear'],
         ['ENG-1', 'linear'],
         ['A-9', 'linear'],
+        ['https://linear.app/team-1/issue/ENG-12/title', 'linear'],
+        ['https://linear.app/ws/issue/eng-12/slug?x=1', 'linear'],
+        ['https://github.com/example/repo/issues/12#issuecomment-123', 'github'],
+        ['https://github.com/example/repo/issues/12?x=1', 'github'],
+        ['https://github.com/example/repo/issues/12/', 'github'],
     ])('routes %s to %s', (argument, tracker) => {
         const out = run(DETECT, [argument], env(bin(['sh', 'grep', 'head', 'tr'])));
         expect(out.status, out.stderr).toBe(0);
@@ -302,6 +307,9 @@ describe('detect.sh', () => {
         ['a dash with no key', '-12'],
         ['a bare hash', '#'],
         ['a github lookalike host', 'https://github.com.evil.com/example/repo/issues/1'],
+        ['a github url with a junk tail', 'https://github.com/example/repo/issues/12abc'],
+        ['a linear url without an issue path', 'https://linear.app/example/team'],
+        ['a linear url whose issue segment is junk', 'https://linear.app/example/issue/junk'],
     ])('refuses %s with exit 2', (_label, argument) => {
         const out = run(DETECT, [argument], env(bin(['sh'])));
         expect(out.status, JSON.stringify(argument)).toBe(2);
@@ -339,6 +347,20 @@ describe('linear fetch.sh', () => {
                 .filter((line) => line.includes('='))
                 .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
         );
+
+    it.each([
+        ['a key-like workspace slug', 'https://linear.app/team-1/issue/ENG-12/title'],
+        ['a query instead of a slug', 'https://linear.app/team-1/issue/eng-12?x=1'],
+        ['no slug at all', 'https://linear.app/issue/ENG-12'],
+    ])('fetches the key after /issue/, never %s', (_label, url) => {
+        const ws = workspace(LINEAR_ISSUE);
+        const out = run(FETCH, [url, ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ REF: 'ENG-12', N: 'eng-12', TEAM: 'ENG' });
+        const calls = readFileSync(ws.log, 'utf8').split('\n').filter(Boolean);
+        expect(calls[0]).toContain('id=ENG-12');
+        expect(calls[0]).not.toContain('team-1');
+    });
 
     it('prints every token and writes the normalized JSON shape', () => {
         const ws = workspace(LINEAR_ISSUE);
@@ -499,6 +521,11 @@ describe('linear fetch.sh', () => {
             ['one argument', ['ENG-12']],
             ['a missing out-dir', ['ENG-12', missing]],
             ['an argument without a key', ['justwords', join(scratch(), 'out')]],
+            ['a linear url without an issue path', ['https://linear.app/example/team', join(scratch(), 'out')]],
+            [
+                'a linear url whose issue segment is junk',
+                ['https://linear.app/example/issue/junk', join(scratch(), 'out')],
+            ],
         ] as Array<[string, string[]]>) {
             const out = run(FETCH, args, env(path));
             expect(out.status, `${label}: ${out.stderr}`).toBe(2);
@@ -582,6 +609,17 @@ describe('github fetch.sh', () => {
         expect(tokens(out.stdout)).toMatchObject({ REF: '#12', SPEC: 'yes' });
     });
 
+    it.each([
+        ['a fragment', 'https://github.com/example/repo/issues/12#issuecomment-123'],
+        ['a query', 'https://github.com/example/repo/issues/12?x=1'],
+        ['a trailing slash', 'https://github.com/example/repo/issues/12/'],
+    ])('takes the number from a github url carrying %s', (_label, url) => {
+        const ws = workspace(ghIssue('OPEN'));
+        const out = run(FETCH, [url, ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ REF: '#12', N: '12' });
+    });
+
     it('answers a confirmed missing issue with exit 3', () => {
         const ws = workspace('gh: Could not resolve to an Issue with the number 99.', { TK_GH_VIEW_EXIT: '1' });
         const out = run(FETCH, ['99', ws.out], ws.vars);
@@ -625,6 +663,8 @@ describe('github fetch.sh', () => {
             ['one argument', ['12']],
             ['a missing out-dir', ['12', missing]],
             ['another tracker’s key', ['ABC-12', join(scratch(), 'out')]],
+            ['a url with a junk tail', ['https://github.com/example/repo/issues/12abc', join(scratch(), 'out')]],
+            ['a url with a mid-segment tail', ['https://github.com/example/repo/issues/12/x', join(scratch(), 'out')]],
         ] as Array<[string, string[]]>) {
             const out = run(FETCH, args, env(path));
             expect(out.status, `${label}: ${out.stderr}`).toBe(2);
