@@ -39,6 +39,15 @@ describe('the dev-toolkit plugin', () => {
         expect(marketplace.plugins.some((plugin: { name: string }) => plugin.name === 'factory-fix')).toBe(false);
     });
 
+    // A skill without a description is listed blank and is never picked by the model on its own.
+    it('every plugin skill names itself and carries a description', () => {
+        for (const skill of readdirSync(join(PLUGIN_DIR, 'skills'))) {
+            const head = read(`${PLUGIN}/skills/${skill}/SKILL.md`).split('\n---\n')[0] ?? '';
+            expect(head.startsWith(`---\nname: ${skill}\n`), skill).toBe(true);
+            expect(head, skill).toMatch(/\ndescription: \S/);
+        }
+    });
+
     it('the plugin manifest names dev-toolkit and ships fix with its three agents', () => {
         const manifest = JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`));
         expect(manifest.name).toEqual('dev-toolkit');

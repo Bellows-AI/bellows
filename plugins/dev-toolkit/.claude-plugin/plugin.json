@@ -1,8 +1,8 @@
 {
     "name": "dev-toolkit",
-    "description": "The agnostic fix workflow: a test-first bugfix practice with a planner, fresh implementers, a reviewer and the heavy/cleanup helpers, specialized by the environment that serves it",
+    "description": "Development workflows for Claude Code: fix an issue test-first with planner, implementer and reviewer agents, plan an issue into an executable spec and carry it out, land a pull request through CI and review, and answer its review comments. Repository-agnostic; a repository can name its own commands.",
     "version": "0.1.0",
     "author": {
-        "name": "Factory Stats"
+        "name": "Bellows"
     }
 }

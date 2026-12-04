@@ -1,5 +1,6 @@
 ---
 name: fix
+description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub or Linear), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-linear-issue spec goes to /dev-toolkit:spec-fix instead.
 metadata:
   requires-tools: git
 ---
