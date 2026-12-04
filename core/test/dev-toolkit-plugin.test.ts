@@ -42,7 +42,7 @@ describe('the dev-toolkit plugin', () => {
     // A skill without a description is listed blank and is never picked by the model on its own.
     it('every plugin skill names itself and carries a description', () => {
         for (const skill of readdirSync(join(PLUGIN_DIR, 'skills'))) {
-            const head = read(`${PLUGIN}/skills/${skill}/SKILL.md`).split('\n---\n')[0];
+            const head = read(`${PLUGIN}/skills/${skill}/SKILL.md`).split('\n---\n')[0] ?? '';
             expect(head.startsWith(`---\nname: ${skill}\n`), skill).toBe(true);
             expect(head, skill).toMatch(/\ndescription: \S/);
         }
