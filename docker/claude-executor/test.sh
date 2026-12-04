@@ -41,7 +41,8 @@ check 'no plugin installed'    'No plugins installed' run --entrypoint claude "$
 check 'CLAUDE.md present'      'Agent guide'      run --entrypoint head "$IMAGE" -1 /home/node/.claude/CLAUDE.md
 check 'skills present'         'factory-fix'      run --entrypoint ls "$IMAGE" /usr/local/share/factory-skills
 # The dev-toolkit plugin bakes beside the built-in skills, root-owned, from its own context.
-check 'toolkit present'        'dev-toolkit'      run --entrypoint ls "$IMAGE" /usr/local/share/bellows-toolkit
+check 'toolkit present'        '"name": "dev-toolkit"' run --entrypoint cat "$IMAGE" \
+    /usr/local/share/bellows-toolkit/.claude-plugin/plugin.json
 check 'the practice is readable by the tool uid' 'readable' docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c 'as_tool() { setpriv --reuid=1001 --regid=1000 --clear-groups "$@"; }; as_tool head -1 /usr/local/share/bellows-toolkit/skills/fix/practice.md >/dev/null && echo readable'
 # The pr-land helper moved into the plugin: it must run as the tool uid and refuse a usage error
 # with its own exit 2 — the refusal the loop treats as an unreadable pull request.
