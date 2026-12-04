@@ -1962,8 +1962,11 @@ describe('jira publish.sh', () => {
         expect(out.status, out.stderr).toBe(0);
         expect(out.stdout).toContain('REF=ABC-7');
         expect(out.stdout).toContain(`URL=https://${SITE}/browse/ABC-7`);
-        const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: Record<string, unknown> }> })
-            .issues['ABC-7'].fields;
+        const fields = (
+            JSON.parse(readFileSync(ws.state, 'utf8')) as {
+                issues: Record<string, { fields: Record<string, unknown> }>;
+            }
+        ).issues['ABC-7'].fields;
         // The description is the spec ADF; the summary is untouched without a title.
         const content = (fields.description as { content: Array<Record<string, unknown>> }).content;
         expect(content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: MARKER }] });
@@ -1985,8 +1988,9 @@ describe('jira publish.sh', () => {
         const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { summary: 'Old title' }) } });
         const out = run(PUBLISH, ['update', 'ABC-7', ws.spec, 'New title'], ws.vars);
         expect(out.status, out.stderr).toBe(0);
-        const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: { summary: string } }> })
-            .issues['ABC-7'].fields;
+        const fields = (
+            JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: { summary: string } }> }
+        ).issues['ABC-7'].fields;
         expect(fields.summary).toBe('New title');
         const edit = calls(ws.log).find((call) => call.includes('workitem edit'));
         expect(edit).toContain('--summary New title');
@@ -2026,17 +2030,20 @@ describe('jira publish.sh', () => {
             ['a failed comment call', { TK_ACLI_COMMENT_EXIT: '1' }],
             ['a comment that never lands', { TK_ACLI_COMMENT_SILENT: '1' }],
         ] as Array<[string, Record<string, string>]>) {
-            const ws = workspace(
-                { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: old }) } },
-                vars
-            );
+            const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: old }) } }, vars);
             const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
             expect(out.status, `${label}: ${out.stderr}`).toBe(5);
             expect(out.stderr, label).toContain('could not preserve the old description; description left unchanged');
-            const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: Record<string, unknown> }> })
-                .issues['ABC-7'].fields;
+            const fields = (
+                JSON.parse(readFileSync(ws.state, 'utf8')) as {
+                    issues: Record<string, { fields: Record<string, unknown> }>;
+                }
+            ).issues['ABC-7'].fields;
             expect(fields.description, label).toEqual(old);
-            expect(calls(ws.log).some((call) => call.includes('workitem edit')), label).toBe(false);
+            expect(
+                calls(ws.log).some((call) => call.includes('workitem edit')),
+                label
+            ).toBe(false);
         }
     });
 
