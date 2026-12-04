@@ -32,6 +32,10 @@
     "core/test/no-ticket-keys.test.ts": [
         "**"
     ],
+    "core/test/plan-linear-issue-scripts.test.ts": [
+        "core/test/fixtures/plan-linear-issue/",
+        "plugins/dev-toolkit/skills/plan-linear-issue/"
+    ],
     "core/test/opencode-custom-endpoint.test.ts": [
         "core/src/deployment-mode.ts",
         "core/src/executor-providers.ts",

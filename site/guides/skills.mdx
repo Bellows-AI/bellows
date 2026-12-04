@@ -52,9 +52,11 @@ claude plugin install dev-toolkit@bellows-ai
 Invoke `/dev-toolkit:fix <issue>` to fix an issue end to end, `/dev-toolkit:github-review-fix [PR]`
 to address a pull request's unanswered line-level review comments — one commit, a threaded reply
 per comment — `/dev-toolkit:pr-land` to take a pushed pull request to landable: wait for CI,
-fix red checks, answer the review, and `/dev-toolkit:spec-fix <issue-or-file>` to execute a
-plan-linear-issue spec literally, task by task: the failing test first, one commit per task, and a
-stop the moment the code and the spec disagree. A repository can add `.claude/dev-toolkit.md` to name
+fix red checks, answer the review, `/dev-toolkit:plan-linear-issue <idea-or-issue>` to research an
+idea or a Linear issue into an executable spec and publish it to Linear, and
+`/dev-toolkit:spec-fix <issue-or-file>` to execute a plan-linear-issue spec literally, task by
+task: the failing test first, one commit per task, and a stop the moment the code and the spec
+disagree. A repository can add `.claude/dev-toolkit.md` to name
 its own test, lint and slow commands, and the skills follow those instead of guessing them.
 
 ## Add a skill to your repository
