@@ -383,18 +383,21 @@ describe('publish-spec.sh usage', () => {
 
 /**
  * A fake `linear` on PATH: `auth whoami` succeeds, `api` prints `PLI_LINEAR_API` (or
- * `PLI_LINEAR_MUTATE` for a mutation query) and exits `PLI_LINEAR_API_EXIT`.
+ * `PLI_LINEAR_MUTATE` for a mutation query) and exits `PLI_LINEAR_API_EXIT`. Every `api` call is
+ * appended to the returned `log`, so a test can assert a write never happened.
  */
 const linearWorkspace = (api: string, mutate = '', apiExit = 0) => {
     const dir = scratch();
     const bin = join(dir, 'bin');
     mkdirSync(bin);
+    const log = join(dir, 'calls.log');
     writeFileSync(
         join(bin, 'linear'),
         [
             '#!/bin/sh',
             '[ "$1" = auth ] && [ "$2" = whoami ] && exit 0',
             'if [ "$1" = api ]; then',
+            '    echo "$*" >> "$PLI_LINEAR_LOG"',
             '    case "$*" in',
             "    *'mutation('*) printf '%s' \"$PLI_LINEAR_MUTATE\" ;;",
             '    *) printf \'%s\' "$PLI_LINEAR_API" ;;',
@@ -411,12 +414,14 @@ const linearWorkspace = (api: string, mutate = '', apiExit = 0) => {
     writeFileSync(spec, `${MARKER}\nbody\n`);
     return {
         spec,
+        log,
         env: {
             ...process.env,
             PATH: `${bin}:${process.env.PATH}`,
             PLI_LINEAR_API: api,
             PLI_LINEAR_MUTATE: mutate,
             PLI_LINEAR_API_EXIT: String(apiExit),
+            PLI_LINEAR_LOG: log,
         },
     };
 };
@@ -433,6 +438,16 @@ describe('publish-spec.sh lookups', () => {
                 stderr: 'could not read team',
             },
             { why: 'a non-zero exit', api: 'linear: refused', apiExit: 1, status: 5, stderr: 'could not read team' },
+            { why: 'an empty object', api: '{}', apiExit: 0, status: 5, stderr: 'could not read team' },
+            { why: 'a bare null', api: 'null', apiExit: 0, status: 5, stderr: 'could not read team' },
+            { why: 'a bare array', api: '[]', apiExit: 0, status: 5, stderr: 'could not read team' },
+            {
+                why: 'a data object without teams',
+                api: '{"data":{}}',
+                apiExit: 0,
+                status: 5,
+                stderr: 'could not read team',
+            },
             {
                 why: 'an empty teams list',
                 api: '{"data":{"teams":{"nodes":[]}}}',
@@ -459,6 +474,16 @@ describe('publish-spec.sh lookups', () => {
                 stderr: 'could not read issue',
             },
             { why: 'a non-zero exit', api: 'linear: refused', apiExit: 1, status: 5, stderr: 'could not read issue' },
+            { why: 'an empty object', api: '{}', apiExit: 0, status: 5, stderr: 'could not read issue' },
+            { why: 'a bare null', api: 'null', apiExit: 0, status: 5, stderr: 'could not read issue' },
+            { why: 'a bare array', api: '[]', apiExit: 0, status: 5, stderr: 'could not read issue' },
+            {
+                why: 'a data object without an issue',
+                api: '{"data":{}}',
+                apiExit: 0,
+                status: 5,
+                stderr: 'could not read issue',
+            },
             { why: 'no such issue', api: '{"data":{"issue":null}}', apiExit: 0, status: 3, stderr: 'issue not found' },
         ]) {
             const ws = linearWorkspace(api, '', apiExit);
@@ -484,6 +509,44 @@ describe('publish-spec.sh lookups', () => {
         expect(good.status, good.stderr).toBe(0);
         expect(good.stdout).toContain('REF=ABC-1');
         expect(good.stdout).toContain('URL=https://linear.app/example');
+    });
+});
+
+describe('publish-spec.sh never acts on an unconfirmed answer', () => {
+    it('stops the update when the issue answer carries errors beside the issue, before any write', () => {
+        const ws = linearWorkspace(
+            '{"data":{"issue":{"id":"issue-1","description":null}},"errors":[{"message":"description could not be resolved"}]}',
+            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not read');
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+    });
+
+    it('refuses to overwrite when the preserve comment is not confirmed', () => {
+        const ws = linearWorkspace(
+            '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
+            '{"data":{"commentCreate":{"success":false}}}'
+        );
+        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not preserve the old description');
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('issueUpdate');
+    });
+
+    it('writes only after the preserve comment and the update are both confirmed', () => {
+        const ws = linearWorkspace(
+            '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
+            '{"data":{"commentCreate":{"success":true},"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-1');
+        expect(out.stdout).toContain('URL=https://linear.app/example');
+        const log = readFileSync(ws.log, 'utf8');
+        expect(log).toContain('commentCreate');
+        expect(log).toContain('issueUpdate');
     });
 });
 
