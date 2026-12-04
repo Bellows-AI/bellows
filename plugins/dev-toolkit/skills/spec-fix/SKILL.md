@@ -1,6 +1,6 @@
 ---
 name: spec-fix
-description: Execute an implementation spec literally — an issue (Linear or GitHub) or a file whose first line is `<!-- plan-linear-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Checks the spec's anchors in a worktree at the spec's base branch, runs each task's steps in order (failing test first, code, passing test, commit), runs its Verification list, reviews the diff and opens the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use for "/dev-toolkit:spec-fix", "execute this spec", or an issue written by plan-linear-issue. An issue without the marker line goes to /dev-toolkit:fix instead.
+description: Execute an implementation spec literally — an issue (Linear or GitHub) or a file whose first line is `<!-- plan-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Checks the spec's anchors in a worktree at the spec's base branch, runs each task's steps in order (failing test first, code, passing test, commit), runs its Verification list, reviews the diff and opens the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use for "/dev-toolkit:spec-fix", "execute this spec", or an issue written by plan-issue. An issue without the marker line goes to /dev-toolkit:fix instead.
 metadata:
   requires-tools: git
 ---
@@ -33,7 +33,7 @@ them is a stop (Step 8), not a choice.
 
 The argument names the spec: a Linear key or issue URL, a GitHub issue number or URL, or a path to
 a spec file. Whatever it names must start with the marker line
-`<!-- plan-linear-issue spec v1 -->`.
+`<!-- plan-issue spec v1 -->`.
 
 1. **A path**: read the file; its first line is the marker → that file is the spec. A failed read
    is a STOP, never "no spec → use fix". No marker on a successful read → this skill does not

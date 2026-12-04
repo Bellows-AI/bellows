@@ -1,13 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import {
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-    statSync,
-    writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -375,9 +367,11 @@ describe('the plan-issue skill text', () => {
         for (const file of walk(SKILL)) expect(readFileSync(file, 'utf8'), file).not.toContain('ENG-');
     });
 
-    it('names plan-linear-issue nowhere in the repository', () => {
-        // Assembled from segments so this file never matches the needle it greps for.
-        const needle = ['plan', 'linear', 'issue'].join('-');
+    // Assembled from segments so this file never matches the needle it greps for — the title
+    // included.
+    const old = ['plan', 'linear', 'issue'].join('-');
+    it(`names ${old} nowhere in the repository`, () => {
+        const needle = old;
         const out = spawnSync('git', ['grep', '-I', '-l', '--', needle], {
             cwd: fileURLToPath(new URL('../..', import.meta.url)),
             encoding: 'utf8',

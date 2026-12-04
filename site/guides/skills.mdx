@@ -52,14 +52,14 @@ claude plugin install dev-toolkit@bellows-ai
 Invoke `/dev-toolkit:fix <issue>` to fix an issue end to end, `/dev-toolkit:github-review-fix [PR]`
 to address a pull request's unanswered line-level review comments — one commit, a threaded reply
 per comment — `/dev-toolkit:pr-land` to take a pushed pull request to landable: wait for CI,
-fix red checks, answer the review, `/dev-toolkit:plan-linear-issue <idea-or-issue>` to research an
-idea or a Linear issue into an executable spec and publish it to Linear, and
-`/dev-toolkit:spec-fix <issue-or-file>` to execute a plan-linear-issue spec literally, task by
+fix red checks, answer the review, `/dev-toolkit:plan-issue <idea-or-issue>` to research an
+idea or an issue into an executable spec and publish it to the issue's tracker, and
+`/dev-toolkit:spec-fix <issue-or-file>` to execute a plan-issue spec literally, task by
 task: the failing test first, one commit per task, and a stop the moment the code and the spec
 disagree. A repository can add `.claude/dev-toolkit.md` to name
 its own test, lint and slow commands, and the skills follow those instead of guessing them. An
-`Issue tracker: jira` or `Issue tracker: linear` line there also routes a bare issue key — one
-that could belong to either tracker — so the skills never have to ask twice.
+`Issue tracker: github`, `Issue tracker: jira` or `Issue tracker: linear` line there also routes a
+bare issue key (a key can only be Jira's or Linear's), so the skills never have to ask twice.
 
 The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
 `linear` for Linear issues, `acli` for Jira issues and `jq` on your `PATH`. A skill stops and tells

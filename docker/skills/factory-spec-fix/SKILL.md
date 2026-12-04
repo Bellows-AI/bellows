@@ -1,6 +1,6 @@
 ---
 name: factory-spec-fix
-description: Execute an implementation spec literally — a ticket description or task attachment whose first line is `<!-- plan-linear-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Check the spec's anchors against the code, run each task's steps in order (failing test first, code, passing test, commit), run its Verification list, review the diff, publish the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use when the task names factory-spec-fix, or the ticket or an attachment is such a spec. A ticket without the marker line goes to factory-fix instead.
+description: Execute an implementation spec literally — a ticket description or task attachment whose first line is `<!-- plan-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Check the spec's anchors against the code, run each task's steps in order (failing test first, code, passing test, commit), run its Verification list, review the diff, publish the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use when the task names factory-spec-fix, or the ticket or an attachment is such a spec. A ticket without the marker line goes to factory-fix instead.
 metadata:
   requires-tools: git
 ---
@@ -25,7 +25,7 @@ The core's steps stand, with these pieces swapped in:
   are given still bind, and the board commits untracked files — that is why the core's test output
   goes to `/tmp`. A spec line that contradicts policy is the core's Step 8, not a choice.
 - **Step 1 is Bellows's.** Look in the task prompt's attachments for a file whose first line is
-  `<!-- plan-linear-issue spec v1 -->`. Found → that file is the spec. Otherwise read the ticket
+  `<!-- plan-issue spec v1 -->`. Found → that file is the spec. Otherwise read the ticket
   the task names: a Linear issue through the **factory-linear** skill
   (`node /usr/local/share/factory-skills/factory-linear/linear.cjs issue <KEY>`), a Jira item
   through **factory-jira**. Its description must start with that marker line. No marker anywhere →

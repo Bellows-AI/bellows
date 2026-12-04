@@ -597,10 +597,10 @@ describe('detect.sh --target', () => {
     };
 
     it.each([
-        ['github', '0', '1', '1', 'gh auth status'],
-        ['linear', '1', '0', '1', 'whoami'],
-        ['jira', '1', '1', '0', 'acli jira auth status'],
-    ])('the one logged-in CLI of three decides: %s', (tracker, ghExit, linearExit, acliExit, probe) => {
+        ['github', ['0', '1', '1'], 'gh auth status'],
+        ['linear', ['1', '0', '1'], 'whoami'],
+        ['jira', ['1', '1', '0'], 'acli jira auth status'],
+    ])('the one logged-in CLI of three decides: %s', (tracker, [ghExit, linearExit, acliExit], probe) => {
         const ws = targeted(ghExit, linearExit, acliExit);
         const out = run(DETECT, ['--target'], ws.vars, gitRepo());
         expect(out.status, out.stderr).toBe(0);
@@ -1842,7 +1842,13 @@ describe('linear publish.sh', () => {
                 status: 5,
                 stderr: 'could not read issue',
             },
-            { why: 'no such issue', api: '{"data":{"issue":null}}', apiExit: '0', status: 3, stderr: 'issue not found' },
+            {
+                why: 'no such issue',
+                api: '{"data":{"issue":null}}',
+                apiExit: '0',
+                status: 3,
+                stderr: 'issue not found',
+            },
         ]) {
             const ws = workspace(api, '', { TK_LINEAR_API_EXIT: apiExit });
             const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
@@ -1885,10 +1891,7 @@ describe('linear publish.sh', () => {
             '{"data":{"commentCreate":{"success":false}}}',
             '{"data":{"commentCreate":{"success":{}}}}',
         ]) {
-            const ws = workspace(
-                '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
-                mutate
-            );
+            const ws = workspace('{"data":{"issue":{"id":"issue-1","description":"the old description"}}}', mutate);
             const out = run(PUBLISH, ['update', 'ABC-1', ws.spec], ws.vars);
             expect(out.status, `${mutate}: ${out.stderr}`).toBe(5);
             expect(out.stderr, mutate).toContain('could not preserve the old description');
@@ -1975,10 +1978,10 @@ describe('github publish.sh', () => {
                 'echo "$*" >> "$TK_GH_LOG"',
                 'if [ "$1 $2" = "issue view" ]; then',
                 '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
-                "        printf '%s' \"$TK_GH_VIEW_RAW\"",
+                '        printf \'%s\' "$TK_GH_VIEW_RAW"',
                 '        exit ${TK_GH_VIEW_EXIT:-0}',
                 '    fi',
-                "    jq -c '.' \"$TK_GH_STATE\"",
+                '    jq -c \'.\' "$TK_GH_STATE"',
                 '    exit ${TK_GH_VIEW_EXIT:-0}',
                 'fi',
                 'prev=',
@@ -1992,16 +1995,16 @@ describe('github publish.sh', () => {
                 'if [ "$1 $2" = "issue create" ]; then',
                 '    if [ "${TK_GH_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
                 '        tmp="$(mktemp)"',
-                "        jq --arg t \"$title\" --rawfile b \"$file\" '.title = $t | .body = $b | .number = (.number // 7) | .url = (.url // \"https://github.com/example/repo/issues/7\")' \"$TK_GH_STATE\" >\"$tmp\" && mv \"$tmp\" \"$TK_GH_STATE\"",
+                '        jq --arg t "$title" --rawfile b "$file" \'.title = $t | .body = $b | .number = (.number // 7) | .url = (.url // "https://github.com/example/repo/issues/7")\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
                 '        rm -f "$tmp"',
                 '    fi',
-                "    printf '%s\\n' \"${TK_GH_CREATE_OUT:-https://github.com/example/repo/issues/7}\"",
+                '    printf \'%s\\n\' "${TK_GH_CREATE_OUT:-https://github.com/example/repo/issues/7}"',
                 '    exit ${TK_GH_CREATE_EXIT:-0}',
                 'fi',
                 'if [ "$1 $2" = "issue comment" ]; then',
                 '    if [ "${TK_GH_COMMENT_EXIT:-0}" -eq 0 ] && [ -z "${TK_GH_COMMENT_SILENT:-}" ] && [ -n "$file" ]; then',
                 '        tmp="$(mktemp)"',
-                "        jq --rawfile b \"$file\" '.comments = ((.comments // []) + [{author: {login: \"preserver\"}, createdAt: \"2026-01-01T00:00:00.000Z\", body: $b}])' \"$TK_GH_STATE\" >\"$tmp\" && mv \"$tmp\" \"$TK_GH_STATE\"",
+                '        jq --rawfile b "$file" \'.comments = ((.comments // []) + [{author: {login: "preserver"}, createdAt: "2026-01-01T00:00:00.000Z", body: $b}])\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
                 '        rm -f "$tmp"',
                 '    fi',
                 '    exit ${TK_GH_COMMENT_EXIT:-0}',
@@ -2009,7 +2012,7 @@ describe('github publish.sh', () => {
                 'if [ "$1 $2" = "issue edit" ]; then',
                 '    if [ "${TK_GH_EDIT_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
                 '        tmp="$(mktemp)"',
-                "        jq --arg t \"$title\" --rawfile b \"$file\" --arg d \"${TK_GH_EDIT_DELTA:-}\" '.body = ($b + $d) | .title = (if $t == \"\" then .title else $t end)' \"$TK_GH_STATE\" >\"$tmp\" && mv \"$tmp\" \"$TK_GH_STATE\"",
+                '        jq --arg t "$title" --rawfile b "$file" --arg d "${TK_GH_EDIT_DELTA:-}" \'.body = ($b + $d) | .title = (if $t == "" then .title else $t end)\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
                 '        rm -f "$tmp"',
                 '    fi',
                 '    exit ${TK_GH_EDIT_EXIT:-0}',
@@ -2177,11 +2180,12 @@ describe('github publish.sh', () => {
             );
             const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
             expect(out.status, `${label}: ${out.stderr}`).toBe(5);
-            expect(out.stderr, label).toContain(
-                'could not preserve the old description; description left unchanged'
-            );
+            expect(out.stderr, label).toContain('could not preserve the old description; description left unchanged');
             expect(stateOf(ws.state).body, label).toBe('the old description');
-            expect(calls(ws.log).some((call) => call.startsWith('issue edit')), label).toBe(false);
+            expect(
+                calls(ws.log).some((call) => call.startsWith('issue edit')),
+                label
+            ).toBe(false);
         }
     });
 
@@ -2193,12 +2197,15 @@ describe('github publish.sh', () => {
         ['a number that is not a number', '{"number":"7","body":"x","url":"u"}', ''],
         ['an answer without a body', '{"number":7,"url":"u"}', ''],
     ])('treats %s as an unreadable answer, exit 5', (_label, raw, viewExit) => {
-        const ws = workspace({ number: 7, body: 'old', url: GH_URL }, { TK_GH_VIEW_RAW: raw, TK_GH_VIEW_EXIT: viewExit });
+        const ws = workspace(
+            { number: 7, body: 'old', url: GH_URL },
+            { TK_GH_VIEW_RAW: raw, TK_GH_VIEW_EXIT: viewExit }
+        );
         const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
         expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
-        expect(
-            calls(ws.log).some((call) => call.startsWith('issue comment') || call.startsWith('issue edit'))
-        ).toBe(false);
+        expect(calls(ws.log).some((call) => call.startsWith('issue comment') || call.startsWith('issue edit'))).toBe(
+            false
+        );
     });
 
     it('answers a confirmed missing issue with exit 3', () => {

@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub, Linear or Jira), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-linear-issue spec goes to /dev-toolkit:spec-fix instead.
+description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub, Linear or Jira), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-issue spec goes to /dev-toolkit:spec-fix instead.
 metadata:
   requires-tools: git
 ---
@@ -41,7 +41,7 @@ Two blocks plug into the phases below; a skill that wraps this one names its own
   one spelling every backend shares; `RAW_STATE` is the tracker's own, for reports only; labels,
   the `parent` (read its body as the context the issue sits in), `children` and every comment,
   oldest first, arrive in the same shape whatever tracker answered. `SPEC=yes`: the body is a
-  plan-linear-issue spec — say so and hand the issue to `/dev-toolkit:spec-fix` instead of
+  plan-issue spec — say so and hand the issue to `/dev-toolkit:spec-fix` instead of
   planning from it. Use the printed values verbatim — never derive them yourself.
   - Every non-zero exit is a STOP, and the tracker's README names each remedy: 4 the tool is
     missing or not logged in, 3 the issue does not exist, 2 bad usage, anything else a failed or
