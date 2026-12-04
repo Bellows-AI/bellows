@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -475,5 +484,30 @@ describe('publish-spec.sh lookups', () => {
         expect(good.status, good.stderr).toBe(0);
         expect(good.stdout).toContain('REF=ABC-1');
         expect(good.stdout).toContain('URL=https://linear.app/example');
+    });
+});
+
+describe('the plan-linear-issue skill text', () => {
+    const walk = (dir: string): string[] => {
+        const out: string[] = [];
+        for (const entry of readdirSync(dir)) {
+            const path = join(dir, entry);
+            if (statSync(path).isDirectory()) out.push(...walk(path));
+            else out.push(path);
+        }
+        return out;
+    };
+    const skill = readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
+
+    it('hands the spec to /dev-toolkit:spec-fix in the description and Step 8, never fix-linear-issue', () => {
+        expect(skill).toMatch(/^description:.*\/dev-toolkit:spec-fix/m);
+        expect(skill).toContain('next command: `/dev-toolkit:spec-fix <REF>`');
+        expect(skill).not.toContain('fix-linear-issue');
+    });
+
+    it('defaults the team to the user, the single listed team, or a question — never a workspace key', () => {
+        expect(skill).toContain('`linear team list`');
+        expect(skill).not.toMatch(/TEAM=`[A-Z]+`/);
+        for (const file of walk(SKILL)) expect(readFileSync(file, 'utf8'), file).not.toContain('ENG-');
     });
 });

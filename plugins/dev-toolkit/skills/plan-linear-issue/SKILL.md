@@ -1,6 +1,6 @@
 ---
 name: plan-linear-issue
-description: Plan a change into a Linear issue whose description is a near-deterministic, OpenSpec-shaped spec (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks with verified anchors, exact commands and expected outcomes) that a cheap executor model can follow literally. Takes a free-text idea (creates a new issue) or an existing key (rewrites its description, the old text preserved as a comment). Lints the spec with a shipped script, runs one Codex executability review, then publishes through the linear CLI. fix-linear-issue picks such a spec up as its plan. Needs `linear` logged in, `jq`, `node`; `codex` optional. Trigger phrases: "/plan-linear-issue", "plan linear issue", "spec this out in Linear", "write a spec for ENG-12", "plan ENG-12 for a cheap model".
+description: Plan a change into a Linear issue whose description is a near-deterministic, OpenSpec-shaped spec (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks with verified anchors, exact commands and expected outcomes) that a cheap executor model can follow literally. Takes a free-text idea (creates a new issue) or an existing key (rewrites its description, the old text preserved as a comment). Lints the spec with a shipped script, runs one Codex executability review, then publishes through the linear CLI. `/dev-toolkit:spec-fix` executes such a spec. Needs `linear` logged in, `jq`, `node`; `codex` optional. Trigger phrases: "/plan-linear-issue", "plan linear issue", "spec this out in Linear", "write a spec for ABC-12", "plan ABC-12 for a cheap model".
 ---
 
 # Plan a Linear issue as an executable spec
@@ -25,8 +25,9 @@ writes are scratchpad files, one read-only base checkout (Step 1) and the Linear
      STOP "no such issue", 4 → STOP login, other non-zero → STOP with its stderr). STATE `completed`
      or `canceled` → STOP and ask whether to plan a closed issue. The request is the issue's title,
      description, every comment and the parent's description.
-   - Otherwise → MODE=create, TEAM=`ENG` unless the user named another team. The request is the
-     argument text.
+   - Otherwise → MODE=create. TEAM is the team the user named; else the only team `linear team list`
+     returns; else ask the user once (one question, part of Step 3's batch when one is coming). The
+     request is the argument text.
    - Empty argument → ask the user for the idea (one question) and continue as MODE=create.
 4. Write the request verbatim to REQUEST=`<scratchpad>/request-<slug>.md` (slug: REF lowercased, or
    3–5 words of the idea in kebab-case). Every later check compares against this file.
@@ -142,12 +143,15 @@ Exit 2 → you passed wrong arguments; fix the call.
 Reply under 150 words: REF + URL, the title, task count, requirement/scenario count, decisions taken
 by default, kept warnings with reasons, the review verdict and who gave it (Codex, or the subagent fallback with the reason), the base
 branch, and the
-next command: `/fix-linear-issue <REF>`.
+next command: `/dev-toolkit:spec-fix <REF>`.
 
 ## Rules
 
-- The repo may be public: the spec is anonymized like any issue body (no customer, deployment,
-  hostname, person, task id).
+- Anonymize the spec the way the repository's own rules (AGENTS.md / CLAUDE.md) say to anonymize
+  issues. When those rules say the repository is public, or say nothing and the repository is
+  public (`gh repo view --json visibility` answers PUBLIC), the spec carries no customer,
+  deployment, hostname, person or task id. A failed `gh` read counts as public: an unconfirmed
+  read never relaxes a rule.
 - No shortcuts in the spec: no skipped or disabled tests, no hardcoded values to make a test pass,
   no "temporary" code. A request that needs one → ask the user first.
 - No speculative scope: nothing the request did not ask for, except what the repo's rules require

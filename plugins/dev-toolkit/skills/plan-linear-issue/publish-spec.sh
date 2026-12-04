@@ -3,7 +3,7 @@
 #
 #   sh publish-spec.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]
 #   sh publish-spec.sh update <REF> <spec-file> [<title>]
-#   REF=ENG-12
+#   REF=ABC-12
 #   URL=https://linear.app/...
 #
 # update first preserves the old description as a comment (unless it is empty or already a spec),
