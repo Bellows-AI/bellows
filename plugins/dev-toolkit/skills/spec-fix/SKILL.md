@@ -1,5 +1,6 @@
 ---
 name: spec-fix
+description: Execute an implementation spec literally — an issue (Linear or GitHub) or a file whose first line is `<!-- plan-linear-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Checks the spec's anchors in a worktree at the spec's base branch, runs each task's steps in order (failing test first, code, passing test, commit), runs its Verification list, reviews the diff and opens the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use for "/dev-toolkit:spec-fix", "execute this spec", or an issue written by plan-linear-issue. An issue without the marker line goes to /dev-toolkit:fix instead.
 metadata:
   requires-tools: git
 ---
