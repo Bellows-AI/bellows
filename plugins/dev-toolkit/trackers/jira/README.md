@@ -13,7 +13,14 @@ on GitHub; only the issue lives in Jira, reached through the `acli` CLI.
   node titled "Spec (plan-issue v1)" — when `yes`, the fetched body is the spec's text, byte for
   byte. Exit 4: `acli`, `jq` or `node` missing, or not logged in → STOP: tell the user to run
   `acli jira auth login`.
-- **Publish a spec**: not available yet — publish through the Linear or GitHub tracker instead.
+- **Publish a spec**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/publish.sh create <PROJECT-KEY>
+  "<title>" <spec-file> [<parent-KEY>]` creates the issue; `sh .../trackers/jira/publish.sh
+  update <KEY-or-URL> <spec-file> ["<title>"]` rewrites one, preserving the old description as a
+  comment (unless it is empty or already a spec). The description is an ADF document: the marker
+  line, the Why section as paragraphs, and the whole spec byte for byte in one markdown code
+  block inside an expand node titled "Spec (plan-issue v1)". It prints `REF=` and `URL=` after a
+  read-back confirms the write. Exit 2 usage, 3 the issue confirmed not found, 4 `acli`/`jq`/
+  `node` missing or not logged in, 5 an unconfirmed answer.
 - **Close line**: `Fixes <REF>` — Jira's GitHub integration closes the issue when the PR merges.
 - **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/followup.sh <REF> "<title>" <that file>`. It creates a

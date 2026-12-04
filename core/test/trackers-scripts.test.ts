@@ -224,7 +224,7 @@ const acliStateFake = (path: string) => {
             '    exit ${TK_ACLI_VIEW_EXIT:-0}',
             'fi',
             'if [ "$1 $2 $3" = "jira workitem create" ]; then',
-            '    if [ "${TK_ACLI_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$dfile" ] && [ -z "${TK_ACLI_CREATE_OUT:-}" ]; then',
+            '    if [ "${TK_ACLI_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$dfile" ] && [ -z "${TK_ACLI_CREATE_OUT+Y}" ]; then',
             '        tmp="$(mktemp)"',
             '        jq --arg project "$project" --arg summary "$summary" --arg parent "$parent" --rawfile desc "$dfile" \'',
             '            . as $root | .next as $n | .next = ($n + 1)',
