@@ -25,14 +25,19 @@ const inline = (nodes) =>
             }
             if (node.type === 'inlineCard') return node.attrs?.url ?? '';
             if (node.type === 'mention') {
-                const name = node.attrs?.text ?? node.attrs?.id ?? '';
+                const name = String(node.attrs?.text ?? node.attrs?.id ?? '');
                 // A real mention's text already starts with @; the fallback does not.
                 return name.startsWith('@') ? name : name ? `@${name}` : '';
             }
             if (node.type === 'emoji') return node.attrs?.text ?? node.attrs?.shortName ?? '';
             if (node.type === 'date') {
+                // ADF carries the timestamp as a string of epoch milliseconds; a number is
+                // accepted too, and an unparsable value renders raw rather than vanishing.
                 const ts = node.attrs?.timestamp;
-                return typeof ts === 'number' ? new Date(ts).toISOString() : '';
+                const ms = Number(ts);
+                return ts !== null && ts !== undefined && ts !== '' && Number.isFinite(ms)
+                    ? new Date(ms).toISOString()
+                    : (ts ?? '');
             }
             if (node.type === 'status') return node.attrs?.text ?? '';
             if (node.type === 'media') return '[attachment]';

@@ -959,11 +959,21 @@ describe('jira adf.mjs', () => {
                     adfText(' '),
                     { type: 'emoji', attrs: { id: 'e2', shortName: ':tada:' } },
                     adfText(' on '),
-                    { type: 'date', attrs: { timestamp: 1735689600000 } },
+                    { type: 'date', attrs: { timestamp: '1735689600000' } },
                     adfText(' '),
                     { type: 'status', attrs: { text: 'In Progress', color: 'blue' } },
                     adfText(' '),
                     { type: 'media', attrs: { id: 'm1', collection: 'c', type: 'file' } },
+                ],
+            },
+            {
+                // One numeric row beside the real string shape, and an unparsable value that
+                // renders raw rather than vanishing.
+                type: 'paragraph',
+                content: [
+                    { type: 'date', attrs: { timestamp: 1735689600000 } },
+                    adfText(' '),
+                    { type: 'date', attrs: { timestamp: 'sometime soon' } },
                 ],
             },
             {
@@ -999,6 +1009,8 @@ describe('jira adf.mjs', () => {
                 'The list endpoint crashes; see [the report](https://example.test/report) from @Ada.\n' +
                 '\n' +
                 'https://example.test/issue/99 filed by @Ada 😀 :tada: on 2025-01-01T00:00:00.000Z In Progress [attachment]\n' +
+                '\n' +
+                '2025-01-01T00:00:00.000Z sometime soon\n' +
                 '\n' +
                 '- open the list\n- add a note\n' +
                 '\n' +
@@ -1196,7 +1208,7 @@ describe('jira fetch.sh', () => {
                     adfText(' '),
                     { type: 'emoji', attrs: { id: 'e2', shortName: ':tada:' } },
                     adfText(' on '),
-                    { type: 'date', attrs: { timestamp: 1735689600000 } },
+                    { type: 'date', attrs: { timestamp: '1735689600000' } },
                     adfText(' '),
                     { type: 'status', attrs: { text: 'In Progress', color: 'blue' } },
                     adfText(' '),
