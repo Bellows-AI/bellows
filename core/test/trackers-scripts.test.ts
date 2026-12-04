@@ -1964,7 +1964,7 @@ describe('jira publish.sh', () => {
         expect(out.stdout).toContain(`URL=https://${SITE}/browse/ABC-7`);
         const fields = (
             JSON.parse(readFileSync(ws.state, 'utf8')) as {
-                issues: Record<string, { fields: Record<string, unknown> }>;
+                issues: { 'ABC-7': { fields: Record<string, unknown> } };
             }
         ).issues['ABC-7'].fields;
         // The description is the spec ADF; the summary is untouched without a title.
@@ -1989,7 +1989,7 @@ describe('jira publish.sh', () => {
         const out = run(PUBLISH, ['update', 'ABC-7', ws.spec, 'New title'], ws.vars);
         expect(out.status, out.stderr).toBe(0);
         const fields = (
-            JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: { summary: string } }> }
+            JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: { 'ABC-7': { fields: { summary: string } } } }
         ).issues['ABC-7'].fields;
         expect(fields.summary).toBe('New title');
         const edit = calls(ws.log).find((call) => call.includes('workitem edit'));
@@ -2036,7 +2036,7 @@ describe('jira publish.sh', () => {
             expect(out.stderr, label).toContain('could not preserve the old description; description left unchanged');
             const fields = (
                 JSON.parse(readFileSync(ws.state, 'utf8')) as {
-                    issues: Record<string, { fields: Record<string, unknown> }>;
+                    issues: { 'ABC-7': { fields: Record<string, unknown> } };
                 }
             ).issues['ABC-7'].fields;
             expect(fields.description, label).toEqual(old);
