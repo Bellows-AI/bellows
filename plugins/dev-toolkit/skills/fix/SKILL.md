@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub or Linear), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-linear-issue spec goes to /dev-toolkit:spec-fix instead.
+description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub, Linear or Jira), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-linear-issue spec goes to /dev-toolkit:spec-fix instead.
 metadata:
   requires-tools: git
 ---
@@ -24,14 +24,18 @@ main checkout.
 Two blocks plug into the phases below; a skill that wraps this one names its own.
 
 - **Issue source** — `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh <argument>` names the tracker:
-  `TRACKER=github` or `TRACKER=linear` (exit 2 → STOP: the argument names no issue this plugin
-  serves). The tracker's README — `${CLAUDE_PLUGIN_ROOT}/trackers/github/README.md` or
-  `${CLAUDE_PLUGIN_ROOT}/trackers/linear/README.md` — defines the slots this skill calls by name:
-  the argument it takes, REF (how prose, briefs and the PR name the issue), `<N>` (the tag every
-  name below carries: worktree, branch, `fix<N>` resources, CLEANUP), **Fetch**, **Close line**,
-  **File a follow-up**, **After the PR**. **Fetch** runs
-  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>` or
-  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>`: it prints `REF=`,
+  `TRACKER=github`, `TRACKER=linear` or `TRACKER=jira` (exit 2 → STOP: the argument names no issue
+  this plugin serves. A bare KEY-n that could belong to Linear or Jira is ambiguous — detect's
+  exit 6 → ask the user once which tracker it is, or record the answer in the repository overlay
+  `.claude/dev-toolkit.md` as `Issue tracker: jira` or `Issue tracker: linear` so the next run need
+  not ask). The tracker's README — `${CLAUDE_PLUGIN_ROOT}/trackers/github/README.md`,
+  `${CLAUDE_PLUGIN_ROOT}/trackers/linear/README.md` or `${CLAUDE_PLUGIN_ROOT}/trackers/jira/README.md`
+  — defines the slots this skill calls by name: the argument it takes, REF (how prose, briefs and
+  the PR name the issue), `<N>` (the tag every name below carries: worktree, branch, `fix<N>`
+  resources, CLEANUP), **Fetch**, **Close line**, **File a follow-up**, **After the PR**. **Fetch**
+  runs `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>`,
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>` or
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh <argument> <scratchpad>`: it prints `REF=`,
   `N=`, `STATE=`, `RAW_STATE=`, `FILE=` and `SPEC=` lines (Linear adds `TEAM=`) and writes the
   issue, full detail, to FILE in one normalized JSON shape — `STATE` is `open` or `closed`, the
   one spelling every backend shares; `RAW_STATE` is the tracker's own, for reports only; labels,
@@ -44,7 +48,8 @@ Two blocks plug into the phases below; a skill that wraps this one names its own
     unreadable answer — report the script's stderr — never retry with a different command,
     never continue on a guessed issue. A failed or unreadable fetch is never an empty issue.
   - **File a follow-up** runs `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/followup.sh <REF> "<title>"
-    <body-file>` or `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>"
+    <body-file>`, `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>"
+    <body-file>` or `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/followup.sh <REF> "<title>"
     <body-file>`; the tracker's README spells what it creates and what to record when it fails.
 - **Reviewer** — `review-codex.md` when `command -v codex && codex login status` exits 0, else the
   `dev-toolkit:reviewer` agent of Phase 4. A review block

@@ -57,11 +57,13 @@ idea or a Linear issue into an executable spec and publish it to Linear, and
 `/dev-toolkit:spec-fix <issue-or-file>` to execute a plan-linear-issue spec literally, task by
 task: the failing test first, one commit per task, and a stop the moment the code and the spec
 disagree. A repository can add `.claude/dev-toolkit.md` to name
-its own test, lint and slow commands, and the skills follow those instead of guessing them.
+its own test, lint and slow commands, and the skills follow those instead of guessing them. An
+`Issue tracker: jira` or `Issue tracker: linear` line there also routes a bare issue key — one
+that could belong to either tracker — so the skills never have to ask twice.
 
 The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
-`linear` for Linear issues and `jq` on your `PATH`. A skill stops and tells you what to fix rather
-than guessing when a tool is missing or an answer cannot be read.
+`linear` for Linear issues, `acli` for Jira issues and `jq` on your `PATH`. A skill stops and tells
+you what to fix rather than guessing when a tool is missing or an answer cannot be read.
 
 ## Add a skill to your repository
 
