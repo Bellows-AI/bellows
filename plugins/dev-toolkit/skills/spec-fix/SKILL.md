@@ -38,19 +38,18 @@ a spec file. Whatever it names must start with the marker line
 1. **A path**: read the file; its first line is the marker → that file is the spec. A failed read
    is a STOP, never "no spec → use fix". No marker on a successful read → this skill does not
    apply: say so and use **`/dev-toolkit:fix`**.
-2. **A Linear key**: run
-   `sh ${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh <KEY-or-URL> <scratchpad>`.
-   `SPEC=yes` says the description is a spec → proceed with the `FILE=` it printed. A non-zero exit
-   is a failed read: STOP and report the script's stderr, never "no spec → use fix". `SPEC=no` on a
-   successful read → say so and use **`/dev-toolkit:fix`**.
-3. **A GitHub issue**: `gh issue view <url-or-number> --json body,comments`. A failed `gh` call is
-   a failed read: STOP and report it, never "no spec → use fix". The body's first line is the
-   marker → the issue is the spec; without it, say so and use **`/dev-toolkit:fix`**.
-4. Copy the spec to `/tmp/spec.md` and read it whole once.
-5. Read the ticket's comments — the fetch script's `FILE=` JSON carries every comment, oldest
-   first, and the GitHub fetch above returned them. A comment that changes a requirement, a
-   decision or the scope → stop (Step 8). A comment headed "Description before the spec" is
-   history; ignore it.
+2. **An issue**: run
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh <argument>` — the `TRACKER=` it prints names the
+   backend, and **Fetch** is
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>` or
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>`. It prints `REF=`,
+   `FILE=` and `SPEC=`. A non-zero exit is a failed read: STOP and report the script's stderr,
+   never "no spec → use fix". `SPEC=yes` on a successful read → proceed with the `FILE=` it
+   printed; `SPEC=no` → say so and use **`/dev-toolkit:fix`**.
+3. Copy the spec to `/tmp/spec.md` and read it whole once.
+4. Read the ticket's comments — the fetch script's `FILE=` JSON carries every comment, oldest
+   first, whichever tracker answered. A comment that changes a requirement, a decision or the
+   scope → stop (Step 8). A comment headed "Description before the spec" is history; ignore it.
 
 ## Step 2 — Worktree
 

@@ -86,15 +86,19 @@ describe('skill helper scripts reach the tool uid', () => {
 
     it('the fix skill names its helpers under ${CLAUDE_PLUGIN_ROOT}, never the skill directory', () => {
         const skill = read('plugins/dev-toolkit/skills/fix/SKILL.md');
-        for (const helper of [
-            'scripts/heavy.sh',
-            'scripts/cleanup.sh',
-            'sources/github.md',
-            'sources/linear.md',
-            'sources/fetch-linear-issue.sh',
-            'sources/file-linear-followup.sh',
-        ]) {
+        for (const helper of ['scripts/heavy.sh', 'scripts/cleanup.sh', 'review-codex.md']) {
             expect(skill, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/skills/fix/${helper}`);
+        }
+        for (const helper of [
+            'trackers/detect.sh',
+            'trackers/github/fetch.sh',
+            'trackers/github/followup.sh',
+            'trackers/github/README.md',
+            'trackers/linear/fetch.sh',
+            'trackers/linear/followup.sh',
+            'trackers/linear/README.md',
+        ]) {
+            expect(skill, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/${helper}`);
         }
         expect(skill).not.toMatch(/<this skill directory>|next to this file/);
     });

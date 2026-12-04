@@ -110,24 +110,37 @@ describe('the fix skills', () => {
 
     it('plug an issue source and a reviewer into one workflow', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
-        const github = readFileSync(join(skill, 'sources/github.md'), 'utf8');
+        const github = readFileSync(
+            new URL('../../plugins/dev-toolkit/trackers/github/README.md', import.meta.url),
+            'utf8'
+        );
+        const linear = readFileSync(
+            new URL('../../plugins/dev-toolkit/trackers/linear/README.md', import.meta.url),
+            'utf8'
+        );
         for (const step of ['**Fetch**', '**Close line**', '**File a follow-up**', '**After the PR**']) {
             expect(fix).toContain(step);
             expect(github).toContain(step);
+            expect(linear).toContain(step);
         }
         expect(github).toContain('`Fixes #<N>`');
-        expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/github.md`');
+        expect(linear).toContain('`Fixes <REF>`');
+        for (const tracker of ['github', 'linear']) {
+            expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/README.md`');
+            expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/fetch.sh');
+            expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/followup.sh');
+        }
+        expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh');
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`');
     });
 
     it('hand a spec-shaped issue to spec-fix instead of planning it', () => {
-        const linear = readFileSync(join(skill, 'sources/linear.md'), 'utf8');
-        const github = readFileSync(join(skill, 'sources/github.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         // SPEC=yes is a routing verdict the fetch script already decided; fix never plans from a spec.
-        expect(linear).toContain('`/dev-toolkit:spec-fix`');
-        // GitHub has no fetch script: the body's first line is checked against the marker the linter enforces.
-        expect(github).toContain('`/dev-toolkit:spec-fix`');
-        expect(github).toContain('<!-- plan-linear-issue spec v1 -->');
+        expect(fix).toContain('`/dev-toolkit:spec-fix`');
+        // `STATE` is the one spelling every backend shares; the tracker's own only rides as RAW_STATE.
+        expect(fix).toContain('`STATE` is `open` or `closed`');
+        expect(fix).toContain('`RAW_STATE`');
     });
 
     it('iterate on the focused suite and run the full suite once, as the ship gate', () => {
