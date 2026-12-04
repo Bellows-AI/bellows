@@ -868,6 +868,15 @@ describe('github fetch.sh', () => {
         expect(tokens(out.stdout)).toMatchObject({ REF: '#12', N: '12' });
     });
 
+    it('hands a github url to gh verbatim, so gh reads the repo the url names', () => {
+        const ws = workspace(ghIssue('OPEN'));
+        const out = run(FETCH, ['https://github.com/other/repo/issues/12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(readFileSync(ws.log, 'utf8')).toContain('issue view https://github.com/other/repo/issues/12');
+        // The URL decides the record; fetch never narrows it with -R.
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('-R');
+    });
+
     it('answers a confirmed missing issue with exit 3', () => {
         const ws = workspace('gh: Could not resolve to an Issue with the number 99.', { TK_GH_VIEW_EXIT: '1' });
         const out = run(FETCH, ['99', ws.out], ws.vars);
@@ -935,8 +944,26 @@ describe('jira adf.mjs', () => {
                     adfText('The list endpoint crashes; see '),
                     adfText('the report', [{ type: 'link', attrs: { href: 'https://example.test/report' } }]),
                     adfText(' from '),
-                    { type: 'mention', attrs: { id: 'acc-1', text: 'Ada' } },
+                    { type: 'mention', attrs: { id: 'acc-1', text: '@Ada' } },
                     adfText('.'),
+                ],
+            },
+            {
+                type: 'paragraph',
+                content: [
+                    { type: 'inlineCard', attrs: { url: 'https://example.test/issue/99' } },
+                    adfText(' filed by '),
+                    { type: 'mention', attrs: { id: 'acc-2', text: 'Ada' } },
+                    adfText(' '),
+                    { type: 'emoji', attrs: { id: 'e1', shortName: ':grinning:', text: '😀' } },
+                    adfText(' '),
+                    { type: 'emoji', attrs: { id: 'e2', shortName: ':tada:' } },
+                    adfText(' on '),
+                    { type: 'date', attrs: { timestamp: 1735689600000 } },
+                    adfText(' '),
+                    { type: 'status', attrs: { text: 'In Progress', color: 'blue' } },
+                    adfText(' '),
+                    { type: 'media', attrs: { id: 'm1', collection: 'c', type: 'file' } },
                 ],
             },
             {
@@ -955,7 +982,14 @@ describe('jira adf.mjs', () => {
             },
             { type: 'codeBlock', content: [adfText('GET /notes\n500')] },
             { type: 'paragraph', content: [adfText('line one'), { type: 'hardBreak' }, adfText('line two')] },
-            { type: 'panel', content: [adfParagraph(adfText('kept text'))] }
+            { type: 'panel', content: [adfParagraph(adfText('kept text'))] },
+            { type: 'blockCard', attrs: { url: 'https://example.test/board' } },
+            { type: 'embedCard', attrs: { url: 'https://example.test/frame' } },
+            {
+                type: 'mediaSingle',
+                attrs: { layout: 'center' },
+                content: [{ type: 'media', attrs: { id: 'm2', collection: 'c', type: 'file' } }],
+            }
         );
         const out = adf('text', doc);
         expect(out.status, out.stderr).toBe(0);
@@ -963,6 +997,8 @@ describe('jira adf.mjs', () => {
             '## Why\n' +
                 '\n' +
                 'The list endpoint crashes; see [the report](https://example.test/report) from @Ada.\n' +
+                '\n' +
+                'https://example.test/issue/99 filed by @Ada 😀 :tada: on 2025-01-01T00:00:00.000Z In Progress [attachment]\n' +
                 '\n' +
                 '- open the list\n- add a note\n' +
                 '\n' +
@@ -972,7 +1008,13 @@ describe('jira adf.mjs', () => {
                 '\n' +
                 'line one\nline two\n' +
                 '\n' +
-                'kept text'
+                'kept text\n' +
+                '\n' +
+                'https://example.test/board\n' +
+                '\n' +
+                'https://example.test/frame\n' +
+                '\n' +
+                '[attachment]'
         );
     });
 
@@ -1096,6 +1138,27 @@ describe('jira fetch.sh', () => {
         expect(views(ws.log)).toHaveLength(1);
     });
 
+    it('fetches an atlassian url without a scheme, reading its host all the same', () => {
+        const ws = workspace({ 'ABC-12': jiraIssue({ parent: null, subtasks: [] }) });
+        const out = run(FETCH, ['example.atlassian.net/browse/ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ REF: 'ABC-12' });
+    });
+
+    it('refuses an atlassian url naming another site than the logged-in one, exit 4', () => {
+        const ws = workspace(
+            { 'ABC-12': jiraIssue({ parent: null, subtasks: [] }) },
+            { TK_ACLI_SITE: 'alpha.atlassian.net' }
+        );
+        const out = run(FETCH, ['https://beta.atlassian.net/browse/ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stdout).toBe(4);
+        expect(out.stderr).toContain(
+            'logged in to alpha.atlassian.net, the issue is on beta.atlassian.net: run acli jira auth login for that site'
+        );
+        // Nothing was fetched: the view would have answered with the wrong site's record.
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('workitem view');
+    });
+
     it('reports a done status category as STATE=closed', () => {
         const ws = workspace({
             'ABC-12': jiraIssue({
@@ -1118,8 +1181,26 @@ describe('jira fetch.sh', () => {
                     adfText('The list endpoint crashes; see '),
                     adfText('the report', [{ type: 'link', attrs: { href: 'https://example.test/report' } }]),
                     adfText(' from '),
-                    { type: 'mention', attrs: { id: 'acc-1', text: 'Ada' } },
+                    { type: 'mention', attrs: { id: 'acc-1', text: '@Ada' } },
                     adfText('.'),
+                ],
+            },
+            {
+                type: 'paragraph',
+                content: [
+                    { type: 'inlineCard', attrs: { url: 'https://example.test/issue/99' } },
+                    adfText(' filed by '),
+                    { type: 'mention', attrs: { id: 'acc-2', text: 'Ada' } },
+                    adfText(' '),
+                    { type: 'emoji', attrs: { id: 'e1', shortName: ':grinning:', text: '😀' } },
+                    adfText(' '),
+                    { type: 'emoji', attrs: { id: 'e2', shortName: ':tada:' } },
+                    adfText(' on '),
+                    { type: 'date', attrs: { timestamp: 1735689600000 } },
+                    adfText(' '),
+                    { type: 'status', attrs: { text: 'In Progress', color: 'blue' } },
+                    adfText(' '),
+                    { type: 'media', attrs: { id: 'm1', collection: 'c', type: 'file' } },
                 ],
             },
             { type: 'bulletList', content: [{ type: 'listItem', content: [adfParagraph(adfText('open the list'))] }] },
@@ -1129,7 +1210,31 @@ describe('jira fetch.sh', () => {
             { type: 'panel', content: [adfParagraph(adfText('kept text'))] }
         );
         const ws = workspace({
-            'ABC-12': jiraIssue({ description, parent: null, subtasks: [], comment: { comments: [], total: 0 } }),
+            'ABC-12': jiraIssue({
+                description,
+                parent: null,
+                subtasks: [],
+                comment: {
+                    comments: [
+                        {
+                            author: { displayName: 'Bob' },
+                            created: '2026-02-03T10:00:00.000+0000',
+                            body: adfDoc(
+                                { type: 'blockCard', attrs: { url: 'https://example.test/board' } },
+                                { type: 'embedCard', attrs: { url: 'https://example.test/frame' } },
+                                {
+                                    type: 'mediaSingle',
+                                    attrs: { layout: 'center' },
+                                    content: [{ type: 'media', attrs: { id: 'm2', type: 'file' } }],
+                                }
+                            ),
+                        },
+                    ],
+                    total: 1,
+                    maxResults: 1,
+                    startAt: 0,
+                },
+            }),
         });
         const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
         expect(out.status, out.stderr).toBe(0);
@@ -1138,6 +1243,8 @@ describe('jira fetch.sh', () => {
             '## Why\n' +
                 '\n' +
                 'The list endpoint crashes; see [the report](https://example.test/report) from @Ada.\n' +
+                '\n' +
+                'https://example.test/issue/99 filed by @Ada 😀 :tada: on 2025-01-01T00:00:00.000Z In Progress [attachment]\n' +
                 '\n' +
                 '- open the list\n' +
                 '\n' +
@@ -1149,6 +1256,14 @@ describe('jira fetch.sh', () => {
                 '\n' +
                 'kept text'
         );
+        // Content held in a node's attrs survives into a comment body too.
+        expect(issue.comments).toEqual([
+            {
+                author: 'Bob',
+                createdAt: '2026-02-03T10:00:00.000+0000',
+                body: 'https://example.test/board\n\nhttps://example.test/frame\n\n[attachment]',
+            },
+        ]);
     });
 
     it('takes SPEC=yes from the titled expand and reads the body from its code block byte for byte', () => {
