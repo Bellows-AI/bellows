@@ -1667,13 +1667,16 @@ describe('jira fetch.sh', () => {
         ['a missing description key', undefined, 'carries no description field'],
         ['a description that is not a doc', {}, 'carries a malformed description'],
         ['a doc without a content array', { type: 'doc' }, 'carries a malformed description'],
-    ])('treats %s as an unreadable answer, exit 5 — a missing field never reads as empty', (_label, description, message) => {
-        const ws = workspace({ 'ABC-12': jiraIssue({ description, parent: null, subtasks: [] }) });
-        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
-        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
-        expect(out.stderr, _label).toContain(message);
-        expect(existsSync(join(ws.out, 'issue-abc-12.json')), _label).toBe(false);
-    });
+    ])(
+        'treats %s as an unreadable answer, exit 5 — a missing field never reads as empty',
+        (_label, description, message) => {
+            const ws = workspace({ 'ABC-12': jiraIssue({ description, parent: null, subtasks: [] }) });
+            const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+            expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, _label).toContain(message);
+            expect(existsSync(join(ws.out, 'issue-abc-12.json')), _label).toBe(false);
+        }
+    );
 
     it.each([
         ['a missing description key', '{"key":"ABC-9","fields":{"summary":"Notes reliability"}}'],
@@ -2166,14 +2169,14 @@ describe('jira publish.sh', () => {
         ['a missing description key', 'absent'],
         ['a description that is not a doc', '{}'],
     ])('treats a first read answering with %s as unreadable on update, exit 5', (_label, raw) => {
-        const ws = workspace(
-            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7') } },
-            { TK_ACLI_VIEW_DESC: raw }
-        );
+        const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7') } }, { TK_ACLI_VIEW_DESC: raw });
         const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
         expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
         expect(out.stdout, _label).not.toContain('REF=');
-        expect(calls(ws.log).some((call) => call.includes('workitem edit')), _label).toBe(false);
+        expect(
+            calls(ws.log).some((call) => call.includes('workitem edit')),
+            _label
+        ).toBe(false);
     });
 
     it('answers a confirmed missing issue with exit 3', () => {
