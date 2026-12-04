@@ -3,7 +3,10 @@
 // no dependency. `node adf.mjs text` prints the converted text; `node adf.mjs spec` prints the
 // spec's code-block text and exits 0 only when the document holds an expand titled exactly
 // "Spec (plan-issue v1)" with exactly one child — a code block — whose first line is the spec
-// marker; otherwise it prints nothing and exits 1. Malformed JSON exits 2.
+// marker; otherwise it prints nothing and exits 1. Malformed JSON exits 2. `node adf.mjs build
+// <spec-file>` turns the tables: it prints the ADF document a publish writes — the marker line
+// as a paragraph, the spec's Why section as paragraphs, and the whole file byte for byte in one
+// markdown code block inside that titled expand.
 import { readFileSync } from 'node:fs';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
@@ -83,10 +86,64 @@ const text = (doc) =>
         .join('\n\n');
 
 const mode = process.argv[2];
-if (mode !== 'text' && mode !== 'spec') {
-    process.stderr.write('usage: node adf.mjs text|spec\n');
+if (mode !== 'text' && mode !== 'spec' && mode !== 'build') {
+    process.stderr.write('usage: node adf.mjs text|spec|build <spec-file>\n');
     process.exit(2);
 }
+
+if (mode === 'build') {
+    // The publish contract's description: the marker line as a paragraph, the Why section's
+    // blank-line-separated chunks as text-only paragraphs, and the file's bytes — read raw, no
+    // trimming — as the single code block of the titled expand. The code text cannot be empty:
+    // the caller's usage check requires the marker as the first line.
+    const file = process.argv[3];
+    let spec;
+    try {
+        if (!file) throw new Error('no file');
+        spec = readFileSync(file, 'utf8');
+    } catch {
+        process.stderr.write('usage: node adf.mjs build <spec-file>\n');
+        process.exit(2);
+    }
+    const lines = spec.split('\n');
+    const why = lines.findIndex((line) => line.trim() === '## Why');
+    const body = [];
+    if (why !== -1) {
+        for (let i = why + 1; i < lines.length; i += 1) {
+            if (lines[i].startsWith('## ')) break;
+            body.push(lines[i]);
+        }
+    }
+    const summary = body
+        .join('\n')
+        .split(/\n\s*\n/)
+        .map((chunk) => chunk.trim())
+        .filter((chunk) => chunk !== '');
+    const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+    process.stdout.write(
+        JSON.stringify({
+            type: 'doc',
+            version: 1,
+            content: [
+                paragraph(MARKER),
+                ...summary.map(paragraph),
+                {
+                    type: 'expand',
+                    attrs: { title: SPEC_TITLE },
+                    content: [
+                        {
+                            type: 'codeBlock',
+                            attrs: { language: 'markdown' },
+                            content: [{ type: 'text', text: spec }],
+                        },
+                    ],
+                },
+            ],
+        })
+    );
+    process.exit(0);
+}
+
 let doc;
 try {
     doc = JSON.parse(readFileSync(0, 'utf8'));

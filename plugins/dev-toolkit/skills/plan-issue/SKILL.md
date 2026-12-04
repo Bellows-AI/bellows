@@ -34,7 +34,10 @@ writes are scratchpad files, one read-only base checkout (Step 1) and the tracke
      and use its printed `TRACKER=`; its exit 6 → ask the user once which tracker (part of Step 3's
      batch when one is coming). The request is the argument text. TRACKER=linear: TEAM is the team
      the user named; else the only team `linear team list` returns; else ask the user once (one
-     question, part of Step 3's batch when one is coming).
+     question, part of Step 3's batch when one is coming). TRACKER=jira: PROJECT is the project
+     the user named; else the `Jira project: <KEY>` line in the repository's
+     `.claude/dev-toolkit.md` overlay; else ask the user once (one question, part of Step 3's
+     batch when one is coming).
    - Empty argument → ask the user for the idea (one question) and continue as MODE=create.
 4. Once TRACKER is known, check that tracker's tool login: `gh auth status` (github),
    `linear auth whoami --no-input` (linear) or `acli jira auth status` (jira). A failure → STOP:
@@ -153,7 +156,12 @@ Exit 2 → you passed wrong arguments; fix the call.
   `<issue>` is the original issue argument, the URL when one was given (the update keeps the
   original issue argument, never a `#n` rebuilt from the fetched `REF=`). It preserves the old
   description as a comment before replacing it.
-- TRACKER=jira → STOP: "Jira publish not available yet".
+- TRACKER=jira, MODE=create:
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/publish.sh create <PROJECT> "<title>" <SPEC> ["<parent KEY>"]`
+  — PROJECT is the one Step 0 resolved (the user named, the overlay's, or asked once).
+- TRACKER=jira, MODE=update:
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/publish.sh update <original issue argument> <SPEC> ["<new title>"]`.
+  It preserves the old description as a comment before replacing it.
 - Use the printed `REF=` and `URL=` verbatim. Exit 3 → STOP and report what was not found; 4 →
   STOP login; 5 → STOP with its stderr. Never retry with a different command, never fall back to
   the tracker's raw CLI.
