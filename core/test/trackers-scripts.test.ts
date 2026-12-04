@@ -596,7 +596,7 @@ describe('detect.sh --target', () => {
         };
     };
 
-    it.each([
+    it.each<[string, [string, string, string], string]>([
         ['github', ['0', '1', '1'], 'gh auth status'],
         ['linear', ['1', '0', '1'], 'whoami'],
         ['jira', ['1', '1', '0'], 'acli jira auth status'],
