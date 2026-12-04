@@ -9,8 +9,8 @@ The code and its PR stay on GitHub; only the issue lives in Linear.
   (the key in the branch name makes Linear link the PR), resources `fixeng-n-<what>`,
   `sh CLEANUP eng-n`.
 - **Fetch**: `sh FILES/sources/fetch-linear-issue.sh <argument> <scratchpad>`. It prints `REF=`, `N=`, `STATE=`,
-  `TEAM=`, `FILE=` and `SPEC=` lines (`SPEC=yes`: the description is a plan-linear-issue spec; say so and
-  plan from it as the issue body); FILE is `<scratchpad>/issue-<N>.json` with `description` (the body),
+  `TEAM=`, `FILE=` and `SPEC=` lines (`SPEC=yes`: the description is a plan-linear-issue spec — say so and
+  hand the issue to `/dev-toolkit:spec-fix` instead of planning from it); FILE is `<scratchpad>/issue-<N>.json` with `description` (the body),
   `state`, `labels`, `parent`, `children` and every comment, oldest first. Use those printed values
   verbatim — never derive them yourself.
   - Exit 4: `linear` or `jq` missing, or not logged in → STOP: tell the user to run
