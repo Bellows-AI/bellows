@@ -129,12 +129,14 @@ create)
         decl="$decl, \$parent: String!"
         set -- "$@" --variable "parent=$parent_id"
     fi
-    issue="$(api 'false' '.data.issueCreate.issue | select(.identifier) | tojson' "$@" \
+    issue="$(api 'false' '.data.issueCreate | select(.success == true) | .issue | select(.identifier) | tojson' "$@" \
         "mutation($decl) { issueCreate(input: { $input }) { success issue { identifier url } } }")" || exit 5
     print_issue "$issue"
     ;;
 update)
-    cur="$(api '(.data | has("issue")) and .data.issue == null' '.data.issue | select(.id) | tojson' \
+    cur="$(api '(.data | has("issue")) and .data.issue == null' \
+        '.data.issue | select(.id) | select(has("description")) |
+         select((.description | type) == "string" or (.description | type) == "null") | tojson' \
         --variable "id=$ref" \
         'query($id: String!) { issue(id: $id) { id description } }')" || not_found "$?" issue "$ref"
     issue_id="$(printf '%s' "$cur" | jq -r '.id')"
@@ -146,7 +148,7 @@ update)
             echo
             printf '%s\n' "$old"
         } >"$keep"
-        api 'false' '.data.commentCreate.success | select(.)' --variable "issue=$issue_id" --variable "body=@$keep" \
+        api 'false' '.data.commentCreate.success | select(. == true)' --variable "issue=$issue_id" --variable "body=@$keep" \
             'mutation($issue: String!, $body: String!) { commentCreate(input: { issueId: $issue, body: $body }) { success } }' \
             >/dev/null || {
             rm -f "$keep"
@@ -156,11 +158,13 @@ update)
         rm -f "$keep"
     fi
     if [ -n "$title" ]; then
-        issue="$(api 'false' '.data.issueUpdate.issue | select(.identifier) | tojson' --variable "id=$issue_id" \
+        issue="$(api 'false' '.data.issueUpdate | select(.success == true) | .issue | select(.identifier) | tojson' \
+            --variable "id=$issue_id" \
             --variable "body=@$file" --variable "title=$title" \
             'mutation($id: String!, $body: String!, $title: String!) { issueUpdate(id: $id, input: { description: $body, title: $title }) { success issue { identifier url } } }')" || exit 5
     else
-        issue="$(api 'false' '.data.issueUpdate.issue | select(.identifier) | tojson' --variable "id=$issue_id" \
+        issue="$(api 'false' '.data.issueUpdate | select(.success == true) | .issue | select(.identifier) | tojson' \
+            --variable "id=$issue_id" \
             --variable "body=@$file" \
             'mutation($id: String!, $body: String!) { issueUpdate(id: $id, input: { description: $body }) { success issue { identifier url } } }')" || exit 5
     fi

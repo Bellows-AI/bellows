@@ -525,14 +525,19 @@ describe('publish-spec.sh never acts on an unconfirmed answer', () => {
     });
 
     it('refuses to overwrite when the preserve comment is not confirmed', () => {
-        const ws = linearWorkspace(
-            '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
-            '{"data":{"commentCreate":{"success":false}}}'
-        );
-        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
-        expect(out.status, out.stderr).toBe(5);
-        expect(out.stderr).toContain('could not preserve the old description');
-        expect(readFileSync(ws.log, 'utf8')).not.toContain('issueUpdate');
+        for (const mutate of [
+            '{"data":{"commentCreate":{"success":false}}}',
+            '{"data":{"commentCreate":{"success":{}}}}',
+        ]) {
+            const ws = linearWorkspace(
+                '{"data":{"issue":{"id":"issue-1","description":"the old description"}}}',
+                mutate
+            );
+            const out = publish(['update', 'ABC-1', ws.spec], ws.env);
+            expect(out.status, `${mutate}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, mutate).toContain('could not preserve the old description');
+            expect(readFileSync(ws.log, 'utf8'), mutate).not.toContain('issueUpdate');
+        }
     });
 
     it('writes only after the preserve comment and the update are both confirmed', () => {
@@ -547,6 +552,39 @@ describe('publish-spec.sh never acts on an unconfirmed answer', () => {
         const log = readFileSync(ws.log, 'utf8');
         expect(log).toContain('commentCreate');
         expect(log).toContain('issueUpdate');
+    });
+
+    it('stops the update when the issue answer omits the description, before any write', () => {
+        const ws = linearWorkspace(
+            '{"data":{"issue":{"id":"issue-1"}}}',
+            '{"data":{"issueUpdate":{"success":true,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}'
+        );
+        const out = publish(['update', 'ABC-1', ws.spec], ws.env);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not read');
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+    });
+
+    it('never reports a write the answer does not confirm with success', () => {
+        const refusedCreate =
+            '{"data":{"issueCreate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
+        const ws = linearWorkspace('{"data":{"teams":{"nodes":[{"id":"team-1"}]}}}', refusedCreate);
+        const created = publish(['create', 'TEAM', 'A title', ws.spec], ws.env);
+        expect(created.status, created.stderr).toBe(5);
+        expect(created.stdout).not.toContain('REF=');
+
+        const refusedUpdate =
+            '{"data":{"issueUpdate":{"success":false,"issue":{"identifier":"ABC-1","url":"https://linear.app/example"}}}}';
+        const read = '{"data":{"issue":{"id":"issue-1","description":null}}}';
+        const plain = linearWorkspace(read, refusedUpdate);
+        const plainOut = publish(['update', 'ABC-1', plain.spec], plain.env);
+        expect(plainOut.status, plainOut.stderr).toBe(5);
+        expect(plainOut.stdout).not.toContain('REF=');
+
+        const titled = linearWorkspace(read, refusedUpdate);
+        const titledOut = publish(['update', 'ABC-1', titled.spec, 'A title'], titled.env);
+        expect(titledOut.status, titledOut.stderr).toBe(5);
+        expect(titledOut.stdout).not.toContain('REF=');
     });
 });
 
