@@ -10,8 +10,9 @@ const MARKER = '<!-- plan-linear-issue spec v1 -->';
 const SPEC_TITLE = 'Spec (plan-issue v1)';
 const FENCE = '```';
 
-// Inline content: text (link marks become markdown links), mentions become @name, hard breaks
-// become line breaks, and an unknown node keeps its text.
+// Inline content: text (link marks become markdown links), mentions become @name, cards, emoji,
+// dates, statuses and attachments render what they carry in their attrs, hard breaks become line
+// breaks, and an unknown node keeps its text.
 const inline = (nodes) =>
     (nodes ?? [])
         .map((node) => {
@@ -22,7 +23,19 @@ const inline = (nodes) =>
                 const text = node.text ?? '';
                 return href ? `[${text}](${href})` : text;
             }
-            if (node.type === 'mention') return `@${node.attrs?.text ?? node.attrs?.id ?? ''}`;
+            if (node.type === 'inlineCard') return node.attrs?.url ?? '';
+            if (node.type === 'mention') {
+                const name = node.attrs?.text ?? node.attrs?.id ?? '';
+                // A real mention's text already starts with @; the fallback does not.
+                return name.startsWith('@') ? name : name ? `@${name}` : '';
+            }
+            if (node.type === 'emoji') return node.attrs?.text ?? node.attrs?.shortName ?? '';
+            if (node.type === 'date') {
+                const ts = node.attrs?.timestamp;
+                return typeof ts === 'number' ? new Date(ts).toISOString() : '';
+            }
+            if (node.type === 'status') return node.attrs?.text ?? '';
+            if (node.type === 'media') return '[attachment]';
             if (node.type === 'hardBreak') return '\n';
             return inline(node.content ?? []);
         })
@@ -47,6 +60,11 @@ const block = (node) => {
             return (node.content ?? []).map((item, index) => `${index + 1}. ${listItem(item)}`).join('\n');
         case 'codeBlock':
             return `${FENCE}\n${codeText(node)}\n${FENCE}`;
+        case 'blockCard':
+        case 'embedCard':
+            return node.attrs?.url ?? '';
+        case 'mediaSingle':
+            return '[attachment]';
         default:
             // Unknown nodes keep their text.
             return inline(node.content ?? []);

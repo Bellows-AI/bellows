@@ -21,7 +21,8 @@
 # oldest first), url, extra ({type}).
 #
 # Exit: 2 usage, 3 the issue does not exist or you may not see it (Jira does not tell apart), 4
-# acli/jq/node missing or not logged in, 5 unreadable or malformed answer.
+# acli/jq/node missing, not logged in, or logged in to a site other than the one a URL names, 5
+# unreadable or malformed answer.
 set -u
 
 usage() {
@@ -70,9 +71,14 @@ case "$1" in
             '' | '#'* | '?'* | '/') ;;
             *) usage ;;
         esac
+        # The host rides before /browse/ — under the scheme, up to the first slash. A URL names the
+        # site it must be fetched from; a bare key names none.
+        url_host="${1#*://}"
+        url_host="${url_host%%/*}"
         ref="$(printf '%s\n' "$key" | tr '[:lower:]' '[:upper:]')"
         ;;
     *)
+        url_host=
         is_key "$1" || usage
         ref="$(printf '%s\n' "$1" | tr '[:lower:]' '[:upper:]')"
         ;;
@@ -93,7 +99,20 @@ site="$(printf '%s\n' "$auth" | sed -n 's/^Site: //p' | head -n 1)"
     echo 'fetch: acli is logged in but printed no Site line' >&2
     exit 5
 }
+site="${site#*://}"
 site="${site%/}"
+
+# A URL names the site its issue lives on; acli fetches from the site it is logged in to. A
+# mismatch would read another site's record and report success — refuse instead, exit 4: the
+# remedy is the login the message names.
+if [ -n "$url_host" ]; then
+    site_lc="$(printf '%s\n' "$site" | tr '[:upper:]' '[:lower:]')"
+    url_lc="$(printf '%s\n' "$url_host" | tr '[:upper:]' '[:lower:]')"
+    if [ "$site_lc" != "$url_lc" ]; then
+        echo "fetch: logged in to $site, the issue is on $url_host: run acli jira auth login for that site" >&2
+        exit 4
+    fi
+fi
 
 # The converter sits beside this script, reached through the path the caller used.
 case "$0" in
