@@ -243,8 +243,13 @@ update)
         # the comment counts only when a fresh fetch shows one more comment than before, the
         # newest carrying the old description's text. Until then the description stays untouched.
         old_raw="$(acli jira workitem view "$ref" --fields description --json 2>&1)"
+        # The preservation comment needs the raw ADF Jira holds: the description key must be
+        # there and hold a doc. An absent key, a null or a non-doc object is an unconfirmed
+        # read — the old text is not knowable, so nothing is written.
         if [ "$?" -ne 0 ] || ! printf '%s' "$old_raw" | jq -e . >/dev/null 2>&1 ||
-            [ "$(printf '%s' "$old_raw" | jq -r '.fields.description | type' 2>/dev/null)" != object ]; then
+            [ "$(printf '%s' "$old_raw" | jq -r '.fields | has("description")' 2>/dev/null)" != true ] ||
+            [ "$(printf '%s' "$old_raw" | jq -r '.fields.description.type' 2>/dev/null)" != doc ] ||
+            [ "$(printf '%s' "$old_raw" | jq -r '.fields.description.content | type' 2>/dev/null)" != array ]; then
             echo 'publish: could not preserve the old description; description left unchanged' >&2
             exit 5
         fi

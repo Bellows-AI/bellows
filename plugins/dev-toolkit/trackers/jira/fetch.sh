@@ -161,8 +161,19 @@ fi
     die 'carries no key for this issue'
 [ "$(printf '%s' "$raw" | jq -r '.fields | type' 2>/dev/null)" = object ] || die 'carries no fields object'
 [ "$(printf '%s' "$raw" | jq -r '.fields.summary | type' 2>/dev/null)" = string ] || die 'carries no summary'
+# A missing description key is an inconclusive read, never an empty description: Jira returns
+# null for "no description", so only null — or a doc the converter can read — may stand for one.
+# Anything else, an absent key included, is exit 5.
+[ "$(printf '%s' "$raw" | jq -r '.fields | has("description")' 2>/dev/null)" = true ] ||
+    die 'carries no description field'
 desc_type="$(printf '%s' "$raw" | jq -r '.fields.description | type' 2>/dev/null)"
-[ "$desc_type" = object ] || [ "$desc_type" = null ] || die 'carries a malformed description'
+if [ "$desc_type" = object ]; then
+    [ "$(printf '%s' "$raw" | jq -r '.fields.description.type' 2>/dev/null)" = doc ] &&
+        [ "$(printf '%s' "$raw" | jq -r '.fields.description.content | type' 2>/dev/null)" = array ] ||
+        die 'carries a malformed description'
+else
+    [ "$desc_type" = null ] || die 'carries a malformed description'
+fi
 [ "$(printf '%s' "$raw" | jq -r '.fields.status.name | type' 2>/dev/null)" = string ] || die 'carries no status name'
 [ "$(printf '%s' "$raw" | jq -r '.fields.status.statusCategory.key | type' 2>/dev/null)" = string ] ||
     die 'carries no status category'
@@ -239,8 +250,18 @@ if [ "$parent_type" = object ]; then
         die 'the parent answer carries no fields object'
     [ "$(printf '%s' "$praw" | jq -r '.fields.summary | type' 2>/dev/null)" = string ] ||
         die 'the parent answer carries no summary'
+    # The same description rule as the issue itself: the key must be there, and its value must
+    # be null or a doc — an absent key or a non-doc object is an inconclusive read, exit 5.
+    [ "$(printf '%s' "$praw" | jq -r '.fields | has("description")' 2>/dev/null)" = true ] ||
+        die 'the parent answer carries no description field'
     ptype="$(printf '%s' "$praw" | jq -r '.fields.description | type' 2>/dev/null)"
-    [ "$ptype" = object ] || [ "$ptype" = null ] || die 'the parent answer carries a malformed description'
+    if [ "$ptype" = object ]; then
+        [ "$(printf '%s' "$praw" | jq -r '.fields.description.type' 2>/dev/null)" = doc ] &&
+            [ "$(printf '%s' "$praw" | jq -r '.fields.description.content | type' 2>/dev/null)" = array ] ||
+            die 'the parent answer carries a malformed description'
+    else
+        [ "$ptype" = null ] || die 'the parent answer carries a malformed description'
+    fi
     if [ "$ptype" = null ]; then
         parent_body=''
     else

@@ -186,7 +186,10 @@ const acliFake = (path: string) => {
  * title when --summary is given; TK_ACLI_EDIT_BARE records a description without the spec,
  * TK_ACLI_EDIT_DELTA appends to the spec code text) and exits TK_ACLI_EDIT_EXIT; `jira workitem
  * comment create` appends --body-file as a comment unless TK_ACLI_COMMENT_EXIT is non-zero or
- * TK_ACLI_COMMENT_SILENT is set. Every call is logged to TK_ACLI_LOG. */
+ * TK_ACLI_COMMENT_SILENT is set. A `view` whose `--fields` value is `description` answers with
+ * the stored issue's description replaced by TK_ACLI_RAW_DESC (`absent` deletes the key, any
+ * other value replaces it as JSON); every other `view` answers with the description replaced by
+ * TK_ACLI_VIEW_DESC the same way. Every call is logged to TK_ACLI_LOG. */
 const acliStateFake = (path: string) => {
     writeFileSync(
         join(path, 'acli'),
@@ -204,6 +207,7 @@ const acliStateFake = (path: string) => {
             'summary=',
             'dfile=',
             'bfile=',
+            'fields=',
             'for a in "$@"; do',
             '    case "$prev" in',
             '        --key) key=$a ;;',
@@ -212,6 +216,7 @@ const acliStateFake = (path: string) => {
             '        --summary) summary=$a ;;',
             '        --description-file) dfile=$a ;;',
             '        --body-file) bfile=$a ;;',
+            '        --fields) fields=$a ;;',
             '    esac',
             '    prev=$a',
             'done',
@@ -220,7 +225,22 @@ const acliStateFake = (path: string) => {
             '        printf \'%s\' "$TK_ACLI_FAIL_OUT"',
             '        exit ${TK_ACLI_FAIL_EXIT:-1}',
             '    fi',
-            '    jq -c --arg k "$4" \'.issues[$k] // empty\' "$TK_ACLI_STATE"',
+            '    ans="$(jq -c --arg k "$4" \'.issues[$k] // empty\' "$TK_ACLI_STATE")"',
+            '    if [ "$fields" = description ] && [ -n "${TK_ACLI_RAW_DESC+Y}" ]; then',
+            '        over="$TK_ACLI_RAW_DESC"',
+            '    elif [ "$fields" != description ] && [ -n "${TK_ACLI_VIEW_DESC+Y}" ]; then',
+            '        over="$TK_ACLI_VIEW_DESC"',
+            '    else',
+            '        over=',
+            '    fi',
+            '    if [ -n "$over" ] && [ -n "$ans" ]; then',
+            '        if [ "$over" = absent ]; then',
+            '            ans="$(printf \'%s\' "$ans" | jq -c \'.fields |= del(.description)\')"',
+            '        else',
+            '            ans="$(printf \'%s\' "$ans" | jq -c --argjson d "$over" \'.fields.description = $d\')"',
+            '        fi',
+            '    fi',
+            '    printf \'%s\' "$ans"',
             '    exit ${TK_ACLI_VIEW_EXIT:-0}',
             'fi',
             'if [ "$1 $2 $3" = "jira workitem create" ]; then',
@@ -1634,6 +1654,41 @@ describe('jira fetch.sh', () => {
         expect(existsSync(join(ws.out, 'issue-abc-12.json'))).toBe(false);
     });
 
+    it('reads a null description as an empty body', () => {
+        const ws = workspace({ 'ABC-12': jiraIssue({ description: null, parent: null, subtasks: [] }) });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(tokens(out.stdout)).toMatchObject({ SPEC: 'no' });
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-12.json'), 'utf8'));
+        expect(issue.body).toBe('');
+    });
+
+    it.each([
+        ['a missing description key', undefined, 'carries no description field'],
+        ['a description that is not a doc', {}, 'carries a malformed description'],
+        ['a doc without a content array', { type: 'doc' }, 'carries a malformed description'],
+    ])('treats %s as an unreadable answer, exit 5 — a missing field never reads as empty', (_label, description, message) => {
+        const ws = workspace({ 'ABC-12': jiraIssue({ description, parent: null, subtasks: [] }) });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(out.stderr, _label).toContain(message);
+        expect(existsSync(join(ws.out, 'issue-abc-12.json')), _label).toBe(false);
+    });
+
+    it.each([
+        ['a missing description key', '{"key":"ABC-9","fields":{"summary":"Notes reliability"}}'],
+        [
+            'a description that is not a doc',
+            `{"key":"ABC-9","fields":{"summary":"Notes reliability","description":{}}}`,
+        ],
+    ])('treats a parent answer with %s as unreadable, exit 5', (_label, parent) => {
+        const ws = workspace({ 'ABC-12': jiraIssue(), 'ABC-9': parent });
+        const out = run(FETCH, ['ABC-12', ws.out], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(out.stderr, _label).toContain('the parent answer carries');
+        expect(existsSync(join(ws.out, 'issue-abc-12.json')), _label).toBe(false);
+    });
+
     it('treats a comment total larger than the comments returned as unreadable, exit 5 — never a truncation', () => {
         const ws = workspace({
             'ABC-12': jiraIssue({
@@ -2029,6 +2084,9 @@ describe('jira publish.sh', () => {
         for (const [label, vars] of [
             ['a failed comment call', { TK_ACLI_COMMENT_EXIT: '1' }],
             ['a comment that never lands', { TK_ACLI_COMMENT_SILENT: '1' }],
+            ['a raw read without the description key', { TK_ACLI_RAW_DESC: 'absent' }],
+            ['a raw read whose description is not a doc', { TK_ACLI_RAW_DESC: '{}' }],
+            ['a raw read whose description is null', { TK_ACLI_RAW_DESC: 'null' }],
         ] as Array<[string, Record<string, string>]>) {
             const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: old }) } }, vars);
             const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
@@ -2102,6 +2160,20 @@ describe('jira publish.sh', () => {
         const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
         expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
         expect(out.stdout, _label).not.toContain('REF=');
+    });
+
+    it.each([
+        ['a missing description key', 'absent'],
+        ['a description that is not a doc', '{}'],
+    ])('treats a first read answering with %s as unreadable on update, exit 5', (_label, raw) => {
+        const ws = workspace(
+            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7') } },
+            { TK_ACLI_VIEW_DESC: raw }
+        );
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(out.stdout, _label).not.toContain('REF=');
+        expect(calls(ws.log).some((call) => call.includes('workitem edit')), _label).toBe(false);
     });
 
     it('answers a confirmed missing issue with exit 3', () => {
