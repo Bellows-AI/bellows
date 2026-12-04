@@ -177,9 +177,122 @@ const acliFake = (path: string) => {
     );
 };
 
+/** A stateful fake `acli`: the store at TK_ACLI_STATE holds `{"next":N,"issues":{KEY:issue}}`.
+ * `jira auth status` prints `Site: TK_ACLI_SITE` and exits TK_ACLI_AUTH; `jira workitem view`
+ * prints the stored issue, or TK_ACLI_FAIL_OUT/TK_ACLI_FAIL_EXIT for TK_ACLI_FAIL_KEY, and exits
+ * TK_ACLI_VIEW_EXIT; `jira workitem create` records `ABC-<next>` from --project/--summary/
+ * --description-file/--parent and prints its key — unless TK_ACLI_CREATE_OUT (printed verbatim)
+ * or TK_ACLI_CREATE_EXIT say otherwise; `jira workitem edit` records --description-file (and the
+ * title when --summary is given; TK_ACLI_EDIT_BARE records a description without the spec,
+ * TK_ACLI_EDIT_DELTA appends to the spec code text) and exits TK_ACLI_EDIT_EXIT; `jira workitem
+ * comment create` appends --body-file as a comment unless TK_ACLI_COMMENT_EXIT is non-zero or
+ * TK_ACLI_COMMENT_SILENT is set. Every call is logged to TK_ACLI_LOG. */
+const acliStateFake = (path: string) => {
+    writeFileSync(
+        join(path, 'acli'),
+        [
+            '#!/bin/sh',
+            'echo "$*" >> "$TK_ACLI_LOG"',
+            'if [ "$1 $2 $3" = "jira auth status" ]; then',
+            '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
+            '    exit ${TK_ACLI_AUTH:-0}',
+            'fi',
+            'prev=',
+            'key=',
+            'project=',
+            'parent=',
+            'summary=',
+            'dfile=',
+            'bfile=',
+            'for a in "$@"; do',
+            '    case "$prev" in',
+            '        --key) key=$a ;;',
+            '        --project) project=$a ;;',
+            '        --parent) parent=$a ;;',
+            '        --summary) summary=$a ;;',
+            '        --description-file) dfile=$a ;;',
+            '        --body-file) bfile=$a ;;',
+            '    esac',
+            '    prev=$a',
+            'done',
+            'if [ "$1 $2 $3" = "jira workitem view" ]; then',
+            '    if [ "$4" = "$TK_ACLI_FAIL_KEY" ]; then',
+            '        printf \'%s\' "$TK_ACLI_FAIL_OUT"',
+            '        exit ${TK_ACLI_FAIL_EXIT:-1}',
+            '    fi',
+            '    jq -c --arg k "$4" \'.issues[$k] // empty\' "$TK_ACLI_STATE"',
+            '    exit ${TK_ACLI_VIEW_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3" = "jira workitem create" ]; then',
+            '    if [ "${TK_ACLI_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$dfile" ] && [ -z "${TK_ACLI_CREATE_OUT:-}" ]; then',
+            '        tmp="$(mktemp)"',
+            '        jq --arg project "$project" --arg summary "$summary" --arg parent "$parent" --rawfile desc "$dfile" \'',
+            '            . as $root | .next as $n | .next = ($n + 1)',
+            '            | .issues["ABC-\\($n)"] = {',
+            '                key: "ABC-\\($n)",',
+            '                fields: {',
+            '                    summary: $summary,',
+            '                    description: ($desc | fromjson),',
+            '                    status: { name: "In Progress", statusCategory: { key: "new" } },',
+            '                    labels: [],',
+            '                    parent: (if $parent == "" then null else',
+            '                        { key: $parent, fields: { summary: ($root.issues[$parent].fields.summary // "") } } end),',
+            '                    subtasks: [],',
+            '                    issuetype: { name: "Task" },',
+            '                    comment: { comments: [], total: 0, maxResults: 0, startAt: 0 }',
+            '                }',
+            '            }\' "$TK_ACLI_STATE" > "$tmp" && mv "$tmp" "$TK_ACLI_STATE"',
+            '        rm -f "$tmp"',
+            '        printf \'{"key":"ABC-%s"}\\n\' "$(jq -r \'.next - 1\' "$TK_ACLI_STATE")"',
+            '    else',
+            '        printf \'%s\' "${TK_ACLI_CREATE_OUT:-}"',
+            '    fi',
+            '    exit ${TK_ACLI_CREATE_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3" = "jira workitem edit" ]; then',
+            '    if [ "${TK_ACLI_EDIT_EXIT:-0}" -eq 0 ] && [ -n "$dfile" ] && [ -n "$key" ]; then',
+            '        tmp="$(mktemp)"',
+            '        if [ -n "${TK_ACLI_EDIT_BARE:-}" ]; then',
+            '            jq --arg k "$key" --arg summary "$summary" \'',
+            '                .issues[$k].fields.description = { type: "doc", version: 1, content: [',
+            '                    { type: "paragraph", content: [{ type: "text", text: "replaced, but no spec" }] }] }',
+            '                | (if $summary == "" then . else .issues[$k].fields.summary = $summary end)\' "$TK_ACLI_STATE" > "$tmp"',
+            '        else',
+            '            jq --arg k "$key" --arg summary "$summary" --arg delta "${TK_ACLI_EDIT_DELTA:-}" --rawfile desc "$dfile" \'',
+            '                .issues[$k].fields.description = ($desc | fromjson)',
+            '                | (if $delta == "" then . else',
+            '                    .issues[$k].fields.description.content[-1].content[0].content[0].text += $delta end)',
+            '                | (if $summary == "" then . else .issues[$k].fields.summary = $summary end)\' "$TK_ACLI_STATE" > "$tmp"',
+            '        fi',
+            '        mv "$tmp" "$TK_ACLI_STATE"',
+            '        rm -f "$tmp"',
+            '    fi',
+            '    exit ${TK_ACLI_EDIT_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3 $4" = "jira workitem comment create" ]; then',
+            '    if [ "${TK_ACLI_COMMENT_EXIT:-0}" -eq 0 ] && [ -n "$bfile" ] && [ -z "${TK_ACLI_COMMENT_SILENT:-}" ]; then',
+            '        tmp="$(mktemp)"',
+            '        jq --arg k "$key" --rawfile body "$bfile" \'',
+            '            .issues[$k].fields.comment.comments += [{',
+            '                author: { displayName: "preserver" },',
+            '                created: "2026-03-01T00:00:00.000+0000",',
+            '                body: ($body | fromjson) }]',
+            '            | .issues[$k].fields.comment.total = (.issues[$k].fields.comment.comments | length)\' "$TK_ACLI_STATE" > "$tmp"',
+            '        mv "$tmp" "$TK_ACLI_STATE"',
+            '        rm -f "$tmp"',
+            '    fi',
+            '    exit ${TK_ACLI_COMMENT_EXIT:-0}',
+            'fi',
+            'echo "fake acli: unexpected call: $*" >&2',
+            'exit 99',
+            '',
+        ].join('\n'),
+        { mode: 0o755 }
+    );
+};
+
 /** Whether the tests run as root: chmod-based unreadability checks do not bite for root. */
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-
 /** A temp git repo, optionally carrying the repository overlay with its tracker line. */
 const gitRepo = (overlay?: string) => {
     const dir = scratch();
@@ -1151,6 +1264,73 @@ describe('jira adf.mjs', () => {
     });
 });
 
+describe('jira adf.mjs build', () => {
+    const ADF = join(TRACKERS, 'jira', 'adf.mjs');
+    const build = (text: string) => {
+        const file = join(scratch(), 'spec.md');
+        writeFileSync(file, text);
+        return spawnSync(process.execPath, [ADF, 'build', file], { encoding: 'utf8' });
+    };
+
+    it('wraps the marker, the Why paragraphs and the file bytes into one expand', () => {
+        const spec = [
+            MARKER,
+            '## Why',
+            '',
+            'First paragraph',
+            'over two lines.',
+            '',
+            'Second paragraph.',
+            '',
+            '## What Changes',
+            '',
+            '- later',
+            '',
+        ].join('\n');
+        const out = build(spec);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual({
+            type: 'doc',
+            version: 1,
+            content: [
+                { type: 'paragraph', content: [{ type: 'text', text: MARKER }] },
+                { type: 'paragraph', content: [{ type: 'text', text: 'First paragraph\nover two lines.' }] },
+                { type: 'paragraph', content: [{ type: 'text', text: 'Second paragraph.' }] },
+                {
+                    type: 'expand',
+                    attrs: { title: 'Spec (plan-issue v1)' },
+                    content: [
+                        {
+                            type: 'codeBlock',
+                            attrs: { language: 'markdown' },
+                            content: [{ type: 'text', text: spec }],
+                        },
+                    ],
+                },
+            ],
+        });
+    });
+
+    it.each([
+        ['no ## Why section', `${MARKER}\n## What Changes\n\n- stuff\n`],
+        ['an empty ## Why section', `${MARKER}\n## Why\n\n## What Changes\n\n- stuff\n`],
+    ])('carries no summary paragraphs for %s', (_label, spec) => {
+        const out = build(spec);
+        expect(out.status, out.stderr).toBe(0);
+        const doc = JSON.parse(out.stdout) as { content: Array<Record<string, unknown>> };
+        expect(doc.content).toHaveLength(2);
+        expect(doc.content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: MARKER }] });
+        expect(doc.content[1]?.type).toBe('expand');
+    });
+
+    it('exits 2 on bad usage — a missing or unreadable file', () => {
+        const usage = spawnSync(process.execPath, [ADF, 'build'], { encoding: 'utf8' });
+        expect(usage.status).toBe(2);
+        const gone = spawnSync(process.execPath, [ADF, 'build', join(scratch(), 'gone.md')], { encoding: 'utf8' });
+        expect(gone.status).toBe(2);
+    });
+});
+
 describe('jira fetch.sh', () => {
     const FETCH = join(TRACKERS, 'jira', 'fetch.sh');
     const workspace = (views: Record<string, string>, vars: Record<string, string> = {}) => {
@@ -1609,6 +1789,393 @@ describe('jira followup', () => {
             expect(out.status, `${label}: ${out.stderr}`).toBe(2);
             expect(out.stderr).toContain('usage: followup.sh');
         }
+    });
+});
+
+describe('jira publish.sh', () => {
+    const PUBLISH = join(TRACKERS, 'jira', 'publish.sh');
+    const FETCH = join(TRACKERS, 'jira', 'fetch.sh');
+    const SITE = 'example.atlassian.net';
+    /** A spec with backticks, a fenced block, a table, unicode and a trailing newline. */
+    const RICH_SPEC =
+        [
+            MARKER,
+            '## Why',
+            '',
+            'The export button does nothing when the list is empty — a click is silent, no file is written.',
+            '',
+            '## What Changes',
+            '',
+            '- Write `out.csv` even when the list is empty.',
+            '',
+            '## Requirements',
+            '',
+            '### Requirement: R1 — Export an empty list',
+            '',
+            '| List | Result |',
+            '| --- | --- |',
+            '| empty | `out.csv` exists |',
+            '',
+            '```',
+            'GET /notes → 500',
+            '```',
+            '',
+            '## Tasks',
+            '',
+            '- [ ] 1.1 Write the file.',
+        ].join('\n') + '\n';
+
+    /** A full issue for the fake's store: everything fetch.sh validates, with overrides. */
+    const storeIssue = (key: string, overrides: Record<string, unknown> = {}) => ({
+        key,
+        fields: {
+            summary: 'Notes list returns 500 when a note has no title',
+            description: adfDoc(adfParagraph(adfText('The list endpoint crashes on an empty note title.'))),
+            status: { name: 'In Progress', statusCategory: { key: 'new' } },
+            labels: [],
+            parent: null,
+            subtasks: [],
+            issuetype: { name: 'Task' },
+            comment: { comments: [], total: 0, maxResults: 0, startAt: 0 },
+            ...overrides,
+        },
+    });
+    const oldDescription = () => adfDoc(adfParagraph(adfText('the old description')));
+
+    const workspace = (state: unknown, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        // Everything the publish script, the fetch it shells out to and the fake itself run.
+        const binDir = bin(['sh', 'head', 'grep', 'sed', 'tr', 'cmp', 'jq', 'node', 'mktemp', 'rm', 'mv']);
+        acliStateFake(binDir);
+        const log = join(dir, 'acli.log');
+        const stateFile = join(dir, 'state.json');
+        writeFileSync(stateFile, JSON.stringify(state));
+        const spec = join(dir, 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        return {
+            log,
+            out,
+            state: stateFile,
+            spec,
+            vars: env(binDir, {
+                TK_ACLI_SITE: SITE,
+                TK_ACLI_LOG: log,
+                TK_ACLI_STATE: stateFile,
+                ...vars,
+            }),
+        };
+    };
+    const tokens = (stdout: string) =>
+        Object.fromEntries(
+            stdout
+                .split('\n')
+                .filter((line) => line.includes('='))
+                .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+        );
+    const calls = (log: string) => readFileSync(log, 'utf8').split('\n').filter(Boolean);
+
+    it('creates the issue and prints REF and URL only after the read-back confirms the spec', () => {
+        const ws = workspace({ next: 13, issues: {} });
+        writeFileSync(ws.spec, RICH_SPEC);
+        const out = run(PUBLISH, ['create', 'ABC', 'Export an empty list', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-13');
+        expect(out.stdout).toContain(`URL=https://${SITE}/browse/ABC-13`);
+        const log = calls(ws.log).join('\n');
+        expect(log).toContain('workitem create --project ABC');
+        expect(log).toContain('--summary Export an empty list');
+        expect(log).toContain('--description-file');
+        expect(log).not.toContain('--parent');
+        expect(log).toContain('workitem view ABC-13');
+        const state = JSON.parse(readFileSync(ws.state, 'utf8'));
+        expect(state.next).toBe(14);
+    });
+
+    it('the stored ADF reads back through fetch.sh as SPEC=yes and the spec byte for byte', () => {
+        const ws = workspace({ next: 13, issues: {} });
+        writeFileSync(ws.spec, RICH_SPEC);
+        expect(run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], ws.vars).status).toBe(0);
+        const fetched = run(FETCH, ['ABC-13', ws.out], ws.vars);
+        expect(fetched.status, fetched.stderr).toBe(0);
+        expect(tokens(fetched.stdout)).toMatchObject({ REF: 'ABC-13', SPEC: 'yes' });
+        const issue = JSON.parse(readFileSync(join(ws.out, 'issue-abc-13.json'), 'utf8'));
+        expect(issue.body).toBe(RICH_SPEC);
+        // The ADF shape, in order: the marker paragraph, the Why paragraphs, one expand titled
+        // "Spec (plan-issue v1)" holding exactly one markdown code block with the file bytes.
+        const state = JSON.parse(readFileSync(ws.state, 'utf8')) as {
+            issues: { 'ABC-13': { fields: { description: { content: Array<Record<string, unknown>> } } } };
+        };
+        const content = state.issues['ABC-13'].fields.description.content;
+        expect(content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: MARKER }] });
+        expect(content[1]).toEqual({
+            type: 'paragraph',
+            content: [
+                {
+                    type: 'text',
+                    text: 'The export button does nothing when the list is empty — a click is silent, no file is written.',
+                },
+            ],
+        });
+        const expand = content[content.length - 1];
+        expect(expand).toEqual({
+            type: 'expand',
+            attrs: { title: 'Spec (plan-issue v1)' },
+            content: [
+                {
+                    type: 'codeBlock',
+                    attrs: { language: 'markdown' },
+                    content: [{ type: 'text', text: RICH_SPEC }],
+                },
+            ],
+        });
+        expect(content).toHaveLength(3);
+    });
+
+    it('passes --parent through to the create call', () => {
+        const ws = workspace({ next: 13, issues: { 'ABC-1': storeIssue('ABC-1', { summary: 'Notes reliability' }) } });
+        const out = run(PUBLISH, ['create', 'ABC', 'A title', ws.spec, 'ABC-1'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-13');
+        expect(calls(ws.log).join('\n')).toContain('--parent ABC-1');
+    });
+
+    it('update preserves the old description as a comment, then replaces it', () => {
+        const old = oldDescription();
+        const ws = workspace({
+            next: 13,
+            issues: {
+                'ABC-7': storeIssue('ABC-7', {
+                    summary: 'Old title',
+                    description: old,
+                    comment: {
+                        comments: [jiraComment('Ada', '2026-02-01T10:00:00.000+0000', 'earlier')],
+                        total: 1,
+                        maxResults: 1,
+                        startAt: 0,
+                    },
+                }),
+            },
+        });
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toContain('REF=ABC-7');
+        expect(out.stdout).toContain(`URL=https://${SITE}/browse/ABC-7`);
+        const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: Record<string, unknown> }> })
+            .issues['ABC-7'].fields;
+        // The description is the spec ADF; the summary is untouched without a title.
+        const content = (fields.description as { content: Array<Record<string, unknown>> }).content;
+        expect(content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: MARKER }] });
+        expect(fields.summary).toBe('Old title');
+        // The comment carries the old description, exactly what Jira held.
+        const comments = (fields.comment as { comments: Array<Record<string, unknown>> }).comments;
+        expect(comments).toHaveLength(2);
+        expect(comments[1]?.body).toEqual(old);
+        // The comment create came before the edit, and the edit passed no --summary.
+        const log = calls(ws.log);
+        const commentAt = log.findIndex((call) => call.includes('comment create'));
+        const editAt = log.findIndex((call) => call.includes('workitem edit'));
+        expect(commentAt).toBeGreaterThan(-1);
+        expect(editAt).toBeGreaterThan(commentAt);
+        expect(log[editAt]).not.toContain('--summary');
+    });
+
+    it('update passes --summary through only when a title is given', () => {
+        const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { summary: 'Old title' }) } });
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec, 'New title'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: { summary: string } }> })
+            .issues['ABC-7'].fields;
+        expect(fields.summary).toBe('New title');
+        const edit = calls(ws.log).find((call) => call.includes('workitem edit'));
+        expect(edit).toContain('--summary New title');
+    });
+
+    it.each([
+        ['a null description', null],
+        ['a blank description', adfDoc()],
+    ])('skips the preserve comment for %s', (_label, description) => {
+        const ws = workspace({ next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description }) } });
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(calls(ws.log).some((call) => call.includes('comment create'))).toBe(false);
+    });
+
+    it('skips the preserve comment when the description is already the spec', () => {
+        const ws = workspace({
+            next: 13,
+            issues: {
+                'ABC-7': storeIssue('ABC-7', {
+                    description: adfDoc({
+                        type: 'expand',
+                        attrs: { title: 'Spec (plan-issue v1)' },
+                        content: [{ type: 'codeBlock', content: [adfText(`${MARKER}\nbody\n`)] }],
+                    }),
+                }),
+            },
+        });
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(calls(ws.log).some((call) => call.includes('comment create'))).toBe(false);
+    });
+
+    it('never edits when the preserve comment is not confirmed', () => {
+        const old = oldDescription();
+        for (const [label, vars] of [
+            ['a failed comment call', { TK_ACLI_COMMENT_EXIT: '1' }],
+            ['a comment that never lands', { TK_ACLI_COMMENT_SILENT: '1' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace(
+                { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: old }) } },
+                vars
+            );
+            const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('could not preserve the old description; description left unchanged');
+            const fields = (JSON.parse(readFileSync(ws.state, 'utf8')) as { issues: Record<string, { fields: Record<string, unknown> }> })
+                .issues['ABC-7'].fields;
+            expect(fields.description, label).toEqual(old);
+            expect(calls(ws.log).some((call) => call.includes('workitem edit')), label).toBe(false);
+        }
+    });
+
+    it('never reports an edit the read-back does not confirm', () => {
+        for (const [label, vars] of [
+            ['a read-back without the spec', { TK_ACLI_EDIT_BARE: '1' }],
+            ['a read-back that drifted', { TK_ACLI_EDIT_DELTA: ' drifted' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace(
+                { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: oldDescription() }) } },
+                vars
+            );
+            const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('does not read back as the spec');
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    it('treats a failed edit as an unconfirmed write, exit 5', () => {
+        const old = oldDescription();
+        const ws = workspace(
+            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { description: old }) } },
+            { TK_ACLI_EDIT_EXIT: '1' }
+        );
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('REF=');
+    });
+
+    it('never reports a create the answer does not confirm with a valid key', () => {
+        for (const [label, vars] of [
+            ['an empty answer', { TK_ACLI_CREATE_OUT: '' }],
+            ['garbage text', { TK_ACLI_CREATE_OUT: 'acli: refused' }],
+            ['an answer without a key', { TK_ACLI_CREATE_OUT: '{}' }],
+            ['a junk key', { TK_ACLI_CREATE_OUT: '{"key":"junk"}' }],
+            ['a failed call', { TK_ACLI_CREATE_EXIT: '1' }],
+            ['a key the read-back never finds', { TK_ACLI_CREATE_OUT: '{"key":"ABC-13"}' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace({ next: 13, issues: {} }, vars);
+            const out = run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    it.each([
+        ['garbage text', { TK_ACLI_FAIL_KEY: 'ABC-7', TK_ACLI_FAIL_OUT: 'acli: not json', TK_ACLI_FAIL_EXIT: '0' }],
+        [
+            'a failed call without the not-found text',
+            { TK_ACLI_FAIL_KEY: 'ABC-7', TK_ACLI_FAIL_OUT: 'acli: connection refused', TK_ACLI_FAIL_EXIT: '1' },
+        ],
+        ['an empty answer', { TK_ACLI_FAIL_KEY: 'ABC-7', TK_ACLI_FAIL_OUT: '', TK_ACLI_FAIL_EXIT: '0' }],
+    ])('treats %s as an unreadable answer on update, exit 5', (_label, vars) => {
+        const ws = workspace({ next: 13, issues: {} }, vars);
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, `${_label}: ${out.stderr}`).toBe(5);
+        expect(out.stdout, _label).not.toContain('REF=');
+    });
+
+    it('answers a confirmed missing issue with exit 3', () => {
+        const ws = workspace(
+            { next: 13, issues: {} },
+            {
+                TK_ACLI_FAIL_KEY: 'ABC-7',
+                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_FAIL_EXIT: '1',
+            }
+        );
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stdout).toBe(3);
+        expect(out.stderr).toContain('not found');
+    });
+
+    it('refuses an atlassian url naming another site than the logged-in one, exit 4, and writes nothing', () => {
+        const ws = workspace(
+            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7') } },
+            { TK_ACLI_SITE: 'alpha.atlassian.net' }
+        );
+        const out = run(PUBLISH, ['update', 'https://beta.atlassian.net/browse/ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stdout).toBe(4);
+        expect(out.stderr).toContain(
+            'logged in to alpha.atlassian.net, the issue is on beta.atlassian.net: run acli jira auth login for that site'
+        );
+        expect(readFileSync(ws.log, 'utf8')).not.toContain('workitem');
+    });
+
+    it('exits 4 when acli, jq or node is missing or acli is not logged in', () => {
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const missing = bin(['sh', 'head', 'grep', 'sed', 'tr', 'cmp', 'jq', 'node', 'mktemp', 'rm', 'mv']);
+        const noAcli = run(PUBLISH, ['create', 'ABC', 'A title', spec], env(missing));
+        expect(noAcli.status, noAcli.stderr).toBe(4);
+        expect(noAcli.stderr).toContain('acli not on PATH');
+
+        const withAcli = bin(['sh', 'head', 'grep', 'sed', 'tr', 'cmp', 'node', 'mktemp', 'rm', 'mv']);
+        acliStateFake(withAcli);
+        const noJq = run(PUBLISH, ['create', 'ABC', 'A title', spec], env(withAcli));
+        expect(noJq.status, noJq.stderr).toBe(4);
+        expect(noJq.stderr).toContain('jq not on PATH');
+
+        const withJq = bin(['sh', 'head', 'grep', 'sed', 'tr', 'cmp', 'jq', 'mktemp', 'rm', 'mv']);
+        acliStateFake(withJq);
+        const noNode = run(PUBLISH, ['create', 'ABC', 'A title', spec], env(withJq));
+        expect(noNode.status, noNode.stderr).toBe(4);
+        expect(noNode.stderr).toContain('node not on PATH');
+
+        const ws = workspace({ next: 13, issues: {} }, { TK_ACLI_AUTH: '1' });
+        const loggedOut = run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], ws.vars);
+        expect(loggedOut.status, loggedOut.stderr).toBe(4);
+        expect(loggedOut.stderr).toContain('acli jira auth login');
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        // No acli, jq or node on this PATH: every refusal below must come from the usage checks.
+        const path = bin(['sh', 'head']);
+        const spec = join(scratch(), 'spec.md');
+        writeFileSync(spec, `${MARKER}\nbody\n`);
+        const other = join(scratch(), 'not-a-spec.txt');
+        writeFileSync(other, 'plain notes\n');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['an unknown command', ['frobnicate']],
+            ['a create without a spec', ['create', 'ABC', 'A title']],
+            ['a create with too many arguments', ['create', 'ABC', 'A title', spec, 'ABC-1', 'extra']],
+            ['an update without a spec', ['update', 'ABC-1']],
+            ['an update with too many arguments', ['update', 'ABC-1', spec, 'A title', 'extra']],
+            ['an empty issue argument', ['update', '', spec]],
+            ['a junk update key', ['update', 'justwords', spec]],
+            ['a browse url with junk', ['update', 'https://example.atlassian.net/browse/junk', spec]],
+            ['a browse url with a tail', ['update', 'https://example.atlassian.net/browse/ABC-1/x', spec]],
+        ] as Array<[string, string[]]>) {
+            const out = run(PUBLISH, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: publish.sh');
+        }
+        const notSpec = run(PUBLISH, ['create', 'ABC', 'A title', other], env(path));
+        expect(notSpec.status, notSpec.stderr).toBe(2);
+        expect(notSpec.stderr).toContain('is not a spec file');
     });
 });
 

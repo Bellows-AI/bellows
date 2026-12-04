@@ -355,9 +355,11 @@ describe('the plan-issue skill text', () => {
         const text = skill();
         expect(text).toContain('trackers/linear/publish.sh');
         expect(text).toContain('trackers/github/publish.sh');
-        expect(text).toContain('Jira publish not available yet');
+        expect(text).toContain('trackers/jira/publish.sh');
         expect(text).toContain('original issue argument');
         expect(text).not.toContain('publish-spec.sh');
+        // The Jira backend exists: the old stop is gone.
+        expect(text).not.toContain('Jira publish not available yet');
     });
 
     it('defaults the team to the user, the single listed team, or a question — never a workspace key', () => {
