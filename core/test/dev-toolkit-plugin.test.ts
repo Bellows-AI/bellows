@@ -152,6 +152,17 @@ describe('the dev-toolkit plugin', () => {
             expect(core).toContain('--base <spec base>');
         });
 
+        it('the spec-fix core creates the worktree before it checks the anchors', () => {
+            // A spec whose Base branch is a feature branch has anchors the checkout the run starts
+            // in does not: checked there, a valid spec stops wrongly. The worktree step comes
+            // first, and the anchor check runs inside the worktree it created, at the spec's base.
+            const worktree = core.indexOf('## Step 2 — Worktree');
+            const anchors = core.indexOf('## Step 3 — Check the anchors before any edit');
+            expect(worktree).toBeGreaterThan(-1);
+            expect(anchors).toBeGreaterThan(worktree);
+            expect(core.slice(anchors)).toContain('Inside the worktree');
+        });
+
         it('the spec-fix core keeps the literal-executor discipline and hands follow-ups to pr-land', () => {
             for (const pin of [
                 '**Follow, do not decide.**',
