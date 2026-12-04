@@ -41,8 +41,11 @@ a spec file. Whatever it names must start with the marker line
 2. **An issue**: run
    `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh <argument>` — the `TRACKER=` it prints names the
    backend, and **Fetch** is
-   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>` or
-   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>`. It prints `REF=`,
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>`,
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>` or
+   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/fetch.sh <argument> <scratchpad>` (detect exit 6 — a
+   bare key that could belong to Linear or Jira — is ambiguous: ask the user once which tracker it
+   is, then fetch with that backend). It prints `REF=`,
    `FILE=` and `SPEC=`. A non-zero exit is a failed read: STOP and report the script's stderr,
    never "no spec → use fix". `SPEC=yes` on a successful read → proceed with the `FILE=` it
    printed; `SPEC=no` → say so and use **`/dev-toolkit:fix`**.

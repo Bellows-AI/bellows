@@ -63,7 +63,8 @@
         "plugins/dev-toolkit/trackers/",
         "plugins/dev-toolkit/skills/fix/SKILL.md",
         "plugins/dev-toolkit/skills/spec-fix/SKILL.md",
-        "plugins/dev-toolkit/skills/plan-linear-issue/SKILL.md"
+        "plugins/dev-toolkit/skills/plan-linear-issue/SKILL.md",
+        ".claude/dev-toolkit.md"
     ],
     "core/test/vitest-projects.test.ts": [
         "vitest.config.ts",

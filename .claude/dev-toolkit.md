@@ -1,5 +1,9 @@
 # dev-toolkit overlay — this repository
 
+## Issue tracker
+
+Issue tracker: linear
+
 ## Heavy commands
 
 - Heavy commands run as `sh HEAVY <command>`: `npm test`, `npm run typecheck`, `npm run build`, a

@@ -118,14 +118,20 @@ describe('the fix skills', () => {
             new URL('../../plugins/dev-toolkit/trackers/linear/README.md', import.meta.url),
             'utf8'
         );
+        const jira = readFileSync(
+            new URL('../../plugins/dev-toolkit/trackers/jira/README.md', import.meta.url),
+            'utf8'
+        );
         for (const step of ['**Fetch**', '**Close line**', '**File a follow-up**', '**After the PR**']) {
             expect(fix).toContain(step);
             expect(github).toContain(step);
             expect(linear).toContain(step);
+            expect(jira).toContain(step);
         }
         expect(github).toContain('`Fixes #<N>`');
         expect(linear).toContain('`Fixes <REF>`');
-        for (const tracker of ['github', 'linear']) {
+        expect(jira).toContain('`Fixes <REF>`');
+        for (const tracker of ['github', 'linear', 'jira']) {
             expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/README.md`');
             expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/fetch.sh');
             expect(fix).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/' + tracker + '/followup.sh');

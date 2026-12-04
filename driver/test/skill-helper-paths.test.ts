@@ -97,6 +97,9 @@ describe('skill helper scripts reach the tool uid', () => {
             'trackers/linear/fetch.sh',
             'trackers/linear/followup.sh',
             'trackers/linear/README.md',
+            'trackers/jira/fetch.sh',
+            'trackers/jira/followup.sh',
+            'trackers/jira/README.md',
         ]) {
             expect(skill, helper).toContain(`\${CLAUDE_PLUGIN_ROOT}/${helper}`);
         }

@@ -24,7 +24,9 @@ final report — it adds the steps after 5.12.
 
 `<repo root>/.claude/dev-toolkit.md`, when it exists, names this repository's commands and rules;
 it wins over discovered ones. An overlay may name `sh HEAVY <command>`; HEAVY is a helper the fix
-skill ships: `${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`.
+skill ships: `${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`. It may also carry
+`Issue tracker: jira` or `Issue tracker: linear`, the answer detect.sh uses to route a bare issue
+key without asking.
 
 ## Practices — read first
 
