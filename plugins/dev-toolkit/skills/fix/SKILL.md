@@ -23,15 +23,29 @@ main checkout.
 
 Two blocks plug into the phases below; a skill that wraps this one names its own.
 
-- **Issue source** — `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/linear.md` when the argument
-  matches `[A-Z][A-Z0-9]*-[0-9]+` or is a `linear.app` URL, else
-  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/github.md`. It defines the
-  argument it takes, REF (how prose, briefs and the PR name the issue), `<N>` (the tag every name
-  below carries: worktree, branch, `fix<N>` resources, CLEANUP), and the steps this skill calls by
-  name: **Fetch**, **Close line**, **File a follow-up**, **After the PR**. The Linear source's
-  helpers live beside it: **Fetch** runs
-  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh`, **File a follow-up** runs
-  `${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/file-linear-followup.sh`.
+- **Issue source** — `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh <argument>` names the tracker:
+  `TRACKER=github` or `TRACKER=linear` (exit 2 → STOP: the argument names no issue this plugin
+  serves). The tracker's README — `${CLAUDE_PLUGIN_ROOT}/trackers/github/README.md` or
+  `${CLAUDE_PLUGIN_ROOT}/trackers/linear/README.md` — defines the slots this skill calls by name:
+  the argument it takes, REF (how prose, briefs and the PR name the issue), `<N>` (the tag every
+  name below carries: worktree, branch, `fix<N>` resources, CLEANUP), **Fetch**, **Close line**,
+  **File a follow-up**, **After the PR**. **Fetch** runs
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh <argument> <scratchpad>` or
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>`: it prints `REF=`,
+  `N=`, `STATE=`, `RAW_STATE=`, `FILE=` and `SPEC=` lines (Linear adds `TEAM=`) and writes the
+  issue, full detail, to FILE in one normalized JSON shape — `STATE` is `open` or `closed`, the
+  one spelling every backend shares; `RAW_STATE` is the tracker's own, for reports only; labels,
+  the `parent` (read its body as the context the issue sits in), `children` and every comment,
+  oldest first, arrive in the same shape whatever tracker answered. `SPEC=yes`: the body is a
+  plan-linear-issue spec — say so and hand the issue to `/dev-toolkit:spec-fix` instead of
+  planning from it. Use the printed values verbatim — never derive them yourself.
+  - Every non-zero exit is a STOP, and the tracker's README names each remedy: 4 the tool is
+    missing or not logged in, 3 the issue does not exist, 2 bad usage, anything else a failed or
+    unreadable answer — report the script's stderr — never retry with a different command,
+    never continue on a guessed issue. A failed or unreadable fetch is never an empty issue.
+  - **File a follow-up** runs `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/followup.sh <REF> "<title>"
+    <body-file>` or `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>"
+    <body-file>`; the tracker's README spells what it creates and what to record when it fails.
 - **Reviewer** — `review-codex.md` when `command -v codex && codex login status` exits 0, else the
   `dev-toolkit:reviewer` agent of Phase 4. A review block
   (`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`) adds to and replaces phases as it states.

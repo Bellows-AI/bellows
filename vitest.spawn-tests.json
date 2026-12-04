@@ -11,6 +11,7 @@
         "core/test/release-script.test.ts",
         "core/test/skills.fix-scripts.test.ts",
         "core/test/test-changed.git.test.ts",
+        "core/test/trackers-scripts.test.ts",
         "core/test/vitest-projects.test.ts",
         "driver/test/attempt-pair.test.ts",
         "driver/test/branch-reporter.test.ts",

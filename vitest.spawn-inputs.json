@@ -59,6 +59,12 @@
         "scripts/*",
         "server/test-db/harness.ts"
     ],
+    "core/test/trackers-scripts.test.ts": [
+        "plugins/dev-toolkit/trackers/",
+        "plugins/dev-toolkit/skills/fix/SKILL.md",
+        "plugins/dev-toolkit/skills/spec-fix/SKILL.md",
+        "plugins/dev-toolkit/skills/plan-linear-issue/SKILL.md"
+    ],
     "core/test/vitest-projects.test.ts": [
         "vitest.config.ts",
         "vitest.forks.ts",

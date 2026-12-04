@@ -20,11 +20,11 @@ writes are scratchpad files, one read-only base checkout (Step 1) and the Linear
    CODEX=yes|no (no sends Step 6 to its subagent fallback, and the final report says so).
 3. Classify the argument:
    - It contains a Linear key or issue URL (`[A-Z][A-Z0-9]*-[0-9]+`) → MODE=update. Run
-     `sh ${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh <argument> <scratchpad>` and use its
+     `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh <argument> <scratchpad>` and use its
      printed `REF=`, `STATE=`, `TEAM=`, `FILE=` verbatim (exit codes as that script documents: 3 →
-     STOP "no such issue", 4 → STOP login, other non-zero → STOP with its stderr). STATE `completed`
-     or `canceled` → STOP and ask whether to plan a closed issue. The request is the issue's title,
-     description, every comment and the parent's description.
+     STOP "no such issue", 4 → STOP login, other non-zero → STOP with its stderr). STATE=`closed`
+     → STOP and ask whether to plan a closed issue. The request is the issue's title, body, every
+     comment and the parent's body, as the fetch wrote them into FILE.
    - Otherwise → MODE=create. TEAM is the team the user named; else the only team `linear team list`
      returns; else ask the user once (one question, part of Step 3's batch when one is coming). The
      request is the argument text.

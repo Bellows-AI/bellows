@@ -57,6 +57,15 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
+    it('no plugin file names the per-source helpers the trackers replaced', () => {
+        for (const file of files()) {
+            const text = readFileSync(file, 'utf8');
+            expect(text, rel(file)).not.toContain('skills/fix/sources');
+            expect(text, rel(file)).not.toContain('fetch-linear-issue');
+            expect(text, rel(file)).not.toContain('file-linear-followup');
+        }
+    });
+
     it('this repository enables dev-toolkit from its own marketplace', () => {
         const settings = JSON.parse(read('.claude/settings.json'));
         expect(settings.extraKnownMarketplaces['bellows-ai'].source).toEqual({
@@ -141,11 +150,14 @@ describe('the dev-toolkit plugin', () => {
             // Agnostic like the fix and pr-land cores: the wrapper owns the platform tools and paths.
             expect(core).not.toMatch(/factory-/);
             expect(core).not.toContain('/usr/local/share/');
-            // Linear: the fix skill's fetch script; SPEC=yes is what makes the description a spec.
-            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/skills/fix/sources/fetch-linear-issue.sh');
+            // Any issue argument: the trackers classify it and the backend fetch reads it;
+            // SPEC=yes is what makes the body a spec.
+            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh');
+            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/github/fetch.sh');
+            expect(core).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/linear/fetch.sh');
             expect(core).toContain('SPEC=yes');
-            // GitHub: the body's first line is the marker the linter enforces.
-            expect(core).toContain('gh issue view');
+            // No inline gh: the fetch script owns every tracker call.
+            expect(core).not.toContain('gh issue view');
             expect(core).toContain('<!-- plan-linear-issue spec v1 -->');
             // A failed read is a stop; only a clean read without the marker routes to fix.
             expect(core).toContain('is a STOP, never "no spec → use fix"');
