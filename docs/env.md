@@ -50,4 +50,4 @@ list live in `core/src/env.ts`; the driver keeps a deliberately narrower copy in
 - An env-file line has no quoting: a value containing a newline is refused at PUT (`400 BAD_ENV_VALUE`) and at the driver.
 - A driver that crashes before cleanup leaks its attempt's Secret (no TTL; label `factory.job`); the chart's Role grants `secrets: [create, delete]` only.
 - `REPO`, `WORKTREE` and `BRANCH` are not reserved board-wide: a runner never sees them.
-- A member's own variables reach tool commands (tests may need them), so a variable saved under a model-credential name is withheld too. A hook, MCP server, LSP, formatter or plugin a repository configures runs as the CLI uid with its environment, beside the broker, not through it.
+- A member's own variables reach tool commands (tests may need them), so a variable saved under a model-credential name is withheld too. What a repository declares for the CLI to run (hooks, MCP servers, plugins, LSP, formatter, provider options) is not applied, so none starts with the model credential ([skills.md](skills.md)).

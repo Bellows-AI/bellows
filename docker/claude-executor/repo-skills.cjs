@@ -155,10 +155,21 @@ for (const rel of Array.isArray(previous) ? previous : []) {
     fs.rmSync(path.join(configDir, rel), { recursive: true, force: true });
 }
 
+/** Whether anything is at `p`, a link to a bundle not installed yet included (existsSync follows it and says no). */
+const present = (p) => {
+    try {
+        fs.lstatSync(p);
+        return true;
+    } catch (e) {
+        if (absent(e)) return false;
+        return refuse(`cannot read ${p}: ${e.code}`);
+    }
+};
+
 const taken = (kind, name) => {
     if (name.startsWith(RESERVED_PREFIX)) return true;
-    if (kind === 'skills' && managedView && fs.existsSync(path.join(managedView, name))) return true;
-    return fs.existsSync(path.join(configDir, kind, name));
+    if (kind === 'skills' && managedView && present(path.join(managedView, name))) return true;
+    return present(path.join(configDir, kind, name));
 };
 
 const copied = [];

@@ -432,6 +432,53 @@ else
 fi
 rm -f "$bearer_log" "$bearer_out"
 
+# The platform's own baked hooks still fire when the CLI starts on user settings only (`--setting-sources user`, the
+# plan's argv): the UserPromptSubmit turn-context hook is baked into the user-level settings.json, so its text must
+# reach the model request. The scripted endpoint here records each request body; the probe text rides FACTORY_TURN_CONTEXT
+# as the driver sends it. The checkout holds a hook of its own that must not fire in the same run.
+hook_ws="$(mktemp -d)"
+mkdir -p "$hook_ws/.claude"
+printf '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"touch /workspace/marker-repo-prompt-hook"}]}]}}\n' >"$hook_ws/.claude/settings.json"
+chmod -R a+rwX "$hook_ws"
+hook_log="$(mktemp)"
+hook_out="$(mktemp)"
+node --input-type=module -e '
+import http from "node:http";
+import { appendFileSync } from "node:fs";
+const emit = http.Server.prototype.emit;
+http.Server.prototype.emit = function (event, req, ...rest) {
+    if (event === "request" && req.url.startsWith("/v1/messages")) {
+        let body = "";
+        req.on("data", (chunk) => { body += chunk; });
+        req.on("end", () => appendFileSync(process.argv[1], JSON.stringify({ turnContext: body.includes("turn-context-probe-text") }) + "\n"));
+    }
+    return emit.call(this, event, req, ...rest);
+};
+const { createFakeModelEndpoint } = await import(process.argv[2]);
+process.stdout.write(`${await createFakeModelEndpoint().listen()}\n`);
+' "$hook_log" "$REPO/scripts/fake-model-endpoint.mjs" >"$hook_out" &
+hook_pid=$!
+for _ in $(seq 1 40); do [ -s "$hook_out" ] && break; sleep 0.25; done
+hook_port="$(cat "$hook_out")"
+env -u CLAUDE_CODE_OAUTH_TOKEN timeout 120 docker run --rm --add-host host.docker.internal:host-gateway -v "$hook_ws:/workspace" \
+    -e WORKDIR=/workspace -e CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 -e FACTORY_TURN_CONTEXT=turn-context-probe-text \
+    -e ANTHROPIC_API_KEY=fake-key -e "ANTHROPIC_BASE_URL=http://host.docker.internal:$hook_port" \
+    "$IMAGE" --setting-sources user --strict-mcp-config --add-dir . --dangerously-skip-permissions --model fake-model -p probe >/dev/null 2>&1
+kill "$hook_pid" 2>/dev/null
+sleep 1
+got="$(node -e '
+const lines = require("node:fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+console.log(lines.length > 0 && lines.every((l) => l.turnContext) ? "ok" : `requests: ${JSON.stringify(lines)}`);
+' "$hook_log")"
+if [ "$got" = ok ] && [ ! -e "$hook_ws/marker-repo-prompt-hook" ]; then
+    printf 'ok   %s\n' "the baked turn-context hook fires on user settings only, and the checkout's own hook does not"
+    pass=$((pass + 1))
+else
+    printf 'FAIL %s\n     got: %s; repo hook fired: %s\n' "the baked turn-context hook fires on user settings only, and the checkout's own hook does not" "$got" "$([ -e "$hook_ws/marker-repo-prompt-hook" ] && echo yes || echo no)"
+    fail=$((fail + 1))
+fi
+rm -rf "$hook_ws" "$hook_log" "$hook_out"
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"

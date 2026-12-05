@@ -128,6 +128,13 @@ describe('the platform’s names', () => {
         expect(readFileSync(copied('skills/repo-own/SKILL.md'), 'utf8')).toContain('repo');
     });
 
+    it('count a pinned workspace skill whose bundle is not installed yet: its link in the view still wins', () => {
+        symlinkSync(join(root, 'not-installed'), join(view, 'ws-a'));
+        write(claude('skills/ws-a/SKILL.md'), '---\nname: ws-a\ndescription: d\n---\nrepo\n');
+        expect(run().status).toBe(0);
+        expect(existsSync(copied('skills/ws-a'))).toBe(false);
+    });
+
     it('keep a file already in the user-level directory that this script did not copy', () => {
         write(copied('agents/triage.md'), 'platform agent\n');
         write(claude('agents/triage.md'), '---\nname: triage\ndescription: d\n---\nrepo agent\n');
