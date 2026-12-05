@@ -29,7 +29,7 @@ const helpers = (): string[] => {
     return out;
 };
 
-// The dev-toolkit plugin's helper files, relative to the plugin root: they bake at
+// The dt plugin's helper files, relative to the plugin root: they bake at
 // /usr/local/share/bellows-toolkit/<helper>, so a wrapper names them by that path.
 const toolkitHelpers = (): string[] => {
     const out: string[] = [];
@@ -69,7 +69,7 @@ describe('skill helper scripts reach the tool uid', () => {
         }
     });
 
-    // The dev-toolkit plugin bakes beside the built-in skills at its own root. Its helpers must
+    // The dt plugin bakes beside the built-in skills at its own root. Its helpers must
     // reach the tool uid the same way: root-owned, world-readable, outside both config homes —
     // even opencode's, which it never lists as a skill.
     const TOOLKIT_ROOT = '/usr/local/share/bellows-toolkit';

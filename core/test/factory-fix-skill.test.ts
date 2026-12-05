@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The factory-fix skill is the Bellows-task wrapper: it routes a task to the dev-toolkit plugin's
+ * The factory-fix skill is the Bellows-task wrapper: it routes a task to the dt plugin's
  * fix practice, swaps the platform pieces in — the gates, the ticket helpers, the task branch,
  * publishing — and keeps the playbook's discipline pins honest. The plugin itself is pinned by
  * core/test/dev-toolkit-plugin.test.ts.

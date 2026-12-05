@@ -334,10 +334,10 @@ describe('the plan-issue skill text', () => {
     // Read lazily: the pins below fail per case, never as one file-level collection error.
     const skill = () => readFileSync(join(SKILL, 'SKILL.md'), 'utf8');
 
-    it('hands the spec to /dev-toolkit:spec-fix in the description and Step 8, never fix-linear-issue', () => {
+    it('hands the spec to /dt:spec-fix in the description and Step 8, never fix-linear-issue', () => {
         const text = skill();
-        expect(text).toMatch(/^description:.*\/dev-toolkit:spec-fix/m);
-        expect(text).toContain('next command: `/dev-toolkit:spec-fix <REF>`');
+        expect(text).toMatch(/^description:.*\/dt:spec-fix/m);
+        expect(text).toContain('next command: `/dt:spec-fix <REF>`');
         expect(text).not.toContain('fix-linear-issue');
     });
 

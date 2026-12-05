@@ -22,6 +22,9 @@
         "docs/ci.md",
         "scripts/*"
     ],
+    "core/test/dev-toolkit-plugin.test.ts": [
+        "**"
+    ],
     "core/test/github-review-fix-scripts.test.ts": [
         "core/test/fixtures/github-review-fix/",
         "plugins/dev-toolkit/skills/github-review-fix/"

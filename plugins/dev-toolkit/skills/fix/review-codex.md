@@ -6,7 +6,7 @@ Where this block and SKILL.md disagree, this block wins.
 ## Phase 0 addition — Codex preflight
 
 Before fetching the issue, check once: `command -v codex` and `codex login status`. Either failing →
-use the `dev-toolkit:reviewer` agent for this run; skip this block's Codex additions and replacements.
+use the `dt:reviewer` agent for this run; skip this block's Codex additions and replacements.
 
 ## Running Codex
 

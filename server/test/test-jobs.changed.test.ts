@@ -351,7 +351,7 @@ describe('test-jobs --changed path-to-phase map', () => {
 
     // The plugin bakes into both runner images: a change there reruns the skill-helper lane and the
     // image checks, not the whole lane.
-    it('maps the dev-toolkit plugin to the skill-helper lane and the image checks', () => {
+    it('maps the dt plugin to the skill-helper lane and the image checks', () => {
         expect(classify(['plugins/dev-toolkit/skills/fix/scripts/heavy.sh']).selected).toEqual([
             'tool-isolation',
             'image-checks',

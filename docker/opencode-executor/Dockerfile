@@ -191,7 +191,7 @@ COPY --from=skills . /home/node/.config/opencode/skills/
 # by this fixed path, never by its own directory (issue #1006).
 COPY --from=skills --chown=root:root . /usr/local/share/factory-skills/
 RUN chmod -R u=rwX,go=rX /usr/local/share/factory-skills
-# The dev-toolkit plugin (plugins/dev-toolkit/), from its own named context so the image still
+# The dt plugin (plugins/dev-toolkit/), from its own named context so the image still
 # carries no application code — root-owned and world-readable for the same reason as the skills:
 # the fix practice's helper scripts run from here on a runner too.
 COPY --from=toolkit --chown=root:root . /usr/local/share/bellows-toolkit/
