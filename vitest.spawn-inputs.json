@@ -301,6 +301,9 @@
         "driver/src/",
         "scripts/"
     ],
+    "driver/test/repo-skills.test.ts": [
+        "docker/executor-common/repo-skills.cjs"
+    ],
     "driver/test/review-collect-script.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/review/review.ts",
