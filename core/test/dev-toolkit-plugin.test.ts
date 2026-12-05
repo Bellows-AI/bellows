@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The dev-toolkit plugin (plugins/dev-toolkit) is the environment-agnostic half of the fix
+ * The dt plugin (plugins/dev-toolkit) is the environment-agnostic half of the fix
  * workflow: the claude executor's factory-fix skill wraps it, and both runner images bake it at
  * /usr/local/share/bellows-toolkit. The plugin names no Bellows platform surface and no single
  * repository's commands, resolves every path it names, and this repository enables it from its own
@@ -29,10 +30,10 @@ const files = (): string[] => {
 };
 const rel = (file: string): string => file.slice(PLUGIN_DIR.length + 1);
 
-describe('the dev-toolkit plugin', () => {
-    it('the marketplace serves dev-toolkit from plugins/dev-toolkit and has no factory-fix entry', () => {
+describe('the dt plugin', () => {
+    it('the marketplace serves dt from plugins/dev-toolkit and has no factory-fix entry', () => {
         const marketplace = JSON.parse(read('.claude-plugin/marketplace.json'));
-        const entry = marketplace.plugins.find((plugin: { name: string }) => plugin.name === 'dev-toolkit');
+        const entry = marketplace.plugins.find((plugin: { name: string }) => plugin.name === 'dt');
         expect(entry.source).toEqual('./plugins/dev-toolkit');
         // The plugin manifest exists, so the marketplace default (strict) applies: no `strict: false`.
         expect(entry.strict).toBeUndefined();
@@ -48,9 +49,9 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
-    it('the plugin manifest names dev-toolkit and ships fix with its three agents', () => {
+    it('the plugin manifest names dt and ships fix with its three agents', () => {
         const manifest = JSON.parse(read(`${PLUGIN}/.claude-plugin/plugin.json`));
-        expect(manifest.name).toEqual('dev-toolkit');
+        expect(manifest.name).toEqual('dt');
         expect(read(`${PLUGIN}/skills/fix/SKILL.md`).startsWith('---\nname: fix\n')).toBe(true);
         for (const agent of ['fix-planner', 'implementer', 'reviewer']) {
             expect(read(`${PLUGIN}/agents/${agent}.md`).startsWith(`---\nname: ${agent}\n`)).toBe(true);
@@ -66,14 +67,31 @@ describe('the dev-toolkit plugin', () => {
         }
     });
 
-    it('this repository enables dev-toolkit from its own marketplace', () => {
+    it('this repository enables dt from its own marketplace', () => {
         const settings = JSON.parse(read('.claude/settings.json'));
         expect(settings.extraKnownMarketplaces['bellows-ai'].source).toEqual({
             source: 'github',
             repo: 'Bellows-AI/bellows',
         });
-        expect(settings.enabledPlugins['dev-toolkit@bellows-ai']).toEqual(true);
+        expect(settings.enabledPlugins['dt@bellows-ai']).toEqual(true);
         expect(settings.enabledPlugins['factory-fix@bellows-ai']).toBeUndefined();
+    });
+
+    it('no tracked file keeps the old namespace or the old manifest name', () => {
+        // The needles are assembled so this scan never trips on its own source.
+        const old = 'dev-toolkit';
+        const needles = [old + ':', old + '@', `"name": "${old}"`];
+        // -z: git C-quotes unusual paths in its default output, and a mangled name is a skipped file.
+        const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT })
+            .toString()
+            .split('\0')
+            .filter(Boolean);
+        const hits: string[] = [];
+        for (const file of tracked) {
+            const text = readFileSync(join(ROOT, file), 'utf8');
+            for (const needle of needles) if (text.includes(needle)) hits.push(`${file}: ${needle}`);
+        }
+        expect(hits).toEqual([]);
     });
 
     it('names no Bellows platform surface anywhere in the plugin', () => {
@@ -161,7 +179,7 @@ describe('the dev-toolkit plugin', () => {
             expect(core).toContain('<!-- plan-issue spec v1 -->');
             // A failed read is a stop; only a clean read without the marker routes to fix.
             expect(core).toContain('is a STOP, never "no spec → use fix"');
-            expect(core).toContain('/dev-toolkit:fix');
+            expect(core).toContain('/dt:fix');
         });
 
         it('the spec-fix core branches from and targets the spec’s Base branch', () => {
@@ -200,7 +218,7 @@ describe('the dev-toolkit plugin', () => {
                 '## Step 8 — Stop and ask',
                 '## Step 9 — Done',
                 'gh pr create',
-                '/dev-toolkit:pr-land',
+                '/dt:pr-land',
                 // Whitespace-tolerant: the clause wraps across lines in the skill's prose.
                 'owned files only, failing test first, Step 5 and Step 6 before every push',
             ])
