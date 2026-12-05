@@ -299,6 +299,14 @@ describe('the tool broker', () => {
             'BELLOWS_GATE_TOKEN',
             'OPENCODE_CONFIG',
             'OPENCODE_CONFIG_CONTENT',
+            'CLAUDE_CODE_CONFIG_CONTENT',
+            // Every model credential: only the agent CLI needs one, repository code a tool runs must not read it.
+            'ANTHROPIC_API_KEY',
+            'ANTHROPIC_AUTH_TOKEN',
+            'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
+            'OPENAI_COMPATIBLE_API_KEY',
             'OPENCODE_DB',
             'OPENCODE_DISABLE_EXTERNAL_SKILLS',
             'OPENCODE_OTEL_CONFIG_PATH',
@@ -329,6 +337,12 @@ describe('the tool broker', () => {
             );
             for (const name of WITHHELD_NAMES) expect(env[name], name).toBeUndefined();
             for (const name of KEPT_NAMES) expect(env[name], name).toBe('value');
+        });
+
+        it('a task’s tool still gets the attempt lease its git and Jira helpers present', () => {
+            const env = broker.toolEnv({ PATH: '/usr/bin', ...all(WITHHELD_NAMES), RUNNER_LEASE_TOKEN: 'value' });
+            expect(env.RUNNER_LEASE_TOKEN).toBe('value');
+            expect(Object.keys(env).filter((name) => WITHHELD_NAMES.includes(name))).toEqual([]);
         });
 
         it('a tool command through the broker sees the kept names and none of the withheld', async () => {

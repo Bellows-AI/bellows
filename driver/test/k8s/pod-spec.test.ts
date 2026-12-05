@@ -373,6 +373,29 @@ describe('the runner job spec', () => {
         expect(JSON.stringify(env)).not.toContain('connection-key');
     });
 
+    it('references no other executor’s credential: not from the credentials Secret, not from the claim', () => {
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY',
+        });
+        const claim = { CLAUDE_CODE_CONFIG_CONTENT: '{}', OPENCODE_CONFIG_CONTENT: '{}', MY_OWN: 'kept' };
+        const names = (j: BoardJob) =>
+            runnerJobSpec(
+                configured,
+                { ...j, env: claim },
+                j === job ? { id: SESSION, resume: false } : null
+            ).spec.template.spec.containers[0]!.env.map((entry) => entry.name);
+        const opencode = names(opencodeJob);
+        expect(opencode).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'MY_OWN']));
+        expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
+        const claude = names(job);
+        expect(claude).toEqual(expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'MY_OWN']));
+        expect(claude).not.toContain('OPENAI_API_KEY');
+        expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
+    });
+
     it('references a forwarded ANTHROPIC_MODEL the claim pins only from the per-attempt Secret', () => {
         const envJob: BoardJob = { ...job, env: { ANTHROPIC_MODEL: 'P' } };
         const configured = loadDriverConfig({

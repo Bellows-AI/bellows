@@ -367,6 +367,23 @@ export function claimEnv(job: BoardJob): Record<string, string> {
 }
 
 /**
+ * Credentials and executor config only the OTHER executor's CLI can use. A run gets the model credential of its own
+ * executor type and none of the other's: Claude Code never needs the OpenAI-wire keys or the inline opencode config,
+ * opencode never needs the Claude subscription token or the inline Claude settings. A name in neither list
+ * (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) serves both. A member's own variable under another name is untouched.
+ */
+const CLAUDE_ONLY_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_CONFIG_CONTENT'];
+const OPENCODE_ONLY_ENV = ['OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY', 'OPENCODE_CONFIG_CONTENT'];
+export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
+    job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
+
+/** The driver's own credential names (`RUNNER_ENV`) this job's executor can use: what docker `-e` and the k8s Secret reference carry. */
+export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
+    const foreign = foreignCredentialNames(job);
+    return config.passEnv.filter((name) => !foreign.includes(name));
+};
+
+/**
  * `claimEnv`, plus the reserved OpenCode `factory` agent merged into `OPENCODE_CONFIG_CONTENT`
  * — the one place this overlay happens, so the real runner Secret/env-file and the
  * pod spec's key names (kubernetes) can never drift onto two different merges. Never applied to
@@ -375,7 +392,9 @@ export function claimEnv(job: BoardJob): Record<string, string> {
  * prompt reaches that CLI as an argv flag, never through env.
  */
 export function runnerClaimEnv(job: BoardJob): Record<string, string> {
-    const env = claimEnv(job);
+    const foreign = foreignCredentialNames(job);
+    const env: Record<string, string> = Object.create(null);
+    for (const [name, value] of Object.entries(claimEnv(job))) if (!foreign.includes(name)) env[name] = value;
     if (job.executorType !== OPENCODE) return env;
     return { ...env, OPENCODE_CONFIG_CONTENT: opencodeConfigContent(job, env.OPENCODE_CONFIG_CONTENT) };
 }

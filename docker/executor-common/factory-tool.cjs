@@ -86,9 +86,20 @@ const RUNNER_INTERNAL = [
     'BELLOWS_CONTROL_TOKEN',
     'BELLOWS_GATE_URL',
     'BELLOWS_GATE_TOKEN',
-    // The opencode CLI's own configuration, which can carry the provider credential.
-    'OPENCODE_CONFIG',
+    // Every model credential, whichever executor it is for: only the agent CLI needs one, and repository code a
+    // tool runs (a test, a postinstall script) must not read it. A copy of MODEL_CREDENTIAL_NAMES in
+    // core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts.
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENROUTER_API_KEY',
+    'OPENAI_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+    // The inline executor configs: a provider's key rides in them as a literal.
+    'CLAUDE_CODE_CONFIG_CONTENT',
     'OPENCODE_CONFIG_CONTENT',
+    // The opencode CLI's own configuration.
+    'OPENCODE_CONFIG',
     'OPENCODE_DB',
     'OPENCODE_DISABLE_EXTERNAL_SKILLS',
     'OPENCODE_OTEL_CONFIG_PATH',
