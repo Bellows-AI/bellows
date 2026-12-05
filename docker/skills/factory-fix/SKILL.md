@@ -1,6 +1,6 @@
 ---
 name: factory-fix
-description: Fix an issue end to end under TDD — fetch it, reproduce it with a failing test, fix, review, publish the PR and land it. Runs inside a Bellows task: it routes to the dev-toolkit plugin's fix practice and swaps in the platform pieces — the gates, the ticket helpers, the task branch, publishing. Use when asked to "fix the bug", "fix this issue", "work ticket ABC-1234", or handed a ticket with no further instructions.
+description: Fix an issue end to end under TDD — fetch it, reproduce it with a failing test, fix, review, publish the PR and land it. Runs inside a Bellows task: it routes to the dt plugin's fix practice and swaps in the platform pieces — the gates, the ticket helpers, the task branch, publishing. Use when asked to "fix the bug", "fix this issue", "work ticket ABC-1234", or handed a ticket with no further instructions.
 metadata:
   requires-tools: git
 ---
@@ -26,7 +26,7 @@ them** — the commands in this skill are placeholders, not literals.
 
 `command -v factory-gate` succeeds → this is a Bellows task: follow this file.
 
-Read `/usr/local/share/bellows-toolkit/skills/fix/practice.md` — the dev-toolkit plugin this image
+Read `/usr/local/share/bellows-toolkit/skills/fix/practice.md` — the dt plugin this image
 bakes — and follow it: it owns the Practices, Steps 0 through 5.12 and the Local review gate. Where
 this file and the practice disagree, this file wins. Read every `${CLAUDE_PLUGIN_ROOT}` path the
 practice names as the same path under `/usr/local/share/bellows-toolkit`, reading `${CLAUDE_PLUGIN_ROOT}` as `/usr/local/share/bellows-toolkit`.

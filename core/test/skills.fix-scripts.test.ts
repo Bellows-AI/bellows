@@ -143,7 +143,7 @@ describe('the fix skills', () => {
     it('hand a spec-shaped issue to spec-fix instead of planning it', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         // SPEC=yes is a routing verdict the fetch script already decided; fix never plans from a spec.
-        expect(fix).toContain('`/dev-toolkit:spec-fix`');
+        expect(fix).toContain('`/dt:spec-fix`');
         // `STATE` is the one spelling every backend shares; the tracker's own only rides as RAW_STATE.
         expect(fix).toContain('`STATE` is `open` or `closed`');
         expect(fix).toContain('`RAW_STATE`');
@@ -188,7 +188,7 @@ describe('the fix skills', () => {
         expect(implementer).toContain('**Suite output stays on disk.**');
         expect(implementer).toContain('**Wait in one call.**');
         expect(fix).toContain('never two agents on the same\n  commit or tree');
-        expect(fix).toContain('**Implementers are fresh `dev-toolkit:implementer` agents, never forks.**');
+        expect(fix).toContain('**Implementers are fresh `dt:implementer` agents, never forks.**');
         // A context cap made agents stop mid-task and lose what a handoff note did not carry.
         expect(fix).not.toContain('tokens of context.**');
         expect(fix).toContain('`<scratchpad>/diff-<N>-r<round>.patch`');
@@ -198,7 +198,7 @@ describe('the fix skills', () => {
     it('land line comments through github-review-fix, with a fallback', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         // Phase 6 names the shipped skill for line comments instead of hand-rolling every reply.
-        expect(fix).toContain('/dev-toolkit:github-review-fix <PR_NUMBER>');
+        expect(fix).toContain('/dt:github-review-fix <PR_NUMBER>');
         // The hand-rolled reply survives only for the case the skill cannot run.
         expect(fix).toContain('`gh` or `jq` missing, or its `status` step fails twice');
     });

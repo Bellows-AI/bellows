@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 /**
- * The dev-toolkit tracker backends (plugins/dev-toolkit/trackers): one detect.sh that routes an
+ * The dt tracker backends (plugins/dev-toolkit/trackers): one detect.sh that routes an
  * issue argument — and, in its --target mode, a free-text target — to a backend, per-backend
  * fetch.sh / followup.sh pairs and publish.sh writers answering one contract — the same tokens and
  * one normalized shape whatever tracker owns the issue. Run against fake `gh` / `linear` / `acli`
@@ -2920,7 +2920,7 @@ describe('the skill texts that call the trackers', () => {
         expect(FIX).toContain('`STATE` is `open` or `closed`');
         expect(FIX).toContain('`RAW_STATE`');
         expect(FIX).toContain('Use the printed values verbatim');
-        expect(FIX).toContain('/dev-toolkit:spec-fix');
+        expect(FIX).toContain('/dt:spec-fix');
     });
 
     it('the fix skill routes Jira through the same trackers and asks once on an ambiguous key', () => {

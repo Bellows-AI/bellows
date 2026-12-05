@@ -1,6 +1,6 @@
 ---
 name: plan-issue
-description: Plan a change into a tracker issue (GitHub, Linear or Jira) whose description is a near-deterministic, OpenSpec-shaped spec (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks with verified anchors, exact commands and expected outcomes) that a cheap executor model can follow literally. Takes a free-text idea (creates a new issue) or an existing issue (rewrites its description, the old text preserved as a comment). Lints the spec with a shipped script, runs one Codex executability review, then publishes through the tracker's backend script. `/dev-toolkit:spec-fix` executes such a spec. Needs the tracker's CLI logged in, `jq`, `node`; `codex` optional. Trigger phrases: "/plan-issue", "plan an issue", "spec this out", "write a spec for #12", "plan ABC-12 for a cheap model".
+description: Plan a change into a tracker issue (GitHub, Linear or Jira) whose description is a near-deterministic, OpenSpec-shaped spec (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks with verified anchors, exact commands and expected outcomes) that a cheap executor model can follow literally. Takes a free-text idea (creates a new issue) or an existing issue (rewrites its description, the old text preserved as a comment). Lints the spec with a shipped script, runs one Codex executability review, then publishes through the tracker's backend script. `/dt:spec-fix` executes such a spec. Needs the tracker's CLI logged in, `jq`, `node`; `codex` optional. Trigger phrases: "/plan-issue", "plan an issue", "spec this out", "write a spec for #12", "plan ABC-12 for a cheap model".
 ---
 
 # Plan a tracker issue as an executable spec
@@ -27,7 +27,7 @@ writes are scratchpad files, one read-only base checkout (Step 1) and the tracke
      → STOP and ask whether to plan a closed issue. The request is the issue's title, body, every
      comment and the parent's body, as the fetch wrote them into FILE.
    - Exit 6 (an ambiguous bare key) → ask the user once which tracker owns it — the same
-     instruction `/dev-toolkit:spec-fix` gives — then MODE=update: fetch through that tracker's
+     instruction `/dt:spec-fix` gives — then MODE=update: fetch through that tracker's
      backend as above.
    - Any other non-zero exit except 2 → STOP with its stderr.
    - Exit 2 (free text) → MODE=create. Run `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh --target`
@@ -99,7 +99,7 @@ every writing rule there. In particular:
 - **Context** describes today's behaviour with anchors you verified in Step 1, not what you expect.
 - **Requirements**: one requirement per behaviour change; scenarios cover the request's acceptance
   criteria, the error/edge cases you found and every applicable Hazard. Test names are exact.
-- **Hazards**: walk every hazard in the `dev-toolkit:fix-planner` agent's output format,
+- **Hazards**: walk every hazard in the `dt:fix-planner` agent's output format,
   each one line: applies (anchor + the scenario that tests it) or `n/a — <reason>`. Otherwise list
   the hazards Step 1 surfaced, or `None identified.`
 - **Tasks**: ordered so every task leaves the tree green. Each task: `Owns:` (every file it may
@@ -171,7 +171,7 @@ Exit 2 → you passed wrong arguments; fix the call.
 Reply under 150 words: REF + URL, the title, task count, requirement/scenario count, decisions taken
 by default, kept warnings with reasons, the review verdict and who gave it (Codex, or the subagent fallback with the reason), the base
 branch, and the
-next command: `/dev-toolkit:spec-fix <REF>`.
+next command: `/dt:spec-fix <REF>`.
 
 ## Rules
 

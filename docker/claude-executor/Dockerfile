@@ -169,7 +169,7 @@ COPY --from=skills --chown=root:root . /usr/local/share/factory-skills/
 # per-thread config dir on a runner's: a path the tool uid could not read, on some runs only.
 # One tree, one path, and the agent cannot edit it.
 RUN chmod -R u=rwX,go=rX /usr/local/share/factory-skills
-# The dev-toolkit plugin (plugins/dev-toolkit/), from its own named context so the image still
+# The dt plugin (plugins/dev-toolkit/), from its own named context so the image still
 # carries no application code — root-owned and world-readable for the same reason as the skills:
 # the fix practice's helper scripts run from here on a runner too.
 COPY --from=toolkit --chown=root:root . /usr/local/share/bellows-toolkit/

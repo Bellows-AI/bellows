@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub, Linear or Jira), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dev-toolkit:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-issue spec goes to /dev-toolkit:spec-fix instead.
+description: Fix an issue end to end under TDD in an isolated git worktree — fetch it (GitHub, Linear or Jira), plan with the fix-planner agent, reproduce with a failing test, implement through fresh implementer agents, review in a bounded loop, open the pull request, then wait for CI and review and address them. Follows the repository's own commands (AGENTS.md / CLAUDE.md, or .claude/dev-toolkit.md). Use for "/dt:fix", "fix this issue", "fix the bug", "work on issue #12" or "fix ABC-12". An issue that is a plan-issue spec goes to /dt:spec-fix instead.
 metadata:
   requires-tools: git
 ---
@@ -41,7 +41,7 @@ Two blocks plug into the phases below; a skill that wraps this one names its own
   one spelling every backend shares; `RAW_STATE` is the tracker's own, for reports only; labels,
   the `parent` (read its body as the context the issue sits in), `children` and every comment,
   oldest first, arrive in the same shape whatever tracker answered. `SPEC=yes`: the body is a
-  plan-issue spec — say so and hand the issue to `/dev-toolkit:spec-fix` instead of
+  plan-issue spec — say so and hand the issue to `/dt:spec-fix` instead of
   planning from it. Use the printed values verbatim — never derive them yourself.
   - Every non-zero exit is a STOP, and the tracker's README names each remedy: 4 the tool is
     missing or not logged in, 3 the issue does not exist, 2 bad usage, anything else a failed or
@@ -52,7 +52,7 @@ Two blocks plug into the phases below; a skill that wraps this one names its own
     <body-file>` or `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/followup.sh <REF> "<title>"
     <body-file>`; the tracker's README spells what it creates and what to record when it fails.
 - **Reviewer** — `review-codex.md` when `command -v codex && codex login status` exits 0, else the
-  `dev-toolkit:reviewer` agent of Phase 4. A review block
+  `dt:reviewer` agent of Phase 4. A review block
   (`${CLAUDE_PLUGIN_ROOT}/skills/fix/review-codex.md`) adds to and replaces phases as it states.
 
 ## Heavy commands and cleanup
@@ -94,7 +94,7 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
 - **Read narrowly, suites to disk, wait in one call.** Locate with `git grep -n` and read at most
   ~150 lines, never `cat` a whole source file or doc to look for something, and never re-read a range already in context unless it changed; run every suite to a log and read only the verdict and the failures; wait for a
   background command or `Monitor` once, never in a loop of sleeps or status checks.   The
-  `dev-toolkit:implementer` agent (`${CLAUDE_PLUGIN_ROOT}/agents/implementer.md`)
+  `dt:implementer` agent (`${CLAUDE_PLUGIN_ROOT}/agents/implementer.md`)
   carries these rules; any other agent you
   spawn gets them copied into its brief.
 - **One implementer per commit, in sequence.** Implementation stays in this conversation by
@@ -108,7 +108,7 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
   stack of plan, amendments and reviews for the agent to reconcile; the acceptance tests and the
   command that verifies them; where it writes its notes. Its return, under 200 words, says which of
   implemented, committed (sha), verified (command and exit code), blocked or interrupted it is.
-- **Implementers are fresh `dev-toolkit:implementer` agents, never forks.** A fork starts with this whole conversation.
+- **Implementers are fresh `dt:implementer` agents, never forks.** A fork starts with this whole conversation.
   A review round's fixes go back to the implementer that wrote the commit, by `SendMessage` with
   the findings file's path. Only a stuck or lost implementer is replaced, by a fresh agent briefed
   with the findings file and its handoff.
@@ -150,11 +150,11 @@ on. Never create or switch branches in this tree.
 5. Record the worktree path as WORKTREE. From now on every command runs with WORKTREE as its
    working directory — absolute path, never a relative `cd`.
 
-## Phase 2 — Plan (dev-toolkit:fix-planner subagent)
+## Phase 2 — Plan (dt:fix-planner subagent)
 
 - Gather context: AGENTS.md and the docs file covering the area the issue concerns, read from
   WORKTREE.
-- Spawn the `dev-toolkit:fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
+- Spawn the `dt:fix-planner` subagent (task tool) with the issue JSON and that context, and tell it
   the repository root is WORKTREE and its plan path is PLAN=`<scratchpad>/plan-<N>.md`. It writes
   the plan there and returns under 200 words: root cause, blockers, design forks, the path (a
   planner that cannot write returns the plan, and you write it to PLAN). Trust
@@ -179,7 +179,7 @@ on. Never create or switch branches in this tree.
   is irreversible or outward-facing (data loss, publishing, deleting shared resources), which
   still asks. An ambiguity in the issue itself stays a `BLOCKER`.
 - **Hazard check before the first review round.** Check the plan's Hazards section against the
-  `dev-toolkit:fix-planner's list (every hazard line in its output format) and amend gaps yourself, so review
+  `dt:fix-planner's list (every hazard line in its output format) and amend gaps yourself, so review
   rounds spend themselves on new problems, not on classes the list already names. Do the same on
   the diff before the first Phase 4 round.
 
@@ -225,7 +225,7 @@ For each round, up to 10 (autonomous runs included):
    uncommitted changes staged first into a temp view if needed — the reviewer must see everything
    you changed).
 2. Write the diff to `<scratchpad>/diff-<N>-r<round>.patch` — never into this conversation — and
-   spawn the `dev-toolkit:reviewer` subagent (task tool) with: that path, the issue title and body, and a
+   spawn the `dt:reviewer` subagent (task tool) with: that path, the issue title and body, and a
    one-paragraph summary of the approach.
 3. Triage its findings:
    - Blockers (bugs, broken error handling, missing coverage for the change, security issues):
@@ -305,7 +305,7 @@ address cycle; loop until the checks are green and no unaddressed human comments
    summary bodies too, not just the line comments — a "Request changes" verdict is ground for
    another round even with no line comments. No comments is a finished loop, not a reason to wait.
 2. Address every **line-level comment** whose thread's last reply is not yours through
-   `/dev-toolkit:github-review-fix <PR_NUMBER>`: it fixes under the full Phase 3 discipline, gates,
+   `/dt:github-review-fix <PR_NUMBER>`: it fixes under the full Phase 3 discipline, gates,
    commits once, posts a threaded reply per comment and verifies every reply landed. Only when the
    skill cannot run — `gh` or `jq` missing, or its `status` step fails twice — fall back to
    hand-rolling: fix it with the full Phase 3 discipline, then reply in its thread —

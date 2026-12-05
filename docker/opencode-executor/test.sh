@@ -75,13 +75,13 @@ for skill in "$HERE"/../skills/*/; do
     esac
 done
 
-# The dev-toolkit plugin bakes root-owned at its own root, readable by the tool uid, and its fix
+# The dt plugin bakes root-owned at its own root, readable by the tool uid, and its fix
 # skill is not one opencode lists: it is reached through the factory-fix wrapper, not discovered.
 toolkit_manifest="$(docker run --rm --entrypoint cat "$IMAGE" \
     /usr/local/share/bellows-toolkit/.claude-plugin/plugin.json)"
 case "$toolkit_manifest" in
-*'"name": "dev-toolkit"'*) ok 'the dev-toolkit plugin is baked at /usr/local/share/bellows-toolkit' ;;
-*) bad 'the dev-toolkit plugin is baked at /usr/local/share/bellows-toolkit' "manifest: $toolkit_manifest" ;;
+*'"name": "dt"'*) ok 'the dt plugin is baked at /usr/local/share/bellows-toolkit' ;;
+*) bad 'the dt plugin is baked at /usr/local/share/bellows-toolkit' "manifest: $toolkit_manifest" ;;
 esac
 toolkit_read="$(docker run --rm --user 0:0 --entrypoint sh "$IMAGE" -c \
     'setpriv --reuid=1001 --regid=1000 --clear-groups head -1 /usr/local/share/bellows-toolkit/skills/fix/practice.md >/dev/null && echo readable')"

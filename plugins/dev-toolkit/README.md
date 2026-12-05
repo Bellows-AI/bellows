@@ -1,4 +1,4 @@
-# dev-toolkit
+# dt
 
 A Claude Code plugin that ships the fix workflow: an environment-agnostic, test-first practice for
 taking a bug from an issue to a reviewed, merged pull request — with a planner agent, fresh
@@ -9,7 +9,7 @@ your session.
 
 ```bash
 claude plugin marketplace add Bellows-AI/bellows
-claude plugin install dev-toolkit@bellows-ai
+claude plugin install dt@bellows-ai
 ```
 
 ## Use

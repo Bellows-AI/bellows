@@ -1,6 +1,6 @@
 ---
 name: spec-fix
-description: Execute an implementation spec literally — an issue (Linear or GitHub) or a file whose first line is `<!-- plan-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Checks the spec's anchors in a worktree at the spec's base branch, runs each task's steps in order (failing test first, code, passing test, commit), runs its Verification list, reviews the diff and opens the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use for "/dev-toolkit:spec-fix", "execute this spec", or an issue written by plan-issue. An issue without the marker line goes to /dev-toolkit:fix instead.
+description: Execute an implementation spec literally — an issue (Linear or GitHub) or a file whose first line is `<!-- plan-issue spec v1 -->`, with Requirements (SHALL + WHEN/THEN scenarios) and numbered Tasks that name every file, test, command and commit. Checks the spec's anchors in a worktree at the spec's base branch, runs each task's steps in order (failing test first, code, passing test, commit), runs its Verification list, reviews the diff and opens the pull request. Decides nothing the spec decided; stops and asks when the code and the spec disagree. Use for "/dt:spec-fix", "execute this spec", or an issue written by plan-issue. An issue without the marker line goes to /dt:fix instead.
 metadata:
   requires-tools: git
 ---
@@ -37,7 +37,7 @@ a spec file. Whatever it names must start with the marker line
 
 1. **A path**: read the file; its first line is the marker → that file is the spec. A failed read
    is a STOP, never "no spec → use fix". No marker on a successful read → this skill does not
-   apply: say so and use **`/dev-toolkit:fix`**.
+   apply: say so and use **`/dt:fix`**.
 2. **An issue**: run
    `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh <argument>` — the `TRACKER=` it prints names the
    backend, and **Fetch** is
@@ -48,7 +48,7 @@ a spec file. Whatever it names must start with the marker line
    is, then fetch with that backend). It prints `REF=`,
    `FILE=` and `SPEC=`. A non-zero exit is a failed read: STOP and report the script's stderr,
    never "no spec → use fix". `SPEC=yes` on a successful read → proceed with the `FILE=` it
-   printed; `SPEC=no` → say so and use **`/dev-toolkit:fix`**.
+   printed; `SPEC=no` → say so and use **`/dt:fix`**.
 3. Copy the spec to `/tmp/spec.md` and read it whole once.
 4. Read the ticket's comments — the fetch script's `FILE=` JSON carries every comment, oldest
    first, whichever tracker answered. A comment that changes a requirement, a decision or the
@@ -126,7 +126,7 @@ Push the branch and open (or update) the pull request with `git push` and
 `gh pr create --base <the branch Step 2 chose>`; the PR body names the spec's ticket and lists
 every task with its commit.
 
-On a follow-up run with review feedback (the **`/dev-toolkit:pr-land`** skill covers the loop):
+On a follow-up run with review feedback (the **`/dt:pr-land`** skill covers the loop):
 each comment is fixed under the same rules — owned files only, failing test first, Step 5 and Step
 6 before every push — and answered with what changed and how. A comment that asks for something
 outside the spec → stop (Step 8).
