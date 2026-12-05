@@ -82,10 +82,7 @@ describe('the dt plugin', () => {
         const old = 'dev-toolkit';
         const needles = [old + ':', old + '@', `"name": "${old}"`];
         // -z: git C-quotes unusual paths in its default output, and a mangled name is a skipped file.
-        const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT })
-            .toString()
-            .split('\0')
-            .filter(Boolean);
+        const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT }).toString().split('\0').filter(Boolean);
         const hits: string[] = [];
         for (const file of tracked) {
             const text = readFileSync(join(ROOT, file), 'utf8');
