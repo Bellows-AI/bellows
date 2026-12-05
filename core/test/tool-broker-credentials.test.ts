@@ -1,6 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { foreignCredentialNames } from '../../driver/src/claim.js';
 import { MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
@@ -33,20 +33,31 @@ describe('the tool broker’s copy of the model credential names', () => {
     });
 });
 
-/** The driver keeps its own per-executor key sets; what each executor must not receive is derived from core's. */
-describe('the driver’s per-executor credential lists', () => {
-    const expectedForeign = (own: 'claude-code' | 'opencode', other: 'claude-code' | 'opencode', config: string) =>
-        [...MODEL_KEYS[other].filter((name) => !MODEL_KEYS[own].includes(name)), config].sort();
+/**
+ * The driver keeps its own per-executor key sets (`driver/src/claim.ts`, read as text so this file does not widen the
+ * driver's import reach); what each executor must not receive is derived from them, so it follows core's.
+ */
+describe('the driver’s per-executor credential key sets', () => {
+    const claim = readFileSync(new URL('../../driver/src/claim.ts', import.meta.url), 'utf8');
+    const copyOf = (name: string): string[] => {
+        const body = new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(claim)?.[1] ?? '';
+        return [...body.matchAll(/'([A-Z0-9_]+)'/g)].map((match) => match[1] as string);
+    };
 
-    it('withholds from an opencode run exactly what only Claude Code uses', () => {
-        expect([...foreignCredentialNames({ executorType: 'opencode' })].sort()).toEqual(
-            expectedForeign('opencode', 'claude-code', 'CLAUDE_CODE_CONFIG_CONTENT')
-        );
+    it('copies the Claude Code key set from core', () => {
+        expect(copyOf('CLAUDE_KEYS').sort()).toEqual([...MODEL_KEYS['claude-code']].sort());
     });
 
-    it('withholds from a claude run exactly what only opencode uses', () => {
-        expect([...foreignCredentialNames({ executorType: 'claude-code' })].sort()).toEqual(
-            expectedForeign('claude-code', 'opencode', 'OPENCODE_CONFIG_CONTENT')
+    it('copies the opencode key set from core', () => {
+        expect(copyOf('OPENCODE_KEYS').sort()).toEqual([...MODEL_KEYS.opencode].sort());
+    });
+
+    it('derives each executor’s foreign list from the two sets, plus the other executor’s inline config', () => {
+        expect(claim).toContain(
+            "CLAUDE_KEYS.filter((name) => !OPENCODE_KEYS.includes(name)), 'CLAUDE_CODE_CONFIG_CONTENT'"
+        );
+        expect(claim).toContain(
+            "OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'"
         );
     });
 });
