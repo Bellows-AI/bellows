@@ -285,6 +285,7 @@
         "docker/opencode-executor/entrypoint.sh",
         "docker/opencode-executor/otel-credential.cjs",
         "docker/opencode-executor/rate-limit-watch.cjs",
+        "docker/opencode-executor/test.sh",
         "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/pr-land-status-script.test.ts": [
