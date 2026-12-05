@@ -154,7 +154,7 @@ fi
 # a skill's helper scripts; agents and commands go to the CLI's user-level directories. The platform's own names win.
 # The copy is rebuilt on every start; a checkout the script cannot read ends the run.
 WORKTREE_ROOT="$(git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
-node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
+env -i PATH="$PATH" node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
 
 # GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
 # for github.com, and the helper obtains the attempt's token from the board with the attempt pair,

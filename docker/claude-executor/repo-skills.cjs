@@ -51,12 +51,17 @@ const PROMPT_KEYS = new Set([
 ]);
 const KIND_DIRS = ['agents', 'commands'];
 const MAX_ENTRIES = 5000;
+/** One file, and everything one start copies. A repository's prompts are small; past these it is not a skill. */
+const MAX_FILE = 2 * 1024 * 1024;
+const MAX_TOTAL = 32 * 1024 * 1024;
+
+class Refusal extends Error {}
+/** Not copied, with the reason: the one item is skipped, the rest are still copied. */
+class Skip extends Error {}
 
 const refuse = (why) => {
-    process.stderr.write(`repo-skills: ${why}\n`);
-    process.exit(REFUSED);
+    throw new Refusal(why);
 };
-const skip = (why) => process.stderr.write(`repo-skills: skipped ${why}\n`);
 const absent = (e) => e && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
 
 const KEY_LINE = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/;
@@ -141,203 +146,281 @@ function sanitize(text) {
 
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
 
-/** The real path of `p` when it stays inside `root`; null when it leaves it or dangles. */
-function contained(root, p) {
-    let real;
+const O_FILE = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+const O_DIR = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_DIRECTORY;
+
+/**
+ * The real path of what descriptor `fd` is open on, from the kernel: it cannot be redirected after the open. Without
+ * /proc (a developer machine) the path is resolved and must be the very same file as the descriptor, which still needs a
+ * link in the path to be swapped twice to get past; the images are Linux.
+ */
+function realOfFd(api, fd, abs, stat) {
     try {
-        real = fs.realpathSync(p);
+        return api.readlinkSync(`/proc/self/fd/${fd}`);
     } catch (e) {
-        if (absent(e)) return null;
-        return refuse(`cannot read ${p}: ${e.code}`);
+        if (!absent(e)) throw new Skip(`cannot resolve ${abs}: ${e.code}`);
     }
-    return inside(root, real) ? real : null;
+    const real = api.realpathSync(abs);
+    const same = api.statSync(real);
+    if (same.dev !== stat.dev || same.ino !== stat.ino) throw new Skip(`${abs} changed while it was read`);
+    return real;
 }
 
-/** Every regular file under `dir`, relative, symlinks followed only inside `root`; null when any entry escapes. */
-function filesUnder(root, dir) {
+/**
+ * Opens `abs` for what it is, never for what a path said a moment ago: no link is followed at the last component
+ * (O_NOFOLLOW), the descriptor is a regular file or directory on the checkout's device, and its real path from the kernel
+ * is `abs` itself, so a link anywhere in the path, swapped in after the walk, fails here. A file is read from that same
+ * descriptor, to a size cap; a directory is only checked and closed.
+ */
+function openChecked(api, ctx, abs, directory) {
+    if (!inside(ctx.top, abs)) throw new Skip(`${abs} is outside the checkout`);
+    let fd;
+    try {
+        fd = api.openSync(abs, directory ? O_DIR : O_FILE);
+    } catch (e) {
+        throw new Skip(`cannot open ${abs}: ${e.code}`);
+    }
+    try {
+        const stat = api.fstatSync(fd);
+        if (directory ? !stat.isDirectory() : !stat.isFile()) throw new Skip(`${abs} is not a ${directory ? 'directory' : 'regular file'}`);
+        if (stat.dev !== ctx.dev) throw new Skip(`${abs} is on another device`);
+        const real = realOfFd(api, fd, abs, stat);
+        if (real !== abs) throw new Skip(`${abs} is reached through a link`);
+        if (directory) return null;
+        if (stat.size > MAX_FILE) throw new Skip(`${abs} is larger than ${MAX_FILE} bytes`);
+        if (ctx.total + stat.size > MAX_TOTAL) throw new Skip('more than the total size one start copies');
+        const body = Buffer.alloc(stat.size);
+        let got = 0;
+        while (got < body.length) {
+            const n = api.readSync(fd, body, got, body.length - got, got);
+            if (n === 0) break;
+            got += n;
+        }
+        ctx.total += got;
+        return { body: body.subarray(0, got), mode: stat.mode };
+    } finally {
+        api.closeSync(fd);
+    }
+}
+
+/**
+ * Every regular file under `dir` as an absolute path built from the walk, nothing followed: a link anywhere is a Skip for
+ * the whole tree, a directory is opened and checked before it is listed, and anything that is not a file or directory
+ * (a socket, a pipe) is a Skip. `dir` itself is the tree's root.
+ */
+function filesUnder(api, ctx, dir, onLink) {
     const out = [];
-    let escaped = false;
     const walk = (current, rel) => {
+        openChecked(api, ctx, current, true);
         let entries;
         try {
-            entries = fs.readdirSync(current, { withFileTypes: true });
+            entries = api.readdirSync(current, { withFileTypes: true });
         } catch (e) {
             if (absent(e)) return;
-            return refuse(`cannot read ${current}: ${e.code}`);
+            throw new Skip(`cannot read ${current}: ${e.code}`);
         }
         for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
             const at = path.join(current, entry.name);
-            let real = at;
             if (entry.isSymbolicLink()) {
-                real = contained(root, at);
-                if (real === null) {
-                    escaped = true;
-                    continue;
-                }
+                onLink(`${path.join(rel, entry.name)} is a link`);
+                continue;
             }
-            let stat;
-            try {
-                stat = fs.statSync(real);
-            } catch (e) {
-                if (absent(e)) continue;
-                return refuse(`cannot read ${at}: ${e.code}`);
-            }
-            if (stat.isDirectory()) walk(real, path.join(rel, entry.name));
-            else if (stat.isFile()) out.push({ rel: path.join(rel, entry.name), real, mode: stat.mode });
-            if (out.length > MAX_ENTRIES) return refuse(`${dir} holds more than ${MAX_ENTRIES} files`);
+            if (entry.isDirectory()) walk(at, path.join(rel, entry.name));
+            else if (entry.isFile()) out.push({ rel: path.join(rel, entry.name), abs: at });
+            else onLink(`${path.join(rel, entry.name)} is neither a file nor a directory`);
+            if (out.length > MAX_ENTRIES) throw new Skip(`${dir} holds more than ${MAX_ENTRIES} files`);
         }
     };
     walk(dir, '');
-    return escaped ? null : out;
+    return out;
 }
 
-const [workdir, worktreeRoot, configDir, managedView, repoSkillsDir] = process.argv.slice(2);
-if (!workdir || !configDir || !managedView || !repoSkillsDir) {
-    refuse('usage: repo-skills.cjs <workdir> <worktree root> <config dir> <managed view dir> <repo skills dir>');
-}
-
-const real = (p, what) => {
+/** The entries of one folder, [] when it is absent. */
+function listFolder(api, folder) {
     try {
-        return fs.realpathSync(p);
-    } catch (e) {
-        return refuse(`cannot resolve ${what} '${p}': ${e.code}`);
-    }
-};
-const top = real(worktreeRoot || workdir, 'checkout');
-const start = real(workdir, 'workdir');
-if (!inside(top, start)) refuse(`workdir ${start} is outside the checkout ${top}`);
-
-// What an earlier start copied goes first, so nothing outlives the checkout it came from.
-const manifestPath = path.join(configDir, MANIFEST);
-let previous = [];
-try {
-    previous = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-} catch (e) {
-    if (!absent(e) && !(e instanceof SyntaxError)) refuse(`cannot read ${manifestPath}: ${e.code}`);
-}
-for (const rel of Array.isArray(previous) ? previous : []) {
-    if (typeof rel !== 'string' || rel.startsWith('/') || rel.split('/').includes('..')) continue;
-    if (!KIND_DIRS.includes(rel.split('/')[0])) continue;
-    fs.rmSync(path.join(configDir, rel), { recursive: true, force: true });
-}
-
-// The skills directory is rebuilt every start: one that is a link or not ours is refused, never emptied.
-try {
-    const stat = fs.lstatSync(repoSkillsDir);
-    if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid()) {
-        refuse(`${repoSkillsDir} is not a directory of ours`);
-    }
-    for (const entry of fs.readdirSync(repoSkillsDir)) {
-        fs.rmSync(path.join(repoSkillsDir, entry), { recursive: true, force: true });
-    }
-} catch (e) {
-    if (!absent(e)) refuse(`cannot reset ${repoSkillsDir}: ${e.code ?? e.message}`);
-}
-fs.mkdirSync(repoSkillsDir, { recursive: true, mode: 0o755 });
-fs.chmodSync(repoSkillsDir, 0o755);
-
-/** Whether anything is at `p`, a link to a bundle not installed yet included (existsSync follows it and says no). */
-const present = (p) => {
-    try {
-        fs.lstatSync(p);
-        return true;
-    } catch (e) {
-        if (absent(e)) return false;
-        return refuse(`cannot read ${p}: ${e.code}`);
-    }
-};
-
-const taken = (kind, name) => {
-    if (name.startsWith(RESERVED_PREFIX)) return true;
-    if (kind === 'skills' && managedView && present(path.join(managedView, name))) return true;
-    return kind !== 'skills' && present(path.join(configDir, kind, name));
-};
-
-const copied = [];
-/** 0755 for a source file that was executable, 0644 otherwise: nothing is ever writable by group or others. */
-const modeOf = (file) => ((file.mode & 0o111) !== 0 ? 0o755 : 0o644);
-const place = (kind, name, files, record) => {
-    // Every file is read and checked before any is written, so a refused file leaves no half-copied skill behind.
-    const out = [];
-    for (const file of files) {
-        let body = fs.readFileSync(file.real);
-        if (/\.md$/i.test(file.rel) && (kind !== 'skills' || path.basename(file.rel).toUpperCase() === 'SKILL.MD')) {
-            const clean = sanitize(body.toString('utf8'));
-            if (clean.skip) return skip(`${path.posix.join(kind, name, file.rel)}: ${clean.skip}`);
-            body = Buffer.from(clean.text, 'utf8');
-        }
-        out.push({ rel: file.rel, body, mode: modeOf(file) });
-    }
-    const into = kind === 'skills' ? repoSkillsDir : path.join(configDir, kind);
-    fs.mkdirSync(into, { recursive: true });
-    for (const file of out) {
-        const to = path.join(into, name, file.rel);
-        fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o755 });
-        fs.writeFileSync(to, file.body, { mode: file.mode });
-        fs.chmodSync(to, file.mode);
-        // A umask can narrow the directories just made; the tool uid must be able to enter every one.
-        if (kind === 'skills') for (let dir = path.dirname(to); dir !== into; dir = path.dirname(dir)) fs.chmodSync(dir, 0o755);
-    }
-    if (kind === 'skills') {
-        fs.symlinkSync(path.join(into, name), path.join(managedView, name));
-    } else {
-        copied.push(record);
-    }
-};
-
-const seen = { skills: new Set(), agents: new Set(), commands: new Set() };
-for (let dir = start; ; dir = path.dirname(dir)) {
-    const base = path.join(dir, '.claude');
-    // Nearest folder first: the same name higher up never replaces it.
-    const skills = path.join(base, 'skills');
-    for (const entry of safeList(skills)) {
-        const name = entry.name;
-        if (seen.skills.has(name)) continue;
-        seen.skills.add(name);
-        const files = skillFiles(top, path.join(skills, name));
-        if (files === null) skip(`skills/${name}: a link leaves the checkout`);
-        else if (files.length > 0 && !taken('skills', name)) place('skills', name, files);
-    }
-    for (const kind of ['agents', 'commands']) {
-        const folder = path.join(base, kind);
-        const files = safeList(folder).length === 0 ? [] : filesUnder(top, folder);
-        if (files === null) {
-            skip(`${kind}: a link leaves the checkout`);
-            continue;
-        }
-        for (const file of files.filter((f) => /\.md$/i.test(f.rel))) {
-            const name = file.rel;
-            if (seen[kind].has(name)) continue;
-            seen[kind].add(name);
-            if (!taken(kind, name)) place(kind, '', [{ rel: name, real: file.real }], `${kind}/${name}`);
-        }
-    }
-    if (dir === top || path.dirname(dir) === dir) break;
-}
-
-fs.mkdirSync(configDir, { recursive: true });
-fs.writeFileSync(manifestPath, `${JSON.stringify(copied)}\n`, { mode: 0o600 });
-process.stdout.write(`${JSON.stringify({ copied: copied.length })}\n`);
-
-/** The entries of one folder, [] when it is absent; a skill is a directory (or a link inside the checkout to one). */
-function safeList(folder) {
-    try {
-        return fs.readdirSync(folder, { withFileTypes: true });
+        return api.readdirSync(folder, { withFileTypes: true });
     } catch (e) {
         if (absent(e)) return [];
         return refuse(`cannot read ${folder}: ${e.code}`);
     }
 }
 
-/** The files of one skill folder, or null when a link inside it leaves the checkout. */
-function skillFiles(root, dir) {
-    const at = contained(root, dir);
-    if (at === null) return null;
-    let stat;
+/** Whether anything is at `p`, a link to a bundle not installed yet included (existsSync follows it and says no). */
+function present(api, p) {
     try {
-        stat = fs.statSync(at);
-    } catch {
-        return [];
+        api.lstatSync(p);
+        return true;
+    } catch (e) {
+        if (absent(e)) return false;
+        return refuse(`cannot read ${p}: ${e.code}`);
     }
-    return stat.isDirectory() ? filesUnder(root, at) : [];
+}
+
+/** 0755 for a source file that was executable, 0644 otherwise: nothing is ever writable by group or others. */
+const modeOf = (mode) => ((mode & 0o111) !== 0 ? 0o755 : 0o644);
+
+/**
+ * The whole copy. `api` is the filesystem (the real one; a test swaps one that moves things between the walk and the
+ * read), `log` takes one line per skipped item. Returns the number of agents and commands copied beside the skills.
+ */
+function main(argv, { api = fs, log = (line) => process.stderr.write(`${line}\n`) } = {}) {
+    const [workdir, worktreeRoot, configDir, managedView, repoSkillsDir] = argv;
+    if (!workdir || !configDir || !managedView || !repoSkillsDir) {
+        refuse('usage: repo-skills.cjs <workdir> <worktree root> <config dir> <managed view dir> <repo skills dir>');
+    }
+    const skip = (why) => log(`repo-skills: skipped ${why}`);
+    const real = (p, what) => {
+        try {
+            return api.realpathSync(p);
+        } catch (e) {
+            return refuse(`cannot resolve ${what} '${p}': ${e.code}`);
+        }
+    };
+    const top = real(worktreeRoot || workdir, 'checkout');
+    const start = real(workdir, 'workdir');
+    if (!inside(top, start)) refuse(`workdir ${start} is outside the checkout ${top}`);
+    const ctx = { top, dev: api.statSync(top).dev, total: 0 };
+
+    // What an earlier start copied goes first, so nothing outlives the checkout it came from.
+    const manifestPath = path.join(configDir, MANIFEST);
+    let previous = [];
+    try {
+        previous = JSON.parse(api.readFileSync(manifestPath, 'utf8'));
+    } catch (e) {
+        if (!absent(e) && !(e instanceof SyntaxError)) refuse(`cannot read ${manifestPath}: ${e.code}`);
+    }
+    for (const rel of Array.isArray(previous) ? previous : []) {
+        if (typeof rel !== 'string' || rel.startsWith('/') || rel.split('/').includes('..')) continue;
+        if (!KIND_DIRS.includes(rel.split('/')[0])) continue;
+        api.rmSync(path.join(configDir, rel), { recursive: true, force: true });
+    }
+
+    // The skills directory is rebuilt every start: one that is a link or not ours is refused, never emptied.
+    try {
+        const stat = api.lstatSync(repoSkillsDir);
+        if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid()) {
+            refuse(`${repoSkillsDir} is not a directory of ours`);
+        }
+        for (const entry of api.readdirSync(repoSkillsDir)) {
+            api.rmSync(path.join(repoSkillsDir, entry), { recursive: true, force: true });
+        }
+    } catch (e) {
+        if (e instanceof Refusal) throw e;
+        if (!absent(e)) refuse(`cannot reset ${repoSkillsDir}: ${e.code ?? e.message}`);
+    }
+    api.mkdirSync(repoSkillsDir, { recursive: true, mode: 0o755 });
+    api.chmodSync(repoSkillsDir, 0o755);
+
+    const taken = (kind, name) => {
+        if (name.startsWith(RESERVED_PREFIX)) return true;
+        if (kind === 'skills' && present(api, path.join(managedView, name))) return true;
+        return kind !== 'skills' && present(api, path.join(configDir, kind, name));
+    };
+
+    const copied = [];
+    const place = (kind, name, files, record) => {
+        // Every file is read, from a checked descriptor, and sanitized before any is written, so a refused file leaves no
+        // half-copied skill behind.
+        const label = (rel) => path.posix.join(kind, name, rel);
+        const out = [];
+        let current = '';
+        try {
+            for (const file of files) {
+                current = file.rel;
+                const read = openChecked(api, ctx, file.abs, false);
+                let body = read.body;
+                if (/\.md$/i.test(file.rel) && (kind !== 'skills' || path.basename(file.rel).toUpperCase() === 'SKILL.MD')) {
+                    const clean = sanitize(body.toString('utf8'));
+                    if (clean.skip) throw new Skip(clean.skip);
+                    body = Buffer.from(clean.text, 'utf8');
+                }
+                out.push({ rel: file.rel, body, mode: modeOf(read.mode) });
+            }
+        } catch (e) {
+            if (e instanceof Skip) return skip(`${label(current)}: ${e.message}`);
+            throw e;
+        }
+        const into = kind === 'skills' ? repoSkillsDir : path.join(configDir, kind);
+        api.mkdirSync(into, { recursive: true });
+        for (const file of out) {
+            const to = path.join(into, name, file.rel);
+            api.mkdirSync(path.dirname(to), { recursive: true, mode: 0o755 });
+            api.writeFileSync(to, file.body, { mode: file.mode });
+            api.chmodSync(to, file.mode);
+            // A umask can narrow the directories just made; the tool uid must be able to enter every one.
+            if (kind === 'skills') for (let dir = path.dirname(to); dir !== into; dir = path.dirname(dir)) api.chmodSync(dir, 0o755);
+        }
+        if (kind === 'skills') api.symlinkSync(path.join(into, name), path.join(managedView, name));
+        else copied.push(record);
+    };
+
+    const seen = { skills: new Set(), agents: new Set(), commands: new Set() };
+    for (let dir = start; ; dir = path.dirname(dir)) {
+        const base = path.join(dir, '.claude');
+        // Nearest folder first: the same name higher up never replaces it.
+        const skills = path.join(base, 'skills');
+        for (const entry of listFolder(api, skills)) {
+            const name = entry.name;
+            if (seen.skills.has(name)) continue;
+            seen.skills.add(name);
+            if (entry.isSymbolicLink()) {
+                skip(`skills/${name}: it is a link`);
+                continue;
+            }
+            if (!entry.isDirectory() || taken('skills', name)) continue;
+            let linked = '';
+            let files;
+            try {
+                files = filesUnder(api, ctx, path.join(skills, name), (why) => {
+                    linked = linked || why;
+                });
+            } catch (e) {
+                if (e instanceof Skip) {
+                    skip(`skills/${name}: ${e.message}`);
+                    continue;
+                }
+                throw e;
+            }
+            if (linked) skip(`skills/${name}: ${linked}`);
+            else if (files.length > 0) place('skills', name, files);
+        }
+        for (const kind of ['agents', 'commands']) {
+            const folder = path.join(base, kind);
+            if (listFolder(api, folder).length === 0) continue;
+            let files;
+            try {
+                files = filesUnder(api, ctx, folder, (why) => skip(`${kind}/${why}`));
+            } catch (e) {
+                if (e instanceof Skip) {
+                    skip(`${kind}: ${e.message}`);
+                    continue;
+                }
+                throw e;
+            }
+            for (const file of files.filter((f) => /\.md$/i.test(f.rel))) {
+                const name = file.rel;
+                if (seen[kind].has(name)) continue;
+                seen[kind].add(name);
+                if (!taken(kind, name)) place(kind, '', [{ rel: name, abs: file.abs }], `${kind}/${name}`);
+            }
+        }
+        if (dir === top || path.dirname(dir) === dir) break;
+    }
+
+    api.mkdirSync(configDir, { recursive: true });
+    api.writeFileSync(manifestPath, `${JSON.stringify(copied)}\n`, { mode: 0o600 });
+    return copied.length;
+}
+
+module.exports = { main, sanitize, Refusal, MAX_FILE, MAX_TOTAL };
+
+if (require.main === module) {
+    try {
+        const count = main(process.argv.slice(2));
+        process.stdout.write(`${JSON.stringify({ copied: count })}\n`);
+    } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        process.stderr.write(`repo-skills: ${e.message}\n`);
+        process.exit(REFUSED);
+    }
 }

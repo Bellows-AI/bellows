@@ -13,6 +13,8 @@ import {
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
+import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -22,6 +24,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
  * from prompt-metadata keys alone by a strict reader, the body byte for byte, the platform's names winning, no link out
  * of the checkout, skills in a view the tool uid can read.
  */
+const repoSkillsModule = createRequire(import.meta.url)('../../docker/claude-executor/repo-skills.cjs') as {
+    main: (argv: string[], options: { api: typeof fs; log: (line: string) => void }) => number;
+    MAX_FILE: number;
+};
+const { main, MAX_FILE } = repoSkillsModule;
 const SCRIPT = join(import.meta.dirname, '..', '..', 'docker', 'claude-executor', 'repo-skills.cjs');
 const REFUSED = 78;
 let root: string;
@@ -279,7 +286,7 @@ describe('links and the checkout', () => {
         write(claude('skills/ok/SKILL.md'), '---\nname: ok\ndescription: d\n---\nx\n');
         const ran = run();
         expect(ran.status).toBe(0);
-        expect(ran.stderr).toContain('a link leaves the checkout');
+        expect(ran.stderr).toContain('skills/escape');
         expect(existsSync(skillCopy('escape'))).toBe(false);
         expect(existsSync(skillCopy('ok/SKILL.md'))).toBe(true);
     });
@@ -292,12 +299,189 @@ describe('links and the checkout', () => {
         expect(existsSync(skillCopy('far'))).toBe(false);
     });
 
-    it('follows a link that stays inside the checkout, copying the content', () => {
+    it('skips a skill with a link in its tree even when the link stays inside the checkout', () => {
         write(join(checkout, 'shared/notes.md'), 'shared notes\n');
         write(claude('skills/linked/SKILL.md'), '---\nname: linked\ndescription: d\n---\nx\n');
         symlinkSync(join(checkout, 'shared/notes.md'), claude('skills/linked/notes.md'));
+        const ran = run();
+        expect(ran.status).toBe(0);
+        expect(ran.stderr).toContain('skills/linked');
+        expect(existsSync(skillCopy('linked'))).toBe(false);
+    });
+
+    it('skips a skill whose own folder is a link to another folder of the checkout', () => {
+        write(join(checkout, 'real-skill/SKILL.md'), '---\nname: alias\ndescription: d\n---\nx\n');
+        mkdirSync(claude('skills'), { recursive: true });
+        symlinkSync(join(checkout, 'real-skill'), claude('skills/alias'));
         expect(run().status).toBe(0);
-        expect(readFileSync(skillCopy('linked/notes.md'), 'utf8')).toBe('shared notes\n');
+        expect(existsSync(skillCopy('alias'))).toBe(false);
+    });
+
+    it('copies nothing a symlinked .claude folder would list, since nothing is followed', () => {
+        write(join(checkout, 'elsewhere/skills/via/SKILL.md'), '---\nname: via\ndescription: d\n---\nx\n');
+        write(join(checkout, 'elsewhere/agents/via.md'), '---\nname: via\n---\nx\n');
+        symlinkSync(join(checkout, 'elsewhere'), claude(''));
+        expect(run().status).toBe(0);
+        expect(existsSync(skillCopy('via'))).toBe(false);
+        expect(existsSync(copied('agents/via.md'))).toBe(false);
+    });
+
+    it('skips a pipe and a file larger than the cap, leaving the other skills alone', () => {
+        write(claude('skills/big/SKILL.md'), '---\nname: big\ndescription: d\n---\nx\n');
+        writeFileSync(claude('skills/big/huge.bin'), Buffer.alloc(MAX_FILE + 1));
+        write(claude('skills/small/SKILL.md'), '---\nname: small\ndescription: d\n---\nx\n');
+        execFileSync('mkfifo', [claude('skills/small/pipe')]);
+        write(claude('skills/fine/SKILL.md'), '---\nname: fine\ndescription: d\n---\nx\n');
+        const ran = run();
+        expect(ran.status).toBe(0);
+        expect(ran.stderr).toContain('larger than');
+        expect(existsSync(skillCopy('big'))).toBe(false);
+        expect(existsSync(skillCopy('small'))).toBe(false);
+        expect(existsSync(skillCopy('fine/SKILL.md'))).toBe(true);
+    });
+});
+
+/**
+ * The copier checks, then reads: a process that writes the checkout in between (a tool on a resume, during a reviewer's
+ * start) could swap a file, or a parent directory, for a link to something the CLI uid can read. Run in this process with
+ * a filesystem that makes the swap at the worst moment: after the walk, just before the file is opened.
+ */
+describe('a path swapped after the walk', () => {
+    const SECRET = 'SECRET-THE-CLI-UID-CAN-READ';
+    type Open = (path: string, ...rest: unknown[]) => number;
+    /** The real filesystem, except that the first open of a path ending in `suffix` is preceded by `before`. */
+    const swapping = (suffix: string, before: (path: string) => void): typeof fs => {
+        let done = false;
+        return {
+            ...fs,
+            openSync: ((path: string, ...rest: unknown[]) => {
+                if (!done && String(path).endsWith(suffix)) {
+                    done = true;
+                    before(String(path));
+                }
+                return (fs.openSync as unknown as Open)(path, ...rest);
+            }) as typeof fs.openSync,
+        } as typeof fs;
+    };
+    const all = (dir: string): string[] =>
+        existsSync(dir)
+            ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+                  entry.isDirectory() ? all(join(dir, entry.name)) : [join(dir, entry.name)]
+              )
+            : [];
+    const everythingCopied = () =>
+        [...all(repoSkills), ...all(config)].map((file) => readFileSync(file, 'utf8')).join('\n');
+    const runIn = (api: typeof fs) => {
+        const lines: string[] = [];
+        main([checkout, checkout, config, view, repoSkills], { api, log: (line: string) => lines.push(line) });
+        return lines.join('\n');
+    };
+
+    it('copies nothing from a file swapped for a link to a secret between the walk and the read', () => {
+        const secret = join(root, 'secret.txt');
+        writeFileSync(secret, SECRET);
+        write(claude('skills/swap/SKILL.md'), '---\nname: swap\ndescription: d\n---\nx\n');
+        const log = runIn(
+            swapping('SKILL.md', (file) => {
+                rmSync(file);
+                symlinkSync(secret, file);
+            })
+        );
+        expect(everythingCopied()).not.toContain(SECRET);
+        expect(existsSync(skillCopy('swap'))).toBe(false);
+        expect(log).toContain('skills/swap');
+    });
+
+    it('copies nothing when the skill’s folder is swapped for a link to a folder holding a secret', () => {
+        const outside = join(root, 'outside');
+        write(join(outside, 'SKILL.md'), `---\nname: swap\ndescription: d\n---\n${SECRET}\n`);
+        write(claude('skills/swap/SKILL.md'), '---\nname: swap\ndescription: d\n---\nx\n');
+        const log = runIn(
+            swapping('SKILL.md', (file) => {
+                const folder = join(file, '..');
+                rmSync(folder, { recursive: true });
+                symlinkSync(outside, folder);
+            })
+        );
+        expect(everythingCopied()).not.toContain(SECRET);
+        expect(log).toContain('reached through a link');
+    });
+
+    it('copies nothing when the folder is swapped for a link to another folder inside the checkout', () => {
+        write(join(checkout, 'decoy/SKILL.md'), `---\nname: swap\ndescription: d\n---\n${SECRET}\n`);
+        write(claude('skills/swap/SKILL.md'), '---\nname: swap\ndescription: d\n---\nx\n');
+        runIn(
+            swapping('SKILL.md', (file) => {
+                const folder = join(file, '..');
+                rmSync(folder, { recursive: true });
+                symlinkSync(join(checkout, 'decoy'), folder);
+            })
+        );
+        expect(everythingCopied()).not.toContain(SECRET);
+    });
+
+    it('swaps an agent file for a link to /proc/self/environ and copies nothing', () => {
+        write(claude('agents/swap.md'), '---\nname: swap\n---\nx\n');
+        runIn(
+            swapping('swap.md', (file) => {
+                rmSync(file);
+                symlinkSync('/proc/self/environ', file);
+            })
+        );
+        expect(existsSync(copied('agents/swap.md'))).toBe(false);
+    });
+
+    it('refuses a file on another device than the checkout', () => {
+        write(claude('skills/mounted/SKILL.md'), '---\nname: mounted\ndescription: d\n---\nx\n');
+        write(claude('skills/home/SKILL.md'), '---\nname: home\ndescription: d\n---\nx\n');
+        const api = {
+            ...fs,
+            fstatSync: ((fd: number) => {
+                const stat = fs.fstatSync(fd);
+                const target = fs.readlinkSync(`/proc/self/fd/${fd}`);
+                return target.includes('mounted')
+                    ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { dev: stat.dev + 1 })
+                    : stat;
+            }) as typeof fs.fstatSync,
+        } as typeof fs;
+        const log = runIn(api);
+        expect(log).toContain('another device');
+        expect(existsSync(skillCopy('mounted'))).toBe(false);
+        expect(existsSync(skillCopy('home/SKILL.md'))).toBe(true);
+    });
+});
+
+/**
+ * Whatever a pre-CLI helper does with repository content runs in a process with no secret to give: the entrypoint starts
+ * it under `env -i`. Run the entrypoint's own line against a node that prints its environment, with every model credential
+ * name and both inline configs set around it.
+ */
+describe('the copier’s environment', () => {
+    const entrypoint = readFileSync(
+        join(import.meta.dirname, '..', '..', 'docker', 'claude-executor', 'entrypoint.sh'),
+        'utf8'
+    );
+    const line = entrypoint.split('\n').find((l) => l.includes('repo-skills.cjs"')) ?? '';
+
+    it('starts under an empty environment, in the entrypoint', () => {
+        expect(line).toMatch(/^env -i PATH="\$PATH" node /);
+    });
+
+    it('holds no credential name, no inline config and no board token', () => {
+        const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
+            RUNNER_INTERNAL: string[];
+        };
+        const names = [...broker.RUNNER_INTERNAL, 'RUNNER_LEASE_TOKEN', 'FACTORY_STATS_URL', 'SUPERVISOR_AGENT_TOKEN'];
+        const bin = join(root, 'bin');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'node'), '#!/bin/sh\nenv | cut -d= -f1\n', { mode: 0o755 });
+        const ran = spawnSync('sh', ['-c', line.replaceAll('$(dirname "$0")', '/x').replace('>/dev/null', '')], {
+            encoding: 'utf8',
+            env: { PATH: `${bin}:${process.env.PATH}`, ...Object.fromEntries(names.map((name) => [name, 'secret'])) },
+        });
+        const seen = ran.stdout.split('\n');
+        expect(seen.filter((name) => names.includes(name))).toEqual([]);
+        expect(seen).toContain('PATH');
     });
 });
 
