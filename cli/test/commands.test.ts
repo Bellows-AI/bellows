@@ -381,6 +381,7 @@ describe('bellows job wait', () => {
                 headRunId: 'job-9',
                 headStatus: 'failed',
                 waitReason: null,
+                questionId: null,
                 budgetSeconds: 300,
                 job: settled,
             },

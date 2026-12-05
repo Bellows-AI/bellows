@@ -497,9 +497,10 @@ export async function handleGetJob(orgs: OrgRegistry, request: FastifyRequest, r
 
     // The settle long-poll: `?waitFor=terminal&timeout=<s>` holds the request —
     // store-side, one indexed re-read every 250ms — until the thread's chain head reaches a
-    // terminal status or an open PR wait stands on it, or the (capped) timeout elapses, then
-    // answers `{ result, rootJobId, headJobId, headStatus, waitReason, job }` — the explicit wait
-    // result (`terminal` | `parked` | `timeout`), so the client never infers it from timing. A
+    // terminal status, an open PR wait stands on it or its running head has a pending answerable
+    // question, or the (capped) timeout elapses, then answers
+    // `{ result, rootJobId, headJobId, headStatus, waitReason, questionId, job }` — the explicit wait
+    // result (`terminal` | `parked` | `question` | `timeout`), so the client never infers it from timing. A
     // timeout is re-issued by the client. An unknown id is a 404 without any hold.
     const wait = validateWaitQuery(request.query as { waitFor?: unknown; timeout?: unknown });
     if (!wait.ok) return bad(reply, wait.code, wait.message);
