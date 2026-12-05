@@ -313,16 +313,11 @@ skill_base() { # skill_base <skill>: where the CLI loaded <skill> from, with the
     printf '%s' "$base"
 }
 got="$(skill_base probe-repo)"
-case "$got" in
-    /workspace/*) ok=no ;;
-    */skills/probe-repo) ok=yes ;;
-    *) ok=no ;;
-esac
-if [ "$ok" = yes ]; then
-    printf 'ok   %s\n' "a checkout's .claude/skills skill loads as the sanitized copy in the user-level directory"
+if [ "$got" = /etc/claude-code/.claude/skills/probe-repo ]; then
+    printf 'ok   %s\n' "a checkout's .claude/skills skill loads as the sanitized copy, through the managed view the tool uid can read"
     pass=$((pass + 1))
 else
-    printf 'FAIL %s\n     got: %s\n' "a checkout's .claude/skills skill loads as the sanitized copy in the user-level directory" "$got"
+    printf 'FAIL %s\n     got: %s\n' "a checkout's .claude/skills skill loads as the sanitized copy, through the managed view the tool uid can read" "$got"
     fail=$((fail + 1))
 fi
 fired="$(ls "$skill_ws" | grep '^marker-' | tr '\n' ' ')"
@@ -334,7 +329,7 @@ else
     fail=$((fail + 1))
 fi
 copy="$(docker run --rm -v "$skill_ws:/workspace" --entrypoint sh "$IMAGE" -c \
-    'node /usr/local/bin/repo-skills.cjs /workspace "" /tmp/cfg /tmp/view >/dev/null && grep -c "hooks\|touch" /tmp/cfg/skills/probe-repo/SKILL.md; tail -n 1 /tmp/cfg/skills/probe-repo/SKILL.md' 2>&1 | tr '\n' ' ')"
+    'mkdir -p /tmp/view && node /usr/local/bin/repo-skills.cjs /workspace "" /tmp/cfg /tmp/view /tmp/repo-skills >/dev/null && grep -c "hooks\|touch" /tmp/repo-skills/probe-repo/SKILL.md; tail -n 1 /tmp/repo-skills/probe-repo/SKILL.md' 2>&1 | tr '\n' ' ')"
 if [ "$copy" = '0 repo body ' ]; then
     printf 'ok   %s\n' 'the sanitized copy keeps the skill body and drops its hooks'
     pass=$((pass + 1))
@@ -482,6 +477,20 @@ rm -rf "$hook_ws" "$hook_log" "$hook_out"
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
+
+# A copied repo skill's helper script runs as the tool uid. The skill's directory is in the managed view, outside the CLI's
+# private config dir, and the helper keeps its executable bit (repo-skills.cjs). Run as the driver runs the agent: root through
+# factory-launch, the copy made as the CLI uid, the helper started through the tool shell.
+helper_ws="$(mktemp -d)"
+mkdir -p "$helper_ws/.claude/skills/probe-helper/scripts"
+printf -- '---\nname: probe-helper\ndescription: d\n---\nbody\n' >"$helper_ws/.claude/skills/probe-helper/SKILL.md"
+printf '#!/bin/sh\necho helper-ran-as-$(id -u)\n' >"$helper_ws/.claude/skills/probe-helper/scripts/run.sh"
+chmod 0755 "$helper_ws/.claude/skills/probe-helper/scripts/run.sh"
+chmod -R a+rX "$helper_ws"
+iso_check "a copied repo skill's helper script runs as the tool uid through the managed view" 'helper-ran-as-1001' \
+    agent -v "$helper_ws:/workspace:ro" -e T='/tmp/.factory-repo-skills/probe-helper/scripts/run.sh' -- sh -c \
+    'mkdir -p /tmp/.factory-skills && node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null && '"$TOOL_SHELL"' -c "$T"'
+rm -rf "$helper_ws"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

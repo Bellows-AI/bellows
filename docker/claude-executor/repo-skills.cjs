@@ -2,14 +2,17 @@
 'use strict';
 // The checkout's own Claude Code skills, agents and commands, as a sanitized copy in the CLI's user-level directories.
 //
-//   repo-skills.cjs <workdir> <worktree root, or ''> <config dir> <managed view dir>
+//   repo-skills.cjs <workdir> <worktree root, or ''> <config dir> <managed view dir> <repo skills dir>
 //
 // The CLI starts with `--setting-sources user`, which ignores everything a repository declares as settings, and with that
 // every project `.claude/skills`, `agents` and `commands` folder. Those are prompts, and a repository's instructions are
-// kept, so this copies them into <config dir>/{skills,agents,commands} before the CLI starts, minus every frontmatter key
-// that makes a file run something: hooks, MCP and LSP servers, a shell, a tool grant, a permission mode. The body is
-// copied byte for byte. This file is the image's, run by the entrypoint; nothing the repository holds decides what is
-// copied or how.
+// kept, so this copies them before the CLI starts, minus every frontmatter key
+// that is not prompt metadata (an allowlist, not a list of what to remove), and refuses a file whose frontmatter it
+// cannot read strictly. The body is copied byte for byte. This file is the image's, run by the entrypoint; nothing the repository holds decides what is
+// copied or how. Skills go to <repo skills dir>, rebuilt every start and linked into the managed view: the agent's
+// tools run as another uid and read a skill's helper scripts through that path, which the CLI's private config dir would
+// close to them; modes are 0755 for a source file that was executable and 0644 otherwise, never writable by others.
+// Agents and commands are prompt files only the CLI reads, so they go to <config dir>/{agents,commands}.
 //
 // A name the platform already offers wins: anything in the managed view (the baked and the pinned org and workspace
 // skills), any `factory-` name, and any file already in the user-level directory that this script did not copy. A
@@ -23,25 +26,30 @@ const path = require('node:path');
 const REFUSED = 78;
 const MANIFEST = '.factory-repo-copies.json';
 const RESERVED_PREFIX = 'factory-';
-/** Frontmatter keys Claude Code 2.1.333 reads that start code, a server, a shell or a tool grant. */
-const EXECUTION_KEYS = new Set([
-    'hooks',
-    'mcpServers',
-    'lspServers',
-    'monitors',
-    'channels',
-    'workflows',
-    'settings',
-    'userConfig',
-    'outputStyles',
-    'themes',
-    'agents',
-    'shell',
-    'allowed-tools',
-    'permissionMode',
-    'initialPrompt',
+/**
+ * The frontmatter keys Claude Code 2.1.333 reads as prompt metadata only, from the schema its binary carries (skills,
+ * agents and commands): who the file is, what it says it is for, the model, and switches for who may invoke it. Every
+ * other key is dropped, whatever it holds: hooks, MCP and LSP servers, a shell, tool grants, a permission mode, a forked
+ * subagent, an initial prompt, settings, and any key a later version adds. A key is kept only as one plain line or a
+ * block scalar, so what is kept cannot hide structure.
+ */
+const PROMPT_KEYS = new Set([
+    'name',
+    'description',
+    'when_to_use',
+    'argument-hint',
+    'model',
+    'effort',
+    'version',
+    'disable-model-invocation',
+    'user-invocable',
+    'color',
+    'maxTurns',
+    'tools',
+    'disallowedTools',
+    'disallowed-tools',
 ]);
-const KIND_DIRS = ['skills', 'agents', 'commands'];
+const KIND_DIRS = ['agents', 'commands'];
 const MAX_ENTRIES = 5000;
 
 const refuse = (why) => {
@@ -51,28 +59,84 @@ const refuse = (why) => {
 const skip = (why) => process.stderr.write(`repo-skills: skipped ${why}\n`);
 const absent = (e) => e && (e.code === 'ENOENT' || e.code === 'ENOTDIR');
 
+const KEY_LINE = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/;
+const BLOCK_SCALAR = /^[|>][+-]?$/;
+const SINGLE_QUOTED = /^'(?:[^']|'')*'$/;
+const DOUBLE_QUOTED = /^"[^"\\]*"$/;
+const PLAIN_START = /^[[\]{}&*!|>'"%@`#,]|^[?-](?:\s|$)/;
+
+/** Whether `value` is a single-line scalar this reader keeps: plain without YAML syntax, or simply quoted. */
+function plainScalar(value) {
+    if (value === '' || SINGLE_QUOTED.test(value) || DOUBLE_QUOTED.test(value)) return true;
+    return !PLAIN_START.test(value) && !/[\t]/.test(value) && !/: |:$| #/.test(value);
+}
+
 /**
- * `text` with the execution keys removed from its leading frontmatter block, or null when a key is spelled in a way this
- * cannot judge (a merge key or an alias) and the file is therefore not copied. No frontmatter is no change.
+ * The file with its frontmatter rebuilt from the prompt keys alone, `{ text }`, or `{ skip }` with the reason the file
+ * is not copied. The reader is strict, and anything it does not accept skips the whole file: a first line that is not
+ * exactly `---`, no closing `---`, a lone carriage return, a line that is not blank, a comment, an indented continuation
+ * or a plain `key: value` at column 0 (so no flow mapping, quoted or escaped key, tag, anchor, alias, merge key or second
+ * document), a key twice, a kept key whose value is not one plain or quoted scalar line or a block scalar. A dropped key
+ * takes every following indented, blank or `- ` line with it. A file with no frontmatter is copied unchanged; the body
+ * after the closing line is never touched.
  */
 function sanitize(text) {
-    const open = /^---[ \t]*\r?\n/.exec(text);
-    if (!open) return text;
-    const rest = text.slice(open[0].length);
-    const close = /^---[ \t]*(\r?\n|$)/m.exec(rest);
-    if (!close) return text;
-    const front = rest.slice(0, close.index);
-    const lines = front.split(/(?<=\n)/);
-    let drop = false;
-    const kept = [];
-    for (const line of lines) {
-        if (/^\s*<<\s*:/.test(line) || /^\S[^:]*:\s*[&*!]/.test(line) || /^\s*-?\s*[&*]\w/.test(line)) return null;
-        const key = /^(['"]?)([A-Za-z_][\w-]*)\1[ \t]*:/.exec(line);
-        if (key) drop = EXECUTION_KEYS.has(key[2]);
-        else if (/^\S/.test(line) && !/^(-\s|#)/.test(line)) drop = false;
-        if (!drop) kept.push(line);
+    const open = /^---(\r?\n)/.exec(text);
+    if (!open) {
+        return /^(?:\uFEFF)?\s*---/.test(text) ? { skip: 'a frontmatter marker that does not start the file' } : { text };
     }
-    return text.slice(0, open[0].length) + kept.join('') + rest.slice(close.index);
+    const eol = open[1];
+    const lines = [];
+    let at = open[0].length;
+    let closed = -1;
+    while (at < text.length) {
+        const end = text.indexOf('\n', at);
+        if (end < 0) break;
+        const raw = text.slice(at, end);
+        const line = eol === '\r\n' ? (raw.endsWith('\r') ? raw.slice(0, -1) : null) : raw;
+        if (line === null || line.includes('\r')) return { skip: 'a line ending that is not the file’s own' };
+        at = end + 1;
+        if (line === '---') {
+            closed = at;
+            break;
+        }
+        lines.push(line);
+    }
+    if (closed < 0) return { skip: 'a frontmatter block that is never closed' };
+    const kept = [];
+    const seen = new Set();
+    for (let i = 0; i < lines.length; ) {
+        const line = lines[i];
+        i += 1;
+        if (line.trim() === '' || line.startsWith('#')) continue;
+        const key = KEY_LINE.exec(line);
+        if (!key) return { skip: `a frontmatter line this reader does not accept: ${JSON.stringify(line.slice(0, 40))}` };
+        const [, name, rest = ''] = key;
+        if (seen.has(name)) return { skip: `the key ${name} twice` };
+        seen.add(name);
+        const value = rest.trimEnd();
+        const continued = () => {
+            const from = i;
+            while (i < lines.length && (lines[i].trim() === '' || /^[ \t]/.test(lines[i]) || /^- /.test(lines[i]))) i += 1;
+            return lines.slice(from, i);
+        };
+        if (!PROMPT_KEYS.has(name)) {
+            continued();
+            continue;
+        }
+        if (BLOCK_SCALAR.test(value)) {
+            const body = continued();
+            if (body.some((l) => /^\t|^ *\t/.test(l) || /^- /.test(l))) return { skip: `the block scalar ${name} is indented with a tab` };
+            kept.push(line, ...body);
+        } else if (plainScalar(value)) {
+            if (i < lines.length && /^[ \t]/.test(lines[i])) return { skip: `the key ${name} continues on an indented line` };
+            kept.push(`${name}:${value === '' ? '' : ` ${value}`}`);
+        } else {
+            return { skip: `the key ${name} holds a value this reader does not accept` };
+        }
+    }
+    const front = kept.map((l) => `${l}${eol}`).join('');
+    return { text: `---${eol}${front}---${eol}${text.slice(closed)}` };
 }
 
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
@@ -119,7 +183,7 @@ function filesUnder(root, dir) {
                 return refuse(`cannot read ${at}: ${e.code}`);
             }
             if (stat.isDirectory()) walk(real, path.join(rel, entry.name));
-            else if (stat.isFile()) out.push({ rel: path.join(rel, entry.name), real });
+            else if (stat.isFile()) out.push({ rel: path.join(rel, entry.name), real, mode: stat.mode });
             if (out.length > MAX_ENTRIES) return refuse(`${dir} holds more than ${MAX_ENTRIES} files`);
         }
     };
@@ -127,8 +191,10 @@ function filesUnder(root, dir) {
     return escaped ? null : out;
 }
 
-const [workdir, worktreeRoot, configDir, managedView] = process.argv.slice(2);
-if (!workdir || !configDir) refuse('usage: repo-skills.cjs <workdir> <worktree root> <config dir> <managed view dir>');
+const [workdir, worktreeRoot, configDir, managedView, repoSkillsDir] = process.argv.slice(2);
+if (!workdir || !configDir || !managedView || !repoSkillsDir) {
+    refuse('usage: repo-skills.cjs <workdir> <worktree root> <config dir> <managed view dir> <repo skills dir>');
+}
 
 const real = (p, what) => {
     try {
@@ -155,6 +221,21 @@ for (const rel of Array.isArray(previous) ? previous : []) {
     fs.rmSync(path.join(configDir, rel), { recursive: true, force: true });
 }
 
+// The skills directory is rebuilt every start: one that is a link or not ours is refused, never emptied.
+try {
+    const stat = fs.lstatSync(repoSkillsDir);
+    if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== process.getuid()) {
+        refuse(`${repoSkillsDir} is not a directory of ours`);
+    }
+    for (const entry of fs.readdirSync(repoSkillsDir)) {
+        fs.rmSync(path.join(repoSkillsDir, entry), { recursive: true, force: true });
+    }
+} catch (e) {
+    if (!absent(e)) refuse(`cannot reset ${repoSkillsDir}: ${e.code ?? e.message}`);
+}
+fs.mkdirSync(repoSkillsDir, { recursive: true, mode: 0o755 });
+fs.chmodSync(repoSkillsDir, 0o755);
+
 /** Whether anything is at `p`, a link to a bundle not installed yet included (existsSync follows it and says no). */
 const present = (p) => {
     try {
@@ -169,25 +250,39 @@ const present = (p) => {
 const taken = (kind, name) => {
     if (name.startsWith(RESERVED_PREFIX)) return true;
     if (kind === 'skills' && managedView && present(path.join(managedView, name))) return true;
-    return present(path.join(configDir, kind, name));
+    return kind !== 'skills' && present(path.join(configDir, kind, name));
 };
 
 const copied = [];
+/** 0755 for a source file that was executable, 0644 otherwise: nothing is ever writable by group or others. */
+const modeOf = (file) => ((file.mode & 0o111) !== 0 ? 0o755 : 0o644);
 const place = (kind, name, files, record) => {
-    const into = path.join(configDir, kind);
-    fs.mkdirSync(into, { recursive: true });
+    // Every file is read and checked before any is written, so a refused file leaves no half-copied skill behind.
+    const out = [];
     for (const file of files) {
-        const to = path.join(into, name, file.rel);
-        fs.mkdirSync(path.dirname(to), { recursive: true });
         let body = fs.readFileSync(file.real);
         if (/\.md$/i.test(file.rel) && (kind !== 'skills' || path.basename(file.rel).toUpperCase() === 'SKILL.MD')) {
-            const text = sanitize(body.toString('utf8'));
-            if (text === null) return skip(`${kind}/${name}/${file.rel}: a frontmatter key this cannot judge`);
-            body = Buffer.from(text, 'utf8');
+            const clean = sanitize(body.toString('utf8'));
+            if (clean.skip) return skip(`${path.posix.join(kind, name, file.rel)}: ${clean.skip}`);
+            body = Buffer.from(clean.text, 'utf8');
         }
-        fs.writeFileSync(to, body, { mode: 0o644 });
+        out.push({ rel: file.rel, body, mode: modeOf(file) });
     }
-    copied.push(record);
+    const into = kind === 'skills' ? repoSkillsDir : path.join(configDir, kind);
+    fs.mkdirSync(into, { recursive: true });
+    for (const file of out) {
+        const to = path.join(into, name, file.rel);
+        fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o755 });
+        fs.writeFileSync(to, file.body, { mode: file.mode });
+        fs.chmodSync(to, file.mode);
+        // A umask can narrow the directories just made; the tool uid must be able to enter every one.
+        if (kind === 'skills') for (let dir = path.dirname(to); dir !== into; dir = path.dirname(dir)) fs.chmodSync(dir, 0o755);
+    }
+    if (kind === 'skills') {
+        fs.symlinkSync(path.join(into, name), path.join(managedView, name));
+    } else {
+        copied.push(record);
+    }
 };
 
 const seen = { skills: new Set(), agents: new Set(), commands: new Set() };
@@ -201,7 +296,7 @@ for (let dir = start; ; dir = path.dirname(dir)) {
         seen.skills.add(name);
         const files = skillFiles(top, path.join(skills, name));
         if (files === null) skip(`skills/${name}: a link leaves the checkout`);
-        else if (files.length > 0 && !taken('skills', name)) place('skills', name, files, `skills/${name}`);
+        else if (files.length > 0 && !taken('skills', name)) place('skills', name, files);
     }
     for (const kind of ['agents', 'commands']) {
         const folder = path.join(base, kind);
