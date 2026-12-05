@@ -146,7 +146,9 @@ fi
 # cannot read (exit 78). opencode lists the checkout's .claude/.agents skills by a racy directory scan, so that scan is
 # switched off and the same skills (and the .opencode ones) are offered through the view, in which a pinned workspace
 # copy is the only one of its name. opencode reads a skill's name, description and body only: it carries no hook, server
-# or command key, so the folders are linked as they are.
+# or command key, so the folders are linked as they are. The view builder and the git probe over the checkout run under
+# `env -i`, with only what they read; the config merge below holds OPENCODE_CONFIG_CONTENT because it is its input, and
+# reads nothing from the checkout but paths (never file content).
 OPENCODE_DISABLE_PROJECT_CONFIG=1
 export OPENCODE_DISABLE_PROJECT_CONFIG
 SKILLS_VIEW=/tmp/.factory-skills-view
@@ -156,8 +158,9 @@ if [ -L "$SKILLS_VIEW" ] || { [ -e "$SKILLS_VIEW" ] && { [ ! -d "$SKILLS_VIEW" ]
 fi
 rm -rf "$SKILLS_VIEW" && mkdir "$SKILLS_VIEW" || { echo "opencode-executor: cannot reset $SKILLS_VIEW" >&2; exit 78; }
 # No worktree (a repository-free run) leaves the root empty: the builder then walks up to the filesystem root.
-WORKTREE_ROOT="$(git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
-node "$(dirname "$0")/skill-view.cjs" opencode "$SKILLS_VIEW" "$WORKDIR" "$WORKTREE_ROOT" >/dev/null || exit 78
+WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
+env -i PATH="$PATH" HOME="$HOME" FACTORY_SKILLS_PATH="${FACTORY_SKILLS_PATH:-}" FACTORY_WORKSPACE_SKILLS="${FACTORY_WORKSPACE_SKILLS:-}" \
+    node "$(dirname "$0")/skill-view.cjs" opencode "$SKILLS_VIEW" "$WORKDIR" "$WORKTREE_ROOT" >/dev/null || exit 78
 OPENCODE_DISABLE_EXTERNAL_SKILLS=1
 export OPENCODE_DISABLE_EXTERNAL_SKILLS
 

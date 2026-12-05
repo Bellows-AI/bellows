@@ -111,7 +111,8 @@ node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/factory-skills/factory-
 # checkout. The view is world-readable, so the tool uid reads the bundle through the link. No pin is no link. A bundle
 # the builder refuses ends the run before the CLI starts.
 if [ -n "${FACTORY_SKILLS_PATH:-}" ]; then
-    node "$(dirname "$0")/skill-view.cjs" claude "$HIDDEN_VIEW" || exit 78
+    env -i PATH="$PATH" HOME="$HOME" FACTORY_SKILLS_PATH="$FACTORY_SKILLS_PATH" FACTORY_WORKSPACE_SKILLS="${FACTORY_WORKSPACE_SKILLS:-}" \
+        node "$(dirname "$0")/skill-view.cjs" claude "$HIDDEN_VIEW" || exit 78
 fi
 
 # The seed above runs once, but the directory outlives the container and the agent can edit its
@@ -152,8 +153,10 @@ fi
 # as a copy (repo-skills.cjs) whose frontmatter is rebuilt from prompt-metadata keys alone, a file it cannot read strictly
 # being skipped. Skills go to /tmp/.factory-repo-skills and are linked into the managed view above, so the tool uid reads
 # a skill's helper scripts; agents and commands go to the CLI's user-level directories. The platform's own names win.
-# The copy is rebuilt on every start; a checkout the script cannot read ends the run.
-WORKTREE_ROOT="$(git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
+# The copy is rebuilt on every start; a checkout the script cannot read ends the run. Every helper that reads repository
+# content (this one, the git probe for its root) starts under `env -i`: a process whose files and environment are all a link
+# in the checkout could point at holds no credential to give.
+WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
 env -i PATH="$PATH" node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
 
 # GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper

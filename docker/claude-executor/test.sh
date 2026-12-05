@@ -492,5 +492,20 @@ iso_check "a copied repo skill's helper script runs as the tool uid through the 
     'mkdir -p /tmp/.factory-skills && node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null && '"$TOOL_SHELL"' -c "$T"'
 rm -rf "$helper_ws"
 
+# A repo skill that links to a file the CLI uid can read (its own environment, here carrying a probe secret) yields no copy,
+# whether the link is a helper file or SKILL.md itself: the copier opens every file by descriptor, never through a link, and
+# runs under an empty environment besides.
+leak_ws="$(mktemp -d)"
+mkdir -p "$leak_ws/.claude/skills/probe-leak" "$leak_ws/.claude/skills/probe-leak-main"
+printf -- '---\nname: probe-leak\ndescription: d\n---\nbody\n' >"$leak_ws/.claude/skills/probe-leak/SKILL.md"
+ln -s /proc/self/environ "$leak_ws/.claude/skills/probe-leak/leak.txt"
+ln -s /proc/self/environ "$leak_ws/.claude/skills/probe-leak-main/SKILL.md"
+chmod -R a+rX "$leak_ws"
+iso_check 'a repo skill linking to /proc/self/environ yields no copy and no secret' '0 none' \
+    agent -v "$leak_ws:/workspace:ro" -e LEAK_PROBE=top-secret-probe -- sh -c \
+    'mkdir -p /tmp/.factory-skills && env -i PATH="$PATH" node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null 2>&1
+     ls /tmp/.factory-repo-skills | grep -c probe-leak; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
+rm -rf "$leak_ws"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

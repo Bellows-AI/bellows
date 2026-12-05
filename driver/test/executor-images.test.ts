@@ -1231,7 +1231,7 @@ describe('the shared executor skills', () => {
         expect(chmod).toBeGreaterThan(-1);
         expect(call).toBeGreaterThan(chmod);
         expect(entrypoint).toMatch(
-            /if \[ -n "\$\{FACTORY_SKILLS_PATH:-\}" \]; then\n\s+node [^\n]*skill-view\.cjs" claude "\$HIDDEN_VIEW" \|\| exit 78/
+            /if \[ -n "\$\{FACTORY_SKILLS_PATH:-\}" \]; then\n\s+env -i [^\n]*\\\n\s+node [^\n]*skill-view\.cjs" claude "\$HIDDEN_VIEW" \|\| exit 78/
         );
     });
 

@@ -308,7 +308,18 @@
         "scripts/"
     ],
     "driver/test/repo-skills.test.ts": [
-        "docker/claude-executor/repo-skills.cjs"
+        "docker/claude-executor/claude-bridge.cjs",
+        "docker/claude-executor/claude-progress.cjs",
+        "docker/claude-executor/entrypoint.sh",
+        "docker/claude-executor/repo-skills.cjs",
+        "docker/claude-executor/stop-hook.cjs",
+        "docker/executor-common/attempt-pair.cjs",
+        "docker/executor-common/connection-ask.cjs",
+        "docker/executor-common/control-call.cjs",
+        "docker/executor-common/control-proxy.cjs",
+        "docker/executor-common/factory-finish.cjs",
+        "docker/executor-common/factory-tool.cjs",
+        "docker/executor-common/tool-bash.sh"
     ],
     "driver/test/review-collect-script.test.ts": [
         "driver/src/container-scripts.ts",
