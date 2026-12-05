@@ -1,6 +1,7 @@
 import type { BoardJob } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import {
+    BASE_BRANCH_ENV,
     npmQuietEnv,
     opencodeDataDir,
     RESUME_MAY_BE_UNWRITTEN_ENV,
@@ -72,11 +73,12 @@ function assertSessionId(job: BoardJob, session: RunSession): void {
 
 /**
  * The branch a batch task bases on, for the agent's side of the run: what to merge or rebase onto
- * instead of origin/HEAD.
+ * instead of origin/HEAD. Under the name a gate gets (`gateEnv`), never `BASE_BRANCH`: that is the task
+ * scripts' own parameter, and a repo's scripts may read it for something else.
  */
 const baseBranchEnv = (job: BoardJob): [string, string][] => {
     const base = baseBranchOf(job);
-    return base ? [['BASE_BRANCH', base]] : [];
+    return base ? [[BASE_BRANCH_ENV, base]] : [];
 };
 
 /**

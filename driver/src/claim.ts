@@ -198,6 +198,9 @@ export const RESUME_MAY_BE_UNWRITTEN_ENV = 'BELLOWS_RESUME_MAY_BE_UNWRITTEN';
  * shadowed — but deliberately absent here, because `claimEnv` must let that synthesized value
  * flow to reach the runner.
  */
+/** The task's base branch for the agent and its gates; `BASE_BRANCH` is the sync and probe scripts' own parameter. */
+export const BASE_BRANCH_ENV = 'BELLOWS_BASE_BRANCH';
+
 export const RESERVED_ENV_NAMES = [
     'WORKDIR',
     'BELLOWS_GATE_URL',
@@ -215,6 +218,7 @@ export const RESERVED_ENV_NAMES = [
     'RESTORE',
     'REVIEW_REF',
     'BASE_BRANCH',
+    BASE_BRANCH_ENV,
     'SYNC_LOCK_WAIT_MS',
     'SYNC_LOCK_STALE_MS',
     'FACTORY_TRANSCRIPT_DIR',
@@ -341,7 +345,7 @@ export function gateEnv(job: CacheJob | undefined): [string, string][] {
         ['HOME', '/tmp'],
         ...npmQuietEnv(job),
         ...repoCacheEnv(job),
-        ...(base ? [['BELLOWS_BASE_BRANCH', base] as [string, string]] : []),
+        ...(base ? [[BASE_BRANCH_ENV, base] as [string, string]] : []),
     ];
 }
 

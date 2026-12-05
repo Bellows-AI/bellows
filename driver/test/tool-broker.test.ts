@@ -275,6 +275,76 @@ describe('the tool broker', () => {
         expect(broker.toolEnv(env).RUNNER_LEASE_TOKEN).toBe('lease');
     });
 
+    describe('runner-internal names', () => {
+        // Spelled out, not read from the broker: the list a tool must never see, and the one it must.
+        const WITHHELD_NAMES = [
+            'FACTORY_CTL_GO',
+            'FACTORY_CTL_IN',
+            'FACTORY_CTL_OUT',
+            'FACTORY_CTL_TICK_MS',
+            'FACTORY_STOP_MARKER',
+            'FACTORY_TRANSCRIPT_DIR',
+            'FACTORY_TURN_CONTEXT',
+            'FACTORY_HIDDEN_SKILLS',
+            'FACTORY_SKILLS_PATH',
+            'FACTORY_WORKSPACE_SKILLS',
+            'FACTORY_OTEL_COPY',
+            'FACTORY_STATS_TOKEN',
+            'BELLOWS_SESSION_ID',
+            'BELLOWS_RESUME_MAY_BE_UNWRITTEN',
+            'BELLOWS_FINISH_RETRY_MS',
+            'BELLOWS_CONTROL_URL',
+            'BELLOWS_CONTROL_TOKEN',
+            'BELLOWS_GATE_URL',
+            'BELLOWS_GATE_TOKEN',
+            'OPENCODE_CONFIG',
+            'OPENCODE_CONFIG_CONTENT',
+            'OPENCODE_DB',
+            'OPENCODE_DISABLE_EXTERNAL_SKILLS',
+            'OPENCODE_OTEL_CONFIG_PATH',
+            'SUPERVISOR_CONTROL_URL',
+            'SUPERVISOR_AGENT_TOKEN',
+            'SUPERVISOR_EXPORT_TOKEN',
+        ];
+        // What a tool helper reads, and what a repo or a skill script sets or reads for itself.
+        const KEPT_NAMES = [
+            'RUNNER_JOB_ID',
+            'FACTORY_STATS_URL',
+            'FACTORY_CONTROL_SOCKET',
+            'FACTORY_HEAVY_SLOTS',
+            'BELLOWS_BASE_BRANCH',
+            'RUNNER_OS',
+            'BASE_BRANCH_OF_MY_OWN',
+        ];
+        const all = (names: string[]) => Object.fromEntries(names.map((name) => [name, 'value']));
+
+        it.each([
+            ['a task’s tool', {}],
+            ['a reviewer’s tool', { reviewer: true }],
+        ])('%s sees none of the withheld names and every kept one', (_label, options) => {
+            const env = broker.toolEnv(
+                { PATH: '/usr/bin', ...all(WITHHELD_NAMES), ...all(KEPT_NAMES) },
+                undefined,
+                options
+            );
+            for (const name of WITHHELD_NAMES) expect(env[name], name).toBeUndefined();
+            for (const name of KEPT_NAMES) expect(env[name], name).toBe('value');
+        });
+
+        it('a tool command through the broker sees the kept names and none of the withheld', async () => {
+            const { socket } = await startBroker();
+            const probe = [
+                '-c',
+                `for v in ${[...WITHHELD_NAMES, ...KEPT_NAMES].join(' ')}; do printenv "$v" || echo unset; done`,
+            ];
+            const ran = await settled(client(socket, probe, process.cwd(), all([...WITHHELD_NAMES, ...KEPT_NAMES])));
+            expect(ran.stdout.toString().split('\n').filter(Boolean)).toEqual([
+                ...WITHHELD_NAMES.map(() => 'unset'),
+                ...KEPT_NAMES.map(() => 'value'),
+            ]);
+        });
+    });
+
     describe('a reviewer’s broker', () => {
         const PROBE = [
             '-c',
