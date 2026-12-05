@@ -50,6 +50,7 @@ const broker = createRequire(import.meta.url)(BROKER) as {
     TOOL_HOME: string;
     SHARED_TMP: string;
     TOOL_COMPILE_CACHE: string;
+    RUNNER_INTERNAL: string[];
     REFUSED_EXIT: number;
     run: (
         argv: string[],
