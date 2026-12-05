@@ -420,26 +420,36 @@ describe('a path swapped after the walk', () => {
         expect(everythingCopied()).not.toContain(SECRET);
     });
 
-    it('swaps an agent file for a link to /proc/self/environ and copies nothing', () => {
+    it('swaps an agent file for a link to a file holding a secret and copies nothing', () => {
+        const secret = join(root, 'environ-like');
+        writeFileSync(secret, SECRET);
         write(claude('agents/swap.md'), '---\nname: swap\n---\nx\n');
         runIn(
             swapping('swap.md', (file) => {
                 rmSync(file);
-                symlinkSync('/proc/self/environ', file);
+                symlinkSync(secret, file);
             })
         );
         expect(existsSync(copied('agents/swap.md'))).toBe(false);
+        expect(everythingCopied()).not.toContain(SECRET);
     });
 
     it('refuses a file on another device than the checkout', () => {
         write(claude('skills/mounted/SKILL.md'), '---\nname: mounted\ndescription: d\n---\nx\n');
         write(claude('skills/home/SKILL.md'), '---\nname: home\ndescription: d\n---\nx\n');
+        // The descriptor's path is tracked through the seam's own open, never read from /proc, so this runs the same
+        // wherever the copier does (the /proc path on Linux, its fallback elsewhere).
+        const opened = new Map<number, string>();
         const api = {
             ...fs,
+            openSync: ((path: string, ...rest: unknown[]) => {
+                const fd = (fs.openSync as unknown as Open)(path, ...rest);
+                opened.set(fd, String(path));
+                return fd;
+            }) as typeof fs.openSync,
             fstatSync: ((fd: number) => {
                 const stat = fs.fstatSync(fd);
-                const target = fs.readlinkSync(`/proc/self/fd/${fd}`);
-                return target.includes('mounted')
+                return opened.get(fd)?.includes('mounted')
                     ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { dev: stat.dev + 1 })
                     : stat;
             }) as typeof fs.fstatSync,
@@ -447,6 +457,34 @@ describe('a path swapped after the walk', () => {
         const log = runIn(api);
         expect(log).toContain('another device');
         expect(existsSync(skillCopy('mounted'))).toBe(false);
+        expect(existsSync(skillCopy('home/SKILL.md'))).toBe(true);
+    });
+
+    // The copier reads a descriptor's path from /proc where there is one and falls back to resolving the path and
+    // comparing device and inode where there is not. Both run on every machine: the seam hides /proc for the second.
+    it('behaves the same without /proc: a swapped file is still refused, an untouched one copied', () => {
+        const secret = join(root, 'secret.txt');
+        writeFileSync(secret, SECRET);
+        write(claude('skills/swap/SKILL.md'), '---\nname: swap\ndescription: d\n---\nx\n');
+        write(claude('skills/home/SKILL.md'), '---\nname: home\ndescription: d\n---\nx\n');
+        const noProc = (api: typeof fs): typeof fs =>
+            ({
+                ...api,
+                readlinkSync: ((path: string, ...rest: unknown[]) => {
+                    if (String(path).startsWith('/proc/')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+                    return (fs.readlinkSync as unknown as (...args: unknown[]) => string)(path, ...rest);
+                }) as typeof fs.readlinkSync,
+            }) as typeof fs;
+        runIn(
+            noProc(
+                swapping('swap/SKILL.md', (file) => {
+                    rmSync(file);
+                    symlinkSync(secret, file);
+                })
+            )
+        );
+        expect(everythingCopied()).not.toContain(SECRET);
+        expect(existsSync(skillCopy('swap'))).toBe(false);
         expect(existsSync(skillCopy('home/SKILL.md'))).toBe(true);
     });
 });

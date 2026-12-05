@@ -1827,7 +1827,9 @@ describe('the opencode-executor permission policy', () => {
                 const escaping = JSON.parse(
                     await runEntrypoint({
                         prepare: (dir) => {
-                            symlinkSync('/etc/hostname', join(dir, 'AGENTS.md'));
+                            const outside = join(dir, '..', 'outside-instructions.md');
+                            writeFileSync(outside, 'outside\n');
+                            symlinkSync(outside, join(dir, 'AGENTS.md'));
                         },
                     })
                 );
