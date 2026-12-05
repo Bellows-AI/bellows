@@ -85,11 +85,17 @@ grf_repo_root() {
 # One "<sha>\t<path>" line per dirty or untracked file. `ship` diffs this against
 # the baseline taken before the agents ran, so it stages only what THIS run
 # touched — `git add -A` would sweep in whatever else the working tree had.
+#
+# Both listings are read NUL-delimited: git's text output C-quotes a path with
+# non-ASCII, tab or newline bytes (core.quotepath), and a quoted spelling
+# matches no file — `[ -f ]` would record it ABSENT and `ship` would stage a
+# name that does not exist. The two listings are disjoint (tracked changes vs
+# untracked files), so there is nothing to dedupe.
 grf_dirty_manifest() {
     {
-        git diff HEAD --name-only
-        git ls-files --others --exclude-standard
-    } 2>/dev/null | sort -u | while IFS= read -r f; do
+        git diff HEAD --name-only -z
+        git ls-files --others --exclude-standard -z
+    } 2>/dev/null | while IFS= read -r -d '' f; do
         [ -n "$f" ] || continue
         if [ -f "$f" ]; then
             printf '%s\t%s\n' "$(shasum "$f" | awk '{print $1}')" "$f"

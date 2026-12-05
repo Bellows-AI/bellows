@@ -37,7 +37,7 @@ PS_REPO_WS_SENTINEL=LANE_PIN_REPO_WS_SENTINEL_5d2c
 PS_REPO_OTHER_SENTINEL=LANE_PIN_REPO_OTHER_5d2c # .agents/skills: opencode scans it, claude does not
 PS_REPO_OTHER_CLAUDE_SENTINEL=LANE_PIN_REPO_OTHER_CLAUDE_5d2c
 PS_JIRA_DESC='Jira work items through the jira helper' # no comma: --skill-sentinel splits its value on commas
-PS_FIX_DESC='Optional playbook for fixing a backend bug'
+PS_FIX_DESC="routes to the dt plugin's fix practice"
 
 ps_switch() { # ps_switch <built-in name> <true|false> -> the org admin's per-org switch for that built-in
     AUTH_HEADER="Bearer $ps_admin" expect_status "pinned skills: the admin sets $1 enabled=$2" 200 PUT "/api/org/skills/builtin/$1/enabled" "{\"enabled\":$2}"

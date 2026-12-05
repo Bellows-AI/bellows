@@ -1,12 +1,12 @@
 # Reviewer: Codex
 
-Swaps the local Codex CLI in for the plan check and the Phase 4 code review of the `factory-fix` skill (local.md).
-Where this block and `local.md` disagree, this block wins.
+Swaps the local Codex CLI in for the plan check and the Phase 4 code review of the `fix` skill (SKILL.md).
+Where this block and SKILL.md disagree, this block wins.
 
 ## Phase 0 addition — Codex preflight
 
 Before fetching the issue, check once: `command -v codex` and `codex login status`. Either failing →
-use the `factory-fix:reviewer` agent for this run; skip this block's Codex additions and replacements.
+use the `dt:reviewer` agent for this run; skip this block's Codex additions and replacements.
 
 ## Running Codex
 
@@ -19,7 +19,7 @@ something to say.
 2. Run it with Bash `run_in_background` — it takes minutes — and wait for the exit notification;
    never poll:
    `sh HEAVY codex exec -C <WORKTREE> -s read-only --ephemeral --color never -o <STEM>.out - < <STEM>.md > <STEM>.log 2>&1`
-   (HEAVY as `local.md` defines it: the review queues for a host slot like any suite.)
+   (HEAVY as SKILL.md defines it: the review queues for a host slot like any suite.)
 3. A non-zero exit or an empty `.out` is a failed round, not a clean one: read the `.log`, retry
    once, then STOP and report.
 4. Codex is a reviewer, not an authority. No major issue means the round passes. In every round
@@ -38,11 +38,11 @@ After the fix-planner returns and before its plan becomes the todo list, review 
 the plan brief below.
 
 - A blocker the code confirms amends the plan: fix it yourself when it is local to a step;
-  send it back to the fix-planner (`local.md` Phase 2, revise) when it disputes the root cause or the
+  send it back to the fix-planner (SKILL.md Phase 2, revise) when it disputes the root cause or the
   approach.
-- A finding that exposes ambiguity in the issue itself is a `BLOCKER` under `local.md` Phase 2: STOP and
-  ask the user. A design fork it exposes takes the recommended default per `local.md` Phase 2.
-- Before this review, run `local.md` Phase 2's hazard check on the plan, so Codex spends its round on new
+- A finding that exposes ambiguity in the issue itself is a `BLOCKER` under SKILL.md Phase 2: STOP and
+  ask the user. A design fork it exposes takes the recommended default per SKILL.md Phase 2.
+- Before this review, run SKILL.md Phase 2's hazard check on the plan, so Codex spends its round on new
   problems.
 
 ## Phase 4 replacement — Codex code review (max 2 rounds)
@@ -52,10 +52,10 @@ Per round, in WORKTREE:
 1. Make the whole change visible as one diff: `git add -N <each new file>` (intent-to-add, so
    untracked files appear), then record BASE=`git merge-base HEAD origin/<default-branch>`.
 2. Run the code brief below.
-3. Triage as `local.md` Phase 4 does: fix blockers and re-run the focused suite; nitpicks only if trivial.
+3. Triage as SKILL.md Phase 4 does: fix blockers and re-run the focused suite; nitpicks only if trivial.
 4. A round with zero blockers ends the loop.
 
-After 2 rounds with blockers remaining: STOP, exactly as `local.md` Phase 4 says. Phase 6's "one Phase 4
+After 2 rounds with blockers remaining: STOP, exactly as SKILL.md Phase 4 says. Phase 6's "one Phase 4
 reviewer round" for PR-feedback fixes means one round of this loop.
 
 ## The plan brief

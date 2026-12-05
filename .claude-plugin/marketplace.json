@@ -1,8 +1,8 @@
 {
     "name": "bellows-ai",
-    "description": "Plugins for the Factory Stats dashboard, which correlates AI coding-agent usage with pull request outcomes.",
+    "description": "Claude Code plugins from Bellows: agent session telemetry for the dashboard, and the dt dev-toolkit workflows.",
     "owner": {
-        "name": "Factory Stats"
+        "name": "Bellows"
     },
     "plugins": [
         {
@@ -12,17 +12,10 @@
             "version": "0.1.0"
         },
         {
-            "name": "factory-fix",
-            "source": "./docker/skills",
-            "strict": false,
-            "description": "Fix an issue end to end under TDD: plan, implement test first, review, publish and land the PR. Same skill a Bellows task runs.",
-            "version": "0.1.0",
-            "skills": ["./factory-fix"],
-            "agents": [
-                "./factory-fix/agents/fix-planner.md",
-                "./factory-fix/agents/implementer.md",
-                "./factory-fix/agents/reviewer.md"
-            ]
+            "name": "dt",
+            "source": "./plugins/dev-toolkit",
+            "description": "Dev toolkit: development workflows for Claude Code: fix an issue test-first with planner, implementer and reviewer agents, plan an issue into an executable spec and carry it out, land a pull request through CI and review, and answer its review comments. Repository-agnostic; a repository can name its own commands.",
+            "version": "0.1.0"
         }
     ]
 }

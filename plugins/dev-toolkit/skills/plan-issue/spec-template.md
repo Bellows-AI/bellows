@@ -1,4 +1,4 @@
-# Spec template (plan-linear-issue spec v1)
+# Spec template (plan-issue spec v1)
 
 OpenSpec-shaped (Why / What Changes / Requirements with SHALL + WHEN/THEN scenarios / Tasks), extended
 with what a literal, low-reasoning executor needs: verified anchors, exact commands with expected
@@ -33,8 +33,8 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
 9. **Anonymous.** No customer, deployment, organization, hostname, person, task id or ticket key from
    another system. **[lint warns]** on emails, UUIDs and non-allowlisted hostnames.
 10. Requirements use SHALL / MUST **[lint]** and describe observable behaviour, not implementation.
-11. **Verification names files, never the whole suite.** **[lint]** no `npm test`, `test:changed`,
-    `test:jobs` or bare `vitest run` there. A changed-tests script can widen to every project (a docs
+11. **Verification names files, never the whole suite.** **[lint]** no `npm test`, a `test:*` lane
+    script or bare `vitest run` there. A changed-tests script can widen to every project (a docs
     page nobody imports is enough), and the full suite runs past a cloud gate's deadline; CI runs it.
     List the touched test files plus the suites that pin touched docs (e.g. a site-docs test).
 
@@ -43,7 +43,7 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
 Copy from the marker line to the end. Keep headings exactly (the linter matches them).
 
 ````markdown
-<!-- plan-linear-issue spec v1 -->
+<!-- plan-issue spec v1 -->
 ## Why
 
 <1–3 sentences: the problem, who hits it, the evidence (error text, exit code, timing). No names.>

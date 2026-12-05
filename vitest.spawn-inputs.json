@@ -22,11 +22,22 @@
         "docs/ci.md",
         "scripts/*"
     ],
+    "core/test/dev-toolkit-plugin.test.ts": [
+        "**"
+    ],
+    "core/test/github-review-fix-scripts.test.ts": [
+        "core/test/fixtures/github-review-fix/",
+        "plugins/dev-toolkit/skills/github-review-fix/"
+    ],
     "core/test/import-graph.git.test.ts": [
         "scripts/"
     ],
     "core/test/no-ticket-keys.test.ts": [
         "**"
+    ],
+    "core/test/plan-issue-scripts.test.ts": [
+        "core/test/fixtures/plan-issue/",
+        "plugins/dev-toolkit/skills/plan-issue/"
     ],
     "core/test/opencode-custom-endpoint.test.ts": [
         "core/src/deployment-mode.ts",
@@ -40,15 +51,23 @@
         "scripts/release.sh"
     ],
     "core/test/skills.fix-scripts.test.ts": [
-        ".claude/factory-fix.md",
+        ".claude/dev-toolkit-cleanup.sh",
+        ".claude/dev-toolkit.md",
         ".claude/skills/ui-fix/SKILL.md",
         "AGENTS.md",
-        "docker/skills/factory-fix/",
+        "plugins/dev-toolkit/",
         "scripts/"
     ],
     "core/test/test-changed.git.test.ts": [
         "scripts/*",
         "server/test-db/harness.ts"
+    ],
+    "core/test/trackers-scripts.test.ts": [
+        "plugins/dev-toolkit/trackers/",
+        "plugins/dev-toolkit/skills/fix/SKILL.md",
+        "plugins/dev-toolkit/skills/spec-fix/SKILL.md",
+        "plugins/dev-toolkit/skills/plan-issue/SKILL.md",
+        ".claude/dev-toolkit.md"
     ],
     "core/test/vitest-projects.test.ts": [
         "vitest.config.ts",
@@ -171,6 +190,7 @@
         "driver/package.json",
         "driver/src/",
         "driver/test/docker/",
+        "plugins/dev-toolkit/",
         "driver/test/fixtures/gate-env.ts",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/tracked-files.ts",
@@ -282,7 +302,7 @@
         "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/pr-land-status-script.test.ts": [
-        "docker/skills/factory-pr-land/pr-status.sh"
+        "plugins/dev-toolkit/skills/pr-land/pr-status.sh"
     ],
     "driver/test/pr-summary.test.ts": [
         "driver/src/scripts/git-probe.cjs",
@@ -605,6 +625,7 @@
         "docker/claude-executor/claude-home/settings.json",
         "docker/executor-common/",
         "docker/opencode-executor/*",
+        "plugins/dev-toolkit/",
         "docker/skills/factory-jira/SKILL.md",
         "docker/skills/factory-linear/linear.cjs",
         "docs/executor-testing.md",

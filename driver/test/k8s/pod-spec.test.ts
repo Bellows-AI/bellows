@@ -181,6 +181,7 @@ describe('the runner job spec', () => {
             '/etc/claude-code/.claude/skills',
             '/tmp/.factory-skills', // the per-run listing view the claude entrypoint builds
             '/usr/local/share/factory-skills',
+            '/usr/local/share/bellows-toolkit', // the baked dt plugin
         ];
         for (const pod of [spec(), runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), opencodeJob, null)]) {
             for (const container of pod.spec.template.spec.containers) {

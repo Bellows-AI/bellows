@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+    chmodSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -101,5 +102,44 @@ describe('skill-agents', () => {
         const got = run('');
         expect(got.status).toBe(0);
         expect(readdirSync(agents)).toEqual([]);
+    });
+
+    // A thread's agents dir persists across image updates: a link an older layout baked can dangle
+    // once its target is gone. The next start replaces a dangling link named like a baked agent;
+    // any other dangling link stays.
+    it('replaces a dangling link named like a baked agent', () => {
+        bakeSource();
+        symlinkSync('/usr/local/share/factory-skills/factory-fix/agents/reviewer.md', join(agents, 'reviewer.md'));
+        const got = run('');
+        expect(got.status).toBe(0);
+        expect(lstatSync(join(agents, 'reviewer.md')).isSymbolicLink()).toBe(true);
+        expect(target('reviewer.md')).toBe(join(src, 'reviewer.md'));
+        expect(readFileSync(join(agents, 'reviewer.md'), 'utf8')).toBe('reviewer.md\n');
+    });
+
+    it('keeps a dangling link that is not a baked agent', () => {
+        bakeSource();
+        symlinkSync('/elsewhere/gone.md', join(agents, 'thread-link.md'));
+        const got = run('');
+        expect(got.status).toBe(0);
+        expect(lstatSync(join(agents, 'thread-link.md')).isSymbolicLink()).toBe(true);
+        expect(target('thread-link.md')).toBe('/elsewhere/gone.md');
+    });
+
+    // "Dangling" is a confirmed absence of the target: a stat that fails for any other reason is
+    // unconfirmed, and an unconfirmed read never licenses a delete.
+    it('keeps a link whose target cannot be stat-ed, and refuses the run', () => {
+        bakeSource();
+        const sealed = join(root, 'sealed');
+        mkdirSync(sealed);
+        writeFileSync(join(sealed, 'gone.md'), 'unreachable\n');
+        chmodSync(sealed, 0o000);
+        symlinkSync(join(sealed, 'gone.md'), join(agents, 'reviewer.md'));
+        const got = run('');
+        expect(got.status).toBe(REFUSED);
+        expect(got.stderr).toMatch(/skill-agents: .+: EACCES/);
+        expect(lstatSync(join(agents, 'reviewer.md')).isSymbolicLink()).toBe(true);
+        expect(target('reviewer.md')).toBe(join(sealed, 'gone.md'));
+        chmodSync(sealed, 0o755);
     });
 });

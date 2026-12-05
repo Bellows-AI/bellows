@@ -164,6 +164,7 @@ export const RULES = [
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
     [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip'], 'tracker helpers the connection round trip runs'],
     [/^docker\/skills\//, ['tool-isolation'], 'skill helper scripts'],
+    [/^plugins\/dev-toolkit\//, ['tool-isolation', 'image-checks'], 'the toolkit both runner images bake'],
     [/^docker\/(Dockerfile|driver\.Dockerfile)$/, ['compose-driver'], 'the deployed and compose images'],
     [/^docker\/skills\/factory-review\//, ['review'], 'reviewer prompt'],
     [/^docker\/skills\//, NONE, 'agent prompt text, pinned by unit tests; no lane runs it'],
