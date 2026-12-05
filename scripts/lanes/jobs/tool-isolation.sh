@@ -87,7 +87,7 @@ skill_helper_lane() { # skill_helper_lane <claude|opencode>
         return
     fi
     while IFS= read -r rel; do helpers+=("${rel#./}"); done < <(cd docker/skills && find . -type f ! -name SKILL.md | LC_ALL=C sort)
-    # The dev-toolkit plugin's helper files bake at their own root; the prefix picks the root below.
+    # The dt plugin's helper files bake at their own root; the prefix picks the root below.
     while IFS= read -r rel; do helpers+=("toolkit/${rel#./}"); done < <(cd plugins/dev-toolkit && find . -type f ! -name SKILL.md | LC_ALL=C sort)
     [ "${#helpers[@]}" -gt 0 ] || { bad "$cli runs skill helpers as the tool uid" "no helper file under docker/skills"; return; }
     for rel in "${helpers[@]}"; do

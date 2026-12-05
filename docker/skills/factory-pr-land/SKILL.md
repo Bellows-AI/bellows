@@ -10,7 +10,7 @@ metadata:
 
 `command -v factory-gate` succeeds → this is a Bellows task: follow this file.
 
-Read `/usr/local/share/bellows-toolkit/skills/pr-land/SKILL.md` — the dev-toolkit plugin this
+Read `/usr/local/share/bellows-toolkit/skills/pr-land/SKILL.md` — the dt plugin this
 image bakes — and follow it: it owns the loop, the caps and the finish report. Read every
 `${CLAUDE_PLUGIN_ROOT}` path it names as the same path under `/usr/local/share/bellows-toolkit`,
 reading `${CLAUDE_PLUGIN_ROOT}` as `/usr/local/share/bellows-toolkit`.

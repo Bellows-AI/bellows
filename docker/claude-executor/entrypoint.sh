@@ -102,7 +102,7 @@ for skill in /usr/local/share/factory-skills/*/; do
 done
 chmod 0755 "$HIDDEN_VIEW"
 
-# The fix agents follow the practice: the dev-toolkit plugin the image bakes carries them, and
+# The fix agents follow the practice: the dt plugin the image bakes carries them, and
 # skill-agents links them into the CLI's agents directory while the fix skill is offered.
 node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/bellows-toolkit/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
 

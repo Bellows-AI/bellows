@@ -1,6 +1,6 @@
 ---
 name: pr-land
-description: Take a pull request you pushed to landable in one bounded loop — wait for its CI checks to settle, fix red checks at the root cause with the repository's own commands, address and reply to review feedback, and repeat until CI is green and no review comment is left unanswered. Use right after you push and open or update a pull request, or for "/dev-toolkit:pr-land", "wait for CI", "fix the failing checks", "address the review" or "land this PR".
+description: Take a pull request you pushed to landable in one bounded loop — wait for its CI checks to settle, fix red checks at the root cause with the repository's own commands, address and reply to review feedback, and repeat until CI is green and no review comment is left unanswered. Use right after you push and open or update a pull request, or for "/dt:pr-land", "wait for CI", "fix the failing checks", "address the review" or "land this PR".
 metadata:
   requires-tools: gh
 ---

@@ -38,7 +38,7 @@ precedence and `OTEL_LOG_*`: [docs/security.md](../../docs/security.md).
 ## Commands
 
 ```bash
-# The shared skills and the dev-toolkit plugin arrive as the named `skills` and `toolkit` build
+# The shared skills and the dt plugin arrive as the named `skills` and `toolkit` build
 # contexts. CLAUDE_CODE_VERSION pins the CLI.
 docker build --build-context skills=docker/skills --build-context toolkit=plugins/dev-toolkit --build-context common=docker/executor-common -t claude-executor docker/claude-executor
 make runners                                      # both executor images
