@@ -7,13 +7,14 @@ import { testOrg } from './fixtures-accounts.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { questionMethods } from '../src/db/jobs/job-store-questions.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(deps, claimMethods, questionMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -81,6 +82,7 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             headJobId: id,
             headStatus: 'queued',
             waitReason: null,
+            questionId: null,
         });
 
         const claim = await store.claim(WORKER, LEASE_SECONDS);
@@ -92,6 +94,7 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             headJobId: id,
             headStatus: 'succeeded',
             waitReason: null,
+            questionId: null,
         });
     });
 
@@ -125,6 +128,40 @@ describe.skipIf(!enabled)('waitForSettle — the long-poll settle read (issue #3
             headJobId: followUp.id,
             waitReason: 'review',
         });
+    });
+
+    it('a pending answerable question on the head settles the hold, and names the question', async () => {
+        const { id } = await queue('ask');
+        const claim = (await store.claim(WORKER, LEASE_SECONDS))!;
+        expect(await store.waitForSettle(id, 50)).toMatchObject({ result: 'timeout', questionId: null });
+
+        const pending = store.waitForSettle(id, 10_000);
+        await sleep(150);
+        const questionId = `toolu_${randomUUID()}`;
+        await store.askQuestion(id, claim.leaseToken, {
+            questionId,
+            questions: [{ question: 'Which?', header: 'Pick', multiSelect: false, options: [{ label: 'A' }] }],
+        });
+        expect(await pending).toEqual({
+            result: 'question',
+            rootJobId: id,
+            headJobId: id,
+            headStatus: 'running',
+            waitReason: null,
+            questionId,
+        });
+    });
+
+    it('an answered question leaves the moving thread unsettled', async () => {
+        const { id } = await queue('ask');
+        const claim = (await store.claim(WORKER, LEASE_SECONDS))!;
+        const questionId = `toolu_${randomUUID()}`;
+        await store.askQuestion(id, claim.leaseToken, {
+            questionId,
+            questions: [{ question: 'Which?', header: 'Pick', multiSelect: false, options: [{ label: 'A' }] }],
+        });
+        await store.answerQuestion(id, questionId, { 'Which?': 'A' }, null);
+        expect(await store.waitForSettle(id, 50)).toMatchObject({ result: 'timeout', questionId: null });
     });
 
     it('a closed PR wait leaves the moving thread unsettled', async () => {
