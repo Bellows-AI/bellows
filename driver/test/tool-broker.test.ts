@@ -359,6 +359,53 @@ describe('the tool broker', () => {
         });
     });
 
+    // Every variable an entrypoint, the runner plan or an image ENV sets to steer the agent CLI is withheld from a tool
+    // command, task and reviewer alike, unless it is allowed here with the reason a tool needs it.
+    describe('the variables that steer the agent CLI', () => {
+        const ALLOWED: Record<string, string> = {
+            WORKDIR: 'the documented task contract: skills and scripts name the checkout by it',
+            XDG_CONFIG_HOME: 'opencode image ENV; git and gh of the tool uid read the shared config under it',
+        };
+        const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+        const exportedBy = (file: string): string[] =>
+            [...read(file).matchAll(/^\s*export ([A-Z][A-Z0-9_]*)(?:=|\s*$)/gm)].map((match) => match[1] as string);
+        const imageEnv = (file: string): string[] =>
+            [...read(file).matchAll(/^ENV ([A-Z][A-Z0-9_]*)=/gm)].map((match) => match[1] as string);
+        const planEnv = [...read('driver/src/runner-plan/runner-plan.ts').matchAll(/'(CLAUDE_CODE_[A-Z_]+)'/g)].map(
+            (match) => match[1] as string
+        );
+        const swept = [
+            ...new Set([
+                ...exportedBy('docker/claude-executor/entrypoint.sh'),
+                ...exportedBy('docker/opencode-executor/entrypoint.sh'),
+                ...imageEnv('docker/claude-executor/Dockerfile'),
+                ...imageEnv('docker/opencode-executor/Dockerfile'),
+                ...planEnv,
+            ]),
+        ];
+
+        it('finds the variables it is meant to sweep', () => {
+            expect(swept).toEqual(
+                expect.arrayContaining([
+                    'CLAUDE_CONFIG_DIR',
+                    'OPENCODE_DISABLE_PROJECT_CONFIG',
+                    'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD',
+                    'FACTORY_STOP_MARKER',
+                ])
+            );
+        });
+
+        it('withholds each one from a task’s tool and a reviewer’s, or allows it with a reason', () => {
+            const env = Object.fromEntries(swept.map((name) => [name, 'value']));
+            for (const options of [{}, { reviewer: true }]) {
+                const seen = broker.toolEnv({ PATH: '/usr/bin', ...env }, undefined, options);
+                const leaked = swept.filter((name) => seen[name] !== undefined);
+                expect(leaked.filter((name) => ALLOWED[name] === undefined)).toEqual([]);
+            }
+            for (const name of Object.keys(ALLOWED)) expect(swept).toContain(name);
+        });
+    });
+
     describe('a reviewer’s broker', () => {
         const PROBE = [
             '-c',

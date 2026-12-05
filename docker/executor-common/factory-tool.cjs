@@ -98,6 +98,17 @@ const RUNNER_INTERNAL = [
     // The inline executor configs: a provider's key rides in them as a literal.
     'CLAUDE_CODE_CONFIG_CONTENT',
     'OPENCODE_CONFIG_CONTENT',
+    // Set by an entrypoint, the runner plan or an image ENV only to steer the agent CLI: where it keeps its config, what
+    // it reads from the checkout, which skills it lists. A command a repository runs (even another `claude` or
+    // `opencode`) must meet its own defaults, not the agent's. driver/test/tool-broker.test.ts sweeps both entrypoints
+    // and Dockerfiles, so a new export lands here or in that test's allowed list with a reason.
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD',
+    'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS',
+    'CLAUDE_CODE_STOP_HOOK_BLOCK_CAP',
+    'BRANCH_REPORTER_PRIOR_SESSION',
+    'BRANCH_REPORTER_PRIOR_UNKNOWN',
+    'OPENCODE_DISABLE_PROJECT_CONFIG',
     // The opencode CLI's own configuration.
     'OPENCODE_CONFIG',
     'OPENCODE_DB',
