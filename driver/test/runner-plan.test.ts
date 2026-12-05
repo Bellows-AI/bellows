@@ -46,6 +46,9 @@ const FINISH_RETRY: [string, string] = [
     String(takeoverBoundMs(loadDriverConfig({})) + heartbeatPeriodMs(loadDriverConfig({}))),
 ];
 
+/** What keeps a repository's own settings, hooks, MCP servers and helpers out of the CLI (runner-plan.ts). */
+const ISOLATION = ['--setting-sources', 'user', '--strict-mcp-config', '--add-dir', '.'];
+
 const plan = (j: BoardJob, session: RunSession | null, env: NodeJS.ProcessEnv = {}) =>
     runnerPlan(loadDriverConfig(env), j, session);
 
@@ -80,13 +83,39 @@ describe('the claude-code runner plan', () => {
             envPairs: [
                 ['FACTORY_TRANSCRIPT_DIR', TRANSCRIPTS],
                 ['BELLOWS_SESSION_ID', SESSION],
+                ['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', '1'],
                 ...unwritten,
                 ['NPM_CONFIG_UPDATE_NOTIFIER', 'false'],
                 ['FACTORY_HIDDEN_SKILLS', ''],
                 FINISH_RETRY,
             ],
-            cliArgs: [flag, SESSION, '--permission-mode', 'auto', ...SYSTEM_PROMPT, '-p', 'fix the failing build'],
+            cliArgs: [
+                flag,
+                SESSION,
+                ...ISOLATION,
+                '--permission-mode',
+                'auto',
+                ...SYSTEM_PROMPT,
+                '-p',
+                'fix the failing build',
+            ],
         });
+    });
+
+    // A checkout is a stranger's: whatever it declares to run (hooks, MCP servers, plugins, a status line, an API key
+    // helper, project env and permissions) must never start under the CLI, which holds the model credential.
+    it('starts the CLI on user settings only, with no project MCP server, and takes CLAUDE.md back from the checkout', () => {
+        const p = plan(job, { id: SESSION, resume: false });
+        const at = p.cliArgs.indexOf('--setting-sources');
+        expect(p.cliArgs.slice(at, at + 2)).toEqual(['--setting-sources', 'user']);
+        expect(p.cliArgs).toContain('--strict-mcp-config');
+        expect(p.cliArgs.slice(p.cliArgs.indexOf('--add-dir'), p.cliArgs.indexOf('--add-dir') + 2)).toEqual([
+            '--add-dir',
+            '.',
+        ]);
+        expect(p.envPairs).toContainEqual(['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', '1']);
+        // A project source in any spelling would let the repository back in.
+        expect(p.cliArgs.filter((a) => /^(project|local)$|settings\.local/.test(a))).toEqual([]);
     });
 
     // Issue #822: a claim continuing an interrupted attempt is told so in its prompt alone, the
@@ -370,11 +399,13 @@ describe('the pinned skills in the runner plan', () => {
     ];
     const SESSION_FRESH = { id: SESSION, resume: false };
 
-    it('adds --add-dir <skills root> for claude-code, once, right after the session flag', () => {
+    it('passes a pinned claude-code run no skills --add-dir: project folders are not read, the managed view carries them', () => {
         const p = plan({ ...job, skillPin: PIN }, SESSION_FRESH);
-        expect(p.cliArgs.slice(0, 4)).toEqual(['--session-id', SESSION, '--add-dir', '/task/.factory/skills-root']);
+        expect(p.cliArgs.slice(0, 2 + ISOLATION.length)).toEqual(['--session-id', SESSION, ...ISOLATION]);
         expect(p.cliArgs.filter((a) => a === '--add-dir')).toHaveLength(1);
+        expect(p.cliArgs).not.toContain('/task/.factory/skills-root');
         expect(p.cliArgs.join(' ')).not.toContain('/etc/claude-code');
+        expect(p.envPairs).toContainEqual(['FACTORY_SKILLS_PATH', '/task/.factory/skills-root/.claude/skills']);
     });
 
     it('names the skills directory for opencode, whose entrypoint adds it to skills.paths', () => {
@@ -386,7 +417,8 @@ describe('the pinned skills in the runner plan', () => {
     it.each([[undefined], [[]]])('passes nothing for a claim with no pin (%j)', (skillPin) => {
         const claude = plan({ ...job, ...(skillPin ? { skillPin } : {}) }, SESSION_FRESH);
         const opencode = plan({ ...opencodeJob, ...(skillPin ? { skillPin } : {}) }, null);
-        expect(claude.cliArgs).not.toContain('--add-dir');
+        expect(claude.cliArgs.filter((a) => a === '--add-dir')).toHaveLength(1);
+        expect(claude.envPairs.map(([name]) => name)).not.toContain('FACTORY_SKILLS_PATH');
         expect(opencode.envPairs.map(([name]) => name)).not.toContain('FACTORY_SKILLS_PATH');
     });
 
@@ -401,7 +433,7 @@ describe('the pinned skills in the runner plan', () => {
         const p = plan({ ...job, skillPin: WS_PIN }, SESSION_FRESH);
         expect(workspaceEnv(p.envPairs)).toBe('ws-a,ws-b');
         expect(p.envPairs).toContainEqual(['FACTORY_SKILLS_PATH', '/task/.factory/skills-root/.claude/skills']);
-        expect(p.cliArgs).toContain('--add-dir');
+        expect(p.cliArgs).not.toContain('/task/.factory/skills-root');
     });
 
     it('names the pinned workspace skills for opencode', () => {

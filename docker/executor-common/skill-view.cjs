@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// The per-start skill view both executor entrypoints build when a task pins workspace skills.
+// The per-start skill view the executor entrypoints build when a task pins skills (opencode: also always, see below).
 //
 //   skill-view.cjs claude   <view dir>
 //   skill-view.cjs opencode <view dir> <workdir> [<worktree root>]
@@ -142,6 +142,21 @@ const skillDirs = (folder) => {
     return found;
 };
 
+/** The skill bundles the driver installed under <skillsPath>: one directory per name, in a stable order. */
+const installedNames = (dir) => {
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (e) {
+        if (absent(e)) return [];
+        return refuse(`cannot read ${dir}: ${e.code}`);
+    }
+    return entries
+        .filter((entry) => entry.isDirectory() && NAME.test(entry.name))
+        .map((entry) => entry.name)
+        .sort();
+};
+
 const real = (p, what) => {
     try {
         return fs.realpathSync(p);
@@ -159,8 +174,14 @@ const names = workspaceNames();
 const skillsPath = process.env.FACTORY_SKILLS_PATH || '';
 if (names.length > 0 && skillsPath === '') refuse('FACTORY_WORKSPACE_SKILLS is set but FACTORY_SKILLS_PATH is not');
 
-// Validation is done: nothing below refuses a bad list halfway through linking.
-for (const name of names) link(view, name, path.join(skillsPath, name), true);
+// Validation is done: nothing below refuses a bad list halfway through linking. Claude starts with `--setting-sources user`,
+// which ignores the `--add-dir` folder the pinned skills used to ride in, so it gets every installed bundle (org and
+// workspace); opencode gets the workspace ones here and reads the org ones through `skills.paths`.
+const linkedNames =
+    mode === 'claude' && skillsPath !== ''
+        ? [...names, ...installedNames(skillsPath).filter((name) => !names.includes(name))]
+        : names;
+for (const name of linkedNames) link(view, name, path.join(skillsPath, name), true);
 
 if (mode === 'opencode') {
     const offered = new Set(names);

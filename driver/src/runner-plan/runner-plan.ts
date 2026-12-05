@@ -23,7 +23,7 @@ import {
 } from '../master-prompt.js';
 import { baseBranchOf, checkoutDir } from '../publish/publish.js';
 import { heartbeatPeriodMs, takeoverBoundMs } from '../supervisor/supervisor-plan.js';
-import { SKILLS_DIR, SKILLS_ROOT } from '../task-volume.js';
+import { SKILLS_DIR } from '../task-volume.js';
 import { randomUUID } from 'node:crypto';
 import type { RunSession } from '../runner.js';
 
@@ -84,7 +84,7 @@ const baseBranchEnv = (job: BoardJob): [string, string][] => {
 /**
  * where the pinned org and workspace skills were installed (`deliverSkills`), when the claim pins any. The
  * runner is told by one env name the opencode entrypoint merges into `skills.paths` (and its `external_directory`
- * allow); claude is given the base directory with `--add-dir` (`claudeSkillArgs`). Never a path under `/etc/claude-code`.
+ * allow); claude reads it through the entrypoint's managed skill view (`skill-view.cjs`). Never a path under `/etc/claude-code`.
  */
 export const SKILLS_PATH_ENV = 'FACTORY_SKILLS_PATH';
 const hasPinnedSkills = (job: BoardJob): boolean => (job.skillPin?.length ?? 0) > 0;
@@ -99,7 +99,23 @@ const workspaceSkillsEnv = (job: BoardJob): [string, string][] => {
     const names = (job.skillPin ?? []).filter((e) => e.source === 'workspace').map((e) => e.name);
     return names.length === 0 ? [] : [[WORKSPACE_SKILLS_ENV, names.join(',')]];
 };
-const claudeSkillArgs = (job: BoardJob): string[] => (hasPinnedSkills(job) ? ['--add-dir', SKILLS_ROOT] : []);
+
+/**
+ * What a repository declares for claude-code to run is not applied, whatever the checkout holds: the CLI reads user
+ * settings only (the baked hooks, the member's executor config and the managed tier), skips every project settings file,
+ * and starts no MCP server a repository names. `--setting-sources user` also drops the repository's CLAUDE.md, skills,
+ * agents and commands, so CLAUDE.md comes back through `--add-dir .` (the CLI's cwd is the checkout) with its env switch,
+ * and the other three as a sanitized copy the entrypoint makes (`docker/claude-executor/repo-skills.cjs`). A pinned
+ * skill reaches the CLI through the entrypoint's managed view, not `--add-dir`: project folders are not read.
+ */
+export const CLAUDE_ISOLATION_ARGS: readonly string[] = [
+    '--setting-sources',
+    'user',
+    '--strict-mcp-config',
+    '--add-dir',
+    '.',
+];
+export const CLAUDE_ADDITIONAL_CLAUDE_MD_ENV = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD';
 
 /**
  * the built-in skills this task does not list, as one comma list the runner entrypoints read. Both executors,
@@ -216,6 +232,7 @@ function claudePlan(
     const envPairs: [string, string][] = [
         ['FACTORY_TRANSCRIPT_DIR', transcriptDir(job)],
         ['BELLOWS_SESSION_ID', session.id],
+        [CLAUDE_ADDITIONAL_CLAUDE_MD_ENV, '1'],
         ...unwrittenResumeEnv(job, session),
         ...claudeTurnContextEnv(job),
         ...npmQuietEnv(job),
@@ -229,7 +246,7 @@ function claudePlan(
     const cliArgs = [
         session.resume ? '--resume' : '--session-id',
         session.id,
-        ...claudeSkillArgs(job),
+        ...CLAUDE_ISOLATION_ARGS,
         ...claudeHiddenArgs(job),
     ];
     // Auto mode is pinned on the command line as well as in managed settings: a resumed session

@@ -72,6 +72,16 @@ describe('claude mode', () => {
         expect(JSON.parse(got.stdout.trim())).toEqual({ linked: ['ws-a', 'ws-b'] });
     });
 
+    // The CLI starts on `--setting-sources user`, which does not read the `--add-dir` folder the org skills rode in.
+    it('links every installed bundle, the org ones too, with no workspace skill pinned', () => {
+        skillAt(skills, 'org-style');
+        skillAt(skills, 'ws-a');
+        mkdirSync(join(skills, 'Not_A_Name'));
+        expect(run(['claude', view], {}).status).toBe(0);
+        expect(entries()).toEqual(['org-style', 'ws-a']);
+        expect(target('org-style')).toBe(join(skills, 'org-style'));
+    });
+
     it('links a name whose bundle is not installed yet', () => {
         expect(run(['claude', view], { FACTORY_WORKSPACE_SKILLS: 'ws-a' }).status).toBe(0);
         expect(existsSync(join(view, 'ws-a'))).toBe(false);

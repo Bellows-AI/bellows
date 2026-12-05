@@ -105,11 +105,12 @@ chmod 0755 "$HIDDEN_VIEW"
 # The factory-fix agents follow the skill: linked into the CLI's agents directory while it is offered.
 node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/factory-skills/factory-fix/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
 
-# A pinned workspace skill must win over a same-name skill of the checkout. The managed skills path outranks
-# the project's, so each pinned name is linked into this view, to the bundle the driver installed under
-# FACTORY_SKILLS_PATH. The view is world-readable, so the tool uid reads the bundle through the link. An empty
-# list is no pin. A list the builder refuses ends the run before the CLI starts.
-if [ -n "${FACTORY_WORKSPACE_SKILLS:-}" ]; then
+# The CLI starts with `--setting-sources user` (runner-plan.ts), which also drops the `--add-dir` skills folder, so every
+# pinned org and workspace skill is linked into this view, to the bundle the driver installed under FACTORY_SKILLS_PATH.
+# The managed skills path outranks the project's, so a pinned workspace skill also wins over a same-name skill of the
+# checkout. The view is world-readable, so the tool uid reads the bundle through the link. No pin is no link. A bundle
+# the builder refuses ends the run before the CLI starts.
+if [ -n "${FACTORY_SKILLS_PATH:-}" ]; then
     node "$(dirname "$0")/skill-view.cjs" claude "$HIDDEN_VIEW" || exit 78
 fi
 
@@ -145,6 +146,13 @@ cd "$WORKDIR"
 if [ -e "$WORKDIR/.git" ]; then
     git config --global --add safe.directory "$WORKDIR" 2>/dev/null || true
 fi
+
+# What a repository declares for the CLI to run is not applied: `--setting-sources user` ignores its settings, hooks, MCP
+# servers, plugins and helpers. Its prompts are kept: CLAUDE.md through `--add-dir .`, and its skills, agents and commands
+# as a copy in the CLI's user-level directories with every execution key stripped from the frontmatter (repo-skills.cjs).
+# The platform's own names win. The copy is rebuilt on every start; a checkout the script cannot read ends the run.
+WORKTREE_ROOT="$(git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
+node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" >/dev/null || exit 78
 
 # GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
 # for github.com, and the helper obtains the attempt's token from the board with the attempt pair,
