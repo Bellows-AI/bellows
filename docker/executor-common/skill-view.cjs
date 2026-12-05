@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// The per-start skill view both executor entrypoints build when a task pins workspace skills.
+// The per-start skill view the executor entrypoints build when a task pins skills (opencode: also always, see below).
 //
 //   skill-view.cjs claude   <view dir>
 //   skill-view.cjs opencode <view dir> <workdir> [<worktree root>]
@@ -8,7 +8,7 @@
 // A workspace skill must win over a checkout skill of the same name. Claude ranks the managed skills path above the
 // project's, so each pinned name is linked into the managed view (<view>/<name> -> $FACTORY_SKILLS_PATH/<name>).
 // opencode lists the checkout's own folders by a racy scan that the entrypoint switches off, so in opencode mode the
-// view also holds a link to every other skill of the checkout's .claude/.agents folders, from the workdir up to the
+// view also holds a link to every other skill of the checkout's .claude/.agents/.opencode folders, from the workdir up to the
 // worktree root and the home roots ($HOME/.claude, $HOME/.agents), and the workspace copy is the only one of its name.
 //
 // The view is rebuilt on every start from the environment and the checkout, so nothing is read back from an earlier
@@ -20,7 +20,13 @@ const path = require('node:path');
 
 const REFUSED = 78;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const FOLDERS = [path.join('.claude', 'skills'), path.join('.agents', 'skills')];
+const FOLDERS = [
+    path.join('.claude', 'skills'),
+    path.join('.agents', 'skills'),
+    // opencode reads these through the project config its entrypoint switches off, so they are offered here too.
+    path.join('.opencode', 'skills'),
+    path.join('.opencode', 'skill'),
+];
 
 const refuse = (why) => {
     process.stderr.write(`skill-view: ${why}\n`);
@@ -142,6 +148,21 @@ const skillDirs = (folder) => {
     return found;
 };
 
+/** The skill bundles the driver installed under <skillsPath>: one directory per name, in a stable order. */
+const installedNames = (dir) => {
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (e) {
+        if (absent(e)) return [];
+        return refuse(`cannot read ${dir}: ${e.code}`);
+    }
+    return entries
+        .filter((entry) => entry.isDirectory() && NAME.test(entry.name))
+        .map((entry) => entry.name)
+        .sort();
+};
+
 const real = (p, what) => {
     try {
         return fs.realpathSync(p);
@@ -159,8 +180,14 @@ const names = workspaceNames();
 const skillsPath = process.env.FACTORY_SKILLS_PATH || '';
 if (names.length > 0 && skillsPath === '') refuse('FACTORY_WORKSPACE_SKILLS is set but FACTORY_SKILLS_PATH is not');
 
-// Validation is done: nothing below refuses a bad list halfway through linking.
-for (const name of names) link(view, name, path.join(skillsPath, name), true);
+// Validation is done: nothing below refuses a bad list halfway through linking. Claude starts with `--setting-sources user`,
+// which ignores the `--add-dir` folder the pinned skills used to ride in, so it gets every installed bundle (org and
+// workspace); opencode gets the workspace ones here and reads the org ones through `skills.paths`.
+const linkedNames =
+    mode === 'claude' && skillsPath !== ''
+        ? [...names, ...installedNames(skillsPath).filter((name) => !names.includes(name))]
+        : names;
+for (const name of linkedNames) link(view, name, path.join(skillsPath, name), true);
 
 if (mode === 'opencode') {
     const offered = new Set(names);

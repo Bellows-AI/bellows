@@ -23,3 +23,26 @@ describe('the pinned workspace skill rule', () => {
         expect(doc).not.toContain('is a race that load decides');
     });
 });
+
+/**
+ * The pinned-skills lane offers a built-in to the model and looks for its description in the request. A sentinel that no
+ * longer prefixes the skill's description fails the lane on both CLIs for a reason that has nothing to do with delivery,
+ * so the two are pinned together.
+ */
+describe('the pinned-skills lane’s built-in sentinels', () => {
+    const lane = readFileSync(new URL('../../scripts/lanes/jobs/pinned-skills.sh', import.meta.url), 'utf8');
+    const descriptionOf = (skill: string): string => {
+        const text = readFileSync(new URL(`../../docker/skills/${skill}/SKILL.md`, import.meta.url), 'utf8');
+        return /^description: (.*)$/m.exec(text)?.[1] ?? '';
+    };
+    const sentinel = (name: string): string => new RegExp(`^${name}='([^']*)'`, 'm').exec(lane)?.[1] ?? '';
+
+    it.each([
+        ['PS_FIX_DESC', 'factory-fix'],
+        ['PS_JIRA_DESC', 'factory-jira'],
+    ])('%s occurs in the description of %s, and holds no comma', (name, skill) => {
+        expect(sentinel(name)).not.toBe('');
+        expect(descriptionOf(skill)).toContain(sentinel(name));
+        expect(sentinel(name)).not.toContain(',');
+    });
+});

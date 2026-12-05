@@ -198,6 +198,9 @@ export const RESUME_MAY_BE_UNWRITTEN_ENV = 'BELLOWS_RESUME_MAY_BE_UNWRITTEN';
  * shadowed — but deliberately absent here, because `claimEnv` must let that synthesized value
  * flow to reach the runner.
  */
+/** The task's base branch for the agent and its gates; `BASE_BRANCH` is the sync and probe scripts' own parameter. */
+export const BASE_BRANCH_ENV = 'BELLOWS_BASE_BRANCH';
+
 export const RESERVED_ENV_NAMES = [
     'WORKDIR',
     'BELLOWS_GATE_URL',
@@ -215,6 +218,7 @@ export const RESERVED_ENV_NAMES = [
     'RESTORE',
     'REVIEW_REF',
     'BASE_BRANCH',
+    BASE_BRANCH_ENV,
     'SYNC_LOCK_WAIT_MS',
     'SYNC_LOCK_STALE_MS',
     'FACTORY_TRANSCRIPT_DIR',
@@ -341,7 +345,7 @@ export function gateEnv(job: CacheJob | undefined): [string, string][] {
         ['HOME', '/tmp'],
         ...npmQuietEnv(job),
         ...repoCacheEnv(job),
-        ...(base ? [['BELLOWS_BASE_BRANCH', base] as [string, string]] : []),
+        ...(base ? [[BASE_BRANCH_ENV, base] as [string, string]] : []),
     ];
 }
 
@@ -363,6 +367,26 @@ export function claimEnv(job: BoardJob): Record<string, string> {
 }
 
 /**
+ * Credentials and executor config only the OTHER executor's CLI can use, derived from each executor's key set (a copy
+ * of `MODEL_KEYS` in core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts). A run gets the model credential of its own
+ * executor type and none of the other's: Claude Code never needs the OpenAI-wire keys or the inline opencode config,
+ * opencode never needs the Claude subscription token or the inline Claude settings. A name in neither list
+ * (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) serves both. A member's own variable under another name is untouched.
+ */
+const CLAUDE_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENROUTER_API_KEY'];
+const OPENCODE_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
+const CLAUDE_ONLY_ENV = [...CLAUDE_KEYS.filter((name) => !OPENCODE_KEYS.includes(name)), 'CLAUDE_CODE_CONFIG_CONTENT'];
+const OPENCODE_ONLY_ENV = [...OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'];
+export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
+    job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
+
+/** The driver's own credential names (`RUNNER_ENV`) this job's executor can use: what docker `-e` and the k8s Secret reference carry. */
+export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
+    const foreign = foreignCredentialNames(job);
+    return config.passEnv.filter((name) => !foreign.includes(name));
+};
+
+/**
  * `claimEnv`, plus the reserved OpenCode `factory` agent merged into `OPENCODE_CONFIG_CONTENT`
  * — the one place this overlay happens, so the real runner Secret/env-file and the
  * pod spec's key names (kubernetes) can never drift onto two different merges. Never applied to
@@ -371,7 +395,9 @@ export function claimEnv(job: BoardJob): Record<string, string> {
  * prompt reaches that CLI as an argv flag, never through env.
  */
 export function runnerClaimEnv(job: BoardJob): Record<string, string> {
-    const env = claimEnv(job);
+    const foreign = foreignCredentialNames(job);
+    const env: Record<string, string> = Object.create(null);
+    for (const [name, value] of Object.entries(claimEnv(job))) if (!foreign.includes(name)) env[name] = value;
     if (job.executorType !== OPENCODE) return env;
     return { ...env, OPENCODE_CONFIG_CONTENT: opencodeConfigContent(job, env.OPENCODE_CONFIG_CONTENT) };
 }
