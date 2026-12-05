@@ -65,7 +65,7 @@ function clockOf(...stamps: readonly number[]): () => number {
 
 /** The board's answer to a settle long-poll: the explicit result, the thread identity, the run row. */
 const waitBody = (
-    result: 'terminal' | 'parked' | 'timeout',
+    result: 'terminal' | 'parked' | 'question' | 'timeout',
     jobOverrides: Record<string, unknown> = {},
     overrides: Record<string, unknown> = {}
 ) => ({
@@ -381,6 +381,7 @@ describe('bellows job wait', () => {
                 headRunId: 'job-9',
                 headStatus: 'failed',
                 waitReason: null,
+                questionId: null,
                 budgetSeconds: 300,
                 job: settled,
             },
@@ -418,6 +419,15 @@ describe('bellows job wait', () => {
             exitCode: 6,
             outcome: 'needs_attention',
             stream: 'stderr',
+        },
+        {
+            label: 'an unanswered agent question',
+            body: waitBody('question', {}, { questionId: 'toolu_1' }),
+            exitCode: 6,
+            outcome: 'needs_attention',
+            stream: 'stderr',
+            stderr: 'job questions job-1',
+            requests: 1,
         },
         {
             label: 'a non-head run on a failed head',

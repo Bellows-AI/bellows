@@ -94,8 +94,8 @@ config:
 
 exit codes: 0 ok (a wait: the run succeeded), 1 the board refused, 2 usage or configuration,
             3 a wait ran out of budget, 4 the run failed or died, 5 the run was stopped on the
-            board, 6 the thread is parked on a workflow wait, 7 the board was unreachable,
-            130 interrupted locally
+            board, 6 the thread is parked on a workflow wait or the agent asked a question that waits
+            for an answer, 7 the board was unreachable, 130 interrupted locally
 
 --json prints one envelope on stdout and nothing on stderr, whatever the outcome:
   { ok, command, outcome, exitCode, data, error }

@@ -239,6 +239,7 @@ function waitData(id: string, wait: JobWait, budgetSeconds: number) {
         headRunId: wait.headJobId,
         headStatus: wait.headStatus,
         waitReason: wait.waitReason,
+        questionId: wait.questionId ?? null,
         budgetSeconds,
         job: wait.job,
     };
@@ -255,8 +256,8 @@ function terminalOutcome(wait: JobWait): CommandResult['outcome'] {
 
 /**
  * The wait. Each poll is a settle long-poll the BOARD holds, and the board says why it returned:
- * `terminal` (the head's verdict is in), `parked` (an open workflow wait nothing here can move)
- * or `timeout` (the hold elapsed, thread still moving). Only a `timeout` is re-issued; nothing is
+ * `terminal` (the head's verdict is in), `parked` (an open workflow wait nothing here can move),
+ * `question` (the running head waits on an agent question only an answer moves) or `timeout` (the hold elapsed, thread still moving). Only a `timeout` is re-issued; nothing is
  * inferred from how long a poll took. The holding happens server-side, and the last poll asks only
  * for what is left of the budget rather than the full cap. A poll that ends with no verdict (a
  * proxy's page, no answer) is asked again after a short pause while the budget lasts; the budget
@@ -314,13 +315,16 @@ async function recoverNoVerdict(error: unknown, deadline: number, now: () => num
 function settledResult(id: string, wait: JobWait, total: number): CommandResult | null {
     if (wait.result === 'timeout') return null;
     const data = waitData(id, wait, total);
-    if (wait.result === 'parked') {
+    if (wait.result === 'question' || wait.result === 'parked') {
+        const parked = wait.result === 'parked';
         return {
             outcome: OUTCOME.needsAttention,
             data,
-            stderr:
-                `${wait.headStatus}, parked on a workflow wait (${wait.waitReason ?? 'unnamed'}): ${id}\n` +
-                `the task's head run is ${wait.headJobId}; nothing a wait does moves a parked thread\n`,
+            stderr: parked
+                ? `${wait.headStatus}, parked on a workflow wait (${wait.waitReason ?? 'unnamed'}): ${id}\n` +
+                  `the task's head run is ${wait.headJobId}; nothing a wait does moves a parked thread\n`
+                : `${wait.headStatus}, waiting on an agent question (${wait.questionId ?? 'unnamed'}): ${id}\n` +
+                  `answer it: job questions ${id}\n`,
         };
     }
     return { outcome: terminalOutcome(wait), data, stdout: `${renderJobLine(wait.job)}\n` };
