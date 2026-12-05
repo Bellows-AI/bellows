@@ -35,10 +35,15 @@ describe('the docker run arguments', () => {
             }
         };
         const claude = args();
-        expect(claude.slice(-11)).toEqual([
+        expect(claude.slice(-16)).toEqual([
             'claude-executor',
             '--session-id',
             SESSION,
+            '--setting-sources',
+            'user',
+            '--strict-mcp-config',
+            '--add-dir',
+            '.',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -51,6 +56,7 @@ describe('the docker run arguments', () => {
         envBeforeImage(claude, 'claude-executor', [
             `FACTORY_TRANSCRIPT_DIR=/task/.factory/transcripts/${job.id}`,
             `BELLOWS_SESSION_ID=${SESSION}`,
+            'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1',
             'NPM_CONFIG_UPDATE_NOTIFIER=false',
         ]);
         const opencode = dockerArgs(

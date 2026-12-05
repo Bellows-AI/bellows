@@ -24,6 +24,7 @@ import { envFileBody, foreignCredentialNames, GATE_GID } from '../../src/claim.j
 import { dockerArgs } from '../../src/docker/docker.js';
 import { reviewerCreateArgs } from '../../src/docker/docker-group.js';
 import { reviewStepEnv } from '../../src/runner-plan/review-step.js';
+import { reviewerPlan } from '../../src/runner-plan/runner-plan.js';
 import type { ReviewClaim } from '../../src/board/board.js';
 import { TASK_MOUNT, TASK_VOLUME, taskVolumeName } from '../../src/task-volume.js';
 import {
@@ -130,6 +131,11 @@ describe('the runner job spec', () => {
         expect(spec().spec.template.spec.containers[0]!.args).toEqual([
             '--session-id',
             SESSION,
+            '--setting-sources',
+            'user',
+            '--strict-mcp-config',
+            '--add-dir',
+            '.',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -300,6 +306,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
@@ -375,6 +382,27 @@ describe('the runner job spec', () => {
             ]);
         }
         expect(JSON.stringify(env)).not.toContain('connection-key');
+    });
+
+    // A checkout is a stranger's: on kubernetes as on docker the CLI starts from the same plan, on user settings only.
+    it('starts claude-code on user settings only, with the CLAUDE.md switch in its env, in the agent container', () => {
+        const container = runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), job, {
+            id: SESSION,
+            resume: false,
+        }).spec.template.spec.containers.find((c) => c.name === 'agent');
+        const args = (container as unknown as { args: string[] }).args;
+        expect(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2)).toEqual([
+            '--setting-sources',
+            'user',
+        ]);
+        expect(args).toContain('--strict-mcp-config');
+        expect(container?.env).toContainEqual({ name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' });
+    });
+
+    it('starts a claude-code reviewer on the same isolation, from the same plan', () => {
+        const step = reviewerPlan(loadDriverConfig({ EXECUTOR: 'kubernetes' }), job, { id: SESSION, resume: false });
+        expect(step.argv).toEqual(expect.arrayContaining(['--setting-sources', 'user', '--strict-mcp-config']));
+        expect(step.env).toContainEqual(['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', '1']);
     });
 
     it('references no other executor’s credential: not from the credentials Secret, not from the claim', () => {
@@ -468,6 +496,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
@@ -556,6 +585,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
