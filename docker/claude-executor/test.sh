@@ -504,7 +504,7 @@ chmod -R a+rX "$leak_ws"
 iso_check 'a repo skill linking to /proc/self/environ yields no copy and no secret' '0 none' \
     agent -v "$leak_ws:/workspace:ro" -e LEAK_PROBE=top-secret-probe -- sh -c \
     'mkdir -p /tmp/.factory-skills && env -i PATH="$PATH" node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null 2>&1
-     ls /tmp/.factory-repo-skills | grep -c probe-leak; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
+     find /tmp/.factory-repo-skills -mindepth 1 -maxdepth 1 -name "probe-leak*" | wc -l; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
 rm -rf "$leak_ws"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
