@@ -160,6 +160,8 @@
     ],
     "driver/test/entrypoint-helper-race.test.ts": [
         "docker/",
+        "docker/claude-executor/repo-skills.cjs",
+        "docker/executor-common/skill-view.cjs",
         "driver/test/docker/",
         "driver/test/fixtures/repo-files.ts"
     ],
@@ -250,9 +252,12 @@
         "driver/test/fixtures/run-async.ts"
     ],
     "driver/test/lane-pipefail.test.ts": [
+        "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs",
         "docker/claude-executor/test.sh",
         "docker/opencode-executor/auth-refusal-tail.cjs",
+        "docker/opencode-executor/entrypoint.sh",
+        "docker/opencode-executor/otel-credential.cjs",
         "docker/opencode-executor/rate-limit-watch.cjs",
         "docker/opencode-executor/test.sh",
         "docker/tool-isolation-checks.sh",
