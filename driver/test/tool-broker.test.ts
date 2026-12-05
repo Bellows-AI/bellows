@@ -295,8 +295,6 @@ describe('the tool broker', () => {
             'BELLOWS_FINISH_RETRY_MS',
             'BELLOWS_CONTROL_URL',
             'BELLOWS_CONTROL_TOKEN',
-            'BELLOWS_GATE_URL',
-            'BELLOWS_GATE_TOKEN',
             'OPENCODE_CONFIG',
             'OPENCODE_CONFIG_CONTENT',
             'CLAUDE_CODE_CONFIG_CONTENT',
@@ -321,6 +319,9 @@ describe('the tool broker', () => {
             'FACTORY_CONTROL_SOCKET',
             'FACTORY_HEAVY_SLOTS',
             'BELLOWS_BASE_BRANCH',
+            // The gate pair a tool reaches the gate server with (#1018).
+            'BELLOWS_GATE_URL',
+            'BELLOWS_GATE_TOKEN',
             'RUNNER_OS',
             'BASE_BRANCH_OF_MY_OWN',
         ];
@@ -361,6 +362,48 @@ describe('the tool broker', () => {
 
     // Every variable an entrypoint, the runner plan or an image ENV sets to steer the agent CLI is withheld from a tool
     // command, task and reviewer alike, unless it is allowed here with the reason a tool needs it.
+    // The class behind #1018: a sweep that withholds a name a tool-side helper reads breaks the helper silently. Every name
+    // read by a command the agent runs (the gate, exec, control, credential and board helpers, the skill scripts) must
+    // reach it; a name that one of them reads and the broker withholds fails here.
+    describe('the variables a tool-side helper reads', () => {
+        const TOOL_SIDE = [
+            'docker/executor-common/factory-gate.cjs',
+            'docker/executor-common/factory-exec.cjs',
+            'docker/executor-common/factory-control.cjs',
+            'docker/executor-common/control-call.cjs',
+            'docker/executor-common/connection-ask.cjs',
+            'docker/executor-common/attempt-pair.cjs',
+            'docker/executor-common/board-call.cjs',
+            'docker/executor-common/github-credential.cjs',
+            'docker/executor-common/credential-broker.cjs',
+            'docker/executor-common/gh-wrapper.sh',
+        ];
+        const readBy = (file: string): string[] => {
+            const text = readFileSync(join(ROOT, file), 'utf8');
+            return [
+                ...text.matchAll(/(?:process\.env|\benv)\.([A-Z][A-Z0-9_]+)/g),
+                ...text.matchAll(/\$\{?([A-Z][A-Z0-9_]+)/g),
+            ].map((match) => match[1] as string);
+        };
+        const NAMED_BY_LANES = ['BELLOWS_GATE_URL', 'BELLOWS_GATE_TOKEN'];
+
+        it('are not withheld', () => {
+            const reads = new Set([...TOOL_SIDE.flatMap(readBy), ...NAMED_BY_LANES]);
+            const withheld = [...reads].filter((name) => broker.RUNNER_INTERNAL.includes(name));
+            expect(withheld).toEqual([]);
+        });
+
+        it('include the gate pair the tool-seam lane pins (#1018), which the broker passes', () => {
+            const env = broker.toolEnv({
+                PATH: '/usr/bin',
+                BELLOWS_GATE_URL: 'http://gate',
+                BELLOWS_GATE_TOKEN: 'token',
+            });
+            expect(env.BELLOWS_GATE_URL).toBe('http://gate');
+            expect(env.BELLOWS_GATE_TOKEN).toBe('token');
+        });
+    });
+
     describe('the variables that steer the agent CLI', () => {
         const ALLOWED: Record<string, string> = {
             WORKDIR: 'the documented task contract: skills and scripts name the checkout by it',
