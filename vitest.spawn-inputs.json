@@ -341,7 +341,9 @@
     "driver/test/runner-env-isolation.test.ts": [
         "docker/",
         "driver/src/scripts/",
+        "driver/test/executor-images.test.ts",
         "driver/test/fixtures/git-worktree-support.ts",
+        "driver/test/scripts-task-checkout-base.test.ts",
         "vitest.config.ts",
         "vitest.runner-env.ts"
     ],
