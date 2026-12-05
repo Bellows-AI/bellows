@@ -338,6 +338,13 @@
         "driver/test/fixtures/task-volume-daemon.ts",
         "scripts/"
     ],
+    "driver/test/runner-env-isolation.test.ts": [
+        "docker/",
+        "driver/src/scripts/",
+        "driver/test/fixtures/git-worktree-support.ts",
+        "vitest.config.ts",
+        "vitest.runner-env.ts"
+    ],
     "driver/test/scripts-attachment-extract.test.ts": [
         "driver/src/scripts/attachment-extract.cjs",
         "driver/src/scripts/attachment-fetch.cjs"
