@@ -164,14 +164,34 @@ env -i PATH="$PATH" HOME="$HOME" FACTORY_SKILLS_PATH="${FACTORY_SKILLS_PATH:-}" 
 OPENCODE_DISABLE_EXTERNAL_SKILLS=1
 export OPENCODE_DISABLE_EXTERNAL_SKILLS
 
-if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW" ] || [ -n "${FACTORY_SKILLS_PATH:-}" ] || [ -n "${FACTORY_HIDDEN_SKILLS:-}" ]; then
+# The view joins `skills.paths`, with its one external_directory allow, only when it holds a skill: an empty view lists
+# nothing, and the fence stays exactly as baked (docker/opencode-executor/test.sh pins a standalone run). The allow is for
+# this root-owned-by-the-platform directory alone; its links lead into the checkout or the pinned bundles.
+SKILLS_VIEW_USED=""
+if [ -n "$(ls -A "$SKILLS_VIEW" 2>/dev/null)" ]; then SKILLS_VIEW_USED="$SKILLS_VIEW"; fi
+# Whether the checkout has an instruction file (AGENTS.md or CLAUDE.md) from the working directory up to its root: the
+# merge below names them in `instructions`, which needs no allow, and changes nothing when there are none.
+REPO_INSTRUCTIONS=""
+instruction_dir="$WORKDIR"
+while :; do
+    if [ -f "$instruction_dir/AGENTS.md" ] || [ -f "$instruction_dir/CLAUDE.md" ]; then
+        REPO_INSTRUCTIONS=1
+        break
+    fi
+    [ "$instruction_dir" = "${WORKTREE_ROOT:-$instruction_dir}" ] && break
+    instruction_parent="$(dirname "$instruction_dir")"
+    [ "$instruction_parent" = "$instruction_dir" ] && break
+    instruction_dir="$instruction_parent"
+done
+
+if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW_USED" ] || [ -n "$REPO_INSTRUCTIONS" ] || [ -n "${FACTORY_SKILLS_PATH:-}" ] || [ -n "${FACTORY_HIDDEN_SKILLS:-}" ]; then
     # FACTORY_SKILLS_PATH is the directory the driver installed the claim's pinned org and workspace skills in: it joins
     # `skills.paths` and gets its own external_directory allow, so a bundle's helper files open for the tool uid.
     # Single-quoted: the shell expands nothing in the script. A value the merge cannot extend is
     # named in one line on stderr and passed through untouched. FACTORY_HIDDEN_SKILLS is the exception: the
     # built-in skills the task does not list get `permission.skill[<name>] = "deny"`, written last so a member
     # config's allow cannot win, and a list that cannot be applied ends the run (exit 78) instead of listing them.
-    if amended="$(MEMBER_ROOT="$MEMBER_ROOT" SKILLS_VIEW="$SKILLS_VIEW" WORKTREE_ROOT="$WORKTREE_ROOT" node -e '
+    if amended="$(MEMBER_ROOT="$MEMBER_ROOT" SKILLS_VIEW="$SKILLS_VIEW_USED" WORKTREE_ROOT="$WORKTREE_ROOT" node -e '
         let c;
         try {
             c = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || "{}");

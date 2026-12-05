@@ -1528,9 +1528,7 @@ describe('the opencode-executor permission policy', () => {
         expect(policy.permission.bash['*']).toBe('allow');
     });
 
-    const SKILL_VIEW = '/tmp/.factory-skills-view';
-
-    /** What the entrypoint hands opencode as OPENCODE_CONFIG_CONTENT. */
+    /** What the entrypoint hands opencode as OPENCODE_CONFIG_CONTENT; `unset` when it exports none. */
     const runEntrypoint = async (opts: {
         defaultBranch?: string | null;
         env?: NodeJS.ProcessEnv;
@@ -1559,17 +1557,12 @@ describe('the opencode-executor permission policy', () => {
         }
     };
 
-    // The per-start skill view is always offered (the checkout's own skills reach opencode only through it), so it is
-    // the one thing a bare run adds.
     it(
-        'adds only the skill view without a driver-shaped task directory',
+        'adds nothing without a driver-shaped task directory',
         async () => {
-            expect(
-                JSON.parse(await runEntrypoint({ defaultBranch: 'develop', env: { BASE_BRANCH: 'batch-sandbox' } }))
-            ).toEqual({
-                skills: { paths: [SKILL_VIEW] },
-                permission: { external_directory: { [`${SKILL_VIEW}/**`]: 'allow' } },
-            });
+            expect(await runEntrypoint({ defaultBranch: 'develop', env: { BASE_BRANCH: 'batch-sandbox' } })).toBe(
+                'unset'
+            );
         },
         CASE_TIMEOUT_MS
     );
@@ -1591,13 +1584,7 @@ describe('the opencode-executor permission policy', () => {
                 );
                 expect(inline).toEqual({
                     agent: { factory: { mode: 'primary' } },
-                    skills: { paths: [SKILL_VIEW] },
-                    permission: {
-                        external_directory: {
-                            [`${join(sandboxData, 'org', 'uuid')}/**`]: 'allow',
-                            [`${SKILL_VIEW}/**`]: 'allow',
-                        },
-                    },
+                    permission: { external_directory: { [`${join(sandboxData, 'org', 'uuid')}/**`]: 'allow' } },
                 });
             } finally {
                 rmSync(sandboxData, { recursive: true, force: true });
@@ -1624,12 +1611,11 @@ describe('the opencode-executor permission policy', () => {
                     })
                 );
                 expect(inline).toEqual({
-                    skills: { paths: ['/already', skills, SKILL_VIEW] },
+                    skills: { paths: ['/already', skills] },
                     permission: {
                         external_directory: {
                             [`${join(sandboxData, 'org', 'uuid')}/**`]: 'allow',
                             [`${skills}/**`]: 'allow',
-                            [`${SKILL_VIEW}/**`]: 'allow',
                         },
                     },
                 });
@@ -1645,8 +1631,8 @@ describe('the opencode-executor permission policy', () => {
         async () => {
             const skills = '/task/.factory/skills-root/.claude/skills';
             expect(JSON.parse(await runEntrypoint({ env: { FACTORY_SKILLS_PATH: skills } }))).toEqual({
-                skills: { paths: [skills, SKILL_VIEW] },
-                permission: { external_directory: { [`${skills}/**`]: 'allow', [`${SKILL_VIEW}/**`]: 'allow' } },
+                skills: { paths: [skills] },
+                permission: { external_directory: { [`${skills}/**`]: 'allow' } },
             });
         },
         CASE_TIMEOUT_MS
@@ -1687,7 +1673,7 @@ describe('the opencode-executor permission policy', () => {
     // `.claude`/`.agents` skills by a racy directory scan, so with a workspace pin the scan is switched off and the
     // same skills are offered through one per-start view in which the workspace copy is alone of its name.
     describe('with pinned workspace skills', () => {
-        const VIEW = SKILL_VIEW;
+        const VIEW = '/tmp/.factory-skills-view';
         const SKILLS = '/task/.factory/skills-root/.claude/skills';
         const skillIn = (dir: string, name: string) => {
             mkdirSync(join(dir, name), { recursive: true });
@@ -1734,13 +1720,13 @@ describe('the opencode-executor permission policy', () => {
             CASE_TIMEOUT_MS
         );
 
-        // The view is always built: the checkout's project config is switched off, so its skills reach opencode only
-        // through it. A workspace pin only decides which copy of a name is in it.
+        // The view is always built (the checkout's project config is switched off, so its skills reach opencode only through
+        // it), but it joins the config, with its one allow, only when it holds a skill: an empty one leaves the fence as baked.
         it(
-            'builds the view and switches the scan off without a workspace pin too',
+            'switches the scan off always, and lists the view only when it holds a skill',
             async () => {
                 let flag = '';
-                const got = JSON.parse(
+                const empty = JSON.parse(
                     await runEntrypoint({
                         env: { FACTORY_SKILLS_PATH: SKILLS },
                         inspect: (bin) => {
@@ -1749,7 +1735,16 @@ describe('the opencode-executor permission policy', () => {
                     })
                 );
                 expect(flag).toBe('1');
-                expect(got.skills.paths).toEqual([SKILLS, VIEW]);
+                expect(empty.skills.paths).toEqual([SKILLS]);
+                expect(Object.keys(empty.permission.external_directory)).toEqual([`${SKILLS}/**`]);
+                const used = JSON.parse(
+                    await runEntrypoint({
+                        env: { FACTORY_SKILLS_PATH: SKILLS },
+                        prepare: (dir) => skillIn(join(dir, '.claude', 'skills'), 'repo-own'),
+                    })
+                );
+                expect(used.skills.paths).toEqual([SKILLS, VIEW]);
+                expect(used.permission.external_directory[`${VIEW}/**`]).toBe('allow');
             },
             CASE_TIMEOUT_MS
         );
@@ -1890,20 +1885,20 @@ describe('the opencode-executor permission policy', () => {
         [
             'a scalar permission',
             { permission: 'allow' },
-            { '*': 'allow', external_directory: { '/s/**': 'allow', [`${SKILL_VIEW}/**`]: 'allow' } },
-            { paths: ['/s', SKILL_VIEW] },
+            { '*': 'allow', external_directory: { '/s/**': 'allow' } },
+            { paths: ['/s'] },
         ],
         [
             'a scalar external_directory',
             { permission: { external_directory: 'deny' } },
-            { external_directory: { '*': 'deny', '/s/**': 'allow', [`${SKILL_VIEW}/**`]: 'allow' } },
-            { paths: ['/s', SKILL_VIEW] },
+            { external_directory: { '*': 'deny', '/s/**': 'allow' } },
+            { paths: ['/s'] },
         ],
         [
             'a non-object skills value',
             { skills: true },
-            { external_directory: { '/s/**': 'allow', [`${SKILL_VIEW}/**`]: 'allow' } },
-            { paths: ['/s', SKILL_VIEW] },
+            { external_directory: { '/s/**': 'allow' } },
+            { paths: ['/s'] },
         ],
     ])(
         'adds the pinned skills directory over %s',
