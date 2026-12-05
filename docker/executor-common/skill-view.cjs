@@ -8,7 +8,7 @@
 // A workspace skill must win over a checkout skill of the same name. Claude ranks the managed skills path above the
 // project's, so each pinned name is linked into the managed view (<view>/<name> -> $FACTORY_SKILLS_PATH/<name>).
 // opencode lists the checkout's own folders by a racy scan that the entrypoint switches off, so in opencode mode the
-// view also holds a link to every other skill of the checkout's .claude/.agents folders, from the workdir up to the
+// view also holds a link to every other skill of the checkout's .claude/.agents/.opencode folders, from the workdir up to the
 // worktree root and the home roots ($HOME/.claude, $HOME/.agents), and the workspace copy is the only one of its name.
 //
 // The view is rebuilt on every start from the environment and the checkout, so nothing is read back from an earlier
@@ -20,7 +20,13 @@ const path = require('node:path');
 
 const REFUSED = 78;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const FOLDERS = [path.join('.claude', 'skills'), path.join('.agents', 'skills')];
+const FOLDERS = [
+    path.join('.claude', 'skills'),
+    path.join('.agents', 'skills'),
+    // opencode reads these through the project config its entrypoint switches off, so they are offered here too.
+    path.join('.opencode', 'skills'),
+    path.join('.opencode', 'skill'),
+];
 
 const refuse = (why) => {
     process.stderr.write(`skill-view: ${why}\n`);
