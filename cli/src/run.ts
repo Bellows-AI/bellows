@@ -315,22 +315,16 @@ async function recoverNoVerdict(error: unknown, deadline: number, now: () => num
 function settledResult(id: string, wait: JobWait, total: number): CommandResult | null {
     if (wait.result === 'timeout') return null;
     const data = waitData(id, wait, total);
-    if (wait.result === 'question') {
+    if (wait.result === 'question' || wait.result === 'parked') {
+        const parked = wait.result === 'parked';
         return {
             outcome: OUTCOME.needsAttention,
             data,
-            stderr:
-                `${wait.headStatus}, waiting on an agent question (${wait.questionId ?? 'unnamed'}): ${id}\n` +
-                `answer it: job questions ${id}\n`,
-        };
-    }
-    if (wait.result === 'parked') {
-        return {
-            outcome: OUTCOME.needsAttention,
-            data,
-            stderr:
-                `${wait.headStatus}, parked on a workflow wait (${wait.waitReason ?? 'unnamed'}): ${id}\n` +
-                `the task's head run is ${wait.headJobId}; nothing a wait does moves a parked thread\n`,
+            stderr: parked
+                ? `${wait.headStatus}, parked on a workflow wait (${wait.waitReason ?? 'unnamed'}): ${id}\n` +
+                  `the task's head run is ${wait.headJobId}; nothing a wait does moves a parked thread\n`
+                : `${wait.headStatus}, waiting on an agent question (${wait.questionId ?? 'unnamed'}): ${id}\n` +
+                  `answer it: job questions ${id}\n`,
         };
     }
     return { outcome: terminalOutcome(wait), data, stdout: `${renderJobLine(wait.job)}\n` };
