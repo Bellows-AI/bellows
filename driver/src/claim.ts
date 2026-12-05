@@ -367,13 +367,16 @@ export function claimEnv(job: BoardJob): Record<string, string> {
 }
 
 /**
- * Credentials and executor config only the OTHER executor's CLI can use. A run gets the model credential of its own
+ * Credentials and executor config only the OTHER executor's CLI can use, derived from each executor's key set (a copy
+ * of `MODEL_KEYS` in core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts). A run gets the model credential of its own
  * executor type and none of the other's: Claude Code never needs the OpenAI-wire keys or the inline opencode config,
  * opencode never needs the Claude subscription token or the inline Claude settings. A name in neither list
  * (`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) serves both. A member's own variable under another name is untouched.
  */
-const CLAUDE_ONLY_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_CONFIG_CONTENT'];
-const OPENCODE_ONLY_ENV = ['OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY', 'OPENCODE_CONFIG_CONTENT'];
+const CLAUDE_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENROUTER_API_KEY'];
+const OPENCODE_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
+const CLAUDE_ONLY_ENV = [...CLAUDE_KEYS.filter((name) => !OPENCODE_KEYS.includes(name)), 'CLAUDE_CODE_CONFIG_CONTENT'];
+const OPENCODE_ONLY_ENV = [...OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'];
 export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
     job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
 

@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MODEL_CREDENTIAL_NAMES } from '../src/model-providers.js';
+import { foreignCredentialNames } from '../../driver/src/claim.js';
+import { MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
     RUNNER_INTERNAL: string[];
@@ -28,6 +29,24 @@ describe('the tool broker’s copy of the model credential names', () => {
                 'OPENROUTER_API_KEY',
                 'OPENAI_COMPATIBLE_API_KEY',
             ])
+        );
+    });
+});
+
+/** The driver keeps its own per-executor key sets; what each executor must not receive is derived from core's. */
+describe('the driver’s per-executor credential lists', () => {
+    const expectedForeign = (own: 'claude-code' | 'opencode', other: 'claude-code' | 'opencode', config: string) =>
+        [...MODEL_KEYS[other].filter((name) => !MODEL_KEYS[own].includes(name)), config].sort();
+
+    it('withholds from an opencode run exactly what only Claude Code uses', () => {
+        expect([...foreignCredentialNames({ executorType: 'opencode' })].sort()).toEqual(
+            expectedForeign('opencode', 'claude-code', 'CLAUDE_CODE_CONFIG_CONTENT')
+        );
+    });
+
+    it('withholds from a claude run exactly what only opencode uses', () => {
+        expect([...foreignCredentialNames({ executorType: 'claude-code' })].sort()).toEqual(
+            expectedForeign('claude-code', 'opencode', 'OPENCODE_CONFIG_CONTENT')
         );
     });
 });
