@@ -82,6 +82,19 @@ describe('claude mode', () => {
         expect(target('org-style')).toBe(join(skills, 'org-style'));
     });
 
+    // The view also lists the image's built-ins, which the entrypoint links before this runs: linking the pinned bundles
+    // must leave every one of them, whatever an org's switch has left in the view.
+    it('leaves the built-ins already in the view, beside the pinned org and workspace bundles', () => {
+        for (const builtin of ['factory-fix', 'factory-gates', 'factory-github']) {
+            symlinkSync(`/usr/local/share/factory-skills/${builtin}`, join(view, builtin));
+        }
+        skillAt(skills, 'org-style');
+        skillAt(skills, 'ws-a');
+        expect(run(['claude', view], { FACTORY_WORKSPACE_SKILLS: 'ws-a' }).status).toBe(0);
+        expect(entries()).toEqual(['factory-fix', 'factory-gates', 'factory-github', 'org-style', 'ws-a']);
+        expect(target('factory-fix')).toBe('/usr/local/share/factory-skills/factory-fix');
+    });
+
     it('links a name whose bundle is not installed yet', () => {
         expect(run(['claude', view], { FACTORY_WORKSPACE_SKILLS: 'ws-a' }).status).toBe(0);
         expect(existsSync(join(view, 'ws-a'))).toBe(false);
