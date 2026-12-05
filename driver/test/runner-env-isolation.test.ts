@@ -43,7 +43,10 @@ describe('the suite under the runner environment', () => {
     it('passes the entrypoint case without waiting on a control channel', {
         timeout: CASE_TIMEOUT_MS + 10_000,
     }, async () => {
-        const run = await runNested('driver/test/executor-images.test.ts', 'the entrypoint as PID 1');
+        const run = await runNested(
+            'driver/test/executor-images.test.ts',
+            'the opencode entrypoint asks the finish gate'
+        );
         expect(run.status, run.out).toBe(0);
     });
 });
