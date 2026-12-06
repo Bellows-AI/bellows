@@ -94,6 +94,7 @@ const linearFake = (path: string) => {
             '[ "$1" = auth ] && [ "$2" = whoami ] && exit ${TK_LINEAR_WHOAMI:-0}',
             'if [ "$1" = api ]; then',
             '    echo "$*" >> "$TK_LINEAR_LOG"',
+            '[ -z "${TK_LINEAR_ERR:-}" ] || printf \'%s\\n\' "$TK_LINEAR_ERR" >&2',
             '    case "$*" in',
             "    *'--variable cursor='*) printf '%s' \"$TK_LINEAR_CURSOR\" ;;",
             "    *'mutation('*) printf '%s' \"$TK_LINEAR_MUTATE\" ;;",
@@ -118,6 +119,7 @@ const ghFake = (path: string) => {
         [
             '#!/bin/sh',
             'echo "$*" >> "$TK_GH_LOG"',
+            '[ -z "${TK_GH_ERR:-}" ] || printf \'%s\\n\' "$TK_GH_ERR" >&2',
             'if [ "$1 $2" = "auth status" ]; then',
             '    exit ${TK_GH_AUTH:-0}',
             'fi',
@@ -153,6 +155,7 @@ const acliFake = (path: string) => {
         [
             '#!/bin/sh',
             'printf \'%s\\n\' "$*" >> "$TK_ACLI_LOG"',
+            '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
             '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
@@ -204,6 +207,7 @@ const acliStateFake = (path: string) => {
         [
             '#!/bin/sh',
             'echo "$*" >> "$TK_ACLI_LOG"',
+            '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
             '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
@@ -334,6 +338,7 @@ const linearStateFake = (path: string) => {
             '[ "$1" = auth ] && [ "$2" = whoami ] && exit ${TK_LINEAR_WHOAMI:-0}',
             'if [ "$1" = api ]; then',
             '    echo "$*" >> "$TK_LINEAR_LOG"',
+            '[ -z "${TK_LINEAR_ERR:-}" ] || printf \'%s\\n\' "$TK_LINEAR_ERR" >&2',
             '    case "$*" in',
             '    *commentCreate*)',
             '        file=',
@@ -385,6 +390,7 @@ const ghStateFake = (path: string) => {
             '    exit ${TK_GH_AUTH:-0}',
             'fi',
             'echo "$*" >> "$TK_GH_LOG"',
+            '[ -z "${TK_GH_ERR:-}" ] || printf \'%s\\n\' "$TK_GH_ERR" >&2',
             'if [ "$1 $2" = "issue view" ]; then',
             '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
             '        printf \'%s\' "$TK_GH_VIEW_RAW"',
@@ -1053,9 +1059,12 @@ describe('linear fetch.sh', () => {
 
     it.each([
         ['an errors answer naming the issue', '{"errors":[{"message":"Issue not found"}]}', '0'],
-        ['a failed call naming the issue', 'linear: could not find it', '1'],
+        ['a failed call naming the issue on stderr', '', '1'],
     ])('answers %s as not found, exit 3', (_label, api, apiExit) => {
-        const ws = workspace(api, { TK_LINEAR_API_EXIT: apiExit });
+        const ws = workspace(api, {
+            TK_LINEAR_API_EXIT: apiExit,
+            ...(apiExit === '1' ? { TK_LINEAR_ERR: 'linear: could not find it' } : {}),
+        });
         const out = run(FETCH, ['ENG-12', ws.out], ws.vars);
         expect(out.status, out.stderr).toBe(3);
         expect(out.stderr).toContain('not found');
@@ -1224,7 +1233,10 @@ describe('github fetch.sh', () => {
     });
 
     it('answers a confirmed missing issue with exit 3', () => {
-        const ws = workspace('gh: Could not resolve to an Issue with the number 99.', { TK_GH_VIEW_EXIT: '1' });
+        const ws = workspace('', {
+            TK_GH_VIEW_EXIT: '1',
+            TK_GH_ERR: 'gh: Could not resolve to an Issue with the number 99.',
+        });
         const out = run(FETCH, ['99', ws.out], ws.vars);
         expect(out.status, out.stderr).toBe(3);
         expect(out.stderr).toContain('not found');
@@ -1746,7 +1758,7 @@ describe('jira fetch.sh', () => {
             {},
             {
                 TK_ACLI_FAIL_KEY: 'ABC-12',
-                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
                 TK_ACLI_FAIL_EXIT: '1',
             }
         );
@@ -3362,7 +3374,7 @@ describe('github comment.sh', () => {
         ],
         silent: { TK_GH_COMMENT_SILENT: '1' },
         postFails: { TK_GH_COMMENT_EXIT: '1' },
-        notFound: { TK_GH_VIEW_RAW: 'Could not resolve to an issue', TK_GH_VIEW_EXIT: '1' },
+        notFound: { TK_GH_ERR: 'Could not resolve to an issue', TK_GH_VIEW_RAW: '', TK_GH_VIEW_EXIT: '1' },
     });
 });
 
@@ -3577,7 +3589,7 @@ describe('jira comment.sh', () => {
         postFails: { TK_ACLI_COMMENT_EXIT: '1' },
         notFound: {
             TK_ACLI_FAIL_KEY: REF,
-            TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+            TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
         },
     };
     commentSuite(adapter);
@@ -4207,6 +4219,38 @@ describe('a malformed answer is never a confirmed one', () => {
         ] as const) {
             const out = open(r as (typeof readers)[number], `{"title":"${text}"}\n{}`);
             expect(out.status, `${r?.name}: ${out.stderr}`).toBe(5);
+        }
+    });
+
+    it('fetch.sh: a failed CLI is not-found only from its own stderr, never from stdout content', () => {
+        const failing: Array<[(typeof readers)[number], string, (out: string, err: string) => Record<string, string>]> =
+            [
+                [
+                    readers[3] as (typeof readers)[number],
+                    'could not resolve to an issue',
+                    (out, err) => ({ TK_GH_VIEW: out, TK_GH_VIEW_EXIT: '1', TK_GH_ERR: err }),
+                ],
+                [
+                    readers[4] as (typeof readers)[number],
+                    'not found',
+                    (out, err) => ({ TK_LINEAR_API: out, TK_LINEAR_API_EXIT: '1', TK_LINEAR_ERR: err }),
+                ],
+                [
+                    readers[5] as (typeof readers)[number],
+                    'Issue does not exist or you do not have permission to see it.',
+                    (out, err) => ({
+                        TK_ACLI_FAIL_KEY: 'ABC-12',
+                        TK_ACLI_FAIL_OUT: out,
+                        TK_ACLI_FAIL_EXIT: '1',
+                        TK_ACLI_ERR: err,
+                    }),
+                ],
+            ];
+        for (const [r, phrase, vars] of failing) {
+            const interrupted = open(r, '', vars(`{"title":"${phrase}"}\n{}`, 'connection interrupted'));
+            expect(interrupted.status, `${r.name} interrupted: ${interrupted.stderr}`).toBe(5);
+            const genuine = open(r, '', vars('', phrase));
+            expect(genuine.status, `${r.name} genuine: ${genuine.stderr}`).toBe(3);
         }
     });
 
