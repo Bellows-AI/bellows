@@ -152,7 +152,7 @@ const acliFake = (path: string) => {
         join(path, 'acli'),
         [
             '#!/bin/sh',
-            'echo "$*" >> "$TK_ACLI_LOG"',
+            'printf \'%s\\n\' "$*" >> "$TK_ACLI_LOG"',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
             '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
@@ -3914,7 +3914,6 @@ describe('jira search.sh', () => {
             binDir,
             vars: env(binDir, {
                 TK_ACLI_SEARCH: search,
-                TK_ACLI_SITE: 'example.atlassian.net',
                 TK_ACLI_LOG: log,
                 ...vars,
             }),
@@ -3977,7 +3976,7 @@ describe('jira search.sh', () => {
         expect(logged(ws.log)).toContain('--jql text ~ "a \\"q\\" b\\\\c" ORDER BY');
     });
 
-    it('normalizes a done status category to closed and builds the URL from the logged-in site', () => {
+    it('normalizes a done status category to closed and builds the URL from the scheme and host of self', () => {
         const done = hit({ key: 'abc-2' }, { status: { name: 'Done', statusCategory: { id: 3, key: 'done' } } });
         const ws = workspace(JSON.stringify([hit(), done]));
         const out = run(SEARCH, ['--text', 'x'], ws.vars);
@@ -4018,7 +4017,7 @@ describe('jira search.sh', () => {
             ['an entry without key', JSON.stringify([hit({ key: undefined })]), {}],
             ['an entry without self', JSON.stringify([hit({ self: undefined })]), {}],
             ['one bad entry among good ones', JSON.stringify([hit(), hit({}, { summary: '' })]), {}],
-            ['no Site line', '[]', { TK_ACLI_SITE: '' }],
+            ['an entry whose self is not a URL', JSON.stringify([hit({ self: 'nowhere' })]), {}],
         ];
         for (const [name, search, vars] of cases) {
             const ws = workspace(search, vars);

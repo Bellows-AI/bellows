@@ -121,7 +121,12 @@ token cap and no forced handoff: an agent stopped mid-task loses what its handof
 
 ## Phase 0 — Fetch the issue
 
-- If no issue was given, ask for one and stop.
+- If no issue was given but the request asks for the user's in-progress ticket, find it with
+  `/dt:issue`'s Search: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh --target`, then the tracker's
+  `search.sh --assignee me --state <the tracker's in-progress state>` (GitHub: `--state open`).
+  Exactly one result is the issue. Several: list them and ask once. `[]` on exit 0: say so and
+  ask for one. Any non-zero exit is a STOP.
+- Otherwise, if no issue was given, ask for one and stop.
 - Run the issue source's **Fetch**: the issue with full detail, comments included, saved to
   `<scratchpad>/issue-<N>.json`. A failed or unreadable fetch is a STOP, never an empty issue.
 - If the issue is already closed, say so and ask whether to proceed.

@@ -21,6 +21,12 @@ on GitHub; only the issue lives in Jira, reached through the `acli` CLI.
   block inside an expand node titled "Spec (plan-issue v1)". It prints `REF=` and `URL=` after a
   read-back confirms the write. Exit 2 usage, 3 the issue confirmed not found, 4 `acli`/`jq`/
   `node` missing or not logged in, 5 an unconfirmed answer.
+- **Search**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/search.sh [--project P] [--state S] [--assignee me|<name>] [--label L] [--text T] [--limit N]` or `--jql <JQL>`
+  prints one JSON array of `{ref, title, state, url}` (`state` is `open` or `closed`). Flags become one AND-ed JQL ordered by `updated`; `--jql` is verbatim and refuses any other filter. `--team` is refused. The url is built from `self`.
+  At least one filter is required; `--limit` is 1..100, default 50, and a full page writes a note
+  to stderr that there may be more. `[]` means no issues only on exit 0.
+  Exit 2 usage or a refused filter, 4 `acli`/`jq` missing or not logged in, 5 an unconfirmed
+  answer (a failed, empty or malformed read, or one malformed entry), never `[]`.
 - **Comment**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/comment.sh <REF> <body-file> [--key K]`
   posts the file's text on the issue at most once. The body gets a hidden marker line,
   `<!-- dt-comment:<crc>-<len> -->`, from a hash of REF and the body (with `--key K`: of REF and K, so

@@ -16,6 +16,12 @@ on GitHub; only the issue lives in Linear.
   the old description as a comment. It prints `REF=` and `URL=`. Exit 2 usage, 3 team/parent/issue
   not found by the answer's shape, 4 `linear`/`jq` missing or not logged in, 5 an unconfirmed
   answer.
+- **Search**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/search.sh [--team KEY] [--state NAME] [--assignee me|<email>] [--label L] [--project P] [--text T] [--limit N]`
+  prints one JSON array of `{ref, title, state, url}` (`state` is `open` or `closed`). Filters are one IssueFilter, ANDed, passed as string variables. `--jql`, an assignee that is neither `me` nor an email, and a value starting with `@` are refused.
+  At least one filter is required; `--limit` is 1..100, default 50, and a full page writes a note
+  to stderr that there may be more. `[]` means no issues only on exit 0.
+  Exit 2 usage or a refused filter, 4 `linear`/`jq` missing or not logged in, 5 an unconfirmed
+  answer (a failed, empty or malformed read, or one malformed entry), never `[]`.
 - **Comment**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/comment.sh <REF> <body-file> [--key K]`
   posts the file's text on the issue at most once. The body gets a hidden marker line,
   `<!-- dt-comment:<crc>-<len> -->`, from a hash of REF and the body (with `--key K`: of REF and K, so
