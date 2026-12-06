@@ -17,8 +17,8 @@
 #                              body is then that block's text, byte for byte)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
-# ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body}],
-# oldest first), url, extra ({type}).
+# ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body,url}],
+# oldest first; url is the comment's own link, or "" when Jira gave it no id), url, extra ({type}).
 #
 # Exit: 2 usage, 3 the issue does not exist or you may not see it (Jira does not tell apart), 4
 # acli/jq/node missing, not logged in, or logged in to a site other than the one a URL names, 5
@@ -282,11 +282,13 @@ sep=
 while IFS= read -r comment; do
     author="$(printf '%s' "$comment" | jq -r '.author.displayName')"
     created="$(printf '%s' "$comment" | jq -r '.created')"
+    cid="$(printf '%s' "$comment" | jq -r 'if (.id | type) == "string" then .id else "" end')"
+    if [ -n "$cid" ]; then comment_url="https://$site/browse/$ref?focusedCommentId=$cid"; else comment_url=; fi
     body="$(printf '%s' "$comment" | jq -c '.body' | node "$adf" text)" ||
         die 'a comment body could not be converted'
     comments_json="$comments_json$sep$(jq -cn \
-        --arg author "$author" --arg createdAt "$created" --arg body "$body" \
-        '{author: $author, createdAt: $createdAt, body: $body}')"
+        --arg author "$author" --arg createdAt "$created" --arg body "$body" --arg url "$comment_url" \
+        '{author: $author, createdAt: $createdAt, body: $body, url: $url}')"
     sep=,
 done < "$comments_file"
 comments_json="$comments_json]"

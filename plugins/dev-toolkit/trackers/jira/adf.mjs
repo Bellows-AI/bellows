@@ -6,7 +6,8 @@
 // marker; otherwise it prints nothing and exits 1. Malformed JSON exits 2. `node adf.mjs build
 // <spec-file>` turns the tables: it prints the ADF document a publish writes — the marker line
 // as a paragraph, the spec's Why section as paragraphs, and the whole file byte for byte in one
-// markdown code block inside that titled expand.
+// markdown code block inside that titled expand. `node adf.mjs comment <file>` turns a plain-text
+// comment into a document: blank-line separated paragraphs, single newlines as hard breaks.
 import { readFileSync } from 'node:fs';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
@@ -86,9 +87,37 @@ const text = (doc) =>
         .join('\n\n');
 
 const mode = process.argv[2];
-if (mode !== 'text' && mode !== 'spec' && mode !== 'build') {
-    process.stderr.write('usage: node adf.mjs text|spec|build <spec-file>\n');
+if (mode !== 'text' && mode !== 'spec' && mode !== 'build' && mode !== 'comment') {
+    process.stderr.write('usage: node adf.mjs text|spec|build <spec-file>|comment <file>\n');
     process.exit(2);
+}
+
+if (mode === 'comment') {
+    // A plain-text comment: the file is read raw. Paragraphs split on blank lines; inside one,
+    // lines are text nodes joined by hard breaks. Empty chunks are dropped.
+    let raw;
+    try {
+        if (!process.argv[3]) throw new Error('no file');
+        raw = readFileSync(process.argv[3], 'utf8');
+    } catch {
+        process.stderr.write('usage: node adf.mjs text|spec|build <spec-file>|comment <file>\n');
+        process.exit(2);
+    }
+    const content = raw
+        .split(/\n\s*\n/)
+        .map((chunk) => chunk.trim())
+        .filter((chunk) => chunk !== '')
+        .map((chunk) => ({
+            type: 'paragraph',
+            content: chunk
+                .split('\n')
+                .flatMap((line, index) => [
+                    ...(index > 0 ? [{ type: 'hardBreak' }] : []),
+                    { type: 'text', text: line },
+                ]),
+        }));
+    process.stdout.write(JSON.stringify({ type: 'doc', version: 1, content }));
+    process.exit(0);
 }
 
 if (mode === 'build') {

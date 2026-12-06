@@ -12,7 +12,7 @@
 #   SPEC=yes|no               (yes: the body's first non-blank line is the plan-issue spec marker)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
-# (always null), children (always []), comments ([{author,createdAt,body}], oldest first), url,
+# (always null), children (always []), comments ([{author,createdAt,body,url}], oldest first), url,
 # extra (always {}).
 #
 # Exit: 2 usage, 3 the issue does not exist, 4 gh/jq missing or not logged in, 5 unreadable or
@@ -106,7 +106,7 @@ printf '%s' "$raw" | jq \
     --arg state "$state" \
     --arg rawState "$raw_state" \
     --argjson labels "$(printf '%s' "$raw" | jq -c '[.labels[].name]')" \
-    --argjson comments "$(printf '%s' "$raw" | jq -c '.comments | map({author: (.author.login // ""), createdAt: .createdAt, body: .body}) | sort_by(.createdAt)')" \
+    --argjson comments "$(printf '%s' "$raw" | jq -c '.comments | map({author: (.author.login // ""), createdAt: .createdAt, body: .body, url: (.url // "")}) | sort_by(.createdAt)')" \
     '{
         ref: $ref,
         title: .title,

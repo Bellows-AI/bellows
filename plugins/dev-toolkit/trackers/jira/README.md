@@ -21,11 +21,25 @@ on GitHub; only the issue lives in Jira, reached through the `acli` CLI.
   block inside an expand node titled "Spec (plan-issue v1)". It prints `REF=` and `URL=` after a
   read-back confirms the write. Exit 2 usage, 3 the issue confirmed not found, 4 `acli`/`jq`/
   `node` missing or not logged in, 5 an unconfirmed answer.
+- **Comment**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/comment.sh <REF> <body-file> [--key K]`
+  posts the file's text on the issue at most once. The body gets a hidden marker line,
+  `<!-- dt-comment:<crc>-<len> -->`, from a hash of REF and the body (with `--key K`: of REF and K, so
+  the same key is the same comment and another key a new one); the thread is read first and a
+  comment holding the marker is reported, not posted again, and read back after the post.
+  The body is plain text, converted to an ADF document (blank-line paragraphs, hard breaks); the
+  marker is its last paragraph. It prints `URL=`.
+  Exit 2 usage, 3 the issue confirmed not found, 4 `acli`/`jq`/`node` or `cksum`
+  missing or not logged in, 5
+  unconfirmed — a thread read that failed or was incomplete (nothing posted), or a post the
+  read-back did not show (it may have posted: rerun the same command, never post another way).
+  Two runs at the same moment can both post: there is no lock.
 - **Close line**: `Fixes <REF>` — Jira's GitHub integration closes the issue when the PR merges.
 - **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/followup.sh <REF> "<title>" <that file>`. It creates a
   Task in the same project, relates it to REF, and prints `REF=` (the new key — record
   `deferred: <that key>`) and `URL=`. A non-zero exit: report its stderr and record the defect as
   `deferred: unfiled — <one line>` in the PR body instead.
-- **After the PR**: `acli jira workitem comment create --key <REF> --body "PR: <PR URL>"`. A
-  failure only gets reported; the PR body's close line still links it.
+- **After the PR**: write `PR: <PR URL>` to `<scratchpad>/comment-<N>.md`, then
+  `sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/comment.sh <REF> <that file>` — a retried run finds its
+  earlier comment instead of posting again. A failure only gets reported; the PR body's close line
+  still links it.

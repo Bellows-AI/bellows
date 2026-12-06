@@ -2966,9 +2966,7 @@ describe('jira adf.mjs comment', () => {
         expect(doc.type).toBe('doc');
         expect(doc.version).toBe(1);
         expect(doc.content).toHaveLength(2);
-        expect(doc.content[0]).toEqual(
-            adfParagraph(adfText('one'), { type: 'hardBreak' }, adfText('two'))
-        );
+        expect(doc.content[0]).toEqual(adfParagraph(adfText('one'), { type: 'hardBreak' }, adfText('two')));
         expect(doc.content[1]).toEqual(adfParagraph(adfText('three')));
     });
 
@@ -3101,7 +3099,14 @@ describe('linear fetch.sh pagination metadata', () => {
         delete page2.data.issue.comments.pageInfo;
         const out = run(
             FETCH,
-            ['ENG-12', (() => { const d = join(scratch(), 'out'); mkdirSync(d); return d; })()],
+            [
+                'ENG-12',
+                (() => {
+                    const d = join(scratch(), 'out');
+                    mkdirSync(d);
+                    return d;
+                })(),
+            ],
             (() => {
                 const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
                 linearFake(binDir);
@@ -3121,6 +3126,8 @@ interface CommentAdapter {
     name: string;
     script: string;
     ref: string;
+    /** The REF token fetch.sh prints for `ref`: the marker hashes it, so a URL and a bare key agree. */
+    markerRef: string;
     /** Comments the state holds before the first post. */
     initial: number;
     bins: string[];
@@ -3158,13 +3165,19 @@ const hostMarker = (ref: string, body: string, key?: string) => {
 
 const COMMENT_BODY = 'Deployed the fix.\nSee the PR.\n';
 const commentCalls = (log: string, needle: string) =>
-    existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((call) => call.includes(needle)) : [];
+    existsSync(log)
+        ? readFileSync(log, 'utf8')
+              .split('\n')
+              .filter((call) => call.includes(needle))
+        : [];
 
 const commentSuite = (a: CommentAdapter) => {
     const workspace = (vars: Record<string, string> = {}, mutate?: (state: any) => void, omit: string[] = []) => {
         const dir = scratch();
         const binDir = bin(a.bins.filter((name) => !omit.includes(name)));
         const made = a.make(binDir, dir, vars, mutate);
+        // The fake CLI is installed by make; omitting it makes the tool genuinely absent.
+        if (omit.includes(a.missingCli)) rmSync(join(binDir, a.missingCli));
         const body = join(dir, 'comment.md');
         writeFileSync(body, COMMENT_BODY);
         return { ...made, body, dir };
@@ -3180,7 +3193,7 @@ const commentSuite = (a: CommentAdapter) => {
         expect(out.stdout).toBe(`URL=${a.urlOf(a.initial + 1)}\n`);
         const lines = a.lastLines(ws.state);
         expect(lines).toHaveLength(a.initial + 1);
-        expect(lines[a.initial]).toBe(hostMarker(a.ref, COMMENT_BODY));
+        expect(lines[a.initial]).toBe(hostMarker(a.markerRef, COMMENT_BODY));
         expect(commentCalls(ws.log, a.post)).toHaveLength(1);
     });
 
@@ -3217,7 +3230,7 @@ const commentSuite = (a: CommentAdapter) => {
         expect(again.stdout).toBe(keyed.stdout);
         const lines = a.lastLines(ws.state);
         expect(lines).toHaveLength(a.initial + 2);
-        expect(lines[a.initial + 1]).toBe(hostMarker(a.ref, COMMENT_BODY, 'other'));
+        expect(lines[a.initial + 1]).toBe(hostMarker(a.markerRef, COMMENT_BODY, 'other'));
         expect(commentCalls(ws.log, a.post)).toHaveLength(2);
     });
 
@@ -3288,6 +3301,7 @@ describe('github comment.sh', () => {
         name: 'github',
         script: join(TRACKERS, 'github', 'comment.sh'),
         ref: '7',
+        markerRef: '#7',
         initial: 0,
         bins: commentTools,
         make: (binDir, dir, vars, mutate) => {
@@ -3341,6 +3355,7 @@ describe('linear comment.sh', () => {
         name: 'linear',
         script: join(TRACKERS, 'linear', 'comment.sh'),
         ref: REF,
+        markerRef: REF,
         initial: 2,
         bins: commentTools,
         make: (binDir, dir, vars, mutate) => {
@@ -3422,6 +3437,7 @@ describe('jira comment.sh', () => {
         name: 'jira',
         script: join(TRACKERS, 'jira', 'comment.sh'),
         ref: REF,
+        markerRef: REF,
         initial: 2,
         bins: [...commentTools, 'node'],
         make: (binDir, dir, vars, mutate) => {
