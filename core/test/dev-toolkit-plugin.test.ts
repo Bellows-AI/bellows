@@ -223,6 +223,60 @@ describe('the dt plugin', () => {
         });
     });
 
+    describe('the issue skill', () => {
+        const skill = (): string => read(`${PLUGIN}/skills/issue/SKILL.md`);
+
+        it("the issue skill names itself and reads through detect.sh and each tracker's fetch.sh", () => {
+            const text = skill();
+            expect(text.startsWith('---\nname: issue\n')).toBe(true);
+            expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh');
+            for (const tracker of ['github', 'linear', 'jira']) {
+                expect(text).toContain(`\${CLAUDE_PLUGIN_ROOT}/trackers/${tracker}/fetch.sh`);
+            }
+            expect(text).toContain('exit 6');
+            expect(text).toContain('ask the user once which tracker');
+        });
+
+        it('the issue skill always reads the comments, and the parent of a child issue', () => {
+            const text = skill();
+            expect(text).toContain('**Always read the comments.**');
+            expect(text).toContain('**A subtask or child issue is not self-contained.**');
+        });
+
+        it('the issue skill stops on every non-zero exit and never guesses', () => {
+            const text = skill();
+            expect(text).toContain('Every non-zero exit is a STOP');
+            expect(text).toContain("quote the script's stderr");
+            expect(text).toContain("never guess the issue's contents");
+        });
+
+        it("the issue skill names each tracker's login on exit 4", () => {
+            const text = skill();
+            expect(text).toContain('gh auth login');
+            expect(text).toContain('linear auth login');
+            expect(text).toContain('acli jira auth login');
+        });
+
+        it('the issue skill does not steer the agent away from MCP servers or CLIs', () => {
+            const text = skill();
+            expect(text).not.toMatch(/MCP/i);
+            expect(text).not.toMatch(/\b(do not|don't|never) use\b/i);
+        });
+
+        it("the issue skill's frontmatter carries only name and description", () => {
+            const head = skill().split('\n---\n')[0] ?? '';
+            const keys = head
+                .split('\n')
+                .filter((line) => /^[A-Za-z]/.test(line))
+                .map((line) => line.split(':')[0]);
+            expect(keys).toEqual(['name', 'description']);
+        });
+
+        it('site documents /dt:issue', () => {
+            expect(read('site/guides/skills.mdx')).toContain('/dt:issue <issue>');
+        });
+    });
+
     it('github-review-fix runs baseline before it fans out the fix agents', () => {
         const skill = read(`${PLUGIN}/skills/github-review-fix/SKILL.md`);
         const baseline = skill.indexOf('pr-review-gate.sh" baseline');
