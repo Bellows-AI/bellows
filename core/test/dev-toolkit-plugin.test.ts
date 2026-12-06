@@ -275,6 +275,17 @@ describe('the dt plugin', () => {
             expect(after).not.toContain('acli jira workitem comment create');
         });
 
+        it("the issue skill searches through each tracker's search.sh, picked by detect.sh --target", () => {
+            const text = skill();
+            expect(text).toContain('## Search');
+            expect(text).toContain('${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh --target');
+            for (const tracker of ['github', 'linear', 'jira']) {
+                expect(text).toContain(`\${CLAUDE_PLUGIN_ROOT}/trackers/${tracker}/search.sh`);
+            }
+            expect(text).toContain('`[]` is "no issues" only on exit 0');
+            expect(text).toContain('refuses a filter its tracker cannot express');
+        });
+
         it('the issue skill does not steer the agent away from MCP servers or CLIs', () => {
             const text = skill();
             expect(text).not.toMatch(/MCP/i);
