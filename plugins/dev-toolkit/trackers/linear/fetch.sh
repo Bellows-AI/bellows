@@ -90,11 +90,14 @@ rc=$?
 # An answer that names the issue as missing is a verdict about the issue. Every other failed or
 # malformed answer — a non-zero exit, unparsable output, GraphQL errors, a bare null — is
 # unreadable: exit 5, never a silent empty read.
+# Only the CLI's own failure (a non-zero exit and its message), or a well-formed errors array in one
+# valid document below, can name the issue as missing; an answer that exited 0 and is not exactly
+# one document is unreadable whatever text it holds.
+if [ $rc -ne 0 ] && printf '%s' "$raw" | grep -qiE 'not found|could not find'; then
+    echo "fetch: issue not found: $ref" >&2
+    exit 3
+fi
 if [ $rc -ne 0 ] || ! json_valid "$raw"; then
-    if printf '%s' "$raw" | grep -qiE 'not found|could not find'; then
-        echo "fetch: issue not found: $ref" >&2
-        exit 3
-    fi
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5

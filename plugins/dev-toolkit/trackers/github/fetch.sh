@@ -78,11 +78,13 @@ rc=$?
 
 # An answer that names the issue as missing is a verdict about the issue. Every other failed or
 # malformed answer is unreadable: exit 5, never a silent empty read.
+# Only gh's own failure (a non-zero exit and its message) can name the issue as missing; an answer
+# that exited 0 and is not exactly one document is unreadable whatever text it holds.
+if [ $rc -ne 0 ] && printf '%s' "$raw" | grep -qi 'could not resolve to an issue'; then
+    echo "fetch: issue not found: $ref" >&2
+    exit 3
+fi
 if [ $rc -ne 0 ] || ! json_valid "$raw"; then
-    if printf '%s' "$raw" | grep -qi 'could not resolve to an issue'; then
-        echo "fetch: issue not found: $ref" >&2
-        exit 3
-    fi
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
