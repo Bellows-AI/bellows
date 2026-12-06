@@ -16,10 +16,11 @@ export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'dead' |
 
 /**
  * Why a settle long-poll returned: the thread's chain head is `terminal`, an open workflow wait
- * has it `parked` (nothing the poller does moves it), or the hold's deadline passed with the
- * thread still moving (`timeout`). The wire value, copied by `cli/src/board.ts`.
+ * has it `parked` (nothing the poller does moves it), the running head has a pending `answerable`
+ * agent question (`question`: only a person's answer moves it), or the hold's deadline passed with
+ * the thread still moving (`timeout`). The wire value, copied by `cli/src/board.ts`.
  */
-export type SettleResult = 'terminal' | 'parked' | 'timeout';
+export type SettleResult = 'terminal' | 'parked' | 'question' | 'timeout';
 
 /** The settle long-poll's answer: the result, and the thread identity it was judged on. */
 export interface SettleOutcome {
@@ -29,6 +30,8 @@ export interface SettleOutcome {
     headStatus: JobStatus;
     /** The open wait's reason when `parked`, else null. */
     waitReason: string | null;
+    /** The head's oldest pending answerable question when `question`, else null. */
+    questionId: string | null;
 }
 
 /** What a worker may report. 'dead' is the board's verdict, never a worker's. */

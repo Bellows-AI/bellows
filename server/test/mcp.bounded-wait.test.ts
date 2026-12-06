@@ -347,6 +347,16 @@ describe('wait_task', () => {
         }
     );
 
+    it('answers needs_attention on a question poll while the head runs, after exactly one hold', async () => {
+        const { call, holdsAt } = rig({
+            holds: [{ spend: 1, outcome: settle('question', 'running', { questionId: 'toolu_1' }) }],
+            thread: threadOf(run({ status: 'running', questions: [QUESTION] })),
+        });
+        const out = await call();
+        expect(out.structuredContent).toMatchObject({ result: CLI_PARKED_OUTCOME, status: 'running' });
+        expect(holdsAt).toHaveLength(1);
+    });
+
     it('treats a status that is only on the object prototype as unknown, never as settled', async () => {
         const { call } = rig({
             holds: [{ spend: 1, outcome: settle('terminal', 'running') }],

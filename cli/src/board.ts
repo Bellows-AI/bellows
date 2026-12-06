@@ -259,10 +259,10 @@ export function isTerminal(status: string): boolean {
 
 /**
  * Why a settle long-poll returned — the board's own answer, copied from the server's
- * `SettleResult`: the chain head is terminal, an open workflow wait has the thread parked, or the
- * hold elapsed with the thread still moving. Nothing here is inferred from how long a poll took.
+ * `SettleResult`: the chain head is terminal, an open workflow wait has the thread parked, the
+ * running head has an unanswered agent question, or the hold elapsed with the thread still moving. Nothing here is inferred from how long a poll took.
  */
-export const WAIT_RESULTS = ['terminal', 'parked', 'timeout'] as const;
+export const WAIT_RESULTS = ['terminal', 'parked', 'question', 'timeout'] as const;
 export type WaitResult = (typeof WAIT_RESULTS)[number];
 
 /**
@@ -276,6 +276,8 @@ export interface JobWait {
     headJobId: string;
     headStatus: string;
     waitReason: string | null;
+    /** The pending question's id when the result is `question`, else null. */
+    questionId?: string | null;
     job: BoardJobRecord;
 }
 

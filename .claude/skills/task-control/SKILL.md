@@ -16,7 +16,7 @@ There is no `factory` on PATH either. Plain `curl` is the fallback anywhere else
 The CLI's exit codes: `0` ok (a wait: the run succeeded), `1` the board refused, `2` usage or
 configuration, `3` the wait ran out of budget — `3` is not a failure, it means the task is still
 going — `4` the run failed or died, `5` the run was stopped on the board, `6` the thread is parked
-on a workflow wait, `7` the board was unreachable, `130` interrupted locally.
+on a workflow wait or the agent asked a question nobody has answered, `7` the board was unreachable, `130` interrupted locally.
 
 ## 1. Configure
 
@@ -97,11 +97,13 @@ only thing that tells a timeout from a settle. Terminal statuses: `succeeded`, `
 `stopped`. A non-terminal row means re-issue the same request — that re-issue is the wait; never
 sleep between reads.
 
-With one exception: **the board also settles the hold on an open PR or review wait**, and that
-answer comes back immediately with a `queued` or `running` row. Re-issuing on it is a
+With two exceptions: **the board also settles the hold on an open PR or review wait, and on a
+pending answerable agent question on the running head** (the answer carries `result: question` and
+the `questionId`), and either answer comes back immediately with a `queued` or `running` row. Re-issuing on it is a
 request storm, not a wait. If the answer arrives far sooner than the hold asked for and the row is not
-terminal, the thread is parked on a workflow wait — stop waiting and say so (the CLI's `job wait`
-does this itself, and exits `6`). Nothing the wait can do moves a parked thread.
+terminal, the thread is parked on a workflow wait or the agent asked a question — stop waiting and
+say so (the CLI's `job wait` does this itself, and exits `6`; for a question it names
+`job questions <id>`, which is how you read and answer it). Nothing the wait can do moves a parked thread.
 
 Two more details that bite:
 
