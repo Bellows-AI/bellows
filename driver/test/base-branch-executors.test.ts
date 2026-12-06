@@ -102,23 +102,26 @@ describe('the run of a claim with a base branch', () => {
         runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), job, SESSION).spec.template.spec.containers[0]!
             .env as { name: string; value?: string }[];
 
-    it('hands the agent BASE_BRANCH on both executors, so its merges and PRs name the base', () => {
-        expect(dockerRun(onSandbox)).toContain('BASE_BRANCH=batch-sandbox');
-        expect(k8sRunEnv(onSandbox)).toEqual(expect.arrayContaining([{ name: 'BASE_BRANCH', value: 'batch-sandbox' }]));
+    it('hands the agent BELLOWS_BASE_BRANCH on both executors, never BASE_BRANCH', () => {
+        expect(dockerRun(onSandbox)).toContain('BELLOWS_BASE_BRANCH=batch-sandbox');
+        expect(dockerRun(onSandbox).some((arg) => arg.startsWith('BASE_BRANCH='))).toBe(false);
+        const env = k8sRunEnv(onSandbox);
+        expect(env).toEqual(expect.arrayContaining([{ name: 'BELLOWS_BASE_BRANCH', value: 'batch-sandbox' }]));
+        expect(env.map((entry) => entry.name)).not.toContain('BASE_BRANCH');
     });
 
     it('hands it to an opencode run too', () => {
         const opencode = { ...onSandbox, executorType: 'opencode' } as BoardJob;
         const argv = dockerArgs(loadDriverConfig({}), opencode, null, { envFile: '/tmp/env-file' });
-        expect(argv).toContain('BASE_BRANCH=batch-sandbox');
+        expect(argv).toContain('BELLOWS_BASE_BRANCH=batch-sandbox');
     });
 
     it('hands none without one', () => {
-        expect(dockerRun(base).some((arg) => arg.startsWith('BASE_BRANCH='))).toBe(false);
-        expect(k8sRunEnv(base).map((entry) => entry.name)).not.toContain('BASE_BRANCH');
+        expect(dockerRun(base).some((arg) => arg.includes('BASE_BRANCH='))).toBe(false);
+        expect(k8sRunEnv(base).map((entry) => entry.name)).not.toContain('BELLOWS_BASE_BRANCH');
     });
 });
 
 it('reserves BASE_BRANCH from member env, so no member value can move a task’s base', () => {
-    expect(RESERVED_ENV_NAMES).toContain('BASE_BRANCH');
+    expect(RESERVED_ENV_NAMES).toEqual(expect.arrayContaining(['BASE_BRANCH', 'BELLOWS_BASE_BRANCH']));
 });

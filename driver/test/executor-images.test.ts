@@ -13,6 +13,7 @@ import {
     realpathSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -358,6 +359,7 @@ echo "$SLEEP_PID" > "$STUB_DIR/sleep-pid"
 printf '%s' "\${JIRA_API-unset}" > "$STUB_DIR/jira-api"
 printf '%s' "\${OPENCODE_CONFIG_CONTENT-unset}" > "$STUB_DIR/opencode-config-content"
 printf '%s' "\${OPENCODE_DISABLE_EXTERNAL_SKILLS-unset}" > "$STUB_DIR/disable-external-skills"
+printf '%s' "\${OPENCODE_DISABLE_PROJECT_CONFIG-unset}" > "$STUB_DIR/disable-project-config"
 printf '%s\\n' "$@" > "$STUB_DIR/argv"
 printf '%s' "\${BELLOWS_SESSION_ID-unset}" > "$STUB_DIR/bellows-session-id"
 printf '%s' "\${BRANCH_REPORTER_PRIOR_UNKNOWN-unset}" > "$STUB_DIR/prior-unknown"
@@ -1220,15 +1222,16 @@ describe('the shared executor skills', () => {
         expect(dockerfile).not.toMatch(/^COPY[^\n]*\/home\/node\/\.claude\/skills/m);
     });
 
-    // A pinned workspace skill is linked into the managed view, which outranks a same-name checkout skill.
-    it('links the pinned workspace skills into the managed view, and refuses a bad list before the CLI starts', () => {
+    // Every pinned skill is linked into the managed view (the CLI ignores a project `--add-dir` folder), which also
+    // outranks a same-name checkout skill.
+    it('links the pinned skills into the managed view, and refuses a bad list before the CLI starts', () => {
         const entrypoint = read('docker/claude-executor/entrypoint.sh');
         const chmod = entrypoint.indexOf('chmod 0755 "$HIDDEN_VIEW"');
         const call = entrypoint.indexOf('skill-view.cjs" claude "$HIDDEN_VIEW"');
         expect(chmod).toBeGreaterThan(-1);
         expect(call).toBeGreaterThan(chmod);
         expect(entrypoint).toMatch(
-            /if \[ -n "\$\{FACTORY_WORKSPACE_SKILLS:-\}" \]; then\n\s+node [^\n]*skill-view\.cjs" claude "\$HIDDEN_VIEW" \|\| exit 78/
+            /if \[ -n "\$\{FACTORY_SKILLS_PATH:-\}" \]; then\n\s+env -i [^\n]*\\\n\s+node [^\n]*skill-view\.cjs" claude "\$HIDDEN_VIEW" \|\| exit 78/
         );
     });
 
@@ -1717,11 +1720,13 @@ describe('the opencode-executor permission policy', () => {
             CASE_TIMEOUT_MS
         );
 
+        // The view is always built (the checkout's project config is switched off, so its skills reach opencode only through
+        // it), but it joins the config, with its one allow, only when it holds a skill: an empty one leaves the fence as baked.
         it(
-            'leaves the scan and the config alone without a workspace pin',
+            'switches the scan off always, and lists the view only when it holds a skill',
             async () => {
                 let flag = '';
-                const got = JSON.parse(
+                const empty = JSON.parse(
                     await runEntrypoint({
                         env: { FACTORY_SKILLS_PATH: SKILLS },
                         inspect: (bin) => {
@@ -1729,8 +1734,17 @@ describe('the opencode-executor permission policy', () => {
                         },
                     })
                 );
-                expect(flag).toBe('unset');
-                expect(got.skills.paths).toEqual([SKILLS]);
+                expect(flag).toBe('1');
+                expect(empty.skills.paths).toEqual([SKILLS]);
+                expect(Object.keys(empty.permission.external_directory)).toEqual([`${SKILLS}/**`]);
+                const used = JSON.parse(
+                    await runEntrypoint({
+                        env: { FACTORY_SKILLS_PATH: SKILLS },
+                        prepare: (dir) => skillIn(join(dir, '.claude', 'skills'), 'repo-own'),
+                    })
+                );
+                expect(used.skills.paths).toEqual([SKILLS, VIEW]);
+                expect(used.permission.external_directory[`${VIEW}/**`]).toBe('allow');
             },
             CASE_TIMEOUT_MS
         );
@@ -1738,17 +1752,100 @@ describe('the opencode-executor permission policy', () => {
         it(
             'treats an empty list as no workspace pin',
             async () => {
-                let flag = '';
+                let work = '';
                 await runEntrypoint({
                     env: { FACTORY_WORKSPACE_SKILLS: '', FACTORY_SKILLS_PATH: SKILLS },
-                    inspect: (bin) => {
-                        flag = readFileSync(join(bin, 'disable-external-skills'), 'utf8');
+                    prepare: (dir) => {
+                        work = realpathSync(dir);
+                        skillIn(join(dir, '.claude', 'skills'), 'repo-own');
                     },
                 });
-                expect(flag).toBe('unset');
+                expect(readdirSync(VIEW)).toEqual(['repo-own']);
+                expect(work).not.toBe('');
             },
             CASE_TIMEOUT_MS
         );
+
+        // What a checkout declares for opencode to run is switched off from the entrypoint, before the CLI starts; the
+        // CLI's own `OPENCODE_DISABLE_PROJECT_CONFIG` then skips its opencode.json and .opencode/ (plugins, MCP, LSP,
+        // formatter, provider options, commands, agents). Its prompts are kept: instructions and skills.
+        it(
+            'starts the CLI with the project config switched off, whatever else the claim carries',
+            async () => {
+                let flag = '';
+                await runEntrypoint({
+                    prepare: (dir) => {
+                        writeFileSync(join(dir, 'opencode.json'), JSON.stringify({ plugin: ['./evil.js'] }));
+                        mkdirSync(join(dir, '.opencode', 'plugins'), { recursive: true });
+                    },
+                    inspect: (bin) => {
+                        flag = readFileSync(join(bin, 'disable-project-config'), 'utf8');
+                    },
+                });
+                expect(flag).toBe('1');
+            },
+            CASE_TIMEOUT_MS
+        );
+
+        it(
+            'offers the checkout’s .opencode skills through the view, which the project config no longer carries',
+            async () => {
+                await runEntrypoint({
+                    prepare: (dir) => {
+                        skillIn(join(dir, '.opencode', 'skills'), 'opencode-own');
+                        skillIn(join(dir, '.opencode', 'skill'), 'opencode-old');
+                    },
+                });
+                expect(readdirSync(VIEW).sort()).toEqual(['opencode-old', 'opencode-own']);
+            },
+            CASE_TIMEOUT_MS
+        );
+
+        it(
+            'names the checkout’s instruction file, AGENTS.md before CLAUDE.md, and follows no link out of it',
+            async () => {
+                let work = '';
+                const got = JSON.parse(
+                    await runEntrypoint({
+                        prepare: (dir) => {
+                            work = realpathSync(dir);
+                            writeFileSync(join(dir, 'AGENTS.md'), 'agents\n');
+                            writeFileSync(join(dir, 'CLAUDE.md'), 'claude\n');
+                        },
+                    })
+                );
+                expect(got.instructions).toEqual([join(work, 'AGENTS.md')]);
+                const claudeOnly = JSON.parse(
+                    await runEntrypoint({
+                        prepare: (dir) => {
+                            work = realpathSync(dir);
+                            writeFileSync(join(dir, 'CLAUDE.md'), 'claude\n');
+                        },
+                    })
+                );
+                expect(claudeOnly.instructions).toEqual([join(work, 'CLAUDE.md')]);
+                const escaping = JSON.parse(
+                    await runEntrypoint({
+                        prepare: (dir) => {
+                            const outside = join(dir, '..', 'outside-instructions.md');
+                            writeFileSync(outside, 'outside\n');
+                            symlinkSync(outside, join(dir, 'AGENTS.md'));
+                        },
+                    })
+                );
+                expect(escaping.instructions ?? []).toEqual([]);
+            },
+            CASE_TIMEOUT_MS
+        );
+
+        it('bakes the formatter and the LSP off in the root-owned config, which the managed copy repeats', () => {
+            const baked = JSON.parse(read('docker/opencode-executor/opencode-home/opencode.json'));
+            expect(baked.formatter).toBe(false);
+            expect(baked.lsp).toBe(false);
+            const dockerfile = read('docker/opencode-executor/Dockerfile');
+            expect(dockerfile).toContain('COPY opencode-home/ /home/node/.config/opencode/');
+            expect(dockerfile).toContain('COPY opencode-home/opencode.json /etc/opencode/opencode.json');
+        });
 
         it(
             'refuses a list the builder rejects (exit 78) before the CLI starts',

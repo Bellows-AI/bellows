@@ -77,6 +77,7 @@
         "docker/claude-executor/claude-bridge.cjs",
         "docker/claude-executor/claude-progress.cjs",
         "docker/claude-executor/entrypoint.sh",
+        "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs"
     ],
     "driver/test/credential-broker.test.ts": [
@@ -159,6 +160,8 @@
     ],
     "driver/test/entrypoint-helper-race.test.ts": [
         "docker/",
+        "docker/claude-executor/repo-skills.cjs",
+        "docker/executor-common/skill-view.cjs",
         "driver/test/docker/",
         "driver/test/fixtures/repo-files.ts"
     ],
@@ -249,9 +252,12 @@
         "driver/test/fixtures/run-async.ts"
     ],
     "driver/test/lane-pipefail.test.ts": [
+        "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs",
         "docker/claude-executor/test.sh",
         "docker/opencode-executor/auth-refusal-tail.cjs",
+        "docker/opencode-executor/entrypoint.sh",
+        "docker/opencode-executor/otel-credential.cjs",
         "docker/opencode-executor/rate-limit-watch.cjs",
         "docker/opencode-executor/test.sh",
         "docker/tool-isolation-checks.sh",
@@ -279,6 +285,7 @@
         "docker/opencode-executor/entrypoint.sh",
         "docker/opencode-executor/otel-credential.cjs",
         "docker/opencode-executor/rate-limit-watch.cjs",
+        "docker/opencode-executor/test.sh",
         "driver/test/fixtures/repo-files.ts"
     ],
     "driver/test/pr-land-status-script.test.ts": [
@@ -300,6 +307,20 @@
         ".claude/skills/",
         "driver/src/",
         "scripts/"
+    ],
+    "driver/test/repo-skills.test.ts": [
+        "docker/claude-executor/claude-bridge.cjs",
+        "docker/claude-executor/claude-progress.cjs",
+        "docker/claude-executor/entrypoint.sh",
+        "docker/claude-executor/repo-skills.cjs",
+        "docker/claude-executor/stop-hook.cjs",
+        "docker/executor-common/attempt-pair.cjs",
+        "docker/executor-common/connection-ask.cjs",
+        "docker/executor-common/control-call.cjs",
+        "docker/executor-common/control-proxy.cjs",
+        "docker/executor-common/factory-finish.cjs",
+        "docker/executor-common/factory-tool.cjs",
+        "docker/executor-common/tool-bash.sh"
     ],
     "driver/test/review-collect-script.test.ts": [
         "driver/src/container-scripts.ts",
@@ -337,6 +358,15 @@
         "driver/src/",
         "driver/test/fixtures/task-volume-daemon.ts",
         "scripts/"
+    ],
+    "driver/test/runner-env-isolation.test.ts": [
+        "docker/",
+        "driver/src/scripts/",
+        "driver/test/executor-images.test.ts",
+        "driver/test/fixtures/git-worktree-support.ts",
+        "driver/test/scripts-task-checkout-base.test.ts",
+        "vitest.config.ts",
+        "vitest.runner-env.ts"
     ],
     "driver/test/scripts-attachment-extract.test.ts": [
         "driver/src/scripts/attachment-extract.cjs",

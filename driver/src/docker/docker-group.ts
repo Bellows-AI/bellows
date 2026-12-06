@@ -3,7 +3,15 @@ import { join } from 'node:path';
 import type { BoardJob } from '../board/board.js';
 import { executorImage, type DriverConfig } from '../config.js';
 import { jobClassOf } from '../runner-classes.js';
-import { GATE_GID, GATE_UID, gateEnv, REVIEWER_HOME, REVIEWER_TREE_DIR, supervisorEnvFileBody } from '../claim.js';
+import {
+    GATE_GID,
+    GATE_UID,
+    gateEnv,
+    passEnvFor,
+    REVIEWER_HOME,
+    REVIEWER_TREE_DIR,
+    supervisorEnvFileBody,
+} from '../claim.js';
 import {
     bindingWriteArgv,
     claudeExportScript,
@@ -222,7 +230,7 @@ export function reviewerCreateArgs(config: DriverConfig, job: BoardJob): string[
         ...agentLaunchArgs(),
         '-e',
         `HOME=${REVIEWER_HOME}`,
-        ...config.passEnv.flatMap((name) => ['-e', name]),
+        ...passEnvFor(config, job).flatMap((name) => ['-e', name]),
         ...taskMountArgs(job, { readOnly: true }),
         ...taskMountArgs(job, { subPath: REVIEWER_TREE_DIR, target: REVIEWER_HOME }),
         ...mailboxMountArgs(job, MAILBOXES.review, 'rw'),

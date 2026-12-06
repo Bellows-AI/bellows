@@ -57,6 +57,65 @@ const AGENT_OUT_MAILBOX = '/factory/out';
 const STICKY_SHARED_MODE = 0o1777;
 /** Never passed to a tool: the CLI's own shell override, and the run-control token (control-proxy.cjs). */
 const WITHHELD = ['CLAUDE_CODE_SHELL'];
+/**
+ * Runner-internal names no tool-side helper reads (docs/env.md has the audit). A tool keeps the ones its
+ * helpers read — RUNNER_JOB_ID and RUNNER_LEASE_TOKEN (attempt-pair.cjs), FACTORY_STATS_URL (the board calls),
+ * FACTORY_CONTROL_SOCKET (factory-ctl) — and the tunables a skill script reads (FACTORY_HEAVY_*). A repo's own
+ * script must not meet a runner setting under a name it may read for something else.
+ */
+const RUNNER_INTERNAL = [
+    // The entrypoint, bridge and hooks' control channel and stop marker; the entrypoint waits on CTL_GO.
+    'FACTORY_CTL_GO',
+    'FACTORY_CTL_IN',
+    'FACTORY_CTL_OUT',
+    'FACTORY_CTL_TICK_MS',
+    'FACTORY_STOP_MARKER',
+    // Entrypoint-only: the transcript store, the turn-context hook, the skill view, the telemetry hook and copy.
+    'FACTORY_TRANSCRIPT_DIR',
+    'FACTORY_TURN_CONTEXT',
+    'FACTORY_HIDDEN_SKILLS',
+    'FACTORY_SKILLS_PATH',
+    'FACTORY_WORKSPACE_SKILLS',
+    'FACTORY_OTEL_COPY',
+    'FACTORY_STATS_TOKEN',
+    // The session handed to the reporter and the bridge, the finish retry window, the board relay's own pair. The gate
+    // pair (BELLOWS_GATE_URL, BELLOWS_GATE_TOKEN) is NOT here: a tool reaches the gate server with it (#1018).
+    'BELLOWS_SESSION_ID',
+    'BELLOWS_RESUME_MAY_BE_UNWRITTEN',
+    'BELLOWS_FINISH_RETRY_MS',
+    'BELLOWS_CONTROL_URL',
+    'BELLOWS_CONTROL_TOKEN',
+    // Every model credential, whichever executor it is for: only the agent CLI needs one, and repository code a
+    // tool runs (a test, a postinstall script) must not read it. A copy of MODEL_CREDENTIAL_NAMES in
+    // core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts.
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENROUTER_API_KEY',
+    'OPENAI_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+    // The inline executor configs: a provider's key rides in them as a literal.
+    'CLAUDE_CODE_CONFIG_CONTENT',
+    'OPENCODE_CONFIG_CONTENT',
+    // Set by an entrypoint, the runner plan or an image ENV only to steer the agent CLI: where it keeps its config, what
+    // it reads from the checkout, which skills it lists. A command a repository runs (even another `claude` or
+    // `opencode`) must meet its own defaults, not the agent's. driver/test/tool-broker.test.ts sweeps both entrypoints
+    // and Dockerfiles, so a new export lands here or in that test's allowed list with a reason.
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD',
+    'CLAUDE_CODE_DISABLE_BUNDLED_SKILLS',
+    'CLAUDE_CODE_STOP_HOOK_BLOCK_CAP',
+    'BRANCH_REPORTER_PRIOR_SESSION',
+    'BRANCH_REPORTER_PRIOR_UNKNOWN',
+    'OPENCODE_DISABLE_PROJECT_CONFIG',
+    // The opencode CLI's own configuration.
+    'OPENCODE_CONFIG',
+    'OPENCODE_DB',
+    'OPENCODE_DISABLE_EXTERNAL_SKILLS',
+    'OPENCODE_OTEL_CONFIG_PATH',
+];
+/** The supervisor's relay tokens and bounds: a tool talks to the board through factory-ctl, never to the supervisor. */
+const SUPERVISOR_NAMES = /^SUPERVISOR_[A-Z_]+$/;
 /** Never passed to a tool either: the attempt's telemetry export credential, under every OTLP header variable. */
 const OTLP_HEADERS = /^OTEL_EXPORTER_OTLP_(?:[A-Z]+_)?HEADERS$/;
 /**
@@ -125,15 +184,15 @@ function parseRequest(payload) {
 
 /**
  * The tool's environment: the CLI's, its own HOME, shell and compile cache, a TMPDIR both uids share
- * unless the run named its own, and nothing withheld — the CLI's shell override and its telemetry
- * credential, and for a reviewer's tool the attempt lease as well.
+ * unless the run named its own, and nothing withheld — the CLI's shell override, its telemetry
+ * credential, the runner-internal names (RUNNER_INTERNAL), and for a reviewer's tool the attempt lease as well.
  */
 function toolEnv(env, sharedTmp = SHARED_TMP, { reviewer = false } = {}) {
     const out = { ...env, HOME: TOOL_HOME, SHELL: TOOL_SHELL, NODE_COMPILE_CACHE: TOOL_COMPILE_CACHE };
     // A null shared TMPDIR is one the broker could not make: the tool keeps the TMPDIR it had.
     if (sharedTmp && (!env.TMPDIR || env.TMPDIR === '/tmp')) out.TMPDIR = sharedTmp;
-    for (const name of WITHHELD) delete out[name];
-    for (const name of Object.keys(out)) if (OTLP_HEADERS.test(name)) delete out[name];
+    for (const name of [...WITHHELD, ...RUNNER_INTERNAL]) delete out[name];
+    for (const name of Object.keys(out)) if (OTLP_HEADERS.test(name) || SUPERVISOR_NAMES.test(name)) delete out[name];
     if (reviewer) for (const name of REVIEWER_WITHHELD) delete out[name];
     return out;
 }
@@ -457,6 +516,7 @@ module.exports = {
     SHARED_TMP,
     TOOL_COMPILE_CACHE,
     WITHHELD,
+    RUNNER_INTERNAL,
     REFUSED_EXIT,
     SWEEP_CLIENT_DEADLINE_MS,
 };

@@ -20,7 +20,12 @@ import { readVerdict } from '../../src/k8s/k8s-poll.js';
 import { finishRelayBoundMs, heartbeatPeriodMs, takeoverBoundMs } from '../../src/supervisor/supervisor-plan.js';
 import { readerJobSpec, runnerJobName, runnerJobSpec, secretName } from '../../src/k8s/k8s-podspec.js';
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
-import { GATE_GID } from '../../src/claim.js';
+import { envFileBody, foreignCredentialNames, GATE_GID } from '../../src/claim.js';
+import { dockerArgs } from '../../src/docker/docker.js';
+import { reviewerCreateArgs } from '../../src/docker/docker-group.js';
+import { reviewStepEnv } from '../../src/runner-plan/review-step.js';
+import { reviewerPlan } from '../../src/runner-plan/runner-plan.js';
+import type { ReviewClaim } from '../../src/board/board.js';
 import { TASK_MOUNT, TASK_VOLUME, taskVolumeName } from '../../src/task-volume.js';
 import {
     MASTER_PROMPT,
@@ -126,6 +131,11 @@ describe('the runner job spec', () => {
         expect(spec().spec.template.spec.containers[0]!.args).toEqual([
             '--session-id',
             SESSION,
+            '--setting-sources',
+            'user',
+            '--strict-mcp-config',
+            '--add-dir',
+            '.',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -296,6 +306,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
@@ -373,6 +384,50 @@ describe('the runner job spec', () => {
         expect(JSON.stringify(env)).not.toContain('connection-key');
     });
 
+    // A checkout is a stranger's: on kubernetes as on docker the CLI starts from the same plan, on user settings only.
+    it('starts claude-code on user settings only, with the CLAUDE.md switch in its env, in the agent container', () => {
+        const container = runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), job, {
+            id: SESSION,
+            resume: false,
+        }).spec.template.spec.containers.find((c) => c.name === 'agent');
+        const args = (container as unknown as { args: string[] }).args;
+        expect(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2)).toEqual([
+            '--setting-sources',
+            'user',
+        ]);
+        expect(args).toContain('--strict-mcp-config');
+        expect(container?.env).toContainEqual({ name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' });
+    });
+
+    it('starts a claude-code reviewer on the same isolation, from the same plan', () => {
+        const step = reviewerPlan(loadDriverConfig({ EXECUTOR: 'kubernetes' }), job, { id: SESSION, resume: false });
+        expect(step.argv).toEqual(expect.arrayContaining(['--setting-sources', 'user', '--strict-mcp-config']));
+        expect(step.env).toContainEqual(['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', '1']);
+    });
+
+    it('references no other executor’s credential: not from the credentials Secret, not from the claim', () => {
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY',
+        });
+        const claim = { CLAUDE_CODE_CONFIG_CONTENT: '{}', OPENCODE_CONFIG_CONTENT: '{}', MY_OWN: 'kept' };
+        const names = (j: BoardJob) =>
+            runnerJobSpec(
+                configured,
+                { ...j, env: claim },
+                j === job ? { id: SESSION, resume: false } : null
+            ).spec.template.spec.containers[0]!.env.map((entry) => entry.name);
+        const opencode = names(opencodeJob);
+        expect(opencode).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'MY_OWN']));
+        expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
+        const claude = names(job);
+        expect(claude).toEqual(expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'MY_OWN']));
+        expect(claude).not.toContain('OPENAI_API_KEY');
+        expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
+    });
+
     it('references a forwarded ANTHROPIC_MODEL the claim pins only from the per-attempt Secret', () => {
         const envJob: BoardJob = { ...job, env: { ANTHROPIC_MODEL: 'P' } };
         const configured = loadDriverConfig({
@@ -441,6 +496,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
@@ -529,6 +585,7 @@ describe('the runner job spec', () => {
                 value: `${TASK_MOUNT}/.factory/transcripts/${job.id}`,
             },
             { name: 'BELLOWS_SESSION_ID', value: SESSION },
+            { name: 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD', value: '1' },
             { name: 'NPM_CONFIG_UPDATE_NOTIFIER', value: 'false' },
             { name: 'FACTORY_HIDDEN_SKILLS', value: '' },
             FINISH_RETRY,
@@ -1234,5 +1291,76 @@ describe('readVerdict', () => {
         await expect(readVerdict(depsOf(request), jobPath(namespace, 'j'), 'reading the job j')).rejects.toThrow(
             /answered 400 .* in a row.*400 Bad Request/s
         );
+    });
+});
+
+// The reviewer sidecar's container name, spelled raw: importing the constant would widen this file's reach.
+/**
+ * A run gets the model credential of its own executor type and none of the other's, whichever way it is
+ * forwarded: the driver's own names (`RUNNER_ENV`) or the claim env, to the agent or the reviewer, on docker
+ * and kubernetes. Table-driven over the derived list, so a name it gains is covered at once.
+ */
+const FOREIGN_EXECUTORS = [
+    { label: 'claude-code', job, session: { id: SESSION, resume: false } },
+    { label: 'opencode', job: opencodeJob, session: null },
+];
+const FOREIGN_DUMMY = 'dummy';
+
+describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
+    const foreign = [...foreignCredentialNames(base)];
+    const reviewing: BoardJob = { ...gatedOf(base), ...SUPERVISED, reviewerProfiles: ['security'] };
+    const claim = Object.fromEntries(foreign.map((name) => [name, FOREIGN_DUMMY]));
+    const configured = loadDriverConfig({ RUNNER_ENV: [...foreign, 'MY_OWN'].join(',') });
+    const k8s = loadDriverConfig({
+        EXECUTOR: 'kubernetes',
+        RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+        RUNNER_ENV: [...foreign, 'MY_OWN'].join(','),
+    });
+
+    it('has a foreign list to test', () => {
+        expect(foreign.length).toBeGreaterThan(2);
+    });
+
+    it.each(foreign)('never receives %s on docker, from RUNNER_ENV or the claim', (name) => {
+        const withClaim = { ...base, env: { ...claim, MY_OWN: 'kept' } };
+        const agent = dockerArgs(configured, withClaim, session, { envFile: '/tmp/env-file' });
+        expect(agent.filter((arg) => arg === name || arg.startsWith(`${name}=`))).toEqual([]);
+        expect(
+            envFileBody(withClaim, configured)
+                .split('\n')
+                .map((line) => line.split('=')[0])
+        ).not.toContain(name);
+        const reviewer = reviewerCreateArgs(configured, reviewing);
+        expect(reviewer.filter((arg) => arg === name || arg.startsWith(`${name}=`))).toEqual([]);
+        expect(reviewer).toEqual(expect.arrayContaining(['-e', 'MY_OWN']));
+    });
+
+    it.each(foreign)('never receives %s on kubernetes, from the credentials Secret or the claim', (name) => {
+        const pod = runnerJobSpec(k8s, { ...reviewing, env: { ...claim, MY_OWN: 'kept' } }, session).spec.template.spec;
+        const agentEnv = pod.containers.find((container) => container.name === 'agent')?.env ?? [];
+        const reviewer = pod.initContainers?.find((container) => container.name === 'reviewer');
+        expect(reviewer).toBeDefined();
+        for (const env of [agentEnv, reviewer?.env ?? []]) {
+            expect(env.map((entry) => entry.name)).not.toContain(name);
+            expect(env.map((entry) => entry.name)).toContain('MY_OWN');
+        }
+    });
+
+    it.each(foreign)('never receives %s in a review step’s env', (name) => {
+        const review = {
+            ...base,
+            id: '66666666-6666-4666-8666-666666666666',
+            ingestToken: '99999999-9999-4999-8999-999999999999',
+            rootJobId: base.rootJobId ?? base.id,
+            userId: '44444444-4444-4444-8444-444444444444',
+            workspacePath: 'bellows/44444444-4444-4444-8444-444444444444',
+            repo: 'Bellows-AI/bellows',
+            env: { ...claim, MY_OWN: 'kept' },
+            reviewRun: { profile: 'security', ref: 'refs/factory/review/x/sec-1', timeoutMinutes: 5 },
+        } as unknown as ReviewClaim;
+        const step = reviewStepEnv({ config: configured }, review, session);
+        expect(step?.env).toBeDefined();
+        expect(Object.keys(step?.env ?? {})).not.toContain(name);
+        expect(step?.env.MY_OWN).toBe('kept');
     });
 });
