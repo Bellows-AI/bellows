@@ -81,6 +81,11 @@ read_thread() {
 # Prints the url of the first comment of FILE $1 whose body holds the marker, or `none`. A matched
 # comment without a url, or a file jq cannot read, is exit 5.
 find_marker() {
+    # Every comment must carry a string body, or "no comment holds the marker" would be a guess.
+    [ "$(jq -r '(.comments | type) == "array" and ([.comments[] | select(type != "object" or (.body | type) != "string")] | length) == 0' "$1" 2>/dev/null)" = true ] || {
+        echo 'comment: the thread has a comment without a readable body' >&2
+        return 1
+    }
     fm_url="$(jq -r --arg m "$MARKER" '
         [.comments[] | select((.body | type) == "string" and (.body | contains($m)))]
         | if length == 0 then "none" else (.[0].url // "" | if type == "string" then . else "" end) end' "$1" 2>/dev/null)" || {

@@ -192,7 +192,8 @@ fi
     die 'counts more comments than it returns — acli cannot page, so the read would be truncated'
 [ "$(printf '%s' "$raw" | jq '[.fields.comment.comments[] | select((.author.displayName | type) != "string" or
     (.author.displayName | length) == 0 or (.created | type) != "string" or (.created | length) == 0 or
-    (.body | type) != "object")] | length' 2>/dev/null)" = 0 ] || die 'carries a malformed comment'
+    (.body | type) != "object" or .body.type != "doc" or (.body.content | type) != "array")] | length' 2>/dev/null)" = 0 ] ||
+    die 'carries a malformed comment — a body that is not an ADF document cannot be searched'
 [ "$(printf '%s' "$raw" | jq -r '.fields.subtasks | type' 2>/dev/null)" = array ] || die 'carries no subtasks array'
 [ "$(printf '%s' "$raw" | jq '[.fields.subtasks[] | select((.key | type) != "string" or (.key | length) == 0 or
     (.fields.summary | type) != "string" or (.fields.summary | length) == 0 or

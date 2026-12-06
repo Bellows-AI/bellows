@@ -94,6 +94,13 @@ for field in labels comments; do
     }
 done
 
+# Every comment must be an object with a string body: a comment whose text cannot be read would
+# otherwise read as "says nothing", and a caller searching the thread would trust its absence.
+[ "$(printf '%s' "$raw" | jq -r '[.comments[] | select(type != "object" or (.body | type) != "string")] | length' 2>/dev/null)" = 0 ] || {
+    echo "fetch: answer for $ref carries a comment without a readable body" >&2
+    exit 5
+}
+
 raw_state="$(printf '%s' "$raw" | jq -r '.state')"
 case "$raw_state" in
     CLOSED) state=closed ;;
