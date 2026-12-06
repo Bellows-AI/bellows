@@ -350,6 +350,9 @@ const linearStateFake = (path: string) => {
             '        printf \'%s\' "$m"',
             '        exit ${TK_LINEAR_COMMENT_EXIT:-0}',
             '        ;;',
+            "    *'issue(id: $id) { id } }'*)",
+            '        if [ -n "${TK_LINEAR_LOOKUP+Y}" ]; then printf \'%s\' "$TK_LINEAR_LOOKUP"; else jq -c . "$TK_LINEAR_STATE"; fi',
+            '        ;;',
             '    *"cursor="*)',
             '        if [ -n "${TK_LINEAR_CURSOR+Y}" ]; then printf \'%s\' "$TK_LINEAR_CURSOR"; else jq -c . "$TK_LINEAR_STATE"; fi',
             '        ;;',
@@ -4195,6 +4198,60 @@ describe('a malformed answer is never a confirmed one', () => {
             expect(later.status, later.stderr).toBe(5);
         });
     }
+
+    it('github and linear fetch.sh: a multi-document answer that mentions "not found" is exit 5, never 3', () => {
+        for (const [r, text] of [
+            [readers[3], 'could not resolve to an issue'],
+            [readers[4], 'not found'],
+            [readers[4], 'could not find'],
+        ] as const) {
+            const out = open(r as (typeof readers)[number], `{"title":"${text}"}\n{}`);
+            expect(out.status, `${r?.name}: ${out.stderr}`).toBe(5);
+        }
+    });
+
+    it('linear comment.sh: a multi-document or errored issue-id lookup is exit 5 with no commentCreate call', () => {
+        const lookups = [
+            '{}\n{"data":{"issue":{"id":"example-id"}}}',
+            '',
+            ' \n',
+            '{"errors":false,"data":{"issue":{"id":"example-id"}}}',
+            '{"errors":[{"message":"boom"}],"data":{"issue":{"id":"example-id"}}}',
+            '{"data":{"issue":{"id":7}}}',
+        ];
+        for (const lookup of lookups) {
+            const dir = scratch();
+            const binDir = bin(commentTools);
+            linearStateFake(binDir);
+            const log = join(dir, 'linear.log');
+            const state = join(dir, 'state.json');
+            writeFileSync(state, LINEAR_ISSUE);
+            const body = join(dir, 'comment.md');
+            writeFileSync(body, COMMENT_BODY);
+            const vars = env(binDir, { TK_LINEAR_LOG: log, TK_LINEAR_STATE: state, TK_LINEAR_LOOKUP: lookup });
+            const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+            expect(out.status, `${JSON.stringify(lookup)}: ${out.stderr}`).toBe(5);
+            expect(commentCalls(log, 'commentCreate'), JSON.stringify(lookup)).toHaveLength(0);
+        }
+    });
+
+    it('linear comment.sh: a multi-document commentCreate answer is not a confirmed post', () => {
+        const dir = scratch();
+        const binDir = bin(commentTools);
+        linearStateFake(binDir);
+        const log = join(dir, 'linear.log');
+        const state = join(dir, 'state.json');
+        const answer = JSON.parse(LINEAR_ISSUE);
+        answer.data.issue.id = 'issue-uuid-1';
+        writeFileSync(state, JSON.stringify(answer));
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        const mutate = 'null\n{"data":{"commentCreate":{"success":true}}}';
+        const vars = env(binDir, { TK_LINEAR_LOG: log, TK_LINEAR_STATE: state, TK_LINEAR_MUTATE: mutate });
+        const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('URL=');
+    });
 
     it('linear search.sh still reads a well-formed errors array as a failure, never as results', () => {
         const search = readers[1] as (typeof readers)[number];
