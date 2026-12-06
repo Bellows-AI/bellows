@@ -3334,6 +3334,18 @@ describe('github comment.sh', () => {
             { label: 'a malformed answer', vars: { TK_GH_VIEW_RAW: '{"number":7}' } },
             { label: 'an empty answer', vars: { TK_GH_VIEW_RAW: '' } },
             { label: 'comments that are not an array', mutate: (s) => (s.comments = null) },
+            ...[
+                ['a null body', { body: null }],
+                ['a missing body', {}],
+                ['a numeric body', { body: 7 }],
+            ].map(([label, shape]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (s: any) =>
+                    (s.comments = [
+                        { author: { login: 'a' }, createdAt: '2026-01-01T00:00:00.000Z', ...(shape as object) },
+                    ]),
+            })),
+            { label: 'a comment that is null', mutate: (s) => (s.comments = [null]) },
         ],
         silent: { TK_GH_COMMENT_SILENT: '1' },
         postFails: { TK_GH_COMMENT_EXIT: '1' },
@@ -3394,6 +3406,18 @@ describe('linear comment.sh', () => {
                 mutate: (s) => (s.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: null }),
             },
             { label: 'a missing children pageInfo', mutate: (s) => delete s.data.issue.children.pageInfo },
+            ...[
+                ['a null body', { body: null }],
+                ['a missing body', {}],
+                ['a numeric body', { body: 7 }],
+            ].map(([label, shape]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (s: any) =>
+                    (s.data.issue.comments.nodes = [
+                        { createdAt: '2026-01-01T00:00:00.000Z', user: { name: 'a' }, url: 'u', ...(shape as object) },
+                    ]),
+            })),
+            { label: 'a comment that is null', mutate: (s) => (s.data.issue.comments.nodes = [null]) },
         ],
         silent: { TK_LINEAR_COMMENT_SILENT: '1' },
         postFails: {
@@ -3427,6 +3451,39 @@ describe('linear comment.sh', () => {
         expect(out.status, out.stderr).toBe(0);
         expect(out.stdout).toBe('URL=https://linear.app/example/issue/ABC-1#comment-late\n');
         expect(commentCalls(made.log, 'commentCreate')).toHaveLength(0);
+    });
+});
+
+describe('linear comment.sh later pages', () => {
+    it.each<[string, Record<string, unknown>]>([
+        ['a numeric body', { body: 7 }],
+        ['a null body', { body: null }],
+        ['no body', {}],
+    ])('stops before any post when a later page has a comment with %s', (_label, shape) => {
+        const dir = scratch();
+        const binDir = bin(commentTools);
+        linearStateFake(binDir);
+        const log = join(dir, 'linear.log');
+        const state = join(dir, 'state.json');
+        const answer = JSON.parse(LINEAR_ISSUE);
+        answer.data.issue.id = 'issue-uuid-1';
+        answer.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+        writeFileSync(state, JSON.stringify(answer));
+        const page2 = JSON.parse(LINEAR_COMMENT_PAGE_2);
+        page2.data.issue.comments.nodes = [
+            { createdAt: '2026-03-01T00:00:00.000Z', user: { name: 'a' }, url: 'u', ...shape },
+        ];
+        page2.data.issue.comments.pageInfo = { hasNextPage: false, endCursor: null };
+        const vars = env(binDir, {
+            TK_LINEAR_LOG: log,
+            TK_LINEAR_STATE: state,
+            TK_LINEAR_CURSOR: JSON.stringify(page2),
+        });
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(commentCalls(log, 'commentCreate')).toHaveLength(0);
     });
 });
 
@@ -3479,6 +3536,19 @@ describe('jira comment.sh', () => {
             },
             { label: 'a missing total', mutate: (issue) => delete issue.fields.comment.total },
             { label: 'an empty answer', vars: { TK_ACLI_VIEW_EXIT: '0', TK_ACLI_FAIL_KEY: REF } },
+            ...[
+                ['an empty object body', {}],
+                ['a doc body without content', { type: 'doc', version: 1 }],
+                ['a body that is not a doc', { type: 'paragraph', content: [] }],
+                ['a string body', 'text'],
+                ['a null body', null],
+            ].map(([label, body]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (issue: any) => {
+                    issue.fields.comment.comments[0].body = body;
+                },
+            })),
+            { label: 'a comment that is null', mutate: (issue: any) => (issue.fields.comment.comments[0] = null) },
         ],
         silent: { TK_ACLI_COMMENT_SILENT: '1' },
         postFails: { TK_ACLI_COMMENT_EXIT: '1' },
