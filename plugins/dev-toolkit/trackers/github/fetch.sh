@@ -12,7 +12,7 @@
 #   SPEC=yes|no               (yes: the body's first non-blank line is the plan-issue spec marker)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
-# (always null), children (always []), comments ([{author,createdAt,body}], oldest first), url,
+# (always null), children (always []), comments ([{author,createdAt,body,url}], oldest first), url,
 # extra (always {}).
 #
 # Exit: 2 usage, 3 the issue does not exist, 4 gh/jq missing or not logged in, 5 unreadable or
@@ -94,6 +94,13 @@ for field in labels comments; do
     }
 done
 
+# Every comment must be an object with a string body: a comment whose text cannot be read would
+# otherwise read as "says nothing", and a caller searching the thread would trust its absence.
+[ "$(printf '%s' "$raw" | jq -r '[.comments[] | select(type != "object" or (.body | type) != "string")] | length' 2>/dev/null)" = 0 ] || {
+    echo "fetch: answer for $ref carries a comment without a readable body" >&2
+    exit 5
+}
+
 raw_state="$(printf '%s' "$raw" | jq -r '.state')"
 case "$raw_state" in
     CLOSED) state=closed ;;
@@ -106,7 +113,7 @@ printf '%s' "$raw" | jq \
     --arg state "$state" \
     --arg rawState "$raw_state" \
     --argjson labels "$(printf '%s' "$raw" | jq -c '[.labels[].name]')" \
-    --argjson comments "$(printf '%s' "$raw" | jq -c '.comments | map({author: (.author.login // ""), createdAt: .createdAt, body: .body}) | sort_by(.createdAt)')" \
+    --argjson comments "$(printf '%s' "$raw" | jq -c '.comments | map({author: (.author.login // ""), createdAt: .createdAt, body: .body, url: (.url // "")}) | sort_by(.createdAt)')" \
     '{
         ref: $ref,
         title: .title,

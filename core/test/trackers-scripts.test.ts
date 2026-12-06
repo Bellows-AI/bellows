@@ -294,6 +294,7 @@ const acliStateFake = (path: string) => {
             '        tmp="$(mktemp)"',
             '        jq --arg k "$key" --rawfile body "$bfile" \'',
             '            .issues[$k].fields.comment.comments += [{',
+            '                id: ((.issues[$k].fields.comment.comments | length) + 1 | tostring),',
             '                author: { displayName: "preserver" },',
             '                created: "2026-03-01T00:00:00.000+0000",',
             '                body: ($body | fromjson) }]',
@@ -304,6 +305,117 @@ const acliStateFake = (path: string) => {
             '    exit ${TK_ACLI_COMMENT_EXIT:-0}',
             'fi',
             'echo "fake acli: unexpected call: $*" >&2',
+            'exit 99',
+            '',
+        ].join('\n'),
+        { mode: 0o755 }
+    );
+};
+
+/** A stateful fake `linear`: the state file at TK_LINEAR_STATE is a full Linear answer. `auth whoami`
+ * exits TK_LINEAR_WHOAMI; an `api` call carrying `commentCreate` appends its `--variable body=@<file>`
+ * as a comment (skipped when TK_LINEAR_COMMENT_EXIT is non-zero or TK_LINEAR_COMMENT_SILENT is set),
+ * prints TK_LINEAR_MUTATE and exits TK_LINEAR_COMMENT_EXIT; every other `api` call prints the state,
+ * or TK_LINEAR_API verbatim when set (TK_LINEAR_CURSOR once the call carries a cursor variable), and
+ * exits TK_LINEAR_API_EXIT. Every api call is logged to TK_LINEAR_LOG. */
+const linearStateFake = (path: string) => {
+    writeFileSync(
+        join(path, 'linear'),
+        [
+            '#!/bin/sh',
+            '[ "$1" = auth ] && [ "$2" = whoami ] && exit ${TK_LINEAR_WHOAMI:-0}',
+            'if [ "$1" = api ]; then',
+            '    echo "$*" >> "$TK_LINEAR_LOG"',
+            '    case "$*" in',
+            '    *commentCreate*)',
+            '        file=',
+            '        for a in "$@"; do',
+            '            case "$a" in body=@*) file="${a#body=@}" ;; esac',
+            '        done',
+            '        if [ "${TK_LINEAR_COMMENT_EXIT:-0}" -eq 0 ] && [ -z "${TK_LINEAR_COMMENT_SILENT:-}" ] && [ -n "$file" ]; then',
+            '            tmp="$(mktemp)"',
+            '            jq --rawfile b "$file" \'.data.issue.comments.nodes += [{body: $b, createdAt: "2026-04-01T00:00:00.000Z", user: {name: "poster"}, url: "https://linear.app/example/issue/ABC-1#comment-\\((.data.issue.comments.nodes | length) + 1)"}]\' "$TK_LINEAR_STATE" > "$tmp" && mv "$tmp" "$TK_LINEAR_STATE"',
+            '            rm -f "$tmp"',
+            '        fi',
+            '        m="${TK_LINEAR_MUTATE:-}"',
+            '        [ -n "$m" ] || m=\'{"data":{"commentCreate":{"success":true}}}\'',
+            '        printf \'%s\' "$m"',
+            '        exit ${TK_LINEAR_COMMENT_EXIT:-0}',
+            '        ;;',
+            '    *"cursor="*)',
+            '        if [ -n "${TK_LINEAR_CURSOR+Y}" ]; then printf \'%s\' "$TK_LINEAR_CURSOR"; else jq -c . "$TK_LINEAR_STATE"; fi',
+            '        ;;',
+            '    *)',
+            '        if [ -n "${TK_LINEAR_API+Y}" ]; then printf \'%s\' "$TK_LINEAR_API"; else jq -c . "$TK_LINEAR_STATE"; fi',
+            '        ;;',
+            '    esac',
+            '    exit ${TK_LINEAR_API_EXIT:-0}',
+            'fi',
+            'echo "fake linear: unexpected call: $*" >&2',
+            'exit 99',
+            '',
+        ].join('\n'),
+        { mode: 0o755 }
+    );
+};
+
+/** A stateful fake `gh`: auth status exits TK_GH_AUTH; issue view prints the JSON state at
+ * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
+ * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
+ * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
+ * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
+ * an issue call; it is never interesting). */
+const ghStateFake = (path: string) => {
+    writeFileSync(
+        join(path, 'gh'),
+        [
+            '#!/bin/sh',
+            'if [ "$1 $2" = "auth status" ]; then',
+            '    exit ${TK_GH_AUTH:-0}',
+            'fi',
+            'echo "$*" >> "$TK_GH_LOG"',
+            'if [ "$1 $2" = "issue view" ]; then',
+            '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
+            '        printf \'%s\' "$TK_GH_VIEW_RAW"',
+            '        exit ${TK_GH_VIEW_EXIT:-0}',
+            '    fi',
+            '    jq -c \'.\' "$TK_GH_STATE"',
+            '    exit ${TK_GH_VIEW_EXIT:-0}',
+            'fi',
+            'prev=',
+            'title=',
+            'file=',
+            'for a in "$@"; do',
+            '    [ "$prev" = "--title" ] && title=$a',
+            '    [ "$prev" = "--body-file" ] && file=$a',
+            '    prev=$a',
+            'done',
+            'if [ "$1 $2" = "issue create" ]; then',
+            '    if [ "${TK_GH_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
+            '        tmp="$(mktemp)"',
+            '        jq --arg t "$title" --rawfile b "$file" \'.title = $t | .body = $b | .number = (.number // 7) | .url = (.url // "https://github.com/example/repo/issues/7")\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+            '        rm -f "$tmp"',
+            '    fi',
+            '    printf \'%s\\n\' "${TK_GH_CREATE_OUT:-https://github.com/example/repo/issues/7}"',
+            '    exit ${TK_GH_CREATE_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2" = "issue comment" ]; then',
+            '    if [ "${TK_GH_COMMENT_EXIT:-0}" -eq 0 ] && [ -z "${TK_GH_COMMENT_SILENT:-}" ] && [ -n "$file" ]; then',
+            '        tmp="$(mktemp)"',
+            '        jq --rawfile b "$file" \'.comments = ((.comments // []) + [{author: {login: "preserver"}, createdAt: "2026-01-01T00:00:00.000Z", body: $b, url: "\\(.url)#issuecomment-\\((.comments // []) | length + 1)"}])\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+            '        rm -f "$tmp"',
+            '    fi',
+            '    exit ${TK_GH_COMMENT_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2" = "issue edit" ]; then',
+            '    if [ "${TK_GH_EDIT_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
+            '        tmp="$(mktemp)"',
+            '        jq --arg t "$title" --rawfile b "$file" --arg d "${TK_GH_EDIT_DELTA:-}" \'.body = ($b + $d) | .title = (if $t == "" then .title else $t end)\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
+            '        rm -f "$tmp"',
+            '    fi',
+            '    exit ${TK_GH_EDIT_EXIT:-0}',
+            'fi',
+            'echo "fake gh: unexpected call: $*" >&2',
             'exit 99',
             '',
         ].join('\n'),
@@ -879,6 +991,7 @@ describe('linear fetch.sh', () => {
             author: 'First',
             createdAt: '2026-02-01T10:00:00.000Z',
             body: 'first',
+            url: '',
         });
         expect(issue.url).toBe('https://linear.app/example/issue/eng-12/notes-list-returns-500');
         expect(issue.extra).toEqual({ team: 'ENG', branchName: 'eng-12-notes-list-returns-500' });
@@ -1058,8 +1171,8 @@ describe('github fetch.sh', () => {
         expect(issue.children).toEqual([]);
         // Oldest first, and the author flattened to the login.
         expect(issue.comments).toEqual([
-            { author: 'first', createdAt: '2026-02-01T10:00:00.000Z', body: 'first' },
-            { author: 'second', createdAt: '2026-02-02T10:00:00.000Z', body: 'second' },
+            { author: 'first', createdAt: '2026-02-01T10:00:00.000Z', body: 'first', url: '' },
+            { author: 'second', createdAt: '2026-02-02T10:00:00.000Z', body: 'second', url: '' },
         ]);
         expect(issue.url).toBe('https://github.com/example/repo/issues/12');
         expect(issue.extra).toEqual({});
@@ -1421,8 +1534,8 @@ describe('jira fetch.sh', () => {
         ]);
         // Oldest first, whatever order the tracker answered.
         expect(issue.comments).toEqual([
-            { author: 'Ada', createdAt: '2026-02-01T10:00:00.000+0000', body: 'first' },
-            { author: 'Bob', createdAt: '2026-02-02T10:00:00.000+0000', body: 'second' },
+            { author: 'Ada', createdAt: '2026-02-01T10:00:00.000+0000', body: 'first', url: '' },
+            { author: 'Bob', createdAt: '2026-02-02T10:00:00.000+0000', body: 'second', url: '' },
         ]);
         expect(issue.url).toBe('https://example.atlassian.net/browse/ABC-12');
         expect(issue.extra).toEqual({ type: 'Bug' });
@@ -1563,6 +1676,7 @@ describe('jira fetch.sh', () => {
                 author: 'Bob',
                 createdAt: '2026-02-03T10:00:00.000+0000',
                 body: 'https://example.test/board\n\nhttps://example.test/frame\n\n[attachment]',
+                url: '',
             },
         ]);
     });
@@ -2610,70 +2724,6 @@ describe('github publish.sh', () => {
     const stateOf = (file: string): GhState => JSON.parse(readFileSync(file, 'utf8')) as GhState;
     const calls = (log: string) => readFileSync(log, 'utf8').split('\n').filter(Boolean);
 
-    /** A stateful fake `gh`: auth status exits TK_GH_AUTH; issue view prints the JSON state at
-     * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
-     * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
-     * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
-     * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
-     * an issue call; it is never interesting). */
-    const ghStateFake = (path: string) => {
-        writeFileSync(
-            join(path, 'gh'),
-            [
-                '#!/bin/sh',
-                'if [ "$1 $2" = "auth status" ]; then',
-                '    exit ${TK_GH_AUTH:-0}',
-                'fi',
-                'echo "$*" >> "$TK_GH_LOG"',
-                'if [ "$1 $2" = "issue view" ]; then',
-                '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
-                '        printf \'%s\' "$TK_GH_VIEW_RAW"',
-                '        exit ${TK_GH_VIEW_EXIT:-0}',
-                '    fi',
-                '    jq -c \'.\' "$TK_GH_STATE"',
-                '    exit ${TK_GH_VIEW_EXIT:-0}',
-                'fi',
-                'prev=',
-                'title=',
-                'file=',
-                'for a in "$@"; do',
-                '    [ "$prev" = "--title" ] && title=$a',
-                '    [ "$prev" = "--body-file" ] && file=$a',
-                '    prev=$a',
-                'done',
-                'if [ "$1 $2" = "issue create" ]; then',
-                '    if [ "${TK_GH_CREATE_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
-                '        tmp="$(mktemp)"',
-                '        jq --arg t "$title" --rawfile b "$file" \'.title = $t | .body = $b | .number = (.number // 7) | .url = (.url // "https://github.com/example/repo/issues/7")\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
-                '        rm -f "$tmp"',
-                '    fi',
-                '    printf \'%s\\n\' "${TK_GH_CREATE_OUT:-https://github.com/example/repo/issues/7}"',
-                '    exit ${TK_GH_CREATE_EXIT:-0}',
-                'fi',
-                'if [ "$1 $2" = "issue comment" ]; then',
-                '    if [ "${TK_GH_COMMENT_EXIT:-0}" -eq 0 ] && [ -z "${TK_GH_COMMENT_SILENT:-}" ] && [ -n "$file" ]; then',
-                '        tmp="$(mktemp)"',
-                '        jq --rawfile b "$file" \'.comments = ((.comments // []) + [{author: {login: "preserver"}, createdAt: "2026-01-01T00:00:00.000Z", body: $b}])\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
-                '        rm -f "$tmp"',
-                '    fi',
-                '    exit ${TK_GH_COMMENT_EXIT:-0}',
-                'fi',
-                'if [ "$1 $2" = "issue edit" ]; then',
-                '    if [ "${TK_GH_EDIT_EXIT:-0}" -eq 0 ] && [ -n "$file" ]; then',
-                '        tmp="$(mktemp)"',
-                '        jq --arg t "$title" --rawfile b "$file" --arg d "${TK_GH_EDIT_DELTA:-}" \'.body = ($b + $d) | .title = (if $t == "" then .title else $t end)\' "$TK_GH_STATE" >"$tmp" && mv "$tmp" "$TK_GH_STATE"',
-                '        rm -f "$tmp"',
-                '    fi',
-                '    exit ${TK_GH_EDIT_EXIT:-0}',
-                'fi',
-                'echo "fake gh: unexpected call: $*" >&2',
-                'exit 99',
-                '',
-            ].join('\n'),
-            { mode: 0o755 }
-        );
-    };
-
     const workspace = (state: unknown, vars: Record<string, string> = {}) => {
         const dir = scratch();
         const binDir = bin(['sh', 'head', 'grep', 'tr', 'jq', 'mktemp', 'rm', 'mv']);
@@ -2898,6 +2948,632 @@ describe('github publish.sh', () => {
         expect(out.stdout).toContain('REF=#7');
         // The URL is handed to every gh call exactly as it arrived, never rebuilt from #n.
         for (const call of calls(ws.log)) expect(call.split(' ')[2], call).toBe(url);
+    });
+});
+
+describe('jira adf.mjs comment', () => {
+    const ADF = join(TRACKERS, 'jira', 'adf.mjs');
+    const convert = (text: string, mode = 'comment') => {
+        const file = join(scratch(), 'comment.md');
+        writeFileSync(file, text);
+        return spawnSync('node', [ADF, mode, file], { encoding: 'utf8' });
+    };
+
+    it('turns blank-line paragraphs and single newlines into paragraphs and hard breaks', () => {
+        const out = convert('one\ntwo\n\nthree\n');
+        expect(out.status, out.stderr).toBe(0);
+        const doc = JSON.parse(out.stdout) as { type: string; version: number; content: Array<{ type: string }> };
+        expect(doc.type).toBe('doc');
+        expect(doc.version).toBe(1);
+        expect(doc.content).toHaveLength(2);
+        expect(doc.content[0]).toEqual(adfParagraph(adfText('one'), { type: 'hardBreak' }, adfText('two')));
+        expect(doc.content[1]).toEqual(adfParagraph(adfText('three')));
+    });
+
+    it('round-trips through text mode, keeping the marker line verbatim', () => {
+        const out = convert('Deployed.\n\n<!-- dt-comment:1-2 -->\n');
+        expect(out.status, out.stderr).toBe(0);
+        const back = spawnSync('node', [ADF, 'text'], { input: out.stdout, encoding: 'utf8' });
+        expect(back.status, back.stderr).toBe(0);
+        expect(back.stdout).toContain('<!-- dt-comment:1-2 -->');
+    });
+
+    it('exits 2 on a missing file', () => {
+        const out = spawnSync('node', [ADF, 'comment', join(scratch(), 'absent.md')], { encoding: 'utf8' });
+        expect(out.status).toBe(2);
+        expect(out.stderr).toContain('usage: node adf.mjs');
+    });
+});
+
+describe('fetch.sh carries each comment url', () => {
+    it('github copies the comment url', () => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq']);
+        ghFake(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const view = JSON.stringify({
+            ...JSON.parse(ghIssue('OPEN')),
+            comments: [
+                {
+                    author: { login: 'a' },
+                    createdAt: '2026-02-01T10:00:00.000Z',
+                    body: 'x',
+                    url: 'https://github.com/example/repo/issues/12#issuecomment-1',
+                },
+            ],
+        });
+        const vars = env(binDir, { TK_GH_VIEW: view, TK_GH_LOG: join(dir, 'gh.log') });
+        const res = run(join(TRACKERS, 'github', 'fetch.sh'), ['12', out], vars);
+        expect(res.status, res.stderr).toBe(0);
+        const issue = JSON.parse(readFileSync(join(out, 'issue-12.json'), 'utf8'));
+        expect(issue.comments[0].url).toBe('https://github.com/example/repo/issues/12#issuecomment-1');
+    });
+
+    it('linear copies the node url and asks for it on every comments page', () => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        linearFake(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const page1 = JSON.parse(LINEAR_MORE_PAGES);
+        page1.data.issue.comments.nodes[0].url = 'https://linear.app/example/issue/ENG-12#comment-a';
+        const page2 = JSON.parse(LINEAR_COMMENT_PAGE_2);
+        page2.data.issue.comments.nodes[0].url = 'https://linear.app/example/issue/ENG-12#comment-b';
+        const log = join(dir, 'linear.log');
+        const vars = env(binDir, {
+            TK_LINEAR_API: JSON.stringify(page1),
+            TK_LINEAR_CURSOR: JSON.stringify(page2),
+            TK_LINEAR_LOG: log,
+        });
+        const res = run(join(TRACKERS, 'linear', 'fetch.sh'), ['ENG-12', out], vars);
+        expect(res.status, res.stderr).toBe(0);
+        const issue = JSON.parse(readFileSync(join(out, 'issue-eng-12.json'), 'utf8'));
+        expect(issue.comments.map((comment: { url: string }) => comment.url)).toContain(
+            'https://linear.app/example/issue/ENG-12#comment-a'
+        );
+        expect(issue.comments.map((comment: { url: string }) => comment.url)).toContain(
+            'https://linear.app/example/issue/ENG-12#comment-b'
+        );
+        const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+        const first = calls.find((call) => !call.includes('cursor='));
+        const next = calls.find((call) => call.includes('cursor='));
+        expect(first).toMatch(/comments\(first: 100\) \{ nodes \{[^}]*\burl\b/);
+        expect(next).toMatch(/comments\(first: 100, after: \$cursor\) \{ nodes \{[^}]*\burl\b/);
+    });
+
+    it('jira builds a focusedCommentId url from the comment id, and leaves it empty without one', () => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq', 'node']);
+        acliFake(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const issue = JSON.parse(jiraIssue({ parent: null }));
+        issue.fields.comment.comments[0].id = '10001';
+        const vars = env(binDir, {
+            TK_ACLI_SITE: 'example.atlassian.net',
+            TK_ACLI_LOG: join(dir, 'acli.log'),
+            TK_ACLI_VIEW_ABC_12: JSON.stringify(issue),
+        });
+        const res = run(join(TRACKERS, 'jira', 'fetch.sh'), ['ABC-12', out], vars);
+        expect(res.status, res.stderr).toBe(0);
+        const file = JSON.parse(readFileSync(join(out, 'issue-abc-12.json'), 'utf8'));
+        const byBody = Object.fromEntries(file.comments.map((c: { body: string; url: string }) => [c.body, c.url]));
+        expect(byBody.second).toBe('https://example.atlassian.net/browse/ABC-12?focusedCommentId=10001');
+        expect(byBody.first).toBe('');
+    });
+});
+
+describe('linear fetch.sh pagination metadata', () => {
+    const FETCH = join(TRACKERS, 'linear', 'fetch.sh');
+    const attempt = (mutate: (issue: any) => void, cursor?: string) => {
+        const dir = scratch();
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        linearFake(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const answer = JSON.parse(LINEAR_ISSUE);
+        mutate(answer.data.issue);
+        const vars = env(binDir, {
+            TK_LINEAR_API: JSON.stringify(answer),
+            TK_LINEAR_LOG: join(dir, 'linear.log'),
+            ...(cursor === undefined ? {} : { TK_LINEAR_CURSOR: cursor }),
+        });
+        return run(FETCH, ['ENG-12', out], vars);
+    };
+
+    it.each<[string, (issue: any) => void]>([
+        ['a comments pageInfo that is missing', (issue) => delete issue.comments.pageInfo],
+        ['a comments hasNextPage that is null', (issue) => (issue.comments.pageInfo.hasNextPage = null)],
+        ['a comments hasNextPage that is missing', (issue) => delete issue.comments.pageInfo.hasNextPage],
+        ['a children pageInfo that is missing', (issue) => delete issue.children.pageInfo],
+        ['a children hasNextPage that is not a boolean', (issue) => (issue.children.pageInfo.hasNextPage = 'no')],
+    ])('exits 5 on %s', (_label, mutate) => {
+        const out = attempt(mutate);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('pagination');
+    });
+
+    it('exits 5 when a later page hides its pagination metadata', () => {
+        const page2 = JSON.parse(LINEAR_COMMENT_PAGE_2);
+        delete page2.data.issue.comments.pageInfo;
+        const out = run(
+            FETCH,
+            [
+                'ENG-12',
+                (() => {
+                    const d = join(scratch(), 'out');
+                    mkdirSync(d);
+                    return d;
+                })(),
+            ],
+            (() => {
+                const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+                linearFake(binDir);
+                return env(binDir, {
+                    TK_LINEAR_API: LINEAR_MORE_PAGES,
+                    TK_LINEAR_CURSOR: JSON.stringify(page2),
+                    TK_LINEAR_LOG: join(scratch(), 'linear.log'),
+                });
+            })()
+        );
+        expect(out.status, out.stderr).toBe(5);
+    });
+});
+
+/** What one tracker contributes to the shared comment.sh cases. */
+interface CommentAdapter {
+    name: string;
+    script: string;
+    ref: string;
+    /** The REF token fetch.sh prints for `ref`: the marker hashes it, so a URL and a bare key agree. */
+    markerRef: string;
+    /** Comments the state holds before the first post. */
+    initial: number;
+    bins: string[];
+    /** Installs the fake CLI and returns the workspace's env vars, state file and log. */
+    make: (
+        binDir: string,
+        dir: string,
+        vars: Record<string, string>,
+        mutate?: (state: any) => void
+    ) => { vars: NodeJS.ProcessEnv; state: string; log: string };
+    /** The last line of each comment in the state (jira: the last paragraph's text). */
+    lastLines: (stateFile: string) => string[];
+    /** The URL of the n-th comment (1-based) in the state. */
+    urlOf: (n: number) => string;
+    post: string;
+    missingCli: string;
+    loggedOut: Record<string, string>;
+    readFailures: Array<{ label: string; vars?: Record<string, string>; mutate?: (state: any) => void }>;
+    silent: Record<string, string>;
+    postFails: Record<string, string>;
+    notFound: Record<string, string>;
+}
+
+const hostMarker = (ref: string, body: string, key?: string) => {
+    const file = join(scratch(), 'm.txt');
+    writeFileSync(file, body);
+    const script =
+        key === undefined
+            ? `{ printf '%s\\n' "$1"; cat "$2"; } | cksum`
+            : `{ printf '%s\\n' "$1"; printf 'key:%s' "$3"; } | cksum`;
+    const sum = spawnSync('sh', ['-c', script, 'sh', ref, file, key ?? ''], { encoding: 'utf8' }).stdout.trim();
+    const [crc, len] = sum.split(/\s+/);
+    return `<!-- dt-comment:${crc}-${len} -->`;
+};
+
+const COMMENT_BODY = 'Deployed the fix.\nSee the PR.\n';
+const commentCalls = (log: string, needle: string) =>
+    existsSync(log)
+        ? readFileSync(log, 'utf8')
+              .split('\n')
+              .filter((call) => call.includes(needle))
+        : [];
+
+const commentSuite = (a: CommentAdapter) => {
+    const workspace = (vars: Record<string, string> = {}, mutate?: (state: any) => void, omit: string[] = []) => {
+        const dir = scratch();
+        const binDir = bin(a.bins.filter((name) => !omit.includes(name)));
+        const made = a.make(binDir, dir, vars, mutate);
+        // The fake CLI is installed by make; omitting it makes the tool genuinely absent.
+        if (omit.includes(a.missingCli)) rmSync(join(binDir, a.missingCli));
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        return { ...made, body, dir };
+    };
+    const comment = (ws: ReturnType<typeof workspace>, ...extra: string[]) =>
+        run(a.script, [a.ref, ws.body, ...extra], ws.vars);
+    const urlLine = (stdout: string) => stdout.split('\n').find((line) => line.startsWith('URL='));
+
+    it("posts once on the first run and prints the new comment's URL", () => {
+        const ws = workspace();
+        const out = comment(ws);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe(`URL=${a.urlOf(a.initial + 1)}\n`);
+        const lines = a.lastLines(ws.state);
+        expect(lines).toHaveLength(a.initial + 1);
+        expect(lines[a.initial]).toBe(hostMarker(a.markerRef, COMMENT_BODY));
+        expect(commentCalls(ws.log, a.post)).toHaveLength(1);
+    });
+
+    it('finds its marker on a repeat and does not post again', () => {
+        const ws = workspace();
+        const first = comment(ws);
+        const second = comment(ws);
+        expect(first.status, first.stderr).toBe(0);
+        expect(second.status, second.stderr).toBe(0);
+        expect(second.stdout).toBe(first.stdout);
+        expect(a.lastLines(ws.state)).toHaveLength(a.initial + 1);
+        expect(commentCalls(ws.log, a.post)).toHaveLength(1);
+    });
+
+    it('stops on a failed thread read before any post', () => {
+        for (const failure of a.readFailures) {
+            const ws = workspace(failure.vars, failure.mutate);
+            const out = comment(ws);
+            expect(out.status, `${failure.label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, failure.label).not.toContain('URL=');
+            expect(commentCalls(ws.log, a.post), failure.label).toHaveLength(0);
+        }
+    });
+
+    it('posts a separate comment for --key', () => {
+        const ws = workspace();
+        const plain = comment(ws);
+        const keyed = comment(ws, '--key', 'other');
+        const again = comment(ws, '--key', 'other');
+        expect(plain.status, plain.stderr).toBe(0);
+        expect(keyed.status, keyed.stderr).toBe(0);
+        expect(again.status, again.stderr).toBe(0);
+        expect(keyed.stdout).toBe(`URL=${a.urlOf(a.initial + 2)}\n`);
+        expect(again.stdout).toBe(keyed.stdout);
+        const lines = a.lastLines(ws.state);
+        expect(lines).toHaveLength(a.initial + 2);
+        expect(lines[a.initial + 1]).toBe(hostMarker(a.markerRef, COMMENT_BODY, 'other'));
+        expect(commentCalls(ws.log, a.post)).toHaveLength(2);
+    });
+
+    it('exits 5 without a URL when the post is accepted but never reads back', () => {
+        const ws = workspace(a.silent);
+        const out = comment(ws);
+        expect(out.status, out.stderr).toBe(5);
+        expect(urlLine(out.stdout)).toBeUndefined();
+        expect(out.stderr).toContain('rerunning is safe');
+        expect(commentCalls(ws.log, a.post)).toHaveLength(1);
+    });
+
+    it('exits 5 when the post itself fails', () => {
+        const ws = workspace(a.postFails);
+        const out = comment(ws);
+        expect(out.status, out.stderr).toBe(5);
+        expect(urlLine(out.stdout)).toBeUndefined();
+        expect(out.stderr).toContain('rerunning is safe');
+    });
+
+    it('answers a confirmed missing issue with exit 3 and posts nothing', () => {
+        const ws = workspace(a.notFound);
+        const out = comment(ws);
+        expect(out.status, out.stderr).toBe(3);
+        expect(commentCalls(ws.log, a.post)).toHaveLength(0);
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        const path = bin(['sh', 'head']);
+        const dir = scratch();
+        const body = join(dir, 'body.md');
+        writeFileSync(body, 'text\n');
+        const empty = join(dir, 'empty.md');
+        writeFileSync(empty, '');
+        for (const [label, args] of [
+            ['no arguments', []],
+            ['a missing body file', [a.ref, join(dir, 'absent.md')]],
+            ['an empty body file', [a.ref, empty]],
+            ['--key without a value', [a.ref, body, '--key']],
+            ['--key with an empty value', [a.ref, body, '--key', '']],
+            ['an extra argument', [a.ref, body, '--key', 'k', 'extra']],
+            ['an unknown option', [a.ref, body, '--other', 'k']],
+        ] as Array<[string, string[]]>) {
+            const out = run(a.script, args, env(path));
+            expect(out.status, `${label}: ${out.stderr}`).toBe(2);
+            expect(out.stderr).toContain('usage: comment.sh');
+        }
+    });
+
+    it('exits 4 when the CLI is missing or not logged in, and when cksum is missing', () => {
+        for (const [label, ws] of [
+            ['the CLI missing', workspace({}, undefined, [a.missingCli])],
+            ['not logged in', workspace(a.loggedOut)],
+            ['cksum missing', workspace({}, undefined, ['cksum'])],
+        ] as Array<[string, ReturnType<typeof workspace>]>) {
+            const out = comment(ws);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(4);
+            expect(commentCalls(ws.log, a.post), label).toHaveLength(0);
+        }
+    });
+};
+
+const commentTools = ['sh', 'head', 'tr', 'jq', 'mktemp', 'rm', 'mv', 'cat', 'grep', 'sed', 'cksum'];
+
+describe('github comment.sh', () => {
+    const GH_URL = 'https://github.com/example/repo/issues/7';
+    commentSuite({
+        name: 'github',
+        script: join(TRACKERS, 'github', 'comment.sh'),
+        ref: '7',
+        markerRef: '#7',
+        initial: 0,
+        bins: commentTools,
+        make: (binDir, dir, vars, mutate) => {
+            ghStateFake(binDir);
+            const log = join(dir, 'gh.log');
+            const state = join(dir, 'state.json');
+            const issue = {
+                number: 7,
+                title: 'Example',
+                body: 'body',
+                labels: [],
+                comments: [],
+                state: 'OPEN',
+                url: GH_URL,
+            };
+            mutate?.(issue);
+            writeFileSync(state, JSON.stringify(issue));
+            return { log, state, vars: env(binDir, { TK_GH_LOG: log, TK_GH_STATE: state, ...vars }) };
+        },
+        lastLines: (file) =>
+            (JSON.parse(readFileSync(file, 'utf8')).comments as Array<{ body: string }>).map(
+                (c) => c.body.trimEnd().split('\n').pop() ?? ''
+            ),
+        urlOf: (n) => `${GH_URL}#issuecomment-${n}`,
+        post: 'issue comment',
+        missingCli: 'gh',
+        loggedOut: { TK_GH_AUTH: '1' },
+        readFailures: [
+            { label: 'a failed exit with garbage', vars: { TK_GH_VIEW_RAW: 'garbage', TK_GH_VIEW_EXIT: '1' } },
+            { label: 'a malformed answer', vars: { TK_GH_VIEW_RAW: '{"number":7}' } },
+            { label: 'an empty answer', vars: { TK_GH_VIEW_RAW: '' } },
+            { label: 'comments that are not an array', mutate: (s) => (s.comments = null) },
+            ...[
+                ['a null body', { body: null }],
+                ['a missing body', {}],
+                ['a numeric body', { body: 7 }],
+            ].map(([label, shape]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (s: any) =>
+                    (s.comments = [
+                        { author: { login: 'a' }, createdAt: '2026-01-01T00:00:00.000Z', ...(shape as object) },
+                    ]),
+            })),
+            { label: 'a comment that is null', mutate: (s) => (s.comments = [null]) },
+        ],
+        silent: { TK_GH_COMMENT_SILENT: '1' },
+        postFails: { TK_GH_COMMENT_EXIT: '1' },
+        notFound: { TK_GH_VIEW_RAW: 'Could not resolve to an issue', TK_GH_VIEW_EXIT: '1' },
+    });
+});
+
+describe('linear comment.sh', () => {
+    const REF = 'ENG-12';
+    const linearState = () => {
+        const answer = JSON.parse(LINEAR_ISSUE);
+        answer.data.issue.id = 'issue-uuid-1';
+        answer.data.issue.comments.nodes.forEach((node: { url?: string }, i: number) => {
+            node.url = `https://linear.app/example/issue/ABC-1#comment-${i + 1}`;
+        });
+        return answer;
+    };
+    const adapter: CommentAdapter = {
+        name: 'linear',
+        script: join(TRACKERS, 'linear', 'comment.sh'),
+        ref: REF,
+        markerRef: REF,
+        initial: 2,
+        bins: commentTools,
+        make: (binDir, dir, vars, mutate) => {
+            linearStateFake(binDir);
+            const log = join(dir, 'linear.log');
+            const state = join(dir, 'state.json');
+            const answer = linearState();
+            mutate?.(answer);
+            writeFileSync(state, JSON.stringify(answer));
+            return {
+                log,
+                state,
+                vars: env(binDir, { TK_LINEAR_LOG: log, TK_LINEAR_STATE: state, ...vars }),
+            };
+        },
+        // The fake appends in arrival order; the thread is sorted oldest first, so read the raw state.
+        lastLines: (file) =>
+            (JSON.parse(readFileSync(file, 'utf8')).data.issue.comments.nodes as Array<{ body: string }>).map(
+                (c) => c.body.trimEnd().split('\n').pop() ?? ''
+            ),
+        urlOf: (n) => `https://linear.app/example/issue/ABC-1#comment-${n}`,
+        post: 'commentCreate',
+        missingCli: 'linear',
+        loggedOut: { TK_LINEAR_WHOAMI: '1' },
+        readFailures: [
+            { label: 'a failed exit with garbage', vars: { TK_LINEAR_API: 'garbage', TK_LINEAR_API_EXIT: '1' } },
+            { label: 'a null issue', vars: { TK_LINEAR_API: '{"data":{"issue":null}}' } },
+            { label: 'an empty answer', vars: { TK_LINEAR_API: '' } },
+            { label: 'a missing comments pageInfo', mutate: (s) => delete s.data.issue.comments.pageInfo },
+            {
+                label: 'a null comments hasNextPage',
+                mutate: (s) => (s.data.issue.comments.pageInfo.hasNextPage = null),
+            },
+            {
+                label: 'a next page without a cursor',
+                mutate: (s) => (s.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: null }),
+            },
+            { label: 'a missing children pageInfo', mutate: (s) => delete s.data.issue.children.pageInfo },
+            ...[
+                ['a null body', { body: null }],
+                ['a missing body', {}],
+                ['a numeric body', { body: 7 }],
+            ].map(([label, shape]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (s: any) =>
+                    (s.data.issue.comments.nodes = [
+                        { createdAt: '2026-01-01T00:00:00.000Z', user: { name: 'a' }, url: 'u', ...(shape as object) },
+                    ]),
+            })),
+            { label: 'a comment that is null', mutate: (s) => (s.data.issue.comments.nodes = [null]) },
+        ],
+        silent: { TK_LINEAR_COMMENT_SILENT: '1' },
+        postFails: {
+            TK_LINEAR_COMMENT_EXIT: '1',
+            TK_LINEAR_MUTATE: '{"data":{"commentCreate":{"success":false}}}',
+        },
+        notFound: { TK_LINEAR_API: '{"errors":[{"message":"Entity not found"}]}' },
+    };
+    commentSuite(adapter);
+
+    it('finds a marker on a later comments page', () => {
+        const dir = scratch();
+        const binDir = bin(commentTools);
+        const made = adapter.make(binDir, dir, {}, (s) => {
+            s.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+        });
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        const page2 = JSON.parse(LINEAR_COMMENT_PAGE_2);
+        page2.data.issue.comments.nodes = [
+            {
+                body: `${COMMENT_BODY}\n${hostMarker(REF, COMMENT_BODY)}\n`,
+                createdAt: '2026-03-01T00:00:00.000Z',
+                user: { name: 'earlier' },
+                url: 'https://linear.app/example/issue/ABC-1#comment-late',
+            },
+        ];
+        page2.data.issue.comments.pageInfo = { hasNextPage: false, endCursor: null };
+        const vars = { ...made.vars, TK_LINEAR_CURSOR: JSON.stringify(page2) };
+        const out = run(adapter.script, [REF, body], vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('URL=https://linear.app/example/issue/ABC-1#comment-late\n');
+        expect(commentCalls(made.log, 'commentCreate')).toHaveLength(0);
+    });
+});
+
+describe('linear comment.sh later pages', () => {
+    it.each<[string, Record<string, unknown>]>([
+        ['a numeric body', { body: 7 }],
+        ['a null body', { body: null }],
+        ['no body', {}],
+    ])('stops before any post when a later page has a comment with %s', (_label, shape) => {
+        const dir = scratch();
+        const binDir = bin(commentTools);
+        linearStateFake(binDir);
+        const log = join(dir, 'linear.log');
+        const state = join(dir, 'state.json');
+        const answer = JSON.parse(LINEAR_ISSUE);
+        answer.data.issue.id = 'issue-uuid-1';
+        answer.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+        writeFileSync(state, JSON.stringify(answer));
+        const page2 = JSON.parse(LINEAR_COMMENT_PAGE_2);
+        page2.data.issue.comments.nodes = [
+            { createdAt: '2026-03-01T00:00:00.000Z', user: { name: 'a' }, url: 'u', ...shape },
+        ];
+        page2.data.issue.comments.pageInfo = { hasNextPage: false, endCursor: null };
+        const vars = env(binDir, {
+            TK_LINEAR_LOG: log,
+            TK_LINEAR_STATE: state,
+            TK_LINEAR_CURSOR: JSON.stringify(page2),
+        });
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(commentCalls(log, 'commentCreate')).toHaveLength(0);
+    });
+});
+
+describe('jira comment.sh', () => {
+    const REF = 'ABC-12';
+    const SITE = 'example.atlassian.net';
+    const adapter: CommentAdapter = {
+        name: 'jira',
+        script: join(TRACKERS, 'jira', 'comment.sh'),
+        ref: REF,
+        markerRef: REF,
+        initial: 2,
+        bins: [...commentTools, 'node'],
+        make: (binDir, dir, vars, mutate) => {
+            acliStateFake(binDir);
+            const log = join(dir, 'acli.log');
+            const state = join(dir, 'state.json');
+            const issue = JSON.parse(jiraIssue({ parent: null }));
+            // Comment ids, as Jira gives them, so every comment has a url.
+            issue.fields.comment.comments.forEach((c: { id?: string }, i: number) => {
+                c.id = String(i + 1);
+            });
+            const store = { next: 100, issues: { [REF]: issue } };
+            mutate?.(issue);
+            writeFileSync(state, JSON.stringify(store));
+            return {
+                log,
+                state,
+                vars: env(binDir, { TK_ACLI_SITE: SITE, TK_ACLI_LOG: log, TK_ACLI_STATE: state, ...vars }),
+            };
+        },
+        lastLines: (file) => {
+            const comments = JSON.parse(readFileSync(file, 'utf8')).issues[REF].fields.comment.comments as Array<{
+                body: { content: Array<{ content: Array<{ text?: string }> }> };
+            }>;
+            return comments.map((c) => {
+                const last = c.body.content[c.body.content.length - 1];
+                return (last?.content ?? []).map((n) => n.text ?? '').join('');
+            });
+        },
+        urlOf: (n) => `https://${SITE}/browse/${REF}?focusedCommentId=${n}`,
+        post: 'workitem comment create',
+        missingCli: 'acli',
+        loggedOut: { TK_ACLI_AUTH: '1' },
+        readFailures: [
+            { label: 'a failed exit with garbage', vars: { TK_ACLI_FAIL_KEY: REF, TK_ACLI_FAIL_OUT: 'boom' } },
+            {
+                label: 'a total larger than the returned comments',
+                mutate: (issue) => (issue.fields.comment.total = 5),
+            },
+            { label: 'a missing total', mutate: (issue) => delete issue.fields.comment.total },
+            { label: 'an empty answer', vars: { TK_ACLI_VIEW_EXIT: '0', TK_ACLI_FAIL_KEY: REF } },
+            ...[
+                ['an empty object body', {}],
+                ['a doc body without content', { type: 'doc', version: 1 }],
+                ['a body that is not a doc', { type: 'paragraph', content: [] }],
+                ['a string body', 'text'],
+                ['a null body', null],
+            ].map(([label, body]) => ({
+                label: `a comment with ${label as string}`,
+                mutate: (issue: any) => {
+                    issue.fields.comment.comments[0].body = body;
+                },
+            })),
+            { label: 'a comment that is null', mutate: (issue: any) => (issue.fields.comment.comments[0] = null) },
+        ],
+        silent: { TK_ACLI_COMMENT_SILENT: '1' },
+        postFails: { TK_ACLI_COMMENT_EXIT: '1' },
+        notFound: {
+            TK_ACLI_FAIL_KEY: REF,
+            TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+        },
+    };
+    commentSuite(adapter);
+
+    it("keeps the marker through Jira's ADF round trip", () => {
+        const dir = scratch();
+        const binDir = bin(adapter.bins);
+        const made = adapter.make(binDir, dir, {});
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        expect(run(adapter.script, [REF, body], made.vars).status).toBe(0);
+        // The stored ADF is what Jira keeps; the real converter reads it back with the marker intact.
+        const stored = JSON.parse(readFileSync(made.state, 'utf8')).issues[REF].fields.comment.comments.at(-1).body;
+        const back = spawnSync('node', [join(TRACKERS, 'jira', 'adf.mjs'), 'text'], {
+            input: JSON.stringify(stored),
+            encoding: 'utf8',
+        });
+        expect(back.stdout).toContain(hostMarker(REF, COMMENT_BODY));
+        expect(back.stdout).toContain('Deployed the fix.\nSee the PR.');
     });
 });
 

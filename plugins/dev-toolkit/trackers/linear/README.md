@@ -16,6 +16,16 @@ on GitHub; only the issue lives in Linear.
   the old description as a comment. It prints `REF=` and `URL=`. Exit 2 usage, 3 team/parent/issue
   not found by the answer's shape, 4 `linear`/`jq` missing or not logged in, 5 an unconfirmed
   answer.
+- **Comment**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/comment.sh <REF> <body-file> [--key K]`
+  posts the file's text on the issue at most once. The body gets a hidden marker line,
+  `<!-- dt-comment:<crc>-<len> -->`, from a hash of REF and the body (with `--key K`: of REF and K, so
+  the same key is the same comment and another key a new one); the thread is read first and a
+  comment holding the marker is reported, not posted again, and read back after the post. It prints `URL=`.
+  Exit 2 usage, 3 the issue confirmed not found, 4 `linear`/`jq` or `cksum`
+  missing or not logged in, 5
+  unconfirmed — a thread read that failed or was incomplete (nothing posted), or a post the
+  read-back did not show (it may have posted: rerun the same command, never post another way).
+  Two runs at the same moment can both post: there is no lock.
 - **Close line**: `Fixes <REF>` — Linear's GitHub integration closes the issue when the PR merges.
 - **File a follow-up**: write the body to `<scratchpad>/followup-<N>-<k>.md`, then
   `sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/followup.sh <REF> "<title>" <that file>`. It creates

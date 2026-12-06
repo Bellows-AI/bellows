@@ -15,11 +15,11 @@
 #   SPEC=yes|no               (yes: the body's first non-blank line is the plan-issue spec marker)
 #
 # FILE is one JSON object: ref, title, body, state (open|closed), rawState, labels (names), parent
-# ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body}],
+# ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body,url}],
 # oldest first), url, extra ({team, branchName}).
 #
 # Exit: 2 usage, 3 the issue does not exist, 4 linear/jq missing or not logged in, 5 unreadable or
-# malformed answer.
+# malformed answer (a connection whose pageInfo.hasNextPage is missing or not a boolean included).
 set -u
 
 usage() {
@@ -77,7 +77,7 @@ linear auth whoami --no-input >/dev/null 2>&1 || {
     exit 4
 }
 
-query='query($id: String!) { issue(id: $id) { identifier title description url branchName state { name type } team { key name } labels { nodes { name } } parent { identifier title description } children(first: 100) { nodes { identifier title state { type } } pageInfo { hasNextPage endCursor } } comments(first: 100) { nodes { body createdAt user { name } } pageInfo { hasNextPage endCursor } } } }'
+query='query($id: String!) { issue(id: $id) { identifier title description url branchName state { name type } team { key name } labels { nodes { name } } parent { identifier title description } children(first: 100) { nodes { identifier title state { type } } pageInfo { hasNextPage endCursor } } comments(first: 100) { nodes { body createdAt url user { name } } pageInfo { hasNextPage endCursor } } } }'
 raw="$(linear api --no-input --variable "id=$ref" "$query" 2>&1)"
 rc=$?
 
@@ -134,7 +134,7 @@ done
 page_query() {
     case "$1" in
         comments)
-            printf '%s' 'query($id: String!, $cursor: String!) { issue(id: $id) { comments(first: 100, after: $cursor) { nodes { body createdAt user { name } } pageInfo { hasNextPage endCursor } } } }'
+            printf '%s' 'query($id: String!, $cursor: String!) { issue(id: $id) { comments(first: 100, after: $cursor) { nodes { body createdAt url user { name } } pageInfo { hasNextPage endCursor } } } }'
             ;;
         children)
             printf '%s' 'query($id: String!, $cursor: String!) { issue(id: $id) { children(first: 100, after: $cursor) { nodes { identifier title state { type } } pageInfo { hasNextPage endCursor } } } }'
@@ -147,10 +147,20 @@ page_query() {
 # arrives malformed, or hides its cursor is exit 5 — and so is an answer with more than 20 pages,
 # which is malformed data, never a silently truncated read.
 PAGES_RESULT=
+# Pagination metadata is mandatory on every page: a missing or non-boolean hasNextPage cannot say
+# whether the connection is complete, and a truncated read taken for a whole thread would license
+# a caller's write. Args: the answer's JSON and the field name.
+require_page_info() {
+    [ "$(printf '%s' "$1" | jq -r ".data.issue.$2.pageInfo.hasNextPage | type" 2>/dev/null)" = boolean ] || {
+        echo "fetch: answer for $ref lacks the $2 pagination metadata" >&2
+        exit 5
+    }
+}
 pages_of() {
     p_field="$1"
     p_nodes="$2"
-    p_has_next="$(printf '%s' "$raw" | jq -r ".data.issue.$p_field.pageInfo.hasNextPage // false" 2>/dev/null)"
+    require_page_info "$raw" "$p_field"
+    p_has_next="$(printf '%s' "$raw" | jq -r ".data.issue.$p_field.pageInfo.hasNextPage" 2>/dev/null)"
     p_cursor="$(printf '%s' "$raw" | jq -r ".data.issue.$p_field.pageInfo.endCursor // empty" 2>/dev/null)"
     p_page=0
     while [ "$p_has_next" = true ]; do
@@ -183,9 +193,10 @@ pages_of() {
             echo "fetch: a $p_field page for $ref is malformed" >&2
             exit 5
         fi
+        require_page_info "$p_answer" "$p_field"
         p_more="$(printf '%s' "$p_answer" | jq -c ".data.issue.$p_field.nodes" 2>/dev/null)"
         p_nodes="$(printf '{"a":%s,"b":%s}' "$p_nodes" "$p_more" | jq -c '.a + .b')"
-        p_has_next="$(printf '%s' "$p_answer" | jq -r ".data.issue.$p_field.pageInfo.hasNextPage // false")"
+        p_has_next="$(printf '%s' "$p_answer" | jq -r ".data.issue.$p_field.pageInfo.hasNextPage")"
         p_cursor="$(printf '%s' "$p_answer" | jq -r ".data.issue.$p_field.pageInfo.endCursor // empty")"
     done
     PAGES_RESULT="$p_nodes"
@@ -193,6 +204,13 @@ pages_of() {
 
 pages_of comments "$(printf '%s' "$raw" | jq -c '.data.issue.comments.nodes')"
 comments="$PAGES_RESULT"
+# Every comment on every page must be an object with a string body: a comment whose text cannot be
+# read would otherwise read as "says nothing", and a caller searching the thread would trust its
+# absence.
+[ "$(printf '%s' "$comments" | jq -r '[.[] | select(type != "object" or (.body | type) != "string")] | length' 2>/dev/null)" = 0 ] || {
+    echo "fetch: answer for $ref carries a comment without a readable body" >&2
+    exit 5
+}
 pages_of children "$(printf '%s' "$raw" | jq -c '.data.issue.children.nodes')"
 children="$PAGES_RESULT"
 
@@ -216,7 +234,7 @@ printf '%s' "$raw" | jq \
     --argjson labels "$(printf '%s' "$raw" | jq -c '[.data.issue.labels.nodes[].name]')" \
     --argjson parent "$parent" \
     --argjson children "$(printf '%s' "$children" | jq -c 'map({ref: .identifier, title: .title, state: (if .state.type == "completed" or .state.type == "canceled" then "closed" else "open" end)})')" \
-    --argjson comments "$(printf '%s' "$comments" | jq -c 'map({author: (.user.name // ""), createdAt: .createdAt, body: .body}) | sort_by(.createdAt)')" \
+    --argjson comments "$(printf '%s' "$comments" | jq -c 'map({author: (.user.name // ""), createdAt: .createdAt, body: .body, url: (.url // "")}) | sort_by(.createdAt)')" \
     '{
         ref: $ref,
         title: .data.issue.title,

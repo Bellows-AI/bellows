@@ -257,6 +257,24 @@ describe('the dt plugin', () => {
             expect(text).toContain('acli jira auth login');
         });
 
+        it("the issue skill comments through each tracker's comment.sh, idempotent by default", () => {
+            const text = skill();
+            for (const tracker of ['github', 'linear', 'jira']) {
+                expect(text).toContain(`\${CLAUDE_PLUGIN_ROOT}/trackers/${tracker}/comment.sh`);
+            }
+            expect(text).toContain('## Comment');
+            expect(text).toContain('--key');
+            expect(text).toContain('posts at most once');
+            expect(text).toContain('Exit 5 is never "not posted"');
+        });
+
+        it("fix's Jira After-the-PR comment goes through comment.sh, so a retried run cannot post it twice", () => {
+            const readme = read(`${PLUGIN}/trackers/jira/README.md`);
+            const after = readme.slice(readme.indexOf('**After the PR**'));
+            expect(after).toContain('trackers/jira/comment.sh');
+            expect(after).not.toContain('acli jira workitem comment create');
+        });
+
         it('the issue skill does not steer the agent away from MCP servers or CLIs', () => {
             const text = skill();
             expect(text).not.toMatch(/MCP/i);

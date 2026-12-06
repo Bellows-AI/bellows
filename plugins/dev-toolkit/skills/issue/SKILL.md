@@ -35,6 +35,20 @@ It prints `REF=`, `STATE=` (`open` or `closed`), `RAW_STATE=` and `FILE=`. Read 
 - Answer the user's question from what was read: the body, the decisive comments, the state.
   Say which parts came from comments.
 
+## Comment
+
+To comment on an issue, write the text to `<scratchpad>/comment-<N>.md`, pick the tracker with
+`detect.sh <REF>`, then run the tracker's script:
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/comment.sh <REF> <that file>`,
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/comment.sh <REF> <that file>` or
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/comment.sh <REF> <that file>`. It prints `URL=` of the comment.
+
+- It posts at most once: the same issue and text is one comment however often it runs; `--key K`
+  names a different comment on purpose.
+- Exit 4 gives the login line, as in Read.
+- Exit 5 is never "not posted": it may have posted. Rerun the same command, which reads the
+  thread before it posts, and never post the text another way.
+
 ## When a script stops
 
 Every non-zero exit is a STOP: quote the script's stderr, which says what to fix, and
