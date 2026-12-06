@@ -20,15 +20,18 @@ case "$0" in
     */*) dir="${0%/*}" ;;
     *) dir=. ;;
 esac
+. "$dir/../json-read.sh"
 
 # Resolves the issue's id first, then posts through the GraphQL API, which reports success itself.
 post_comment() {
     pc_issue="$(linear api --no-input --variable "id=$1" 'query($id: String!) { issue(id: $id) { id } }' 2>/dev/null)" || return 1
-    pc_id="$(printf '%s' "$pc_issue" | jq -r 'if has("errors") then empty else .data.issue.id // empty end' 2>/dev/null)"
+    json_valid "$pc_issue" && [ "$(gql_errors "$pc_issue")" = none ] || return 1
+    pc_id="$(printf '%s' "$pc_issue" | jq -r 'if (.data.issue.id | type) == "string" then .data.issue.id else empty end' 2>/dev/null)"
     [ -n "$pc_id" ] || return 1
     pc_post="$(linear api --no-input --variable "issue=$pc_id" --variable "body=@$2" \
         'mutation($issue: String!, $body: String!) { commentCreate(input: { issueId: $issue, body: $body }) { success } }' 2>/dev/null)" || return 1
-    [ "$(printf '%s' "$pc_post" | jq -r 'if has("errors") then false else .data.commentCreate.success end' 2>/dev/null)" = true ]
+    json_valid "$pc_post" && [ "$(gql_errors "$pc_post")" = none ] || return 1
+    [ "$(printf '%s' "$pc_post" | jq -r '.data.commentCreate.success' 2>/dev/null)" = true ]
 }
 
 . "$dir/../comment-core.sh"

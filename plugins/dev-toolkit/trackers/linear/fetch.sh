@@ -18,9 +18,15 @@
 # ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body,url}],
 # oldest first), url, extra ({team, branchName}).
 #
-# Exit: 2 usage, 3 the issue does not exist, 4 linear/jq missing or not logged in, 5 unreadable or
+# Exit: 2 usage, 3 the issue does not exist, 4 linear/jq/rm missing or not logged in, 5 unreadable or
 # malformed answer (a connection whose pageInfo.hasNextPage is missing or not a boolean included).
 set -u
+
+case "$0" in
+    */*) tdir="${0%/*}" ;;
+    *) tdir=. ;;
+esac
+. "$tdir/../json-read.sh"
 
 usage() {
     echo 'usage: fetch.sh <KEY-or-URL> <out-dir>' >&2
@@ -66,7 +72,7 @@ case "$1" in
 esac
 [ -n "$ref" ] || usage
 
-for tool in linear jq; do
+for tool in linear jq rm; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "fetch: $tool not on PATH" >&2
         exit 4
@@ -78,22 +84,33 @@ linear auth whoami --no-input >/dev/null 2>&1 || {
 }
 
 query='query($id: String!) { issue(id: $id) { identifier title description url branchName state { name type } team { key name } labels { nodes { name } } parent { identifier title description } children(first: 100) { nodes { identifier title state { type } } pageInfo { hasNextPage endCursor } } comments(first: 100) { nodes { body createdAt url user { name } } pageInfo { hasNextPage endCursor } } } }'
-raw="$(linear api --no-input --variable "id=$ref" "$query" 2>&1)"
+# stderr goes to its own file in the out directory, removed on every exit. An answer that names the
+# issue as missing is a verdict about the issue: only a non-zero exit with the CLI's own message on
+# stderr, or a well-formed errors array in one valid document below. Everything else — a non-zero
+# exit, stdout that is not exactly one document, GraphQL errors, a bare null — is unreadable:
+# exit 5, never a silent empty read, whatever text the answer holds.
+errf="$out/.fetch-$$-err"
+trap 'rm -f "$errf"' EXIT
+raw="$(linear api --no-input --variable "id=$ref" "$query" 2>"$errf")"
 rc=$?
 
-# An answer that names the issue as missing is a verdict about the issue. Every other failed or
-# malformed answer — a non-zero exit, unparsable output, GraphQL errors, a bare null — is
-# unreadable: exit 5, never a silent empty read.
-if [ $rc -ne 0 ] || ! printf '%s' "$raw" | jq -e . >/dev/null 2>&1; then
-    if printf '%s' "$raw" | grep -qiE 'not found|could not find'; then
-        echo "fetch: issue not found: $ref" >&2
-        exit 3
-    fi
+if [ $rc -ne 0 ] && grep -qiE 'not found|could not find' "$errf"; then
+    echo "fetch: issue not found: $ref" >&2
+    exit 3
+fi
+if [ $rc -ne 0 ] || ! json_valid "$raw"; then
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
+    head -n 20 "$errf" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi
-if printf '%s' "$raw" | jq -e '.errors' >/dev/null 2>&1; then
+errs="$(gql_errors "$raw")"
+if [ "$errs" = bad ]; then
+    echo "fetch: malformed GraphQL errors in the answer for $ref:" >&2
+    printf '%s\n' "$raw" | head -n 20 >&2
+    exit 5
+fi
+if [ "$errs" = errors ]; then
     if printf '%s' "$raw" | jq -r '.errors[].message' 2>/dev/null | grep -qiE 'not found|could not find'; then
         echo "fetch: issue not found: $ref" >&2
         exit 3
@@ -175,12 +192,12 @@ pages_of() {
         fi
         p_answer="$(linear api --no-input --variable "id=$ref" --variable "cursor=$p_cursor" "$(page_query "$p_field")" 2>&1)"
         p_rc=$?
-        if [ $p_rc -ne 0 ] || ! printf '%s' "$p_answer" | jq -e . >/dev/null 2>&1; then
+        if [ $p_rc -ne 0 ] || ! json_valid "$p_answer"; then
             echo "fetch: no readable answer for $ref (a $p_field page, exit $p_rc):" >&2
             printf '%s\n' "$p_answer" | head -n 20 >&2
             exit 5
         fi
-        if printf '%s' "$p_answer" | jq -e '.errors' >/dev/null 2>&1; then
+        if [ "$(gql_errors "$p_answer")" != none ]; then
             # A page that arrives with GraphQL errors is a partial read at best: the nodes it
             # carries must not be merged into a successful answer. Never a not-found verdict —
             # page 1 already answered for the issue.

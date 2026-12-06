@@ -94,6 +94,7 @@ const linearFake = (path: string) => {
             '[ "$1" = auth ] && [ "$2" = whoami ] && exit ${TK_LINEAR_WHOAMI:-0}',
             'if [ "$1" = api ]; then',
             '    echo "$*" >> "$TK_LINEAR_LOG"',
+            '[ -z "${TK_LINEAR_ERR:-}" ] || printf \'%s\\n\' "$TK_LINEAR_ERR" >&2',
             '    case "$*" in',
             "    *'--variable cursor='*) printf '%s' \"$TK_LINEAR_CURSOR\" ;;",
             "    *'mutation('*) printf '%s' \"$TK_LINEAR_MUTATE\" ;;",
@@ -118,6 +119,7 @@ const ghFake = (path: string) => {
         [
             '#!/bin/sh',
             'echo "$*" >> "$TK_GH_LOG"',
+            '[ -z "${TK_GH_ERR:-}" ] || printf \'%s\\n\' "$TK_GH_ERR" >&2',
             'if [ "$1 $2" = "auth status" ]; then',
             '    exit ${TK_GH_AUTH:-0}',
             'fi',
@@ -128,6 +130,10 @@ const ghFake = (path: string) => {
             'if [ "$1 $2" = "issue create" ]; then',
             '    printf \'%s\' "$TK_GH_CREATE"',
             '    exit ${TK_GH_CREATE_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2" = "issue list" ]; then',
+            '    printf \'%s\' "$TK_GH_LIST"',
+            '    exit ${TK_GH_LIST_EXIT:-0}',
             'fi',
             'echo "fake gh: unexpected call: $*" >&2',
             'exit 99',
@@ -148,7 +154,8 @@ const acliFake = (path: string) => {
         join(path, 'acli'),
         [
             '#!/bin/sh',
-            'echo "$*" >> "$TK_ACLI_LOG"',
+            'printf \'%s\\n\' "$*" >> "$TK_ACLI_LOG"',
+            '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
             '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
@@ -168,6 +175,10 @@ const acliFake = (path: string) => {
             'fi',
             'if [ "$1 $2 $3 $4" = "jira workitem link create" ]; then',
             '    exit ${TK_ACLI_LINK_EXIT:-0}',
+            'fi',
+            'if [ "$1 $2 $3" = "jira workitem search" ]; then',
+            '    printf \'%s\' "$TK_ACLI_SEARCH"',
+            '    exit ${TK_ACLI_SEARCH_EXIT:-0}',
             'fi',
             'echo "fake acli: unexpected call: $*" >&2',
             'exit 99',
@@ -196,6 +207,7 @@ const acliStateFake = (path: string) => {
         [
             '#!/bin/sh',
             'echo "$*" >> "$TK_ACLI_LOG"',
+            '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
             '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
@@ -326,6 +338,7 @@ const linearStateFake = (path: string) => {
             '[ "$1" = auth ] && [ "$2" = whoami ] && exit ${TK_LINEAR_WHOAMI:-0}',
             'if [ "$1" = api ]; then',
             '    echo "$*" >> "$TK_LINEAR_LOG"',
+            '[ -z "${TK_LINEAR_ERR:-}" ] || printf \'%s\\n\' "$TK_LINEAR_ERR" >&2',
             '    case "$*" in',
             '    *commentCreate*)',
             '        file=',
@@ -341,6 +354,9 @@ const linearStateFake = (path: string) => {
             '        [ -n "$m" ] || m=\'{"data":{"commentCreate":{"success":true}}}\'',
             '        printf \'%s\' "$m"',
             '        exit ${TK_LINEAR_COMMENT_EXIT:-0}',
+            '        ;;',
+            "    *'issue(id: $id) { id } }'*)",
+            '        if [ -n "${TK_LINEAR_LOOKUP+Y}" ]; then printf \'%s\' "$TK_LINEAR_LOOKUP"; else jq -c . "$TK_LINEAR_STATE"; fi',
             '        ;;',
             '    *"cursor="*)',
             '        if [ -n "${TK_LINEAR_CURSOR+Y}" ]; then printf \'%s\' "$TK_LINEAR_CURSOR"; else jq -c . "$TK_LINEAR_STATE"; fi',
@@ -374,6 +390,7 @@ const ghStateFake = (path: string) => {
             '    exit ${TK_GH_AUTH:-0}',
             'fi',
             'echo "$*" >> "$TK_GH_LOG"',
+            '[ -z "${TK_GH_ERR:-}" ] || printf \'%s\\n\' "$TK_GH_ERR" >&2',
             'if [ "$1 $2" = "issue view" ]; then',
             '    if [ "${TK_GH_VIEW_RAW+Y}" = Y ]; then',
             '        printf \'%s\' "$TK_GH_VIEW_RAW"',
@@ -911,7 +928,7 @@ describe('linear fetch.sh', () => {
     const FETCH = join(TRACKERS, 'linear', 'fetch.sh');
     const workspace = (api: string, vars: Record<string, string> = {}) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'tr', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'tr', 'sed', 'jq', 'rm']);
         linearFake(binDir);
         const log = join(dir, 'linear.log');
         const out = join(dir, 'out');
@@ -1042,9 +1059,12 @@ describe('linear fetch.sh', () => {
 
     it.each([
         ['an errors answer naming the issue', '{"errors":[{"message":"Issue not found"}]}', '0'],
-        ['a failed call naming the issue', 'linear: could not find it', '1'],
+        ['a failed call naming the issue on stderr', '', '1'],
     ])('answers %s as not found, exit 3', (_label, api, apiExit) => {
-        const ws = workspace(api, { TK_LINEAR_API_EXIT: apiExit });
+        const ws = workspace(api, {
+            TK_LINEAR_API_EXIT: apiExit,
+            ...(apiExit === '1' ? { TK_LINEAR_ERR: 'linear: could not find it' } : {}),
+        });
         const out = run(FETCH, ['ENG-12', ws.out], ws.vars);
         expect(out.status, out.stderr).toBe(3);
         expect(out.stderr).toContain('not found');
@@ -1121,7 +1141,7 @@ describe('github fetch.sh', () => {
     const FETCH = join(TRACKERS, 'github', 'fetch.sh');
     const workspace = (view: string, vars: Record<string, string> = {}) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq', 'rm']);
         ghFake(binDir);
         const log = join(dir, 'gh.log');
         const out = join(dir, 'out');
@@ -1213,7 +1233,10 @@ describe('github fetch.sh', () => {
     });
 
     it('answers a confirmed missing issue with exit 3', () => {
-        const ws = workspace('gh: Could not resolve to an Issue with the number 99.', { TK_GH_VIEW_EXIT: '1' });
+        const ws = workspace('', {
+            TK_GH_VIEW_EXIT: '1',
+            TK_GH_ERR: 'gh: Could not resolve to an Issue with the number 99.',
+        });
         const out = run(FETCH, ['99', ws.out], ws.vars);
         expect(out.status, out.stderr).toBe(3);
         expect(out.stderr).toContain('not found');
@@ -1735,7 +1758,7 @@ describe('jira fetch.sh', () => {
             {},
             {
                 TK_ACLI_FAIL_KEY: 'ABC-12',
-                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
                 TK_ACLI_FAIL_EXIT: '1',
             }
         );
@@ -2298,7 +2321,7 @@ describe('jira publish.sh', () => {
             { next: 13, issues: {} },
             {
                 TK_ACLI_FAIL_KEY: 'ABC-7',
-                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
                 TK_ACLI_FAIL_EXIT: '1',
             }
         );
@@ -2988,7 +3011,7 @@ describe('jira adf.mjs comment', () => {
 describe('fetch.sh carries each comment url', () => {
     it('github copies the comment url', () => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq', 'rm']);
         ghFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3012,7 +3035,7 @@ describe('fetch.sh carries each comment url', () => {
 
     it('linear copies the node url and asks for it on every comments page', () => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
         linearFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3068,7 +3091,7 @@ describe('linear fetch.sh pagination metadata', () => {
     const FETCH = join(TRACKERS, 'linear', 'fetch.sh');
     const attempt = (mutate: (issue: any) => void, cursor?: string) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
         linearFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3108,7 +3131,7 @@ describe('linear fetch.sh pagination metadata', () => {
                 })(),
             ],
             (() => {
-                const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+                const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
                 linearFake(binDir);
                 return env(binDir, {
                     TK_LINEAR_API: LINEAR_MORE_PAGES,
@@ -3333,6 +3356,8 @@ describe('github comment.sh', () => {
             { label: 'a failed exit with garbage', vars: { TK_GH_VIEW_RAW: 'garbage', TK_GH_VIEW_EXIT: '1' } },
             { label: 'a malformed answer', vars: { TK_GH_VIEW_RAW: '{"number":7}' } },
             { label: 'an empty answer', vars: { TK_GH_VIEW_RAW: '' } },
+            { label: 'a whitespace-only answer', vars: { TK_GH_VIEW_RAW: ' \n' } },
+            { label: 'a multi-document answer', vars: { TK_GH_VIEW_RAW: `null\n${ghIssue('OPEN')}` } },
             { label: 'comments that are not an array', mutate: (s) => (s.comments = null) },
             ...[
                 ['a null body', { body: null }],
@@ -3349,7 +3374,7 @@ describe('github comment.sh', () => {
         ],
         silent: { TK_GH_COMMENT_SILENT: '1' },
         postFails: { TK_GH_COMMENT_EXIT: '1' },
-        notFound: { TK_GH_VIEW_RAW: 'Could not resolve to an issue', TK_GH_VIEW_EXIT: '1' },
+        notFound: { TK_GH_ERR: 'Could not resolve to an issue', TK_GH_VIEW_RAW: '', TK_GH_VIEW_EXIT: '1' },
     });
 });
 
@@ -3396,6 +3421,8 @@ describe('linear comment.sh', () => {
             { label: 'a failed exit with garbage', vars: { TK_LINEAR_API: 'garbage', TK_LINEAR_API_EXIT: '1' } },
             { label: 'a null issue', vars: { TK_LINEAR_API: '{"data":{"issue":null}}' } },
             { label: 'an empty answer', vars: { TK_LINEAR_API: '' } },
+            { label: 'a whitespace-only answer', vars: { TK_LINEAR_API: ' \n' } },
+            { label: 'a multi-document answer', vars: { TK_LINEAR_API: `null\n${LINEAR_ISSUE}` } },
             { label: 'a missing comments pageInfo', mutate: (s) => delete s.data.issue.comments.pageInfo },
             {
                 label: 'a null comments hasNextPage',
@@ -3536,6 +3563,14 @@ describe('jira comment.sh', () => {
             },
             { label: 'a missing total', mutate: (issue) => delete issue.fields.comment.total },
             { label: 'an empty answer', vars: { TK_ACLI_VIEW_EXIT: '0', TK_ACLI_FAIL_KEY: REF } },
+            {
+                label: 'a whitespace-only answer',
+                vars: { TK_ACLI_FAIL_KEY: REF, TK_ACLI_FAIL_OUT: ' \n', TK_ACLI_FAIL_EXIT: '0' },
+            },
+            {
+                label: 'a multi-document answer',
+                vars: { TK_ACLI_FAIL_KEY: REF, TK_ACLI_FAIL_OUT: `null\n${jiraIssue()}`, TK_ACLI_FAIL_EXIT: '0' },
+            },
             ...[
                 ['an empty object body', {}],
                 ['a doc body without content', { type: 'doc', version: 1 }],
@@ -3554,7 +3589,7 @@ describe('jira comment.sh', () => {
         postFails: { TK_ACLI_COMMENT_EXIT: '1' },
         notFound: {
             TK_ACLI_FAIL_KEY: REF,
-            TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+            TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
         },
     };
     commentSuite(adapter);
@@ -3574,6 +3609,698 @@ describe('jira comment.sh', () => {
         });
         expect(back.stdout).toContain(hostMarker(REF, COMMENT_BODY));
         expect(back.stdout).toContain('Deployed the fix.\nSee the PR.');
+    });
+});
+
+const SEARCH_TOOLS = ['sh', 'head', 'tr', 'jq', 'sed', 'grep'];
+
+/** The usage refusals every search.sh shares: exit 2 with a usage line, before any tool check. */
+const searchUsageCases = (script: string, filter: string[]) => {
+    const bare = () => env(bin(['sh', 'head']));
+    const cases: Record<string, string[]> = {
+        'no filter': [],
+        'only --limit': ['--limit', '5'],
+        'an unknown flag': [...filter, '--nope', 'x'],
+        'a repeated flag': [...filter, ...filter],
+        'a missing value': ['--text'],
+        'an empty value': ['--text', ''],
+        '--limit 0': [...filter, '--limit', '0'],
+        '--limit 101': [...filter, '--limit', '101'],
+        '--limit x': [...filter, '--limit', 'x'],
+        'a positional argument': [...filter, 'stray'],
+    };
+    for (const [name, args] of Object.entries(cases)) {
+        const out = run(script, args, bare());
+        expect(out.status, `${name}: ${out.stderr}`).toBe(2);
+        expect(out.stderr, name).toContain('usage: search.sh');
+        expect(out.stdout, name).toBe('');
+    }
+};
+
+const logged = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8') : '');
+
+describe('github search.sh', () => {
+    const SEARCH = join(TRACKERS, 'github', 'search.sh');
+    const workspace = (list: string, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(SEARCH_TOOLS);
+        ghFake(binDir);
+        const log = join(dir, 'gh.log');
+        return { log, binDir, vars: env(binDir, { TK_GH_LIST: list, TK_GH_LOG: log, ...vars }) };
+    };
+    const hit = (extra: Record<string, unknown> = {}) => ({
+        number: 7,
+        title: 'Notes list returns 500',
+        state: 'OPEN',
+        url: 'https://github.com/example/repo/issues/7',
+        ...extra,
+    });
+
+    it('maps --state, --assignee me, --label and --text to gh issue list flags', () => {
+        const ws = workspace('[]');
+        const args = ['--state', 'open', '--assignee', 'me', '--label', 'Bug', '--text', 'words'];
+        const out = run(SEARCH, args, ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(logged(ws.log)).toContain(
+            'issue list --state open --assignee @me --label Bug --search words --json number,title,state,url --limit 50'
+        );
+    });
+
+    it('passes a login assignee and --limit through', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--assignee', 'someone', '--limit', '5'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(logged(ws.log)).toContain('--assignee someone');
+        expect(logged(ws.log)).toContain('--limit 5');
+    });
+
+    it('prints one normalized array', () => {
+        const ws = workspace(JSON.stringify([hit(), hit({ number: 8, state: 'CLOSED', title: 'Other' })]));
+        const out = run(SEARCH, ['--state', 'all'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([
+            {
+                ref: '#7',
+                title: 'Notes list returns 500',
+                state: 'open',
+                url: 'https://github.com/example/repo/issues/7',
+            },
+            { ref: '#8', title: 'Other', state: 'closed', url: 'https://github.com/example/repo/issues/7' },
+        ]);
+    });
+
+    it('prints [] with exit 0 only for a confirmed empty list', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--text', 'nothing'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([]);
+    });
+
+    it('never turns a failed or malformed read into []', () => {
+        const cases: Array<[string, string, Record<string, string>]> = [
+            ['a failed read', 'garbage', { TK_GH_LIST_EXIT: '1' }],
+            ['a failed read with a well-formed empty answer', '[]', { TK_GH_LIST_EXIT: '1' }],
+            ['an empty answer', '', {}],
+            ['an object', '{}', {}],
+            ['null', 'null', {}],
+            ['an entry without url', JSON.stringify([hit({ url: undefined })]), {}],
+            ['an entry whose state is a number', JSON.stringify([hit({ state: 3 })]), {}],
+            ['an entry without a number', JSON.stringify([hit({ number: undefined })]), {}],
+            ['an entry with an empty title', JSON.stringify([hit({ title: '' })]), {}],
+            ['one bad entry among good ones', JSON.stringify([hit(), hit({ title: null })]), {}],
+        ];
+        for (const [name, list, vars] of cases) {
+            const ws = workspace(list, vars);
+            const out = run(SEARCH, ['--text', 'x'], ws.vars);
+            expect(out.status, name).toBe(5);
+            expect(out.stdout, name).not.toBe('[]\n');
+            expect(out.stdout, name).toBe('');
+        }
+    });
+
+    it('refuses --team, --project and --jql, and a state other than open|closed|all, with exit 2 before gh runs', () => {
+        for (const args of [
+            ['--team', 'ENG'],
+            ['--project', 'P'],
+            ['--jql', 'x = 1'],
+            ['--state', 'In Progress'],
+            ['--text', 'x', '--team', 'ENG'],
+        ]) {
+            const ws = workspace('[]');
+            const out = run(SEARCH, args, ws.vars);
+            expect(out.status, args.join(' ')).toBe(2);
+            expect(out.stderr).toContain('github search cannot');
+            expect(logged(ws.log)).toBe('');
+        }
+    });
+
+    it('notes on stderr that more results may exist when the page is full', () => {
+        const ws = workspace(JSON.stringify([hit(), hit({ number: 8 })]));
+        const out = run(SEARCH, ['--state', 'open', '--limit', '2'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stderr).toContain('search: 2 results — the limit; there may be more');
+        const few = run(SEARCH, ['--state', 'open', '--limit', '3'], ws.vars);
+        expect(few.stderr).not.toContain('there may be more');
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        searchUsageCases(SEARCH, ['--state', 'open']);
+    });
+
+    it('exits 4 when gh is missing or not logged in', () => {
+        const missing = run(SEARCH, ['--state', 'open'], env(bin(SEARCH_TOOLS)));
+        expect(missing.status).toBe(4);
+        const ws = workspace('[]', { TK_GH_AUTH: '1' });
+        const out = run(SEARCH, ['--state', 'open'], ws.vars);
+        expect(out.status).toBe(4);
+        expect(out.stdout).toBe('');
+    });
+});
+
+describe('linear search.sh', () => {
+    const SEARCH = join(TRACKERS, 'linear', 'search.sh');
+    const workspace = (api: string, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(SEARCH_TOOLS);
+        linearFake(binDir);
+        const log = join(dir, 'linear.log');
+        return { log, binDir, vars: env(binDir, { TK_LINEAR_API: api, TK_LINEAR_LOG: log, ...vars }) };
+    };
+    const answer = (nodes: unknown) => JSON.stringify({ data: { issues: { nodes } } });
+    const node = (extra: Record<string, unknown> = {}) => ({
+        identifier: 'ENG-12',
+        title: 'Notes list returns 500',
+        url: 'https://linear.app/example/issue/ENG-12/notes-list',
+        state: { type: 'started' },
+        ...extra,
+    });
+
+    it('combines every filter with AND in one IssueFilter, values as string variables', () => {
+        const ws = workspace(answer([]));
+        const args = [
+            '--team',
+            'ENG',
+            '--state',
+            'Started',
+            '--assignee',
+            'me',
+            '--label',
+            'Bug',
+            '--project',
+            'Roadmap',
+            '--text',
+            '123',
+        ];
+        const out = run(SEARCH, args, ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const log = logged(ws.log);
+        for (const clause of [
+            'first: 50',
+            'team: { key: { eq: $team } }',
+            'state: { name: { eqIgnoreCase: $state } }',
+            'assignee: { isMe: { eq: true } }',
+            'labels: { name: { eqIgnoreCase: $label } }',
+            'project: { name: { eqIgnoreCase: $project } }',
+            'searchableContent: { contains: $text }',
+            'nodes { identifier title url state { type } }',
+        ])
+            expect(log, clause).toContain(clause);
+        // The values travel as one JSON object built by jq, so a numeric text stays a string.
+        expect(log).toContain('--variables-json');
+        expect(log).toContain('"team":"ENG"');
+        expect(log).toContain('"state":"Started"');
+        expect(log).toContain('"label":"Bug"');
+        expect(log).toContain('"text":"123"');
+        expect(log).not.toContain('--variable ');
+    });
+
+    it('filters by email for an assignee that is an address, and refuses anything else with exit 2', () => {
+        const ws = workspace(answer([]));
+        const ok = run(SEARCH, ['--assignee', 'someone@example.com'], ws.vars);
+        expect(ok.status, ok.stderr).toBe(0);
+        expect(logged(ws.log)).toContain('assignee: { email: { eq: $assignee } }');
+        expect(logged(ws.log)).toContain('"assignee":"someone@example.com"');
+        const bad = workspace(answer([]));
+        const out = run(SEARCH, ['--assignee', 'someone'], bad.vars);
+        expect(out.status).toBe(2);
+        expect(logged(bad.log)).toBe('');
+    });
+
+    it('normalizes completed and canceled to closed', () => {
+        const ws = workspace(
+            answer([
+                node(),
+                node({ identifier: 'ENG-13', state: { type: 'completed' } }),
+                node({ identifier: 'ENG-14', state: { type: 'canceled' } }),
+            ])
+        );
+        const out = run(SEARCH, ['--team', 'ENG'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const rows = JSON.parse(out.stdout) as Array<{ ref: string; state: string; url: string }>;
+        expect(rows.map((r) => [r.ref, r.state])).toEqual([
+            ['ENG-12', 'open'],
+            ['ENG-13', 'closed'],
+            ['ENG-14', 'closed'],
+        ]);
+        expect(rows[0]).toEqual({
+            ref: 'ENG-12',
+            title: 'Notes list returns 500',
+            state: 'open',
+            url: 'https://linear.app/example/issue/ENG-12/notes-list',
+        });
+    });
+
+    it('prints [] with exit 0 only for confirmed empty nodes', () => {
+        const ws = workspace(answer([]));
+        const out = run(SEARCH, ['--team', 'ENG'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([]);
+    });
+
+    it('never turns a failed or malformed read into []', () => {
+        const cases: Array<[string, string, Record<string, string>]> = [
+            ['an API failure', answer([]), { TK_LINEAR_API_EXIT: '1' }],
+            ['garbage', 'garbage', {}],
+            ['an empty answer', '', {}],
+            ['errors', JSON.stringify({ errors: [{ message: 'boom' }], data: { issues: { nodes: [] } } }), {}],
+            ['null issues', JSON.stringify({ data: { issues: null } }), {}],
+            ['nodes not an array', answer({}), {}],
+            ['a node without identifier', answer([node({ identifier: undefined })]), {}],
+            ['a node without url', answer([node({ url: undefined })]), {}],
+            ['a node without a state type', answer([node({ state: {} })]), {}],
+            ['a node with an empty title', answer([node({ title: '' })]), {}],
+            ['one bad node among good ones', answer([node(), node({ title: null })]), {}],
+            ['a top-level array', '[]', {}],
+        ];
+        for (const [name, api, vars] of cases) {
+            const ws = workspace(api, vars);
+            const out = run(SEARCH, ['--team', 'ENG'], ws.vars);
+            expect(out.status, name).toBe(5);
+            expect(out.stdout, name).toBe('');
+        }
+    });
+
+    it('refuses --jql and a value starting with @ with exit 2 before linear runs', () => {
+        for (const args of [
+            ['--jql', 'x = 1'],
+            ['--text', '@file'],
+            ['--label', '@x'],
+            ['--team', 'ENG', '--project', '@p'],
+        ]) {
+            const ws = workspace(answer([]));
+            const out = run(SEARCH, args, ws.vars);
+            expect(out.status, args.join(' ')).toBe(2);
+            expect(logged(ws.log)).toBe('');
+        }
+    });
+
+    it('notes on stderr that more results may exist when the page is full', () => {
+        const ws = workspace(answer([node(), node({ identifier: 'ENG-13' })]));
+        const out = run(SEARCH, ['--team', 'ENG', '--limit', '2'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stderr).toContain('search: 2 results — the limit; there may be more');
+        expect(logged(ws.log)).toContain('first: 2');
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        searchUsageCases(SEARCH, ['--team', 'ENG']);
+    });
+
+    it('exits 4 when linear is missing or not logged in', () => {
+        const missing = run(SEARCH, ['--team', 'ENG'], env(bin(SEARCH_TOOLS)));
+        expect(missing.status).toBe(4);
+        const ws = workspace(answer([]), { TK_LINEAR_WHOAMI: '1' });
+        const out = run(SEARCH, ['--team', 'ENG'], ws.vars);
+        expect(out.status).toBe(4);
+        expect(out.stdout).toBe('');
+    });
+});
+
+describe('jira search.sh', () => {
+    const SEARCH = join(TRACKERS, 'jira', 'search.sh');
+    const SELF = 'https://example.atlassian.net/rest/api/3/issue/10001';
+    const hit = (extra: Record<string, unknown> = {}, fields: Record<string, unknown> = {}) => ({
+        expand: '',
+        id: '10001',
+        key: 'ABC-1',
+        self: SELF,
+        fields: {
+            summary: 'Example summary',
+            status: { name: 'In Progress', id: '3', statusCategory: { id: 4, key: 'indeterminate' } },
+            ...fields,
+        },
+        ...extra,
+    });
+    const workspace = (search: string, vars: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(SEARCH_TOOLS);
+        acliFake(binDir);
+        const log = join(dir, 'acli.log');
+        return {
+            log,
+            binDir,
+            vars: env(binDir, {
+                TK_ACLI_SEARCH: search,
+                TK_ACLI_LOG: log,
+                ...vars,
+            }),
+        };
+    };
+
+    it('builds one AND-ed JQL from the filters', () => {
+        const ws = workspace('[]');
+        const args = [
+            '--text',
+            'words',
+            '--label',
+            'Bug',
+            '--assignee',
+            'me',
+            '--state',
+            'In Progress',
+            '--project',
+            'ABC',
+        ];
+        const out = run(SEARCH, args, ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        const log = logged(ws.log);
+        expect(log).toContain(
+            '--jql project = "ABC" AND status = "In Progress" AND assignee = currentUser() AND labels = "Bug" AND text ~ "words" ORDER BY updated DESC'
+        );
+        expect(log).toContain('--fields summary,status');
+        expect(log).toContain('--limit 50');
+        expect(log).toContain('--json');
+    });
+
+    it('maps a named assignee to assignee = "A"', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--assignee', 'someone'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(logged(ws.log)).toContain('--jql assignee = "someone" ORDER BY updated DESC');
+    });
+
+    it('passes --jql verbatim and refuses it combined with another filter', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--jql', 'project = ABC AND resolution = Unresolved'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(logged(ws.log)).toContain('--jql project = ABC AND resolution = Unresolved --fields');
+        for (const extra of [
+            ['--state', 'Done'],
+            ['--text', 'x'],
+            ['--limit', '5', '--label', 'x'],
+        ]) {
+            const again = workspace('[]');
+            const refused = run(SEARCH, ['--jql', 'project = ABC', ...extra], again.vars);
+            expect(refused.status, extra.join(' ')).toBe(2);
+            expect(logged(again.log)).toBe('');
+        }
+    });
+
+    it('escapes quotes and backslashes in values', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--text', 'a "q" b\\c'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(logged(ws.log)).toContain('--jql text ~ "a \\"q\\" b\\\\c" ORDER BY');
+    });
+
+    it('normalizes a done status category to closed and builds the URL from the scheme and host of self', () => {
+        const done = hit({ key: 'abc-2' }, { status: { name: 'Done', statusCategory: { id: 3, key: 'done' } } });
+        const ws = workspace(JSON.stringify([hit(), done]));
+        const out = run(SEARCH, ['--text', 'x'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([
+            {
+                ref: 'ABC-1',
+                title: 'Example summary',
+                state: 'open',
+                url: 'https://example.atlassian.net/browse/ABC-1',
+            },
+            {
+                ref: 'ABC-2',
+                title: 'Example summary',
+                state: 'closed',
+                url: 'https://example.atlassian.net/browse/abc-2',
+            },
+        ]);
+    });
+
+    it('prints [] with exit 0 only for a confirmed empty list', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--text', 'x'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(JSON.parse(out.stdout)).toEqual([]);
+    });
+
+    it('never turns a failed or malformed read into []', () => {
+        const cases: Array<[string, string, Record<string, string>]> = [
+            ['a failed read', 'garbage', { TK_ACLI_SEARCH_EXIT: '1' }],
+            ['a failed read with an empty list', '[]', { TK_ACLI_SEARCH_EXIT: '1' }],
+            ['garbage', 'garbage', {}],
+            ['an empty answer', '', {}],
+            ['an object', '{}', {}],
+            ['null', 'null', {}],
+            ['an entry without fields.summary', JSON.stringify([hit({}, { summary: undefined })]), {}],
+            ['an entry without a status category', JSON.stringify([hit({}, { status: { name: 'x' } })]), {}],
+            ['an entry without key', JSON.stringify([hit({ key: undefined })]), {}],
+            ['an entry without self', JSON.stringify([hit({ self: undefined })]), {}],
+            ['one bad entry among good ones', JSON.stringify([hit(), hit({}, { summary: '' })]), {}],
+            ['an entry whose self is not a URL', JSON.stringify([hit({ self: 'nowhere' })]), {}],
+        ];
+        for (const [name, search, vars] of cases) {
+            const ws = workspace(search, vars);
+            const out = run(SEARCH, ['--text', 'x'], ws.vars);
+            expect(out.status, name).toBe(5);
+            expect(out.stdout, name).toBe('');
+        }
+    });
+
+    it('notes on stderr that more results may exist when the page is full', () => {
+        const ws = workspace(JSON.stringify([hit(), hit({ key: 'ABC-2' })]));
+        const out = run(SEARCH, ['--text', 'x', '--limit', '2'], ws.vars);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stderr).toContain('search: 2 results — the limit; there may be more');
+    });
+
+    it('refuses --team with exit 2 before acli runs', () => {
+        const ws = workspace('[]');
+        const out = run(SEARCH, ['--team', 'ENG'], ws.vars);
+        expect(out.status).toBe(2);
+        expect(out.stderr).toContain('jira search cannot filter by --team');
+        expect(logged(ws.log)).toBe('');
+    });
+
+    it('refuses bad usage with exit 2 before any tool check', () => {
+        searchUsageCases(SEARCH, ['--state', 'Done']);
+    });
+
+    it('exits 4 when acli is missing or not logged in', () => {
+        const missing = run(SEARCH, ['--text', 'x'], env(bin(SEARCH_TOOLS)));
+        expect(missing.status).toBe(4);
+        const ws = workspace('[]', { TK_ACLI_AUTH: '1' });
+        const out = run(SEARCH, ['--text', 'x'], ws.vars);
+        expect(out.status).toBe(4);
+        expect(out.stdout).toBe('');
+    });
+});
+
+describe('a malformed answer is never a confirmed one', () => {
+    const MULTI = (valid: string) => `null\n${valid}`;
+    const LINEAR_EMPTY = JSON.stringify({ data: { issues: { nodes: [] } } });
+    const readers: Array<{
+        name: string;
+        script: string;
+        bins: string[];
+        args: (out: string) => string[];
+        fakes: (binDir: string) => void;
+        answer: (raw: string) => Record<string, string>;
+        valid: string;
+    }> = [
+        {
+            name: 'github search.sh',
+            script: join(TRACKERS, 'github', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--state', 'open'],
+            fakes: ghFake,
+            answer: (raw) => ({ TK_GH_LIST: raw }),
+            valid: '[]',
+        },
+        {
+            name: 'linear search.sh',
+            script: join(TRACKERS, 'linear', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--team', 'ENG'],
+            fakes: linearFake,
+            answer: (raw) => ({ TK_LINEAR_API: raw }),
+            valid: LINEAR_EMPTY,
+        },
+        {
+            name: 'jira search.sh',
+            script: join(TRACKERS, 'jira', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--text', 'x'],
+            fakes: acliFake,
+            answer: (raw) => ({ TK_ACLI_SEARCH: raw }),
+            valid: '[]',
+        },
+        {
+            name: 'github fetch.sh',
+            script: join(TRACKERS, 'github', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'jq', 'rm'],
+            args: (out) => ['12', out],
+            fakes: ghFake,
+            answer: (raw) => ({ TK_GH_VIEW: raw }),
+            valid: ghIssue('OPEN'),
+        },
+        {
+            name: 'linear fetch.sh',
+            script: join(TRACKERS, 'linear', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm'],
+            args: (out) => ['ENG-12', out],
+            fakes: linearFake,
+            answer: (raw) => ({ TK_LINEAR_API: raw }),
+            valid: LINEAR_ISSUE,
+        },
+        {
+            name: 'jira fetch.sh',
+            script: join(TRACKERS, 'jira', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq', 'node'],
+            args: (out) => ['ABC-12', out],
+            fakes: acliFake,
+            answer: (raw) => ({ TK_ACLI_VIEW_ABC_12: raw, TK_ACLI_VIEW_ABC_9: raw }),
+            valid: jiraIssue(),
+        },
+    ];
+    const open = (r: (typeof readers)[number], raw: string, extra: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(r.bins);
+        r.fakes(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const vars = env(binDir, {
+            TK_GH_LOG: join(dir, 'log'),
+            TK_LINEAR_LOG: join(dir, 'log'),
+            TK_ACLI_LOG: join(dir, 'log'),
+            TK_ACLI_SITE: 'example.atlassian.net',
+            ...r.answer(raw),
+            ...extra,
+        });
+        return run(r.script, r.args(out), vars);
+    };
+
+    for (const r of readers) {
+        it(`${r.name}: exit 5 for a multi-document, an empty and a whitespace-only answer`, () => {
+            for (const [label, raw] of [
+                ['multi-document', MULTI(r.valid)],
+                ['empty', ''],
+                ['whitespace-only', ' \n\t\n'],
+            ] as const) {
+                const out = open(r, raw);
+                expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+                expect(out.stdout, label).not.toBe('[]\n');
+                expect(out.stdout, label).not.toContain('REF=');
+            }
+        });
+    }
+
+    it('linear fetch.sh and search.sh: exit 5 for a later page that is multi-document or empty', () => {
+        const page1 = JSON.parse(LINEAR_ISSUE);
+        page1.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+        const linear = readers[4] as (typeof readers)[number];
+        for (const raw of [MULTI(LINEAR_COMMENT_PAGE_2), '', ' \n']) {
+            const out = open(linear, JSON.stringify(page1), { TK_LINEAR_CURSOR: raw });
+            expect(out.status, out.stderr).toBe(5);
+        }
+    });
+
+    for (const errors of [false, '', {}, [], null, 'boom', [{}], [{ message: 3 }], ['x']]) {
+        it(`linear search.sh and fetch.sh: exit 5 for errors ${JSON.stringify(errors)}`, () => {
+            const search = readers[1] as (typeof readers)[number];
+            const out = open(search, JSON.stringify({ errors, data: { issues: { nodes: [] } } }));
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stdout).toBe('');
+            const fetch = readers[4] as (typeof readers)[number];
+            const answer = JSON.parse(LINEAR_ISSUE);
+            const bad = open(fetch, JSON.stringify({ ...answer, errors }));
+            expect(bad.status, bad.stderr).toBe(5);
+            const page1 = JSON.parse(LINEAR_ISSUE);
+            page1.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+            const later = open(fetch, JSON.stringify(page1), {
+                TK_LINEAR_CURSOR: JSON.stringify({ ...JSON.parse(LINEAR_COMMENT_PAGE_2), errors }),
+            });
+            expect(later.status, later.stderr).toBe(5);
+        });
+    }
+
+    it('github and linear fetch.sh: a multi-document answer that mentions "not found" is exit 5, never 3', () => {
+        for (const [r, text] of [
+            [readers[3], 'could not resolve to an issue'],
+            [readers[4], 'not found'],
+            [readers[4], 'could not find'],
+        ] as const) {
+            const out = open(r as (typeof readers)[number], `{"title":"${text}"}\n{}`);
+            expect(out.status, `${r?.name}: ${out.stderr}`).toBe(5);
+        }
+    });
+
+    it('fetch.sh: a failed CLI is not-found only from its own stderr, never from stdout content', () => {
+        const failing: Array<[(typeof readers)[number], string, (out: string, err: string) => Record<string, string>]> =
+            [
+                [
+                    readers[3] as (typeof readers)[number],
+                    'could not resolve to an issue',
+                    (out, err) => ({ TK_GH_VIEW: out, TK_GH_VIEW_EXIT: '1', TK_GH_ERR: err }),
+                ],
+                [
+                    readers[4] as (typeof readers)[number],
+                    'not found',
+                    (out, err) => ({ TK_LINEAR_API: out, TK_LINEAR_API_EXIT: '1', TK_LINEAR_ERR: err }),
+                ],
+                [
+                    readers[5] as (typeof readers)[number],
+                    'Issue does not exist or you do not have permission to see it.',
+                    (out, err) => ({
+                        TK_ACLI_FAIL_KEY: 'ABC-12',
+                        TK_ACLI_FAIL_OUT: out,
+                        TK_ACLI_FAIL_EXIT: '1',
+                        TK_ACLI_ERR: err,
+                    }),
+                ],
+            ];
+        for (const [r, phrase, vars] of failing) {
+            const interrupted = open(r, '', vars(`{"title":"${phrase}"}\n{}`, 'connection interrupted'));
+            expect(interrupted.status, `${r.name} interrupted: ${interrupted.stderr}`).toBe(5);
+            const genuine = open(r, '', vars('', phrase));
+            expect(genuine.status, `${r.name} genuine: ${genuine.stderr}`).toBe(3);
+        }
+    });
+
+    it('linear comment.sh: a multi-document or errored issue-id lookup is exit 5 with no commentCreate call', () => {
+        const lookups = [
+            '{}\n{"data":{"issue":{"id":"example-id"}}}',
+            '',
+            ' \n',
+            '{"errors":false,"data":{"issue":{"id":"example-id"}}}',
+            '{"errors":[{"message":"boom"}],"data":{"issue":{"id":"example-id"}}}',
+            '{"data":{"issue":{"id":7}}}',
+        ];
+        for (const lookup of lookups) {
+            const dir = scratch();
+            const binDir = bin(commentTools);
+            linearStateFake(binDir);
+            const log = join(dir, 'linear.log');
+            const state = join(dir, 'state.json');
+            writeFileSync(state, LINEAR_ISSUE);
+            const body = join(dir, 'comment.md');
+            writeFileSync(body, COMMENT_BODY);
+            const vars = env(binDir, { TK_LINEAR_LOG: log, TK_LINEAR_STATE: state, TK_LINEAR_LOOKUP: lookup });
+            const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+            expect(out.status, `${JSON.stringify(lookup)}: ${out.stderr}`).toBe(5);
+            expect(commentCalls(log, 'commentCreate'), JSON.stringify(lookup)).toHaveLength(0);
+        }
+    });
+
+    it('linear comment.sh: a multi-document commentCreate answer is not a confirmed post', () => {
+        const dir = scratch();
+        const binDir = bin(commentTools);
+        linearStateFake(binDir);
+        const log = join(dir, 'linear.log');
+        const state = join(dir, 'state.json');
+        const answer = JSON.parse(LINEAR_ISSUE);
+        answer.data.issue.id = 'issue-uuid-1';
+        writeFileSync(state, JSON.stringify(answer));
+        const body = join(dir, 'comment.md');
+        writeFileSync(body, COMMENT_BODY);
+        const mutate = 'null\n{"data":{"commentCreate":{"success":true}}}';
+        const vars = env(binDir, { TK_LINEAR_LOG: log, TK_LINEAR_STATE: state, TK_LINEAR_MUTATE: mutate });
+        const out = run(join(TRACKERS, 'linear', 'comment.sh'), ['ENG-12', body], vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stdout).not.toContain('URL=');
+    });
+
+    it('linear search.sh still reads a well-formed errors array as a failure, never as results', () => {
+        const search = readers[1] as (typeof readers)[number];
+        const out = open(search, JSON.stringify({ errors: [{ message: 'boom' }], data: { issues: { nodes: [] } } }));
+        expect(out.status).toBe(5);
     });
 });
 
@@ -3597,6 +4324,12 @@ describe('the skill texts that call the trackers', () => {
         expect(FIX).toContain('`RAW_STATE`');
         expect(FIX).toContain('Use the printed values verbatim');
         expect(FIX).toContain('/dt:spec-fix');
+    });
+
+    it('the fix skill finds the in-progress ticket through search.sh', () => {
+        expect(FIX).toContain('trackers/detect.sh --target');
+        expect(FIX).toContain('search.sh');
+        expect(FIX).toContain('--assignee me');
     });
 
     it('the fix skill routes Jira through the same trackers and asks once on an ambiguous key', () => {

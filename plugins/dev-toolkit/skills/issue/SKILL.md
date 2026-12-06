@@ -49,6 +49,26 @@ To comment on an issue, write the text to `<scratchpad>/comment-<N>.md`, pick th
 - Exit 5 is never "not posted": it may have posted. Rerun the same command, which reads the
   thread before it posts, and never post the text another way.
 
+## Search
+
+To find issues rather than read a known one ("my in-progress ticket", "open bugs about X"), pick
+the tracker with `sh ${CLAUDE_PLUGIN_ROOT}/trackers/detect.sh --target` (exit 6: ask the user once
+which tracker; exit 5 or 2: report it and stop), then run its script with the filters:
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/search.sh <flags>`,
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/linear/search.sh <flags>` or
+`sh ${CLAUDE_PLUGIN_ROOT}/trackers/jira/search.sh <flags>`. The flags are `--state`, `--assignee`
+(`me` or a name), `--label`, `--text`, `--team` (Linear), `--project` (Linear, Jira) and `--jql`
+(Jira), all ANDed, plus `--limit` (default 50, at most 100). One result is a JSON array of
+`{ref, title, state, url}`, `state` being `open` or `closed`.
+
+- One result: offer to read it, which is Read above. Several: list `ref — title (state)` and ask
+  which one.
+- `[]` is "no issues" only on exit 0. Any non-zero exit is a STOP, never "no issues".
+- The script refuses a filter its tracker cannot express (exit 2, naming the flag): do not drop
+  the filter and retry, tell the user.
+- A stderr note that the page is full means more results may exist: narrow the filter or raise
+  `--limit`.
+
 ## When a script stops
 
 Every non-zero exit is a STOP: quote the script's stderr, which says what to fix, and
