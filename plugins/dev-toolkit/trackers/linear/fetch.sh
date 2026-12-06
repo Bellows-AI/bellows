@@ -18,7 +18,7 @@
 # ({ref,title,body}|null), children ([{ref,title,state}]), comments ([{author,createdAt,body,url}],
 # oldest first), url, extra ({team, branchName}).
 #
-# Exit: 2 usage, 3 the issue does not exist, 4 linear/jq missing or not logged in, 5 unreadable or
+# Exit: 2 usage, 3 the issue does not exist, 4 linear/jq/rm missing or not logged in, 5 unreadable or
 # malformed answer (a connection whose pageInfo.hasNextPage is missing or not a boolean included).
 set -u
 
@@ -72,7 +72,7 @@ case "$1" in
 esac
 [ -n "$ref" ] || usage
 
-for tool in linear jq; do
+for tool in linear jq rm; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "fetch: $tool not on PATH" >&2
         exit 4
@@ -84,21 +84,23 @@ linear auth whoami --no-input >/dev/null 2>&1 || {
 }
 
 query='query($id: String!) { issue(id: $id) { identifier title description url branchName state { name type } team { key name } labels { nodes { name } } parent { identifier title description } children(first: 100) { nodes { identifier title state { type } } pageInfo { hasNextPage endCursor } } comments(first: 100) { nodes { body createdAt url user { name } } pageInfo { hasNextPage endCursor } } } }'
-raw="$(linear api --no-input --variable "id=$ref" "$query" 2>&1)"
+# stderr goes to its own file in the out directory, removed on every exit. An answer that names the
+# issue as missing is a verdict about the issue: only a non-zero exit with the CLI's own message on
+# stderr, or a well-formed errors array in one valid document below. Everything else — a non-zero
+# exit, stdout that is not exactly one document, GraphQL errors, a bare null — is unreadable:
+# exit 5, never a silent empty read, whatever text the answer holds.
+errf="$out/.fetch-$$-err"
+trap 'rm -f "$errf"' EXIT
+raw="$(linear api --no-input --variable "id=$ref" "$query" 2>"$errf")"
 rc=$?
 
-# An answer that names the issue as missing is a verdict about the issue. Every other failed or
-# malformed answer — a non-zero exit, unparsable output, GraphQL errors, a bare null — is
-# unreadable: exit 5, never a silent empty read.
-# Only the CLI's own failure (a non-zero exit and its message), or a well-formed errors array in one
-# valid document below, can name the issue as missing; an answer that exited 0 and is not exactly
-# one document is unreadable whatever text it holds.
-if [ $rc -ne 0 ] && printf '%s' "$raw" | grep -qiE 'not found|could not find'; then
+if [ $rc -ne 0 ] && grep -qiE 'not found|could not find' "$errf"; then
     echo "fetch: issue not found: $ref" >&2
     exit 3
 fi
 if [ $rc -ne 0 ] || ! json_valid "$raw"; then
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
+    head -n 20 "$errf" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi

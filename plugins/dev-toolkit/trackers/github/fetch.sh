@@ -15,7 +15,7 @@
 # (always null), children (always []), comments ([{author,createdAt,body,url}], oldest first), url,
 # extra (always {}).
 #
-# Exit: 2 usage, 3 the issue does not exist, 4 gh/jq missing or not logged in, 5 unreadable or
+# Exit: 2 usage, 3 the issue does not exist, 4 gh/jq/rm missing or not logged in, 5 unreadable or
 # malformed answer.
 set -u
 
@@ -62,7 +62,7 @@ case "$num" in
 esac
 ref="#$num"
 
-for tool in gh jq; do
+for tool in gh jq rm; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "fetch: $tool not on PATH" >&2
         exit 4
@@ -73,19 +73,20 @@ gh auth status >/dev/null 2>&1 || {
     exit 4
 }
 
-raw="$(gh issue view "$1" --json number,title,body,labels,comments,state,url 2>&1)"
+# stderr goes to its own file in the out directory, removed on every exit: only a non-zero exit
+# with gh's own message can name the issue as missing, and stdout is judged only as a document.
+errf="$out/.fetch-$$-err"
+trap 'rm -f "$errf"' EXIT
+raw="$(gh issue view "$1" --json number,title,body,labels,comments,state,url 2>"$errf")"
 rc=$?
 
-# An answer that names the issue as missing is a verdict about the issue. Every other failed or
-# malformed answer is unreadable: exit 5, never a silent empty read.
-# Only gh's own failure (a non-zero exit and its message) can name the issue as missing; an answer
-# that exited 0 and is not exactly one document is unreadable whatever text it holds.
-if [ $rc -ne 0 ] && printf '%s' "$raw" | grep -qi 'could not resolve to an issue'; then
+if [ $rc -ne 0 ] && grep -qi 'could not resolve to an issue' "$errf"; then
     echo "fetch: issue not found: $ref" >&2
     exit 3
 fi
 if [ $rc -ne 0 ] || ! json_valid "$raw"; then
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
+    head -n 20 "$errf" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi

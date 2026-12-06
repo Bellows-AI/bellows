@@ -131,10 +131,13 @@ esac
 tmp="$out/.fetch-$$"
 body_file="$tmp-body"
 comments_file="$tmp-comments"
-trap 'rm -f "$body_file" "$comments_file"' EXIT
+view_err="$tmp-err"
+trap 'rm -f "$body_file" "$comments_file" "$view_err"' EXIT
 
+# stderr goes to its own file: only a non-zero exit with acli's own message names the issue as
+# missing, and stdout is judged only as a document.
 view() {
-    acli jira workitem view "$1" --fields 'summary,description,status,labels,parent,comment,issuetype,subtasks' --json 2>&1
+    acli jira workitem view "$1" --fields 'summary,description,status,labels,parent,comment,issuetype,subtasks' --json 2>"$view_err"
 }
 die() {
     echo "fetch: answer for $ref: $1" >&2
@@ -147,11 +150,12 @@ rc=$?
 # does not tell absence from no permission. Every other failed or malformed answer — a non-zero
 # exit, unparsable output, a bare null — is unreadable: exit 5, never a silent empty read.
 if [ "$rc" -ne 0 ]; then
-    if printf '%s' "$raw" | grep -qF 'Issue does not exist or you do not have permission to see it.'; then
+    if grep -qF 'Issue does not exist or you do not have permission to see it.' "$view_err"; then
         echo "fetch: $ref: Issue does not exist or you do not have permission to see it." >&2
         exit 3
     fi
     echo "fetch: no readable answer for $ref (exit $rc):" >&2
+    head -n 20 "$view_err" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi

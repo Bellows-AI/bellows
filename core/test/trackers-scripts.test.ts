@@ -928,7 +928,7 @@ describe('linear fetch.sh', () => {
     const FETCH = join(TRACKERS, 'linear', 'fetch.sh');
     const workspace = (api: string, vars: Record<string, string> = {}) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'tr', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'tr', 'sed', 'jq', 'rm']);
         linearFake(binDir);
         const log = join(dir, 'linear.log');
         const out = join(dir, 'out');
@@ -1141,7 +1141,7 @@ describe('github fetch.sh', () => {
     const FETCH = join(TRACKERS, 'github', 'fetch.sh');
     const workspace = (view: string, vars: Record<string, string> = {}) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq', 'rm']);
         ghFake(binDir);
         const log = join(dir, 'gh.log');
         const out = join(dir, 'out');
@@ -2321,7 +2321,7 @@ describe('jira publish.sh', () => {
             { next: 13, issues: {} },
             {
                 TK_ACLI_FAIL_KEY: 'ABC-7',
-                TK_ACLI_FAIL_OUT: 'Issue does not exist or you do not have permission to see it.',
+                TK_ACLI_ERR: 'Issue does not exist or you do not have permission to see it.',
                 TK_ACLI_FAIL_EXIT: '1',
             }
         );
@@ -3011,7 +3011,7 @@ describe('jira adf.mjs comment', () => {
 describe('fetch.sh carries each comment url', () => {
     it('github copies the comment url', () => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'jq', 'rm']);
         ghFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3035,7 +3035,7 @@ describe('fetch.sh carries each comment url', () => {
 
     it('linear copies the node url and asks for it on every comments page', () => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
         linearFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3091,7 +3091,7 @@ describe('linear fetch.sh pagination metadata', () => {
     const FETCH = join(TRACKERS, 'linear', 'fetch.sh');
     const attempt = (mutate: (issue: any) => void, cursor?: string) => {
         const dir = scratch();
-        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+        const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
         linearFake(binDir);
         const out = join(dir, 'out');
         mkdirSync(out);
@@ -3131,7 +3131,7 @@ describe('linear fetch.sh pagination metadata', () => {
                 })(),
             ],
             (() => {
-                const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq']);
+                const binDir = bin(['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm']);
                 linearFake(binDir);
                 return env(binDir, {
                     TK_LINEAR_API: LINEAR_MORE_PAGES,
@@ -4125,7 +4125,7 @@ describe('a malformed answer is never a confirmed one', () => {
         {
             name: 'github fetch.sh',
             script: join(TRACKERS, 'github', 'fetch.sh'),
-            bins: ['sh', 'grep', 'head', 'sed', 'jq'],
+            bins: ['sh', 'grep', 'head', 'sed', 'jq', 'rm'],
             args: (out) => ['12', out],
             fakes: ghFake,
             answer: (raw) => ({ TK_GH_VIEW: raw }),
@@ -4134,7 +4134,7 @@ describe('a malformed answer is never a confirmed one', () => {
         {
             name: 'linear fetch.sh',
             script: join(TRACKERS, 'linear', 'fetch.sh'),
-            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'jq'],
+            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'jq', 'rm'],
             args: (out) => ['ENG-12', out],
             fakes: linearFake,
             answer: (raw) => ({ TK_LINEAR_API: raw }),

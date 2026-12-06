@@ -11,7 +11,7 @@ Plugs into the `fix` skill's issue-source slots. The code and the issue both liv
 - **Publish a spec**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/publish.sh create "<title>"
   <spec-file> [<label>...]` creates the issue; `sh .../trackers/github/publish.sh update
   <#n|n|URL> <spec-file> ["<title>"]` rewrites one, preserving the old description as a comment.
-  It prints `REF=` and `URL=`. Exit 2 usage, 3 the issue does not exist, 4 `gh`/`jq` missing or
+  It prints `REF=` and `URL=`. Exit 2 usage, 3 the issue does not exist, 4 `gh`/`jq`/`rm` missing or
   not logged in, 5 an unconfirmed answer.
 - **Search**: `sh ${CLAUDE_PLUGIN_ROOT}/trackers/github/search.sh [--state open|closed|all] [--assignee me|<login>] [--label L] [--text T] [--limit N]`
   prints one JSON array of `{ref, title, state, url}` (`state` is `open` or `closed`). Filters map to `gh issue list`; no `--state` searches all states. `--team`, `--project`, `--jql` and a state other than `open|closed|all` are refused.
