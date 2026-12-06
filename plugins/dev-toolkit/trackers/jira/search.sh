@@ -23,6 +23,7 @@ case "$0" in
     *) dir=. ;;
 esac
 . "$dir/../search-args.sh"
+. "$dir/../json-read.sh"
 parse_search "$@"
 
 [ -z "$f_team" ] || refuse_filter jira team
@@ -65,6 +66,10 @@ fi
 
 raw="$(acli jira workitem search --jql "$jql" --fields summary,status --limit "$f_limit" --json)" || {
     echo 'search: acli could not run the search' >&2
+    exit 5
+}
+json_valid "$raw" || {
+    echo "search: the answer is not exactly one JSON document" >&2
     exit 5
 }
 rows="$(printf '%s' "$raw" | jq -e '

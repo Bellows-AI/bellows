@@ -25,6 +25,12 @@
 # unreadable or malformed answer.
 set -u
 
+case "$0" in
+    */*) tdir="${0%/*}" ;;
+    *) tdir=. ;;
+esac
+. "$tdir/../json-read.sh"
+
 usage() {
     echo 'usage: fetch.sh <KEY-or-URL> <out-dir>' >&2
     exit 2
@@ -149,7 +155,7 @@ if [ "$rc" -ne 0 ]; then
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi
-if ! printf '%s' "$raw" | jq -e . >/dev/null 2>&1; then
+if ! json_valid "$raw"; then
     echo "fetch: no readable answer for $ref (not JSON):" >&2
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
@@ -240,7 +246,7 @@ if [ "$parent_type" = object ]; then
     [ -n "$parent_title" ] || die 'carries a parent without a title'
     praw="$(view "$parent_key")"
     prc=$?
-    if [ "$prc" -ne 0 ] || ! printf '%s' "$praw" | jq -e . >/dev/null 2>&1; then
+    if [ "$prc" -ne 0 ] || ! json_valid "$praw"; then
         echo "fetch: no readable answer for the parent $parent_key (exit $prc):" >&2
         printf '%s\n' "$praw" | head -n 20 >&2
         exit 5

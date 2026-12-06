@@ -19,6 +19,7 @@ case "$0" in
     *) dir=. ;;
 esac
 . "$dir/../search-args.sh"
+. "$dir/../json-read.sh"
 parse_search "$@"
 
 [ -z "$f_team" ] || refuse_filter github team
@@ -49,6 +50,10 @@ fi
 
 raw="$(gh issue list "$@" --json number,title,state,url --limit "$f_limit")" || {
     echo 'search: gh could not list the issues' >&2
+    exit 5
+}
+json_valid "$raw" || {
+    echo "search: the answer is not exactly one JSON document" >&2
     exit 5
 }
 rows="$(printf '%s' "$raw" | jq -e '

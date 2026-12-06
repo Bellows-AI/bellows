@@ -23,6 +23,7 @@ case "$0" in
     *) dir=. ;;
 esac
 . "$dir/../search-args.sh"
+. "$dir/../json-read.sh"
 parse_search "$@"
 
 [ -z "$f_jql" ] || refuse_filter linear jql
@@ -73,9 +74,17 @@ raw="$(linear api --no-input --variables-json "$vars" "$query")" || {
     echo 'search: linear could not run the search' >&2
     exit 5
 }
+json_valid "$raw" || {
+    echo "search: the answer is not exactly one JSON document" >&2
+    exit 5
+}
+[ "$(gql_errors "$raw")" = none ] || {
+    echo 'search: linear answered with errors or a malformed errors value' >&2
+    exit 5
+}
 rows="$(printf '%s' "$raw" | jq -e '
     def text: type == "string" and length > 0;
-    if type == "object" and ((.errors // []) | length) == 0
+    if type == "object" and (has("errors") | not)
         and (.data.issues.nodes | type) == "array"
         and all(.data.issues.nodes[];
             type == "object" and (.identifier | text) and (.title | text) and (.url | text)

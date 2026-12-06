@@ -22,6 +22,12 @@
 # malformed answer (a connection whose pageInfo.hasNextPage is missing or not a boolean included).
 set -u
 
+case "$0" in
+    */*) tdir="${0%/*}" ;;
+    *) tdir=. ;;
+esac
+. "$tdir/../json-read.sh"
+
 usage() {
     echo 'usage: fetch.sh <KEY-or-URL> <out-dir>' >&2
     exit 2
@@ -84,7 +90,7 @@ rc=$?
 # An answer that names the issue as missing is a verdict about the issue. Every other failed or
 # malformed answer — a non-zero exit, unparsable output, GraphQL errors, a bare null — is
 # unreadable: exit 5, never a silent empty read.
-if [ $rc -ne 0 ] || ! printf '%s' "$raw" | jq -e . >/dev/null 2>&1; then
+if [ $rc -ne 0 ] || ! json_valid "$raw"; then
     if printf '%s' "$raw" | grep -qiE 'not found|could not find'; then
         echo "fetch: issue not found: $ref" >&2
         exit 3
@@ -93,7 +99,13 @@ if [ $rc -ne 0 ] || ! printf '%s' "$raw" | jq -e . >/dev/null 2>&1; then
     printf '%s\n' "$raw" | head -n 20 >&2
     exit 5
 fi
-if printf '%s' "$raw" | jq -e '.errors' >/dev/null 2>&1; then
+errs="$(gql_errors "$raw")"
+if [ "$errs" = bad ]; then
+    echo "fetch: malformed GraphQL errors in the answer for $ref:" >&2
+    printf '%s\n' "$raw" | head -n 20 >&2
+    exit 5
+fi
+if [ "$errs" = errors ]; then
     if printf '%s' "$raw" | jq -r '.errors[].message' 2>/dev/null | grep -qiE 'not found|could not find'; then
         echo "fetch: issue not found: $ref" >&2
         exit 3
@@ -175,12 +187,12 @@ pages_of() {
         fi
         p_answer="$(linear api --no-input --variable "id=$ref" --variable "cursor=$p_cursor" "$(page_query "$p_field")" 2>&1)"
         p_rc=$?
-        if [ $p_rc -ne 0 ] || ! printf '%s' "$p_answer" | jq -e . >/dev/null 2>&1; then
+        if [ $p_rc -ne 0 ] || ! json_valid "$p_answer"; then
             echo "fetch: no readable answer for $ref (a $p_field page, exit $p_rc):" >&2
             printf '%s\n' "$p_answer" | head -n 20 >&2
             exit 5
         fi
-        if printf '%s' "$p_answer" | jq -e '.errors' >/dev/null 2>&1; then
+        if [ "$(gql_errors "$p_answer")" != none ]; then
             # A page that arrives with GraphQL errors is a partial read at best: the nodes it
             # carries must not be merged into a successful answer. Never a not-found verdict —
             # page 1 already answered for the issue.

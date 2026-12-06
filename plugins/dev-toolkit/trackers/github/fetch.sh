@@ -19,6 +19,12 @@
 # malformed answer.
 set -u
 
+case "$0" in
+    */*) tdir="${0%/*}" ;;
+    *) tdir=. ;;
+esac
+. "$tdir/../json-read.sh"
+
 usage() {
     echo 'usage: fetch.sh <n-or-#n-or-URL> <out-dir>' >&2
     exit 2
@@ -72,7 +78,7 @@ rc=$?
 
 # An answer that names the issue as missing is a verdict about the issue. Every other failed or
 # malformed answer is unreadable: exit 5, never a silent empty read.
-if [ $rc -ne 0 ] || ! printf '%s' "$raw" | jq -e . >/dev/null 2>&1; then
+if [ $rc -ne 0 ] || ! json_valid "$raw"; then
     if printf '%s' "$raw" | grep -qi 'could not resolve to an issue'; then
         echo "fetch: issue not found: $ref" >&2
         exit 3
