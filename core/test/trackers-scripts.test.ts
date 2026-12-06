@@ -3341,6 +3341,8 @@ describe('github comment.sh', () => {
             { label: 'a failed exit with garbage', vars: { TK_GH_VIEW_RAW: 'garbage', TK_GH_VIEW_EXIT: '1' } },
             { label: 'a malformed answer', vars: { TK_GH_VIEW_RAW: '{"number":7}' } },
             { label: 'an empty answer', vars: { TK_GH_VIEW_RAW: '' } },
+            { label: 'a whitespace-only answer', vars: { TK_GH_VIEW_RAW: ' \n' } },
+            { label: 'a multi-document answer', vars: { TK_GH_VIEW_RAW: `null\n${ghIssue('OPEN')}` } },
             { label: 'comments that are not an array', mutate: (s) => (s.comments = null) },
             ...[
                 ['a null body', { body: null }],
@@ -3404,6 +3406,8 @@ describe('linear comment.sh', () => {
             { label: 'a failed exit with garbage', vars: { TK_LINEAR_API: 'garbage', TK_LINEAR_API_EXIT: '1' } },
             { label: 'a null issue', vars: { TK_LINEAR_API: '{"data":{"issue":null}}' } },
             { label: 'an empty answer', vars: { TK_LINEAR_API: '' } },
+            { label: 'a whitespace-only answer', vars: { TK_LINEAR_API: ' \n' } },
+            { label: 'a multi-document answer', vars: { TK_LINEAR_API: `null\n${LINEAR_ISSUE}` } },
             { label: 'a missing comments pageInfo', mutate: (s) => delete s.data.issue.comments.pageInfo },
             {
                 label: 'a null comments hasNextPage',
@@ -3544,6 +3548,14 @@ describe('jira comment.sh', () => {
             },
             { label: 'a missing total', mutate: (issue) => delete issue.fields.comment.total },
             { label: 'an empty answer', vars: { TK_ACLI_VIEW_EXIT: '0', TK_ACLI_FAIL_KEY: REF } },
+            {
+                label: 'a whitespace-only answer',
+                vars: { TK_ACLI_FAIL_KEY: REF, TK_ACLI_FAIL_OUT: ' \n', TK_ACLI_FAIL_EXIT: '0' },
+            },
+            {
+                label: 'a multi-document answer',
+                vars: { TK_ACLI_FAIL_KEY: REF, TK_ACLI_FAIL_OUT: `null\n${jiraIssue()}`, TK_ACLI_FAIL_EXIT: '0' },
+            },
             ...[
                 ['an empty object body', {}],
                 ['a doc body without content', { type: 'doc', version: 1 }],
@@ -4053,6 +4065,141 @@ describe('jira search.sh', () => {
         const out = run(SEARCH, ['--text', 'x'], ws.vars);
         expect(out.status).toBe(4);
         expect(out.stdout).toBe('');
+    });
+});
+
+describe('a malformed answer is never a confirmed one', () => {
+    const MULTI = (valid: string) => `null\n${valid}`;
+    const LINEAR_EMPTY = JSON.stringify({ data: { issues: { nodes: [] } } });
+    const readers: Array<{
+        name: string;
+        script: string;
+        bins: string[];
+        args: (out: string) => string[];
+        fakes: (binDir: string) => void;
+        answer: (raw: string) => Record<string, string>;
+        valid: string;
+    }> = [
+        {
+            name: 'github search.sh',
+            script: join(TRACKERS, 'github', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--state', 'open'],
+            fakes: ghFake,
+            answer: (raw) => ({ TK_GH_LIST: raw }),
+            valid: '[]',
+        },
+        {
+            name: 'linear search.sh',
+            script: join(TRACKERS, 'linear', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--team', 'ENG'],
+            fakes: linearFake,
+            answer: (raw) => ({ TK_LINEAR_API: raw }),
+            valid: LINEAR_EMPTY,
+        },
+        {
+            name: 'jira search.sh',
+            script: join(TRACKERS, 'jira', 'search.sh'),
+            bins: SEARCH_TOOLS,
+            args: () => ['--text', 'x'],
+            fakes: acliFake,
+            answer: (raw) => ({ TK_ACLI_SEARCH: raw }),
+            valid: '[]',
+        },
+        {
+            name: 'github fetch.sh',
+            script: join(TRACKERS, 'github', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'jq'],
+            args: (out) => ['12', out],
+            fakes: ghFake,
+            answer: (raw) => ({ TK_GH_VIEW: raw }),
+            valid: ghIssue('OPEN'),
+        },
+        {
+            name: 'linear fetch.sh',
+            script: join(TRACKERS, 'linear', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'jq'],
+            args: (out) => ['ENG-12', out],
+            fakes: linearFake,
+            answer: (raw) => ({ TK_LINEAR_API: raw }),
+            valid: LINEAR_ISSUE,
+        },
+        {
+            name: 'jira fetch.sh',
+            script: join(TRACKERS, 'jira', 'fetch.sh'),
+            bins: ['sh', 'grep', 'head', 'sed', 'tr', 'rm', 'jq', 'node'],
+            args: (out) => ['ABC-12', out],
+            fakes: acliFake,
+            answer: (raw) => ({ TK_ACLI_VIEW_ABC_12: raw, TK_ACLI_VIEW_ABC_9: raw }),
+            valid: jiraIssue(),
+        },
+    ];
+    const open = (r: (typeof readers)[number], raw: string, extra: Record<string, string> = {}) => {
+        const dir = scratch();
+        const binDir = bin(r.bins);
+        r.fakes(binDir);
+        const out = join(dir, 'out');
+        mkdirSync(out);
+        const vars = env(binDir, {
+            TK_GH_LOG: join(dir, 'log'),
+            TK_LINEAR_LOG: join(dir, 'log'),
+            TK_ACLI_LOG: join(dir, 'log'),
+            TK_ACLI_SITE: 'example.atlassian.net',
+            ...r.answer(raw),
+            ...extra,
+        });
+        return run(r.script, r.args(out), vars);
+    };
+
+    for (const r of readers) {
+        it(`${r.name}: exit 5 for a multi-document, an empty and a whitespace-only answer`, () => {
+            for (const [label, raw] of [
+                ['multi-document', MULTI(r.valid)],
+                ['empty', ''],
+                ['whitespace-only', ' \n\t\n'],
+            ] as const) {
+                const out = open(r, raw);
+                expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+                expect(out.stdout, label).not.toBe('[]\n');
+                expect(out.stdout, label).not.toContain('REF=');
+            }
+        });
+    }
+
+    it('linear fetch.sh and search.sh: exit 5 for a later page that is multi-document or empty', () => {
+        const page1 = JSON.parse(LINEAR_ISSUE);
+        page1.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+        const linear = readers[4] as (typeof readers)[number];
+        for (const raw of [MULTI(LINEAR_COMMENT_PAGE_2), '', ' \n']) {
+            const out = open(linear, JSON.stringify(page1), { TK_LINEAR_CURSOR: raw });
+            expect(out.status, out.stderr).toBe(5);
+        }
+    });
+
+    for (const errors of [false, '', {}, [], null, 'boom', [{}], [{ message: 3 }], ['x']]) {
+        it(`linear search.sh and fetch.sh: exit 5 for errors ${JSON.stringify(errors)}`, () => {
+            const search = readers[1] as (typeof readers)[number];
+            const out = open(search, JSON.stringify({ errors, data: { issues: { nodes: [] } } }));
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stdout).toBe('');
+            const fetch = readers[4] as (typeof readers)[number];
+            const answer = JSON.parse(LINEAR_ISSUE);
+            const bad = open(fetch, JSON.stringify({ ...answer, errors }));
+            expect(bad.status, bad.stderr).toBe(5);
+            const page1 = JSON.parse(LINEAR_ISSUE);
+            page1.data.issue.comments.pageInfo = { hasNextPage: true, endCursor: 'c1' };
+            const later = open(fetch, JSON.stringify(page1), {
+                TK_LINEAR_CURSOR: JSON.stringify({ ...JSON.parse(LINEAR_COMMENT_PAGE_2), errors }),
+            });
+            expect(later.status, later.stderr).toBe(5);
+        });
+    }
+
+    it('linear search.sh still reads a well-formed errors array as a failure, never as results', () => {
+        const search = readers[1] as (typeof readers)[number];
+        const out = open(search, JSON.stringify({ errors: [{ message: 'boom' }], data: { issues: { nodes: [] } } }));
+        expect(out.status).toBe(5);
     });
 });
 
