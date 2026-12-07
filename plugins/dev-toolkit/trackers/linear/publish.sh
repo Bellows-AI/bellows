@@ -13,6 +13,12 @@
 #       an unconfirmed write.
 set -u
 
+case "$0" in
+    */*) dir="${0%/*}" ;;
+    *) dir=. ;;
+esac
+. "$dir/../json-read.sh"
+
 MARKER='<!-- plan-issue spec v1 -->'
 usage() {
     echo 'usage: publish.sh create <TEAM-KEY> <title> <spec-file> [<project-name> [<parent-REF>]]' >&2
@@ -57,8 +63,8 @@ linear auth whoami --no-input >/dev/null 2>&1 || {
     exit 4
 }
 # api <absent-jq> <value-path> <query> [--variable …]: prints the value, or exits
-#   0 — a confirmed read: linear exited 0, the output is a JSON object carrying no non-empty
-#       .errors, the <absent-jq> shape does not hold, and the value path is non-empty;
+#   0 — a confirmed read: linear exited 0, the output is exactly one JSON object with no errors key,
+#       the <absent-jq> shape does not hold, and the value path is non-empty;
 #   3 — a confirmed "not found": the answer passed those checks and the <absent-jq> shape holds —
 #       an explicitly null .issue, or an empty .nodes array, the shape the lookup passes. Only
 #       lookups pass a shape; mutations pass false and never exit 3;
@@ -71,8 +77,7 @@ api() {
     shift 2
     out="$(linear api --no-input "$@" 2>&1)"
     code=$?
-    state="$(printf '%s' "$out" | jq -r 'if type == "object" then (if ((.errors // []) | length) > 0 then "errors" else "clean" end) else "json" end' 2>/dev/null)"
-    if [ "$code" -ne 0 ] || [ "$state" != clean ]; then
+    if [ "$code" -ne 0 ] || ! json_valid "$out" || [ "$(gql_errors "$out")" != none ]; then
         echo "publish: could not read $path:" >&2
         printf '%s\n' "$out" | head -n 20 >&2
         return 5

@@ -198,9 +198,10 @@ const acliFake = (path: string) => {
  * TK_ACLI_EDIT_DELTA appends to the spec code text) and exits TK_ACLI_EDIT_EXIT; `jira workitem
  * comment create` appends --body-file as a comment unless TK_ACLI_COMMENT_EXIT is non-zero or
  * TK_ACLI_COMMENT_SILENT is set. A `view` whose `--fields` value is `description` answers with
- * the stored issue's description replaced by TK_ACLI_RAW_DESC (`absent` deletes the key, any
- * other value replaces it as JSON); every other `view` answers with the description replaced by
- * TK_ACLI_VIEW_DESC the same way. Every call is logged to TK_ACLI_LOG. */
+ * the stored issue's description replaced by TK_ACLI_RAW_DESC, after a TK_ACLI_RAW_PREFIX line
+ * when that is set (`absent` deletes the key, any other value replaces it as JSON); every other
+ * `view` answers with the description replaced by TK_ACLI_VIEW_DESC the same way. Every call is
+ * logged to TK_ACLI_LOG. */
 const acliStateFake = (path: string) => {
     writeFileSync(
         join(path, 'acli'),
@@ -252,6 +253,7 @@ const acliStateFake = (path: string) => {
             '            ans="$(printf \'%s\' "$ans" | jq -c --argjson d "$over" \'.fields.description = $d\')"',
             '        fi',
             '    fi',
+            '    [ "$fields" != description ] || [ -z "${TK_ACLI_RAW_PREFIX+Y}" ] || printf \'%s\\n\' "$TK_ACLI_RAW_PREFIX"',
             '    printf \'%s\' "$ans"',
             '    exit ${TK_ACLI_VIEW_EXIT:-0}',
             'fi',
@@ -376,11 +378,11 @@ const linearStateFake = (path: string) => {
 };
 
 /** A stateful fake `gh`: auth status exits TK_GH_AUTH; issue view prints the JSON state at
- * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
- * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
- * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
- * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
- * an issue call; it is never interesting). */
+ * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim, and after a TK_GH_VIEW_PREFIX line when that is set;
+ * issue create / comment / edit record their --title and --body-file into the state, each skipped
+ * when its TK_GH_*_EXIT is non-zero, TK_GH_COMMENT_SILENT drops the comment instead of recording
+ * it, and TK_GH_EDIT_DELTA appends to the body the edit records. Every issue call is logged to
+ * TK_GH_LOG (the auth check is not an issue call; it is never interesting). */
 const ghStateFake = (path: string) => {
     writeFileSync(
         join(path, 'gh'),
@@ -396,6 +398,7 @@ const ghStateFake = (path: string) => {
             '        printf \'%s\' "$TK_GH_VIEW_RAW"',
             '        exit ${TK_GH_VIEW_EXIT:-0}',
             '    fi',
+            '    [ -z "${TK_GH_VIEW_PREFIX+Y}" ] || printf \'%s\\n\' "$TK_GH_VIEW_PREFIX"',
             '    jq -c \'.\' "$TK_GH_STATE"',
             '    exit ${TK_GH_VIEW_EXIT:-0}',
             'fi',
@@ -1985,6 +1988,20 @@ describe('jira followup', () => {
             expect(out.stderr).toContain('usage: followup.sh');
         }
     });
+
+    it('never confirms a create answer that is not exactly one JSON document', () => {
+        for (const [label, create] of [
+            ['a null before the key', 'null\n{"key":"ABC-13"}'],
+            ['a number before the key', '42\n{"key":"ABC-13"}'],
+            ['the key twice', '{"key":"ABC-13"}\n{"key":"ABC-13"}'],
+            ['an empty answer', ''],
+        ] as Array<[string, string]>) {
+            const ws = jiraFollowup(create);
+            const out = run(FOLLOWUP, ['ABC-12', 'A title', ws.body], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
 });
 
 describe('jira publish.sh', () => {
@@ -2396,6 +2413,34 @@ describe('jira publish.sh', () => {
         expect(notSpec.status, notSpec.stderr).toBe(2);
         expect(notSpec.stderr).toContain('is not a spec file');
     });
+
+    it('never confirms a create answer that is not exactly one JSON document, even when its key reads back', () => {
+        for (const [label, raw] of [
+            ['a null before the key', 'null\n{"key":"ABC-13"}'],
+            ['a number before the key', '42\n{"key":"ABC-13"}'],
+            ['the key twice', '{"key":"ABC-13"}\n{"key":"ABC-13"}'],
+        ] as Array<[string, string]>) {
+            const ws = workspace({ next: 13, issues: {} });
+            expect(run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], ws.vars).status, label).toBe(0);
+            const out = run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], { ...ws.vars, TK_ACLI_CREATE_OUT: raw });
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    it('update never preserves from a description answer that is not exactly one JSON document', () => {
+        const ws = workspace(
+            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { summary: 'Old title' }) } },
+            { TK_ACLI_RAW_PREFIX: '42' }
+        );
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not preserve the old description');
+        expect(out.stdout).not.toContain('REF=');
+        const log = calls(ws.log).join('\n');
+        expect(log).not.toContain('comment create');
+        expect(log).not.toContain('workitem edit');
+    });
 });
 
 describe('followup.sh', () => {
@@ -2519,6 +2564,64 @@ describe('followup.sh', () => {
             expect(out.stderr).toContain('usage: followup.sh');
         }
     });
+
+    const LINEAR_LOOKUP = { data: { issue: { id: 'issue-1', team: { id: 'team-1' } } } };
+    const LINEAR_CREATED = {
+        data: {
+            issueCreate: {
+                success: true,
+                issue: { id: 'issue-77', identifier: 'ENG-77', url: 'https://linear.app/example/issue/eng-77' },
+            },
+        },
+    };
+    const linearFollowupRun = (ws: ReturnType<typeof linearFollowup>) =>
+        run(join(TRACKERS, 'linear', 'followup.sh'), ['ENG-12', 'A title', ws.body], ws.vars);
+    const notOne = (doc: unknown): Array<[string, string]> => [
+        ['a null before the answer', `null\n${JSON.stringify(doc)}`],
+        ['a number before the answer', `42\n${JSON.stringify(doc)}`],
+        ['the answer twice', `${JSON.stringify(doc)}\n${JSON.stringify(doc)}`],
+        ['an empty answer', ''],
+    ];
+
+    it('linear: never reads a lookup answer that is not exactly one JSON document', () => {
+        for (const [label, api] of notOne(LINEAR_LOOKUP)) {
+            const ws = linearFollowup(JSON.stringify(LINEAR_CREATED), { TK_LINEAR_API: api });
+            const out = linearFollowupRun(ws);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('could not read the team of ENG-12');
+            expect(readFileSync(ws.log, 'utf8'), label).not.toContain('issueCreate');
+        }
+    });
+
+    it('linear: never confirms a create answer that is not exactly one JSON document', () => {
+        for (const [label, mutate] of notOne(LINEAR_CREATED)) {
+            const ws = linearFollowup(mutate);
+            const out = linearFollowupRun(ws);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('create not confirmed');
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    for (const errors of [false, '', {}]) {
+        it(`linear: exit 5 when the lookup answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = linearFollowup(JSON.stringify(LINEAR_CREATED), {
+                TK_LINEAR_API: JSON.stringify({ ...LINEAR_LOOKUP, errors }),
+            });
+            const out = linearFollowupRun(ws);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('could not read the team of ENG-12');
+            expect(readFileSync(ws.log, 'utf8')).not.toContain('issueCreate');
+        });
+
+        it(`linear: exit 5 when the create answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = linearFollowup(JSON.stringify({ ...LINEAR_CREATED, errors }));
+            const out = linearFollowupRun(ws);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('create not confirmed');
+            expect(out.stdout).not.toContain('REF=');
+        });
+    }
 });
 
 describe('linear publish.sh', () => {
@@ -2730,6 +2833,53 @@ describe('linear publish.sh', () => {
         const titledOut = run(PUBLISH, ['update', 'ABC-1', titled.spec, 'A title'], titled.vars);
         expect(titledOut.status, titledOut.stderr).toBe(5);
         expect(titledOut.stdout).not.toContain('REF=');
+    });
+
+    const TEAM_FOUND = { data: { teams: { nodes: [{ id: 'team-1' }] } } };
+    const CREATED = {
+        data: { issueCreate: { success: true, issue: { identifier: 'ABC-1', url: 'https://linear.app/example' } } },
+    };
+    const notOne = (doc: unknown): Array<[string, string]> => [
+        ['a null before the answer', `null\n${JSON.stringify(doc)}`],
+        ['a number before the answer', `42\n${JSON.stringify(doc)}`],
+        ['the answer twice', `${JSON.stringify(doc)}\n${JSON.stringify(doc)}`],
+        ['an empty answer', ''],
+    ];
+
+    for (const errors of [false, '', {}]) {
+        it(`create: exit 5 when the team answer carries errors ${JSON.stringify(errors)}, before any write`, () => {
+            const ws = workspace(JSON.stringify({ ...TEAM_FOUND, errors }), JSON.stringify(CREATED));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('could not read');
+            expect(out.stdout).not.toContain('REF=');
+            expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+        });
+
+        it(`create: exit 5 when the create answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = workspace(JSON.stringify(TEAM_FOUND), JSON.stringify({ ...CREATED, errors }));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stdout).not.toContain('REF=');
+        });
+    }
+
+    it('create: exit 5 for a team answer that is not exactly one JSON document, before any write', () => {
+        for (const [label, api] of notOne(TEAM_FOUND)) {
+            const ws = workspace(api, JSON.stringify(CREATED));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(readFileSync(ws.log, 'utf8'), label).not.toContain('mutation(');
+        }
+    });
+
+    it('create: exit 5 for a create answer that is not exactly one JSON document', () => {
+        for (const [label, mutate] of notOne(CREATED)) {
+            const ws = workspace(JSON.stringify(TEAM_FOUND), mutate);
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
     });
 });
 
@@ -2971,6 +3121,22 @@ describe('github publish.sh', () => {
         expect(out.stdout).toContain('REF=#7');
         // The URL is handed to every gh call exactly as it arrived, never rebuilt from #n.
         for (const call of calls(ws.log)) expect(call.split(' ')[2], call).toBe(url);
+    });
+
+    it('never confirms an issue answer that is not exactly one JSON document, and never edits after one', () => {
+        for (const [label, vars] of [
+            ['a number before the issue', { TK_GH_VIEW_PREFIX: '42' }],
+            ['an empty answer', { TK_GH_VIEW_RAW: '' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace(
+                { number: 7, title: 'Old title', body: 'the old description', url: GH_URL, comments: [] },
+                vars
+            );
+            const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+            expect(stateOf(ws.state).body, label).toBe('the old description');
+        }
     });
 });
 
