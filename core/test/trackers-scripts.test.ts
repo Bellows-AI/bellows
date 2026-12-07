@@ -143,8 +143,8 @@ const ghFake = (path: string) => {
     );
 };
 
-/** Installs the fake `acli`: `jira auth status` prints `Site: TK_ACLI_SITE` (when set) and exits
- * TK_ACLI_AUTH (default 0); `jira workitem view <KEY>` prints the TK_ACLI_VIEW_<KEY with - as _>
+/** Installs the fake `acli`: `jira auth status` prints `  Site: TK_ACLI_SITE` (indented, as acli does; when set)
+ * and exits TK_ACLI_AUTH (default 0); `jira workitem view <KEY>` prints the TK_ACLI_VIEW_<KEY with - as _>
  * answer and exits TK_ACLI_VIEW_EXIT — except the key named by TK_ACLI_FAIL_KEY, which prints
  * TK_ACLI_FAIL_OUT and exits TK_ACLI_FAIL_EXIT (default 1); `jira workitem create` prints
  * TK_ACLI_CREATE and exits TK_ACLI_CREATE_EXIT; `jira workitem link create` exits TK_ACLI_LINK_EXIT.
@@ -157,7 +157,7 @@ const acliFake = (path: string) => {
             'printf \'%s\\n\' "$*" >> "$TK_ACLI_LOG"',
             '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
-            '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
+            '    [ -n "$TK_ACLI_SITE" ] && echo "  Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
             'fi',
             'if [ "$1 $2 $3" = "jira workitem view" ]; then',
@@ -189,8 +189,8 @@ const acliFake = (path: string) => {
 };
 
 /** A stateful fake `acli`: the store at TK_ACLI_STATE holds `{"next":N,"issues":{KEY:issue}}`.
- * `jira auth status` prints `Site: TK_ACLI_SITE` and exits TK_ACLI_AUTH; `jira workitem view`
- * prints the stored issue, or TK_ACLI_FAIL_OUT/TK_ACLI_FAIL_EXIT for TK_ACLI_FAIL_KEY, and exits
+ * `jira auth status` prints `  Site: TK_ACLI_SITE` (indented, as acli does) and exits TK_ACLI_AUTH;
+ * `jira workitem view` prints the stored issue, or TK_ACLI_FAIL_OUT/TK_ACLI_FAIL_EXIT for TK_ACLI_FAIL_KEY, and exits
  * TK_ACLI_VIEW_EXIT; `jira workitem create` records `ABC-<next>` from --project/--summary/
  * --description-file/--parent and prints its key — unless TK_ACLI_CREATE_OUT (printed verbatim)
  * or TK_ACLI_CREATE_EXIT say otherwise; `jira workitem edit` records --description-file (and the
@@ -210,7 +210,7 @@ const acliStateFake = (path: string) => {
             'echo "$*" >> "$TK_ACLI_LOG"',
             '[ -z "${TK_ACLI_ERR:-}" ] || printf \'%s\\n\' "$TK_ACLI_ERR" >&2',
             'if [ "$1 $2 $3" = "jira auth status" ]; then',
-            '    [ -n "$TK_ACLI_SITE" ] && echo "Site: $TK_ACLI_SITE"',
+            '    [ -n "$TK_ACLI_SITE" ] && echo "  Site: $TK_ACLI_SITE"',
             '    exit ${TK_ACLI_AUTH:-0}',
             'fi',
             'prev=',
