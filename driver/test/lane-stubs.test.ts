@@ -897,7 +897,7 @@ describe('scripts/acceptance-job.mjs', () => {
 
 describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
     const stub = join(ROOT, 'scripts/k8s-stub.sh');
-    // The stub's `sleep` counts monotonic time; a wall clock stepped mid-run reads it short (BEL-614).
+    // The stub's `sleep` counts monotonic time; a wall clock stepped mid-run reads it short.
     const sleepRun = (command: string) => {
         const started = performance.now();
         const run = spawnSync('sh', [stub, command], {
