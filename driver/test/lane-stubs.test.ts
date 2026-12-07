@@ -522,11 +522,11 @@ describe('the kind recovery stub barrier', () => {
         const release = join(box.outDir, 'release');
         const env = { HOSTNAME: 'first', FACTORY_CTL_IN: box.inDir, FACTORY_CTL_OUT: box.outDir };
         const args = ['sh', join(ROOT, 'scripts/k8s-stub.sh'), `factory-stub-ask-1 factory-stub-wait-${release}`];
-        const asked = Date.now();
+        const asked = performance.now();
         const child = run(box.wrapper, args, env);
         const question = join(box.outDir, 'questions', 'stub-first.json');
         await whenFileExists(question);
-        expect(Date.now() - asked).toBeGreaterThanOrEqual(1000);
+        expect(performance.now() - asked).toBeGreaterThanOrEqual(1000);
         expect(JSON.parse(readFileSync(question, 'utf8'))).toMatchObject({
             questionId: 'stub-first',
             questions: [{ options: [{ label: 'Red' }, { label: 'Blue' }] }],
@@ -897,13 +897,14 @@ describe('scripts/acceptance-job.mjs', () => {
 
 describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
     const stub = join(ROOT, 'scripts/k8s-stub.sh');
+    // The stub's `sleep` counts monotonic time; a wall clock stepped mid-run reads it short (BEL-614).
     const sleepRun = (command: string) => {
-        const started = Date.now();
+        const started = performance.now();
         const run = spawnSync('sh', [stub, command], {
             encoding: 'utf8',
             env: { ...process.env, HOSTNAME: 'bench-pod' },
         });
-        return { run, seconds: (Date.now() - started) / 1000 };
+        return { run, seconds: (performance.now() - started) / 1000 };
     };
 
     it('holds for the named seconds, says where it slept and exits 0', () => {
