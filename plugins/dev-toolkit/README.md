@@ -8,9 +8,11 @@ your session.
 ## Install
 
 ```bash
-claude plugin marketplace add Bellows-AI/bellows
+claude plugin marketplace add Bellows-AI/dev-toolkit
 claude plugin install dt@bellows-ai
 ```
+
+Try the working tree instead of a release with `claude --plugin-dir ./plugins/dev-toolkit`.
 
 ## Use
 

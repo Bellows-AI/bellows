@@ -36,7 +36,7 @@ is attributed to the repo. In-container twin: `docker/executor-common/branch-rep
 ## Commands
 
 ```bash
-claude plugin marketplace add /path/to/factory-ai
+claude plugin marketplace add Bellows-AI/dev-toolkit
 claude plugin install agent-telemetry@bellows-ai
 claude plugin validate ./plugins/agent-telemetry   # malformed hooks.json = plugin loads, hooks don't
 ```
