@@ -108,7 +108,7 @@ auth="$(acli jira auth status 2>&1)" || {
     echo 'publish: acli is not logged in — run: acli jira auth login' >&2
     exit 4
 }
-site="$(printf '%s\n' "$auth" | sed -n 's/^Site: //p' | head -n 1)"
+site="$(printf '%s\n' "$auth" | sed -n 's/^[[:space:]]*Site:[[:space:]]*//p' | head -n 1)"
 [ -n "$site" ] || {
     echo 'publish: acli is logged in but printed no Site line' >&2
     exit 5
@@ -134,6 +134,7 @@ case "$0" in
     */*) dir="${0%/*}" ;;
     *) dir='.' ;;
 esac
+. "$dir/../json-read.sh"
 adf="$dir/adf.mjs"
 fetch="$dir/fetch.sh"
 
@@ -193,7 +194,7 @@ create)
     }
     created="$(run_create)"
     crc=$?
-    if [ "$crc" -ne 0 ] || ! printf '%s' "$created" | jq -e . >/dev/null 2>&1; then
+    if [ "$crc" -ne 0 ] || ! json_valid "$created"; then
         echo 'publish: create not confirmed:' >&2
         printf '%s\n' "$created" | head -n 20 >&2
         exit 5
@@ -246,7 +247,7 @@ update)
         # The preservation comment needs the raw ADF Jira holds: the description key must be
         # there and hold a doc. An absent key, a null or a non-doc object is an unconfirmed
         # read — the old text is not knowable, so nothing is written.
-        if [ "$?" -ne 0 ] || ! printf '%s' "$old_raw" | jq -e . >/dev/null 2>&1 ||
+        if [ "$?" -ne 0 ] || ! json_valid "$old_raw" ||
             [ "$(printf '%s' "$old_raw" | jq -r '.fields | has("description")' 2>/dev/null)" != true ] ||
             [ "$(printf '%s' "$old_raw" | jq -r '.fields.description.type' 2>/dev/null)" != doc ] ||
             [ "$(printf '%s' "$old_raw" | jq -r '.fields.description.content | type' 2>/dev/null)" != array ]; then

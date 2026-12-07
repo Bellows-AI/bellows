@@ -9,6 +9,12 @@
 # Exit: 2 usage, 4 linear/jq missing or not logged in, 5 the create was not confirmed.
 set -u
 
+case "$0" in
+    */*) dir="${0%/*}" ;;
+    *) dir=. ;;
+esac
+. "$dir/../json-read.sh"
+
 usage() {
     echo 'usage: followup.sh <REF> <title> <description-file>' >&2
     exit 2
@@ -29,8 +35,12 @@ linear auth whoami --no-input >/dev/null 2>&1 || {
 }
 
 team="$(linear api --no-input --variable "id=$1" 'query($id: String!) { issue(id: $id) { id team { id } } }' 2>&1)"
-team_id="$(printf '%s' "$team" | jq -r '.data.issue.team.id // empty' 2>/dev/null)"
-issue_id="$(printf '%s' "$team" | jq -r '.data.issue.id // empty' 2>/dev/null)"
+team_id=''
+issue_id=''
+if json_valid "$team" && [ "$(gql_errors "$team")" = none ]; then
+    team_id="$(printf '%s' "$team" | jq -r '.data.issue.team.id // empty' 2>/dev/null)"
+    issue_id="$(printf '%s' "$team" | jq -r '.data.issue.id // empty' 2>/dev/null)"
+fi
 [ -n "$team_id" ] && [ -n "$issue_id" ] || {
     echo "followup: could not read the team of $1:" >&2
     printf '%s\n' "$team" | head -n 20 >&2
@@ -40,7 +50,8 @@ issue_id="$(printf '%s' "$team" | jq -r '.data.issue.id // empty' 2>/dev/null)"
 created="$(linear api --no-input --variable "team=$team_id" --variable "title=$2" --variable "body=@$3" 'mutation($team: String!, $title: String!, $body: String!) { issueCreate(input: { teamId: $team, title: $title, description: $body }) { success issue { id identifier url } } }' 2>&1)"
 # The create counts only when the answer says success is exactly true — an object or an absent
 # field is an unconfirmed create, never a success.
-[ "$(printf '%s' "$created" | jq -r '.data.issueCreate.success == true' 2>/dev/null)" = true ] || {
+json_valid "$created" && [ "$(gql_errors "$created")" = none ] &&
+    [ "$(printf '%s' "$created" | jq -r '.data.issueCreate.success == true' 2>/dev/null)" = true ] || {
     echo 'followup: create not confirmed:' >&2
     printf '%s\n' "$created" | head -n 20 >&2
     exit 5

@@ -13,6 +13,12 @@
 #       an unconfirmed read (unreadable or shapeless) or an unconfirmed write.
 set -u
 
+case "$0" in
+    */*) dir="${0%/*}" ;;
+    *) dir=. ;;
+esac
+. "$dir/../json-read.sh"
+
 MARKER='<!-- plan-issue spec v1 -->'
 usage() {
     echo 'usage: publish.sh create "<title>" <spec-file> [<label>...]' >&2
@@ -57,7 +63,7 @@ gh auth status >/dev/null 2>&1 || {
 }
 # read_issue <argument> <fields>: prints gh's answer for the issue, or exits
 #   3 — gh confirmed the issue does not exist ("Could not resolve to an issue");
-#   5 — every other failure: a non-zero exit without that text, unparsable output. The answer is
+#   5 — every other failure: a non-zero exit without that text, an answer that is not exactly one JSON document. The answer is
 #       rejected before any value is read: an unconfirmed answer is never a verdict.
 read_issue() {
     out="$(gh issue view "$1" --json "$2" 2>&1)"
@@ -68,6 +74,11 @@ read_issue() {
             exit 3
         fi
         echo "publish: could not read issue $1 (exit $code):" >&2
+        printf '%s\n' "$out" | head -n 20 >&2
+        exit 5
+    fi
+    if ! json_valid "$out"; then
+        echo "publish: could not read issue $1: not one JSON document:" >&2
         printf '%s\n' "$out" | head -n 20 >&2
         exit 5
     fi

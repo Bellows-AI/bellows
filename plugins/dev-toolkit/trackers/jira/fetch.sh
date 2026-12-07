@@ -100,7 +100,7 @@ auth="$(acli jira auth status 2>&1)" || {
     echo 'fetch: acli is not logged in — run: acli jira auth login' >&2
     exit 4
 }
-site="$(printf '%s\n' "$auth" | sed -n 's/^Site: //p' | head -n 1)"
+site="$(printf '%s\n' "$auth" | sed -n 's/^[[:space:]]*Site:[[:space:]]*//p' | head -n 1)"
 [ -n "$site" ] || {
     echo 'fetch: acli is logged in but printed no Site line' >&2
     exit 5
