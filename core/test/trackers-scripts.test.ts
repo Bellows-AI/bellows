@@ -812,6 +812,13 @@ describe('detect.sh: bare keys, the overlay and the logged-in CLI', () => {
         expect(readFileSync(ws.log, 'utf8')).toBe('');
     });
 
+    it("this repository's own overlay resolves a bare key of its own team to linear without probing any CLI", () => {
+        // Spelled in two halves: no tracked file may carry a real ticket key of this repository.
+        const out = run(DETECT, [`${'BE'}L-7`], env(bin(['sh', 'git', 'grep', 'head'])), ROOT);
+        expect(out.status, out.stderr).toBe(0);
+        expect(out.stdout).toBe('TRACKER=linear\n');
+    });
+
     it.skipIf(isRoot)('exits 5 when the overlay is present but unreadable — never "no overlay"', () => {
         const repo = gitRepo('Issue tracker: jira\n');
         chmodSync(join(repo, '.claude', 'dev-toolkit.md'), 0o000);

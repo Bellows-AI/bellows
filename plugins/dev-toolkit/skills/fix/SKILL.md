@@ -256,6 +256,8 @@ Pre-flight (all inside WORKTREE):
 - `git status` must show only the files your change touched. Anything else was made during this
   run — revert it; never mix it into the PR.
 - `git log --oneline -10` — match the repo's existing commit message style.
+- The gate: the repository's full gate (from the overlay, else AGENTS.md / CLAUDE.md), run
+  once, on the exact tree being committed. A failure is fixed and the gate re-run.
 - Stage only the files your change touched. Never commit secrets, keys, or .env files.
 
 Then:
@@ -267,6 +269,8 @@ Then:
    attempt is fetch, merge, resolve, verify:
    - `git fetch origin <default-branch>` then `git merge origin/<default-branch>`. "Already up
      to date" is a completed attempt, not a failed one — move straight to pushing.
+   - When the merge brought commits in, re-run the full gate on the merged tree; a failure is
+     fixed and the gate re-run before pushing.
    - Merge, never rebase: Phase 6 keeps appending commits to a public branch, and a merge commit
      never needs the forbidden force-push.
    - On conflict, resolve each hunk to the correct combined result — never a blanket
@@ -287,7 +291,7 @@ Then:
    `gh pr create --title "<short title>" --body <body> --base <default-branch>`
    Body must include: a summary of the root cause and the fix, the list of changes, the tests
    added and how they were verified, the "Decided on default" list when any fork took its default,
-   and the issue source's **Close line** on its own line so the issue closes on merge. End the body with: `🤖 Generated with [opencode](https://opencode.ai)`
+   and the issue source's **Close line** on its own line so the issue closes on merge. End the body with whatever attribution the session or the user's instructions require, and with none when there is no such rule.
 6. Run the issue source's **After the PR** step with the PR URL.
 7. Leave the worktree in place — it holds the branch the PR is from. Report the PR URL and the
    worktree path — the run continues into Phase 6, which owns the final summary.
