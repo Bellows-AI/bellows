@@ -198,9 +198,10 @@ const acliFake = (path: string) => {
  * TK_ACLI_EDIT_DELTA appends to the spec code text) and exits TK_ACLI_EDIT_EXIT; `jira workitem
  * comment create` appends --body-file as a comment unless TK_ACLI_COMMENT_EXIT is non-zero or
  * TK_ACLI_COMMENT_SILENT is set. A `view` whose `--fields` value is `description` answers with
- * the stored issue's description replaced by TK_ACLI_RAW_DESC (`absent` deletes the key, any
- * other value replaces it as JSON); every other `view` answers with the description replaced by
- * TK_ACLI_VIEW_DESC the same way. Every call is logged to TK_ACLI_LOG. */
+ * the stored issue's description replaced by TK_ACLI_RAW_DESC, after a TK_ACLI_RAW_PREFIX line
+ * when that is set (`absent` deletes the key, any other value replaces it as JSON); every other
+ * `view` answers with the description replaced by TK_ACLI_VIEW_DESC the same way. Every call is
+ * logged to TK_ACLI_LOG. */
 const acliStateFake = (path: string) => {
     writeFileSync(
         join(path, 'acli'),
@@ -252,6 +253,7 @@ const acliStateFake = (path: string) => {
             '            ans="$(printf \'%s\' "$ans" | jq -c --argjson d "$over" \'.fields.description = $d\')"',
             '        fi',
             '    fi',
+            '    [ "$fields" != description ] || [ -z "${TK_ACLI_RAW_PREFIX+Y}" ] || printf \'%s\\n\' "$TK_ACLI_RAW_PREFIX"',
             '    printf \'%s\' "$ans"',
             '    exit ${TK_ACLI_VIEW_EXIT:-0}',
             'fi',
@@ -1985,6 +1987,20 @@ describe('jira followup', () => {
             expect(out.stderr).toContain('usage: followup.sh');
         }
     });
+
+    it('never confirms a create answer that is not exactly one JSON document', () => {
+        for (const [label, create] of [
+            ['a null before the key', 'null\n{"key":"ABC-13"}'],
+            ['a number before the key', '42\n{"key":"ABC-13"}'],
+            ['the key twice', '{"key":"ABC-13"}\n{"key":"ABC-13"}'],
+            ['an empty answer', ''],
+        ] as Array<[string, string]>) {
+            const ws = jiraFollowup(create);
+            const out = run(FOLLOWUP, ['ABC-12', 'A title', ws.body], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
 });
 
 describe('jira publish.sh', () => {
@@ -2395,6 +2411,34 @@ describe('jira publish.sh', () => {
         const notSpec = run(PUBLISH, ['create', 'ABC', 'A title', other], env(path));
         expect(notSpec.status, notSpec.stderr).toBe(2);
         expect(notSpec.stderr).toContain('is not a spec file');
+    });
+
+    it('never confirms a create answer that is not exactly one JSON document, even when its key reads back', () => {
+        for (const [label, raw] of [
+            ['a null before the key', 'null\n{"key":"ABC-13"}'],
+            ['a number before the key', '42\n{"key":"ABC-13"}'],
+            ['the key twice', '{"key":"ABC-13"}\n{"key":"ABC-13"}'],
+        ] as Array<[string, string]>) {
+            const ws = workspace({ next: 13, issues: {} });
+            expect(run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], ws.vars).status, label).toBe(0);
+            const out = run(PUBLISH, ['create', 'ABC', 'A title', ws.spec], { ...ws.vars, TK_ACLI_CREATE_OUT: raw });
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    it('update never preserves from a description answer that is not exactly one JSON document', () => {
+        const ws = workspace(
+            { next: 13, issues: { 'ABC-7': storeIssue('ABC-7', { summary: 'Old title' }) } },
+            { TK_ACLI_RAW_PREFIX: '42' }
+        );
+        const out = run(PUBLISH, ['update', 'ABC-7', ws.spec], ws.vars);
+        expect(out.status, out.stderr).toBe(5);
+        expect(out.stderr).toContain('could not preserve the old description');
+        expect(out.stdout).not.toContain('REF=');
+        const log = calls(ws.log).join('\n');
+        expect(log).not.toContain('comment create');
+        expect(log).not.toContain('workitem edit');
     });
 });
 

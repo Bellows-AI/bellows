@@ -13,6 +13,12 @@
 # Exit: 2 usage, 4 acli/jq missing or not logged in, 5 the create was not confirmed or unreadable.
 set -u
 
+case "$0" in
+    */*) dir="${0%/*}" ;;
+    *) dir=. ;;
+esac
+. "$dir/../json-read.sh"
+
 usage() {
     echo 'usage: followup.sh <REF> <title> <description-file>' >&2
     exit 2
@@ -43,7 +49,7 @@ project="${1%-*}"
 
 created="$(acli jira workitem create --project "$project" --type Task --summary "$2" --description-file "$3" --json 2>&1)"
 crc=$?
-if [ "$crc" -ne 0 ] || ! printf '%s' "$created" | jq -e . >/dev/null 2>&1; then
+if [ "$crc" -ne 0 ] || ! json_valid "$created"; then
     echo 'followup: create not confirmed:' >&2
     printf '%s\n' "$created" | head -n 20 >&2
     exit 5
