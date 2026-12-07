@@ -378,11 +378,11 @@ const linearStateFake = (path: string) => {
 };
 
 /** A stateful fake `gh`: auth status exits TK_GH_AUTH; issue view prints the JSON state at
- * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim; issue create / comment / edit record their --title
- * and --body-file into the state, each skipped when its TK_GH_*_EXIT is non-zero,
- * TK_GH_COMMENT_SILENT drops the comment instead of recording it, and TK_GH_EDIT_DELTA appends
- * to the body the edit records. Every issue call is logged to TK_GH_LOG (the auth check is not
- * an issue call; it is never interesting). */
+ * TK_GH_STATE — or TK_GH_VIEW_RAW verbatim, and after a TK_GH_VIEW_PREFIX line when that is set;
+ * issue create / comment / edit record their --title and --body-file into the state, each skipped
+ * when its TK_GH_*_EXIT is non-zero, TK_GH_COMMENT_SILENT drops the comment instead of recording
+ * it, and TK_GH_EDIT_DELTA appends to the body the edit records. Every issue call is logged to
+ * TK_GH_LOG (the auth check is not an issue call; it is never interesting). */
 const ghStateFake = (path: string) => {
     writeFileSync(
         join(path, 'gh'),
@@ -398,6 +398,7 @@ const ghStateFake = (path: string) => {
             '        printf \'%s\' "$TK_GH_VIEW_RAW"',
             '        exit ${TK_GH_VIEW_EXIT:-0}',
             '    fi',
+            '    [ -z "${TK_GH_VIEW_PREFIX+Y}" ] || printf \'%s\\n\' "$TK_GH_VIEW_PREFIX"',
             '    jq -c \'.\' "$TK_GH_STATE"',
             '    exit ${TK_GH_VIEW_EXIT:-0}',
             'fi',
@@ -3120,6 +3121,22 @@ describe('github publish.sh', () => {
         expect(out.stdout).toContain('REF=#7');
         // The URL is handed to every gh call exactly as it arrived, never rebuilt from #n.
         for (const call of calls(ws.log)) expect(call.split(' ')[2], call).toBe(url);
+    });
+
+    it('never confirms an issue answer that is not exactly one JSON document, and never edits after one', () => {
+        for (const [label, vars] of [
+            ['a number before the issue', { TK_GH_VIEW_PREFIX: '42' }],
+            ['an empty answer', { TK_GH_VIEW_RAW: '' }],
+        ] as Array<[string, Record<string, string>]>) {
+            const ws = workspace(
+                { number: 7, title: 'Old title', body: 'the old description', url: GH_URL, comments: [] },
+                vars
+            );
+            const out = run(PUBLISH, ['update', '#7', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+            expect(stateOf(ws.state).body, label).toBe('the old description');
+        }
     });
 });
 
