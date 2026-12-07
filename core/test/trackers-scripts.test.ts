@@ -2519,6 +2519,64 @@ describe('followup.sh', () => {
             expect(out.stderr).toContain('usage: followup.sh');
         }
     });
+
+    const LINEAR_LOOKUP = { data: { issue: { id: 'issue-1', team: { id: 'team-1' } } } };
+    const LINEAR_CREATED = {
+        data: {
+            issueCreate: {
+                success: true,
+                issue: { id: 'issue-77', identifier: 'ENG-77', url: 'https://linear.app/example/issue/eng-77' },
+            },
+        },
+    };
+    const linearFollowupRun = (ws: ReturnType<typeof linearFollowup>) =>
+        run(join(TRACKERS, 'linear', 'followup.sh'), ['ENG-12', 'A title', ws.body], ws.vars);
+    const notOne = (doc: unknown): Array<[string, string]> => [
+        ['a null before the answer', `null\n${JSON.stringify(doc)}`],
+        ['a number before the answer', `42\n${JSON.stringify(doc)}`],
+        ['the answer twice', `${JSON.stringify(doc)}\n${JSON.stringify(doc)}`],
+        ['an empty answer', ''],
+    ];
+
+    it('linear: never reads a lookup answer that is not exactly one JSON document', () => {
+        for (const [label, api] of notOne(LINEAR_LOOKUP)) {
+            const ws = linearFollowup(JSON.stringify(LINEAR_CREATED), { TK_LINEAR_API: api });
+            const out = linearFollowupRun(ws);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('could not read the team of ENG-12');
+            expect(readFileSync(ws.log, 'utf8'), label).not.toContain('issueCreate');
+        }
+    });
+
+    it('linear: never confirms a create answer that is not exactly one JSON document', () => {
+        for (const [label, mutate] of notOne(LINEAR_CREATED)) {
+            const ws = linearFollowup(mutate);
+            const out = linearFollowupRun(ws);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stderr, label).toContain('create not confirmed');
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
+
+    for (const errors of [false, '', {}]) {
+        it(`linear: exit 5 when the lookup answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = linearFollowup(JSON.stringify(LINEAR_CREATED), {
+                TK_LINEAR_API: JSON.stringify({ ...LINEAR_LOOKUP, errors }),
+            });
+            const out = linearFollowupRun(ws);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('could not read the team of ENG-12');
+            expect(readFileSync(ws.log, 'utf8')).not.toContain('issueCreate');
+        });
+
+        it(`linear: exit 5 when the create answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = linearFollowup(JSON.stringify({ ...LINEAR_CREATED, errors }));
+            const out = linearFollowupRun(ws);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('create not confirmed');
+            expect(out.stdout).not.toContain('REF=');
+        });
+    }
 });
 
 describe('linear publish.sh', () => {
