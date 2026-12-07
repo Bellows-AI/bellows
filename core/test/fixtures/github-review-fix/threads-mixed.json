@@ -1,0 +1,30 @@
+{
+    "data": {
+        "repository": {
+            "pullRequest": {
+                "reviewThreads": {
+                    "pageInfo": { "hasNextPage": false, "endCursor": null },
+                    "nodes": [
+                        {
+                            "id": "THREAD1",
+                            "isResolved": false,
+                            "isOutdated": false,
+                            "path": "src/done.ts",
+                            "comments": {
+                                "totalCount": 2,
+                                "nodes": [{ "author": { "login": "reviewer" } }, { "author": { "login": "dev" } }]
+                            }
+                        },
+                        {
+                            "id": "THREAD2",
+                            "isResolved": false,
+                            "isOutdated": false,
+                            "path": "src/open.ts",
+                            "comments": { "totalCount": 1, "nodes": [{ "author": { "login": "reviewer" } }] }
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

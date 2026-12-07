@@ -102,8 +102,9 @@ for skill in /usr/local/share/factory-skills/*/; do
 done
 chmod 0755 "$HIDDEN_VIEW"
 
-# The factory-fix agents follow the skill: linked into the CLI's agents directory while it is offered.
-node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/factory-skills/factory-fix/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
+# The fix agents follow the practice: the dt plugin the image bakes carries them, and
+# skill-agents links them into the CLI's agents directory while the fix skill is offered.
+node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/bellows-toolkit/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
 
 # The CLI starts with `--setting-sources user` (runner-plan.ts), which also drops the `--add-dir` skills folder, so every
 # pinned org and workspace skill is linked into this view, to the bundle the driver installed under FACTORY_SKILLS_PATH.

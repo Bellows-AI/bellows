@@ -45,13 +45,43 @@ grf_need_cmd jq
 fetch_payload() {
     # All line-level review comments, every page. --slurp merges pages into one
     # array of arrays; `add` flattens to a single array.
+    #
+    # An unconfirmed read never becomes "no work": gh answering successfully but
+    # printing nothing, a null, a null page or a non-array page is inconclusive
+    # and fails right here, naming the read. The outer -s requires exactly one
+    # document — bare `jq -e` misses an empty stdin, which jq 1.6 exits 0 on —
+    # and only a confirmed empty page (`[[]]`) passes as zero comments.
     gh api "repos/$GRF_REPO/pulls/$GRF_PR/comments" --paginate --slurp |
-        jq 'add // []' > "$GRF_RUN/comments.json"
+        jq -s -e '
+            if length != 1 then
+                error("comments fetch: expected one slurped page array, got \(length) documents")
+            else
+                .[0] as $pages
+                | if ($pages | type) != "array" then
+                    error("comments fetch: expected an array of pages, got \($pages | type)")
+                elif any($pages[]; type != "array") then
+                    error("comments fetch: a page is not an array")
+                else
+                    ($pages | add // [])
+                end
+            end
+        ' > "$GRF_RUN/comments.json"
 
-    # Latest PR-level (issue) comment, for context. Empty object if none.
+    # Latest PR-level (issue) comment, for context. Empty object if none — the
+    # response confirmed there is no comment, which is different from nothing
+    # having come back: gh --jq prints exactly one value, and an unconfirmed
+    # read (empty output) fails here instead of reading as "no context".
     gh pr view "$GRF_PR" --repo "$GRF_REPO" --json comments \
-        --jq '(.comments // []) | last | if . == null then {} else {author: (.author.login // "?"), body: (.body // "")} end' \
-        > "$GRF_RUN/latest.json"
+        --jq '(.comments // []) | last | if . == null then {} else {author: (.author.login // "?"), body: (.body // "")} end' |
+        jq -s -e '
+            if length != 1 then
+                error("latest comment read: expected one object, got \(length) documents")
+            elif (.[0] | type) != "object" then
+                error("latest comment read: expected an object, got \(.[0] | type)")
+            else
+                .[0]
+            end
+        ' > "$GRF_RUN/latest.json"
 
     # A root comment has in_reply_to_id == null; GitHub points every reply's
     # in_reply_to_id at the thread root, so a thread is the root plus its replies
@@ -62,7 +92,9 @@ fetch_payload() {
     # abc123" -> reviewer replies "no, still wrong at line 40" is a thread with
     # replies whose live objection is still unaddressed. Under the reply-count
     # rule that root was dropped and the skill reported "no open review
-    # comments". Everything whose last word is not ours is emitted as unanswered.
+    # comments". Everything whose last word is not ours is emitted as unanswered,
+    # with the thread's replies attached: the follow-up objection is the actual
+    # work, and the brief must show it, not just the root comment.
     jq -n \
         --slurpfile comments_in "$GRF_RUN/comments.json" \
         --slurpfile latest_in "$GRF_RUN/latest.json" \
@@ -84,19 +116,25 @@ fetch_payload() {
               | map(select(.in_reply_to_id == null))
               | map(
                   . as $root
-                  | ((([$root] + ($replies | map(select(.in_reply_to_id == $root.id))))
-                      | sort_by(.created_at, .id) | last | .user.login) // "?") as $last_author
+                  | ([$root] + ($replies | map(select(.in_reply_to_id == $root.id)))) as $thread
+                  | (($thread | sort_by(.created_at, .id) | last | .user.login) // "?") as $last_author
                   | select($last_author != $me)
+                  | {
+                      id: .id,
+                      path: .path,
+                      line: (.line // .original_line),
+                      body: (.body // ""),
+                      diff_hunk: (.diff_hunk // ""),
+                      author: (.user.login // "?"),
+                      html_url: (.html_url // ""),
+                      replies: (
+                        $thread
+                        | sort_by(.created_at, .id)
+                        | .[1:]
+                        | map({author: (.user.login // "?"), body: (.body // "")})
+                      )
+                    }
                 )
-              | map({
-                  id: .id,
-                  path: .path,
-                  line: (.line // .original_line),
-                  body: (.body // ""),
-                  diff_hunk: (.diff_hunk // ""),
-                  author: (.user.login // "?"),
-                  html_url: (.html_url // "")
-                })
             )
           }'
 }
@@ -152,7 +190,8 @@ cmd_plan() {
             printf '## Comments to address\n\n'
             jq -r --arg p "$path" '
                 .unanswered[] | select(.path == $p) |
-                "### comment \(.id) — \(.path):\(.line) (by \(.author))\n\n\(.body)\n\nDiff hunk:\n\n```diff\n\(.diff_hunk)\n```\n"
+                "### comment \(.id) — \(.path):\(.line) (by \(.author))\n\n\(.body)\n\nDiff hunk:\n\n```diff\n\(.diff_hunk)\n```\n" +
+                ([.replies[]? | "\n**Reply by \(.author):**\n\n\(.body)\n"] | join(""))
             ' "$GRF_RUN/unanswered.json"
 
             printf '## PR-level context (latest PR comment)\n\n'

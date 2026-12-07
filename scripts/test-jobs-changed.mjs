@@ -164,6 +164,7 @@ export const RULES = [
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
     [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip'], 'tracker helpers the connection round trip runs'],
     [/^docker\/skills\//, ['tool-isolation'], 'skill helper scripts'],
+    [/^plugins\/dev-toolkit\//, ['tool-isolation', 'image-checks'], 'the toolkit both runner images bake'],
     [/^docker\/(Dockerfile|driver\.Dockerfile)$/, ['compose-driver'], 'the deployed and compose images'],
     [/^docker\/skills\/factory-review\//, ['review'], 'reviewer prompt'],
     [/^docker\/skills\//, NONE, 'agent prompt text, pinned by unit tests; no lane runs it'],
@@ -177,7 +178,7 @@ export const RULES = [
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
     [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
-    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|mcp-kind-client\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh)$/, NONE, 'not part of the docker lane'],
+    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|mcp-kind-client\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
 
     [/^(docker-compose\.yml|package\.json|package-lock\.json|tsconfig(\.base)?\.json|VERSION|Makefile|\.dockerignore)$/, FULL, 'what the lane builds and boots'],
 

@@ -1,12 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The factory-fix skill ships as a Claude Code plugin from docker/skills/factory-fix: SKILL.md is
- * the Bellows-task playbook, local.md adds the developer-machine flow, and this repository's own
- * fix rules live in an overlay file the skill reads when it exists.
+ * The factory-fix skill is the Bellows-task wrapper: it routes a task to the dt plugin's
+ * fix practice, swaps the platform pieces in — the gates, the ticket helpers, the task branch,
+ * publishing — and keeps the playbook's discipline pins honest. The plugin itself is pinned by
+ * core/test/dev-toolkit-plugin.test.ts.
  */
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -25,12 +26,22 @@ const files = (): string[] => {
 };
 
 describe('the factory-fix skill', () => {
-    it('routes a developer machine to local.md and keeps a Bellows task on the task branch', () => {
+    it('routes a Bellows task to the toolkit core and keeps it on the task branch', () => {
         const skill = read('docker/skills/factory-fix/SKILL.md');
         expect(skill).toContain('`command -v factory-gate`');
-        expect(skill).toContain('${CLAUDE_PLUGIN_ROOT}/factory-fix/local.md');
-        expect(skill).toContain('/usr/local/share/factory-skills/factory-fix/local.md');
+        expect(skill).toContain('/usr/local/share/bellows-toolkit/skills/fix/practice.md');
+        expect(skill).toContain('reading `${CLAUDE_PLUGIN_ROOT}` as `/usr/local/share/bellows-toolkit`');
+        expect(skill).toContain('infrastructure blocker');
         expect(skill).toContain('Stay on the task branch the checkout is on');
+    });
+
+    it('names each Bellows substitution', () => {
+        const skill = read('docker/skills/factory-fix/SKILL.md');
+        expect(skill).toContain('factory-gate');
+        expect(skill).toContain('factory-jira');
+        expect(skill).toContain('factory-linear');
+        expect(skill).toContain('factory-control publish');
+        expect(skill).toContain('`gh pr create`');
     });
 
     it('names the agents for a claude-run task', () => {
@@ -70,38 +81,31 @@ describe('the factory-fix skill', () => {
             for (const token of banned) expect(text, `${file}: ${token}`).not.toContain(token);
         }
     });
+});
 
-    it("keeps this repository's fix rules in its overlay", () => {
-        const overlay = read('.claude/factory-fix.md');
-        expect(overlay).toContain('npm run build -w core');
-        expect(overlay).toContain('sh HEAVY --exclusive');
-        expect(overlay).toContain('npm run test:jobs -- --changed origin/main');
-        expect(overlay).toContain('A failed lane is not rerun to find its cause');
-        expect(read('docker/skills/factory-fix/SKILL.md')).toContain('`<repo root>/.claude/factory-fix.md`');
-    });
-
-    it('the marketplace serves factory-fix from docker/skills with its three agents', () => {
-        const marketplace = JSON.parse(read('.claude-plugin/marketplace.json'));
-        const entry = marketplace.plugins.find((plugin: { name: string }) => plugin.name === 'factory-fix');
-        expect(entry.source).toEqual('./docker/skills');
-        expect(entry.strict).toEqual(false);
-        expect(entry.skills).toEqual(['./factory-fix']);
-        expect(entry.agents).toEqual([
-            './factory-fix/agents/fix-planner.md',
-            './factory-fix/agents/implementer.md',
-            './factory-fix/agents/reviewer.md',
-        ]);
-        for (const p of [...entry.skills, ...entry.agents]) {
-            expect(existsSync(new URL(`../../docker/skills/${p.slice(2)}`, import.meta.url))).toBe(true);
-        }
-    });
-
-    it('this repository enables factory-fix from its own marketplace', () => {
-        const settings = JSON.parse(read('.claude/settings.json'));
-        expect(settings.extraKnownMarketplaces['bellows-ai'].source).toEqual({
-            source: 'github',
-            repo: 'Bellows-AI/bellows',
-        });
-        expect(settings.enabledPlugins['factory-fix@bellows-ai']).toEqual(true);
+describe('the factory-spec-fix skill', () => {
+    it('the factory-spec-fix wrapper names factory-gate and reads the toolkit core', () => {
+        const wrapper = read('docker/skills/factory-spec-fix/SKILL.md');
+        expect(wrapper).toContain('/usr/local/share/bellows-toolkit/skills/spec-fix/SKILL.md');
+        expect(wrapper).toContain('`command -v factory-gate`');
+        // Gates: one file per call, and never the unfiltered gate instead.
+        expect(wrapper).toContain('factory-gate test --filter');
+        expect(wrapper).toContain('one call per file');
+        expect(wrapper).toContain('never becomes the unfiltered `factory-gate test`');
+        // The task branch, and the board's publish.
+        expect(wrapper).toContain('Stay on the task branch the checkout is on');
+        expect(wrapper).toContain('never `git worktree add`');
+        expect(wrapper).not.toMatch(/(?<!never `)git worktree add/);
+        expect(wrapper).toContain('factory-control publish');
+        expect(wrapper).toContain('`gh pr create`');
+        // The board decides the task's base: the core's Base-branch override does not apply here.
+        expect(wrapper).toContain('override does not apply');
+        // The follow-up loop is factory-pr-land's, under the core's Step 7 constraints.
+        expect(wrapper).toContain('factory-pr-land');
+        expect(wrapper.replace(/\s+/g, ' ')).toContain(
+            'owned files only, failing test first, Step 5 and Step 6 before every push'
+        );
+        // No marker anywhere → factory-fix: the routing sentence the counterpart keeps.
+        expect(wrapper).toContain('use **factory-fix**');
     });
 });

@@ -1209,6 +1209,16 @@ describe('the shared executor skills', () => {
         }
     });
 
+    // The plugin is a second build context: the fix practice and its agents bake root-owned at
+    // /usr/local/share/bellows-toolkit, beside the built-in skills, in both images.
+    it('bakes plugins/dev-toolkit into both images at /usr/local/share/bellows-toolkit', () => {
+        for (const { dockerfile } of IMAGES) {
+            const text = read(dockerfile);
+            expect(text).toContain('COPY --from=toolkit --chown=root:root . /usr/local/share/bellows-toolkit/');
+            expect(text).toContain('RUN chmod -R u=rwX,go=rX /usr/local/share/bellows-toolkit');
+        }
+    });
+
     // Issue #1024: the path a SKILL.md is loaded from is the base directory the CLI prints, and a copy in
     // the config home is a path in the private per-thread dir on a runner and in the baked home on a
     // plain run. The managed tree is the only place the CLI finds them, so the path is one.
@@ -1279,7 +1289,7 @@ describe('the shared executor skills', () => {
 
     // Without the flag `COPY --from=skills` resolves `skills` as an image to pull, and the
     // build fails far from the missing argument.
-    it('every executor image build passes the skills context', () => {
+    it('every executor image build passes the skills, toolkit and common contexts', () => {
         const files = trackedFilesContaining(ROOT, 'docker build');
         let builds = 0;
         for (const file of files) {
@@ -1293,6 +1303,7 @@ describe('the shared executor skills', () => {
             for (const line of invocations.filter((build) => !/\s-f\s/.test(build))) {
                 builds++;
                 expect(line, `${file}: ${line}`).toContain('--build-context skills=');
+                expect(line, `${file}: ${line}`).toContain('--build-context toolkit=');
                 expect(line, `${file}: ${line}`).toContain('--build-context common=');
             }
         }
@@ -1443,6 +1454,9 @@ describe('the executor PR boundary', () => {
             'docker/skills/factory-gates/SKILL.md',
             'docker/skills/factory-fix/SKILL.md',
             'docker/skills/factory-pr-land/SKILL.md',
+            'docker/skills/factory-spec-fix/SKILL.md',
+            'plugins/dev-toolkit/skills/fix/SKILL.md',
+            'plugins/dev-toolkit/skills/fix/practice.md',
             'docker/opencode-executor/opencode-home/AGENTS.md',
         ];
         for (const skill of skills) {
@@ -1459,6 +1473,7 @@ describe('the executor PR boundary', () => {
             'docker/skills/factory-gates/SKILL.md',
             'docker/skills/factory-fix/SKILL.md',
             'docker/skills/factory-pr-land/SKILL.md',
+            'docker/skills/factory-spec-fix/SKILL.md',
             'docker/opencode-executor/opencode-home/AGENTS.md',
         ];
         for (const skill of skills) {
@@ -1489,14 +1504,19 @@ describe('the executor PR boundary', () => {
     });
 
     it('the factory-pr-land skill waits and fixes but never merges, closes or bypasses (issue #729)', () => {
-        const text = read('docker/skills/factory-pr-land/SKILL.md');
-        expect(text).toContain('sh /usr/local/share/factory-skills/factory-pr-land/pr-status.sh');
-        expect(text).toContain('At most 5 fix-and-push iterations.');
-        expect(text).toContain('At most 45 minutes of waiting in total');
-        expect(text).toContain('Never merge, close or reopen the pull request, and never enable auto-merge.');
-        expect(text).not.toMatch(/^\s*gh pr (merge|close|reopen|checkout)\b/m);
-        expect(text).not.toMatch(/^\s*git (push --force|rebase|switch|checkout)\b/m);
-        expect(text).not.toMatch(/--auto\b/);
+        const wrapper = read('docker/skills/factory-pr-land/SKILL.md');
+        const core = read('plugins/dev-toolkit/skills/pr-land/SKILL.md');
+        // The wrapper names the helper by its baked path and keeps the never-merge policy; the
+        // loop, its caps and the merge discipline are the core's.
+        expect(wrapper).toContain('sh /usr/local/share/bellows-toolkit/skills/pr-land/pr-status.sh');
+        expect(wrapper).toContain('Never merge, close or reopen the pull request, and never enable auto-merge.');
+        expect(core).toContain('At most 5 fix-and-push iterations.');
+        expect(core).toContain('At most 45 minutes of waiting in total');
+        for (const text of [wrapper, core]) {
+            expect(text).not.toMatch(/^\s*gh pr (merge|close|reopen|checkout)\b/m);
+            expect(text).not.toMatch(/^\s*git (push --force|rebase|switch|checkout)\b/m);
+            expect(text).not.toMatch(/--auto\b/);
+        }
     });
 
     it('the opencode fence leaves gh pr create and gh pr checkout to the agent', () => {
@@ -2176,17 +2196,22 @@ describe('the test-iteration discipline in the agent instructions', () => {
         expect(read('docker/opencode-executor/opencode-home/AGENTS.md')).toContain('the `general` agent');
     });
 
-    it('the factory-fix skill carries the discipline itself, never a pointer at the guide', () => {
-        const text = read('docker/skills/factory-fix/SKILL.md').replace(/\s+/g, ' ');
+    it('the fix practice carries the discipline itself, never a pointer at the guide', () => {
+        const text = read('plugins/dev-toolkit/skills/fix/practice.md').replace(/\s+/g, ' ');
         expect(text).toContain('Iterate tests out of your context.');
         expect(text).toMatch(/run only the tests you changed; the full suite runs once, at the end/);
-        expect(text).toMatch(/except `on_demand` ones — run each one your change touches once yourself, unfiltered/);
         expect(text).toMatch(/A failing test is fixed in isolation — rerun only it until it passes alone/);
-        expect(text).toMatch(/go through the declared gates whenever the repository has them/);
-        expect(text).toMatch(/its test runs through the gates where the repository declares them/);
         expect(text).toMatch(/its full output goes to a file you grep/);
         expect(text).toMatch(/delegated to a subagent/);
         expect(text).toMatch(/stop-and-diagnose/);
+        expect(text).not.toContain('agent guide');
+    });
+
+    it('the factory-fix wrapper sends the tests through the gates it names', () => {
+        const text = read('docker/skills/factory-fix/SKILL.md').replace(/\s+/g, ' ');
+        expect(text).toMatch(/go through the declared gates whenever the repository has them/);
+        expect(text).toMatch(/except `on_demand` ones — run each one your change touches once yourself, unfiltered/);
+        expect(text).toMatch(/its test runs through the gates where the repository declares them/);
         expect(text).not.toContain('agent guide');
     });
 });

@@ -23,14 +23,14 @@ All built-in names start with `factory-`.
 
 | Skill | What it does |
 | --- | --- |
-| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR. Also installable in Claude Code. |
+| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR. The `dt` plugin carries the same practice for Claude Code. |
 | `factory-gates` | Runs the repository's gates from `.bellows.yaml`, or any command in its environment image with `factory-exec`, and reads their output. See [Gates](/guides/gates). |
 | `factory-github` | Works with GitHub through `gh`: PR reviews, line comments, CI status, issues, replies. |
 | `factory-jira` | Reads, searches and comments on Jira work items using the task's Jira connection. |
 | `factory-linear` | Reads, searches and comments on Linear issues using the task's Linear connection. |
-| `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. |
+| `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. The `dt` plugin carries the same loop for Claude Code. |
 | `factory-review` | Asks an independent reviewer to review the work in a separate run. |
-| `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR. Stops and asks when the code and the spec disagree. |
+| `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR. Stops and asks when the code and the spec disagree. The `dt` plugin carries the same skill for Claude Code. |
 | `factory-task-title` | Sets a short title for the task in the task list. |
 
 Some skills need a tool or a connection. `factory-github` and `factory-pr-land` need a GitHub connection. `factory-jira` needs a Jira connection, and `factory-linear` a Linear connection. Add them under **Settings → Integrations**.
@@ -39,16 +39,45 @@ A task doesn't offer the agent a skill whose connection it doesn't hold, unless 
 
 An organization admin can switch a built-in skill off with `PUT /api/org/skills/builtin/<name>/enabled` and the body `{"enabled": false}`. A switched-off skill leaves the menu and is hidden from new tasks in that organization.
 
-## Use factory-fix in Claude Code
+## Use the dt plugin in Claude Code
 
-On a developer machine, install the same skill a Bellows task runs as a Claude Code plugin:
+On a developer machine, install the environment-agnostic fix practice a Bellows task runs, as a
+Claude Code plugin:
 
 ```bash
-claude plugin marketplace add Bellows-AI/bellows
-claude plugin install factory-fix@bellows-ai
+claude plugin marketplace add Bellows-AI/dev-toolkit
+claude plugin install dt@bellows-ai
 ```
 
-Invoke it with `/factory-fix:factory-fix <issue>`. A repository can add `.claude/factory-fix.md` to name its own test, lint and slow commands, and the skill follows those instead of guessing them.
+Invoke `/dt:issue <issue>` to read an issue and its whole comment thread from GitHub, Linear or
+Jira (it can also comment on one, posting at most once per issue and text, and search a tracker, for example for your in-progress tickets), `/dt:fix <issue>` to fix an issue end to end, `/dt:github-review-fix [PR]`
+to address a pull request's unanswered line-level review comments — one commit, a threaded reply
+per comment — `/dt:pr-land` to take a pushed pull request to landable: wait for CI,
+fix red checks, answer the review, `/dt:plan-issue <idea-or-issue>` to research an
+idea or an issue into an executable spec and publish it to the issue's tracker, and
+`/dt:spec-fix <issue-or-file>` to execute a plan-issue spec literally, task by
+task: the failing test first, one commit per task, and a stop the moment the code and the spec
+disagree. The spec is published to the issue's tracker — GitHub and Linear take it as the issue
+body, Jira as a collapsed `Spec (plan-issue v1)` section — and `/dt:spec-fix` reads it
+back from there. A repository can add `.claude/dev-toolkit.md` to name
+its own test, lint and slow commands, and the skills follow those instead of guessing them. An
+`Issue tracker: github`, `Issue tracker: jira` or `Issue tracker: linear` line there also routes a
+bare issue key (a key can only be Jira's or Linear's), so the skills never have to ask twice, and
+a `Jira project: <KEY>` line names the project plan-issue creates Jira issues in.
+
+The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
+`linear` for Linear issues, `acli` for Jira issues and `jq` on your `PATH`. A skill stops and tells
+you what to fix rather than guessing when a tool is missing or an answer cannot be read.
+
+The same skills run in OpenCode, Codex and other Agent Skills harnesses, named `dt-<skill>`:
+
+```bash
+git clone --depth 1 https://github.com/Bellows-AI/dev-toolkit /tmp/dt-toolkit
+sh /tmp/dt-toolkit/plugins/dev-toolkit/install.sh --harness opencode   # or no flag: ~/.agents/skills
+```
+
+The [dev-toolkit README](https://github.com/Bellows-AI/dev-toolkit) lists every skill and how the
+harnesses differ.
 
 ## Add a skill to your repository
 

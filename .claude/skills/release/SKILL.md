@@ -38,7 +38,7 @@ a cut; big or unrelated work waits for the next release.
 
 ## 2. Fix
 
-Each candidate in scope is one PR through the `factory-fix` skill, run as a background agent per issue in
+Each candidate in scope is one PR through the `dt:fix` skill, run as a background agent per issue in
 its own worktree. Group issues that touch the same files into one agent, or they conflict. Tell
 every agent: do not merge, write its report to a file and return a short summary, and **never run
 induced CPU-load tests (CPU burners, parallel full-suite loops) while a live batch runs on this
@@ -48,7 +48,7 @@ harness that execs into the stack's postgres runs with `COMPOSE_PROJECT_NAME=fac
 `verify:ui` runs at once each take their own `E2E_PORT_BASE` and `E2E_DB_PREFIX`.
 
 A defect found later in this skill (phases 3–4) gets the same treatment: `gh issue create` with
-the evidence (job ids, batch id, the failing output), then a `factory-fix` agent. Small and obvious ones
+the evidence (job ids, batch id, the failing output), then a `dt:implementer` agent. Small and obvious ones
 you may fix directly in a worktree — test first, then the fix, then the owning `docs/` row.
 
 ## 3. Verify

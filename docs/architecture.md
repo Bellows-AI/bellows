@@ -8,6 +8,7 @@ The hub: what each package is, how a measurement reaches a panel, and where the 
 | `server/` | Fastify API: telemetry store, GitHub App credential and repo list, job/workspace/env/auth stores, static SPA hosting. |
 | `web/` | Vite + React 19 SPA, polls `/api/stats` and `/api/tasks`. |
 | `plugins/agent-telemetry/` | Installable Claude Code plugin; reports `session -> (repo, branch)`. |
+| `plugins/dev-toolkit/` | Installable Claude Code plugin: the environment-agnostic fix practice both runner images bake and the `factory-fix` wrapper routes to. |
 | `driver/` | Claims jobs from the board over HTTP and runs one runner per job. |
 | `cli/` | Board CLI: HTTP client that queues and inspects tasks. |
 
