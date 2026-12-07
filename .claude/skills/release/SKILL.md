@@ -157,11 +157,29 @@ images and chart can ship while the package fails, or the reverse. Read the fail
 in a PR and cut the next patch — never move or
 delete a pushed tag. Create the GitHub release only after the workflow succeeds.
 
+The stable tag also publishes the plugin marketplace (`plugins/`). Bellows-AI/dev-toolkit's
+`sync.yml` builds it with `scripts/plugin-dist.sh` at the newest stable `vX.Y.Z` tag, then commits
+and tags the result there; an rc tag is never published. Its hourly schedule would pick the tag
+up; run it now and check what it published:
+
+```bash
+gh workflow run sync.yml -R Bellows-AI/dev-toolkit
+gh run list -R Bellows-AI/dev-toolkit --workflow sync.yml --limit 1
+gh run watch <run-id> -R Bellows-AI/dev-toolkit --exit-status
+gh api "repos/Bellows-AI/dev-toolkit/git/ref/tags/$TAG" --jq .ref     # the same tag there
+gh api repos/Bellows-AI/dev-toolkit/contents/.claude-plugin/marketplace.json --jq .content \
+  | base64 -d | jq -r '.plugins[] | "\(.name) \(.version)"'          # each the tag minus its v
+```
+
+A failed sync publishes nothing. Read its log, fix forward (bellows' script in a PR, or the
+dev-toolkit workflow), then run it again; never edit dev-toolkit's `plugins/` by hand.
+
 Then run `validate-docs` in release mode with the tag and the notes file: it adds the version's
 entry to `site/reference/changelog.mdx` in a `docs(site)` PR. Merge it once `validate` is green;
 merging publishes the docs site.
 
 ## Reporting back
 
-The tag and its sha, the workflow run's result, the release URL, every PR merged for it, what was
-verified live, the docs PRs (validation and changelog), and what was deferred with its issue number.
+The tag and its sha, the workflow run's result, the release URL, the dev-toolkit sync run and the
+plugin version it published, every PR merged for it, what was verified live, the docs PRs
+(validation and changelog), and what was deferred with its issue number.
