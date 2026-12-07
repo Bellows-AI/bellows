@@ -256,6 +256,8 @@ Pre-flight (all inside WORKTREE):
 - `git status` must show only the files your change touched. Anything else was made during this
   run — revert it; never mix it into the PR.
 - `git log --oneline -10` — match the repo's existing commit message style.
+- The gate: the repository's full gate (from the overlay, else AGENTS.md / CLAUDE.md), run
+  once, on the exact tree being committed. A failure is fixed and the gate re-run.
 - Stage only the files your change touched. Never commit secrets, keys, or .env files.
 
 Then:
@@ -267,6 +269,8 @@ Then:
    attempt is fetch, merge, resolve, verify:
    - `git fetch origin <default-branch>` then `git merge origin/<default-branch>`. "Already up
      to date" is a completed attempt, not a failed one — move straight to pushing.
+   - When the merge brought commits in, re-run the full gate on the merged tree; a failure is
+     fixed and the gate re-run before pushing.
    - Merge, never rebase: Phase 6 keeps appending commits to a public branch, and a merge commit
      never needs the forbidden force-push.
    - On conflict, resolve each hunk to the correct combined result — never a blanket

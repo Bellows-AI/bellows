@@ -344,4 +344,14 @@ describe('the dt plugin', () => {
             expect(text, rel(file)).not.toContain('opencode.ai');
         }
     });
+    it('fix Phase 5 runs the full gate before the commit and again after a merge that brought commits in', () => {
+        const ship = read(`${PLUGIN}/skills/fix/SKILL.md`).split('## Phase 5 — Ship')[1]?.split('## Phase 6')[0] ?? '';
+        const preflight = ship.split('Then:')[0] ?? '';
+        expect(preflight).toContain("the repository's full gate");
+        expect(preflight).toContain('from the overlay, else AGENTS.md / CLAUDE.md');
+        expect(preflight).toContain('once, on the exact tree being committed');
+        expect(ship.indexOf('full gate')).toBeLessThan(ship.indexOf('Commit with a message'));
+        const merge = ship.split('3. Bring the branch up to date')[1]?.split('4. Push the branch')[0] ?? '';
+        expect(merge).toContain('re-run the full gate');
+    });
 });
