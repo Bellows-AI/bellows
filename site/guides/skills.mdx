@@ -45,7 +45,7 @@ On a developer machine, install the environment-agnostic fix practice a Bellows 
 Claude Code plugin:
 
 ```bash
-claude plugin marketplace add Bellows-AI/bellows
+claude plugin marketplace add Bellows-AI/dev-toolkit
 claude plugin install dt@bellows-ai
 ```
 
@@ -68,6 +68,16 @@ a `Jira project: <KEY>` line names the project plan-issue creates Jira issues in
 The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
 `linear` for Linear issues, `acli` for Jira issues and `jq` on your `PATH`. A skill stops and tells
 you what to fix rather than guessing when a tool is missing or an answer cannot be read.
+
+The same skills run in OpenCode, Codex and other Agent Skills harnesses, named `dt-<skill>`:
+
+```bash
+git clone --depth 1 https://github.com/Bellows-AI/dev-toolkit /tmp/dt-toolkit
+sh /tmp/dt-toolkit/plugins/dev-toolkit/install.sh --harness opencode   # or no flag: ~/.agents/skills
+```
+
+The [dev-toolkit README](https://github.com/Bellows-AI/dev-toolkit) lists every skill and how the
+harnesses differ.
 
 ## Add a skill to your repository
 

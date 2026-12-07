@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest';
  * The dt plugin (plugins/dev-toolkit) is the environment-agnostic half of the fix
  * workflow: the claude executor's factory-fix skill wraps it, and both runner images bake it at
  * /usr/local/share/bellows-toolkit. The plugin names no Bellows platform surface and no single
- * repository's commands, resolves every path it names, and this repository enables it from its own
- * marketplace with its fix rules in the overlay the core reads.
+ * repository's commands, resolves every path it names, and this repository enables it from the
+ * Bellows-AI/dev-toolkit marketplace (built by scripts/plugin-dist.sh) with its fix rules in the
+ * overlay the core reads.
  */
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
@@ -31,15 +32,6 @@ const files = (): string[] => {
 const rel = (file: string): string => file.slice(PLUGIN_DIR.length + 1);
 
 describe('the dt plugin', () => {
-    it('the marketplace serves dt from plugins/dev-toolkit and has no factory-fix entry', () => {
-        const marketplace = JSON.parse(read('.claude-plugin/marketplace.json'));
-        const entry = marketplace.plugins.find((plugin: { name: string }) => plugin.name === 'dt');
-        expect(entry.source).toEqual('./plugins/dev-toolkit');
-        // The plugin manifest exists, so the marketplace default (strict) applies: no `strict: false`.
-        expect(entry.strict).toBeUndefined();
-        expect(marketplace.plugins.some((plugin: { name: string }) => plugin.name === 'factory-fix')).toBe(false);
-    });
-
     // A skill without a description is listed blank and is never picked by the model on its own.
     it('every plugin skill names itself and carries a description', () => {
         for (const skill of readdirSync(join(PLUGIN_DIR, 'skills'))) {
@@ -67,11 +59,11 @@ describe('the dt plugin', () => {
         }
     });
 
-    it('this repository enables dt from its own marketplace', () => {
+    it('this repository enables dt from the Bellows-AI/dev-toolkit marketplace', () => {
         const settings = JSON.parse(read('.claude/settings.json'));
         expect(settings.extraKnownMarketplaces['bellows-ai'].source).toEqual({
             source: 'github',
-            repo: 'Bellows-AI/bellows',
+            repo: 'Bellows-AI/dev-toolkit',
         });
         expect(settings.enabledPlugins['dt@bellows-ai']).toEqual(true);
         expect(settings.enabledPlugins['factory-fix@bellows-ai']).toBeUndefined();
