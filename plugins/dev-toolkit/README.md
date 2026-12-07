@@ -14,6 +14,10 @@ claude plugin install dt@bellows-ai
 
 Try the working tree instead of a release with `claude --plugin-dir ./plugins/dev-toolkit`.
 
+OpenCode, Codex and other Agent Skills harnesses: `sh install.sh --harness opencode` or
+`sh install.sh` (skills into `~/.agents/skills`), named `dt-<skill>`. The marketplace README
+(`../README.md`) lists every skill and the harness differences.
+
 ## Use
 
 ```

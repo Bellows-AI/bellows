@@ -46,6 +46,9 @@ describe('plugin-dist.sh', () => {
         // The plugin manifest exists, so the marketplace default (strict) applies: no `strict: false`.
         expect(dt.strict).toBeUndefined();
         expect(existsSync(join(out, 'plugins', 'dev-toolkit', 'skills', 'fix', 'SKILL.md'))).toBe(true);
+        expect(readFileSync(join(out, 'README.md'), 'utf8')).toBe(
+            readFileSync(join(ROOT, 'plugins', 'README.md'), 'utf8')
+        );
     });
 
     it('leaves the source manifests at 0.0.0', () => {
@@ -67,6 +70,28 @@ describe('plugin-dist.sh', () => {
         expect(again.status).toBe(2);
         expect(again.stderr).toContain('already exists');
         expect(dist(fresh()).status).toBe(2);
+    });
+
+    // The README is the marketplace's front page: it lists every plugin, skill and agent under every
+    // name a harness calls it by, and the installer for the harnesses that are not Claude Code.
+    it('the marketplace README names every plugin, skill and agent', () => {
+        const readme = readFileSync(join(ROOT, 'plugins', 'README.md'), 'utf8');
+        for (const dir of pluginDirs) {
+            const name = JSON.parse(
+                readFileSync(join(ROOT, 'plugins', dir, '.claude-plugin', 'plugin.json'), 'utf8')
+            ).name;
+            expect(readme, name).toContain(`| \`${name}\` |`);
+        }
+        const toolkit = join(ROOT, 'plugins', 'dev-toolkit');
+        for (const skill of readdirSync(join(toolkit, 'skills'))) {
+            expect(readme, skill).toContain(`/dt:${skill}`);
+            expect(readme, skill).toContain(`\`dt-${skill}\``);
+            expect(readme, skill).toContain(`### \`${skill}\``);
+        }
+        for (const agent of readdirSync(join(toolkit, 'agents'))) {
+            expect(readme, agent).toContain(`| \`${agent.replace(/\.md$/, '')}\` |`);
+        }
+        expect(readme).toContain('install.sh --harness opencode');
     });
 
     it('this repository serves no marketplace of its own', () => {

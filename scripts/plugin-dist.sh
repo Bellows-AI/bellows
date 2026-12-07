@@ -3,7 +3,8 @@
 #
 #   sh scripts/plugin-dist.sh <out-dir> <X.Y.Z>
 #
-# Copies every plugins/<dir> that carries .claude-plugin/plugin.json to <out-dir>/plugins/<dir>,
+# Copies plugins/README.md to <out-dir>/README.md and every plugins/<dir> that carries
+# .claude-plugin/plugin.json to <out-dir>/plugins/<dir>,
 # stamps <X.Y.Z> into each copied manifest, and writes <out-dir>/.claude-plugin/marketplace.json
 # listing them, its entries read from the manifests. The source manifests stay at 0.0.0: a version
 # exists only in a distribution, and Claude Code updates an installed plugin when it changes.
@@ -31,6 +32,7 @@ printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out/.claude-plugin" "$out/plugins"
+cp "$root/plugins/README.md" "$out/README.md"
 entries=$(mktemp)
 trap 'rm -f "$entries"' EXIT
 
