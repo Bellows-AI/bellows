@@ -44,4 +44,11 @@ describe('the release skill', () => {
         expect(skill.match(/\*\*Confirm\*\*/g)?.length).toBeGreaterThanOrEqual(3);
         expect(skill).toContain('never move or\ndelete a pushed tag');
     });
+
+    it('publishes the plugin marketplace from the stable tag and checks the published version', () => {
+        expect(skill).toContain('gh workflow run sync.yml -R Bellows-AI/dev-toolkit');
+        expect(skill).toContain('`scripts/plugin-dist.sh`');
+        expect(skill).toContain("never edit dev-toolkit's `plugins/` by hand");
+        expect(skill).toContain('the dev-toolkit sync run and the\nplugin version it published');
+    });
 });
