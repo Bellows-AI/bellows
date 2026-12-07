@@ -1,4 +1,4 @@
-# Shared reading of a CLI's JSON answer for trackers/<tracker>/{fetch,search}.sh — sourced, never
+# Shared reading of a CLI's JSON answer for trackers/<tracker>/*.sh — sourced, never
 # run on its own; it names no tracker. A caller never feeds an answer to jq directly: jq runs its
 # filter once per input document, so an answer of `null` followed by a valid result would be judged
 # by the last document, and with jq 1.6 an empty answer passes `jq -e .`.

@@ -2731,6 +2731,53 @@ describe('linear publish.sh', () => {
         expect(titledOut.status, titledOut.stderr).toBe(5);
         expect(titledOut.stdout).not.toContain('REF=');
     });
+
+    const TEAM_FOUND = { data: { teams: { nodes: [{ id: 'team-1' }] } } };
+    const CREATED = {
+        data: { issueCreate: { success: true, issue: { identifier: 'ABC-1', url: 'https://linear.app/example' } } },
+    };
+    const notOne = (doc: unknown): Array<[string, string]> => [
+        ['a null before the answer', `null\n${JSON.stringify(doc)}`],
+        ['a number before the answer', `42\n${JSON.stringify(doc)}`],
+        ['the answer twice', `${JSON.stringify(doc)}\n${JSON.stringify(doc)}`],
+        ['an empty answer', ''],
+    ];
+
+    for (const errors of [false, '', {}]) {
+        it(`create: exit 5 when the team answer carries errors ${JSON.stringify(errors)}, before any write`, () => {
+            const ws = workspace(JSON.stringify({ ...TEAM_FOUND, errors }), JSON.stringify(CREATED));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stderr).toContain('could not read');
+            expect(out.stdout).not.toContain('REF=');
+            expect(readFileSync(ws.log, 'utf8')).not.toContain('mutation(');
+        });
+
+        it(`create: exit 5 when the create answer carries errors ${JSON.stringify(errors)}`, () => {
+            const ws = workspace(JSON.stringify(TEAM_FOUND), JSON.stringify({ ...CREATED, errors }));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, out.stderr).toBe(5);
+            expect(out.stdout).not.toContain('REF=');
+        });
+    }
+
+    it('create: exit 5 for a team answer that is not exactly one JSON document, before any write', () => {
+        for (const [label, api] of notOne(TEAM_FOUND)) {
+            const ws = workspace(api, JSON.stringify(CREATED));
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(readFileSync(ws.log, 'utf8'), label).not.toContain('mutation(');
+        }
+    });
+
+    it('create: exit 5 for a create answer that is not exactly one JSON document', () => {
+        for (const [label, mutate] of notOne(CREATED)) {
+            const ws = workspace(JSON.stringify(TEAM_FOUND), mutate);
+            const out = run(PUBLISH, ['create', 'TEAM', 'A title', ws.spec], ws.vars);
+            expect(out.status, `${label}: ${out.stderr}`).toBe(5);
+            expect(out.stdout, label).not.toContain('REF=');
+        }
+    });
 });
 
 describe('github publish.sh', () => {
