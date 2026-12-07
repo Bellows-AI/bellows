@@ -35,10 +35,15 @@ describe('the docker run arguments', () => {
             }
         };
         const claude = args();
-        expect(claude.slice(-11)).toEqual([
+        expect(claude.slice(-16)).toEqual([
             'claude-executor',
             '--session-id',
             SESSION,
+            '--setting-sources',
+            'user',
+            '--strict-mcp-config',
+            '--add-dir',
+            '.',
             '--permission-mode',
             'auto',
             '--append-system-prompt',
@@ -51,6 +56,7 @@ describe('the docker run arguments', () => {
         envBeforeImage(claude, 'claude-executor', [
             `FACTORY_TRANSCRIPT_DIR=/task/.factory/transcripts/${job.id}`,
             `BELLOWS_SESSION_ID=${SESSION}`,
+            'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1',
             'NPM_CONFIG_UPDATE_NOTIFIER=false',
         ]);
         const opencode = dockerArgs(
@@ -330,12 +336,51 @@ describe("the board's environment", () => {
         expect(line).not.toEqual(expect.arrayContaining(['-e', 'OPENCODE_CONFIG_CONTENT']));
     });
 
-    it('still forwards OPENCODE_CONFIG_CONTENT as -e for a claude-code job with no claim env', () => {
-        // Pins that runnerClaimEnv passes non-opencode claims through unchanged: this name is
-        // ordinary for any other executor, and the collision rule must still apply to it.
-        const configured = loadDriverConfig({ RUNNER_ENV: 'OPENCODE_CONFIG_CONTENT' });
-        const line = dockerArgs(configured, job, { id: SESSION, resume: false }, { envFile: '/tmp/env-file' });
-        expect(line).toEqual(expect.arrayContaining(['-e', 'OPENCODE_CONFIG_CONTENT']));
+    // A run gets the model credential of its own executor type and none of the other's: the driver's own
+    // names (RUNNER_ENV) and the claim's, on docker and (pod-spec.test.ts) kubernetes alike.
+    it('forwards no Claude-only credential to an opencode job, and no opencode-only one to a claude job', () => {
+        const configured = loadDriverConfig({
+            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT',
+        });
+        const names = (j: BoardJob) =>
+            dockerArgs(configured, j, j === job ? { id: SESSION, resume: false } : null, {
+                envFile: '/tmp/env-file',
+            }).filter((arg, i, all) => all[i - 1] === '-e' && !arg.includes('='));
+        expect(names(opencodeJob)).toEqual(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
+        expect(names(job)).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+    });
+
+    it('writes no other executor’s credential or config into the claim env file', () => {
+        const configured = loadDriverConfig({});
+        const claim = {
+            CLAUDE_CODE_OAUTH_TOKEN: 'dummy',
+            CLAUDE_CODE_CONFIG_CONTENT: '{}',
+            OPENAI_API_KEY: 'dummy',
+            OPENCODE_CONFIG_CONTENT: '{}',
+            ANTHROPIC_API_KEY: 'dummy',
+            MY_OWN: 'kept',
+        };
+        const lines = (j: BoardJob) =>
+            envFileBody(j, configured)
+                .split('\n')
+                .map((line) => line.split('=')[0]);
+        const opencode = lines({ ...opencodeJob, env: claim });
+        expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
+        expect(opencode).toEqual(
+            expect.arrayContaining(['OPENAI_API_KEY', 'OPENCODE_CONFIG_CONTENT', 'ANTHROPIC_API_KEY', 'MY_OWN'])
+        );
+        const claude = lines({ ...job, env: claim });
+        expect(claude).not.toContain('OPENAI_API_KEY');
+        expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
+        expect(claude).toEqual(
+            expect.arrayContaining([
+                'CLAUDE_CODE_OAUTH_TOKEN',
+                'CLAUDE_CODE_CONFIG_CONTENT',
+                'ANTHROPIC_API_KEY',
+                'MY_OWN',
+            ])
+        );
     });
 
     it('refuses to run a claim that carries env with no env file to put it in', () => {

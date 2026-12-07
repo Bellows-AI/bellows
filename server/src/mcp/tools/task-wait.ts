@@ -15,7 +15,7 @@ import { headOf, TaskIdInput, TaskResultSchema, Thread, taskResultOf } from './t
 
 /** The board's settle long-poll (`GET /api/jobs/:id?waitFor=terminal`): why it returned, and the head it looked at. */
 const Settle = z.object({
-    result: z.enum(['terminal', 'parked', 'timeout']),
+    result: z.enum(['terminal', 'parked', 'question', 'timeout']),
     rootJobId: z.string(),
     headJobId: z.string(),
     headStatus: z.string(),
@@ -30,8 +30,8 @@ type WaitResult = (typeof WAIT_RESULTS)[number];
 
 /**
  * What a settled head's board status is called to the caller: the same table as `bellows job wait` (`cli/src/run.ts`,
- * `terminalOutcome`), pinned by `mcp.bounded-wait.test.ts`. It reads the status alone: an open question or integration
- * requirement does not change it (the answer carries `attention` beside it), and only a board `parked` answer is
+ * `terminalOutcome`), pinned by `mcp.bounded-wait.test.ts`. It reads the status alone: an integration requirement
+ * does not change it (the answer carries `attention` beside it), and only a board `parked` or `question` answer is
  * `needs_attention`. A head still `queued` or `running` is not settled, so the wait goes on with it.
  */
 export const WAIT_RESULT_OF_STATUS: Record<(typeof BOARD_STATUSES)[number], WaitResult | null> = {
@@ -52,7 +52,7 @@ interface Settled {
 
 export const waitTask = defineTool({
     name: 'wait_task',
-    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), until a task's head run settles, then answer with its verified result: \`result\` is succeeded, failed (failed or dead), cancelled (stopped), needs_attention (parked on a workflow wait; an open question or integration requirement does not change the result, it is reported beside it as \`attention\`) or timeout. A timeout is not a failure: the task is still going, or was never claimed; call wait_task again. A read that cannot be confirmed (including a replica lost mid-wait) is an inconclusive call, never a failed task; call again. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token.`,
+    description: `Wait, for at most budgetSeconds (default ${WAIT_BUDGET_DEFAULT_S}, never more than ${WAIT_BUDGET_MAX_S}), until a task's head run settles, then answer with its verified result: \`result\` is succeeded, failed (failed or dead), cancelled (stopped), needs_attention (parked on a workflow wait, or the running head waits on an unanswered agent question; an open integration requirement does not change the result, it is reported beside it as \`attention\`) or timeout. A timeout is not a failure: the task is still going, or was never claimed; call wait_task again. A read that cannot be confirmed (including a replica lost mid-wait) is an inconclusive call, never a failed task; call again. About ${WAIT_HEADROOM_S} seconds of the budget are kept for the answer. Progress is reported between holds when the client sent a progress token.`,
     scope: 'factory:read',
     routes: [
         ['GET', '/api/jobs/:id'],
@@ -109,11 +109,11 @@ export const waitTask = defineTool({
                         },
                     };
                 }
-                // A parked poll is settled whatever the head reads: the board answers it for an open workflow wait even
-                // while the head is queued or running, and answering `open` there would re-poll into the same answer
-                // without holding. Only a terminal poll whose head has since moved on is waited on again.
+                // A parked or question poll is settled whatever the head reads: the board answers a parked one for an
+                // open workflow wait even while the head is queued or running, and a question one while the head runs,
+                // and answering `open` there would re-poll into the same answer without holding. Only a terminal poll whose head has since moved on is waited on again.
                 const fromStatus =
-                    poll.result === 'parked'
+                    poll.result === 'parked' || poll.result === 'question'
                         ? 'needs_attention'
                         : WAIT_RESULT_OF_STATUS[head.status as keyof typeof WAIT_RESULT_OF_STATUS];
                 if (fromStatus === null) return { kind: 'open' };

@@ -91,10 +91,12 @@ const stage = async (image: 'claude' | 'opencode') => {
     write(join(entry, 'github-credential.cjs'), 'process.exit(0);\n');
     if (image === 'claude') {
         write(join(entry, 'skill-agents.cjs'), readRepoFile('docker/executor-common/skill-agents.cjs'));
+        write(join(entry, 'repo-skills.cjs'), readRepoFile('docker/claude-executor/repo-skills.cjs'));
         write(join(entry, 'claude-bridge.cjs'), CLI);
         write(join(entry, 'claude-progress.cjs'), IDLE_HELPER);
     } else {
         write(join(entry, 'branch-reporter.cjs'), IDLE_HELPER);
+        write(join(entry, 'skill-view.cjs'), readRepoFile('docker/executor-common/skill-view.cjs'));
         write(join(bin, 'opencode'), `#!/bin/sh\nexec node ${join(root, 'cli.cjs')}\n`, EXECUTABLE_MODE);
         write(join(root, 'cli.cjs'), CLI);
     }

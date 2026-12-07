@@ -59,6 +59,7 @@ export const RESERVED_ENV_NAMES: readonly string[] = [
     'RESTORE',
     'REVIEW_REF',
     'BASE_BRANCH',
+    'BELLOWS_BASE_BRANCH',
     'SYNC_LOCK_WAIT_MS',
     'SYNC_LOCK_STALE_MS',
     'FACTORY_TRANSCRIPT_DIR',

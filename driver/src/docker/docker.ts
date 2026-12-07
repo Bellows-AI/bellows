@@ -21,6 +21,7 @@ import {
     CREDENTIAL_CACHE_SIZE,
     opencodeDbPath,
     runWorkingDir,
+    passEnvFor,
     runnerClaimEnv,
 } from '../claim.js';
 import { opencodeReadoutScript } from '../container-scripts.js';
@@ -280,7 +281,7 @@ function pushRunnerCredentialArgs(args: string[], config: DriverConfig, job: Boa
     if (!envFile) {
         throw new Error(`refusing to run job ${job.id}: no env file was given`);
     }
-    for (const name of config.passEnv.filter((n) => !Object.hasOwn(claim, n))) {
+    for (const name of passEnvFor(config, job).filter((n) => !Object.hasOwn(claim, n))) {
         args.push('-e', name);
     }
     args.push('--env-file', envFile);

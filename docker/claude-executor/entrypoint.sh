@@ -106,12 +106,14 @@ chmod 0755 "$HIDDEN_VIEW"
 # skill-agents links them into the CLI's agents directory while the fix skill is offered.
 node "$(dirname "$0")/skill-agents.cjs" /usr/local/share/bellows-toolkit/agents "$CLAUDE_CONFIG_DIR/agents" "$HIDDEN_LIST" || exit 78
 
-# A pinned workspace skill must win over a same-name skill of the checkout. The managed skills path outranks
-# the project's, so each pinned name is linked into this view, to the bundle the driver installed under
-# FACTORY_SKILLS_PATH. The view is world-readable, so the tool uid reads the bundle through the link. An empty
-# list is no pin. A list the builder refuses ends the run before the CLI starts.
-if [ -n "${FACTORY_WORKSPACE_SKILLS:-}" ]; then
-    node "$(dirname "$0")/skill-view.cjs" claude "$HIDDEN_VIEW" || exit 78
+# The CLI starts with `--setting-sources user` (runner-plan.ts), which also drops the `--add-dir` skills folder, so every
+# pinned org and workspace skill is linked into this view, to the bundle the driver installed under FACTORY_SKILLS_PATH.
+# The managed skills path outranks the project's, so a pinned workspace skill also wins over a same-name skill of the
+# checkout. The view is world-readable, so the tool uid reads the bundle through the link. No pin is no link. A bundle
+# the builder refuses ends the run before the CLI starts.
+if [ -n "${FACTORY_SKILLS_PATH:-}" ]; then
+    env -i PATH="$PATH" HOME="$HOME" FACTORY_SKILLS_PATH="$FACTORY_SKILLS_PATH" FACTORY_WORKSPACE_SKILLS="${FACTORY_WORKSPACE_SKILLS:-}" \
+        node "$(dirname "$0")/skill-view.cjs" claude "$HIDDEN_VIEW" || exit 78
 fi
 
 # The seed above runs once, but the directory outlives the container and the agent can edit its
@@ -146,6 +148,17 @@ cd "$WORKDIR"
 if [ -e "$WORKDIR/.git" ]; then
     git config --global --add safe.directory "$WORKDIR" 2>/dev/null || true
 fi
+
+# What a repository declares for the CLI to run is not applied: `--setting-sources user` ignores its settings, hooks, MCP
+# servers, plugins and helpers. Its prompts are kept: CLAUDE.md through `--add-dir .`, and its skills, agents and commands
+# as a copy (repo-skills.cjs) whose frontmatter is rebuilt from prompt-metadata keys alone, a file it cannot read strictly
+# being skipped. Skills go to /tmp/.factory-repo-skills and are linked into the managed view above, so the tool uid reads
+# a skill's helper scripts; agents and commands go to the CLI's user-level directories. The platform's own names win.
+# The copy is rebuilt on every start; a checkout the script cannot read ends the run. Every helper that reads repository
+# content (this one, the git probe for its root) starts under `env -i`: a process whose files and environment are all a link
+# in the checkout could point at holds no credential to give.
+WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
+env -i PATH="$PATH" node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
 
 # GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
 # for github.com, and the helper obtains the attempt's token from the board with the attempt pair,

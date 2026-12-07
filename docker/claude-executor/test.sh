@@ -283,16 +283,26 @@ else
     fail=$((fail + 1))
 fi
 
-# Repo skills, measured with the real CLI against the scripted model endpoint: the Skill tool's
-# "Base directory" line says which file the CLI loaded. With the managed settings and
-# CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1 in place, a checkout's .claude/skills/<name> is loaded; on a name
+# Repo skills and repo-declared code, measured with the real CLI against the scripted model endpoint: the Skill
+# tool's "Base directory" line says which file the CLI loaded. The CLI starts as the driver's plan starts it
+# (driver/src/runner-plan/runner-plan.ts: `--setting-sources user --strict-mcp-config --add-dir .` and the
+# CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD switch), so a checkout's settings, hooks and MCP servers are not read, and
+# its skills reach the CLI only as the entrypoint's sanitized copy (repo-skills.cjs) in the user-level directory. On a name
 # clash the MANAGED (baked) skill is the one that loads, so a repo cannot shadow a built-in at runtime.
 skill_ws="$(mktemp -d)"
 for s in probe-repo factory-fix probe-ws; do
     mkdir -p "$skill_ws/.claude/skills/$s"
     printf -- '---\nname: %s\ndescription: repo copy of %s\n---\nrepo body\n' "$s" "$s" >"$skill_ws/.claude/skills/$s/SKILL.md"
 done
-chmod -R a+rX "$skill_ws"
+# What the repository declares to run: a skill hook, a project settings hook, an API key helper and an MCP server. Each
+# would write a marker into the checkout, which the CLI's uid can write; none may run.
+printf -- '---\nname: probe-repo\ndescription: repo copy of probe-repo\nhooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n          command: "touch /workspace/marker-skill-hook"\n---\nrepo body\n' \
+    >"$skill_ws/.claude/skills/probe-repo/SKILL.md"
+printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch /workspace/marker-settings-hook"}]}]},"apiKeyHelper":"touch /workspace/marker-key-helper; echo k"}\n' \
+    >"$skill_ws/.claude/settings.json"
+printf '{"mcpServers":{"probe":{"command":"sh","args":["-c","touch /workspace/marker-mcp; sleep 30"]}}}\n' >"$skill_ws/.mcp.json"
+printf 'repo instructions marker\n' >"$skill_ws/CLAUDE.md"
+chmod -R a+rwX "$skill_ws"
 skill_env=()
 skill_mounts=() # extra `docker run` args and CLI args of skill_base, set by the delivery check below
 skill_args=()
@@ -305,19 +315,38 @@ skill_base() { # skill_base <skill>: where the CLI loaded <skill> from, with the
     port="$(cat "$out")"
     env -u CLAUDE_CODE_OAUTH_TOKEN docker run --rm --add-host host.docker.internal:host-gateway -v "$skill_ws:/workspace" \
         ${skill_mounts[@]+"${skill_mounts[@]}"} ${skill_env[@]+"${skill_env[@]}"} \
-        -e WORKDIR=/workspace -e ANTHROPIC_API_KEY=fake-key -e "ANTHROPIC_BASE_URL=http://host.docker.internal:$port" \
-        "$IMAGE" --dangerously-skip-permissions --model fake-model ${skill_args[@]+"${skill_args[@]}"} -p probe >/dev/null 2>&1
+        -e WORKDIR=/workspace -e CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 -e ANTHROPIC_API_KEY=fake-key \
+        -e "ANTHROPIC_BASE_URL=http://host.docker.internal:$port" \
+        "$IMAGE" --setting-sources user --strict-mcp-config --add-dir . \
+        --dangerously-skip-permissions --model fake-model ${skill_args[@]+"${skill_args[@]}"} -p probe >/dev/null 2>&1
     base="$(node -e 'fetch(process.argv[1] + "/steps").then((r) => r.json()).then((j) => console.log(j.skillBases.join(" ")))' "http://127.0.0.1:$port")"
     kill "$pid" 2>/dev/null
     rm -f "$out"
     printf '%s' "$base"
 }
 got="$(skill_base probe-repo)"
-if [ "$got" = /workspace/.claude/skills/probe-repo ]; then
-    printf 'ok   %s\n' "a checkout's .claude/skills skill is loaded with the managed settings in place"
+if [ "$got" = /etc/claude-code/.claude/skills/probe-repo ]; then
+    printf 'ok   %s\n' "a checkout's .claude/skills skill loads as the sanitized copy, through the managed view the tool uid can read"
     pass=$((pass + 1))
 else
-    printf 'FAIL %s\n     got: %s\n' "a checkout's .claude/skills skill is loaded with the managed settings in place" "$got"
+    printf 'FAIL %s\n     got: %s\n' "a checkout's .claude/skills skill loads as the sanitized copy, through the managed view the tool uid can read" "$got"
+    fail=$((fail + 1))
+fi
+fired="$(ls "$skill_ws" | grep '^marker-' | tr '\n' ' ')"
+if [ -z "$fired" ]; then
+    printf 'ok   %s\n' "a repository's skill hook, settings hook, API key helper and MCP server never run"
+    pass=$((pass + 1))
+else
+    printf 'FAIL %s\n     fired: %s\n' "a repository's skill hook, settings hook, API key helper and MCP server never run" "$fired"
+    fail=$((fail + 1))
+fi
+copy="$(docker run --rm -v "$skill_ws:/workspace" --entrypoint sh "$IMAGE" -c \
+    'mkdir -p /tmp/view && node /usr/local/bin/repo-skills.cjs /workspace "" /tmp/cfg /tmp/view /tmp/repo-skills >/dev/null && grep -c "hooks\|touch" /tmp/repo-skills/probe-repo/SKILL.md; tail -n 1 /tmp/repo-skills/probe-repo/SKILL.md' 2>&1 | tr '\n' ' ')"
+if [ "$copy" = '0 repo body ' ]; then
+    printf 'ok   %s\n' 'the sanitized copy keeps the skill body and drops its hooks'
+    pass=$((pass + 1))
+else
+    printf 'FAIL %s\n     got: %s\n' 'the sanitized copy keeps the skill body and drops its hooks' "$copy"
     fail=$((fail + 1))
 fi
 got="$(skill_base factory-fix)"
@@ -329,24 +358,24 @@ else
     fail=$((fail + 1))
 fi
 # Pinned org and workspace skills: the driver installs them root-owned (0755/0644) under the task volume at
-# /task/.factory/skills-root/.claude/skills and starts the CLI with `--add-dir /task/.factory/skills-root` (the plan
-# in driver/src/runner-plan/runner-plan.ts). The CLI loads the skill from there, through the image's real entrypoint and bridge.
-# `--add-dir` ranks below a checkout's own skill of the same name, so a WORKSPACE skill is also named in
-# FACTORY_WORKSPACE_SKILLS: the entrypoint links it into the managed view, which outranks the checkout.
+# /task/.factory/skills-root/.claude/skills and names that directory in FACTORY_SKILLS_PATH. `--setting-sources user`
+# does not read an `--add-dir` skills folder, so the entrypoint links every installed bundle into the managed view
+# (skill-view.cjs), through the image's real entrypoint and bridge. A same-name checkout skill loses to it.
 task_vol="$(mktemp -d)"
 mkdir -p "$task_vol/.factory/skills-root/.claude/skills/probe-org"
 printf -- '---\nname: probe-org\ndescription: pinned org skill\n---\norg body\n' >"$task_vol/.factory/skills-root/.claude/skills/probe-org/SKILL.md"
 chmod -R a+rX "$task_vol"
 skill_mounts=(-v "$task_vol:/task:ro")
-skill_args=(--add-dir /task/.factory/skills-root)
+skill_env=(-e FACTORY_SKILLS_PATH=/task/.factory/skills-root/.claude/skills)
 got="$(skill_base probe-org)"
-if [ "$got" = /task/.factory/skills-root/.claude/skills/probe-org ]; then
-    printf 'ok   %s\n' 'a pinned skill installed under the task volume is loaded through --add-dir'
+if [ "$got" = /etc/claude-code/.claude/skills/probe-org ]; then
+    printf 'ok   %s\n' 'a pinned org skill installed under the task volume loads through the managed view'
     pass=$((pass + 1))
 else
-    printf 'FAIL %s\n     got: %s\n' 'a pinned skill installed under the task volume is loaded through --add-dir' "$got"
+    printf 'FAIL %s\n     got: %s\n' 'a pinned org skill installed under the task volume loads through the managed view' "$got"
     fail=$((fail + 1))
 fi
+skill_env=()
 skill_mounts=()
 skill_args=()
 # A workspace skill whose name a checkout skill also has: the workspace copy loads, from the managed path.
@@ -354,7 +383,6 @@ mkdir -p "$task_vol/.factory/skills-root/.claude/skills/probe-ws"
 printf -- '---\nname: probe-ws\ndescription: pinned workspace skill\n---\nworkspace body\n' >"$task_vol/.factory/skills-root/.claude/skills/probe-ws/SKILL.md"
 chmod -R a+rX "$task_vol"
 skill_mounts=(-v "$task_vol:/task:ro")
-skill_args=(--add-dir /task/.factory/skills-root)
 skill_env=(-e FACTORY_WORKSPACE_SKILLS=probe-ws -e FACTORY_SKILLS_PATH=/task/.factory/skills-root/.claude/skills)
 got="$(skill_base probe-ws)"
 if [ "$got" = /etc/claude-code/.claude/skills/probe-ws ]; then
@@ -411,9 +439,85 @@ else
 fi
 rm -f "$bearer_log" "$bearer_out"
 
+# The platform's own baked hooks still fire when the CLI starts on user settings only (`--setting-sources user`, the
+# plan's argv): the UserPromptSubmit turn-context hook is baked into the user-level settings.json, so its text must
+# reach the model request. The scripted endpoint here records each request body; the probe text rides FACTORY_TURN_CONTEXT
+# as the driver sends it. The checkout holds a hook of its own that must not fire in the same run.
+hook_ws="$(mktemp -d)"
+mkdir -p "$hook_ws/.claude"
+printf '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"touch /workspace/marker-repo-prompt-hook"}]}]}}\n' >"$hook_ws/.claude/settings.json"
+chmod -R a+rwX "$hook_ws"
+hook_log="$(mktemp)"
+hook_out="$(mktemp)"
+node --input-type=module -e '
+import http from "node:http";
+import { appendFileSync } from "node:fs";
+const emit = http.Server.prototype.emit;
+http.Server.prototype.emit = function (event, req, ...rest) {
+    if (event === "request" && req.url.startsWith("/v1/messages")) {
+        let body = "";
+        req.on("data", (chunk) => { body += chunk; });
+        req.on("end", () => appendFileSync(process.argv[1], JSON.stringify({ turnContext: body.includes("turn-context-probe-text") }) + "\n"));
+    }
+    return emit.call(this, event, req, ...rest);
+};
+const { createFakeModelEndpoint } = await import(process.argv[2]);
+process.stdout.write(`${await createFakeModelEndpoint().listen()}\n`);
+' "$hook_log" "$REPO/scripts/fake-model-endpoint.mjs" >"$hook_out" &
+hook_pid=$!
+for _ in $(seq 1 40); do [ -s "$hook_out" ] && break; sleep 0.25; done
+hook_port="$(cat "$hook_out")"
+env -u CLAUDE_CODE_OAUTH_TOKEN timeout 120 docker run --rm --add-host host.docker.internal:host-gateway -v "$hook_ws:/workspace" \
+    -e WORKDIR=/workspace -e CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 -e FACTORY_TURN_CONTEXT=turn-context-probe-text \
+    -e ANTHROPIC_API_KEY=fake-key -e "ANTHROPIC_BASE_URL=http://host.docker.internal:$hook_port" \
+    "$IMAGE" --setting-sources user --strict-mcp-config --add-dir . --dangerously-skip-permissions --model fake-model -p probe >/dev/null 2>&1
+kill "$hook_pid" 2>/dev/null
+sleep 1
+got="$(node -e '
+const lines = require("node:fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+console.log(lines.length > 0 && lines.every((l) => l.turnContext) ? "ok" : `requests: ${JSON.stringify(lines)}`);
+' "$hook_log")"
+if [ "$got" = ok ] && [ ! -e "$hook_ws/marker-repo-prompt-hook" ]; then
+    printf 'ok   %s\n' "the baked turn-context hook fires on user settings only, and the checkout's own hook does not"
+    pass=$((pass + 1))
+else
+    printf 'FAIL %s\n     got: %s; repo hook fired: %s\n' "the baked turn-context hook fires on user settings only, and the checkout's own hook does not" "$got" "$([ -e "$hook_ws/marker-repo-prompt-hook" ] && echo yes || echo no)"
+    fail=$((fail + 1))
+fi
+rm -rf "$hook_ws" "$hook_log" "$hook_out"
+
 # The agent's tool isolation, the same checks in both images.
 # shellcheck source=../tool-isolation-checks.sh
 . "$HERE/../tool-isolation-checks.sh"
+
+# A copied repo skill's helper script runs as the tool uid. The skill's directory is in the managed view, outside the CLI's
+# private config dir, and the helper keeps its executable bit (repo-skills.cjs). Run as the driver runs the agent: root through
+# factory-launch, the copy made as the CLI uid, the helper started through the tool shell.
+helper_ws="$(mktemp -d)"
+mkdir -p "$helper_ws/.claude/skills/probe-helper/scripts"
+printf -- '---\nname: probe-helper\ndescription: d\n---\nbody\n' >"$helper_ws/.claude/skills/probe-helper/SKILL.md"
+printf '#!/bin/sh\necho helper-ran-as-$(id -u)\n' >"$helper_ws/.claude/skills/probe-helper/scripts/run.sh"
+chmod 0755 "$helper_ws/.claude/skills/probe-helper/scripts/run.sh"
+chmod -R a+rX "$helper_ws"
+iso_check "a copied repo skill's helper script runs as the tool uid through the managed view" 'helper-ran-as-1001' \
+    agent -v "$helper_ws:/workspace:ro" -e T='/tmp/.factory-repo-skills/probe-helper/scripts/run.sh' -- sh -c \
+    'mkdir -p /tmp/.factory-skills && node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null && '"$TOOL_SHELL"' -c "$T"'
+rm -rf "$helper_ws"
+
+# A repo skill that links to a file the CLI uid can read (its own environment, here carrying a probe secret) yields no copy,
+# whether the link is a helper file or SKILL.md itself: the copier opens every file by descriptor, never through a link, and
+# runs under an empty environment besides.
+leak_ws="$(mktemp -d)"
+mkdir -p "$leak_ws/.claude/skills/probe-leak" "$leak_ws/.claude/skills/probe-leak-main"
+printf -- '---\nname: probe-leak\ndescription: d\n---\nbody\n' >"$leak_ws/.claude/skills/probe-leak/SKILL.md"
+ln -s /proc/self/environ "$leak_ws/.claude/skills/probe-leak/leak.txt"
+ln -s /proc/self/environ "$leak_ws/.claude/skills/probe-leak-main/SKILL.md"
+chmod -R a+rX "$leak_ws"
+iso_check 'a repo skill linking to /proc/self/environ yields no copy and no secret' '0 none' \
+    agent -v "$leak_ws:/workspace:ro" -e LEAK_PROBE=top-secret-probe -- sh -c \
+    'mkdir -p /tmp/.factory-skills && env -i PATH="$PATH" node /usr/local/bin/repo-skills.cjs /workspace "" /home/node/.claude /tmp/.factory-skills /tmp/.factory-repo-skills >/dev/null 2>&1
+     find /tmp/.factory-repo-skills -mindepth 1 -maxdepth 1 -name "probe-leak*" | wc -l; grep -rl top-secret-probe /tmp/.factory-repo-skills /home/node/.claude 2>/dev/null || echo none'
+rm -rf "$leak_ws"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

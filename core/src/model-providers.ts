@@ -293,10 +293,19 @@ export const NO_MODEL_MESSAGE =
 export const modelKeyRequired = (mode: DeploymentMode): boolean => mode === CLOUD;
 
 /** The env names each agent can run its model on. Claude Code's OpenRouter key works through its claim wiring. */
-const MODEL_KEYS: Readonly<Record<ExecutorType, readonly string[]>> = {
+export const MODEL_KEYS: Readonly<Record<ExecutorType, readonly string[]>> = {
     [CLAUDE_CODE]: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', CLAUDE_CODE_OAUTH_TOKEN, 'OPENROUTER_API_KEY'],
     [OPENCODE]: ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', PROVIDER_ENV['openai-compatible']],
 };
+
+/**
+ * Every name a model credential rides under: the union of what each agent runs on and what each provider's key is
+ * stored as. The tool broker (`docker/executor-common/factory-tool.cjs`) keeps a copy it withholds from every tool
+ * command; `core/test/tool-broker-credentials.test.ts` pins the two together.
+ */
+export const MODEL_CREDENTIAL_NAMES: readonly string[] = [
+    ...new Set([...Object.values(MODEL_KEYS).flat(), ...Object.values(PROVIDER_ENV)]),
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);

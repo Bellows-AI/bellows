@@ -303,7 +303,9 @@ export async function getJob(ctx: JobStoreContext, id: string): Promise<Job | nu
  * predicate is `listTasksOf`'s terminal rule verbatim — the chain head (newest member, created
  * then id) in `succeeded|failed|dead|stopped` is `terminal`, OR an open `workflow_wait` (036) on
  * the thread — a wait row with no terminal reason yet, the open one preferred exactly as the task
- * read prefers it — is `parked`. One indexed read; no row when the org holds no such job.
+ * read prefers it — is `parked`. A running head with a pending question its attempt can still be
+ * answered on (`questionSelect`'s `answerable`, written once more here) is `question`, carrying
+ * the oldest such question's id. One indexed read; no row when the org holds no such job.
  */
 export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<SettleOutcome | null> {
     const { sql, orgId } = ctx;
@@ -315,15 +317,17 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
             terminal: boolean;
             wait_reason: string | null;
             parked: boolean;
+            question_id: string | null;
         }[]
     >`
         select r.root_job_id, head.id as head_id, head.status as head_status,
                ${terminalFragment(sql, 'head.status')} as terminal,
                wl.wait_reason,
-               (wl.wait_reason is not null and wl.wait_terminal_reason is null) as parked
+               (wl.wait_reason is not null and wl.wait_terminal_reason is null) as parked,
+               ql.question_id
         from (select root_job_id from job where org_id = ${orgId} and id = ${id}) r
         join lateral (
-            select h.id, h.status
+            select h.id, h.status, h.lease_token, h.cancel_requested_at
             from job h
             where h.org_id = ${orgId} and h.root_job_id = r.root_job_id
             order by h.created_at desc, h.id desc
@@ -336,16 +340,26 @@ export async function settleStateOf(ctx: JobStoreContext, id: string): Promise<S
             order by (w.completed_at is null and w.cancelled_at is null) desc, w.active_at desc
             limit 1
         ) wl on true
+        left join lateral (
+            select q.question_id
+            from job_question q
+            where q.org_id = ${orgId} and q.job_id = head.id and q.state = 'pending'
+              and head.status = 'running' and head.lease_token = q.lease_token
+              and head.cancel_requested_at is null
+            order by q.asked_at, q.question_id
+            limit 1
+        ) ql on true
     `;
     const row = rows[0];
     if (!row) return null;
     return {
         // `timeout` here means "still moving": only the hold's deadline turns it into an answer.
-        result: row.terminal ? 'terminal' : row.parked ? 'parked' : 'timeout',
+        result: row.terminal ? 'terminal' : row.question_id ? 'question' : row.parked ? 'parked' : 'timeout',
         rootJobId: row.root_job_id,
         headJobId: row.head_id,
         headStatus: row.head_status,
         waitReason: row.parked ? row.wait_reason : null,
+        questionId: row.question_id,
     };
 }
 
@@ -356,7 +370,7 @@ export const SETTLE_POLL_MS = 250;
  * The hold itself: check first (an already-settled thread answers without sleeping), then re-read
  * every `SETTLE_POLL_MS` until the deadline. No connection is held between polls — one query per
  * round, bounded by the timeout the route already capped. The answer carries its own `result`
- * (`terminal`, `parked` or `timeout`), so no caller infers why the hold ended from how long it
+ * (`terminal`, `parked`, `question` or `timeout`), so no caller infers why the hold ended from how long it
  * lasted. A job that vanishes mid-hold (a `removeThread` winning the race) answers null, never a
  * stale result.
  */

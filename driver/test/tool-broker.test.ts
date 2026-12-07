@@ -50,6 +50,7 @@ const broker = createRequire(import.meta.url)(BROKER) as {
     TOOL_HOME: string;
     SHARED_TMP: string;
     TOOL_COMPILE_CACHE: string;
+    RUNNER_INTERNAL: string[];
     REFUSED_EXIT: number;
     run: (
         argv: string[],
@@ -273,6 +274,180 @@ describe('the tool broker', () => {
         expect(Object.keys(reviewer).filter((name) => name.includes('HEADERS'))).toEqual([]);
         // A task's tools keep the lease: its git and Jira helpers present the attempt pair.
         expect(broker.toolEnv(env).RUNNER_LEASE_TOKEN).toBe('lease');
+    });
+
+    describe('runner-internal names', () => {
+        // Spelled out, not read from the broker: the list a tool must never see, and the one it must.
+        const WITHHELD_NAMES = [
+            'FACTORY_CTL_GO',
+            'FACTORY_CTL_IN',
+            'FACTORY_CTL_OUT',
+            'FACTORY_CTL_TICK_MS',
+            'FACTORY_STOP_MARKER',
+            'FACTORY_TRANSCRIPT_DIR',
+            'FACTORY_TURN_CONTEXT',
+            'FACTORY_HIDDEN_SKILLS',
+            'FACTORY_SKILLS_PATH',
+            'FACTORY_WORKSPACE_SKILLS',
+            'FACTORY_OTEL_COPY',
+            'FACTORY_STATS_TOKEN',
+            'BELLOWS_SESSION_ID',
+            'BELLOWS_RESUME_MAY_BE_UNWRITTEN',
+            'BELLOWS_FINISH_RETRY_MS',
+            'BELLOWS_CONTROL_URL',
+            'BELLOWS_CONTROL_TOKEN',
+            'OPENCODE_CONFIG',
+            'OPENCODE_CONFIG_CONTENT',
+            'CLAUDE_CODE_CONFIG_CONTENT',
+            // Every model credential: only the agent CLI needs one, repository code a tool runs must not read it.
+            'ANTHROPIC_API_KEY',
+            'ANTHROPIC_AUTH_TOKEN',
+            'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
+            'OPENAI_COMPATIBLE_API_KEY',
+            'OPENCODE_DB',
+            'OPENCODE_DISABLE_EXTERNAL_SKILLS',
+            'OPENCODE_OTEL_CONFIG_PATH',
+            'SUPERVISOR_CONTROL_URL',
+            'SUPERVISOR_AGENT_TOKEN',
+            'SUPERVISOR_EXPORT_TOKEN',
+        ];
+        // What a tool helper reads, and what a repo or a skill script sets or reads for itself.
+        const KEPT_NAMES = [
+            'RUNNER_JOB_ID',
+            'FACTORY_STATS_URL',
+            'FACTORY_CONTROL_SOCKET',
+            'FACTORY_HEAVY_SLOTS',
+            'BELLOWS_BASE_BRANCH',
+            // The gate pair a tool reaches the gate server with (#1018).
+            'BELLOWS_GATE_URL',
+            'BELLOWS_GATE_TOKEN',
+            'RUNNER_OS',
+            'BASE_BRANCH_OF_MY_OWN',
+        ];
+        const all = (names: string[]) => Object.fromEntries(names.map((name) => [name, 'value']));
+
+        it.each([
+            ['a task’s tool', {}],
+            ['a reviewer’s tool', { reviewer: true }],
+        ])('%s sees none of the withheld names and every kept one', (_label, options) => {
+            const env = broker.toolEnv(
+                { PATH: '/usr/bin', ...all(WITHHELD_NAMES), ...all(KEPT_NAMES) },
+                undefined,
+                options
+            );
+            for (const name of WITHHELD_NAMES) expect(env[name], name).toBeUndefined();
+            for (const name of KEPT_NAMES) expect(env[name], name).toBe('value');
+        });
+
+        it('a task’s tool still gets the attempt lease its git and Jira helpers present', () => {
+            const env = broker.toolEnv({ PATH: '/usr/bin', ...all(WITHHELD_NAMES), RUNNER_LEASE_TOKEN: 'value' });
+            expect(env.RUNNER_LEASE_TOKEN).toBe('value');
+            expect(Object.keys(env).filter((name) => WITHHELD_NAMES.includes(name))).toEqual([]);
+        });
+
+        it('a tool command through the broker sees the kept names and none of the withheld', async () => {
+            const { socket } = await startBroker();
+            const probe = [
+                '-c',
+                `for v in ${[...WITHHELD_NAMES, ...KEPT_NAMES].join(' ')}; do printenv "$v" || echo unset; done`,
+            ];
+            const ran = await settled(client(socket, probe, process.cwd(), all([...WITHHELD_NAMES, ...KEPT_NAMES])));
+            expect(ran.stdout.toString().split('\n').filter(Boolean)).toEqual([
+                ...WITHHELD_NAMES.map(() => 'unset'),
+                ...KEPT_NAMES.map(() => 'value'),
+            ]);
+        });
+    });
+
+    // Every variable an entrypoint, the runner plan or an image ENV sets to steer the agent CLI is withheld from a tool
+    // command, task and reviewer alike, unless it is allowed here with the reason a tool needs it.
+    // The class behind #1018: a sweep that withholds a name a tool-side helper reads breaks the helper silently. Every name
+    // read by a command the agent runs (the gate, exec, control, credential and board helpers, the skill scripts) must
+    // reach it; a name that one of them reads and the broker withholds fails here.
+    describe('the variables a tool-side helper reads', () => {
+        const TOOL_SIDE = [
+            'docker/executor-common/factory-gate.cjs',
+            'docker/executor-common/factory-exec.cjs',
+            'docker/executor-common/factory-control.cjs',
+            'docker/executor-common/control-call.cjs',
+            'docker/executor-common/connection-ask.cjs',
+            'docker/executor-common/attempt-pair.cjs',
+            'docker/executor-common/board-call.cjs',
+            'docker/executor-common/github-credential.cjs',
+            'docker/executor-common/credential-broker.cjs',
+            'docker/executor-common/gh-wrapper.sh',
+        ];
+        const readBy = (file: string): string[] => {
+            const text = readFileSync(join(ROOT, file), 'utf8');
+            return [
+                ...text.matchAll(/(?:process\.env|\benv)\.([A-Z][A-Z0-9_]+)/g),
+                ...text.matchAll(/\$\{?([A-Z][A-Z0-9_]+)/g),
+            ].map((match) => match[1] as string);
+        };
+        const NAMED_BY_LANES = ['BELLOWS_GATE_URL', 'BELLOWS_GATE_TOKEN'];
+
+        it('are not withheld', () => {
+            const reads = new Set([...TOOL_SIDE.flatMap(readBy), ...NAMED_BY_LANES]);
+            const withheld = [...reads].filter((name) => broker.RUNNER_INTERNAL.includes(name));
+            expect(withheld).toEqual([]);
+        });
+
+        it('include the gate pair the tool-seam lane pins (#1018), which the broker passes', () => {
+            const env = broker.toolEnv({
+                PATH: '/usr/bin',
+                BELLOWS_GATE_URL: 'http://gate',
+                BELLOWS_GATE_TOKEN: 'token',
+            });
+            expect(env.BELLOWS_GATE_URL).toBe('http://gate');
+            expect(env.BELLOWS_GATE_TOKEN).toBe('token');
+        });
+    });
+
+    describe('the variables that steer the agent CLI', () => {
+        const ALLOWED: Record<string, string> = {
+            WORKDIR: 'the documented task contract: skills and scripts name the checkout by it',
+            XDG_CONFIG_HOME: 'opencode image ENV; git and gh of the tool uid read the shared config under it',
+        };
+        const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
+        const exportedBy = (file: string): string[] =>
+            [...read(file).matchAll(/^\s*export ([A-Z][A-Z0-9_]*)(?:=|\s*$)/gm)].map((match) => match[1] as string);
+        const imageEnv = (file: string): string[] =>
+            [...read(file).matchAll(/^ENV ([A-Z][A-Z0-9_]*)=/gm)].map((match) => match[1] as string);
+        const planEnv = [...read('driver/src/runner-plan/runner-plan.ts').matchAll(/'(CLAUDE_CODE_[A-Z_]+)'/g)].map(
+            (match) => match[1] as string
+        );
+        const swept = [
+            ...new Set([
+                ...exportedBy('docker/claude-executor/entrypoint.sh'),
+                ...exportedBy('docker/opencode-executor/entrypoint.sh'),
+                ...imageEnv('docker/claude-executor/Dockerfile'),
+                ...imageEnv('docker/opencode-executor/Dockerfile'),
+                ...planEnv,
+            ]),
+        ];
+
+        it('finds the variables it is meant to sweep', () => {
+            expect(swept).toEqual(
+                expect.arrayContaining([
+                    'CLAUDE_CONFIG_DIR',
+                    'OPENCODE_DISABLE_PROJECT_CONFIG',
+                    'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD',
+                    'FACTORY_STOP_MARKER',
+                ])
+            );
+        });
+
+        it('withholds each one from a task’s tool and a reviewer’s, or allows it with a reason', () => {
+            const env = Object.fromEntries(swept.map((name) => [name, 'value']));
+            for (const options of [{}, { reviewer: true }]) {
+                const seen = broker.toolEnv({ PATH: '/usr/bin', ...env }, undefined, options);
+                const leaked = swept.filter((name) => seen[name] !== undefined);
+                expect(leaked.filter((name) => ALLOWED[name] === undefined)).toEqual([]);
+            }
+            for (const name of Object.keys(ALLOWED)) expect(swept).toContain(name);
+        });
     });
 
     describe('a reviewer’s broker', () => {

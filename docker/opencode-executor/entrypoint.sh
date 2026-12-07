@@ -136,34 +136,62 @@ if [ -z "${BELLOWS_SESSION_ID:-}" ]; then
     fi
 fi
 
-# A pinned workspace skill must win over a same-name skill of the checkout. opencode lists the checkout's
-# .claude/.agents skills by a racy directory scan, so with a workspace pin the scan is switched off and the same skills
-# are offered through one per-start view, in which the workspace copy is the only one of its name. The view is rebuilt
-# on every start; one that is not ours ends the run, as does a list or a checkout folder the builder cannot read (exit 78).
-# A skill-folder clash under the checkout's own .opencode/ stays a limit (docs/skills.md).
-SKILLS_VIEW=""
-if [ -n "${FACTORY_WORKSPACE_SKILLS:-}" ]; then
-    SKILLS_VIEW=/tmp/.factory-skills-view
-    if [ -L "$SKILLS_VIEW" ] || { [ -e "$SKILLS_VIEW" ] && { [ ! -d "$SKILLS_VIEW" ] || [ ! -O "$SKILLS_VIEW" ]; }; }; then
-        echo "opencode-executor: $SKILLS_VIEW is not a directory of ours" >&2
-        exit 78
-    fi
-    rm -rf "$SKILLS_VIEW" && mkdir "$SKILLS_VIEW" || { echo "opencode-executor: cannot reset $SKILLS_VIEW" >&2; exit 78; }
-    # No worktree (a repository-free run) leaves the root empty: the builder then walks up to the filesystem root.
-    WORKTREE_ROOT="$(git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
-    node "$(dirname "$0")/skill-view.cjs" opencode "$SKILLS_VIEW" "$WORKDIR" "$WORKTREE_ROOT" >/dev/null || exit 78
-    OPENCODE_DISABLE_EXTERNAL_SKILLS=1
-    export OPENCODE_DISABLE_EXTERNAL_SKILLS
+# What a repository declares for opencode to run is not applied. OPENCODE_DISABLE_PROJECT_CONFIG=1 (a flag of the pinned
+# opencode, set here before the CLI starts, so nothing in the checkout can lift it) skips the checkout's opencode.json
+# and .opencode/ — its plugins, MCP servers, LSP and formatter entries, provider options, commands, agents and tools —
+# and with them the checkout's AGENTS.md / CLAUDE.md lookup and the .opencode skill folders. The baked and managed
+# layers, the claim's own OPENCODE_CONFIG_CONTENT and the platform plugins still load. A repository's prompts come back
+# below: its instructions through `instructions` in the inline config, and its skills through a per-start view. The
+# view is rebuilt on every start; one that is not ours ends the run, as does a list or a checkout folder the builder
+# cannot read (exit 78). opencode lists the checkout's .claude/.agents skills by a racy directory scan, so that scan is
+# switched off and the same skills (and the .opencode ones) are offered through the view, in which a pinned workspace
+# copy is the only one of its name. opencode reads a skill's name, description and body only: it carries no hook, server
+# or command key, so the folders are linked as they are. The view builder and the git probe over the checkout run under
+# `env -i`, with only what they read; the config merge below holds OPENCODE_CONFIG_CONTENT because it is its input, and
+# reads nothing from the checkout but paths (never file content).
+OPENCODE_DISABLE_PROJECT_CONFIG=1
+export OPENCODE_DISABLE_PROJECT_CONFIG
+SKILLS_VIEW=/tmp/.factory-skills-view
+if [ -L "$SKILLS_VIEW" ] || { [ -e "$SKILLS_VIEW" ] && { [ ! -d "$SKILLS_VIEW" ] || [ ! -O "$SKILLS_VIEW" ]; }; }; then
+    echo "opencode-executor: $SKILLS_VIEW is not a directory of ours" >&2
+    exit 78
 fi
+rm -rf "$SKILLS_VIEW" && mkdir "$SKILLS_VIEW" || { echo "opencode-executor: cannot reset $SKILLS_VIEW" >&2; exit 78; }
+# No worktree (a repository-free run) leaves the root empty: the builder then walks up to the filesystem root.
+WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
+env -i PATH="$PATH" HOME="$HOME" FACTORY_SKILLS_PATH="${FACTORY_SKILLS_PATH:-}" FACTORY_WORKSPACE_SKILLS="${FACTORY_WORKSPACE_SKILLS:-}" \
+    node "$(dirname "$0")/skill-view.cjs" opencode "$SKILLS_VIEW" "$WORKDIR" "$WORKTREE_ROOT" >/dev/null || exit 78
+OPENCODE_DISABLE_EXTERNAL_SKILLS=1
+export OPENCODE_DISABLE_EXTERNAL_SKILLS
 
-if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW" ] || [ -n "${FACTORY_SKILLS_PATH:-}" ] || [ -n "${FACTORY_HIDDEN_SKILLS:-}" ]; then
+# The view joins `skills.paths`, with its one external_directory allow, only when it holds a skill: an empty view lists
+# nothing, and the fence stays exactly as baked (docker/opencode-executor/test.sh pins a standalone run). The allow is for
+# this root-owned-by-the-platform directory alone; its links lead into the checkout or the pinned bundles.
+SKILLS_VIEW_USED=""
+if [ -n "$(ls -A "$SKILLS_VIEW" 2>/dev/null)" ]; then SKILLS_VIEW_USED="$SKILLS_VIEW"; fi
+# Whether the checkout has an instruction file (AGENTS.md or CLAUDE.md) from the working directory up to its root: the
+# merge below names them in `instructions`, which needs no allow, and changes nothing when there are none.
+REPO_INSTRUCTIONS=""
+instruction_dir="$WORKDIR"
+while :; do
+    if [ -f "$instruction_dir/AGENTS.md" ] || [ -f "$instruction_dir/CLAUDE.md" ]; then
+        REPO_INSTRUCTIONS=1
+        break
+    fi
+    [ "$instruction_dir" = "${WORKTREE_ROOT:-$instruction_dir}" ] && break
+    instruction_parent="$(dirname "$instruction_dir")"
+    [ "$instruction_parent" = "$instruction_dir" ] && break
+    instruction_dir="$instruction_parent"
+done
+
+if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW_USED" ] || [ -n "$REPO_INSTRUCTIONS" ] || [ -n "${FACTORY_SKILLS_PATH:-}" ] || [ -n "${FACTORY_HIDDEN_SKILLS:-}" ]; then
     # FACTORY_SKILLS_PATH is the directory the driver installed the claim's pinned org and workspace skills in: it joins
     # `skills.paths` and gets its own external_directory allow, so a bundle's helper files open for the tool uid.
     # Single-quoted: the shell expands nothing in the script. A value the merge cannot extend is
     # named in one line on stderr and passed through untouched. FACTORY_HIDDEN_SKILLS is the exception: the
     # built-in skills the task does not list get `permission.skill[<name>] = "deny"`, written last so a member
     # config's allow cannot win, and a list that cannot be applied ends the run (exit 78) instead of listing them.
-    if amended="$(MEMBER_ROOT="$MEMBER_ROOT" SKILLS_VIEW="$SKILLS_VIEW" node -e '
+    if amended="$(MEMBER_ROOT="$MEMBER_ROOT" SKILLS_VIEW="$SKILLS_VIEW_USED" WORKTREE_ROOT="$WORKTREE_ROOT" node -e '
         let c;
         try {
             c = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT || "{}");
@@ -196,6 +224,27 @@ if [ -n "$MEMBER_ROOT" ] || [ -n "$SKILLS_VIEW" ] || [ -n "${FACTORY_SKILLS_PATH
             if (!c.skills || typeof c.skills !== "object" || Array.isArray(c.skills)) c.skills = {};
             c.skills.paths = [...(Array.isArray(c.skills.paths) ? c.skills.paths : []), view];
             allow(view);
+        }
+        // The instruction files of the checkout (prompts), named absolutely because the project lookup is switched off:
+        // from the working directory up to the worktree root, the first file name opencode knows that exists, as its
+        // own lookup picks. A link is followed only while it stays inside the checkout.
+        {
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+            const top = real(process.env.WORKTREE_ROOT || process.env.WORKDIR || ".");
+            let dir = real(process.env.WORKDIR || ".");
+            const found = { "AGENTS.md": [], "CLAUDE.md": [] };
+            while (top && dir && (dir === top || dir.startsWith(top + path.sep))) {
+                for (const name of Object.keys(found)) {
+                    const file = real(path.join(dir, name));
+                    if (file && (file === top || file.startsWith(top + path.sep)) && fs.statSync(file).isFile()) found[name].push(path.join(dir, name));
+                }
+                if (dir === top) break;
+                dir = path.dirname(dir);
+            }
+            const repo = found["AGENTS.md"].length > 0 ? found["AGENTS.md"] : found["CLAUDE.md"];
+            if (repo.length > 0) c.instructions = [...(Array.isArray(c.instructions) ? c.instructions : []), ...repo];
         }
         const hidden = (process.env.FACTORY_HIDDEN_SKILLS || "").split(",").filter((name) => name !== "");
         if (hidden.length > 0) {
