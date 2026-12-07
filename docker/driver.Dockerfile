@@ -11,7 +11,7 @@
 # `npm run dev -w driver` as the host, so a restart can never serve a publisher older than the
 # checkout (issue #174).
 
-FROM mirror.gcr.io/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS deps
+FROM mirror.gcr.io/library/node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Every workspace's manifest, or `npm ci` refuses the lockfile — even though only driver/ is built.
@@ -41,7 +41,7 @@ COPY --from=mirror.gcr.io/library/docker:29-cli /usr/local/bin/docker /usr/local
 
 # The driver's production dependencies, installed in a clean stage of their own: no dev tree, and
 # none of the server's or web's. The npm that runs here never reaches the shipped image.
-FROM mirror.gcr.io/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS prod-deps
+FROM mirror.gcr.io/library/node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY core/package.json core/
@@ -50,7 +50,7 @@ COPY web/package.json web/
 COPY driver/package.json driver/
 RUN npm ci --omit=dev --ignore-scripts -w driver
 
-FROM mirror.gcr.io/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runtime
+FROM mirror.gcr.io/library/node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # The client only. The daemon is the host's, reached through the socket mounted at run time.
