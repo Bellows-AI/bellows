@@ -334,4 +334,14 @@ describe('the dt plugin', () => {
         expect(read(`${PLUGIN}/skills/fix/practice.md`)).toContain('`<repo root>/.claude/dev-toolkit.md`');
         expect(existsSync(join(ROOT, '.claude', 'factory-fix.md'))).toBe(false);
     });
+
+    // The footer is the session's or the user's to set: no skill hard-codes one executor's line.
+    it('no dt skill hard-codes an executor PR footer', () => {
+        for (const file of files()) {
+            if (!file.endsWith('.md')) continue;
+            const text = readFileSync(file, 'utf8');
+            expect(text, rel(file)).not.toMatch(/Generated with \[/);
+            expect(text, rel(file)).not.toContain('opencode.ai');
+        }
+    });
 });
