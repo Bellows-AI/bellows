@@ -1,6 +1,6 @@
 import { createServer } from 'node:net';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpCaller, OAuthStore } from '../src/auth/oauth-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
@@ -122,7 +122,13 @@ const callTool = async (url: URL, who: Who, args: Record<string, unknown>, onpro
 };
 
 describe('wait_task over the real bridge', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     it('holds on the board settle long-poll as a read-scope caller and answers the head verdict', async () => {
+        // The first hold is the budget less the headroom, rounded down: a millisecond spent before it would make it 41 s.
+        vi.useFakeTimers({ toFake: ['Date'] });
         const { url, holdsAsked } = await boot({ holds: [], result: 'terminal' });
         const out = await callTool(url, 'reader', { taskId: JOB });
         expect(out.isError).toBeFalsy();
