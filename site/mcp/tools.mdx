@@ -31,7 +31,7 @@ Use these to find valid values before you create a task.
 | --- | --- | --- |
 | `list_tasks` | Lists tasks like the inbox. Sections: `attention` (default), `running`, `review`, `past`, `archived` | `state`, `q`, `author`, `repo`, `sort`, `limit` (1-50), `cursor` |
 | `get_task` | Reads one task: head run status, repo, branches, pull request, open questions, every run, attachment metadata | `taskId` |
-| `get_task_result` | The verified outcome of the head run: state, summary, pull request, gate `checks`, what you must answer, and failure cause | `taskId` |
+| `get_task_result` | The verified outcome of the head run: state, summary, pull request, gate `checks`, what you must answer, failure cause, and `providerHold` (why a queued task is held by its executor's provider: `deactivated`, `not_allowed` or `key_rejected`, with a message; `null` otherwise) | `taskId` |
 | `list_jobs` | Lists runs, newest first. Use `list_tasks` to page through tasks | `status`, `repo`, `limit` (1-200) |
 | `investigate_job` | Reads a run and its whole thread: status, failure kind and cause, gates, pull request, bounded output | `jobId` |
 | `job_activity` | Reads token usage over time, plus the gates and pull requests recorded for the run and its task | `jobId` |
@@ -45,7 +45,7 @@ Task states used across these tools: `pending`, `running`, `succeeded`, `failed`
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` or `timeout`. A timeout is not a failure; call it again | `taskId`, `budgetSeconds` (default 45, max 55) |
+| `wait_task` | Waits until the head run settles, then returns its verified result: `succeeded`, `failed`, `cancelled`, `needs_attention` (parked on a workflow wait, or the running task waits on an unanswered agent question) or `timeout`. A timeout is not a failure; call it again | `taskId`, `budgetSeconds` (default 45, max 55) |
 
 ## Acting
 

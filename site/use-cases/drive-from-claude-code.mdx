@@ -43,7 +43,7 @@ Connect Claude Code to Bellows over MCP. Then you can ask it to run a task on a 
     `wait_task` returns after at most 55 seconds. A `timeout` is not a failure, so Claude Code calls it again. It ends with `succeeded`, `failed`, `cancelled` or `needs_attention`.
   </Step>
   <Step title="Answer a question">
-    If the result is `needs_attention`, the task waits on you: the agent asked something, or it needs a connection such as Jira. Claude Code reads an open question with `list_questions` and shows it to you.
+    If the result is `needs_attention`, the task waits on you: the agent asked something and is waiting for the answer, or it needs a connection such as Jira. Claude Code reads an open question with `list_questions` and shows it to you.
 
     ```text You type
     Max is 100. Answer that, and keep waiting.
