@@ -59,6 +59,9 @@ CVE-2026-139995
 CVE-2026-139996
 # node-tar in the npm/yarn/corepack trees the Node base images vendor (fix 8.0.x): no image
 # extracts an untrusted archive with them at run time.
+CVE-2026-140229
+CVE-2026-140230
+CVE-2026-140231
 CVE-2026-140234
 CVE-2026-140235
 CVE-2026-140236
