@@ -78,6 +78,7 @@ the planner and reviewer roles on the harness's general agent (OpenCode: `genera
 | `spec-fix` | `/dt:spec-fix <issue or file>` | `dt-spec-fix` | Execute a `plan-issue` spec literally, task by task, and open the pull request. |
 | `pr-land` | `/dt:pr-land` | `dt-pr-land` | Take a pushed pull request to landable: wait for CI, fix red checks, answer the review. |
 | `github-review-fix` | `/dt:github-review-fix [PR]` | `dt-github-review-fix` | Answer every unaddressed line comment on a GitHub pull request in one commit, a threaded reply per comment. |
+| `evaluate-task` | `/dt:evaluate-task [task, session or PR]` | `dt-evaluate-task` | Score one finished task against a fixed rubric and print a scorecard. Read-only. |
 
 An `<issue>` is a key (`ABC-12`), `#12`, or a pasted github.com, linear.app or atlassian.net URL.
 
@@ -158,6 +159,21 @@ Shipped scripts fetch every line comment (paginated), drop threads whose last re
 ours, write one test-first brief per file, run the repository's checks, make one commit and push,
 post a threaded reply per comment and verify each reply landed. It stops and asks on any comment
 that is unclear or contradicts another.
+
+### `evaluate-task` — score one finished task
+
+```
+/dt:evaluate-task 3f9c2a7e-…
+/dt:evaluate-task #12
+/dt:evaluate-task
+```
+
+Says how well a finished task went: whether it delivered, then a score that drops for every time a
+person had to come back to it (a follow-up, a failed run, an answered question) and for a long
+working time, with a band from one-shot to rework-heavy. Every penalty names its evidence; a count
+the record cannot answer reads `unmeasured` and marks the score provisional. Scores a Bellows task
+(through the `bellows` CLI), the current or a named Claude Code session, or the sessions linked to a
+pull request. The numbers live in the skill's `rubric.md`.
 
 ### Typical flows
 

@@ -346,4 +346,45 @@ describe('the dt plugin', () => {
         const merge = ship.split('3. Bring the branch up to date')[1]?.split('4. Push the branch')[0] ?? '';
         expect(merge).toContain('re-run the full gate');
     });
+
+    // The rubric is data: changing a penalty, a cap, the duration threshold or a band edits
+    // rubric.md only, so the skill carries none of its numbers.
+    describe('evaluate-task', () => {
+        const skill = (): string => read(`${PLUGIN}/skills/evaluate-task/SKILL.md`);
+        const rubric = (): string => read(`${PLUGIN}/skills/evaluate-task/rubric.md`);
+
+        it('ships the rubric beside the skill and reads it from there', () => {
+            expect(skill()).toContain('${CLAUDE_PLUGIN_ROOT}/skills/evaluate-task/rubric.md');
+            for (const row of ['B1', 'B2', 'B3', 'B4']) expect(rubric(), row).toMatch(new RegExp(`\\| ${row} \\|`));
+            for (const band of ['1 — one-shot', '2 — clean, minor rework', '3 — delivered, costly to supervise']) {
+                expect(rubric()).toContain(band);
+            }
+            expect(rubric()).toContain('4 — delivered, rework-heavy');
+        });
+
+        it('keeps every rubric number out of the skill', () => {
+            const numbers = new Set([...rubric().matchAll(/\d+/g)].map((m) => Number(m[0])).filter((n) => n >= 10));
+            expect(numbers.size).toBeGreaterThan(0);
+            const text = skill();
+            expect(text).not.toMatch(/[−-]\d/);
+            for (const n of numbers) expect(text, String(n)).not.toMatch(new RegExp(`(?<![\\w.])${n}(?![\\w.])`));
+        });
+
+        it('is read-only, never scores an undelivered task, and never reads an unanswered count as zero', () => {
+            const text = skill();
+            expect(text).toContain('read-only');
+            expect(text).toContain('`not-delivered`');
+            expect(text).toContain('`excluded`');
+            expect(text).toContain('`unmeasured`');
+            expect(text).toContain('`provisional`');
+        });
+
+        it('reads a hosted task through the public CLI', () => {
+            expect(skill()).toContain('bellows job investigate <id> --json');
+        });
+
+        it('site documents /dt:evaluate-task', () => {
+            expect(read('site/guides/skills.mdx')).toContain('/dt:evaluate-task');
+        });
+    });
 });
