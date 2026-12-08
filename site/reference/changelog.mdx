@@ -5,6 +5,23 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.10" description="2026-12-08">
+  **New**
+  - **Providers are connections you set up once.** A model credential is now a provider connection, such as Anthropic, OpenRouter, OpenAI, an OpenAI-compatible endpoint, LiteLLM or a Claude subscription. Each executor runs on one, and you can pick a default executor for yourself or for the whole organization. Onboarding sets up your first provider in three steps. See [Executors](/guides/executors).
+  - **A held task says why.** A queued task whose provider is deactivated, not allowed, or whose key was rejected shows the reason on the task page, in the CLI and in the MCP task tools. See [MCP tools](/mcp/tools).
+  - **A Claude Code plugin for local fixes.** The `dt` plugin runs the same fix workflow as a Bellows task on your own machine, for GitHub, Linear and Jira issues. Install it from the `bellows-ai` marketplace. See [Skills](/guides/skills).
+
+  **Improved**
+  - `bellows job wait` and the MCP `wait_task` tool return as soon as the running task asks you a question, instead of waiting for the run to end. See [CLI commands](/cli/commands).
+  - A Jira connection is revoked when its member leaves the organization or loses access to the Jira site. See [Connections](/guides/connections).
+  - The usage statistics load faster for large organizations.
+
+  **Fixed**
+  - `bellows job wait` keeps waiting through a proxy's empty answers until its budget runs out.
+  - An executor's own model limit wins over the custom endpoint's default.
+  - Button labels in the task action row stay on one line.
+</Update>
+
 <Update label="v0.1.8" description="2026-11-26">
   **New**
   - **Guided executor setup.** **Add executor** walks you through connecting a provider — Anthropic, OpenRouter, OpenAI, LiteLLM, or for OpenCode any OpenAI-compatible endpoint such as vLLM or a gateway. A pasted key goes to the secret store, and an OpenAI-compatible key can name a secret from **Settings → Environment** instead, so rotating it needs no edit. See [Executors](/guides/executors).
