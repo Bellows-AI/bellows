@@ -59,7 +59,9 @@ idea or an issue into an executable spec and publish it to the issue's tracker, 
 task: the failing test first, one commit per task, and a stop the moment the code and the spec
 disagree. The spec is published to the issue's tracker — GitHub and Linear take it as the issue
 body, Jira as a collapsed `Spec (plan-issue v1)` section — and `/dt:spec-fix` reads it
-back from there. A repository can add `.claude/dev-toolkit.md` to name
+back from there. `/dt:evaluate-task [task, session or PR]` scores one finished task — a Bellows
+task, a local Claude Code session or the sessions behind a pull request — against a fixed rubric
+and prints a scorecard: whether it delivered, and how often a person had to come back to it. A repository can add `.claude/dev-toolkit.md` to name
 its own test, lint and slow commands, and the skills follow those instead of guessing them. An
 `Issue tracker: github`, `Issue tracker: jira` or `Issue tracker: linear` line there also routes a
 bare issue key (a key can only be Jira's or Linear's), so the skills never have to ask twice, and
