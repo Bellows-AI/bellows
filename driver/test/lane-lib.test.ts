@@ -126,8 +126,9 @@ describe('the checkout tree guard', () => {
         const git = (...args: string[]) => runAsync('git', ['-C', repo, ...args], { cwd: repo });
         await git('init', '-q');
         writeFileSync(join(repo, 'tracked'), 'one\n');
-        writeFileSync(join(repo, '.gitignore'), 'ignored/\n');
-        await git('add', 'tracked', '.gitignore');
+        // Ignored through the repository's own exclude file: git status honours it as it does a .gitignore.
+        writeFileSync(join(repo, '.git', 'info', 'exclude'), 'ignored/\n');
+        await git('add', 'tracked');
         const who = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false'];
         await git(...who, 'commit', '-q', '-m', 'init');
         return repo;
