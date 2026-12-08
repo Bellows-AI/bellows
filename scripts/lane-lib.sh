@@ -61,6 +61,34 @@ bad() {
     fail=$((fail + 1))
 }
 
+lane_tree_snapshot() { # lane_tree_snapshot <checkout> — its git status, sorted; non-zero with git's error when unreadable
+    local out
+    if ! out="$(git -C "$1" status --porcelain=v1 --untracked-files=all 2>&1)"; then
+        printf '%s\n' "$out"
+        return 1
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out" | LC_ALL=C sort
+}
+
+lane_tree_check() { # lane_tree_check <check name> <checkout> <before file> <before status> — FAIL on entries new since the snapshot
+    local after new
+    if [ "$4" != 0 ]; then
+        after="$(cat "$3" 2>&1)"
+        bad "$1" "could not read the checkout's git status before the run: ${after:0:300}"
+        return
+    fi
+    if ! after="$(lane_tree_snapshot "$2")"; then
+        bad "$1" "could not read the checkout's git status after the run: ${after:0:300}"
+        return
+    fi
+    new="$(printf '%s\n' "$after" | LC_ALL=C comm -13 "$3" -)"
+    if [ -z "$new" ]; then
+        ok "$1"
+    else
+        bad "$1" "the run left new entries in the checkout: ${new:0:300}"
+    fi
+}
+
 expect_contains() { # expect_contains <name> <haystack> <needle>
     case "$2" in
     *"$3"*) ok "$1" ;;

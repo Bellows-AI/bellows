@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -117,5 +117,89 @@ lane_api_stop`
         const dir = scratch();
         const result = await lib(dir, `BASE=http://127.0.0.1:1\napi GET /x`);
         expect(result.stdout).toBe('000\tlane api helper is not running');
+    });
+});
+
+describe('the checkout tree guard', () => {
+    const gitRepo = async (): Promise<string> => {
+        const repo = scratch();
+        const git = (...args: string[]) => runAsync('git', ['-C', repo, ...args], { cwd: repo });
+        await git('init', '-q');
+        writeFileSync(join(repo, 'tracked'), 'one\n');
+        // Ignored through the repository's own exclude file: git status honours it as it does a .gitignore.
+        writeFileSync(join(repo, '.git', 'info', 'exclude'), 'ignored/\n');
+        await git('add', 'tracked');
+        const who = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false'];
+        await git(...who, 'commit', '-q', '-m', 'init');
+        return repo;
+    };
+
+    // One run: snapshot, the mutation in between, then the check, as test-jobs.sh calls them.
+    const guard = (repo: string, mutation: string, before = '') =>
+        lib(
+            scratch(),
+            `R=${JSON.stringify(repo)}
+${before}
+lane_tree_snapshot "$R" >"$1/before" 2>&1; s=$?
+${mutation}
+lane_tree_check 'tree' "$R" "$1/before" "$s"`
+        );
+
+    it('passes when the run changes nothing', async () => {
+        const result = await guard(await gitRepo(), ':');
+        expect(result.stdout).toContain('ok   tree');
+    });
+
+    it('passes on a tree already dirty before the run', async () => {
+        const result = await guard(await gitRepo(), ':', 'touch "$R/dev-note"; echo two >>"$R/tracked"');
+        expect(result.stdout).toContain('ok   tree');
+    });
+
+    it('fails naming a new untracked file in the root', async () => {
+        const result = await guard(await gitRepo(), 'touch "$R/step-1"');
+        expect(result.stdout).toContain('FAIL tree');
+        expect(result.stdout).toContain('step-1');
+    });
+
+    it('fails naming a new file in a subdirectory, not just the directory', async () => {
+        const result = await guard(await gitRepo(), 'mkdir -p "$R/a/b"; touch "$R/a/b/x"');
+        expect(result.stdout).toContain('FAIL tree');
+        expect(result.stdout).toContain('a/b/x');
+    });
+
+    it('fails on a tracked file the run modified or deleted', async () => {
+        const modified = await guard(await gitRepo(), 'echo two >>"$R/tracked"');
+        expect(modified.stdout).toContain('FAIL tree');
+        expect(modified.stdout).toContain('M tracked');
+        const deleted = await guard(await gitRepo(), 'rm "$R/tracked"');
+        expect(deleted.stdout).toContain('FAIL tree');
+        expect(deleted.stdout).toContain('D tracked');
+    });
+
+    it('ignores a gitignored file', async () => {
+        const result = await guard(await gitRepo(), 'mkdir -p "$R/ignored"; touch "$R/ignored/x"');
+        expect(result.stdout).toContain('ok   tree');
+    });
+
+    describe('never passes when the checkout cannot be read', () => {
+        const unreadable = (stdout: string) => {
+            expect(stdout).toContain('FAIL tree');
+            expect(stdout).toContain('could not read');
+            expect(stdout).not.toContain('ok   ');
+        };
+
+        it('before the run: a directory that is not a repository', async () => {
+            unreadable((await guard(scratch(), ':')).stdout);
+        });
+
+        it('after the run: the repository is gone', async () => {
+            const result = await guard(await gitRepo(), 'rm -rf "$R/.git"');
+            unreadable(result.stdout);
+            expect(result.stdout).toContain('after the run');
+        });
+
+        it('a missing path', async () => {
+            unreadable((await guard(join(scratch(), 'missing'), ':')).stdout);
+        });
     });
 });

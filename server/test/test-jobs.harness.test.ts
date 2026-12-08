@@ -411,6 +411,18 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).toContain('[ -n "$container_id" ] && docker rm -f "$container_id" >/dev/null 2>&1');
     });
 
+    // A lane run must leave the developer's checkout as it found it: the snapshot is taken before any
+    // phase can write, and the check runs after the last one, on the raw script whose phase lines are anchors.
+    it('snapshots the checkout before any phase and checks it after the last', () => {
+        const raw = readFileSync(join(ROOT, 'scripts/test-jobs.sh'), 'utf8');
+        const snapshot = raw.indexOf('lane_tree_snapshot "$REPO"');
+        const check = raw.indexOf('lane_tree_check "');
+        expect(snapshot).toBeGreaterThan(raw.indexOf('work="$(mktemp -d)"'));
+        expect(snapshot).toBeLessThan(raw.indexOf('. "$REPO/scripts/lanes/jobs/board.sh"'));
+        expect(check).toBeGreaterThan(raw.indexOf('. "$REPO/scripts/lanes/jobs/mcp.sh"'));
+        expect(check).toBeLessThan(raw.lastIndexOf("printf '\\n%d passed"));
+    });
+
     // The smoke repository is shared by every phase: a reviewer plan left committed would give later
     // phases' claims reviewerProfiles and reviewer containers they never asked for.
     it('clears the reviewer plan before the review phase stops its driver', () => {

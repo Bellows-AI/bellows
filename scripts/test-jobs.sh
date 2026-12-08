@@ -413,6 +413,9 @@ lane_timed() { # lane_timed <case> <step> <command...> — preserve the command'
     return "$result"
 }
 work="$(mktemp -d)" || exit 1
+# The checkout's git status before any phase or build can write into it; lane_tree_check compares it at the end.
+lane_tree_snapshot "$REPO" >"$work/tree.before" 2>&1
+tree_before_status=$?
 
 watch_stalls() { # background: dump each job container alive past LANE_STALL_S once, into $work/stalls (--watch-stalls)
     local limit="${LANE_STALL_S:-120}" c started age
@@ -1230,6 +1233,9 @@ fi
 . "$REPO/scripts/lanes/jobs/pinned-skills.sh"
 
 . "$REPO/scripts/lanes/jobs/mcp.sh"
+
+end_phase
+lane_tree_check "the run leaves the checkout's git status as it found it" "$REPO" "$work/tree.before" "$tree_before_status"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

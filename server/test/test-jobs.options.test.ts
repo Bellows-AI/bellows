@@ -58,8 +58,10 @@ case "$1 $2" in
     'logs '*) echo 'supervisor diagnostics' ;;
 esac
 exit 0`,
-    // --changed maps real git output through the real map; git answers with $CHANGED_FILES.
+    // --changed maps real git output through the real map; git answers with $CHANGED_FILES. The
+    // checkout guard's `git -C <repo> status` reads a clean tree.
     git: `case "$1" in
+    -C) [ "$3" = status ] || exit 99 ;;
     merge-base) echo deadbeef ;;
     diff) printf '%s' "$CHANGED_FILES" ;;
     ls-files) ;;
@@ -235,12 +237,13 @@ describe('test-jobs phase options', () => {
         const result = await lane.run(['--phase', 'cooperative-stop', '--cli-workers', workers]);
         expect(result.stderr).toBe('');
         expect(result.status).toBe(0);
-        expect(result.stdout).toContain('8 passed, 0 failed');
+        expect(result.stdout).toContain('9 passed, 0 failed');
         expect(lane.trace()).not.toMatch(/compose|unexpected-npm|factory-jobs-smoke/);
         expect(lane.timings()).toMatch(/^cooperative-stop\t\d+$/m);
         expect(lane.timings()).toMatch(/^cleanup\t\d+$/m);
         expect(lane.timings()).toMatch(/^total\t\d+$/m);
-        expect(lane.checks().trim().split('\n')).toHaveLength(9);
+        expect(lane.checks().trim().split('\n')).toHaveLength(10);
+        expect(result.stdout).toContain("ok   the run leaves the checkout's git status as it found it");
         expect(lane.lifecycle()).toMatch(/^cooperative-stop\tstop-opencode\tagent\t\d+\t0$/m);
         expect(lane.lifecycle()).toMatch(/^cooperative-stop\tstop-opencode\tsupervisor-wait\t\d+\t0$/m);
         expect(lane.lifecycle()).toMatch(/^cooperative-stop\tstop-opencode\tcleanup\t\d+\t0$/m);
@@ -251,7 +254,7 @@ describe('test-jobs phase options', () => {
         const lane = fixture();
         const result = await lane.run(['--phase', 'cooperative-stop'], { EXPECT_PAIR: '1' });
         expect(result.status).toBe(0);
-        expect(result.stdout).toContain('8 passed, 0 failed');
+        expect(result.stdout).toContain('9 passed, 0 failed');
     });
 
     it('fails an abruptly lost worker and cleans its resources without losing the other worker results', async () => {
@@ -487,7 +490,7 @@ describe('test-jobs phase options', () => {
         expect(result.status).toBe(0);
         expect(result.stdout).toContain('[parallel] slot 0 (PORT 8129): cli-stop = cooperative-stop');
         expect(result.stdout).toMatch(/\[parallel\] cli-stop: exit 0 in \d+s \(cooperative-stop\)/);
-        expect(result.stdout).toContain('8 passed, 0 failed');
+        expect(result.stdout).toContain('9 passed, 0 failed');
         expect(lane.trace()).not.toMatch(/compose|unexpected-npm/);
     });
 
