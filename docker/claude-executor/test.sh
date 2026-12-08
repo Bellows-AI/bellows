@@ -31,7 +31,7 @@ check() { # check <name> <expected substring> <docker args...>
 echo "building $IMAGE"
 docker build -q --build-context skills="$HERE/../skills" --build-context toolkit="$HERE/../../plugins/dev-toolkit" --build-context common="$HERE/../executor-common" -t "$IMAGE" "$HERE" >/dev/null || { echo "build failed"; exit 1; }
 
-run() { docker run --rm -v "$REPO:/workspace" "$@"; }
+run() { docker run --rm -v "$REPO:/workspace:ro" "$@"; }
 
 check 'claude runs'            'Claude Code'      run --entrypoint claude "$IMAGE" --version
 check 'acli installed'         'acli version'     run --entrypoint acli "$IMAGE" --version
@@ -89,7 +89,7 @@ run_rendered() { # run_rendered <endpoint> <docker create args...>
 
 check 'the driver-rendered managed settings carry its endpoint, root-owned and read-only' \
     'http://collector.example:4318 0:0 ro' run_rendered http://collector.example:4318 \
-    -v "$REPO:/workspace" --entrypoint sh "$IMAGE" -c \
+    -v "$REPO:/workspace:ro" --entrypoint sh "$IMAGE" -c \
     'f=/etc/claude-code/managed-settings.json; node -p "require(\"$f\").env.OTEL_EXPORTER_OTLP_ENDPOINT" | tr "\n" " "; printf "%s " "$(stat -c %u:%g "$f")"; if (: >> "$f") 2>/dev/null; then echo rw; else echo ro; fi'
 
 # The checkout's own .claude/settings.json must not steer telemetry. A target repo that points
@@ -215,7 +215,7 @@ docker run --rm \
     -e CLAUDE_CODE_CONFIG_CONTENT="$MEMBER_CONFIG" \
     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318 \
     -v "$CNF:/claude-member-test" \
-    -v "$REPO:/workspace" \
+    -v "$REPO:/workspace:ro" \
     --entrypoint sh "$IMAGE" -c 'claude-executor -p seed >/dev/null 2>&1; cp /etc/claude-code/managed-settings.json "$CLAUDE_CONFIG_DIR/managed.out"'
 patched="$(cat "$CNF/settings.json")"
 managed="$(cat "$CNF/managed.out")"
@@ -259,7 +259,7 @@ docker run --rm \
     -e ANTHROPIC_API_KEY=current-key \
     -e ANTHROPIC_AUTH_TOKEN= \
     -v "$STALE:/claude-stale-test" \
-    -v "$REPO:/workspace" \
+    -v "$REPO:/workspace:ro" \
     --entrypoint sh "$IMAGE" -c 'claude-executor -p seed >/dev/null 2>&1; true'
 stale="$(cat "$STALE/settings.json")"
 rm -rf "$STALE"
@@ -401,6 +401,9 @@ rm -rf "$skill_ws"
 # A claim wired for an OpenRouter key: ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN, and ANTHROPIC_API_KEY
 # blanked so the deployment's own key cannot follow. The CLI must send the token as a bearer and no
 # x-api-key. The fake endpoint runs with a recorder of each model request's auth headers.
+# The scripted model makes tool calls (`touch step-N`), so the run gets a scratch workspace, never the checkout.
+bearer_ws="$(mktemp -d)"
+chmod -R a+rwX "$bearer_ws"
 bearer_log="$(mktemp)"
 bearer_out="$(mktemp)"
 node --input-type=module -e '
@@ -420,7 +423,7 @@ process.stdout.write(`${await createFakeModelEndpoint().listen()}\n`);
 bearer_pid=$!
 for _ in $(seq 1 40); do [ -s "$bearer_out" ] && break; sleep 0.25; done
 bearer_port="$(cat "$bearer_out")"
-env -u CLAUDE_CODE_OAUTH_TOKEN timeout 120 docker run --rm --add-host host.docker.internal:host-gateway -v "$REPO:/workspace" \
+env -u CLAUDE_CODE_OAUTH_TOKEN timeout 120 docker run --rm --add-host host.docker.internal:host-gateway -v "$bearer_ws:/workspace" \
     -e "ANTHROPIC_BASE_URL=http://host.docker.internal:$bearer_port" -e ANTHROPIC_AUTH_TOKEN=sk-or-wired-probe \
     -e ANTHROPIC_API_KEY= \
     "$IMAGE" --dangerously-skip-permissions --model fake-model -p probe >/dev/null 2>&1
@@ -437,7 +440,7 @@ else
     printf 'FAIL %s\n     got: %s\n' 'a wired OpenRouter claim sends the token as a bearer and no x-api-key' "$got"
     fail=$((fail + 1))
 fi
-rm -f "$bearer_log" "$bearer_out"
+rm -rf "$bearer_ws" "$bearer_log" "$bearer_out"
 
 # The platform's own baked hooks still fire when the CLI starts on user settings only (`--setting-sources user`, the
 # plan's argv): the UserPromptSubmit turn-context hook is baked into the user-level settings.json, so its text must

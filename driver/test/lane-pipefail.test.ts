@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REPO_ROOT, readRepoFile } from './fixtures/repo-files.js';
+import { REPO_ROOT, readRepoFile, walkShellScripts } from './fixtures/repo-files.js';
 import { runAsync } from './fixtures/run-async.js';
 
 /*
@@ -12,13 +12,8 @@ import { runAsync } from './fixtures/run-async.js';
  * included) so it needs no parser and no allowlist: read to EOF with `grep … >/dev/null`.
  */
 
-const walk = (dir: string): string[] =>
-    readdirSync(join(REPO_ROOT, dir), { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory() ? walk(join(dir, entry.name)) : entry.name.endsWith('.sh') ? [join(dir, entry.name)] : []
-    );
-
 const pipefailFiles = (): string[] => {
-    const roots = [...walk('scripts'), ...walk('docker')].filter((file) =>
+    const roots = [...walkShellScripts('scripts'), ...walkShellScripts('docker')].filter((file) =>
         /^\s*set\s+-\w*o\s+pipefail/m.test(readRepoFile(file))
     );
     const found = new Set(roots);
