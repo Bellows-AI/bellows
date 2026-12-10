@@ -2,8 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -38,8 +37,7 @@ const run = (name: string) => {
 };
 
 const validator = () => {
-    const ajv = new Ajv2020({ strict: true });
-    addFormats(ajv);
+    const ajv = new Ajv2020({ strict: true, formats: { 'date-time': true } });
     return ajv.compile(JSON.parse(readFileSync(join(DIR, 'schema.v1.json'), 'utf8')));
 };
 
