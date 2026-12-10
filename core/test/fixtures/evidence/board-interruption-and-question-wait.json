@@ -44,7 +44,13 @@
                     }
                 ],
                 "interruptions": [
-                    { "at": "2030-02-01T08:30:00.000Z", "reason": "node lost", "claimSeq": 1, "nodeLoss": true, "refunded": true },
+                    {
+                        "at": "2030-02-01T08:30:00.000Z",
+                        "reason": "node lost",
+                        "claimSeq": 1,
+                        "nodeLoss": true,
+                        "refunded": true
+                    },
                     { "at": "2030-02-01T08:45:00.000Z", "reason": "driver drained", "claimSeq": 2 }
                 ],
                 "publication": null,

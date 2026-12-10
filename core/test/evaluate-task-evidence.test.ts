@@ -19,7 +19,11 @@ const FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'evidence');
 
 const CASES = [
     { name: 'board-delivered-after-failed-run', flag: '--board', input: 'board-delivered-after-failed-run.json' },
-    { name: 'board-interruption-and-question-wait', flag: '--board', input: 'board-interruption-and-question-wait.json' },
+    {
+        name: 'board-interruption-and-question-wait',
+        flag: '--board',
+        input: 'board-interruption-and-question-wait.json',
+    },
     { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
 ] as const;
 
@@ -62,7 +66,9 @@ describe('evaluate-task evidence extractor', () => {
 
     it('a gate timeout with every test passing is a measured timeout, classed as infrastructure', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const gate = doc.gates.value.find((g: { name: string; attempt: number }) => g.name === 'test' && g.attempt === 1);
+        const gate = doc.gates.value.find(
+            (g: { name: string; attempt: number }) => g.name === 'test' && g.attempt === 1
+        );
         expect(gate.timedOut).toEqual({ state: 'measured', value: true });
         expect(gate.failedTests).toEqual({ state: 'measured', value: 0 });
         expect(gate.durationMs).toEqual({ state: 'measured', value: 3000000 });
