@@ -1,0 +1,386 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "kind": "board",
+    "id": "run-b1"
+  },
+  "task": {
+    "startedAt": {
+      "state": "measured",
+      "value": "2030-02-01T08:01:00.000Z"
+    },
+    "endedAt": {
+      "state": "measured",
+      "value": "2030-02-02T08:10:00.000Z"
+    },
+    "evidence": [
+      "run:run-b1",
+      "run:run-b2"
+    ]
+  },
+  "delivery": {
+    "prUrl": {
+      "state": "unmeasured",
+      "reason": "the thread has no publication"
+    },
+    "prState": {
+      "state": "unmeasured",
+      "reason": "investigate carries no pull request state (supply enrichment.pr)"
+    },
+    "mergedAt": {
+      "state": "unmeasured",
+      "reason": "investigate carries no pull request state (supply enrichment.pr)"
+    },
+    "mergedBy": {
+      "state": "unmeasured",
+      "reason": "investigate carries no pull request state (supply enrichment.pr)"
+    },
+    "evidence": [
+      "thread"
+    ]
+  },
+  "runs": [
+    {
+      "id": "run-b1",
+      "index": 0,
+      "kind": "first",
+      "actor": "unknown",
+      "status": "succeeded",
+      "startedAt": {
+        "state": "measured",
+        "value": "2030-02-01T08:01:00.000Z"
+      },
+      "finishedAt": {
+        "state": "measured",
+        "value": "2030-02-01T23:00:00.000Z"
+      },
+      "wallClockMs": {
+        "state": "measured",
+        "value": 3600000
+      },
+      "setupMs": {
+        "state": "unmeasured",
+        "reason": "no setup time recorded for the run"
+      },
+      "agentTurns": {
+        "state": "measured",
+        "value": 20
+      },
+      "failure": {
+        "class": "none",
+        "kind": null,
+        "cause": null
+      },
+      "newCommit": {
+        "state": "unmeasured",
+        "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+      },
+      "evidence": [
+        "run:run-b1"
+      ]
+    },
+    {
+      "id": "run-b2",
+      "index": 1,
+      "kind": "follow_up",
+      "actor": "automation",
+      "status": "stopped",
+      "startedAt": {
+        "state": "unmeasured",
+        "reason": "the run never started"
+      },
+      "finishedAt": {
+        "state": "measured",
+        "value": "2030-02-02T08:10:00.000Z"
+      },
+      "wallClockMs": {
+        "state": "unmeasured",
+        "reason": "no wall clock was banked for the run"
+      },
+      "setupMs": {
+        "state": "unmeasured",
+        "reason": "no setup time recorded for the run"
+      },
+      "agentTurns": {
+        "state": "unmeasured",
+        "reason": "no agent turns were counted for the run"
+      },
+      "failure": {
+        "class": "none",
+        "kind": null,
+        "cause": null
+      },
+      "newCommit": {
+        "state": "unmeasured",
+        "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+      },
+      "evidence": [
+        "run:run-b2"
+      ]
+    }
+  ],
+  "gates": {
+    "state": "measured",
+    "value": []
+  },
+  "events": [
+    {
+      "seq": 0,
+      "at": "2030-02-01T08:00:00.000Z",
+      "type": "task_created",
+      "actor": "unknown",
+      "detail": {
+        "command": "Fix the parser."
+      },
+      "evidence": [
+        "run:run-b1"
+      ]
+    },
+    {
+      "seq": 1,
+      "at": "2030-02-01T08:30:00.000Z",
+      "type": "interruption",
+      "actor": "system",
+      "detail": {},
+      "evidence": [
+        "run:run-b1/interruption#0"
+      ]
+    },
+    {
+      "seq": 2,
+      "at": "2030-02-01T08:45:00.000Z",
+      "type": "interruption",
+      "actor": "system",
+      "detail": {},
+      "evidence": [
+        "run:run-b1/interruption#1"
+      ]
+    },
+    {
+      "seq": 3,
+      "at": "2030-02-01T09:00:00.000Z",
+      "type": "question_asked",
+      "actor": "agent",
+      "detail": {},
+      "evidence": [
+        "run:run-b1/question:q-1#0"
+      ]
+    },
+    {
+      "seq": 4,
+      "at": "2030-02-01T21:25:00.000Z",
+      "type": "question_answered",
+      "actor": "human",
+      "detail": {},
+      "evidence": [
+        "run:run-b1/question:q-1#0"
+      ]
+    },
+    {
+      "seq": 5,
+      "at": "2030-02-01T21:30:00.000Z",
+      "type": "question_asked",
+      "actor": "agent",
+      "detail": {},
+      "evidence": [
+        "run:run-b1/question:q-2#1"
+      ]
+    },
+    {
+      "seq": 6,
+      "at": "2030-02-01T23:00:00.000Z",
+      "type": "run_finished",
+      "actor": "system",
+      "detail": {
+        "status": "succeeded"
+      },
+      "evidence": [
+        "run:run-b1"
+      ]
+    },
+    {
+      "seq": 7,
+      "at": "2030-02-01T23:30:00.000Z",
+      "type": "done_marked",
+      "actor": "human",
+      "detail": {},
+      "evidence": [
+        "run:run-b1"
+      ]
+    },
+    {
+      "seq": 8,
+      "at": "2030-02-02T08:00:00.000Z",
+      "type": "follow_up",
+      "actor": "automation",
+      "detail": {
+        "command": "Review the change."
+      },
+      "evidence": [
+        "run:run-b2"
+      ]
+    },
+    {
+      "seq": 9,
+      "at": "2030-02-02T08:10:00.000Z",
+      "type": "run_finished",
+      "actor": "system",
+      "detail": {
+        "status": "stopped"
+      },
+      "evidence": [
+        "run:run-b2"
+      ]
+    },
+    {
+      "seq": 10,
+      "at": "2030-02-02T08:10:00.000Z",
+      "type": "stop",
+      "actor": "human",
+      "detail": {},
+      "evidence": [
+        "run:run-b2"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q-1",
+      "run": "run-b1",
+      "askedAt": "2030-02-01T09:00:00.000Z",
+      "answeredAt": {
+        "state": "measured",
+        "value": "2030-02-01T21:25:00.000Z"
+      },
+      "answeredBy": {
+        "state": "measured",
+        "value": "human"
+      },
+      "waitMs": {
+        "state": "measured",
+        "value": 44700000
+      },
+      "evidence": [
+        "run:run-b1/question:q-1#0"
+      ]
+    },
+    {
+      "id": "q-2",
+      "run": "run-b1",
+      "askedAt": "2030-02-01T21:30:00.000Z",
+      "answeredAt": {
+        "state": "unmeasured",
+        "reason": "the question is pending"
+      },
+      "answeredBy": {
+        "state": "unmeasured",
+        "reason": "the question is pending"
+      },
+      "waitMs": {
+        "state": "unmeasured",
+        "reason": "the question is pending"
+      },
+      "evidence": [
+        "run:run-b1/question:q-2#1"
+      ]
+    }
+  ],
+  "interruptions": [
+    {
+      "run": "run-b1",
+      "at": "2030-02-01T08:30:00.000Z",
+      "kind": "node_loss",
+      "reason": "node lost",
+      "durationMs": {
+        "state": "unmeasured",
+        "reason": "investigate records the interruption instant only"
+      },
+      "resumedAt": {
+        "state": "unmeasured",
+        "reason": "investigate records the interruption instant only"
+      },
+      "evidence": [
+        "run:run-b1/interruption#0"
+      ]
+    },
+    {
+      "run": "run-b1",
+      "at": "2030-02-01T08:45:00.000Z",
+      "kind": "interruption",
+      "reason": "driver drained",
+      "durationMs": {
+        "state": "unmeasured",
+        "reason": "investigate records the interruption instant only"
+      },
+      "resumedAt": {
+        "state": "unmeasured",
+        "reason": "investigate records the interruption instant only"
+      },
+      "evidence": [
+        "run:run-b1/interruption#1"
+      ]
+    }
+  ],
+  "approvals": {
+    "state": "measured",
+    "value": [
+      {
+        "reason": "pr_review",
+        "since": "2030-02-02T08:05:00.000Z",
+        "endedReason": "cancelled",
+        "evidence": [
+          "run:run-b2"
+        ]
+      }
+    ]
+  },
+  "cost": {
+    "wallClockMs": {
+      "state": "unmeasured",
+      "reason": "no wall clock was banked for the run"
+    },
+    "setupMs": {
+      "state": "unmeasured",
+      "reason": "no setup time recorded for the run"
+    },
+    "gateMs": {
+      "state": "unmeasured",
+      "reason": "run run-b2 carries no gate list"
+    },
+    "agentTurns": {
+      "state": "unmeasured",
+      "reason": "no agent turns were counted for the run"
+    },
+    "tokens": {
+      "state": "unmeasured",
+      "reason": "investigate output carries no token usage"
+    }
+  },
+  "completeness": {
+    "unmeasured": [
+      "delivery.prUrl",
+      "delivery.prState",
+      "delivery.mergedAt",
+      "delivery.mergedBy",
+      "runs[0].setupMs",
+      "runs[0].newCommit",
+      "runs[1].startedAt",
+      "runs[1].wallClockMs",
+      "runs[1].setupMs",
+      "runs[1].agentTurns",
+      "runs[1].newCommit",
+      "questions[1].answeredAt",
+      "questions[1].answeredBy",
+      "questions[1].waitMs",
+      "interruptions[0].durationMs",
+      "interruptions[0].resumedAt",
+      "interruptions[1].durationMs",
+      "interruptions[1].resumedAt",
+      "cost.wallClockMs",
+      "cost.setupMs",
+      "cost.gateMs",
+      "cost.agentTurns",
+      "cost.tokens"
+    ]
+  }
+}
