@@ -10,6 +10,33 @@ node extract.mjs --local <session.jsonl>      # one Claude Code transcript
 
 Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 
+## Enriching a board task
+
+`investigate` prints no pull request state and no commits, so `delivery` and `newCommit` come out
+unmeasured. `enrich.mjs` is the one step that talks to GitHub (through `gh`, which must be
+authenticated); it adds the `enrichment` block and everything after it stays offline:
+
+```
+bellows job investigate <id> --json > t.json
+node enrich.mjs t.json > t.enriched.json
+node extract.mjs --board t.enriched.json > ev/<id>.json
+node ../cohort/report.mjs ev/
+```
+
+For a list of ids, a shell loop over those three commands does the batch; stop at the first
+non-zero exit so no task is scored on a guessed state.
+
+| Block | Source | Kept |
+| --- | --- | --- |
+| `enrichment.pr.state`, `mergedAt` | `gh pr view <url> --json state,mergedAt,mergedBy,commits,reviews` | `merged`, `open` or `closed`; the merge time |
+| `enrichment.pr.mergedBy` | the same | `human`, or `automation` for a bot account |
+| `enrichment.pr.reviewComments[]` | submitted review bodies, and `gh api repos/<o>/<r>/pulls/<n>/comments --paginate` | `{at, actor}` only |
+| `enrichment.commits[]` | the PR's commits | `{sha, at}` with the committed date |
+
+No login, name, body, email or avatar is written. No publication prints `enrichment: {}`. A failing,
+empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code: `enrich.mjs`
+(`enrich`, `main`, injectable runner). Test: `core/test/evaluate-task-enrich.test.ts`.
+
 | Fact | Document path | Board source | Local source |
 | --- | --- | --- | --- |
 | Version | `schemaVersion` (1) | written | written |
