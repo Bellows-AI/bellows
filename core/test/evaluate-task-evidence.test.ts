@@ -58,19 +58,62 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('board-delivered-after-failed-run');
         const last = doc.runs[doc.runs.length - 1];
         expect(last.status).toBe('failed');
-        expect(last.failure.class).toBe('agent');
+        expect(last.failure).toEqual({ class: 'gate', kind: 'gate', cause: 'verification', gate: 'test' });
         expect(doc.delivery.prState).toEqual({ state: 'measured', value: 'merged' });
     });
 
-    it('a gate timeout with every test passing is a measured timeout, classed as infrastructure', () => {
+    it('a failed gate is its own class, never the agent and never infrastructure, with its name', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const gate = doc.gates.value.find(
-            (g: { name: string; attempt: number }) => g.name === 'test' && g.attempt === 1
-        );
+        expect(doc.runs[0].failure).toEqual({ class: 'gate', kind: 'gate', cause: 'environment', gate: 'test' });
+        expect(doc.runs[1].failure.class).toBe('none');
+    });
+
+    it('an unstamped gate killed at its deadline is a timeout read from the output, with a lower bound only', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'test');
         expect(gate.timedOut).toEqual({ state: 'measured', value: true });
+        expect(gate.timeoutMs).toEqual({ state: 'measured', value: 1800000 });
         expect(gate.failedTests).toEqual({ state: 'measured', value: 0 });
-        expect(gate.durationMs).toEqual({ state: 'measured', value: 3000000 });
-        expect(doc.runs[0].failure.class).toBe('infrastructure');
+        expect(gate.durationMs.state).toBe('unmeasured');
+        expect(gate.durationLowerBoundMs).toEqual({ state: 'measured', value: 1800000 });
+        expect(gate.evidence).toEqual(['run:run-a1/gate:test#1', 'run:run-a1/gate:test#1/output']);
+    });
+
+    it('an unstamped gate with no deadline text has an unmeasured timeout, never false', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a3' && g.name === 'test');
+        expect(gate.timedOut.state).toBe('unmeasured');
+        const lint = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'lint');
+        expect(lint.timedOut.state).toBe('unmeasured');
+        expect(lint.durationLowerBoundMs.state).toBe('unmeasured');
+    });
+
+    it('gate time: the exact sum stays unmeasured, the lower bound counts what it covers and what it does not', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        expect(doc.cost.gateMs.state).toBe('unmeasured');
+        // run-a2 test 20 min stamped + run-a1 test 1800000 ms deadline; uncovered: a1 lint, a2 build, a3 test.
+        expect(doc.cost.gateMsLowerBound).toEqual({
+            state: 'measured',
+            value: { ms: 1200000 + 1800000, uncovered: 3, unlistedRuns: 0 },
+        });
+    });
+
+    it('a reused gate did not run and adds no gate time; a pending gate is not a run', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const reused = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'lint');
+        expect(reused.reused).toBe(true);
+        const pending = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'build');
+        expect(pending.status).toBe('pending');
+        expect(pending.reused).toBe(false);
+        expect(pending.timedOut.state).toBe('unmeasured');
+        // Neither is counted as uncovered gate time (see the sum above).
+    });
+
+    it('a stamped gate keeps the measured path', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'test');
+        expect(gate.durationMs).toEqual({ state: 'measured', value: 1200000 });
+        expect(gate.timedOut).toEqual({ state: 'measured', value: false });
     });
 
     it('a retry that changed no code is told apart from one that did', () => {
@@ -80,7 +123,7 @@ describe('evaluate-task evidence extractor', () => {
             { state: 'measured', value: false },
             { state: 'measured', value: true },
         ]);
-        expect(doc.runs[1].kind).toBe('rerun');
+        expect(doc.runs[1].kind).toBe('retry');
     });
 
     it('an infrastructure interruption has its timestamp and an unmeasured duration on the board', () => {
@@ -96,6 +139,12 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('board-interruption-and-question-wait');
         expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 745 * 60000 });
         expect(doc.questions[0].answeredBy).toEqual({ state: 'measured', value: 'human' });
+        expect(doc.questions[0].answeredByBasis).toBe('recorded');
+        expect(doc.questions[0].evidence).toContain('run:run-b1/question:q-1#0/answeredBy');
+        expect(doc.questions[2].answeredBy).toEqual({ state: 'measured', value: 'human' });
+        expect(doc.questions[2].answeredByBasis).toBe('no answerer recorded');
+        expect(doc.questions[1].answeredBy.state).toBe('unmeasured');
+        expect(JSON.stringify(doc)).not.toMatch(/dev-b|Dev B|avatar/);
         expect(doc.questions[1].waitMs.state).toBe('unmeasured');
     });
 

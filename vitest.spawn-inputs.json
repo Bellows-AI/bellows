@@ -28,6 +28,10 @@
     "core/test/dev-toolkit-plugin.test.ts": [
         "**"
     ],
+    "core/test/evaluate-task-evidence.test.ts": [
+        "plugins/dev-toolkit/skills/evaluate-task/evidence/",
+        "core/test/fixtures/evidence/"
+    ],
     "core/test/github-review-fix-scripts.test.ts": [
         "core/test/fixtures/github-review-fix/",
         "plugins/dev-toolkit/skills/github-review-fix/"

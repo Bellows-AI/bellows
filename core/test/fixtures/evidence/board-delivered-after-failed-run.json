@@ -1,156 +1,215 @@
 {
-    "ok": true,
-    "command": "job investigate",
-    "outcome": "ok",
-    "exitCode": 0,
-    "error": null,
-    "data": {
-        "job": { "id": "run-a1", "rootJobId": "run-a1", "status": "failed" },
-        "thread": [
-            {
-                "id": "run-a3",
-                "rootJobId": "run-a1",
-                "followUpTo": "run-a2",
-                "workflowNode": null,
-                "command": "Address the review: rename the helper.",
-                "status": "failed",
-                "author": { "login": "dev-a" },
-                "createdAt": "2030-01-01T13:00:00.000Z",
-                "startedAt": "2030-01-01T13:01:00.000Z",
-                "finishedAt": "2030-01-01T13:20:00.000Z",
-                "wallClockMs": 1140000,
-                "setupMs": 60000,
-                "agentTurns": 12,
-                "failureKind": "blocked",
-                "failureCause": null,
-                "gates": [
-                    {
-                        "name": "test",
-                        "status": "passed",
-                        "exitCode": 0,
-                        "startedAt": "2030-01-01T13:10:00.000Z",
-                        "finishedAt": "2030-01-01T13:18:00.000Z",
-                        "timeoutMs": 600000,
-                        "result": { "failures": [] }
-                    }
-                ],
-                "questions": [],
-                "interruptions": [],
-                "publication": {
-                    "repo": "example-org/example-repo",
-                    "prNumber": 7,
-                    "prUrl": "https://example.com/example-org/example-repo/pull/7",
-                    "headBranch": "task/feature",
-                    "baseBranch": "main"
-                },
-                "stoppedBy": null,
-                "doneBy": null,
-                "waitReason": null,
-                "waitingSince": null,
-                "waitTerminalReason": null
-            },
-            {
-                "id": "run-a1",
-                "rootJobId": "run-a1",
-                "followUpTo": null,
-                "workflowNode": null,
-                "command": "Add the feature.",
-                "status": "failed",
-                "author": { "login": "dev-a" },
-                "createdAt": "2030-01-01T10:00:00.000Z",
-                "startedAt": "2030-01-01T10:01:00.000Z",
-                "finishedAt": "2030-01-01T11:40:00.000Z",
-                "wallClockMs": 5940000,
-                "setupMs": 120000,
-                "agentTurns": 40,
-                "failureKind": "gate",
-                "failureCause": "environment",
-                "gates": [
-                    {
-                        "name": "lint",
-                        "status": "passed",
-                        "exitCode": 0,
-                        "startedAt": "2030-01-01T10:40:00.000Z",
-                        "finishedAt": "2030-01-01T10:41:00.000Z",
-                        "timeoutMs": 300000
-                    },
-                    {
-                        "name": "test",
-                        "status": "failed",
-                        "exitCode": 124,
-                        "startedAt": "2030-01-01T10:42:00.000Z",
-                        "finishedAt": "2030-01-01T11:32:00.000Z",
-                        "timeoutMs": 3000000,
-                        "timedOut": true,
-                        "result": { "failures": [], "inFlight": ["a.test.ts"] }
-                    }
-                ],
-                "questions": [],
-                "interruptions": [],
-                "publication": {
-                    "repo": "example-org/example-repo",
-                    "prNumber": 7,
-                    "prUrl": "https://example.com/example-org/example-repo/pull/7",
-                    "headBranch": "task/feature",
-                    "baseBranch": "main"
-                },
-                "stoppedBy": null,
-                "doneBy": null,
-                "waitReason": null,
-                "waitingSince": null,
-                "waitTerminalReason": null
-            },
-            {
-                "id": "run-a2",
-                "rootJobId": "run-a1",
-                "followUpTo": "run-a1",
-                "workflowNode": null,
-                "command": "Re-run the test gate.",
-                "status": "succeeded",
-                "author": { "login": "dev-a" },
-                "createdAt": "2030-01-01T12:00:00.000Z",
-                "startedAt": "2030-01-01T12:01:00.000Z",
-                "finishedAt": "2030-01-01T12:30:00.000Z",
-                "wallClockMs": 1740000,
-                "setupMs": 60000,
-                "agentTurns": 3,
-                "failureKind": null,
-                "failureCause": null,
-                "gates": [
-                    {
-                        "name": "test",
-                        "status": "passed",
-                        "exitCode": 0,
-                        "startedAt": "2030-01-01T12:05:00.000Z",
-                        "finishedAt": "2030-01-01T12:25:00.000Z",
-                        "timeoutMs": 3000000,
-                        "result": { "failures": [] }
-                    }
-                ],
-                "questions": [],
-                "interruptions": [],
-                "publication": {
-                    "repo": "example-org/example-repo",
-                    "prNumber": 7,
-                    "prUrl": "https://example.com/example-org/example-repo/pull/7",
-                    "headBranch": "task/feature",
-                    "baseBranch": "main"
-                },
-                "stoppedBy": null,
-                "doneBy": null,
-                "waitReason": null,
-                "waitingSince": null,
-                "waitTerminalReason": null
-            }
-        ]
+  "ok": true,
+  "command": "job investigate",
+  "outcome": "ok",
+  "exitCode": 0,
+  "error": null,
+  "data": {
+    "job": {
+      "id": "run-a1",
+      "rootJobId": "run-a1",
+      "status": "failed"
     },
-    "enrichment": {
-        "headShas": { "run-a1": "1111111", "run-a2": "1111111", "run-a3": "2222222" },
-        "pr": {
-            "state": "merged",
-            "mergedAt": "2030-01-01T14:00:00.000Z",
-            "mergedBy": "human",
-            "reviewComments": [{ "at": "2030-01-01T12:50:00.000Z", "actor": "human" }]
+    "thread": [
+      {
+        "id": "run-a3",
+        "rootJobId": "run-a1",
+        "followUpTo": "run-a2",
+        "workflowNode": null,
+        "command": "Address the review: rename the helper.",
+        "status": "failed",
+        "author": {
+          "id": "user-1",
+          "login": "dev-a",
+          "name": "Dev A",
+          "avatarUrl": "https://example.com/avatar/1"
+        },
+        "createdAt": "2030-01-01T13:00:00.000Z",
+        "startedAt": "2030-01-01T13:01:00.000Z",
+        "finishedAt": "2030-01-01T13:20:00.000Z",
+        "wallClockMs": 1140000,
+        "setupMs": 60000,
+        "agentTurns": 12,
+        "failureKind": "gate",
+        "failureCause": "verification",
+        "gates": [
+          {
+            "name": "test",
+            "status": "failed",
+            "exitCode": 1,
+            "output": "1 failed",
+            "result": {
+              "failures": [
+                {
+                  "name": "renames helper",
+                  "message": "boom"
+                }
+              ]
+            }
+          }
+        ],
+        "questions": [],
+        "interruptions": [],
+        "publication": {
+          "repo": "example-org/example-repo",
+          "prNumber": 7,
+          "prUrl": "https://example.com/example-org/example-repo/pull/7",
+          "headBranch": "task/feature",
+          "baseBranch": "main"
+        },
+        "stoppedBy": null,
+        "doneBy": null,
+        "waitReason": null,
+        "waitingSince": null,
+        "waitTerminalReason": null
+      },
+      {
+        "id": "run-a1",
+        "rootJobId": "run-a1",
+        "followUpTo": null,
+        "workflowNode": null,
+        "command": "Add the feature.",
+        "status": "failed",
+        "author": {
+          "id": "user-1",
+          "login": "dev-a",
+          "name": "Dev A",
+          "avatarUrl": "https://example.com/avatar/1"
+        },
+        "createdAt": "2030-01-01T10:00:00.000Z",
+        "startedAt": "2030-01-01T10:01:00.000Z",
+        "finishedAt": "2030-01-01T11:40:00.000Z",
+        "wallClockMs": 5940000,
+        "setupMs": 120000,
+        "agentTurns": 40,
+        "failureKind": "gate",
+        "failureCause": "environment",
+        "gates": [
+          {
+            "name": "lint",
+            "status": "passed",
+            "exitCode": 0,
+            "output": "ok"
+          },
+          {
+            "name": "test",
+            "status": "failed",
+            "exitCode": null,
+            "output": "npm test\n...\nthe gate exceeded its 1800000ms deadline\n",
+            "result": {
+              "failures": [],
+              "inFlight": [
+                "a.test.ts"
+              ]
+            }
+          },
+          {
+            "name": "build",
+            "status": "pending",
+            "exitCode": null,
+            "output": null
+          }
+        ],
+        "questions": [],
+        "interruptions": [],
+        "publication": {
+          "repo": "example-org/example-repo",
+          "prNumber": 7,
+          "prUrl": "https://example.com/example-org/example-repo/pull/7",
+          "headBranch": "task/feature",
+          "baseBranch": "main"
+        },
+        "stoppedBy": null,
+        "doneBy": null,
+        "waitReason": null,
+        "waitingSince": null,
+        "waitTerminalReason": null
+      },
+      {
+        "id": "run-a2",
+        "rootJobId": "run-a1",
+        "followUpTo": "run-a1",
+        "workflowNode": null,
+        "command": "Re-run the test gate.",
+        "status": "succeeded",
+        "author": {
+          "id": "user-1",
+          "login": "dev-a",
+          "name": "Dev A",
+          "avatarUrl": "https://example.com/avatar/1"
+        },
+        "createdAt": "2030-01-01T12:00:00.000Z",
+        "startedAt": "2030-01-01T12:01:00.000Z",
+        "finishedAt": "2030-01-01T12:30:00.000Z",
+        "wallClockMs": 1740000,
+        "setupMs": 60000,
+        "agentTurns": 3,
+        "failureKind": null,
+        "failureCause": null,
+        "gates": [
+          {
+            "name": "lint",
+            "status": "passed",
+            "exitCode": 0,
+            "output": null,
+            "reused": {
+              "reason": "unchanged",
+              "finishedAt": "2030-01-01T10:41:00.000Z",
+              "executionId": "exec-1"
+            }
+          },
+          {
+            "name": "test",
+            "status": "passed",
+            "exitCode": 0,
+            "output": "ok",
+            "startedAt": "2030-01-01T12:05:00.000Z",
+            "finishedAt": "2030-01-01T12:25:00.000Z",
+            "timeoutMs": 3000000,
+            "result": {
+              "failures": []
+            }
+          },
+          {
+            "name": "build",
+            "status": "passed",
+            "exitCode": 0,
+            "output": "ok"
+          }
+        ],
+        "questions": [],
+        "interruptions": [],
+        "publication": {
+          "repo": "example-org/example-repo",
+          "prNumber": 7,
+          "prUrl": "https://example.com/example-org/example-repo/pull/7",
+          "headBranch": "task/feature",
+          "baseBranch": "main"
+        },
+        "stoppedBy": null,
+        "doneBy": null,
+        "waitReason": null,
+        "waitingSince": null,
+        "waitTerminalReason": null
+      }
+    ]
+  },
+  "enrichment": {
+    "headShas": {
+      "run-a1": "1111111",
+      "run-a2": "1111111",
+      "run-a3": "2222222"
+    },
+    "pr": {
+      "state": "merged",
+      "mergedAt": "2030-01-01T14:00:00.000Z",
+      "mergedBy": "human",
+      "reviewComments": [
+        {
+          "at": "2030-01-01T12:50:00.000Z",
+          "actor": "human"
         }
+      ]
     }
+  }
 }

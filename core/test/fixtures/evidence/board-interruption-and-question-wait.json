@@ -1,92 +1,126 @@
 {
-    "data": {
-        "job": { "id": "run-b1", "rootJobId": "run-b1", "status": "succeeded" },
-        "thread": [
-            {
-                "id": "run-b1",
-                "rootJobId": "run-b1",
-                "followUpTo": null,
-                "workflowNode": null,
-                "command": "Fix the parser.\nSecond line.",
-                "status": "succeeded",
-                "author": null,
-                "createdAt": "2030-02-01T08:00:00.000Z",
-                "startedAt": "2030-02-01T08:01:00.000Z",
-                "finishedAt": "2030-02-01T23:00:00.000Z",
-                "wallClockMs": 3600000,
-                "setupMs": null,
-                "agentTurns": 20,
-                "failureKind": null,
-                "failureCause": null,
-                "gates": [],
-                "questions": [
-                    {
-                        "id": "q-1",
-                        "attempt": 1,
-                        "questions": [],
-                        "status": "answered",
-                        "answerable": false,
-                        "answers": { "Which flag?": "a" },
-                        "answeredBy": { "login": "dev-b" },
-                        "askedAt": "2030-02-01T09:00:00.000Z",
-                        "answeredAt": "2030-02-01T21:25:00.000Z"
-                    },
-                    {
-                        "id": "q-2",
-                        "attempt": 1,
-                        "questions": [],
-                        "status": "pending",
-                        "answerable": false,
-                        "answers": null,
-                        "answeredBy": null,
-                        "askedAt": "2030-02-01T21:30:00.000Z",
-                        "answeredAt": null
-                    }
-                ],
-                "interruptions": [
-                    {
-                        "at": "2030-02-01T08:30:00.000Z",
-                        "reason": "node lost",
-                        "claimSeq": 1,
-                        "nodeLoss": true,
-                        "refunded": true
-                    },
-                    { "at": "2030-02-01T08:45:00.000Z", "reason": "driver drained", "claimSeq": 2 }
-                ],
-                "publication": null,
-                "stoppedBy": null,
-                "doneBy": { "login": "dev-b" },
-                "doneAt": "2030-02-01T23:30:00.000Z",
-                "waitReason": null,
-                "waitingSince": null,
-                "waitTerminalReason": null
+  "data": {
+    "job": {
+      "id": "run-b1",
+      "rootJobId": "run-b1",
+      "status": "succeeded"
+    },
+    "thread": [
+      {
+        "id": "run-b1",
+        "rootJobId": "run-b1",
+        "followUpTo": null,
+        "workflowNode": null,
+        "command": "Fix the parser.\nSecond line.",
+        "status": "succeeded",
+        "author": null,
+        "createdAt": "2030-02-01T08:00:00.000Z",
+        "startedAt": "2030-02-01T08:01:00.000Z",
+        "finishedAt": "2030-02-01T23:00:00.000Z",
+        "wallClockMs": 3600000,
+        "setupMs": null,
+        "agentTurns": 20,
+        "failureKind": null,
+        "failureCause": null,
+        "gates": [],
+        "questions": [
+          {
+            "id": "q-1",
+            "attempt": 1,
+            "questions": [],
+            "status": "answered",
+            "answerable": false,
+            "answers": {
+              "Which flag?": "a"
             },
-            {
-                "id": "run-b2",
-                "rootJobId": "run-b1",
-                "followUpTo": "run-b1",
-                "workflowNode": "review",
-                "command": "Review the change.",
-                "status": "stopped",
-                "author": { "login": "dev-b" },
-                "createdAt": "2030-02-02T08:00:00.000Z",
-                "startedAt": null,
-                "finishedAt": "2030-02-02T08:10:00.000Z",
-                "wallClockMs": null,
-                "setupMs": null,
-                "agentTurns": null,
-                "failureKind": null,
-                "failureCause": null,
-                "gates": null,
-                "questions": [],
-                "interruptions": [],
-                "publication": null,
-                "stoppedBy": { "login": "dev-b" },
-                "doneBy": null,
-                "waitReason": "pr_review",
-                "waitingSince": "2030-02-02T08:05:00.000Z",
-                "waitTerminalReason": "cancelled"
-            }
-        ]
-    }
+            "answeredBy": {
+              "id": "user-2",
+              "login": "dev-b",
+              "name": "Dev B",
+              "avatarUrl": "https://example.com/avatar/2"
+            },
+            "askedAt": "2030-02-01T09:00:00.000Z",
+            "answeredAt": "2030-02-01T21:25:00.000Z"
+          },
+          {
+            "id": "q-2",
+            "attempt": 1,
+            "questions": [],
+            "status": "pending",
+            "answerable": false,
+            "answers": null,
+            "answeredBy": null,
+            "askedAt": "2030-02-01T21:30:00.000Z",
+            "answeredAt": null
+          },
+          {
+            "id": "q-3",
+            "attempt": 1,
+            "questions": [],
+            "status": "answered",
+            "answerable": false,
+            "answers": {
+              "Which?": "b"
+            },
+            "answeredBy": null,
+            "askedAt": "2030-02-01T22:00:00.000Z",
+            "answeredAt": "2030-02-01T22:10:00.000Z"
+          }
+        ],
+        "interruptions": [
+          {
+            "at": "2030-02-01T08:30:00.000Z",
+            "reason": "node lost",
+            "claimSeq": 1,
+            "nodeLoss": true,
+            "refunded": true
+          },
+          {
+            "at": "2030-02-01T08:45:00.000Z",
+            "reason": "driver drained",
+            "claimSeq": 2
+          }
+        ],
+        "publication": null,
+        "stoppedBy": null,
+        "doneBy": {
+          "login": "dev-b"
+        },
+        "doneAt": "2030-02-01T23:30:00.000Z",
+        "waitReason": null,
+        "waitingSince": null,
+        "waitTerminalReason": null
+      },
+      {
+        "id": "run-b2",
+        "rootJobId": "run-b1",
+        "followUpTo": "run-b1",
+        "workflowNode": "review",
+        "command": "Review the change.",
+        "status": "stopped",
+        "author": {
+          "login": "dev-b"
+        },
+        "createdAt": "2030-02-02T08:00:00.000Z",
+        "startedAt": null,
+        "finishedAt": "2030-02-02T08:10:00.000Z",
+        "wallClockMs": null,
+        "setupMs": null,
+        "agentTurns": null,
+        "failureKind": null,
+        "failureCause": null,
+        "gates": null,
+        "questions": [],
+        "interruptions": [],
+        "publication": null,
+        "stoppedBy": {
+          "login": "dev-b"
+        },
+        "doneBy": null,
+        "waitReason": "pr_review",
+        "waitingSince": "2030-02-02T08:05:00.000Z",
+        "waitTerminalReason": "cancelled"
+      }
+    ]
+  }
 }
