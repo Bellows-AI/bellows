@@ -30,6 +30,12 @@ const CASES = [
     { name: 'local-session-no-reply', flag: '--local', input: 'local-session-no-reply.jsonl' },
     { name: 'local-session-api-error-gap', flag: '--local', input: 'local-session-api-error-gap.jsonl' },
     { name: 'local-session-api-error-disordered', flag: '--local', input: 'local-session-api-error-disordered.jsonl' },
+    { name: 'local-session-api-error-meta', flag: '--local', input: 'local-session-api-error-meta.jsonl' },
+    {
+        name: 'local-session-api-error-unrecovered',
+        flag: '--local',
+        input: 'local-session-api-error-unrecovered.jsonl',
+    },
     { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
@@ -252,6 +258,8 @@ describe('evaluate-task evidence extractor', () => {
         const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
         expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
         expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+        // The last request got no reply: the agent did not finish, whatever its earlier turn said.
+        expect(doc.runs[0].stopReason).toBe('unknown');
     });
 
     it('downtime across an API error is taken out of worked time by its measured duration', () => {
@@ -264,6 +272,21 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('local-session-api-error-disordered');
         expect(doc.interruptions[0].durationMs.state).toBe('unmeasured');
         expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+    });
+
+    it('an interruption recovers at the next agent entry, never a meta notification in between', () => {
+        const { doc } = run('local-session-api-error-meta');
+        expect(doc.interruptions[0].resumedAt).toEqual({ state: 'measured', value: '2030-05-14T10:01:00.000Z' });
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 24 * 3600000 });
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('a recovery that is missing, earlier than the error, or after the next request leaves resumedAt and duration unmeasured', () => {
+        for (const name of ['local-session-api-error-disordered', 'local-session-api-error-unrecovered']) {
+            const [it] = run(name).doc.interruptions;
+            expect(it.resumedAt.state, name).toBe('unmeasured');
+            expect(it.durationMs.state, name).toBe('unmeasured');
+        }
     });
 
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {

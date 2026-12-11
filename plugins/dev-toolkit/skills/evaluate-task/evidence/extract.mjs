@@ -455,6 +455,19 @@ const isAgentEntry = (entry) =>
         entry.isMeta !== true &&
         (blocksOf(entry).some((b) => b.type === 'tool_result') || bodyOf(entry).trimStart().startsWith(INTERRUPT_MARK)));
 
+// Every boundary of a local session comes from these: the agent's own entries, never a meta or notification
+// entry, never one that is not later than the instant it bounds, never one past the next person message.
+
+/** The first agent entry of `kept` strictly after `line` and before `limit`, if it is not earlier than `since`; else null. */
+const nextAgentEntry = (kept, line, limit, since) => {
+    const next = kept.find((k) => k.line > line && k.line < limit && isAgentEntry(k.entry));
+    return next && ms(since, next.entry.timestamp) !== null ? next : null;
+};
+
+/** The last agent entry of `kept` strictly between two lines, or null. */
+const lastAgentEntry = (kept, after = 0, before = Number.POSITIVE_INFINITY) =>
+    kept.findLast((k) => k.line > after && k.line < before && isAgentEntry(k.entry)) ?? null;
+
 export function extractLocal(lines, verifyCommands = []) {
     const all = [];
     lines.forEach((raw, i) => {
@@ -513,19 +526,20 @@ export function extractLocal(lines, verifyCommands = []) {
     // Person messages: the first is the request, each later one a follow-up; each spans to the next.
     const people = kept.filter(({ entry }) => isPersonMessage(entry));
     let workedMs = 0;
-    // An API error is downtime until the next entry; a person's request spans it without the agent working.
-    const downtimes = kept.flatMap(({ line, entry }, i) =>
-        entry.type === 'assistant' && entry.isApiErrorMessage === true
-            ? [{ line, at: Date.parse(entry.timestamp), ms: kept[i + 1] ? ms(entry.timestamp, kept[i + 1].entry.timestamp) : null }]
-            : []
-    );
+    // An API error is downtime until the agent's next entry, before the next person message. Without one,
+    // or one earlier than the error, the recovery and the downtime are unmeasured.
+    const downtimes = kept.flatMap(({ line, entry }) => {
+        if (entry.type !== 'assistant' || entry.isApiErrorMessage !== true) return [];
+        const nextPerson = people.find((p) => p.line > line)?.line ?? Number.POSITIVE_INFINITY;
+        const resumed = nextAgentEntry(kept, line, nextPerson, entry.timestamp);
+        return [{ line, entry, resumed, at: Date.parse(entry.timestamp), ms: resumed ? ms(entry.timestamp, resumed.entry.timestamp) : null }];
+    });
     let workedKnown = true;
     people.forEach((p, i) => {
         const next = people[i + 1];
         // The agent's turn ends at its last message or tool result before the next person message. A meta
         // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
-        const agent = kept.filter((k) => k.line > p.line && (!next || k.line < next.line) && isAgentEntry(k.entry));
-        const end = agent[agent.length - 1] ?? null;
+        const end = lastAgentEntry(kept, p.line, next?.line);
         if (end) {
             const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
             const waits = questions
@@ -553,23 +567,21 @@ export function extractLocal(lines, verifyCommands = []) {
         }
     }
 
-    // Interruptions: an API or connection error entry, resumed by the entry that follows it.
-    const interruptions = [];
-    kept.forEach(({ line, entry }, i) => {
-        if (entry.type !== 'assistant' || entry.isApiErrorMessage !== true) return;
-        const resumed = kept[i + 1];
+    // Interruptions: an API or connection error entry, recovered by the agent's next entry.
+    const interruptions = downtimes.map(({ line, entry, resumed, ms: downMs }) => {
+        const noRecovery = 'the agent has no later entry before the next request, or it is dated earlier than the error';
         const evidence = [`line:${line}`];
         if (resumed) evidence.push(`line:${resumed.line}`);
-        interruptions.push({
+        events.push({ at: entry.timestamp, type: 'interruption', actor: ACTOR.system, detail: {}, evidence: [`line:${line}`] });
+        return {
             run: runId,
             at: entry.timestamp,
             kind: 'api_error',
             reason: firstLine(bodyOf(entry)),
-            durationMs: resumed ? orUnknown(ms(entry.timestamp, resumed.entry.timestamp), 'the entries are out of order') : unknown('the session ended on the error'),
-            resumedAt: resumed ? known(resumed.entry.timestamp) : unknown('the session ended on the error'),
+            durationMs: orUnknown(downMs, noRecovery),
+            resumedAt: resumed ? known(resumed.entry.timestamp) : unknown(noRecovery),
             evidence,
-        });
-        events.push({ at: entry.timestamp, type: 'interruption', actor: ACTOR.system, detail: {}, evidence: [`line:${line}`] });
+        };
     });
 
     // Delivery: the transcript names a pull request, never its state.
@@ -586,15 +598,16 @@ export function extractLocal(lines, verifyCommands = []) {
     const total = (key) => [...seen.values()].reduce((sum, u) => sum + (num(u[key]) ?? 0), 0);
     const turns = new Set(kept.filter(({ entry }) => entry.type === 'assistant' && entry.isApiErrorMessage !== true && text(entry.message?.id)).map(({ entry }) => entry.message.id));
 
-    const lastAssistant = [...kept].reverse().find(({ entry }) => entry.type === 'assistant');
-    const endedOnError = lastAssistant?.entry.isApiErrorMessage === true;
-    const lastEntry = last.entry;
-    const lastAgent = [...kept].reverse().find(({ entry }) => isAgentEntry(entry));
+    const lastAgent = lastAgentEntry(kept);
+    const lastEntry = lastAgent?.entry;
+    const endedOnError = lastEntry?.isApiErrorMessage === true;
+    // A request the agent never answered means it did not finish, whatever its last entry says.
+    const unanswered = lastAgent !== null && people.some((p) => p.line > lastAgent.line);
     let stopReason = STOP.unknown;
     if (endedOnError) stopReason = STOP.infrastructure;
-    else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
+    else if (lastEntry?.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
-    else if (lastEntry === lastAssistant?.entry && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
+    else if (!unanswered && lastEntry?.type === 'assistant' && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
     let wall = unknown('the transcript holds no person message');
     if (people.length > 0) wall = workedKnown ? known(workedMs) : unknown('an API error inside the work has no measured duration');
     const run = {

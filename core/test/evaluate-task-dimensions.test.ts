@@ -523,6 +523,17 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(MIN));
     });
 
+    it('a recorded resume earlier than its interruption is no resume', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(2), 'interruption', 'system')];
+        doc.interruptions = [{ at: at(2), resumedAt: m(at(1)) }];
+        doc.runs[0].finishedAt = m(at(1440));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toMatchObject({
+            state: 'unmeasured',
+            lowerBoundMs: 2 * MIN,
+        });
+    });
+
     it('longestUnattendedMs is unmeasured when the next human input comes before any recorded end of the agent', () => {
         const doc = base();
         doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1440), 'follow_up', 'human')];
@@ -552,6 +563,16 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         it('an API error closes the stretch: a request, an error a minute later and a reply a day later is a minute', () => {
             const a = scoreLocal('local-session-api-error-gap.jsonl').dimensions.autonomy;
             expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a meta notification after the error does not recover it: still a minute, not a day', () => {
+            const a = scoreLocal('local-session-api-error-meta.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a recovery earlier than the error leaves the stretch unmeasured with its lower bound', () => {
+            const a = scoreLocal('local-session-api-error-disordered.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toMatchObject({ state: 'unmeasured' });
         });
 
         it('a request that got no assistant entry leaves the unattended stretch unmeasured', () => {
