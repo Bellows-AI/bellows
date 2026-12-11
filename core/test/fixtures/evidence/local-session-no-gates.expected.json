@@ -59,7 +59,7 @@
             },
             "wallClockMs": {
                 "state": "measured",
-                "value": 460000
+                "value": 160000
             },
             "setupMs": {
                 "state": "unmeasured",
@@ -235,7 +235,7 @@
     "cost": {
         "wallClockMs": {
             "state": "measured",
-            "value": 460000
+            "value": 160000
         },
         "setupMs": {
             "state": "unmeasured",

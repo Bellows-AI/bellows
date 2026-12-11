@@ -28,6 +28,8 @@ const CASES = [
     { name: 'local-session-edit-trace', flag: '--local', input: 'local-session-edit-trace.jsonl' },
     { name: 'local-session-late-meta', flag: '--local', input: 'local-session-late-meta.jsonl' },
     { name: 'local-session-no-reply', flag: '--local', input: 'local-session-no-reply.jsonl' },
+    { name: 'local-session-api-error-gap', flag: '--local', input: 'local-session-api-error-gap.jsonl' },
+    { name: 'local-session-api-error-disordered', flag: '--local', input: 'local-session-api-error-disordered.jsonl' },
     { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
@@ -172,7 +174,8 @@ describe('evaluate-task evidence extractor', () => {
         expect(doc.completeness.unmeasured).toContain('gates');
         expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 1800000 });
         expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 300000 });
-        expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 460000 });
+        // Two requests: 09:00:00 to 09:31:40 less the 30 minute question wait, plus 10:00:00 to 10:06:00 less the 5 minute API error downtime.
+        expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 160000 });
     });
 
     it('every run carries a stop reason that is one of the enum, never forced into a class', () => {
@@ -249,6 +252,18 @@ describe('evaluate-task evidence extractor', () => {
         const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
         expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
         expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('downtime across an API error is taken out of worked time by its measured duration', () => {
+        const { doc } = run('local-session-api-error-gap');
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 24 * 3600000 });
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('worked time is unmeasured when an interruption inside it has no measured duration', () => {
+        const { doc } = run('local-session-api-error-disordered');
+        expect(doc.interruptions[0].durationMs.state).toBe('unmeasured');
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
     });
 
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {

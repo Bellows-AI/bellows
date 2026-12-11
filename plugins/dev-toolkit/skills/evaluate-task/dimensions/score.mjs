@@ -24,7 +24,7 @@ const ACTOR_HUMAN = 'human';
 const GATE_NOT_RUN = new Set(['pending']);
 const STOP_REASONS = ['finished', 'asked', 'gate_failed', 'stopped_by_person', 'infrastructure', 'unknown'];
 const HUMAN_INPUT_EVENTS = new Set(['task_created', 'follow_up', 'retry', 'rerun', 'question_answered']);
-const STRETCH_END_EVENTS = new Set(['question_asked', 'run_finished', 'turn_finished', 'stop']);
+const STRETCH_END_EVENTS = new Set(['question_asked', 'run_finished', 'turn_finished', 'stop', 'interruption']);
 const GATE_FAILED = 'failed';
 const GATE_PASSED = 'passed';
 const TRACE_EDIT = 'edit';
@@ -118,9 +118,12 @@ function longestUnattendedMs(doc) {
         ...doc.runs.filter((r) => isKnown(r.finishedAt)).map((r) => Date.parse(r.finishedAt.value)),
     ];
     const inputs = starts.map((e) => Date.parse(e.at));
+    // Work resumes where an interruption ends; a resume the evidence does not record starts nothing.
+    const resumes = doc.interruptions.filter((i) => isKnown(i.resumedAt)).map((i) => Date.parse(i.resumedAt.value));
     let longest = 0;
-    for (const from of inputs) {
-        const later = ends.filter((end) => end > from);
+    const stretches = [...inputs.map((from) => ({ from, after: (end) => end > from })), ...resumes.map((from) => ({ from, after: (end) => end >= from }))];
+    for (const { from, after } of stretches) {
+        const later = ends.filter(after);
         if (later.length === 0) return unknown('no event or run finish ends the stretch after a human input');
         const end = Math.min(...later);
         if (inputs.some((input) => input > from && input < end)) {
@@ -128,6 +131,9 @@ function longestUnattendedMs(doc) {
         }
         longest = Math.max(longest, end - from);
     }
+    // Work after an interruption whose resume is not recorded cannot be placed: the answer is a lower bound.
+    const lost = doc.interruptions.some((i) => !isKnown(i.resumedAt) && ends.some((end) => end > Date.parse(i.at)));
+    if (lost) return unknown('an interruption has no recorded resume, so the work after it cannot be placed', { lowerBoundMs: longest });
     return known(longest);
 }
 

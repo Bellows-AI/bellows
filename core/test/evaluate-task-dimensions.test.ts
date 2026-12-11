@@ -513,6 +513,16 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(2 * MIN));
     });
 
+    it('an interruption ends a stretch; with no recorded resume the work after it cannot be placed, so it is unmeasured with a lower bound', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1), 'interruption', 'system')];
+        doc.interruptions = [{ at: at(1), resumedAt: u('the instant only') }];
+        doc.runs[0].finishedAt = m(at(1440));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toMatchObject({ state: 'unmeasured', lowerBoundMs: MIN });
+        doc.interruptions = [{ at: at(1), resumedAt: m(at(1439)) }];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(MIN));
+    });
+
     it('longestUnattendedMs is unmeasured when the next human input comes before any recorded end of the agent', () => {
         const doc = base();
         doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1440), 'follow_up', 'human')];
@@ -536,6 +546,11 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
 
         it('a late meta entry after a turn leaves 1 minute of unattended work, not a day', () => {
             const a = scoreLocal('local-session-late-meta.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('an API error closes the stretch: a request, an error a minute later and a reply a day later is a minute', () => {
+            const a = scoreLocal('local-session-api-error-gap.jsonl').dimensions.autonomy;
             expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
         });
 

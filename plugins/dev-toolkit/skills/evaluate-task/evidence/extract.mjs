@@ -513,6 +513,13 @@ export function extractLocal(lines, verifyCommands = []) {
     // Person messages: the first is the request, each later one a follow-up; each spans to the next.
     const people = kept.filter(({ entry }) => isPersonMessage(entry));
     let workedMs = 0;
+    // An API error is downtime until the next entry; a person's request spans it without the agent working.
+    const downtimes = kept.flatMap(({ line, entry }, i) =>
+        entry.type === 'assistant' && entry.isApiErrorMessage === true
+            ? [{ line, at: Date.parse(entry.timestamp), ms: kept[i + 1] ? ms(entry.timestamp, kept[i + 1].entry.timestamp) : null }]
+            : []
+    );
+    let workedKnown = true;
     people.forEach((p, i) => {
         const next = people[i + 1];
         // The agent's turn ends at its last message or tool result before the next person message. A meta
@@ -524,7 +531,11 @@ export function extractLocal(lines, verifyCommands = []) {
             const waits = questions
                 .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
                 .reduce((total, q) => total + q.waitMs.value, 0);
-            workedMs += Math.max(0, span - waits);
+            const endAt = Date.parse(end.entry.timestamp);
+            const down = downtimes.filter((d) => d.line > p.line && (!next || d.line < next.line) && d.at < endAt);
+            if (down.some((d) => d.ms === null)) workedKnown = false;
+            const downMs = down.reduce((total, d) => total + (d.ms ?? 0), 0);
+            workedMs += Math.max(0, span - waits - downMs);
             events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
         }
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
@@ -584,7 +595,8 @@ export function extractLocal(lines, verifyCommands = []) {
     else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
     else if (lastEntry === lastAssistant?.entry && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
-    const wall = people.length > 0 ? known(workedMs) : unknown('the transcript holds no person message');
+    let wall = unknown('the transcript holds no person message');
+    if (people.length > 0) wall = workedKnown ? known(workedMs) : unknown('an API error inside the work has no measured duration');
     const run = {
         id: runId,
         index: 0,
