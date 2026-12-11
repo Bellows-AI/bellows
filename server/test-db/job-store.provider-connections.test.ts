@@ -206,7 +206,10 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
 
-        expect(claim?.env).toMatchObject({ ANTHROPIC_BASE_URL: CONN_URL, ANTHROPIC_API_KEY: 'sk-ant-connection-key' });
+        expect(claim?.env).toMatchObject({
+            ANTHROPIC_BASE_URL: 'https://gateway.example.test',
+            ANTHROPIC_API_KEY: 'sk-ant-connection-key',
+        });
     });
 
     it('removes conflicting ambient authentication and routing', async () => {

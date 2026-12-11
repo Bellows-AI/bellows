@@ -86,6 +86,24 @@ describe('connectionModelRefusal', () => {
 });
 
 describe('applyConnectionLayer', () => {
+    it('gives each executor the endpoint form it takes', () => {
+        for (const baseUrl of ['http://proxy:4000/v1', 'http://proxy:4000']) {
+            const claude = applyConnectionLayer(undefined, CLAUDE_CODE, { provider: 'litellm', key: 'k', baseUrl });
+            const opencode = applyConnectionLayer(undefined, OPENCODE, { provider: 'litellm', key: 'k', baseUrl });
+            expect(claude.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000');
+            expect(opencode.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000/v1');
+        }
+    });
+
+    it('passes an OpenAI-style endpoint through unchanged', () => {
+        const { env } = applyConnectionLayer(undefined, OPENCODE, {
+            provider: 'openai',
+            key: 'k',
+            baseUrl: 'https://gw.example.test/v1',
+        });
+        expect(env.OPENAI_BASE_URL).toBe('https://gw.example.test/v1');
+    });
+
     it('sets the key and a custom endpoint above the ambient scopes', () => {
         const { env } = applyConnectionLayer({ ANTHROPIC_API_KEY: 'ambient', OTHER: 'x' }, CLAUDE_CODE, {
             provider: 'litellm',
