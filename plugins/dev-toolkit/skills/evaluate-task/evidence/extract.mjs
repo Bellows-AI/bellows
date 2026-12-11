@@ -424,6 +424,13 @@ function traceOf(kept, verifyCommands) {
     return trace;
 }
 
+/** An entry of the agent's own work: an assistant message, the result of a tool it called, or the interrupt that cut it off. */
+const isAgentEntry = (entry) =>
+    entry.type === 'assistant' ||
+    (entry.type === 'user' &&
+        entry.isMeta !== true &&
+        (blocksOf(entry).some((b) => b.type === 'tool_result') || bodyOf(entry).trimStart().startsWith(INTERRUPT_MARK)));
+
 function extractLocal(lines, verifyCommands = []) {
     const all = [];
     lines.forEach((raw, i) => {
@@ -484,15 +491,18 @@ function extractLocal(lines, verifyCommands = []) {
     let workedMs = 0;
     people.forEach((p, i) => {
         const next = people[i + 1];
-        const before = next ? kept.filter((k) => k.line < next.line) : kept;
-        const end = before[before.length - 1];
-        const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
-        const waits = questions
-            .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
-            .reduce((total, q) => total + q.waitMs.value, 0);
-        workedMs += Math.max(0, span - waits);
-        // The agent's turn ends at the last entry before the next person message; what follows is the person's time.
-        events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
+        // The agent's turn ends at its last message or tool result before the next person message. A meta
+        // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
+        const agent = kept.filter((k) => k.line > p.line && (!next || k.line < next.line) && isAgentEntry(k.entry));
+        const end = agent[agent.length - 1] ?? null;
+        if (end) {
+            const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
+            const waits = questions
+                .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
+                .reduce((total, q) => total + q.waitMs.value, 0);
+            workedMs += Math.max(0, span - waits);
+            events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
+        }
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
         events.push({
             at: p.entry.timestamp,
@@ -544,6 +554,7 @@ function extractLocal(lines, verifyCommands = []) {
     const lastAssistant = [...kept].reverse().find(({ entry }) => entry.type === 'assistant');
     const endedOnError = lastAssistant?.entry.isApiErrorMessage === true;
     const lastEntry = last.entry;
+    const lastAgent = [...kept].reverse().find(({ entry }) => isAgentEntry(entry));
     let stopReason = STOP.unknown;
     if (endedOnError) stopReason = STOP.infrastructure;
     else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
@@ -557,7 +568,7 @@ function extractLocal(lines, verifyCommands = []) {
         actor: ACTOR.human,
         status: 'unknown',
         startedAt: known(first.entry.timestamp),
-        finishedAt: known(last.entry.timestamp),
+        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no entry of the agent'),
         wallClockMs: wall,
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),

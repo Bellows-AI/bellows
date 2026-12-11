@@ -1,0 +1,177 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-0005"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-05-06T10:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-05-07T09:01:00.000Z"
+        },
+        "evidence": ["line:1-6"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "the transcript has no pr-link entry"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "evidence": ["line:1-6"]
+    },
+    "runs": [
+        {
+            "id": "sess-0005",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "unknown",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-05-06T10:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-05-07T09:01:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 120000
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "a local transcript records no setup"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 2
+            },
+            "failure": {
+                "class": "unmeasured",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "stopReason": "finished",
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": ["line:1-6"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no gate events"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-05-06T10:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {
+                "newCommit": false,
+                "message": "Fix the parser."
+            },
+            "evidence": ["line:1"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-05-06T10:01:00.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:2"]
+        },
+        {
+            "seq": 2,
+            "at": "2030-05-07T09:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "detail": {
+                "newCommit": false,
+                "message": "Also handle empty input."
+            },
+            "evidence": ["line:5"]
+        },
+        {
+            "seq": 3,
+            "at": "2030-05-07T09:01:00.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:6"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no workflow approval points"
+    },
+    "trace": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 120000
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript records no setup"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 2
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 20,
+                "output": 10,
+                "cacheRead": 0,
+                "cacheCreation": 0
+            }
+        }
+    },
+    "completeness": {
+        "unmeasured": [
+            "delivery.prUrl",
+            "delivery.prState",
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "runs[0].setupMs",
+            "gates",
+            "approvals",
+            "cost.setupMs",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
+    }
+}

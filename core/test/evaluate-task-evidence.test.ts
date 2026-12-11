@@ -26,6 +26,8 @@ const CASES = [
     },
     { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
     { name: 'local-session-edit-trace', flag: '--local', input: 'local-session-edit-trace.jsonl' },
+    { name: 'local-session-late-meta', flag: '--local', input: 'local-session-late-meta.jsonl' },
+    { name: 'local-session-no-reply', flag: '--local', input: 'local-session-no-reply.jsonl' },
     { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
@@ -233,6 +235,20 @@ describe('evaluate-task evidence extractor', () => {
         const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
         expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-02T10:01:00.000Z', '2030-05-03T10:02:00.000Z']);
         expect(ends[0].actor).toBe('agent');
+    });
+
+    it('a late meta or notification entry never becomes the turn end or worked time', () => {
+        const { doc } = run('local-session-late-meta');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-06T10:01:00.000Z', '2030-05-07T09:01:00.000Z']);
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 2 * 60000 });
+    });
+
+    it('a span with no assistant entry has no turn end, and borrows no other entry timestamp', () => {
+        const { doc } = run('local-session-no-reply');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
     });
 
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {

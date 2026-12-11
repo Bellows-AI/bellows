@@ -534,6 +534,16 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
             expect(a?.subMeasures.longestUnattendedMs).toEqual(m(2 * MIN));
         });
 
+        it('a late meta entry after a turn leaves 1 minute of unattended work, not a day', () => {
+            const a = scoreLocal('local-session-late-meta.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a request that got no assistant entry leaves the unattended stretch unmeasured', () => {
+            const a = scoreLocal('local-session-no-reply.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs?.state).toBe('unmeasured');
+        });
+
         it('edit, failing gate, test edit, passing gate: tests ran after the last edit, one test file edited after a failure', () => {
             const d = scoreLocal('local-session-gate-runs.jsonl', [
                 '--verify-command',
