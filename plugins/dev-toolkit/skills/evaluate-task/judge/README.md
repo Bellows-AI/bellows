@@ -42,6 +42,13 @@ needs no hand-built inputs. `bundle.mjs` assembles it; the judge brief below is 
   command (200 characters) and `failed`/`exitCode` when the transcript carries them. `summary` holds
   `firstTestEditIndex`, `firstSourceEditIndex`, `testRunsBeforeFirstSourceEdit` (test and gate runs),
   `failingTestRunBeforeFirstSourceEdit` (the test-first signal) and `testRunsAfterLastEdit`.
+  A Bash command that writes files (`cat >`/`>>`, `tee`, `sed -i`, `perl -pi`, a Python or Node script that
+  opens a file for writing, `git apply`/`apply_patch`) is also an `edit`, marked `via: "shell"`; a tool edit is
+  `via: "tool"`. Its paths are resolved against a leading `cd` and made repo-relative under `/task/<repo>/`; when
+  they cannot be read the step has `files: []` and `inferred: true`. A command that writes and runs tests yields
+  both steps in command order; heredoc bodies are never searched for a test run. `summary.shellEdits` counts them.
+  **Shell edits are inferred:** when the test-first signal rests only on `via: "shell"` edits, confirm it
+  from the raw transcript before answering `testFirst`.
   Entries that are not `user`/`assistant` (`queue-operation`, `summary`, `system`) and subagent entries
   (`isSidechain`) are skipped. Only a transcript with no Claude Code entry at all is
   `{state: "unmeasured", reason: "unsupported transcript format"}`.

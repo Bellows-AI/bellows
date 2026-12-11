@@ -86,6 +86,63 @@ describe('the transcript read', () => {
     });
 });
 
+describe('edits made through the shell', () => {
+    const d = digest(fixture('shell-edits.jsonl'), { runId: 'r' });
+    const shape = (i: number) => ({
+        kind: d.steps[i].kind,
+        via: d.steps[i].via,
+        paths: d.steps[i].files.map((f: any) => f.path),
+        inferred: d.steps[i].inferred,
+    });
+
+    it('classifies each shell write as an edit with repo-relative paths, and read-only commands stay commands', () => {
+        expect(d.steps.map((s: any) => s.kind)).toEqual([
+            'command', // sed -n / grep
+            'edit', // cat > test file: the vitest import in the heredoc body is not a test run
+            'test_run',
+            'edit', // cat > source
+            'test_run', // the same command then runs the test
+            'edit', // python p='…' open(p,'w')
+            'edit', // sed -i
+            'edit', // python literal open('Picker.tsx','w') after cd
+            'edit', // unreadable path
+            'command', // cat file
+            'edit', // tee + git apply
+        ]);
+        expect(shape(1)).toEqual({
+            kind: 'edit',
+            via: 'shell',
+            paths: ['web/test/picker.dom.test.tsx'],
+            inferred: undefined,
+        });
+        expect(d.steps[1].files[0].role).toBe('test');
+        expect(shape(3).paths).toEqual(['web/src/components/Picker.tsx']);
+        expect(shape(5).paths).toEqual(['web/src/panels/Composer.tsx']);
+        expect(shape(6).paths).toEqual(['web/src/components/Picker.tsx']);
+        expect(shape(7).paths).toEqual(['web/src/components/Picker.tsx']);
+        expect(shape(8)).toMatchObject({ paths: [], inferred: true, via: 'shell' });
+        expect(shape(10).paths).toEqual(['docs/notes.md', 'web/src/z.ts']);
+    });
+
+    it('derives the test-first summary from shell edits alone', () => {
+        expect(d.summary).toMatchObject({
+            firstTestEditIndex: 1,
+            firstSourceEditIndex: 3,
+            testRunsBeforeFirstSourceEdit: 1,
+            failingTestRunBeforeFirstSourceEdit: true,
+            shellEdits: 7,
+        });
+        expect(d.steps[2]).toMatchObject({ failed: true, exitCode: 1 });
+        expect(d.steps[4]).toMatchObject({ failed: false });
+    });
+
+    it('marks tool edits via tool and counts no shell edits for them', () => {
+        const tool = digest(TRANSCRIPT);
+        expect(tool.steps.filter((s: any) => s.kind === 'edit').every((s: any) => s.via === 'tool')).toBe(true);
+        expect(tool.summary.shellEdits).toBe(0);
+    });
+});
+
 describe('the transcript envelope', () => {
     it('concatenates the segments of every page, split mid-line, and keeps the slice position', () => {
         const read = bundle.transcriptOf(fixture('read-envelope.txt'));
@@ -138,6 +195,7 @@ describe('the digest', () => {
             firstSourceEditIndex: 2,
             testRunsBeforeFirstSourceEdit: 1,
             failingTestRunBeforeFirstSourceEdit: true,
+            shellEdits: 0,
             testRunsAfterLastEdit: 2,
         });
     });
