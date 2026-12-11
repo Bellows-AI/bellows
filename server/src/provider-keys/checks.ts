@@ -76,16 +76,20 @@ const openrouter: Check = async (base, key, out) => {
     };
 };
 
-/** The models, then the budget when `/key/info` answers one: any failure there omits it, never reports zero. */
+/** The models, then the budget when `/key/info` answers one: any failure there omits it, never reports zero. A key at or over its budget is refused by the proxy on every call: NO_CREDIT. */
 const litellm: Check = async (base, key, out) => {
     const models = modelIds(await getJson(endpoint(base, '/v1/models'), bearer(key), out));
+    let budget: { budget?: Budget } = {};
     try {
         const info = objectOf(objectOf(await getJson(endpoint(base, '/key/info'), bearer(key), out)).info);
-        return { models, ...budgetOf(info.max_budget, info.spend) };
+        budget = budgetOf(info.max_budget, info.spend);
     } catch (e) {
-        if (e instanceof CheckFailure) return { models };
-        throw e;
+        if (!(e instanceof CheckFailure)) throw e;
     }
+    if (budget.budget && budget.budget.usedUsd >= budget.budget.limitUsd) {
+        throw new CheckFailure(ERROR_CODES.NO_CREDIT);
+    }
+    return { models, ...budget };
 };
 
 /** A custom OpenAI-wire endpoint answers the OpenAI models list at the member's own base URL. */

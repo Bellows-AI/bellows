@@ -128,6 +128,16 @@ describe('each provider, when the key is good', () => {
         });
     });
 
+    it('litellm: a key at or over its budget is NO_CREDIT', async () => {
+        fake.reply('/v1/models', modelList('gpt-4o'));
+        for (const spend of [10, 12.5]) {
+            fake.reply('/key/info', liteLlmKeyInfo(10, spend));
+            expect(
+                await keys().verify({ subscriptionAllowed: true, provider: 'litellm', key: KEY, baseUrl: fake.origin })
+            ).toMatchObject({ ok: false, code: 'NO_CREDIT' });
+        }
+    });
+
     it('litellm: /key/info without a numeric budget omits it', async () => {
         fake.reply('/v1/models', modelList('gpt-4o'));
         fake.reply('/key/info', liteLlmKeyInfo(null, 3));
