@@ -64,7 +64,8 @@
             "failure": {
                 "class": "none",
                 "kind": null,
-                "cause": null
+                "cause": null,
+                "gate": null
             },
             "newCommit": {
                 "state": "unmeasured",
@@ -101,7 +102,8 @@
             "failure": {
                 "class": "none",
                 "kind": null,
-                "cause": null
+                "cause": null,
+                "gate": null
             },
             "newCommit": {
                 "state": "unmeasured",
@@ -147,7 +149,7 @@
             "type": "question_asked",
             "actor": "agent",
             "detail": {},
-            "evidence": ["run:run-b1/question:q-1#0"]
+            "evidence": ["run:run-b1/question:q-1#0", "run:run-b1/question:q-1#0/answeredBy"]
         },
         {
             "seq": 4,
@@ -155,7 +157,7 @@
             "type": "question_answered",
             "actor": "human",
             "detail": {},
-            "evidence": ["run:run-b1/question:q-1#0"]
+            "evidence": ["run:run-b1/question:q-1#0", "run:run-b1/question:q-1#0/answeredBy"]
         },
         {
             "seq": 5,
@@ -167,6 +169,22 @@
         },
         {
             "seq": 6,
+            "at": "2030-02-01T22:00:00.000Z",
+            "type": "question_asked",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["run:run-b1/question:q-3#2"]
+        },
+        {
+            "seq": 7,
+            "at": "2030-02-01T22:10:00.000Z",
+            "type": "question_answered",
+            "actor": "human",
+            "detail": {},
+            "evidence": ["run:run-b1/question:q-3#2"]
+        },
+        {
+            "seq": 8,
             "at": "2030-02-01T23:00:00.000Z",
             "type": "run_finished",
             "actor": "system",
@@ -176,7 +194,7 @@
             "evidence": ["run:run-b1"]
         },
         {
-            "seq": 7,
+            "seq": 9,
             "at": "2030-02-01T23:30:00.000Z",
             "type": "done_marked",
             "actor": "human",
@@ -184,7 +202,7 @@
             "evidence": ["run:run-b1"]
         },
         {
-            "seq": 8,
+            "seq": 10,
             "at": "2030-02-02T08:00:00.000Z",
             "type": "follow_up",
             "actor": "automation",
@@ -194,7 +212,7 @@
             "evidence": ["run:run-b2"]
         },
         {
-            "seq": 9,
+            "seq": 11,
             "at": "2030-02-02T08:10:00.000Z",
             "type": "run_finished",
             "actor": "system",
@@ -204,7 +222,7 @@
             "evidence": ["run:run-b2"]
         },
         {
-            "seq": 10,
+            "seq": 12,
             "at": "2030-02-02T08:10:00.000Z",
             "type": "stop",
             "actor": "human",
@@ -225,11 +243,12 @@
                 "state": "measured",
                 "value": "human"
             },
+            "answeredByBasis": "recorded",
             "waitMs": {
                 "state": "measured",
                 "value": 44700000
             },
-            "evidence": ["run:run-b1/question:q-1#0"]
+            "evidence": ["run:run-b1/question:q-1#0", "run:run-b1/question:q-1#0/answeredBy"]
         },
         {
             "id": "q-2",
@@ -243,11 +262,31 @@
                 "state": "unmeasured",
                 "reason": "the question is pending"
             },
+            "answeredByBasis": null,
             "waitMs": {
                 "state": "unmeasured",
                 "reason": "the question is pending"
             },
             "evidence": ["run:run-b1/question:q-2#1"]
+        },
+        {
+            "id": "q-3",
+            "run": "run-b1",
+            "askedAt": "2030-02-01T22:00:00.000Z",
+            "answeredAt": {
+                "state": "measured",
+                "value": "2030-02-01T22:10:00.000Z"
+            },
+            "answeredBy": {
+                "state": "measured",
+                "value": "human"
+            },
+            "answeredByBasis": "no answerer recorded",
+            "waitMs": {
+                "state": "measured",
+                "value": 600000
+            },
+            "evidence": ["run:run-b1/question:q-3#2"]
         }
     ],
     "interruptions": [
@@ -305,6 +344,14 @@
         "gateMs": {
             "state": "unmeasured",
             "reason": "run run-b2 carries no gate list"
+        },
+        "gateMsLowerBound": {
+            "state": "measured",
+            "value": {
+                "ms": 0,
+                "uncovered": 0,
+                "unlistedRuns": 1
+            }
         },
         "agentTurns": {
             "state": "unmeasured",

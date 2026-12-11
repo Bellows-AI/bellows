@@ -195,7 +195,8 @@
             "required": [
               "class",
               "kind",
-              "cause"
+              "cause",
+              "gate"
             ],
             "properties": {
               "class": {
@@ -203,7 +204,8 @@
                   "none",
                   "infrastructure",
                   "agent",
-                  "unmeasured"
+                  "unmeasured",
+                  "gate"
                 ]
               },
               "kind": {
@@ -213,6 +215,12 @@
                 ]
               },
               "cause": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gate": {
                 "type": [
                   "string",
                   "null"
@@ -264,7 +272,8 @@
                   "exitCode",
                   "failedTests",
                   "reused",
-                  "evidence"
+                  "evidence",
+                  "durationLowerBoundMs"
                 ],
                 "properties": {
                   "run": {
@@ -333,6 +342,9 @@
                       "type": "string"
                     },
                     "minItems": 1
+                  },
+                  "durationLowerBoundMs": {
+                    "$ref": "#/$defs/measured_count"
                   }
                 }
               }
@@ -416,7 +428,8 @@
           "answeredAt",
           "answeredBy",
           "waitMs",
-          "evidence"
+          "evidence",
+          "answeredByBasis"
         ],
         "properties": {
           "id": {
@@ -444,6 +457,13 @@
               "type": "string"
             },
             "minItems": 1
+          },
+          "answeredByBasis": {
+            "enum": [
+              "recorded",
+              "no answerer recorded",
+              null
+            ]
           }
         }
       }
@@ -558,7 +578,8 @@
         "setupMs",
         "gateMs",
         "agentTurns",
-        "tokens"
+        "tokens",
+        "gateMsLowerBound"
       ],
       "properties": {
         "wallClockMs": {
@@ -609,6 +630,49 @@
                       "minimum": 0
                     },
                     "cacheCreation": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "$ref": "#/$defs/unmeasured"
+            }
+          ]
+        },
+        "gateMsLowerBound": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "measured"
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ms",
+                    "uncovered",
+                    "unlistedRuns"
+                  ],
+                  "properties": {
+                    "ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "uncovered": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unlistedRuns": {
                       "type": "integer",
                       "minimum": 0
                     }

@@ -13,6 +13,10 @@ const SCHEMA_VERSION = 1;
 const MEASURED = 'measured';
 const UNMEASURED = 'unmeasured';
 const ACTOR = { human: 'human', automation: 'automation', agent: 'agent', system: 'system', unknown: 'unknown' };
+const ANSWERER_RECORDED = 'recorded';
+const ANSWERER_NOT_RECORDED = 'no answerer recorded';
+const GATE_KIND = 'gate';
+const DEADLINE_PATTERN = /the gate exceeded its (\d+)ms deadline/;
 const INFRA_KINDS = new Set(['timeout', 'cache_lost', 'services', 'runner_error']);
 const INFRA_CAUSES = new Set(['transport', 'environment']);
 const ENDED_BAD = new Set(['failed', 'stopped', 'dead']);
@@ -88,14 +92,19 @@ function withCompleteness(doc) {
 
 // ---------------------------------------------------------------------------------------- board
 
+// A run that failed on a gate is its own class whatever the cause: only a grader holding the diff can
+// say whether the failing gate was the agent's work, so neither `agent` nor `infrastructure` is claimed.
 const failureOf = (run) => {
     const kind = text(run.failureKind);
     const cause = text(run.failureCause);
-    const infra = run.status === 'dead' || INFRA_KINDS.has(kind) || INFRA_CAUSES.has(cause);
+    const onGate = kind === GATE_KIND;
+    const infra = run.status === 'dead' || INFRA_KINDS.has(kind) || (!onGate && INFRA_CAUSES.has(cause));
     let cls = 'none';
     if (infra) cls = 'infrastructure';
+    else if (onGate) cls = 'gate';
     else if (run.status === 'failed') cls = kind === null ? 'unmeasured' : 'agent';
-    return { class: cls, kind, cause };
+    const failed = onGate && Array.isArray(run.gates) ? run.gates.find((g) => g.status === 'failed') : null;
+    return { class: cls, kind, cause, gate: text(failed?.name) };
 };
 
 const runActor = (run) => {
@@ -108,11 +117,23 @@ function gateFacts(run, runId, attemptOf) {
         const attempt = (attemptOf.get(g.name) ?? 0) + 1;
         attemptOf.set(g.name, attempt);
         const stamped = text(g.startedAt) && text(g.finishedAt);
-        const ran = (g.status === 'passed' || g.status === 'failed') && !g.reused;
+        const reused = Boolean(g.reused);
+        const ran = (g.status === 'passed' || g.status === 'failed') && !reused;
         const failures = Array.isArray(g.result?.failures) ? g.result.failures.length + (num(g.result.moreFailures) ?? 0) : null;
-        let timedOut = unknown('the gate has no recorded start and finish');
-        if (g.timedOut === true) timedOut = known(true);
+        const evidence = [`run:${runId}/gate:${g.name}#${index}`];
+        // A deadline kill: the executor's flag when it sent one, else the sentence in the gate's output.
+        const deadlineText = ran ? DEADLINE_PATTERN.exec(String(g.output ?? '')) : null;
+        const timeoutMs = num(g.timeoutMs) ?? (deadlineText ? Number(deadlineText[1]) : null);
+        const killed = g.timedOut === true || deadlineText !== null;
+        if (deadlineText && g.timedOut !== true) evidence.push(`${evidence[0]}/output`);
+        const noStamps = reused ? 'the gate was reused, not run' : 'the gate has no recorded start and finish';
+        let timedOut = unknown(noStamps);
+        if (killed) timedOut = known(true);
         else if (stamped) timedOut = known(false);
+        let durationMs = unknown(noStamps);
+        if (stamped) durationMs = orUnknown(ms(g.startedAt, g.finishedAt), 'the gate stamps are out of order');
+        // Unstamped but killed at its deadline: ran at least that long. Never the duration itself.
+        const lowerBound = !stamped && ran && killed && timeoutMs !== null ? known(timeoutMs) : unknown('the gate was not killed at a known deadline');
         return {
             run: runId,
             name: g.name,
@@ -120,14 +141,15 @@ function gateFacts(run, runId, attemptOf) {
             status: String(g.status),
             startedAt: orUnknown(text(g.startedAt), 'the gate has no start stamp'),
             finishedAt: orUnknown(text(g.finishedAt), 'the gate has no finish stamp'),
-            durationMs: stamped ? orUnknown(ms(g.startedAt, g.finishedAt), 'the gate stamps are out of order') : unknown('the gate has no recorded start and finish'),
-            timeoutMs: orUnknown(num(g.timeoutMs), 'the gate recorded no deadline'),
+            durationMs,
+            durationLowerBoundMs: lowerBound,
+            timeoutMs: orUnknown(timeoutMs, 'the gate recorded no deadline'),
             timedOut,
             exitCode: 'exitCode' in g ? known(g.exitCode ?? null) : unknown('the gate recorded no exit code'),
             failedTests: orUnknown(failures, 'the gate recorded no test result'),
-            reused: Boolean(g.reused),
+            reused,
             ran,
-            evidence: [`run:${runId}/gate:${g.name}#${index}`],
+            evidence,
         };
     });
 }
@@ -149,6 +171,7 @@ function extractBoard(input) {
     const interruptions = [];
     let gatesSeen = false;
     const gateMsParts = [];
+    const bound = { ms: 0, uncovered: 0, unlistedRuns: 0 };
     let publication = null;
     let doneEvent = null;
 
@@ -211,19 +234,26 @@ function extractBoard(input) {
             for (const g of facts) {
                 const { ran, ...fact } = g;
                 gates.push(fact);
-                if (ran) gateMsParts.push(g.durationMs);
+                if (ran) {
+                    gateMsParts.push(g.durationMs);
+                    if (g.durationMs.state === MEASURED) bound.ms += g.durationMs.value;
+                    else if (g.durationLowerBoundMs.state === MEASURED) bound.ms += g.durationLowerBoundMs.value;
+                    else bound.uncovered += 1;
+                }
                 if (text(g.finishedAt.value)) {
                     events.push({ at: g.finishedAt.value, type: 'gate_finished', actor: ACTOR.system, detail: { name: g.name, status: g.status }, evidence: g.evidence });
                 }
             }
         } else {
             gateMsParts.push(unknown(`run ${id} carries no gate list`));
+            bound.unlistedRuns += 1;
         }
 
         (run.questions ?? []).forEach((q, qi) => {
             const qid = String(q.id);
             const answered = text(q.answeredAt);
             const evidence = [`run:${id}/question:${qid}#${qi}`];
+            if (answered && q.answeredBy) evidence.push(`${evidence[0]}/answeredBy`);
             questions.push({
                 id: qid,
                 run: id,
@@ -231,6 +261,7 @@ function extractBoard(input) {
                 answeredAt: answered ? known(answered) : unknown(`the question is ${q.status}`),
                 // A deployment without sign-in records no answerer; an answer is still a person's.
                 answeredBy: answered ? known(ACTOR.human) : unknown(`the question is ${q.status}`),
+                answeredByBasis: !answered ? null : q.answeredBy ? ANSWERER_RECORDED : ANSWERER_NOT_RECORDED,
                 waitMs: answered ? orUnknown(ms(q.askedAt, answered), 'the question stamps are out of order') : unknown(`the question is ${q.status}`),
                 evidence,
             });
@@ -297,6 +328,7 @@ function extractBoard(input) {
             wallClockMs: sumOf(runs.map((r) => r.wallClockMs), 'no runs'),
             setupMs: sumOf(runs.map((r) => r.setupMs), 'no runs'),
             gateMs: sumOf(gateMsParts, 'no gates'),
+            gateMsLowerBound: gatesSeen ? known(bound) : unknown('no run carries a gate list'),
             agentTurns: sumOf(runs.map((r) => r.agentTurns), 'no runs'),
             tokens: unknown('investigate output carries no token usage'),
         },
@@ -362,6 +394,7 @@ function extractLocal(lines) {
                 askedAt: entry.timestamp,
                 answeredAt: answer ? known(answer.entry.timestamp) : unknown('no tool_result answers the question'),
                 answeredBy: answer ? known(ACTOR.human) : unknown('no tool_result answers the question'),
+                answeredByBasis: answer ? ANSWERER_NOT_RECORDED : null,
                 waitMs: orUnknown(wait, 'no tool_result answers the question'),
                 evidence,
             });
@@ -456,7 +489,7 @@ function extractLocal(lines) {
         wallClockMs: wall,
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),
-        failure: endedOnError ? { class: 'infrastructure', kind: 'api_error', cause: null } : { class: 'unmeasured', kind: null, cause: null },
+        failure: endedOnError ? { class: 'infrastructure', kind: 'api_error', cause: null, gate: null } : { class: 'unmeasured', kind: null, cause: null, gate: null },
         newCommit: known(commits.length > 0),
         evidence: [`line:${first.line}-${last.line}`],
     };
@@ -482,6 +515,7 @@ function extractLocal(lines) {
             wallClockMs: wall,
             setupMs: run.setupMs,
             gateMs: unknown('a local transcript carries no gate events'),
+            gateMsLowerBound: unknown('a local transcript carries no gate events'),
             agentTurns: run.agentTurns,
             tokens:
                 seen.size > 0

@@ -15,10 +15,10 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 | Version | `schemaVersion` (1) | written | written |
 | Delivery, apart from the last run | `delivery.prState`, `mergedAt`, `mergedBy` | `enrichment.pr` only | unmeasured |
 | Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
-| Failure class | `runs[].failure.class` (`infrastructure`, `agent`, `none`) | `status`, `failureKind`, `failureCause` | API-error end only |
+| Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
 | New commit | `runs[].newCommit` | `enrichment.headShas` | `git commit` in Bash |
-| Gate time and deadline | `gates[]`: `durationMs`, `timedOut`, `failedTests`, `attempt` | `gates` | unmeasured |
-| Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `waitMs` | `questions` | `AskUserQuestion` |
+| Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
+| Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
 | Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
 | Approvals | `approvals` | workflow wait fields | unmeasured |
 | Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
@@ -31,7 +31,11 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
 - Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
 - `enrichment` (`headShas`, `pr`) is optional input beside the investigate JSON; `investigate` does not print it.
-- A gate timeout is the executor's `timedOut` flag, not inferred; a gate with no test failures reads `failedTests` 0.
+- Failure `gate`, for any `failureKind: gate` whatever its cause (`environment` included): only a grader with the diff can say whether the gate was the agent's; `cause` is kept. Infrastructure is `dead`, a platform kind, or a transport/environment cause on another kind.
+- A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
+- An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.
+- A `reused` or `pending` gate did not run: no gate time, never counted as uncovered.
+- `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
 - Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
 
 ## Harbor ATIF

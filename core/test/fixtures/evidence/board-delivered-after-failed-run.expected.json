@@ -62,9 +62,10 @@
                 "value": 40
             },
             "failure": {
-                "class": "infrastructure",
+                "class": "gate",
                 "kind": "gate",
-                "cause": "environment"
+                "cause": "environment",
+                "gate": "test"
             },
             "newCommit": {
                 "state": "measured",
@@ -75,7 +76,7 @@
         {
             "id": "run-a2",
             "index": 1,
-            "kind": "rerun",
+            "kind": "retry",
             "actor": "human",
             "status": "succeeded",
             "startedAt": {
@@ -101,7 +102,8 @@
             "failure": {
                 "class": "none",
                 "kind": null,
-                "cause": null
+                "cause": null,
+                "gate": null
             },
             "newCommit": {
                 "state": "measured",
@@ -136,9 +138,10 @@
                 "value": 12
             },
             "failure": {
-                "class": "agent",
-                "kind": "blocked",
-                "cause": null
+                "class": "gate",
+                "kind": "gate",
+                "cause": "verification",
+                "gate": "test"
             },
             "newCommit": {
                 "state": "measured",
@@ -156,24 +159,28 @@
                 "attempt": 1,
                 "status": "passed",
                 "startedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T10:40:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
                 },
                 "finishedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T10:41:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
                 },
                 "durationMs": {
-                    "state": "measured",
-                    "value": 60000
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
                 },
                 "timeoutMs": {
-                    "state": "measured",
-                    "value": 300000
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no deadline"
                 },
                 "timedOut": {
-                    "state": "measured",
-                    "value": false
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
                 },
                 "exitCode": {
                     "state": "measured",
@@ -192,20 +199,24 @@
                 "attempt": 1,
                 "status": "failed",
                 "startedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T10:42:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
                 },
                 "finishedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T11:32:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
                 },
                 "durationMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "durationLowerBoundMs": {
                     "state": "measured",
-                    "value": 3000000
+                    "value": 1800000
                 },
                 "timeoutMs": {
                     "state": "measured",
-                    "value": 3000000
+                    "value": 1800000
                 },
                 "timedOut": {
                     "state": "measured",
@@ -213,14 +224,94 @@
                 },
                 "exitCode": {
                     "state": "measured",
-                    "value": 124
+                    "value": null
                 },
                 "failedTests": {
                     "state": "measured",
                     "value": 0
                 },
                 "reused": false,
-                "evidence": ["run:run-a1/gate:test#1"]
+                "evidence": ["run:run-a1/gate:test#1", "run:run-a1/gate:test#1/output"]
+            },
+            {
+                "run": "run-a1",
+                "name": "build",
+                "attempt": 1,
+                "status": "pending",
+                "startedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
+                },
+                "finishedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
+                },
+                "durationMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
+                },
+                "timeoutMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no deadline"
+                },
+                "timedOut": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "exitCode": {
+                    "state": "measured",
+                    "value": null
+                },
+                "failedTests": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no test result"
+                },
+                "reused": false,
+                "evidence": ["run:run-a1/gate:build#2"]
+            },
+            {
+                "run": "run-a2",
+                "name": "lint",
+                "attempt": 2,
+                "status": "passed",
+                "startedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
+                },
+                "finishedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
+                },
+                "durationMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was reused, not run"
+                },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
+                },
+                "timeoutMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no deadline"
+                },
+                "timedOut": {
+                    "state": "unmeasured",
+                    "reason": "the gate was reused, not run"
+                },
+                "exitCode": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "failedTests": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no test result"
+                },
+                "reused": true,
+                "evidence": ["run:run-a2/gate:lint#0"]
             },
             {
                 "run": "run-a2",
@@ -239,6 +330,10 @@
                     "state": "measured",
                     "value": 1200000
                 },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
+                },
                 "timeoutMs": {
                     "state": "measured",
                     "value": 3000000
@@ -256,40 +351,84 @@
                     "value": 0
                 },
                 "reused": false,
-                "evidence": ["run:run-a2/gate:test#0"]
+                "evidence": ["run:run-a2/gate:test#1"]
             },
             {
-                "run": "run-a3",
-                "name": "test",
-                "attempt": 3,
+                "run": "run-a2",
+                "name": "build",
+                "attempt": 2,
                 "status": "passed",
                 "startedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T13:10:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
                 },
                 "finishedAt": {
-                    "state": "measured",
-                    "value": "2030-01-01T13:18:00.000Z"
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
                 },
                 "durationMs": {
-                    "state": "measured",
-                    "value": 480000
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
                 },
                 "timeoutMs": {
-                    "state": "measured",
-                    "value": 600000
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no deadline"
                 },
                 "timedOut": {
-                    "state": "measured",
-                    "value": false
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
                 },
                 "exitCode": {
                     "state": "measured",
                     "value": 0
                 },
                 "failedTests": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no test result"
+                },
+                "reused": false,
+                "evidence": ["run:run-a2/gate:build#2"]
+            },
+            {
+                "run": "run-a3",
+                "name": "test",
+                "attempt": 3,
+                "status": "failed",
+                "startedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no start stamp"
+                },
+                "finishedAt": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no finish stamp"
+                },
+                "durationMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate was not killed at a known deadline"
+                },
+                "timeoutMs": {
+                    "state": "unmeasured",
+                    "reason": "the gate recorded no deadline"
+                },
+                "timedOut": {
+                    "state": "unmeasured",
+                    "reason": "the gate has no recorded start and finish"
+                },
+                "exitCode": {
                     "state": "measured",
-                    "value": 0
+                    "value": 1
+                },
+                "failedTests": {
+                    "state": "measured",
+                    "value": 1
                 },
                 "reused": false,
                 "evidence": ["run:run-a3/gate:test#0"]
@@ -309,28 +448,6 @@
         },
         {
             "seq": 1,
-            "at": "2030-01-01T10:41:00.000Z",
-            "type": "gate_finished",
-            "actor": "system",
-            "detail": {
-                "name": "lint",
-                "status": "passed"
-            },
-            "evidence": ["run:run-a1/gate:lint#0"]
-        },
-        {
-            "seq": 2,
-            "at": "2030-01-01T11:32:00.000Z",
-            "type": "gate_finished",
-            "actor": "system",
-            "detail": {
-                "name": "test",
-                "status": "failed"
-            },
-            "evidence": ["run:run-a1/gate:test#1"]
-        },
-        {
-            "seq": 3,
             "at": "2030-01-01T11:40:00.000Z",
             "type": "run_finished",
             "actor": "system",
@@ -340,9 +457,9 @@
             "evidence": ["run:run-a1"]
         },
         {
-            "seq": 4,
+            "seq": 2,
             "at": "2030-01-01T12:00:00.000Z",
-            "type": "rerun",
+            "type": "retry",
             "actor": "human",
             "detail": {
                 "command": "Re-run the test gate."
@@ -350,7 +467,7 @@
             "evidence": ["run:run-a2"]
         },
         {
-            "seq": 5,
+            "seq": 3,
             "at": "2030-01-01T12:25:00.000Z",
             "type": "gate_finished",
             "actor": "system",
@@ -358,10 +475,10 @@
                 "name": "test",
                 "status": "passed"
             },
-            "evidence": ["run:run-a2/gate:test#0"]
+            "evidence": ["run:run-a2/gate:test#1"]
         },
         {
-            "seq": 6,
+            "seq": 4,
             "at": "2030-01-01T12:30:00.000Z",
             "type": "run_finished",
             "actor": "system",
@@ -371,7 +488,7 @@
             "evidence": ["run:run-a2"]
         },
         {
-            "seq": 7,
+            "seq": 5,
             "at": "2030-01-01T12:50:00.000Z",
             "type": "review_comment",
             "actor": "human",
@@ -379,7 +496,7 @@
             "evidence": ["enrichment:pr/reviewComment#0"]
         },
         {
-            "seq": 8,
+            "seq": 6,
             "at": "2030-01-01T13:00:00.000Z",
             "type": "follow_up",
             "actor": "human",
@@ -389,18 +506,7 @@
             "evidence": ["run:run-a3"]
         },
         {
-            "seq": 9,
-            "at": "2030-01-01T13:18:00.000Z",
-            "type": "gate_finished",
-            "actor": "system",
-            "detail": {
-                "name": "test",
-                "status": "passed"
-            },
-            "evidence": ["run:run-a3/gate:test#0"]
-        },
-        {
-            "seq": 10,
+            "seq": 7,
             "at": "2030-01-01T13:20:00.000Z",
             "type": "run_finished",
             "actor": "system",
@@ -410,7 +516,7 @@
             "evidence": ["run:run-a3"]
         },
         {
-            "seq": 11,
+            "seq": 8,
             "at": "2030-01-01T14:00:00.000Z",
             "type": "pr_merged",
             "actor": "human",
@@ -418,7 +524,7 @@
             "evidence": ["enrichment:pr"]
         },
         {
-            "seq": 12,
+            "seq": 9,
             "at": null,
             "type": "pr_published",
             "actor": "agent",
@@ -444,8 +550,16 @@
             "value": 240000
         },
         "gateMs": {
+            "state": "unmeasured",
+            "reason": "the gate has no recorded start and finish"
+        },
+        "gateMsLowerBound": {
             "state": "measured",
-            "value": 4740000
+            "value": {
+                "ms": 3000000,
+                "uncovered": 3,
+                "unlistedRuns": 0
+            }
         },
         "agentTurns": {
             "state": "measured",
@@ -457,6 +571,47 @@
         }
     },
     "completeness": {
-        "unmeasured": ["gates.value[0].failedTests", "cost.tokens"]
+        "unmeasured": [
+            "gates.value[0].startedAt",
+            "gates.value[0].finishedAt",
+            "gates.value[0].durationMs",
+            "gates.value[0].durationLowerBoundMs",
+            "gates.value[0].timeoutMs",
+            "gates.value[0].timedOut",
+            "gates.value[0].failedTests",
+            "gates.value[1].startedAt",
+            "gates.value[1].finishedAt",
+            "gates.value[1].durationMs",
+            "gates.value[2].startedAt",
+            "gates.value[2].finishedAt",
+            "gates.value[2].durationMs",
+            "gates.value[2].durationLowerBoundMs",
+            "gates.value[2].timeoutMs",
+            "gates.value[2].timedOut",
+            "gates.value[2].failedTests",
+            "gates.value[3].startedAt",
+            "gates.value[3].finishedAt",
+            "gates.value[3].durationMs",
+            "gates.value[3].durationLowerBoundMs",
+            "gates.value[3].timeoutMs",
+            "gates.value[3].timedOut",
+            "gates.value[3].failedTests",
+            "gates.value[4].durationLowerBoundMs",
+            "gates.value[5].startedAt",
+            "gates.value[5].finishedAt",
+            "gates.value[5].durationMs",
+            "gates.value[5].durationLowerBoundMs",
+            "gates.value[5].timeoutMs",
+            "gates.value[5].timedOut",
+            "gates.value[5].failedTests",
+            "gates.value[6].startedAt",
+            "gates.value[6].finishedAt",
+            "gates.value[6].durationMs",
+            "gates.value[6].durationLowerBoundMs",
+            "gates.value[6].timeoutMs",
+            "gates.value[6].timedOut",
+            "cost.gateMs",
+            "cost.tokens"
+        ]
     }
 }

@@ -70,7 +70,9 @@ describe('evaluate-task evidence extractor', () => {
 
     it('an unstamped gate killed at its deadline is a timeout read from the output, with a lower bound only', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'test');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'test'
+        );
         expect(gate.timedOut).toEqual({ state: 'measured', value: true });
         expect(gate.timeoutMs).toEqual({ state: 'measured', value: 1800000 });
         expect(gate.failedTests).toEqual({ state: 'measured', value: 0 });
@@ -81,9 +83,13 @@ describe('evaluate-task evidence extractor', () => {
 
     it('an unstamped gate with no deadline text has an unmeasured timeout, never false', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a3' && g.name === 'test');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a3' && g.name === 'test'
+        );
         expect(gate.timedOut.state).toBe('unmeasured');
-        const lint = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'lint');
+        const lint = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'lint'
+        );
         expect(lint.timedOut.state).toBe('unmeasured');
         expect(lint.durationLowerBoundMs.state).toBe('unmeasured');
     });
@@ -100,9 +106,13 @@ describe('evaluate-task evidence extractor', () => {
 
     it('a reused gate did not run and adds no gate time; a pending gate is not a run', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const reused = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'lint');
+        const reused = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'lint'
+        );
         expect(reused.reused).toBe(true);
-        const pending = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'build');
+        const pending = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'build'
+        );
         expect(pending.status).toBe('pending');
         expect(pending.reused).toBe(false);
         expect(pending.timedOut.state).toBe('unmeasured');
@@ -111,7 +121,9 @@ describe('evaluate-task evidence extractor', () => {
 
     it('a stamped gate keeps the measured path', () => {
         const { doc } = run('board-delivered-after-failed-run');
-        const gate = doc.gates.value.find((g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'test');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'test'
+        );
         expect(gate.durationMs).toEqual({ state: 'measured', value: 1200000 });
         expect(gate.timedOut).toEqual({ state: 'measured', value: false });
     });

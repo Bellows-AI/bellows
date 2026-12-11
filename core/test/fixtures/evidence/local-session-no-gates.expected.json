@@ -64,7 +64,8 @@
             "failure": {
                 "class": "unmeasured",
                 "kind": null,
-                "cause": null
+                "cause": null,
+                "gate": null
             },
             "newCommit": {
                 "state": "measured",
@@ -164,6 +165,7 @@
                 "state": "measured",
                 "value": "human"
             },
+            "answeredByBasis": "no answerer recorded",
             "waitMs": {
                 "state": "measured",
                 "value": 1800000
@@ -205,6 +207,10 @@
             "state": "unmeasured",
             "reason": "a local transcript carries no gate events"
         },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
         "agentTurns": {
             "state": "measured",
             "value": 5
@@ -228,7 +234,8 @@
             "gates",
             "approvals",
             "cost.setupMs",
-            "cost.gateMs"
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
         ]
     }
 }
