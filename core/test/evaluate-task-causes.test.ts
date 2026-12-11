@@ -228,8 +228,8 @@ describe('agreement', () => {
     it('reports per-cause, exact-set and kind agreement on multi-cause labels, matched by ref', () => {
         const a = setOf(['agent_reasoning', 'environment', 'spec_changed']);
         const b = setOf(['agent_reasoning', 'environment', 'unknown']);
-        a.labels[0].causes.push({ code: 'missing_guardrail', confidence: 0.5, evidence: ['run:x'] });
-        a.labels[1].kind = 'clarification';
+        a.labels[0]!.causes.push({ code: 'missing_guardrail', confidence: 0.5, evidence: ['run:x'] });
+        a.labels[1]!.kind = 'clarification';
         b.labels.reverse();
         const r = agreement(a, b);
         expect(r.interventions).toBe(3);
