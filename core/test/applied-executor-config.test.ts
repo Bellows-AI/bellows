@@ -43,9 +43,8 @@ describe('appliedExecutorConfig', () => {
                 baseUrl,
                 model: 'claude-sonnet-5-5',
             } as const;
-            expect(appliedExecutorConfig({ ...fields, own: {} }).env).toMatchObject({
-                ANTHROPIC_BASE_URL: 'http://proxy:4000',
-            });
+            const config = appliedExecutorConfig({ ...fields, own: {} }) as { env: { ANTHROPIC_BASE_URL: string } };
+            expect(config.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000');
         }
     });
 
@@ -58,8 +57,10 @@ describe('appliedExecutorConfig', () => {
                 baseUrl,
                 model: 'anthropic/claude-sonnet-5-5',
             } as const;
-            const config = appliedExecutorConfig({ ...fields, own: {} });
-            expect(config).toMatchObject({ provider: { anthropic: { options: { baseURL: 'http://proxy:4000/v1' } } } });
+            const config = appliedExecutorConfig({ ...fields, own: {} }) as {
+                provider: { anthropic: { options: { baseURL: string } } };
+            };
+            expect(config.provider.anthropic.options.baseURL).toBe('http://proxy:4000/v1');
         }
     });
 
