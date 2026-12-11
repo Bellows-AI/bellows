@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "fixture"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["thread"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-04-01T08:00:00.000Z"
@@ -79,6 +87,10 @@
             "kind": "follow_up",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-04-01T11:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-04-01T11:00:00.000Z"
@@ -117,6 +129,10 @@
             "kind": "follow_up",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-04-01T14:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-04-01T14:00:00.000Z"
@@ -249,6 +265,19 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.prUrl",
+            "delivery.prState",
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "delivery.outsideRunCommits",
+            "gates",
+            "cost.wallClockMs",
+            "cost.setupMs",
+            "cost.gateMs",
+            "cost.gateMsLowerBound",
+            "cost.agentTurns",
+            "cost.tokens"
+        ]
     }
 }

@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "a transcript has no PR"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request commits"
+        },
         "evidence": ["line:1"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-17T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-17T09:00:00.000Z"
@@ -137,7 +145,19 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.prUrl",
+            "delivery.prState",
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "delivery.outsideRunCommits",
+            "runs[0].wallClockMs",
+            "runs[0].setupMs",
+            "gates",
+            "approvals",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
     },
     "trace": {
         "state": "unmeasured",

@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t04-r0"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:00:00.000Z"
@@ -80,6 +88,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:10:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:10:00.000Z"
@@ -119,6 +131,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:20:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:20:00.000Z"
@@ -327,7 +343,28 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.outsideRunCommits",
+            "gates.value[0].startedAt",
+            "gates.value[0].finishedAt",
+            "gates.value[0].durationMs",
+            "gates.value[0].timeoutMs",
+            "gates.value[0].timedOut",
+            "gates.value[0].failedTests",
+            "gates.value[0].durationLowerBoundMs",
+            "gates.value[1].startedAt",
+            "gates.value[1].finishedAt",
+            "gates.value[1].durationMs",
+            "gates.value[1].timeoutMs",
+            "gates.value[1].timedOut",
+            "gates.value[1].failedTests",
+            "gates.value[1].durationLowerBoundMs",
+            "approvals",
+            "cost.wallClockMs",
+            "cost.gateMs",
+            "cost.tokens",
+            "cost.gateMsLowerBound"
+        ]
     },
     "trace": {
         "state": "unmeasured",

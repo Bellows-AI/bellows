@@ -1,0 +1,51 @@
+{
+    "data": {
+        "job": {
+            "id": "run-c1",
+            "rootJobId": "run-c1",
+            "status": "succeeded"
+        },
+        "thread": [
+            {
+                "id": "run-c1",
+                "rootJobId": "run-c1",
+                "followUpTo": null,
+                "workflowNode": null,
+                "command": "Fix the parser.",
+                "status": "succeeded",
+                "author": null,
+                "wallClockMs": 600000,
+                "setupMs": null,
+                "agentTurns": 10,
+                "failureKind": null,
+                "failureCause": null,
+                "gates": [],
+                "questions": [],
+                "publication": null,
+                "stoppedBy": null,
+                "doneBy": null,
+                "waitReason": null,
+                "waitingSince": null,
+                "waitTerminalReason": null,
+                "createdAt": "2030-03-01T11:06:00.000Z",
+                "startedAt": "2030-03-01T23:54:00.000Z",
+                "finishedAt": "2030-03-02T00:10:00.000Z",
+                "interruptions": [
+                    {
+                        "at": "2030-03-01T23:44:00.000Z",
+                        "reason": "driver drained",
+                        "claimSeq": 1,
+                        "refunded": true
+                    },
+                    {
+                        "at": "2030-03-01T23:54:00.000Z",
+                        "reason": "runner pod deleted",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "nodeLoss": true
+                    }
+                ]
+            }
+        ]
+    }
+}

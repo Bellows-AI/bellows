@@ -77,6 +77,7 @@
         "prState",
         "mergedAt",
         "mergedBy",
+        "outsideRunCommits",
         "evidence"
       ],
       "properties": {
@@ -116,6 +117,9 @@
         "mergedBy": {
           "$ref": "#/$defs/measured_actor"
         },
+        "outsideRunCommits": {
+          "$ref": "#/$defs/measured_count"
+        },
         "evidence": {
           "type": "array",
           "items": {
@@ -136,6 +140,7 @@
           "kind",
           "actor",
           "status",
+          "createdAt",
           "startedAt",
           "finishedAt",
           "wallClockMs",
@@ -175,6 +180,9 @@
               "stopped",
               "unknown"
             ]
+          },
+          "createdAt": {
+            "$ref": "#/$defs/measured_timestamp"
           },
           "startedAt": {
             "$ref": "#/$defs/measured_timestamp"

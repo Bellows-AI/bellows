@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t14-r0"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "automation",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-15T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-15T09:00:00.000Z"
@@ -137,7 +145,7 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": ["delivery.outsideRunCommits", "approvals", "cost.gateMs", "cost.gateMsLowerBound"]
     },
     "trace": {
         "state": "unmeasured",
