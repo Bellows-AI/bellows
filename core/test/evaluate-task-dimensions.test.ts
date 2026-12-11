@@ -773,7 +773,12 @@ describe('evaluate-task dimensions: outcome scores acceptance', () => {
 
 describe('evaluate-task dimensions: discipline suggestedBand', () => {
     const doc = evidence('healthy-clarification');
-    const disciplineOf = (verificationQuality?: unknown, scopeAdherence?: unknown, testFirst?: unknown, override?: unknown) =>
+    const disciplineOf = (
+        verificationQuality?: unknown,
+        scopeAdherence?: unknown,
+        testFirst?: unknown,
+        override?: unknown
+    ) =>
         score(doc, { discipline: { verificationQuality, scopeAdherence, testFirst, override } }).dimensions
             .discipline as Dimension;
 
@@ -871,7 +876,11 @@ describe('evaluate-task dimensions: validator rules', () => {
         const guess = judged({});
         guess.dimensions.outcome!.band = { state: 'measured', value: 1, basis: 'deterministic' } as Measure;
         expect(violations(guess)).toEqual([
-            { task: doc.source.id, dimension: 'outcome', reason: expect.stringMatching(/without a judged acceptanceMet/) },
+            {
+                task: doc.source.id,
+                dimension: 'outcome',
+                reason: expect.stringMatching(/without a judged acceptanceMet/),
+            },
         ]);
     });
 
@@ -899,7 +908,9 @@ describe('evaluate-task dimensions: a spec the judge cannot see', () => {
         const readiness: string = spec.dimensions.inputReadiness.scale;
         expect(readiness).toMatch(/cannot see/);
         expect(readiness).toMatch(/unmeasured, never vague/);
-        expect(spec.protocols['dimension-band'].answer).toMatch(/Input readiness: unmeasured when the spec is not visible, never vague/);
+        expect(spec.protocols['dimension-band'].answer).toMatch(
+            /Input readiness: unmeasured when the spec is not visible, never vague/
+        );
     });
 
     it('does the same for acceptance, which is unmeasured and never not_met', () => {
