@@ -7,7 +7,7 @@
     "task": {
         "startedAt": {
             "state": "measured",
-            "value": "2030-01-01T10:01:00.000Z"
+            "value": "2030-01-01T10:00:00.000Z"
         },
         "endedAt": {
             "state": "measured",
@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "measured",
+            "value": 0
+        },
         "evidence": ["run:run-a1"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-01T10:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-01T10:01:00.000Z"
@@ -79,6 +87,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-01T12:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-01T12:01:00.000Z"
@@ -117,6 +129,10 @@
             "kind": "follow_up",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-01T13:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-01T13:01:00.000Z"

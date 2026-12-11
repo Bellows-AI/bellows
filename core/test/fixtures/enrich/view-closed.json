@@ -1,0 +1,74 @@
+{
+    "state": "CLOSED",
+    "mergedAt": null,
+    "mergedBy": null,
+    "commits": [
+        {
+            "authoredDate": "2030-01-01T10:29:00Z",
+            "authors": [
+                {
+                    "email": "dev-a@example.com",
+                    "id": "U_kgDOAAAAAg",
+                    "login": "dev-a",
+                    "name": "Dev A"
+                }
+            ],
+            "committedDate": "2030-01-01T10:30:00Z",
+            "messageBody": "private body text",
+            "messageHeadline": "feat: first change",
+            "oid": "1111111111111111111111111111111111111111"
+        },
+        {
+            "authoredDate": "2030-01-01T13:09:00Z",
+            "authors": [
+                {
+                    "email": "dev-a@example.com",
+                    "id": "U_kgDOAAAAAg",
+                    "login": "dev-a",
+                    "name": "Dev A"
+                }
+            ],
+            "committedDate": "2030-01-01T13:10:00Z",
+            "messageBody": "",
+            "messageHeadline": "fix: address review",
+            "oid": "2222222222222222222222222222222222222222"
+        },
+        {
+            "authoredDate": "2030-01-01T12:44:00Z",
+            "authors": [
+                {
+                    "email": "dev-a@example.com",
+                    "id": "U_kgDOAAAAAg",
+                    "login": "dev-a",
+                    "name": "Dev A"
+                }
+            ],
+            "committedDate": "2030-01-01T12:45:00Z",
+            "messageBody": "",
+            "messageHeadline": "chore: local push between runs",
+            "oid": "3333333333333333333333333333333333333333"
+        }
+    ],
+    "reviews": [
+        {
+            "id": "PRR_kwDOAAAAAc4AAAAB",
+            "author": {
+                "login": "reviewer-a"
+            },
+            "authorAssociation": "MEMBER",
+            "body": "Please split this up.",
+            "submittedAt": "2030-01-01T12:40:00Z",
+            "state": "CHANGES_REQUESTED"
+        },
+        {
+            "id": "PRR_kwDOAAAAAc4AAAAC",
+            "author": {
+                "login": "reviewer-a"
+            },
+            "authorAssociation": "MEMBER",
+            "body": "",
+            "submittedAt": "2030-01-01T13:30:00Z",
+            "state": "APPROVED"
+        }
+    ]
+}

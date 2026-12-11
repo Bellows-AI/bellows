@@ -10,13 +10,42 @@ node extract.mjs --local <session.jsonl>      # one Claude Code transcript
 
 Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 
+## Enriching a board task
+
+`investigate` prints no pull request state and no commits, so `delivery` and `newCommit` come out
+unmeasured. `enrich.mjs` is the one step that talks to GitHub (through `gh`, which must be
+authenticated); it adds the `enrichment` block and everything after it stays offline:
+
+```
+bellows job investigate <id> --json > t.json
+node enrich.mjs t.json > t.enriched.json
+node extract.mjs --board t.enriched.json > ev/<id>.json
+node ../cohort/report.mjs ev/
+```
+
+For a list of ids, a shell loop over those three commands does the batch; stop at the first
+non-zero exit so no task is scored on a guessed state.
+
+| Block | Source | Kept |
+| --- | --- | --- |
+| `enrichment.pr.state`, `mergedAt` | `gh pr view <url> --json state,mergedAt,mergedBy,commits,reviews` | `merged`, `open` or `closed`; the merge time |
+| `enrichment.pr.mergedBy` | the same | `human`, or `automation` for a bot account |
+| `enrichment.pr.reviewComments[]` | submitted review bodies, and `gh api repos/<o>/<r>/pulls/<n>/comments --paginate` | `{at, actor}` only |
+| `enrichment.commits[]` | the PR's commits | `{sha, at}` with the committed date |
+
+No login, name, body, email or avatar is written. No publication prints `enrichment: {}`. A failing,
+empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code: `enrich.mjs`
+(`enrich`, `main`, injectable runner). Test: `core/test/evaluate-task-enrich.test.ts`.
+
 | Fact | Document path | Board source | Local source |
 | --- | --- | --- | --- |
 | Version | `schemaVersion` (1) | written | written |
 | Delivery, apart from the last run | `delivery.prState`, `mergedAt`, `mergedBy` | `enrichment.pr` only | unmeasured |
+| Task start | `task.startedAt`: the first run's `createdAt` | the thread | the first entry |
 | Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
 | Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
-| New commit | `runs[].newCommit` | `enrichment.headShas` | `git commit` in Bash |
+| New commit | `runs[].newCommit` | `enrichment.commits`, each placed in the run whose `[createdAt, finishedAt]` holds it | `git commit` in Bash |
+| Commits no run made | `delivery.outsideRunCommits` (a count; evidence `enrichment:commit#i`) | `enrichment.commits` outside every run window | unmeasured |
 | Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
 | Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
 | Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
@@ -30,7 +59,9 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - A fact the source does not carry is `{"state":"unmeasured","reason":…}`, never 0.
 - Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
 - Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
-- `enrichment` (`headShas`, `pr`) is optional input beside the investigate JSON; `investigate` does not print it.
+- `enrichment` (`pr`, `commits`) is optional input beside the investigate JSON; `investigate` does not print it, `enrich.mjs` writes it.
+- `runs[].createdAt` is when the run was created; `runs[].startedAt` is the start of its **latest claim**. A drain, a lost pod or an expired lease claims the run again and moves `startedAt` to the resume time, up to hours later, so `startedAt` never says when the run began or bounds its work. A commit is placed by `[createdAt, finishedAt]`; in two windows it goes to the later run.
+- `newCommit` is unmeasured without `enrichment.commits` or when the run lacks a creation or finish stamp; with commits known and none in the window it is measured `false`. `outsideRunCommits` is unmeasured when any run lacks a window.
 - Failure `gate`, for any `failureKind: gate` whatever its cause (`environment` included): only a grader with the diff can say whether the gate was the agent's; `cause` is kept. Infrastructure is `dead`, a platform kind, or a transport/environment cause on another kind.
 - A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
 - An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.
