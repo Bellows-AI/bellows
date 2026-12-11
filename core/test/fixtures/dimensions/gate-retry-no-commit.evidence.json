@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-b1"]
+            "evidence": ["run:run-b1"],
+            "stopReason": "gate_failed"
         },
         {
             "id": "run-b2",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": ["run:run-b2"]
+            "evidence": ["run:run-b2"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -261,5 +263,9 @@
             "cost.gateMs",
             "cost.tokens"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

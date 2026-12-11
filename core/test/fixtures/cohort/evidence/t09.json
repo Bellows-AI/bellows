@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": ["run:t09-r0"]
+            "evidence": ["run:t09-r0"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -160,5 +161,9 @@
             "cost.gateMs",
             "cost.gateMsLowerBound"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

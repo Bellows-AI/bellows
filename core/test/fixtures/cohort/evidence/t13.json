@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t13-r0"]
+            "evidence": ["run:t13-r0"],
+            "stopReason": "unknown"
         },
         {
             "id": "t13-r1",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t13-r1"]
+            "evidence": ["run:t13-r1"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -212,5 +214,9 @@
             "cost.gateMs",
             "cost.gateMsLowerBound"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

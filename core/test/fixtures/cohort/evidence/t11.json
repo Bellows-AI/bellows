@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r0"]
+            "evidence": ["run:t11-r0"],
+            "stopReason": "finished"
         },
         {
             "id": "t11-r1",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r1"]
+            "evidence": ["run:t11-r1"],
+            "stopReason": "finished"
         },
         {
             "id": "t11-r2",
@@ -163,7 +165,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r2"]
+            "evidence": ["run:t11-r2"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -273,5 +276,9 @@
     },
     "completeness": {
         "unmeasured": ["delivery.outsideRunCommits", "approvals", "cost.gateMs", "cost.gateMsLowerBound"]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

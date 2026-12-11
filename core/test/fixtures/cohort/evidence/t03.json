@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t03-r0"]
+            "evidence": ["run:t03-r0"],
+            "stopReason": "gate_failed"
         },
         {
             "id": "t03-r1",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": ["run:t03-r1"]
+            "evidence": ["run:t03-r1"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -258,5 +260,9 @@
             "cost.gateMs",
             "cost.gateMsLowerBound"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

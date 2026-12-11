@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-f1"]
+            "evidence": ["run:run-f1"],
+            "stopReason": "finished"
         },
         {
             "id": "run-f2",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-f2"]
+            "evidence": ["run:run-f2"],
+            "stopReason": "finished"
         },
         {
             "id": "run-f3",
@@ -163,7 +165,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-f3"]
+            "evidence": ["run:run-f3"],
+            "stopReason": "finished"
         },
         {
             "id": "run-f4",
@@ -205,7 +208,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-f4"]
+            "evidence": ["run:run-f4"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -303,5 +307,9 @@
             "cost.setupMs",
             "cost.tokens"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

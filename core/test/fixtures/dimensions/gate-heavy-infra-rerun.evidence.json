@@ -79,7 +79,8 @@
                 "state": "unmeasured",
                 "reason": "no commits supplied for the task (supply enrichment.commits)"
             },
-            "evidence": ["run:run-e1"]
+            "evidence": ["run:run-e1"],
+            "stopReason": "infrastructure"
         },
         {
             "id": "run-e2",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-e2"]
+            "evidence": ["run:run-e2"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -259,5 +261,9 @@
             "gates.value[1].durationLowerBoundMs",
             "cost.tokens"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

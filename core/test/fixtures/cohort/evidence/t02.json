@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t02-r0"]
+            "evidence": ["run:t02-r0"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -145,5 +146,9 @@
     },
     "completeness": {
         "unmeasured": ["delivery.outsideRunCommits", "approvals", "cost.gateMs", "cost.gateMsLowerBound"]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

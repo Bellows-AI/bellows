@@ -79,7 +79,8 @@
                 "state": "unmeasured",
                 "reason": "no commits supplied for the task (supply enrichment.commits)"
             },
-            "evidence": ["run:run-g1"]
+            "evidence": ["run:run-g1"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -134,5 +135,9 @@
             "cost.tokens",
             "cost.gateMsLowerBound"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

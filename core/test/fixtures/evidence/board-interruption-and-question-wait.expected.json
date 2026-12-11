@@ -75,6 +75,7 @@
                 "cause": null,
                 "gate": null
             },
+            "stopReason": "asked",
             "newCommit": {
                 "state": "unmeasured",
                 "reason": "no commits supplied for the task (supply enrichment.commits)"
@@ -117,6 +118,7 @@
                 "cause": null,
                 "gate": null
             },
+            "stopReason": "stopped_by_person",
             "newCommit": {
                 "state": "unmeasured",
                 "reason": "no commits supplied for the task (supply enrichment.commits)"
@@ -344,6 +346,10 @@
             }
         ]
     },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "investigate output carries no tool calls"
+    },
     "cost": {
         "wallClockMs": {
             "state": "unmeasured",
@@ -395,6 +401,7 @@
             "interruptions[0].resumedAt",
             "interruptions[1].durationMs",
             "interruptions[1].resumedAt",
+            "trace",
             "cost.wallClockMs",
             "cost.setupMs",
             "cost.gateMs",

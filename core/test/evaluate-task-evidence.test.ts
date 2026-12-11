@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -24,10 +25,23 @@ const CASES = [
         input: 'board-interruption-and-question-wait.json',
     },
     { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
+    { name: 'local-session-edit-trace', flag: '--local', input: 'local-session-edit-trace.jsonl' },
+    { name: 'local-session-late-meta', flag: '--local', input: 'local-session-late-meta.jsonl' },
+    { name: 'local-session-no-reply', flag: '--local', input: 'local-session-no-reply.jsonl' },
+    { name: 'local-session-api-error-gap', flag: '--local', input: 'local-session-api-error-gap.jsonl' },
+    { name: 'local-session-api-error-disordered', flag: '--local', input: 'local-session-api-error-disordered.jsonl' },
+    { name: 'local-session-api-error-meta', flag: '--local', input: 'local-session-api-error-meta.jsonl' },
+    {
+        name: 'local-session-api-error-unrecovered',
+        flag: '--local',
+        input: 'local-session-api-error-unrecovered.jsonl',
+    },
+    { name: 'local-session-end-before-request', flag: '--local', input: 'local-session-end-before-request.jsonl' },
+    { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
-const extract = (flag: string, input: string) =>
-    spawnSync('node', [EXTRACT, flag, join(FIXTURES, input)], { encoding: 'utf8' });
+const extract = (flag: string, input: string, extra: string[] = []) =>
+    spawnSync('node', [EXTRACT, flag, join(FIXTURES, input), ...extra], { encoding: 'utf8' });
 const run = (name: string) => {
     const c = CASES.find((x) => x.name === name);
     if (!c) throw new Error(name);
@@ -167,7 +181,162 @@ describe('evaluate-task evidence extractor', () => {
         expect(doc.completeness.unmeasured).toContain('gates');
         expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 1800000 });
         expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 300000 });
-        expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 460000 });
+        // Two requests: 09:00:00 to 09:31:40 less the 30 minute question wait, plus 10:00:00 to 10:06:00 less the 5 minute API error downtime.
+        expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 160000 });
+    });
+
+    it('every run carries a stop reason that is one of the enum, never forced into a class', () => {
+        const reasons = (name: string) => run(name).doc.runs.map((r: { stopReason: string }) => r.stopReason);
+        // A gate failure, a success, then a last run that failed on a gate again.
+        expect(reasons('board-delivered-after-failed-run')).toEqual(['gate_failed', 'finished', 'gate_failed']);
+        // A run ending with an unanswered question asked; a stop by a recorded person is a stop by a person.
+        expect(reasons('board-interruption-and-question-wait')).toEqual(['asked', 'stopped_by_person']);
+        // The session ends on a person's interrupt.
+        expect(reasons('local-session-no-gates')).toEqual(['stopped_by_person']);
+        expect(reasons('local-session-edit-trace')).toEqual(['finished']);
+    });
+
+    it('a stopped run with no recorded person, and a failed agent run, stay unknown', () => {
+        const input = JSON.parse(readFileSync(join(FIXTURES, 'board-interruption-and-question-wait.json'), 'utf8'));
+        const thread = input.data.thread;
+        thread[1].stoppedBy = null;
+        thread[0].status = 'failed';
+        thread[0].failureKind = 'agent_error';
+        thread[0].questions = [];
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const file = join(dir, 'input.json');
+        writeFileSync(file, JSON.stringify(input));
+        const r = spawnSync('node', [EXTRACT, '--board', file], { encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+        expect(JSON.parse(r.stdout).runs.map((x: { stopReason: string }) => x.stopReason)).toEqual([
+            'unknown',
+            'unknown',
+        ]);
+    });
+
+    it('a board task has no tool-call order: the trace is unmeasured, not empty', () => {
+        expect(run('board-delivered-after-failed-run').doc.trace.state).toBe('unmeasured');
+    });
+
+    it('a local session traces edits and test runs in order, classing files and reading the result', () => {
+        const trace = run('local-session-edit-trace').doc.trace;
+        expect(trace.state).toBe('measured');
+        const rows = trace.value.map((t: { kind: string; fileClass: string | null; outcome: string | null }) =>
+            [t.kind, t.fileClass, t.outcome].join(':')
+        );
+        expect(rows).toEqual([
+            'edit:code:',
+            'test_run::failed',
+            'edit:test:',
+            'test_run::passed',
+            'edit:doc:',
+            'edit:code:',
+        ]);
+    });
+
+    it('a local session with no edit or test call has an empty measured trace; a passing npm test is a test run', () => {
+        const trace = run('local-session-no-gates').doc.trace;
+        expect(trace.value).toHaveLength(1);
+        expect(trace.value[0]).toMatchObject({ kind: 'test_run', outcome: 'passed' });
+    });
+
+    it('a local turn ends at its last entry before the next person message, so idle time is never agent time', () => {
+        const { doc } = run('local-session-idle-gap');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-02T10:01:00.000Z', '2030-05-03T10:02:00.000Z']);
+        expect(ends[0].actor).toBe('agent');
+    });
+
+    it('a late meta or notification entry never becomes the turn end or worked time', () => {
+        const { doc } = run('local-session-late-meta');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-06T10:01:00.000Z', '2030-05-07T09:01:00.000Z']);
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 2 * 60000 });
+    });
+
+    it('a span with no assistant entry has no turn end, and borrows no other entry timestamp', () => {
+        const { doc } = run('local-session-no-reply');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
+        // The second request has no agent entry: its worked time is unknown, not 0.
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+        // The last request got no reply: the agent did not finish, whatever its earlier turn said.
+        expect(doc.runs[0].stopReason).toBe('unknown');
+    });
+
+    it('downtime across an API error is taken out of worked time by its measured duration', () => {
+        const { doc } = run('local-session-api-error-gap');
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 24 * 3600000 });
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('worked time is unmeasured when an interruption inside it has no measured duration', () => {
+        const { doc } = run('local-session-api-error-disordered');
+        expect(doc.interruptions[0].durationMs.state).toBe('unmeasured');
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+    });
+
+    it('an interruption recovers at the next agent entry, never a meta notification in between', () => {
+        const { doc } = run('local-session-api-error-meta');
+        expect(doc.interruptions[0].resumedAt).toEqual({ state: 'measured', value: '2030-05-14T10:01:00.000Z' });
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 24 * 3600000 });
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('a recovery that is missing, earlier than the error, or after the next request leaves resumedAt and duration unmeasured', () => {
+        for (const name of ['local-session-api-error-disordered', 'local-session-api-error-unrecovered']) {
+            const [it] = run(name).doc.interruptions;
+            expect(it.resumedAt.state, name).toBe('unmeasured');
+            expect(it.durationMs.state, name).toBe('unmeasured');
+        }
+    });
+
+    it('an agent entry dated before its request is no turn end and makes worked time unmeasured, never 0', () => {
+        const { doc } = run('local-session-end-before-request');
+        expect(doc.events.filter((e: { type: string }) => e.type === 'turn_finished')).toEqual([]);
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+        expect(doc.runs[0].wallClockMs.reason).toMatch(/dated after/);
+        // The run-end boundary is the same entry: invalid, so no end, no task end, and no stop reason.
+        expect(doc.runs[0].finishedAt.state).toBe('unmeasured');
+        expect(doc.task.endedAt.state).toBe('unmeasured');
+        expect(doc.runs[0].stopReason).toBe('unknown');
+    });
+
+    it('a malformed usage counter leaves tokens unmeasured, and an absent cache counter is none', () => {
+        const lines = readFileSync(join(FIXTURES, 'local-session-end-before-request.jsonl'), 'utf8').trim().split('\n');
+        const bad = JSON.parse(lines[1] ?? '');
+        bad.message.usage.output_tokens = 'many';
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const write = (usage: unknown) => {
+            const file = join(dir, `${Math.random()}.jsonl`);
+            const entry = { ...bad, message: { ...bad.message, usage } };
+            writeFileSync(file, `${lines[0]}\n${JSON.stringify(entry)}\n`);
+            return JSON.parse(spawnSync('node', [EXTRACT, '--local', file], { encoding: 'utf8' }).stdout).cost.tokens;
+        };
+        expect(write(bad.message.usage).state).toBe('unmeasured');
+        expect(write({ input_tokens: 3, output_tokens: 4 })).toEqual({
+            state: 'measured',
+            value: { input: 3, output: 4, cacheRead: 0, cacheCreation: 0 },
+        });
+    });
+
+    it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {
+        const trace = (extra: string[]) => {
+            const r = extract('--local', 'local-session-gate-runs.jsonl', extra);
+            expect(r.status, r.stderr).toBe(0);
+            return JSON.parse(r.stdout).trace.value.map(
+                (s: { kind: string; fileClass: string | null; outcome: string | null }) =>
+                    [s.kind, s.fileClass, s.outcome].join(':')
+            );
+        };
+        const expected = ['edit:code:', 'test_run::failed', 'edit:test:', 'test_run::passed', 'test_run::passed'];
+        expect(trace(['--verify-command', 'factory-gate\\s+[^-\\s]', '--verify-command', 'verify:ui'])).toEqual(
+            expected
+        );
+        // A broad pattern still skips the read-only reads of a stored report and the list.
+        expect(trace(['--verify-command', 'factory-gate', '--verify-command', 'verify:ui'])).toEqual(expected);
+        // With no extra pattern the plugin knows only generic runners.
+        expect(trace([])).toEqual(['edit:code:', 'edit:test:']);
     });
 
     it('refuses a missing or unreadable input with exit 2 and no document', () => {

@@ -1,0 +1,163 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-0011"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-05-17T10:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "unmeasured",
+            "reason": "the transcript holds no agent entry dated after its first entry"
+        },
+        "evidence": ["line:1-2"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "the transcript has no pr-link entry"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request commits"
+        },
+        "evidence": ["line:1-2"]
+    },
+    "runs": [
+        {
+            "id": "sess-0011",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "unknown",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-05-17T10:00:00.000Z"
+            },
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-05-17T10:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "unmeasured",
+                "reason": "the transcript holds no agent entry dated after its first entry"
+            },
+            "wallClockMs": {
+                "state": "unmeasured",
+                "reason": "a request has no agent entry dated after it"
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "a local transcript records no setup"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 1
+            },
+            "failure": {
+                "class": "unmeasured",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "stopReason": "unknown",
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": ["line:1-2"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no gate events"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-05-17T10:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {
+                "newCommit": false,
+                "message": "Fix the parser."
+            },
+            "evidence": ["line:1"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no workflow approval points"
+    },
+    "trace": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "unmeasured",
+            "reason": "a request has no agent entry dated after it"
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript records no setup"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 1
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 10,
+                "output": 5,
+                "cacheRead": 0,
+                "cacheCreation": 0
+            }
+        }
+    },
+    "completeness": {
+        "unmeasured": [
+            "task.endedAt",
+            "delivery.prUrl",
+            "delivery.prState",
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "delivery.outsideRunCommits",
+            "runs[0].finishedAt",
+            "runs[0].wallClockMs",
+            "runs[0].setupMs",
+            "gates",
+            "approvals",
+            "cost.wallClockMs",
+            "cost.setupMs",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
+    }
+}

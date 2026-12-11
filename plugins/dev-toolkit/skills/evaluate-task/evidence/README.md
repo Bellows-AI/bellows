@@ -5,7 +5,7 @@ The facts a grader reads about one finished task, the same whichever executor ra
 
 ```
 node extract.mjs --board <investigate.json>   # `bellows job investigate <id> --json`
-node extract.mjs --local <session.jsonl>      # one Claude Code transcript
+node extract.mjs --local <session.jsonl> [--verify-command <regex>]...   # one Claude Code transcript
 ```
 
 Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
@@ -44,12 +44,14 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 | Task start | `task.startedAt`: the first run's `createdAt` | the thread | the first entry |
 | Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
 | Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
+| Why a run ended | `runs[].stopReason`: `finished`, `asked`, `gate_failed`, `stopped_by_person`, `infrastructure`, `unknown` | person stop, `failure`, an unanswered question, `status` | API-error end, last entry an interrupt, an unanswered `AskUserQuestion`, last message `end_turn` |
 | New commit | `runs[].newCommit` | `enrichment.commits`, each placed in the run whose `[createdAt, finishedAt]` holds it | `git commit` in Bash |
 | Commits no run made | `delivery.outsideRunCommits` (a count; evidence `enrichment:commit#i`) | `enrichment.commits` outside every run window | unmeasured |
 | Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
 | Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
 | Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
 | Approvals | `approvals` | workflow wait fields | unmeasured |
+| Edits and test runs, in call order | `trace[]`: `kind` (`edit`, `test_run`), `fileClass` (`code`, `test`, `doc`), `outcome` | unmeasured | `Edit`/`Write`/`MultiEdit`/`NotebookEdit`, and a Bash call that runs a test runner; a failed result is `is_error` |
 | Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
 | Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; no tokens | `usage`, once per message |
 | Completeness | `completeness.unmeasured` | derived | derived |
@@ -67,6 +69,10 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 - An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.
 - A `reused` or `pending` gate did not run: no gate time, never counted as uncovered.
 - `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
+- `stopReason` is never forced: a run that fits no class is `unknown`. Order of precedence: person stop, infrastructure, gate failure, unanswered question, success.
+- `trace` is unmeasured for a board task (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
+- A local test run is a Bash call to a generic runner (`vitest`, `jest`, `pytest`, `mocha`, `go test`, `cargo test`, `npm test`, `playwright test`) or one matching a caller's `--verify-command` regex, so a runner with its own verification client passes its command. A call with `--last`, `--list` or `--help` only reads and is never a run. Its `outcome` is the result's `is_error`.
+- A local `turn_finished` event (actor `agent`) marks the agent's last message, tool result or interrupt before the next person message (a meta or notification entry never does; a span with no such entry has no event). Every local boundary (turn end, recovery, run `finishedAt`, worked-time span) goes through one agent-entry helper in `extract.mjs`; a recovery is the next agent entry before the next request and not earlier than the error, else `resumedAt` and `durationMs` are unmeasured. The run end is the same helper checked against the first entry: an invalid one leaves `finishedAt` and `task.endedAt` unmeasured and `stopReason` `unknown`. A request whose agent entry is missing or dated before it leaves `cost.wallClockMs` unmeasured, never 0; a usage counter that is not a count leaves `cost.tokens` unmeasured (an absent cache counter is none); a malformed `moreFailures` leaves `failedTests` unmeasured. A local API error is downtime: its measured `durationMs` is taken out of worked time like a question wait, and an unmeasured one inside the work leaves `cost.wallClockMs` unmeasured. A local run's `finishedAt` is the same entry; a board run's end is `run_finished`. Time after it is the person's.
 - Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
 
 ## Harbor ATIF

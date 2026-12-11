@@ -79,7 +79,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t05-r0"]
+            "evidence": ["run:t05-r0"],
+            "stopReason": "finished"
         },
         {
             "id": "t05-r1",
@@ -121,7 +122,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t05-r1"]
+            "evidence": ["run:t05-r1"],
+            "stopReason": "gate_failed"
         }
     ],
     "gates": {
@@ -266,5 +268,9 @@
             "cost.gateMs",
             "cost.gateMsLowerBound"
         ]
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }
