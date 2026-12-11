@@ -25,6 +25,8 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 | Edits and test runs, in call order | `trace[]`: `kind` (`edit`, `test_run`), `fileClass` (`code`, `test`, `doc`), `outcome` | unmeasured | `Edit`/`Write`/`MultiEdit`/`NotebookEdit`, and a Bash call that runs a test runner; a failed result is `is_error` |
 | Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
 | Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; no tokens | `usage`, once per message |
+| Dollars | `cost.usd`: `value`, `priceTable{version,date}` | unmeasured (no tokens) | tokens × `../cost/prices.v1.json`, per message and model |
+| Variant | `variant`: `executor`, `model`, `skillVersion` | unmeasured: investigate carries none | `model` from assistant messages (several: sorted, joined by `+`); the others unmeasured |
 | Completeness | `completeness.unmeasured` | derived | derived |
 
 ## Invariants
@@ -40,6 +42,7 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
 - `stopReason` is never forced: a run that fits no class is `unknown`. Order of precedence: person stop, infrastructure, gate failure, unanswered question, success.
 - `trace` is unmeasured for a board task (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
+- `cost.usd` is unmeasured if any message's model is missing from the price table (or has no model), never a partial sum or 0. `variant` and `cost.usd` are optional in the schema; a consumer reads an absent one as unmeasured.
 - Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
 
 ## Harbor ATIF

@@ -71,7 +71,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t03-r0"]
+            "evidence": ["run:t03-r0"],
+            "stopReason": "unknown"
         },
         {
             "id": "t03-r1",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": ["run:t03-r1"]
+            "evidence": ["run:t03-r1"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -234,5 +236,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "synthetic fixture carries no tool calls"
     }
 }

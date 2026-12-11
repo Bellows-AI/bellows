@@ -71,7 +71,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r0"]
+            "evidence": ["run:t11-r0"],
+            "stopReason": "unknown"
         },
         {
             "id": "t11-r1",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r1"]
+            "evidence": ["run:t11-r1"],
+            "stopReason": "unknown"
         },
         {
             "id": "t11-r2",
@@ -147,7 +149,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t11-r2"]
+            "evidence": ["run:t11-r2"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -257,5 +260,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "synthetic fixture carries no tool calls"
     }
 }

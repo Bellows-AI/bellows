@@ -9,6 +9,12 @@
 // Exit: 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
 
+const PRICES = JSON.parse(readFileSync(new URL('../cost/prices.v1.json', import.meta.url), 'utf8'));
+const TOKENS_PER_PRICE_UNIT = 1e6;
+const USD_DECIMALS = 1e6;
+const MODEL_SEPARATOR = '+';
+const NO_VARIANT = 'the source records no executor, model or skill version';
+
 const SCHEMA_VERSION = 1;
 const MEASURED = 'measured';
 const UNMEASURED = 'unmeasured';
@@ -100,6 +106,21 @@ function unmeasuredPaths(node, path = '', out = []) {
     }
     return out;
 }
+
+/** Dollars for the usage of each message at its own model's price; one unpriced model leaves it unmeasured. */
+function usdOf(messages) {
+    if (messages.length === 0) return unknown('no assistant entry carries usage');
+    let total = 0;
+    for (const { model, usage } of messages) {
+        const price = model === null ? undefined : PRICES.models[model];
+        if (price === undefined) return unknown(model === null ? 'a message records no model' : `model ${model} is not in price table v${PRICES.version}`);
+        const n = (key) => num(usage[key]) ?? 0;
+        total += (n('input_tokens') * price.input + n('output_tokens') * price.output + n('cache_read_input_tokens') * price.cacheRead + n('cache_creation_input_tokens') * price.cacheCreation) / TOKENS_PER_PRICE_UNIT;
+    }
+    return { state: MEASURED, value: Math.round(total * USD_DECIMALS) / USD_DECIMALS, priceTable: { version: PRICES.version, date: PRICES.date } };
+}
+
+const noVariant = () => ({ executor: unknown(NO_VARIANT), model: unknown(NO_VARIANT), skillVersion: unknown(NO_VARIANT) });
 
 function withCompleteness(doc) {
     return { ...doc, completeness: { unmeasured: unmeasuredPaths(doc) } };
@@ -351,6 +372,7 @@ function extractBoard(input) {
         interruptions,
         approvals,
         trace: unknown('investigate output carries no tool calls'),
+        variant: noVariant(),
         cost: {
             wallClockMs: sumOf(runs.map((r) => r.wallClockMs), 'no runs'),
             setupMs: sumOf(runs.map((r) => r.setupMs), 'no runs'),
@@ -358,6 +380,7 @@ function extractBoard(input) {
             gateMsLowerBound: gatesSeen ? known(bound) : unknown('no run carries a gate list'),
             agentTurns: sumOf(runs.map((r) => r.agentTurns), 'no runs'),
             tokens: unknown('investigate output carries no token usage'),
+            usd: unknown('investigate output carries no token usage'),
         },
     });
 }
@@ -527,10 +550,16 @@ function extractLocal(lines) {
 
     // Usage: each assistant message id counted once.
     const seen = new Map();
+    const models = new Map();
     for (const { entry } of kept) {
         const usage = entry.message?.usage;
-        if (entry.type === 'assistant' && usage && typeof usage === 'object' && text(entry.message.id)) seen.set(entry.message.id, usage);
+        if (entry.type === 'assistant' && usage && typeof usage === 'object' && text(entry.message.id)) {
+            seen.set(entry.message.id, usage);
+            models.set(entry.message.id, text(entry.message.model));
+        }
     }
+    const messages = [...seen].map(([id, usage]) => ({ model: models.get(id), usage }));
+    const modelIds = [...new Set(messages.map((m) => m.model).filter((m) => m !== null))].sort();
     const total = (key) => [...seen.values()].reduce((sum, u) => sum + (num(u[key]) ?? 0), 0);
     const turns = new Set(kept.filter(({ entry }) => entry.type === 'assistant' && entry.isApiErrorMessage !== true && text(entry.message?.id)).map(({ entry }) => entry.message.id));
 
@@ -578,6 +607,7 @@ function extractLocal(lines) {
         interruptions,
         approvals: unknown('a local transcript carries no workflow approval points'),
         trace: known(traceOf(kept)),
+        variant: { ...noVariant(), model: modelIds.length > 0 ? known(modelIds.join(MODEL_SEPARATOR)) : unknown('no assistant entry records a model') },
         cost: {
             wallClockMs: wall,
             setupMs: run.setupMs,
@@ -588,6 +618,7 @@ function extractLocal(lines) {
                 seen.size > 0
                     ? known({ input: total('input_tokens'), output: total('output_tokens'), cacheRead: total('cache_read_input_tokens'), cacheCreation: total('cache_creation_input_tokens') })
                     : unknown('no assistant entry carries usage'),
+            usd: usdOf(messages),
         },
     });
 }

@@ -9,6 +9,17 @@ Strata by complexity; minimum n 5; bootstrap seed 20300101, 1000 resamples, leve
 Documents 23: rejected 0, duplicates 0, outside window 1, no window stamp 1, rubric mismatch 0, in cohort 21, in scope 17.
 Excluded from code-delivery metrics: archived 1, kind_plan 1, kind_spike 1, not_delivered_by_design 1.
 
+## Autonomy horizon
+
+Largest estimated human-time bucket whose autonomous delivery rate is at least 0.5: none (unmeasured). Tasks without a bucket: 17.
+
+| Bucket | n | Unmeasured | Autonomous | Rate | 95% interval | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| <15m | 0 | 0 | 0 | – | – | no_data |
+| 15-60m | 0 | 0 | 0 | – | – | no_data |
+| 1-4h | 0 | 0 | 0 | – | – | no_data |
+| >4h | 0 | 0 | 0 | – | – | no_data |
+
 ## overall
 
 In scope 17 of 21. Excluded: archived 1, kind_plan 1, kind_spike 1, not_delivered_by_design 1.

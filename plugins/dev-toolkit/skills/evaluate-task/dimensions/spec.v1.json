@@ -426,7 +426,7 @@
                         "diff"
                     ],
                     "protocol": "complexity-stratum",
-                    "note": "Size and difficulty, recorded as a stratum."
+                    "note": "Estimated human time, recorded as a bucket and used as a stratum."
                 }
             }
         }
@@ -498,12 +498,12 @@
             "answer": "band 1-4; 1 unambiguous with criteria, 4 missing intent."
         },
         "complexity-stratum": {
-            "question": "How large and hard was the change?",
+            "question": "How long would a person need to do this change by hand?",
             "inputs": [
                 "task text",
                 "diff"
             ],
-            "answer": "S | M | L | XL; compare tasks only within a stratum."
+            "answer": "the estimated human time to do the change by hand, as a bucket: <15m | 15-60m | 1-4h | >4h; compare tasks only within a bucket."
         },
         "dimension-band": {
             "question": "Given the sub-measures and the evidence, which band fits this dimension?",

@@ -71,7 +71,8 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": ["run:t09-r0"]
+            "evidence": ["run:t09-r0"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -145,5 +146,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "synthetic fixture carries no tool calls"
     }
 }

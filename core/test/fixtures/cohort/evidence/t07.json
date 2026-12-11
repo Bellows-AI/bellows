@@ -71,7 +71,8 @@
                 "state": "unmeasured",
                 "reason": "no commit record"
             },
-            "evidence": ["run:t07-r0"]
+            "evidence": ["run:t07-r0"],
+            "stopReason": "unknown"
         },
         {
             "id": "t07-r1",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t07-r1"]
+            "evidence": ["run:t07-r1"],
+            "stopReason": "unknown"
         }
     ],
     "gates": {
@@ -209,5 +211,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "synthetic fixture carries no tool calls"
     }
 }

@@ -547,6 +547,20 @@
         "state": "unmeasured",
         "reason": "investigate output carries no tool calls"
     },
+    "variant": {
+        "executor": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "model": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "skillVersion": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        }
+    },
     "cost": {
         "wallClockMs": {
             "state": "measured",
@@ -573,6 +587,10 @@
             "value": 55
         },
         "tokens": {
+            "state": "unmeasured",
+            "reason": "investigate output carries no token usage"
+        },
+        "usd": {
             "state": "unmeasured",
             "reason": "investigate output carries no token usage"
         }
@@ -618,8 +636,12 @@
             "gates.value[6].timeoutMs",
             "gates.value[6].timedOut",
             "trace",
+            "variant.executor",
+            "variant.model",
+            "variant.skillVersion",
             "cost.gateMs",
-            "cost.tokens"
+            "cost.tokens",
+            "cost.usd"
         ]
     }
 }

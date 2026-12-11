@@ -15,7 +15,7 @@ node validate.mjs <labels-dir> <score-output.json>...   # agreement with human l
 | autonomy | `runs`, `questions`, `interruptions`, `events` | B1, B2, B3 | rework runs, clarifications apart, human touch (unmeasured); context: `interruptRate`, `stopReasons`, `longestUnattendedMs` | intervention kind, safe escalation (positive) |
 | efficiency | `cost`, `gates`, `questions` | B4 | gate vs agent vs waiting, turns, tokens | wait avoidable |
 | discipline | `gates`, `trace` | observations | gates ran, failed, final green; context: `recoveryAttempts`, `repeatedFailureStreak`, `testsRanAfterLastEdit`, `testFilesEditedAfterFailure` | verification quality, scope adherence, test-first; context: `planFidelity` |
-| inputReadiness | task | flag `planning` | planning time (unmeasured) | spec clarity, complexity (a stratum) |
+| inputReadiness | task | flag `planning` | planning time (unmeasured) | spec clarity, complexity (a stratum: estimated human time, `<15m`, `15-60m`, `1-4h`, `>4h`) |
 
 ## Invariants
 

@@ -90,6 +90,12 @@ describe('evaluate-task dimensions: spec', () => {
         expect(spec.dimensions.autonomy.subMeasures.safeEscalation.signal).toBe('positive');
     });
 
+    it('the complexity protocol answers with an estimated human-time bucket', () => {
+        const answer: string = spec.protocols['complexity-stratum'].answer;
+        for (const b of ['<15m', '15-60m', '1-4h', '>4h']) expect(answer).toContain(b);
+        expect(answer).not.toMatch(/\bXL\b/);
+    });
+
     it('maps the dimensions to the v1 rubric terms', () => {
         const terms = DIMENSIONS.flatMap((n) => spec.dimensions[n].v1).join(' ');
         for (const t of ['B1', 'B2', 'B3', 'B4', 'result gate']) expect(terms).toContain(t);

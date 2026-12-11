@@ -421,5 +421,49 @@
                 }
             }
         }
-    ]
+    ],
+    "autonomyHorizon": {
+        "status": "unmeasured",
+        "horizon": null,
+        "minRate": 0.5,
+        "unbucketed": 17,
+        "buckets": [
+            {
+                "bucket": "<15m",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": "15-60m",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": "1-4h",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": ">4h",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            }
+        ]
+    }
 }

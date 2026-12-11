@@ -183,6 +183,153 @@ describe('metric denominators', () => {
     });
 });
 
+/** Minimal synthetic evidence documents: just the fields the report reads. */
+const unm = { state: 'unmeasured', reason: 'synthetic' };
+const meas = (value: unknown) => ({ state: 'measured', value });
+type Spec = { id: string; bucket?: string; merged?: boolean; human?: boolean; usd?: number | null; model?: string };
+const synth = (s: Spec) => ({
+    schemaVersion: 1,
+    source: { kind: 'board', id: s.id },
+    task: { startedAt: meas('2030-01-02T00:00:00.000Z'), endedAt: meas('2030-01-03T00:00:00.000Z'), evidence: [] },
+    delivery: { prState: meas(s.merged === false ? 'closed' : 'merged'), mergedAt: unm },
+    runs: [
+        {
+            index: 0,
+            kind: 'first',
+            actor: s.human ? 'human' : 'automation',
+            failure: { class: 'none' },
+            newCommit: unm,
+        },
+        ...(s.human
+            ? [{ index: 1, kind: 'follow_up', actor: 'human', failure: { class: 'none' }, newCommit: unm }]
+            : []),
+    ],
+    events: [],
+    questions: [],
+    variant: s.model
+        ? { executor: meas('exec-a'), model: meas(s.model), skillVersion: unm }
+        : { executor: unm, model: unm, skillVersion: unm },
+    cost: {
+        wallClockMs: unm,
+        tokens: unm,
+        usd:
+            s.usd === null || s.usd === undefined
+                ? unm
+                : { state: 'measured', value: s.usd, priceTable: { version: 1 } },
+    },
+});
+const cohort = (specs: Spec[], extra: Record<string, unknown> = {}) => {
+    const docs = specs.map((s) => ({ file: `${s.id}.json`, doc: synth(s) }));
+    const tasks = Object.fromEntries(specs.map((s) => [s.id, { humanTime: s.bucket }]));
+    return lib.buildReport({
+        docs,
+        manifest: { strata: ['humanTime'], tasks, ...extra },
+        minN: 3,
+    }) as Report;
+};
+const many = (bucket: string, delivered: number, total: number, prefix: string): Spec[] =>
+    Array.from({ length: total }, (_, i) => ({ id: `${prefix}${i}`, bucket, human: i >= delivered }));
+
+describe('autonomy horizon', () => {
+    it('is the largest human-time bucket whose autonomous delivery rate is at least 50%', () => {
+        const r = cohort([
+            ...many('<15m', 3, 3, 'a'),
+            ...many('15-60m', 2, 3, 'b'),
+            ...many('1-4h', 1, 3, 'c'),
+            ...many('>4h', 0, 3, 'd'),
+        ]);
+        expect(r.autonomyHorizon.status).toBe('ok');
+        expect(r.autonomyHorizon.horizon).toBe('15-60m');
+        expect(r.autonomyHorizon.buckets.map((b: Estimate) => [b.bucket, b.n, b.autonomous, b.status])).toEqual([
+            ['<15m', 3, 3, 'ok'],
+            ['15-60m', 3, 2, 'ok'],
+            ['1-4h', 3, 1, 'ok'],
+            ['>4h', 3, 0, 'ok'],
+        ]);
+    });
+
+    it('a bucket below the minimum cohort size gives no horizon, and the report says so', () => {
+        const r = cohort([...many('<15m', 3, 3, 'a'), ...many('15-60m', 2, 2, 'b')]);
+        const h = r.autonomyHorizon;
+        expect(h.horizon).toBe('<15m');
+        expect(h.buckets[1]).toMatchObject({ bucket: '15-60m', status: 'n_below_min', rate: null });
+        expect(lib.renderMarkdown(r)).toContain('cohort too small');
+        const none = cohort(many('1-4h', 2, 2, 'c'));
+        expect(none.autonomyHorizon).toMatchObject({ status: 'cohort_too_small', horizon: null });
+    });
+
+    it('no bucket reaching 50% gives no horizon; unbucketed tasks are unmeasured, never a bucket', () => {
+        expect(cohort(many('<15m', 1, 3, 'a')).autonomyHorizon).toMatchObject({ status: 'none_reach', horizon: null });
+        const r = cohort([{ id: 'x1' }, { id: 'x2' }]);
+        expect(r.autonomyHorizon).toMatchObject({ status: 'unmeasured', horizon: null, unbucketed: 2 });
+    });
+
+    it('is the fixture cohort too: no bucket recorded means unmeasured', () => {
+        expect(build().autonomyHorizon.status).toBe('unmeasured');
+    });
+});
+
+describe('variants', () => {
+    const specs: Spec[] = [
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1 })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, model: 'poor', usd: 5, merged: i === 0 })),
+    ];
+    const by = (specsIn: Spec[], key = 'model', minN = 3) =>
+        lib.buildReport({
+            docs: specsIn.map((s) => ({ file: `${s.id}.json`, doc: synth(s) })),
+            manifest: {},
+            minN,
+            by: key,
+        }) as Report;
+    const v = (r: Report, key: string) => r.variants.rows.find((x: Estimate) => x.key === key) as Estimate;
+
+    it('reports delivery rate and cost per delivered task, and marks only Pareto membership', () => {
+        const r = by(specs);
+        expect(r.variants.by).toBe('model');
+        expect(v(r, 'cheap')).toMatchObject({ n: 4, delivered: 4, deliveryRate: 1, usdPerDelivered: 1, pareto: true });
+        expect(v(r, 'strong')).toMatchObject({ usdPerDelivered: 4, pareto: false });
+        expect(v(r, 'poor')).toMatchObject({ deliveryRate: 0.25, usdPerDelivered: 20, pareto: false });
+        expect(JSON.stringify(r.variants)).not.toMatch(/rank|score|total/i);
+    });
+
+    it('keeps a better-but-dearer variant on the front', () => {
+        const r = by([
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1, merged: i < 2 })),
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
+        ]);
+        expect(v(r, 'cheap').pareto).toBe(true);
+        expect(v(r, 'strong').pareto).toBe(true);
+    });
+
+    it('a model missing from the price table gives unmeasured cost, never zero, and no Pareto verdict', () => {
+        const r = by([
+            ...specs,
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, model: 'unpriced', usd: null })),
+        ]);
+        expect(v(r, 'unpriced')).toMatchObject({ n: 4, usdPerDelivered: null, usdStatus: 'unmeasured', pareto: null });
+        expect(v(r, 'cheap').pareto).toBe(true);
+    });
+
+    it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {
+        const r = by([...specs, { id: 'k1' }, { id: 'k2' }]);
+        expect(v(r, 'unknown')).toMatchObject({ n: 2, status: 'n_below_min', deliveryRate: null, pareto: null });
+        expect(by(specs, 'executor').variants.rows.map((x: Estimate) => x.key)).toEqual(['exec-a']);
+        expect(by(specs, 'skill-version').variants.rows.map((x: Estimate) => x.key)).toEqual(['unknown']);
+    });
+
+    it('states the price table version it used', () => {
+        const r = by(specs);
+        expect(r.variants.priceTable).toMatchObject({ version: 1, date: expect.any(String) });
+        expect(lib.renderMarkdown(r)).toMatch(/Price table v1/);
+    });
+
+    it('main refuses an unknown --by key', () => {
+        expect(lib.main([EVIDENCE, '--by', 'person']).code).toBe(2);
+        expect(lib.main([EVIDENCE, '--by', 'model', '--format', 'json']).code).toBe(0);
+    });
+});
+
 describe('the report', () => {
     it('matches the expected JSON and Markdown', () => {
         const r = build();
@@ -209,7 +356,7 @@ describe('the report', () => {
     it('ships metrics.v1.json with every metric the report computes', () => {
         const defs = json(join(COHORT, 'metrics.v1.json'));
         const ids = defs.metrics.map((d: { id: string }) => d.id);
-        expect(ids).toEqual(Object.keys(row(build(), 'overall').metrics));
+        expect(ids).toEqual([...Object.keys(row(build(), 'overall').metrics), 'autonomy_horizon']);
         for (const d of defs.metrics) {
             for (const f of [
                 'numerator',

@@ -338,6 +338,20 @@
         "state": "unmeasured",
         "reason": "investigate output carries no tool calls"
     },
+    "variant": {
+        "executor": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "model": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "skillVersion": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        }
+    },
     "cost": {
         "wallClockMs": {
             "state": "unmeasured",
@@ -366,6 +380,10 @@
         "tokens": {
             "state": "unmeasured",
             "reason": "investigate output carries no token usage"
+        },
+        "usd": {
+            "state": "unmeasured",
+            "reason": "investigate output carries no token usage"
         }
     },
     "completeness": {
@@ -389,11 +407,15 @@
             "interruptions[1].durationMs",
             "interruptions[1].resumedAt",
             "trace",
+            "variant.executor",
+            "variant.model",
+            "variant.skillVersion",
             "cost.wallClockMs",
             "cost.setupMs",
             "cost.gateMs",
             "cost.agentTurns",
-            "cost.tokens"
+            "cost.tokens",
+            "cost.usd"
         ]
     }
 }

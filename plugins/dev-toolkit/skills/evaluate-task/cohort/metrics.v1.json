@@ -5,8 +5,10 @@
         "minN": 5,
         "bootstrap": { "seed": 20300101, "resamples": 1000, "level": 0.95 },
         "wilsonZ": 1.96,
+        "horizonRate": 0.5,
         "window": "by finish (task.endedAt); a manifest may choose start (task.startedAt); from inclusive, to exclusive, UTC"
     },
+    "humanTimeBuckets": ["<15m", "15-60m", "1-4h", ">4h"],
     "codeDeliveryExcludedKinds": ["spike", "plan"],
     "metrics": [
         {
@@ -118,6 +120,17 @@
             "window": "by finish",
             "strata": "manifest strata key",
             "uncertainty": "bootstrap of tasks once measured"
+        },
+        {
+            "id": "autonomy_horizon",
+            "type": "horizon",
+            "numerator": "autonomously delivered tasks in a human-time bucket",
+            "denominator": "in-scope tasks in that bucket with autonomy measured; the horizon is the largest bucket whose rate is at least horizonRate",
+            "exclusions": "as delivery_rate; the bucket is the estimated human time the manifest records per task (humanTime), the answer of the complexity-stratum protocol",
+            "missingness": "a task with no bucket is counted in unbucketed, never placed in one; a bucket with n below the minimum has no rate and cannot set the horizon (cohort too small); no sized bucket reaching the rate gives no horizon",
+            "window": "by finish",
+            "strata": "none: it is computed across buckets, over the whole in-scope cohort",
+            "uncertainty": "Wilson 95% interval per bucket"
         }
     ]
 }
