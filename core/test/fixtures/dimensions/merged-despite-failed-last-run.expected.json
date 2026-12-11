@@ -26,9 +26,8 @@
                 }
             },
             "band": {
-                "state": "measured",
-                "value": 2,
-                "basis": "deterministic"
+                "state": "needs_judge",
+                "protocol": "spec.v1.json#/protocols/acceptance-criteria"
             }
         },
         "autonomy": {

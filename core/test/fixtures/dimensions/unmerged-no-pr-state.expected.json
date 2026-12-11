@@ -27,7 +27,7 @@
             },
             "band": {
                 "state": "unmeasured",
-                "reason": "delivery state or last run status is unmeasured"
+                "reason": "delivery state is unmeasured"
             }
         },
         "autonomy": {
