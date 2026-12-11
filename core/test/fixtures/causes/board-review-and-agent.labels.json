@@ -16,9 +16,7 @@
                 {
                     "code": "agent_verification",
                     "confidence": 0.8,
-                    "evidence": [
-                        "enrichment:pr/reviewComment#0"
-                    ]
+                    "evidence": ["enrichment:pr/reviewComment#0"]
                 }
             ],
             "kind": "correction"
@@ -29,9 +27,7 @@
                 {
                     "code": "reviewer_preference",
                     "confidence": 0.9,
-                    "evidence": [
-                        "enrichment:pr/reviewComment#1"
-                    ]
+                    "evidence": ["enrichment:pr/reviewComment#1"]
                 }
             ],
             "kind": "correction"
@@ -42,9 +38,7 @@
                 {
                     "code": "agent_scope",
                     "confidence": 0.9,
-                    "evidence": [
-                        "event:3"
-                    ]
+                    "evidence": ["event:3"]
                 }
             ],
             "kind": "correction"
@@ -55,16 +49,12 @@
                 {
                     "code": "agent_reasoning",
                     "confidence": 0.7,
-                    "evidence": [
-                        "event:4"
-                    ]
+                    "evidence": ["event:4"]
                 },
                 {
                     "code": "missing_guardrail",
                     "confidence": 0.6,
-                    "evidence": [
-                        "event:4"
-                    ]
+                    "evidence": ["event:4"]
                 }
             ],
             "kind": "correction"
@@ -75,9 +65,7 @@
                 {
                     "code": "required_approval",
                     "confidence": 1,
-                    "evidence": [
-                        "run:c1"
-                    ]
+                    "evidence": ["run:c1"]
                 }
             ],
             "kind": "none"

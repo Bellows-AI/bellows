@@ -16,10 +16,7 @@
                 {
                     "code": "missing_context",
                     "confidence": 0.8,
-                    "evidence": [
-                        "line:4",
-                        "line:5"
-                    ]
+                    "evidence": ["line:4", "line:5"]
                 }
             ],
             "kind": "clarification"
@@ -30,9 +27,7 @@
                 {
                     "code": "spec_changed",
                     "confidence": 0.6,
-                    "evidence": [
-                        "line:10"
-                    ]
+                    "evidence": ["line:10"]
                 }
             ],
             "kind": "correction"
@@ -43,9 +38,7 @@
                 {
                     "code": "unknown",
                     "confidence": 0.5,
-                    "evidence": [
-                        "line:15"
-                    ]
+                    "evidence": ["line:15"]
                 }
             ],
             "kind": "none"

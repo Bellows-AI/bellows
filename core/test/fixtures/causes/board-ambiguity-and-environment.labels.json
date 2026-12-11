@@ -16,10 +16,7 @@
                 {
                     "code": "spec_ambiguous",
                     "confidence": 0.9,
-                    "evidence": [
-                        "event:0",
-                        "event:2"
-                    ]
+                    "evidence": ["event:0", "event:2"]
                 }
             ],
             "kind": "clarification"
@@ -30,9 +27,7 @@
                 {
                     "code": "environment",
                     "confidence": 0.9,
-                    "evidence": [
-                        "run:b1"
-                    ]
+                    "evidence": ["run:b1"]
                 }
             ],
             "kind": "none"
@@ -43,9 +38,7 @@
                 {
                     "code": "environment",
                     "confidence": 0.8,
-                    "evidence": [
-                        "run:b2"
-                    ]
+                    "evidence": ["run:b2"]
                 }
             ],
             "kind": "none"

@@ -16,9 +16,7 @@
                 {
                     "code": "spec_changed",
                     "confidence": 0.9,
-                    "evidence": [
-                        "event:2"
-                    ]
+                    "evidence": ["event:2"]
                 }
             ],
             "kind": "correction"
@@ -29,9 +27,7 @@
                 {
                     "code": "missing_context",
                     "confidence": 0.8,
-                    "evidence": [
-                        "event:4"
-                    ]
+                    "evidence": ["event:4"]
                 }
             ],
             "kind": "correction"

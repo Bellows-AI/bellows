@@ -13,9 +13,7 @@
             "state": "measured",
             "value": "2030-04-01T20:00:00.000Z"
         },
-        "evidence": [
-            "run:c1"
-        ]
+        "evidence": ["run:c1"]
     },
     "delivery": {
         "prUrl": {
@@ -34,9 +32,7 @@
             "state": "unmeasured",
             "reason": "fixture"
         },
-        "evidence": [
-            "thread"
-        ]
+        "evidence": ["thread"]
     },
     "runs": [
         {
@@ -75,9 +71,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:c1"
-            ]
+            "evidence": ["run:c1"]
         },
         {
             "id": "c2",
@@ -115,9 +109,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:c2"
-            ]
+            "evidence": ["run:c2"]
         },
         {
             "id": "c3",
@@ -155,9 +147,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:c3"
-            ]
+            "evidence": ["run:c3"]
         }
     ],
     "gates": {
@@ -173,9 +163,7 @@
             "at": "2030-04-01T08:00:00.000Z",
             "type": "task_created",
             "actor": "human",
-            "evidence": [
-                "run:c1"
-            ]
+            "evidence": ["run:c1"]
         },
         {
             "seq": 1,
@@ -185,9 +173,7 @@
             "at": "2030-04-01T09:00:00.000Z",
             "type": "review_comment",
             "actor": "human",
-            "evidence": [
-                "enrichment:pr/reviewComment#0"
-            ]
+            "evidence": ["enrichment:pr/reviewComment#0"]
         },
         {
             "seq": 2,
@@ -197,9 +183,7 @@
             "at": "2030-04-01T09:05:00.000Z",
             "type": "review_comment",
             "actor": "human",
-            "evidence": [
-                "enrichment:pr/reviewComment#1"
-            ]
+            "evidence": ["enrichment:pr/reviewComment#1"]
         },
         {
             "seq": 3,
@@ -209,9 +193,7 @@
             "at": "2030-04-01T11:00:00.000Z",
             "type": "follow_up",
             "actor": "human",
-            "evidence": [
-                "run:c2"
-            ]
+            "evidence": ["run:c2"]
         },
         {
             "seq": 4,
@@ -221,9 +203,7 @@
             "at": "2030-04-01T14:00:00.000Z",
             "type": "follow_up",
             "actor": "human",
-            "evidence": [
-                "run:c3"
-            ]
+            "evidence": ["run:c3"]
         }
     ],
     "questions": [],
@@ -235,9 +215,7 @@
                 "reason": "pr_review",
                 "since": "2030-04-01T09:00:00.000Z",
                 "endedReason": "approved",
-                "evidence": [
-                    "run:c1"
-                ]
+                "evidence": ["run:c1"]
             }
         ]
     },
