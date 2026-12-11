@@ -948,6 +948,9 @@ expect_contains 'the operator GitHub ids render as a comma list' \
 subscription="$(gh_render "${CLOUD_SETS[@]}" --set-string 'dashboard.cloudSubscriptionOrgIds=org-a\,org-b')"
 expect_contains 'the cloud subscription org ids render as a comma list' \
     "$(grep -A1 'name: CLOUD_SUBSCRIPTION_ORG_IDS$' <<<"$subscription")" 'value: "org-a,org-b"'
+providerhosts="$(gh_render "${CLOUD_SETS[@]}" --set-string 'dashboard.providerCheckAllowedHosts=gw-a.internal\,gw-b.internal')"
+expect_contains 'the provider check allowed hosts render as a comma list' \
+    "$(grep -A1 'name: PROVIDER_CHECK_ALLOWED_HOSTS$' <<<"$providerhosts")" 'value: "gw-a.internal,gw-b.internal"'
 # The request limits and the pool: each replica's three pools and migration connection split dashboard.dbConnections.
 limits="$(gh_render --set-string 'dashboard.limits.trustedProxies=10.0.0.0/8\,192.168.0.1' \
     --set dashboard.replicas=2 --set dashboard.dbConnections=80)"

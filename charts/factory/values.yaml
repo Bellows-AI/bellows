@@ -84,6 +84,8 @@ dashboard:
     # Comma-separated org ids that may use a Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN) under
     # deploymentMode cloud (docs/configuration.md); read at boot. Empty is none; self-hosted ignores it.
     cloudSubscriptionOrgIds: ''
+    # Comma-separated hostnames the cloud provider key check may call even when they resolve to a private address, such as an operator-run internal gateway (docs/configuration.md); read at boot. Empty is none; self-hosted ignores it.
+    providerCheckAllowedHosts: ''
     # The request limits (docs/limits.md), each counted per replica; empty takes the board's default
     # (600 and 3000 requests a minute per credential and per org, 16 MCP requests open per org, 60000 ms
     # per statement). trustedProxies: the addresses or CIDRs of the load balancer or ingress in front,
