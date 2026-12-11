@@ -1,0 +1,87 @@
+{
+    "version": 1,
+    "description": "Why a human had to step in on one task. Each intervention gets one or more causes, a kind, and a confidence.",
+    "causes": [
+        {
+            "code": "spec_ambiguous",
+            "definition": "The original request allowed more than one reasonable reading and the agent had to be told which.",
+            "rule": "Pick it when the answer or correction only chooses between readings the first message already permitted. If the message was clear and the person changed their mind, it is spec_changed."
+        },
+        {
+            "code": "spec_changed",
+            "definition": "The requirement itself changed or grew after the task started.",
+            "rule": "Pick it when the person states a new or different requirement that the first message did not contain and could not have implied."
+        },
+        {
+            "code": "missing_context",
+            "definition": "A fact the agent needed was not in the task, the repository or its docs: a convention, a decision, a location, a constraint.",
+            "rule": "Pick it when the human supplies knowledge the agent could not have found by reading the repository. If it was findable and the agent did not look, it is agent_reasoning."
+        },
+        {
+            "code": "environment",
+            "definition": "The platform, an executor or a gate failed for a reason outside the change: infrastructure loss, a slow or timed-out gate, a flaky or broken toolchain.",
+            "rule": "Pick it when the intervention only restarts or retries work that failed for infrastructure or gate-environment reasons and the change under test was not at fault."
+        },
+        {
+            "code": "missing_guardrail",
+            "definition": "A check that should have stopped the mistake did not exist or did not run: a lint rule, a test, a gate, a required step.",
+            "rule": "Pick it, usually beside an agent cause, when automation of reasonable cost would have caught the problem before the person did."
+        },
+        {
+            "code": "agent_reasoning",
+            "definition": "The agent reached a wrong conclusion or built the wrong thing from information it had.",
+            "rule": "Pick it when the correction names a wrong assumption, a misread requirement or a faulty design and the needed information was available."
+        },
+        {
+            "code": "agent_verification",
+            "definition": "The agent shipped work it did not adequately verify: missing tests, an unchecked edge case, an unrun check.",
+            "rule": "Pick it when the finding is something running or testing the change would have shown."
+        },
+        {
+            "code": "agent_scope",
+            "definition": "The agent did more or less than was asked: unrelated edits, a rewrite, a skipped part.",
+            "rule": "Pick it when the correction is to remove, revert or add work the request clearly bounded."
+        },
+        {
+            "code": "reviewer_preference",
+            "definition": "A matter of taste or style the repository does not state, and the work was otherwise acceptable.",
+            "rule": "Pick it when a different reviewer could reasonably have accepted the work as it was and no written rule is cited."
+        },
+        {
+            "code": "required_approval",
+            "definition": "The process required a person's sign-off and the work waited for it.",
+            "rule": "Pick it when the wait or action is a mandated approval point, not a response to a defect."
+        },
+        {
+            "code": "unknown",
+            "definition": "The evidence does not support any other cause.",
+            "rule": "Pick it alone when no cause can be cited. Never pair it with another cause, and never guess instead."
+        }
+    ],
+    "kind": {
+        "description": "Whether the intervention redirected work. Separate from the cause, and not a penalty by itself.",
+        "values": [
+            {
+                "value": "clarification",
+                "definition": "A healthy question answered before or early in the work, so nothing built was undone."
+            },
+            {
+                "value": "correction",
+                "definition": "The intervention undoes, redirects or adds to work that already exists."
+            },
+            {
+                "value": "none",
+                "definition": "Neither: a retry, a rerun, a stop with no stated reason or a required approval that changes no work."
+            }
+        ]
+    },
+    "confidence": {
+        "description": "How sure the judge is of one cause, a number in (0, 1]. Weighted totals sum it.",
+        "scale": [
+            { "value": 1, "meaning": "Stated outright in the evidence." },
+            { "value": 0.8, "meaning": "Clearly implied; one reasonable reading." },
+            { "value": 0.6, "meaning": "Likely, but another cause is plausible." },
+            { "value": 0.4, "meaning": "A weak guess; consider unknown." }
+        ]
+    }
+}

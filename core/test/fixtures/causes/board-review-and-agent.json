@@ -1,0 +1,251 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-c"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T20:00:00.000Z"
+        },
+        "evidence": ["run:c1"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "prState": {
+            "state": "measured",
+            "value": "open"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "evidence": ["thread"]
+    },
+    "runs": [
+        {
+            "id": "c1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:c1"]
+        },
+        {
+            "id": "c2",
+            "index": 1,
+            "kind": "follow_up",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T11:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T11:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:c2"]
+        },
+        {
+            "id": "c3",
+            "index": 2,
+            "kind": "follow_up",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T14:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T14:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:c3"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "the fixture carries no gate list"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "detail": {
+                "command": "Add the retry budget to the client."
+            },
+            "at": "2030-04-01T08:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "evidence": ["run:c1"]
+        },
+        {
+            "seq": 1,
+            "detail": {
+                "text": "This misses the null check, and no test covers the error path."
+            },
+            "at": "2030-04-01T09:00:00.000Z",
+            "type": "review_comment",
+            "actor": "human",
+            "evidence": ["enrichment:pr/reviewComment#0"]
+        },
+        {
+            "seq": 2,
+            "detail": {
+                "text": "Nit: please use early returns and camelCase here, I prefer that style."
+            },
+            "at": "2030-04-01T09:05:00.000Z",
+            "type": "review_comment",
+            "actor": "human",
+            "evidence": ["enrichment:pr/reviewComment#1"]
+        },
+        {
+            "seq": 3,
+            "detail": {
+                "command": "Revert the unrelated rewrite of the logging module; only the client was asked for."
+            },
+            "at": "2030-04-01T11:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "evidence": ["run:c2"]
+        },
+        {
+            "seq": 4,
+            "detail": {
+                "command": "The endpoint returns 500: you assumed the field is never null without checking, and nothing in CI runs the integration suite that would have caught it."
+            },
+            "at": "2030-04-01T14:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "evidence": ["run:c3"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": [
+            {
+                "reason": "pr_review",
+                "since": "2030-04-01T09:00:00.000Z",
+                "endedReason": "approved",
+                "evidence": ["run:c1"]
+            }
+        ]
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "agentTurns": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

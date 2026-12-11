@@ -1,0 +1,172 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-d"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T20:00:00.000Z"
+        },
+        "evidence": ["line:1"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "evidence": ["thread"]
+    },
+    "runs": [
+        {
+            "id": "sess-d",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "unknown",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T09:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T09:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "unmeasured",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["line:1-15"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "the fixture carries no gate list"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "detail": {
+                "newCommit": true,
+                "message": "Wire up the new settings loader."
+            },
+            "at": "2030-04-01T09:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "evidence": ["line:1"]
+        },
+        {
+            "seq": 1,
+            "detail": {},
+            "at": "2030-04-01T09:01:00.000Z",
+            "type": "question_asked",
+            "actor": "agent",
+            "evidence": ["line:4"]
+        },
+        {
+            "seq": 2,
+            "detail": {},
+            "at": "2030-04-01T09:30:00.000Z",
+            "type": "question_answered",
+            "actor": "human",
+            "evidence": ["line:5"]
+        },
+        {
+            "seq": 3,
+            "detail": {},
+            "at": "2030-04-01T09:31:00.000Z",
+            "type": "commit",
+            "actor": "agent",
+            "evidence": ["line:6"]
+        },
+        {
+            "seq": 4,
+            "detail": {
+                "newCommit": false,
+                "message": "Please also handle an empty settings file."
+            },
+            "at": "2030-04-01T10:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "evidence": ["line:10"]
+        },
+        {
+            "seq": 5,
+            "detail": {},
+            "at": "2030-04-01T10:06:00.000Z",
+            "type": "stop",
+            "actor": "human",
+            "evidence": ["line:15"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no workflow approval points"
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "agentTurns": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

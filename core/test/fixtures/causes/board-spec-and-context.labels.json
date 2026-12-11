@@ -1,0 +1,36 @@
+{
+    "schemaVersion": 1,
+    "taxonomyVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-a"
+    },
+    "judge": {
+        "kind": "human",
+        "id": "hand-labels"
+    },
+    "labels": [
+        {
+            "intervention": "follow_up@run:a2",
+            "causes": [
+                {
+                    "code": "spec_changed",
+                    "confidence": 0.9,
+                    "evidence": ["event:2"]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "follow_up@run:a3",
+            "causes": [
+                {
+                    "code": "missing_context",
+                    "confidence": 0.8,
+                    "evidence": ["event:4"]
+                }
+            ],
+            "kind": "correction"
+        }
+    ]
+}
