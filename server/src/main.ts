@@ -258,6 +258,9 @@ const orgLog = logger('org');
 const recheckable = ({ ids, providers }: ProviderRegistry): string[] =>
     ids.filter((id) => providers(id)?.accessibleResources);
 
+const providerKeysFor = ({ deploymentMode, providerCheckAllowedHosts }: AppConfig) =>
+    createProviderKeys({ deploymentMode, allowedHosts: providerCheckAllowedHosts });
+
 const providerRegistry = ({ callbackOrigin, jira, linear }: AppConfig['integrations']): ProviderRegistry =>
     combineRegistrations([jiraProvider(jira, callbackOrigin), linearProvider(linear, callbackOrigin)]);
 
@@ -426,10 +429,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         commercePlanWriter: commercePlanWriter({ sql, ready }),
         identity,
         appSlug: config.github.mode === 'app' ? createAppSlugProvider({ github: config.github }).slug : undefined,
-        providerKeys: createProviderKeys({
-            deploymentMode: config.deploymentMode,
-            allowedHosts: config.providerCheckAllowedHosts,
-        }),
+        providerKeys: providerKeysFor(config),
         metrics,
         loggerInstance: root,
     });
