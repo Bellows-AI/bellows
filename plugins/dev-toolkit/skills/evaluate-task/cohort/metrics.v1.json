@@ -48,7 +48,7 @@
             "numerator": "minutes of human active time per task",
             "denominator": "in-scope tasks",
             "exclusions": "as delivery_rate",
-            "missingness": "unmeasured on the board today: no document field carries it; filled by per-event human dwell or message-to-reply intervals from the board UI or a local transcript",
+            "missingness": "unmeasured in every source today: no document field carries it; filled by per-event human dwell or message-to-reply intervals from a task UI or a local transcript",
             "window": "by finish",
             "strata": "manifest strata key",
             "uncertainty": "bootstrap of the mean and median once measured"
@@ -70,7 +70,7 @@
             "numerator": "sum of cost.tokens (input, output, cacheRead, cacheCreation) over all in-scope tasks, failed and abandoned included",
             "denominator": "delivered tasks among those",
             "exclusions": "as delivery_rate",
-            "missingness": "a task with tokens or delivery unmeasured is left out of both sums (the board carries no tokens)",
+            "missingness": "a task with tokens or delivery unmeasured is left out of both sums (a board source carries no tokens)",
             "window": "by finish",
             "strata": "manifest strata key",
             "uncertainty": "bootstrap of tasks, fixed seed, 95% percentile interval"

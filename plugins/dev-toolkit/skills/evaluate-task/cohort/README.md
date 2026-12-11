@@ -32,7 +32,7 @@ without `.json` when null (local). The evidence document carries none of these, 
 - Missing is never 0: a task whose input is unmeasured leaves that metric's denominator and is counted in `unmeasured`.
 - Correction: a `follow_up` or `rerun` run, or a `retry` with a new commit. A gate-only retry, a resumption after an infrastructure failure and a question are not.
 - Human touch: a non-first run, a question answer, a `stop` or `review_comment` by a human. The merge is not.
-- Cost: all in-scope tasks, failed and abandoned included, over delivered; wall clock and tokens, no money (the board has none).
+- Cost: all in-scope tasks, failed and abandoned included, over delivered; wall clock and tokens, no money (the evidence has none).
 - Human touch time and delivered per engineering hour are unmeasured: no document field carries human active time.
 - Escaped defects need `{defectsVersion:1, observedThrough, observationDays, defects:[{id, fixesTask}]}`; without it, unmeasured.
 - Intervals: Wilson (z 1.96) for rates; percentile bootstrap, seed and resamples fixed in `metrics.v1.json`, for means, medians, ratios.
