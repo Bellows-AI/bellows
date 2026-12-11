@@ -296,6 +296,10 @@ describe('evaluate-task evidence extractor', () => {
         expect(doc.events.filter((e: { type: string }) => e.type === 'turn_finished')).toEqual([]);
         expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
         expect(doc.runs[0].wallClockMs.reason).toMatch(/dated after/);
+        // The run-end boundary is the same entry: invalid, so no end, no task end, and no stop reason.
+        expect(doc.runs[0].finishedAt.state).toBe('unmeasured');
+        expect(doc.task.endedAt.state).toBe('unmeasured');
+        expect(doc.runs[0].stopReason).toBe('unknown');
     });
 
     it('a malformed usage counter leaves tokens unmeasured, and an absent cache counter is none', () => {

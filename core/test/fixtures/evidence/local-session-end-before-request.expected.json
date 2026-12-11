@@ -10,8 +10,8 @@
             "value": "2030-05-17T10:00:00.000Z"
         },
         "endedAt": {
-            "state": "measured",
-            "value": "2030-05-17T09:59:00.000Z"
+            "state": "unmeasured",
+            "reason": "the transcript holds no agent entry dated after its first entry"
         },
         "evidence": ["line:1-2"]
     },
@@ -54,8 +54,8 @@
                 "value": "2030-05-17T10:00:00.000Z"
             },
             "finishedAt": {
-                "state": "measured",
-                "value": "2030-05-17T09:59:00.000Z"
+                "state": "unmeasured",
+                "reason": "the transcript holds no agent entry dated after its first entry"
             },
             "wallClockMs": {
                 "state": "unmeasured",
@@ -75,7 +75,7 @@
                 "cause": null,
                 "gate": null
             },
-            "stopReason": "finished",
+            "stopReason": "unknown",
             "newCommit": {
                 "state": "measured",
                 "value": false
@@ -143,11 +143,13 @@
     },
     "completeness": {
         "unmeasured": [
+            "task.endedAt",
             "delivery.prUrl",
             "delivery.prState",
             "delivery.mergedAt",
             "delivery.mergedBy",
             "delivery.outsideRunCommits",
+            "runs[0].finishedAt",
             "runs[0].wallClockMs",
             "runs[0].setupMs",
             "gates",

@@ -460,16 +460,23 @@ const isAgentEntry = (entry) =>
 // Every boundary of a local session comes from these: the agent's own entries, never a meta or notification
 // entry, never one that is not later than the instant it bounds, never one past the next person message.
 
+// `since` is required: a boundary with no instant to be later than cannot be checked, so a call without one throws.
+const requireSince = (since) => {
+    if (!text(since)) throw new Error('an agent-entry boundary needs the instant it must not precede');
+};
+
 /** The first agent entry of `kept` strictly after `line` and before `limit`, if it is not earlier than `since`; else null. */
 const nextAgentEntry = (kept, line, limit, since) => {
+    requireSince(since);
     const next = kept.find((k) => k.line > line && k.line < limit && isAgentEntry(k.entry));
     return next && ms(since, next.entry.timestamp) !== null ? next : null;
 };
 
-/** The last agent entry of `kept` strictly between two lines, if it is not earlier than `since` (when given); else null. */
-const lastAgentEntry = (kept, after = 0, before = Number.POSITIVE_INFINITY, since = null) => {
+/** The last agent entry of `kept` strictly after `after` and before `before`, if it is not earlier than `since`; else null. */
+const lastAgentEntry = (kept, after, before, since) => {
+    requireSince(since);
     const last = kept.findLast((k) => k.line > after && k.line < before && isAgentEntry(k.entry));
-    return last && (since === null || ms(since, last.entry.timestamp) !== null) ? last : null;
+    return last && ms(since, last.entry.timestamp) !== null ? last : null;
 };
 
 export function extractLocal(lines, verifyCommands = []) {
@@ -543,7 +550,7 @@ export function extractLocal(lines, verifyCommands = []) {
         const next = people[i + 1];
         // The agent's turn ends at its last message or tool result before the next person message. A meta
         // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
-        const end = lastAgentEntry(kept, p.line, next?.line, p.entry.timestamp);
+        const end = lastAgentEntry(kept, p.line, next?.line ?? Number.POSITIVE_INFINITY, p.entry.timestamp);
         if (!end) workedWhy = 'a request has no agent entry dated after it';
         else {
             const span = ms(p.entry.timestamp, end.entry.timestamp);
@@ -606,13 +613,15 @@ export function extractLocal(lines, verifyCommands = []) {
     const total = (key) => [...seen.values()].reduce((sum, u) => sum + (num(u[key]) ?? 0), 0);
     const turns = new Set(kept.filter(({ entry }) => entry.type === 'assistant' && entry.isApiErrorMessage !== true && text(entry.message?.id)).map(({ entry }) => entry.message.id));
 
-    const lastAgent = lastAgentEntry(kept);
+    // The run ends at the agent's last entry, which must not precede the task's first entry.
+    const lastAgent = lastAgentEntry(kept, 0, Number.POSITIVE_INFINITY, first.entry.timestamp);
     const lastEntry = lastAgent?.entry;
     const endedOnError = lastEntry?.isApiErrorMessage === true;
     // A request the agent never answered means it did not finish, whatever its last entry says.
     const unanswered = lastAgent !== null && people.some((p) => p.line > lastAgent.line);
     let stopReason = STOP.unknown;
-    if (endedOnError) stopReason = STOP.infrastructure;
+    if (lastAgent === null) stopReason = STOP.unknown;
+    else if (endedOnError) stopReason = STOP.infrastructure;
     else if (lastEntry?.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
     else if (!unanswered && lastEntry?.type === 'assistant' && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
@@ -626,7 +635,7 @@ export function extractLocal(lines, verifyCommands = []) {
         status: 'unknown',
         createdAt: known(first.entry.timestamp),
         startedAt: known(first.entry.timestamp),
-        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no entry of the agent'),
+        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no agent entry dated after its first entry'),
         wallClockMs: wall,
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),
