@@ -23,6 +23,7 @@ Manage them on **Settings → Providers and executors**, where each provider is 
 
 - **Add provider.** A three-step wizard: pick the provider, then the key, who can use it (**Only me**, or **Everyone in the organization** for admins), a name and, where one fits, an endpoint, then the executor that runs on it. Bellows checks the key and shows how many models it offers; **Create** waits for a working key. The dialog can also create an executor on the new provider and make it your default.
 - **Edit.** Rename it or change its endpoint. The key shows as **Key stored** and is never touched here.
+- **Endpoint for LiteLLM and Anthropic.** Type the endpoint with or without a trailing `/v1`: Bellows gives Claude Code the form without it and OpenCode the form with it, so one connection runs both executors.
 - **Replace key.** Check and save a new key. A task already running keeps the key it started with.
 - **Show models.** Reads the provider's live models, inline in its card. An empty list, a provider that does not list models, and a failed read are shown differently.
 - **Remove.** Asks first. Refused while an executor still runs on the provider; the message names the executors, and you move or remove them first.
