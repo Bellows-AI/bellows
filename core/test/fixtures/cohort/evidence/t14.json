@@ -1,151 +1,141 @@
 {
-  "schemaVersion": 1,
-  "source": {
-    "kind": "board",
-    "id": "task-t14"
-  },
-  "task": {
-    "startedAt": {
-      "state": "measured",
-      "value": "2030-01-15T09:00:00.000Z"
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-t14"
     },
-    "endedAt": {
-      "state": "measured",
-      "value": "2030-01-15T12:00:00.000Z"
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-01-15T09:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-01-15T12:00:00.000Z"
+        },
+        "evidence": ["run:t14-r0"]
     },
-    "evidence": [
-      "run:t14-r0"
-    ]
-  },
-  "delivery": {
-    "prUrl": {
-      "state": "measured",
-      "value": "https://example.com/example-org/example-repo/pull/14"
+    "delivery": {
+        "prUrl": {
+            "state": "measured",
+            "value": "https://example.com/example-org/example-repo/pull/14"
+        },
+        "prState": {
+            "state": "measured",
+            "value": "merged"
+        },
+        "mergedAt": {
+            "state": "measured",
+            "value": "2030-01-15T13:00:00.000Z"
+        },
+        "mergedBy": {
+            "state": "measured",
+            "value": "human"
+        },
+        "evidence": ["run:t14-r0"]
     },
-    "prState": {
-      "state": "measured",
-      "value": "merged"
+    "runs": [
+        {
+            "id": "t14-r0",
+            "index": 0,
+            "kind": "first",
+            "actor": "automation",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-01-15T09:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-01-15T09:05:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 300000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:t14-r0"]
+        }
+    ],
+    "gates": {
+        "state": "measured",
+        "value": []
     },
-    "mergedAt": {
-      "state": "measured",
-      "value": "2030-01-15T13:00:00.000Z"
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-01-15T09:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {},
+            "evidence": ["run:t14-r0"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-01-15T09:05:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "detail": {
+                "status": "succeeded"
+            },
+            "evidence": ["run:t14-r0"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "no workflow"
     },
-    "mergedBy": {
-      "state": "measured",
-      "value": "human"
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 10800000
+        },
+        "setupMs": {
+            "state": "measured",
+            "value": 60000
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 10
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 5000,
+                "output": 2500,
+                "cacheRead": 10000,
+                "cacheCreation": 1250
+            }
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        }
     },
-    "evidence": [
-      "run:t14-r0"
-    ]
-  },
-  "runs": [
-    {
-      "id": "t14-r0",
-      "index": 0,
-      "kind": "first",
-      "actor": "automation",
-      "status": "succeeded",
-      "startedAt": {
-        "state": "measured",
-        "value": "2030-01-15T09:00:00.000Z"
-      },
-      "finishedAt": {
-        "state": "measured",
-        "value": "2030-01-15T09:05:00.000Z"
-      },
-      "wallClockMs": {
-        "state": "measured",
-        "value": 300000
-      },
-      "setupMs": {
-        "state": "measured",
-        "value": 60000
-      },
-      "agentTurns": {
-        "state": "measured",
-        "value": 10
-      },
-      "failure": {
-        "class": "none",
-        "kind": null,
-        "cause": null,
-        "gate": null
-      },
-      "newCommit": {
-        "state": "measured",
-        "value": true
-      },
-      "evidence": [
-        "run:t14-r0"
-      ]
+    "completeness": {
+        "unmeasured": []
     }
-  ],
-  "gates": {
-    "state": "measured",
-    "value": []
-  },
-  "events": [
-    {
-      "seq": 0,
-      "at": "2030-01-15T09:00:00.000Z",
-      "type": "task_created",
-      "actor": "human",
-      "detail": {},
-      "evidence": [
-        "run:t14-r0"
-      ]
-    },
-    {
-      "seq": 1,
-      "at": "2030-01-15T09:05:00.000Z",
-      "type": "run_finished",
-      "actor": "system",
-      "detail": {
-        "status": "succeeded"
-      },
-      "evidence": [
-        "run:t14-r0"
-      ]
-    }
-  ],
-  "questions": [],
-  "interruptions": [],
-  "approvals": {
-    "state": "unmeasured",
-    "reason": "no workflow"
-  },
-  "cost": {
-    "wallClockMs": {
-      "state": "measured",
-      "value": 10800000
-    },
-    "setupMs": {
-      "state": "measured",
-      "value": 60000
-    },
-    "gateMs": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    },
-    "agentTurns": {
-      "state": "measured",
-      "value": 10
-    },
-    "tokens": {
-      "state": "measured",
-      "value": {
-        "input": 5000,
-        "output": 2500,
-        "cacheRead": 10000,
-        "cacheCreation": 1250
-      }
-    },
-    "gateMsLowerBound": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    }
-  },
-  "completeness": {
-    "unmeasured": []
-  }
 }

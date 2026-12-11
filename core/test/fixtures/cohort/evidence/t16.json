@@ -1,151 +1,141 @@
 {
-  "schemaVersion": 1,
-  "source": {
-    "kind": "local",
-    "id": null
-  },
-  "task": {
-    "startedAt": {
-      "state": "measured",
-      "value": "2030-01-17T09:00:00.000Z"
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": null
     },
-    "endedAt": {
-      "state": "measured",
-      "value": "2030-01-17T10:10:00.000Z"
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-01-17T09:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-01-17T10:10:00.000Z"
+        },
+        "evidence": ["run:t16-r0"]
     },
-    "evidence": [
-      "run:t16-r0"
-    ]
-  },
-  "delivery": {
-    "prUrl": {
-      "state": "unmeasured",
-      "reason": "a transcript has no PR"
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "a transcript has no PR"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "a transcript has no PR"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "a transcript has no PR"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "a transcript has no PR"
+        },
+        "evidence": ["line:1"]
     },
-    "prState": {
-      "state": "unmeasured",
-      "reason": "a transcript has no PR"
-    },
-    "mergedAt": {
-      "state": "unmeasured",
-      "reason": "a transcript has no PR"
-    },
-    "mergedBy": {
-      "state": "unmeasured",
-      "reason": "a transcript has no PR"
-    },
-    "evidence": [
-      "line:1"
-    ]
-  },
-  "runs": [
-    {
-      "id": "t16-r0",
-      "index": 0,
-      "kind": "first",
-      "actor": "human",
-      "status": "succeeded",
-      "startedAt": {
-        "state": "measured",
-        "value": "2030-01-17T09:00:00.000Z"
-      },
-      "finishedAt": {
-        "state": "measured",
-        "value": "2030-01-17T09:05:00.000Z"
-      },
-      "wallClockMs": {
+    "runs": [
+        {
+            "id": "t16-r0",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-01-17T09:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-01-17T09:05:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "unmeasured",
+                "reason": "no run clock in a transcript"
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "no setup in a transcript"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:t16-r0"]
+        }
+    ],
+    "gates": {
         "state": "unmeasured",
-        "reason": "no run clock in a transcript"
-      },
-      "setupMs": {
+        "reason": "a transcript has no gates"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-01-17T09:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {},
+            "evidence": ["run:t16-r0"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-01-17T09:05:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "detail": {
+                "status": "succeeded"
+            },
+            "evidence": ["run:t16-r0"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
         "state": "unmeasured",
-        "reason": "no setup in a transcript"
-      },
-      "agentTurns": {
-        "state": "measured",
-        "value": 10
-      },
-      "failure": {
-        "class": "none",
-        "kind": null,
-        "cause": null,
-        "gate": null
-      },
-      "newCommit": {
-        "state": "measured",
-        "value": true
-      },
-      "evidence": [
-        "run:t16-r0"
-      ]
+        "reason": "no workflow"
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 4200000
+        },
+        "setupMs": {
+            "state": "measured",
+            "value": 60000
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 10
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 7000,
+                "output": 3500,
+                "cacheRead": 14000,
+                "cacheCreation": 1750
+            }
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
     }
-  ],
-  "gates": {
-    "state": "unmeasured",
-    "reason": "a transcript has no gates"
-  },
-  "events": [
-    {
-      "seq": 0,
-      "at": "2030-01-17T09:00:00.000Z",
-      "type": "task_created",
-      "actor": "human",
-      "detail": {},
-      "evidence": [
-        "run:t16-r0"
-      ]
-    },
-    {
-      "seq": 1,
-      "at": "2030-01-17T09:05:00.000Z",
-      "type": "run_finished",
-      "actor": "system",
-      "detail": {
-        "status": "succeeded"
-      },
-      "evidence": [
-        "run:t16-r0"
-      ]
-    }
-  ],
-  "questions": [],
-  "interruptions": [],
-  "approvals": {
-    "state": "unmeasured",
-    "reason": "no workflow"
-  },
-  "cost": {
-    "wallClockMs": {
-      "state": "measured",
-      "value": 4200000
-    },
-    "setupMs": {
-      "state": "measured",
-      "value": 60000
-    },
-    "gateMs": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    },
-    "agentTurns": {
-      "state": "measured",
-      "value": 10
-    },
-    "tokens": {
-      "state": "measured",
-      "value": {
-        "input": 7000,
-        "output": 3500,
-        "cacheRead": 14000,
-        "cacheCreation": 1750
-      }
-    },
-    "gateMsLowerBound": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    }
-  },
-  "completeness": {
-    "unmeasured": []
-  }
 }

@@ -1,256 +1,238 @@
 {
-  "schemaVersion": 1,
-  "source": {
-    "kind": "board",
-    "id": "task-t12"
-  },
-  "task": {
-    "startedAt": {
-      "state": "measured",
-      "value": "2030-01-13T09:00:00.000Z"
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-t12"
     },
-    "endedAt": {
-      "state": "measured",
-      "value": "2030-01-13T14:00:00.000Z"
-    },
-    "evidence": [
-      "run:t12-r0"
-    ]
-  },
-  "delivery": {
-    "prUrl": {
-      "state": "measured",
-      "value": "https://example.com/example-org/example-repo/pull/12"
-    },
-    "prState": {
-      "state": "measured",
-      "value": "merged"
-    },
-    "mergedAt": {
-      "state": "measured",
-      "value": "2030-01-13T15:00:00.000Z"
-    },
-    "mergedBy": {
-      "state": "measured",
-      "value": "human"
-    },
-    "evidence": [
-      "run:t12-r0"
-    ]
-  },
-  "runs": [
-    {
-      "id": "t12-r0",
-      "index": 0,
-      "kind": "first",
-      "actor": "human",
-      "status": "failed",
-      "startedAt": {
-        "state": "measured",
-        "value": "2030-01-13T09:00:00.000Z"
-      },
-      "finishedAt": {
-        "state": "measured",
-        "value": "2030-01-13T09:05:00.000Z"
-      },
-      "wallClockMs": {
-        "state": "measured",
-        "value": 300000
-      },
-      "setupMs": {
-        "state": "measured",
-        "value": 60000
-      },
-      "agentTurns": {
-        "state": "measured",
-        "value": 10
-      },
-      "failure": {
-        "class": "gate",
-        "kind": "gate",
-        "cause": null,
-        "gate": "test"
-      },
-      "newCommit": {
-        "state": "measured",
-        "value": true
-      },
-      "evidence": [
-        "run:t12-r0"
-      ]
-    },
-    {
-      "id": "t12-r1",
-      "index": 1,
-      "kind": "retry",
-      "actor": "human",
-      "status": "succeeded",
-      "startedAt": {
-        "state": "measured",
-        "value": "2030-01-13T09:10:00.000Z"
-      },
-      "finishedAt": {
-        "state": "measured",
-        "value": "2030-01-13T09:15:00.000Z"
-      },
-      "wallClockMs": {
-        "state": "measured",
-        "value": 300000
-      },
-      "setupMs": {
-        "state": "measured",
-        "value": 60000
-      },
-      "agentTurns": {
-        "state": "measured",
-        "value": 10
-      },
-      "failure": {
-        "class": "none",
-        "kind": null,
-        "cause": null,
-        "gate": null
-      },
-      "newCommit": {
-        "state": "measured",
-        "value": true
-      },
-      "evidence": [
-        "run:t12-r1"
-      ]
-    }
-  ],
-  "gates": {
-    "state": "measured",
-    "value": [
-      {
-        "run": "t12-r0",
-        "name": "test",
-        "attempt": 1,
-        "status": "failed",
+    "task": {
         "startedAt": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+            "state": "measured",
+            "value": "2030-01-13T09:00:00.000Z"
         },
-        "finishedAt": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-01-13T14:00:00.000Z"
         },
-        "durationMs": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        "evidence": ["run:t12-r0"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "measured",
+            "value": "https://example.com/example-org/example-repo/pull/12"
         },
-        "timeoutMs": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        "prState": {
+            "state": "measured",
+            "value": "merged"
         },
-        "timedOut": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        "mergedAt": {
+            "state": "measured",
+            "value": "2030-01-13T15:00:00.000Z"
         },
-        "exitCode": {
-          "state": "measured",
-          "value": 1
+        "mergedBy": {
+            "state": "measured",
+            "value": "human"
         },
-        "failedTests": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        "evidence": ["run:t12-r0"]
+    },
+    "runs": [
+        {
+            "id": "t12-r0",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "failed",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-01-13T09:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-01-13T09:05:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 300000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "gate",
+                "kind": "gate",
+                "cause": null,
+                "gate": "test"
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:t12-r0"]
         },
-        "reused": false,
-        "evidence": [
-          "run:t12-r0/gate:test#1"
-        ],
-        "durationLowerBoundMs": {
-          "state": "unmeasured",
-          "reason": "no stamp"
+        {
+            "id": "t12-r1",
+            "index": 1,
+            "kind": "retry",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-01-13T09:10:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-01-13T09:15:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 300000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:t12-r1"]
         }
-      }
-    ]
-  },
-  "events": [
-    {
-      "seq": 0,
-      "at": "2030-01-13T09:00:00.000Z",
-      "type": "task_created",
-      "actor": "human",
-      "detail": {},
-      "evidence": [
-        "run:t12-r0"
-      ]
+    ],
+    "gates": {
+        "state": "measured",
+        "value": [
+            {
+                "run": "t12-r0",
+                "name": "test",
+                "attempt": 1,
+                "status": "failed",
+                "startedAt": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "finishedAt": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "durationMs": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "timeoutMs": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "timedOut": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "exitCode": {
+                    "state": "measured",
+                    "value": 1
+                },
+                "failedTests": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                },
+                "reused": false,
+                "evidence": ["run:t12-r0/gate:test#1"],
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "no stamp"
+                }
+            }
+        ]
     },
-    {
-      "seq": 1,
-      "at": "2030-01-13T09:05:00.000Z",
-      "type": "run_finished",
-      "actor": "system",
-      "detail": {
-        "status": "failed"
-      },
-      "evidence": [
-        "run:t12-r0"
-      ]
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-01-13T09:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {},
+            "evidence": ["run:t12-r0"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-01-13T09:05:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "detail": {
+                "status": "failed"
+            },
+            "evidence": ["run:t12-r0"]
+        },
+        {
+            "seq": 2,
+            "at": "2030-01-13T09:10:00.000Z",
+            "type": "retry",
+            "actor": "human",
+            "detail": {},
+            "evidence": ["run:t12-r0"]
+        },
+        {
+            "seq": 3,
+            "at": "2030-01-13T09:15:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "detail": {
+                "status": "succeeded"
+            },
+            "evidence": ["run:t12-r0"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "no workflow"
     },
-    {
-      "seq": 2,
-      "at": "2030-01-13T09:10:00.000Z",
-      "type": "retry",
-      "actor": "human",
-      "detail": {},
-      "evidence": [
-        "run:t12-r0"
-      ]
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 18000000
+        },
+        "setupMs": {
+            "state": "measured",
+            "value": 60000
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 20
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 6000,
+                "output": 3000,
+                "cacheRead": 12000,
+                "cacheCreation": 1500
+            }
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "no gate stamps"
+        }
     },
-    {
-      "seq": 3,
-      "at": "2030-01-13T09:15:00.000Z",
-      "type": "run_finished",
-      "actor": "system",
-      "detail": {
-        "status": "succeeded"
-      },
-      "evidence": [
-        "run:t12-r0"
-      ]
+    "completeness": {
+        "unmeasured": []
     }
-  ],
-  "questions": [],
-  "interruptions": [],
-  "approvals": {
-    "state": "unmeasured",
-    "reason": "no workflow"
-  },
-  "cost": {
-    "wallClockMs": {
-      "state": "measured",
-      "value": 18000000
-    },
-    "setupMs": {
-      "state": "measured",
-      "value": 60000
-    },
-    "gateMs": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    },
-    "agentTurns": {
-      "state": "measured",
-      "value": 20
-    },
-    "tokens": {
-      "state": "measured",
-      "value": {
-        "input": 6000,
-        "output": 3000,
-        "cacheRead": 12000,
-        "cacheCreation": 1500
-      }
-    },
-    "gateMsLowerBound": {
-      "state": "unmeasured",
-      "reason": "no gate stamps"
-    }
-  },
-  "completeness": {
-    "unmeasured": []
-  }
 }

@@ -76,4 +76,3 @@ In scope 9 of 10. Excluded: kind_spike 1.
 | escaped_defects | 0 | 9 | – | – | unmeasured |
 | autonomous_throughput | 9 | 0 | 0.0968 | [0, 0.1935] | ok |
 | delivered_per_engineering_hour | 0 | 9 | – | – | unmeasured |
-

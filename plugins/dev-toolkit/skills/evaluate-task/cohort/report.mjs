@@ -385,7 +385,7 @@ export const renderMarkdown = (r) => {
         }
         out.push('');
     }
-    return out.join('\n');
+    return `${out.join('\n').trimEnd()}\n`;
 };
 
 const USAGE = 'usage: report.mjs <evidence-dir> [--manifest file] [--defects file] [--format md|json] [--min-n N]';
@@ -412,7 +412,7 @@ export const main = (argv) => {
             defects: args.defects ? readJson(args.defects) : null,
             minN: args.minN,
         });
-        const stdout = args.format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : `${renderMarkdown(report)}\n`;
+        const stdout = args.format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : renderMarkdown(report);
         return { code: 0, stdout, stderr: '' };
     } catch (e) {
         return { code: 2, stdout: '', stderr: `report.mjs: ${e.code ?? e.message}\n` };

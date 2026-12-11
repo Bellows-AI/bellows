@@ -94,7 +94,10 @@ describe('cohort accounting', () => {
     });
 
     it('a window by task start selects on the start stamp', () => {
-        const m = { ...manifest(), window: { by: 'start', from: '2030-01-01T00:00:00.000Z', to: '2030-01-10T00:00:00.000Z' } };
+        const m = {
+            ...manifest(),
+            window: { by: 'start', from: '2030-01-01T00:00:00.000Z', to: '2030-01-10T00:00:00.000Z' },
+        };
         expect(build({ manifest: m }).cohort.inCohort).toBe(8);
     });
 
@@ -208,7 +211,15 @@ describe('the report', () => {
         const ids = defs.metrics.map((d: { id: string }) => d.id);
         expect(ids).toEqual(Object.keys(row(build(), 'overall').metrics));
         for (const d of defs.metrics) {
-            for (const f of ['numerator', 'denominator', 'exclusions', 'missingness', 'window', 'strata', 'uncertainty']) {
+            for (const f of [
+                'numerator',
+                'denominator',
+                'exclusions',
+                'missingness',
+                'window',
+                'strata',
+                'uncertainty',
+            ]) {
                 expect(d[f], `${d.id}.${f}`).toEqual(expect.any(String));
             }
         }
