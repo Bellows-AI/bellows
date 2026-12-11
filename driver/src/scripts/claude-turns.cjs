@@ -53,6 +53,7 @@ const blockedOf = (text) => {
 const AUTH_STATUS = /\bAPI Error:?\s*(401|403)\b/;
 const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key/i;
 // A 403 about a model outside the key's allowlist says nothing about the key itself.
+const HTTP_FORBIDDEN = 403;
 const MODEL_NOT_ALLOWED = /is not available for this API key/i;
 /** @param {string} text */
 const refusalMessage = (text) => {
@@ -74,7 +75,7 @@ const authRefusalOf = (entry, text) => {
     if (entry.isApiErrorMessage !== true) return null;
     const status = AUTH_STATUS.exec(text);
     if (status) {
-        if (Number(status[1]) === 403 && MODEL_NOT_ALLOWED.test(text)) return null;
+        if (Number(status[1]) === HTTP_FORBIDDEN && MODEL_NOT_ALLOWED.test(text)) return null;
         return { status: Number(status[1]), message: refusalMessage(text) };
     }
     if (entry.error === 'authentication_failed' || INVALID_KEY.test(text)) {

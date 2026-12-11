@@ -73,7 +73,10 @@ describe('the opencode auth-refusal marker', () => {
         expect(
             markerFor([
                 BOOT('r1', '/workspace'),
-                ERROR('r1', 'AI_APICallError: HTTP 403 permission_error: The requested model is not available for this API key'),
+                ERROR(
+                    'r1',
+                    'AI_APICallError: HTTP 403 permission_error: The requested model is not available for this API key'
+                ),
             ])
         ).toBe('');
     });
