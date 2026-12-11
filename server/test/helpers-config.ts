@@ -57,6 +57,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         batches: { enabled: false },
         deploymentMode: 'self-hosted',
         cloudSubscriptionOrgIds: new Set(),
+        providerCheckAllowedHosts: new Set(),
         operatorGithubIds: [],
         driverCredentialBootstrap: null,
         ...overrides,
