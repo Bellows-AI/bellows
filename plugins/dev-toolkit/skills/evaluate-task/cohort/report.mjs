@@ -232,7 +232,8 @@ const stratumMetrics = (tasks, ctx) => {
         const known = tasks.filter((t) => t.facts.delivered !== null);
         const usable = known.filter((t) => t.facts[field] !== null);
         const pairs = usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered }));
-        if (usable.length === known.length) return ratio(pairs, inScope - usable.length, minN, boot);
+        // Complete means every in-scope task, whatever its delivery, has the cost measured.
+        if (tasks.every((t) => t.facts[field] !== null)) return ratio(pairs, inScope - usable.length, minN, boot);
         // A task with unmeasured cost may have cost anything: no value, only a labelled floor.
         return {
             status: 'unmeasured',
@@ -333,7 +334,7 @@ const variantRows = (tasks, by, minN) => {
         const st = status(known.length, mine.length - known.length, minN);
         const usable = known.filter((t) => t.facts.usd !== null);
         const usableDelivered = usable.filter((t) => t.facts.delivered).length;
-        const complete = usable.length === known.length;
+        const complete = mine.every((t) => t.facts.usd !== null);
         let usdStatus = complete ? status(usable.length, mine.length - usable.length, minN) : 'unmeasured';
         if (usdStatus === 'ok' && usableDelivered === 0) usdStatus = 'no_delivered';
         return {
@@ -344,7 +345,7 @@ const variantRows = (tasks, by, minN) => {
             deliveryRate: st === 'ok' ? r4(delivered / known.length) : null,
             usdStatus,
             usdMeasured: usable.length,
-            usdUnmeasured: known.length - usable.length,
+            usdUnmeasured: mine.filter((t) => t.facts.usd === null).length,
             usdPerDelivered: usdStatus === 'ok' ? r4(usable.reduce((a, t) => a + t.facts.usd, 0) / usableDelivered) : null,
             usdLowerBoundPerDelivered: complete ? null : costFloor(known, 'usd'),
             pareto: null,

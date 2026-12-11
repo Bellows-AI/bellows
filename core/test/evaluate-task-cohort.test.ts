@@ -186,12 +186,24 @@ describe('metric denominators', () => {
 /** Minimal synthetic evidence documents: just the fields the report reads. */
 const unm = { state: 'unmeasured', reason: 'synthetic' };
 const meas = (value: unknown) => ({ state: 'measured', value });
-type Spec = { id: string; bucket?: string; merged?: boolean; human?: boolean; usd?: number | null; model?: string };
+type Spec = {
+    id: string;
+    bucket?: string;
+    merged?: boolean;
+    human?: boolean;
+    usd?: number | null;
+    model?: string;
+    /** Wall clock and tokens: a number is measured, absent is unmeasured. */
+    wall?: number;
+    tokens?: number;
+    /** The pull request state is unmeasured, so whether it delivered is unknown. */
+    unknownDelivery?: boolean;
+};
 const synth = (s: Spec) => ({
     schemaVersion: 1,
     source: { kind: 'board', id: s.id },
     task: { startedAt: meas('2030-01-02T00:00:00.000Z'), endedAt: meas('2030-01-03T00:00:00.000Z'), evidence: [] },
-    delivery: { prState: meas(s.merged === false ? 'closed' : 'merged'), mergedAt: unm },
+    delivery: { prState: s.unknownDelivery ? unm : meas(s.merged === false ? 'closed' : 'merged'), mergedAt: unm },
     runs: [
         {
             index: 0,
@@ -210,8 +222,8 @@ const synth = (s: Spec) => ({
         ? { executor: meas('exec-a'), model: meas(s.model), skillVersion: unm }
         : { executor: unm, model: unm, skillVersion: unm },
     cost: {
-        wallClockMs: unm,
-        tokens: unm,
+        wallClockMs: s.wall === undefined ? unm : meas(s.wall),
+        tokens: s.tokens === undefined ? unm : meas({ input: s.tokens, output: 0, cacheRead: 0, cacheCreation: 0 }),
         usd:
             s.usd === null || s.usd === undefined
                 ? unm
@@ -267,6 +279,25 @@ describe('autonomy horizon', () => {
     it('is the fixture cohort too: no bucket recorded means unmeasured', () => {
         expect(build().autonomyHorizon.status).toBe('unmeasured');
     });
+});
+
+describe('cost aggregates: completeness is decided over every in-scope task', () => {
+    // five delivered tasks with measured cost, one whose delivery and cost are both unmeasured
+    const six = (): Spec[] => [
+        ...Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, bucket: '<15m', wall: 60000, tokens: 100 })),
+        { id: 'x1', bucket: '<15m', unknownDelivery: true },
+    ];
+    it.each(['cost_per_delivered_wall_clock_ms', 'cost_per_delivered_tokens'])(
+        '%s is unmeasured with a lower bound, overall and per stratum',
+        (id) => {
+            const r = cohort(six());
+            for (const key of ['overall', '<15m']) {
+                const e = row(r, key).metrics[id] as Estimate;
+                expect(e, `${key} ${id}`).toMatchObject({ status: 'unmeasured', value: null, interval: null });
+                expect(e.lowerBound).not.toBeNull();
+            }
+        }
+    );
 });
 
 describe('variants', () => {
@@ -327,6 +358,21 @@ describe('variants', () => {
         // the fully priced variant is the only comparable one, and the partial one does not dominate it
         expect(v(r, 'full')).toMatchObject({ usdPerDelivered: 2, usdLowerBoundPerDelivered: null, pareto: true });
         expect(lib.renderMarkdown(r)).toMatch(/lower bound/);
+    });
+
+    it('an unpriced task of unknown delivery still makes the variant cost unmeasured, with no Pareto verdict', () => {
+        const r = by([
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'm', usd: 1 })),
+            { id: 'u1', model: 'm', usd: null, unknownDelivery: true },
+        ]);
+        expect(v(r, 'm')).toMatchObject({
+            n: 6,
+            usdStatus: 'unmeasured',
+            usdPerDelivered: null,
+            usdUnmeasured: 1,
+            pareto: null,
+        });
+        expect(v(r, 'm').usdLowerBoundPerDelivered).toBe(1);
     });
 
     it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {
