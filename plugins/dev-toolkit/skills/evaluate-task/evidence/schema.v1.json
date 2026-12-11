@@ -1,0 +1,851 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evaluate-task/evidence/schema.v1.json",
+  "title": "Engineering loop evidence, v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "source",
+    "task",
+    "delivery",
+    "runs",
+    "gates",
+    "events",
+    "questions",
+    "interruptions",
+    "approvals",
+    "cost",
+    "completeness"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "board",
+            "local"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startedAt",
+        "endedAt",
+        "evidence"
+      ],
+      "properties": {
+        "startedAt": {
+          "$ref": "#/$defs/measured_timestamp"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/measured_timestamp"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prUrl",
+        "prState",
+        "mergedAt",
+        "mergedBy",
+        "evidence"
+      ],
+      "properties": {
+        "prUrl": {
+          "$ref": "#/$defs/measured_string"
+        },
+        "prState": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "measured"
+                },
+                "value": {
+                  "enum": [
+                    "open",
+                    "merged",
+                    "closed"
+                  ]
+                }
+              }
+            },
+            {
+              "$ref": "#/$defs/unmeasured"
+            }
+          ]
+        },
+        "mergedAt": {
+          "$ref": "#/$defs/measured_timestamp"
+        },
+        "mergedBy": {
+          "$ref": "#/$defs/measured_actor"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "index",
+          "kind",
+          "actor",
+          "status",
+          "startedAt",
+          "finishedAt",
+          "wallClockMs",
+          "setupMs",
+          "agentTurns",
+          "failure",
+          "newCommit",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "enum": [
+              "first",
+              "follow_up",
+              "retry",
+              "rerun"
+            ]
+          },
+          "actor": {
+            "$ref": "#/$defs/actor"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "dead",
+              "stopped",
+              "unknown"
+            ]
+          },
+          "startedAt": {
+            "$ref": "#/$defs/measured_timestamp"
+          },
+          "finishedAt": {
+            "$ref": "#/$defs/measured_timestamp"
+          },
+          "wallClockMs": {
+            "$ref": "#/$defs/measured_count"
+          },
+          "setupMs": {
+            "$ref": "#/$defs/measured_count"
+          },
+          "agentTurns": {
+            "$ref": "#/$defs/measured_count"
+          },
+          "failure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "class",
+              "kind",
+              "cause",
+              "gate"
+            ],
+            "properties": {
+              "class": {
+                "enum": [
+                  "none",
+                  "infrastructure",
+                  "agent",
+                  "unmeasured",
+                  "gate"
+                ]
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cause": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "newCommit": {
+            "$ref": "#/$defs/measured_bool"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "gates": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "run",
+                  "name",
+                  "attempt",
+                  "status",
+                  "startedAt",
+                  "finishedAt",
+                  "durationMs",
+                  "timeoutMs",
+                  "timedOut",
+                  "exitCode",
+                  "failedTests",
+                  "reused",
+                  "evidence",
+                  "durationLowerBoundMs"
+                ],
+                "properties": {
+                  "run": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "startedAt": {
+                    "$ref": "#/$defs/measured_timestamp"
+                  },
+                  "finishedAt": {
+                    "$ref": "#/$defs/measured_timestamp"
+                  },
+                  "durationMs": {
+                    "$ref": "#/$defs/measured_count"
+                  },
+                  "timeoutMs": {
+                    "$ref": "#/$defs/measured_count"
+                  },
+                  "timedOut": {
+                    "$ref": "#/$defs/measured_bool"
+                  },
+                  "exitCode": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "state",
+                          "value"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "state": {
+                            "const": "measured"
+                          },
+                          "value": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$ref": "#/$defs/unmeasured"
+                      }
+                    ]
+                  },
+                  "failedTests": {
+                    "$ref": "#/$defs/measured_count"
+                  },
+                  "reused": {
+                    "type": "boolean"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  },
+                  "durationLowerBoundMs": {
+                    "$ref": "#/$defs/measured_count"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seq",
+          "at",
+          "type",
+          "actor",
+          "detail",
+          "evidence"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "type": {
+            "enum": [
+              "task_created",
+              "follow_up",
+              "retry",
+              "rerun",
+              "run_finished",
+              "gate_finished",
+              "question_asked",
+              "question_answered",
+              "interruption",
+              "stop",
+              "done_marked",
+              "pr_published",
+              "pr_merged",
+              "review_comment",
+              "commit"
+            ]
+          },
+          "actor": {
+            "$ref": "#/$defs/actor"
+          },
+          "detail": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "run",
+          "askedAt",
+          "answeredAt",
+          "answeredBy",
+          "waitMs",
+          "evidence",
+          "answeredByBasis"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "$ref": "#/$defs/measured_timestamp"
+          },
+          "answeredBy": {
+            "$ref": "#/$defs/measured_actor"
+          },
+          "waitMs": {
+            "$ref": "#/$defs/measured_count"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "answeredByBasis": {
+            "enum": [
+              "recorded",
+              "no answerer recorded",
+              null
+            ]
+          }
+        }
+      }
+    },
+    "interruptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run",
+          "at",
+          "kind",
+          "reason",
+          "durationMs",
+          "resumedAt",
+          "evidence"
+        ],
+        "properties": {
+          "run": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "durationMs": {
+            "$ref": "#/$defs/measured_count"
+          },
+          "resumedAt": {
+            "$ref": "#/$defs/measured_timestamp"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "approvals": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reason",
+                  "since",
+                  "endedReason",
+                  "evidence"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "endedReason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wallClockMs",
+        "setupMs",
+        "gateMs",
+        "agentTurns",
+        "tokens",
+        "gateMsLowerBound"
+      ],
+      "properties": {
+        "wallClockMs": {
+          "$ref": "#/$defs/measured_count"
+        },
+        "setupMs": {
+          "$ref": "#/$defs/measured_count"
+        },
+        "gateMs": {
+          "$ref": "#/$defs/measured_count"
+        },
+        "agentTurns": {
+          "$ref": "#/$defs/measured_count"
+        },
+        "tokens": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "measured"
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "input",
+                    "output",
+                    "cacheRead",
+                    "cacheCreation"
+                  ],
+                  "properties": {
+                    "input": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cacheRead": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "cacheCreation": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "$ref": "#/$defs/unmeasured"
+            }
+          ]
+        },
+        "gateMsLowerBound": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "state",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "const": "measured"
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ms",
+                    "uncovered",
+                    "unlistedRuns"
+                  ],
+                  "properties": {
+                    "ms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "uncovered": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unlistedRuns": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "$ref": "#/$defs/unmeasured"
+            }
+          ]
+        }
+      }
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unmeasured"
+      ],
+      "properties": {
+        "unmeasured": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "actor": {
+      "enum": [
+        "human",
+        "automation",
+        "agent",
+        "system",
+        "unknown"
+      ],
+      "description": "Who did it: a person, a workflow or other automation, the agent itself, the platform, or not recorded."
+    },
+    "unmeasured": {
+      "type": "object",
+      "required": [
+        "state",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "unmeasured"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "measured_timestamp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "measured_count": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "measured_string": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "measured_bool": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    },
+    "measured_actor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "state",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "measured"
+            },
+            "value": {
+              "$ref": "#/$defs/actor"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/unmeasured"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,185 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * The evaluate-task evidence extractor: one board task (`bellows job investigate --json`) or one
+ * local Claude Code transcript in, one executor-neutral evidence document out. The schema is
+ * versioned, the output deterministic, and a fact the source does not carry is `unmeasured`, never 0.
+ */
+
+const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
+const DIR = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence');
+const EXTRACT = join(DIR, 'extract.mjs');
+const FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'evidence');
+
+const CASES = [
+    { name: 'board-delivered-after-failed-run', flag: '--board', input: 'board-delivered-after-failed-run.json' },
+    {
+        name: 'board-interruption-and-question-wait',
+        flag: '--board',
+        input: 'board-interruption-and-question-wait.json',
+    },
+    { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
+] as const;
+
+const extract = (flag: string, input: string) =>
+    spawnSync('node', [EXTRACT, flag, join(FIXTURES, input)], { encoding: 'utf8' });
+const run = (name: string) => {
+    const c = CASES.find((x) => x.name === name);
+    if (!c) throw new Error(name);
+    const r = extract(c.flag, c.input);
+    expect(r.status, r.stderr).toBe(0);
+    return { text: r.stdout, doc: JSON.parse(r.stdout) };
+};
+
+const validator = () => {
+    const ajv = new Ajv2020({ strict: true, formats: { 'date-time': true } });
+    return ajv.compile(JSON.parse(readFileSync(join(DIR, 'schema.v1.json'), 'utf8')));
+};
+
+describe('evaluate-task evidence extractor', () => {
+    it.each(CASES)('$name matches its expected document and validates against the schema', ({ name }) => {
+        const { doc } = run(name);
+        expect(doc).toEqual(JSON.parse(readFileSync(join(FIXTURES, `${name}.expected.json`), 'utf8')));
+        const validate = validator();
+        expect(validate(doc), JSON.stringify(validate.errors)).toBe(true);
+        expect(doc.schemaVersion).toBe(1);
+    });
+
+    it.each(CASES)('$name prints the same bytes on every run', ({ name }) => {
+        expect(run(name).text).toBe(run(name).text);
+    });
+
+    it('a merged PR after a failed last run: delivery is its own fact', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const last = doc.runs[doc.runs.length - 1];
+        expect(last.status).toBe('failed');
+        expect(last.failure).toEqual({ class: 'gate', kind: 'gate', cause: 'verification', gate: 'test' });
+        expect(doc.delivery.prState).toEqual({ state: 'measured', value: 'merged' });
+    });
+
+    it('a failed gate is its own class, never the agent and never infrastructure, with its name', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        expect(doc.runs[0].failure).toEqual({ class: 'gate', kind: 'gate', cause: 'environment', gate: 'test' });
+        expect(doc.runs[1].failure.class).toBe('none');
+    });
+
+    it('an unstamped gate killed at its deadline is a timeout read from the output, with a lower bound only', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'test'
+        );
+        expect(gate.timedOut).toEqual({ state: 'measured', value: true });
+        expect(gate.timeoutMs).toEqual({ state: 'measured', value: 1800000 });
+        expect(gate.failedTests).toEqual({ state: 'measured', value: 0 });
+        expect(gate.durationMs.state).toBe('unmeasured');
+        expect(gate.durationLowerBoundMs).toEqual({ state: 'measured', value: 1800000 });
+        expect(gate.evidence).toEqual(['run:run-a1/gate:test#1', 'run:run-a1/gate:test#1/output']);
+    });
+
+    it('an unstamped gate with no deadline text has an unmeasured timeout, never false', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a3' && g.name === 'test'
+        );
+        expect(gate.timedOut.state).toBe('unmeasured');
+        const lint = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'lint'
+        );
+        expect(lint.timedOut.state).toBe('unmeasured');
+        expect(lint.durationLowerBoundMs.state).toBe('unmeasured');
+    });
+
+    it('gate time: the exact sum stays unmeasured, the lower bound counts what it covers and what it does not', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        expect(doc.cost.gateMs.state).toBe('unmeasured');
+        // run-a2 test 20 min stamped + run-a1 test 1800000 ms deadline; uncovered: a1 lint, a2 build, a3 test.
+        expect(doc.cost.gateMsLowerBound).toEqual({
+            state: 'measured',
+            value: { ms: 1200000 + 1800000, uncovered: 3, unlistedRuns: 0 },
+        });
+    });
+
+    it('a reused gate did not run and adds no gate time; a pending gate is not a run', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const reused = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'lint'
+        );
+        expect(reused.reused).toBe(true);
+        const pending = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a1' && g.name === 'build'
+        );
+        expect(pending.status).toBe('pending');
+        expect(pending.reused).toBe(false);
+        expect(pending.timedOut.state).toBe('unmeasured');
+        // Neither is counted as uncovered gate time (see the sum above).
+    });
+
+    it('a stamped gate keeps the measured path', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        const gate = doc.gates.value.find(
+            (g: { run: string; name: string }) => g.run === 'run-a2' && g.name === 'test'
+        );
+        expect(gate.durationMs).toEqual({ state: 'measured', value: 1200000 });
+        expect(gate.timedOut).toEqual({ state: 'measured', value: false });
+    });
+
+    it('a retry that changed no code is told apart from one that did', () => {
+        const { doc } = run('board-delivered-after-failed-run');
+        expect(doc.runs.map((r: { newCommit: unknown }) => r.newCommit)).toEqual([
+            { state: 'measured', value: true },
+            { state: 'measured', value: false },
+            { state: 'measured', value: true },
+        ]);
+        expect(doc.runs[1].kind).toBe('retry');
+    });
+
+    it('an infrastructure interruption has its timestamp and an unmeasured duration on the board', () => {
+        const { doc } = run('board-interruption-and-question-wait');
+        expect(doc.interruptions.map((i: { at: string; kind: string }) => [i.at, i.kind])).toEqual([
+            ['2030-02-01T08:30:00.000Z', 'node_loss'],
+            ['2030-02-01T08:45:00.000Z', 'interruption'],
+        ]);
+        expect(doc.interruptions[0].durationMs.state).toBe('unmeasured');
+    });
+
+    it('a long question wait is measured, and an unanswered question is not a zero wait', () => {
+        const { doc } = run('board-interruption-and-question-wait');
+        expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 745 * 60000 });
+        expect(doc.questions[0].answeredBy).toEqual({ state: 'measured', value: 'human' });
+        expect(doc.questions[0].answeredByBasis).toBe('recorded');
+        expect(doc.questions[0].evidence).toContain('run:run-b1/question:q-1#0/answeredBy');
+        expect(doc.questions[2].answeredBy).toEqual({ state: 'measured', value: 'human' });
+        expect(doc.questions[2].answeredByBasis).toBe('no answerer recorded');
+        expect(doc.questions[1].answeredBy.state).toBe('unmeasured');
+        expect(JSON.stringify(doc)).not.toMatch(/dev-b|Dev B|avatar/);
+        expect(doc.questions[1].waitMs.state).toBe('unmeasured');
+    });
+
+    it('a local session leaves gates unmeasured, and still measures what the transcript carries', () => {
+        const { doc } = run('local-session-no-gates');
+        expect(doc.gates.state).toBe('unmeasured');
+        expect(doc.cost.gateMs.state).toBe('unmeasured');
+        expect(doc.completeness.unmeasured).toContain('gates');
+        expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 1800000 });
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 300000 });
+        expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 460000 });
+    });
+
+    it('refuses a missing or unreadable input with exit 2 and no document', () => {
+        const none = spawnSync('node', [EXTRACT], { encoding: 'utf8' });
+        expect(none.status).toBe(2);
+        expect(none.stdout).toBe('');
+        const bad = extract('--board', 'local-session-no-gates.jsonl');
+        expect(bad.status).toBe(2);
+        expect(bad.stdout).toBe('');
+    });
+
+    it('ships the README beside the schema', () => {
+        expect(existsSync(join(DIR, 'README.md'))).toBe(true);
+    });
+});

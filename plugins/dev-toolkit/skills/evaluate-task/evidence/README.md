@@ -1,0 +1,53 @@
+# Evidence schema v1
+
+The facts a grader reads about one finished task, the same whichever executor ran it.
+`schema.v1.json` is the schema; `extract.mjs` prints one document that validates against it:
+
+```
+node extract.mjs --board <investigate.json>   # `bellows job investigate <id> --json`
+node extract.mjs --local <session.jsonl>      # one Claude Code transcript
+```
+
+Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
+
+| Fact | Document path | Board source | Local source |
+| --- | --- | --- | --- |
+| Version | `schemaVersion` (1) | written | written |
+| Delivery, apart from the last run | `delivery.prState`, `mergedAt`, `mergedBy` | `enrichment.pr` only | unmeasured |
+| Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
+| Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
+| New commit | `runs[].newCommit` | `enrichment.headShas` | `git commit` in Bash |
+| Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
+| Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
+| Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
+| Approvals | `approvals` | workflow wait fields | unmeasured |
+| Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
+| Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; no tokens | `usage`, once per message |
+| Completeness | `completeness.unmeasured` | derived | derived |
+
+## Invariants
+
+- A fact the source does not carry is `{"state":"unmeasured","reason":…}`, never 0.
+- Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
+- Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
+- `enrichment` (`headShas`, `pr`) is optional input beside the investigate JSON; `investigate` does not print it.
+- Failure `gate`, for any `failureKind: gate` whatever its cause (`environment` included): only a grader with the diff can say whether the gate was the agent's; `cause` is kept. Infrastructure is `dead`, a platform kind, or a transport/environment cause on another kind.
+- A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
+- An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.
+- A `reused` or `pending` gate did not run: no gate time, never counted as uncovered.
+- `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
+- Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
+
+## Harbor ATIF
+
+Compared with the public ATIF page (docs.harborframework.com/agents/atif, `ATIF-v1.8`); no dependency.
+The page lists no field types for `metrics`, `final_metrics` or `timestamp`, so none are mapped.
+
+| Our fact | ATIF field |
+| --- | --- |
+| `events[]` | `steps[]` (`step_id`, `source`, `message`) |
+| `events[].actor` | `source`, coarser: `user` / `agent` / system |
+| `runs[]` | `session_id`, `subagent_trajectories` |
+| `cost.tokens` | `final_metrics` (fields not listed) |
+| `source.kind`, schema version | `schema_version`, `agent`, `extra` |
+| Delivery, gates, questions, interruptions, approvals, `unmeasured` | no equivalent |
