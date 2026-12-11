@@ -1,0 +1,67 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "evaluate-task/causes/label.schema.v1.json",
+    "title": "Intervention cause labels, v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schemaVersion", "taxonomyVersion", "source", "judge", "labels"],
+    "properties": {
+        "schemaVersion": { "const": 1 },
+        "taxonomyVersion": { "const": 1 },
+        "source": {
+            "description": "The `source` of the evidence document the labels are for.",
+            "type": "object",
+            "required": ["kind", "id"],
+            "additionalProperties": false,
+            "properties": { "kind": { "enum": ["board", "local"] }, "id": { "type": "string" } }
+        },
+        "judge": {
+            "type": "object",
+            "required": ["kind", "id"],
+            "additionalProperties": false,
+            "properties": { "kind": { "enum": ["human", "model"] }, "id": { "type": "string" } }
+        },
+        "labels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["intervention", "causes", "kind"],
+                "properties": {
+                    "intervention": { "type": "string", "description": "A candidate `ref` from candidates.mjs." },
+                    "causes": {
+                        "description": "The first cause is the primary one.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["code", "confidence", "evidence"],
+                            "properties": {
+                                "code": {
+                                    "enum": [
+                                        "spec_ambiguous",
+                                        "spec_changed",
+                                        "missing_context",
+                                        "environment",
+                                        "missing_guardrail",
+                                        "agent_reasoning",
+                                        "agent_verification",
+                                        "agent_scope",
+                                        "reviewer_preference",
+                                        "required_approval",
+                                        "unknown"
+                                    ]
+                                },
+                                "confidence": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+                                "evidence": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+                            }
+                        }
+                    },
+                    "kind": { "enum": ["clarification", "correction", "none"] },
+                    "note": { "type": "string" }
+                }
+            }
+        }
+    }
+}

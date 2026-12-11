@@ -121,7 +121,11 @@ describe('candidates', () => {
             'follow_up@run:c3',
             'approval@run:c1#0',
         ]);
-        expect(refs('local-clarify-and-stop')).toEqual(['question_answered@line:5', 'follow_up@line:10', 'stop@line:15']);
+        expect(refs('local-clarify-and-stop')).toEqual([
+            'question_answered@line:5',
+            'follow_up@line:10',
+            'stop@line:15',
+        ]);
     });
 
     it('hints environment for a no-commit retry after a gate failure and a rerun after an infrastructure failure', () => {
@@ -157,9 +161,7 @@ describe('candidates', () => {
         ).toEqual([]);
         const committed = structuredClone(evidenceDoc('board-ambiguity-and-environment'));
         committed.runs[0].newCommit = { state: 'measured', value: true };
-        expect(
-            candidates(committed).candidates.find((c: { ref: string }) => c.ref === q).hints
-        ).toEqual([]);
+        expect(candidates(committed).candidates.find((c: { ref: string }) => c.ref === q).hints).toEqual([]);
     });
 
     it('hints required_approval for a workflow approval and nothing for a plain follow-up', () => {
@@ -177,7 +179,6 @@ describe('candidates', () => {
         expect(candidates(doc).source).toEqual(doc.source);
         expect(candidates(doc).schemaVersion).toBe(1);
     });
-
 });
 
 /** Label sets over refs r0..r(n-1) whose primary causes are `codes`. */
@@ -196,7 +197,12 @@ const repeat = (codes: string[], n: number) => Array.from({ length: n }, () => c
 
 describe('agreement', () => {
     it('Cohen kappa matches the textbook 2x2 case: 20 yy, 5 yn, 10 ny, 15 nn is 0.4', () => {
-        const pairs = [...repeat(['agent_reasoning', 'agent_reasoning'], 20), ...repeat(['agent_reasoning', 'environment'], 5), ...repeat(['environment', 'agent_reasoning'], 10), ...repeat(['environment', 'environment'], 15)];
+        const pairs = [
+            ...repeat(['agent_reasoning', 'agent_reasoning'], 20),
+            ...repeat(['agent_reasoning', 'environment'], 5),
+            ...repeat(['environment', 'agent_reasoning'], 10),
+            ...repeat(['environment', 'environment'], 15),
+        ];
         const r = agreement(setOf(pairs.map((p) => p[0] as string)), setOf(pairs.map((p) => p[1] as string)));
         expect(r.interventions).toBe(50);
         expect(r.primaryKappa.value).toBeCloseTo(0.4, 10);
@@ -204,9 +210,15 @@ describe('agreement', () => {
     });
 
     it('kappa is 1 for identical sets and 0 for chance-level agreement, and unmeasured when chance is total', () => {
-        const same = agreement(setOf(['environment', 'spec_changed', 'unknown']), setOf(['environment', 'spec_changed', 'unknown']));
+        const same = agreement(
+            setOf(['environment', 'spec_changed', 'unknown']),
+            setOf(['environment', 'spec_changed', 'unknown'])
+        );
         expect(same.primaryKappa.value).toBe(1);
-        const chance = agreement(setOf(['environment', 'environment', 'spec_changed', 'spec_changed']), setOf(['environment', 'spec_changed', 'environment', 'spec_changed']));
+        const chance = agreement(
+            setOf(['environment', 'environment', 'spec_changed', 'spec_changed']),
+            setOf(['environment', 'spec_changed', 'environment', 'spec_changed'])
+        );
         expect(chance.primaryKappa.value).toBe(0);
         const one = agreement(setOf(['environment', 'environment']), setOf(['environment', 'environment']));
         expect(one.primaryKappa.state).toBe('unmeasured');
@@ -246,7 +258,6 @@ describe('agreement', () => {
         expect(r.exactSet.value).toBe(0.8);
         expect(r.primaryKappa.value).toBeCloseTo((0.8 - 0.2) / (1 - 0.2), 10);
     });
-
 });
 
 describe('aggregate', () => {
@@ -277,12 +288,6 @@ describe('aggregate', () => {
 
     it('primaryCause is the first listed cause', () => {
         expect(primaryCause(labelSet('board-review-and-agent').labels[3])).toBe('agent_reasoning');
-    });
-
-});
-        expect(r.status, r.stderr).toBe(0);
-        expect(JSON.parse(r.stdout)).toEqual(aggregate(NAMES.map(labelSet)));
-        expect(spawnSync('node', [join(DIR, 'aggregate.mjs')]).status).toBe(2);
     });
 });
 
