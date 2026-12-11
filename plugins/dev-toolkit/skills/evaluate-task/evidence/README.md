@@ -22,7 +22,7 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 | Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
 | Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
 | Approvals | `approvals` | workflow wait fields | unmeasured |
-| Edits and test runs, in call order | `trace[]`: `kind` (`edit`, `test_run`), `fileClass` (`code`, `test`, `doc`), `outcome` | unmeasured | `Edit`/`Write`/`MultiEdit`/`NotebookEdit`, and a Bash call that runs a test runner or `factory-gate`; a failed result is `is_error` |
+| Edits and test runs, in call order | `trace[]`: `kind` (`edit`, `test_run`), `fileClass` (`code`, `test`, `doc`), `outcome` | unmeasured | `Edit`/`Write`/`MultiEdit`/`NotebookEdit`, and a Bash call that runs a test runner; a failed result is `is_error` |
 | Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
 | Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; no tokens | `usage`, once per message |
 | Completeness | `completeness.unmeasured` | derived | derived |
@@ -39,7 +39,7 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - A `reused` or `pending` gate did not run: no gate time, never counted as uncovered.
 - `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
 - `stopReason` is never forced: a run that fits no class is `unknown`. Order of precedence: person stop, infrastructure, gate failure, unanswered question, success.
-- `trace` is unmeasured on the board (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
+- `trace` is unmeasured for a board task (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
 - Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
 
 ## Harbor ATIF

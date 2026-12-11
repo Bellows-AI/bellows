@@ -342,7 +342,10 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         doc.interruptions = [];
         expect(sub(doc, 'autonomy', 'interruptRate')).toEqual(m({ count: 0, agentTurns: 10, perTurn: 0 }));
         doc.cost.agentTurns = u('no turns counted');
-        expect(sub(doc, 'autonomy', 'interruptRate')).toMatchObject({ state: 'unmeasured', reason: 'no turns counted' });
+        expect(sub(doc, 'autonomy', 'interruptRate')).toMatchObject({
+            state: 'unmeasured',
+            reason: 'no turns counted',
+        });
         doc.cost.agentTurns = m(0);
         expect(sub(doc, 'autonomy', 'interruptRate')?.state).toBe('unmeasured');
     });
@@ -419,7 +422,11 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
     });
 
     it('repeatedFailureStreak is unmeasured when a failure records no way to compare, keeping its lower bound', () => {
-        const doc = withGates(gate('test', 'failed', null, null), gate('test', 'failed', 1, 2), gate('test', 'failed', 1, 2));
+        const doc = withGates(
+            gate('test', 'failed', null, null),
+            gate('test', 'failed', 1, 2),
+            gate('test', 'failed', 1, 2)
+        );
         expect(sub(doc, 'discipline', 'repeatedFailureStreak')).toMatchObject({ state: 'unmeasured', lowerBound: 2 });
         expect(sub(evidence('local-session-gate-unmeasured'), 'discipline', 'repeatedFailureStreak')?.state).toBe(
             'unmeasured'

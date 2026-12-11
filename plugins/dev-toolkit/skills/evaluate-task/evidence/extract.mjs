@@ -41,8 +41,8 @@ const ASK_TOOL = 'AskUserQuestion';
 const COMMIT_PATTERN = /\bgit\s+commit\b/;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const BASH_TOOL = 'Bash';
-// A Bash call that runs tests or a gate: a runner by name, a package test script, or the gate client.
-const TEST_COMMAND = /\b(vitest|jest|pytest|mocha|go\s+test|cargo\s+test|npm\s+(run\s+)?test\S*|factory-gate)\b|playwright\s+test/;
+// A Bash call that runs tests or a gate: a runner by name, a package test script, or 
+const TEST_COMMAND = /\b(vitest|jest|pytest|mocha|go\s+test|cargo\s+test|npm\s+(run\s+)?test\S*)\b|playwright\s+test/;
 const DOC_FILE = /\.(md|mdx|txt|rst)$/i;
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]*$|_test\.[^/]+$/;
 const STOP = {
@@ -122,7 +122,7 @@ const failureOf = (run) => {
     return { class: cls, kind, cause, gate: text(failed?.name) };
 };
 
-/** Why a run ended, from what the board recorded; a run that fits no class stays `unknown`. */
+/** Why a run ended, from what the source recorded; a run that fits no class stays `unknown`. */
 const stopReasonOf = (run, failure) => {
     if (run.status === 'stopped' && run.stoppedBy) return STOP.byPerson;
     if (failure.class === 'infrastructure') return STOP.infrastructure;
