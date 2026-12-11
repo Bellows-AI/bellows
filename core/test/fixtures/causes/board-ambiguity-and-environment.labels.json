@@ -1,0 +1,54 @@
+{
+    "schemaVersion": 1,
+    "taxonomyVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-b"
+    },
+    "judge": {
+        "kind": "human",
+        "id": "hand-labels"
+    },
+    "labels": [
+        {
+            "intervention": "question_answered@run:b1/question:q-1#0",
+            "causes": [
+                {
+                    "code": "spec_ambiguous",
+                    "confidence": 0.9,
+                    "evidence": [
+                        "event:0",
+                        "event:2"
+                    ]
+                }
+            ],
+            "kind": "clarification"
+        },
+        {
+            "intervention": "rerun@run:b2",
+            "causes": [
+                {
+                    "code": "environment",
+                    "confidence": 0.9,
+                    "evidence": [
+                        "run:b1"
+                    ]
+                }
+            ],
+            "kind": "none"
+        },
+        {
+            "intervention": "retry@run:b3",
+            "causes": [
+                {
+                    "code": "environment",
+                    "confidence": 0.8,
+                    "evidence": [
+                        "run:b2"
+                    ]
+                }
+            ],
+            "kind": "none"
+        }
+    ]
+}

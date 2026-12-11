@@ -1,0 +1,276 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-a"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T20:00:00.000Z"
+        },
+        "evidence": [
+            "run:a1"
+        ]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "evidence": [
+            "thread"
+        ]
+    },
+    "runs": [
+        {
+            "id": "a1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": [
+                "run:a1"
+            ]
+        },
+        {
+            "id": "a2",
+            "index": 1,
+            "kind": "follow_up",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T11:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T11:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": [
+                "run:a2"
+            ]
+        },
+        {
+            "id": "a3",
+            "index": 2,
+            "kind": "follow_up",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T14:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T14:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": [
+                "run:a3"
+            ]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "the fixture carries no gate list"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "detail": {
+                "command": "Add CSV export to the report page."
+            },
+            "at": "2030-04-01T08:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "evidence": [
+                "run:a1"
+            ]
+        },
+        {
+            "seq": 1,
+            "detail": {
+                "status": "succeeded"
+            },
+            "at": "2030-04-01T10:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:a1"
+            ]
+        },
+        {
+            "seq": 2,
+            "detail": {
+                "command": "The requirement changed: product now wants JSON export as well, drop the column picker."
+            },
+            "at": "2030-04-01T11:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "evidence": [
+                "run:a2"
+            ]
+        },
+        {
+            "seq": 3,
+            "detail": {
+                "status": "succeeded"
+            },
+            "at": "2030-04-01T13:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:a2"
+            ]
+        },
+        {
+            "seq": 4,
+            "detail": {
+                "command": "Exports must go through the shared streaming helper in lib/export; the report table is partitioned, so read the partition guide first."
+            },
+            "at": "2030-04-01T14:00:00.000Z",
+            "type": "follow_up",
+            "actor": "human",
+            "evidence": [
+                "run:a3"
+            ]
+        },
+        {
+            "seq": 5,
+            "detail": {
+                "status": "succeeded"
+            },
+            "at": "2030-04-01T16:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:a3"
+            ]
+        }
+    ],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "agentTurns": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

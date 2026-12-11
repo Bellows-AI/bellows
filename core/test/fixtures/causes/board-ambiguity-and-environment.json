@@ -1,0 +1,320 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-b"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T20:00:00.000Z"
+        },
+        "evidence": [
+            "run:b1"
+        ]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "evidence": [
+            "thread"
+        ]
+    },
+    "runs": [
+        {
+            "id": "b1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "dead",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "infrastructure",
+                "kind": "dead",
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": [
+                "run:b1"
+            ]
+        },
+        {
+            "id": "b2",
+            "index": 1,
+            "kind": "rerun",
+            "actor": "human",
+            "status": "failed",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T10:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T10:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "gate",
+                "kind": "gate",
+                "cause": "environment",
+                "gate": "test"
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": [
+                "run:b2"
+            ]
+        },
+        {
+            "id": "b3",
+            "index": 2,
+            "kind": "retry",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T12:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T12:50:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": [
+                "run:b3"
+            ]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "the fixture carries no gate list"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "detail": {
+                "command": "Make the importer faster."
+            },
+            "at": "2030-04-01T08:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "evidence": [
+                "run:b1"
+            ]
+        },
+        {
+            "seq": 1,
+            "detail": {},
+            "at": "2030-04-01T08:10:00.000Z",
+            "type": "question_asked",
+            "actor": "agent",
+            "evidence": [
+                "run:b1/question:q-1#0"
+            ]
+        },
+        {
+            "seq": 2,
+            "detail": {},
+            "at": "2030-04-01T08:20:00.000Z",
+            "type": "question_answered",
+            "actor": "human",
+            "evidence": [
+                "run:b1/question:q-1#0",
+                "run:b1/question:q-1#0/answeredBy"
+            ]
+        },
+        {
+            "seq": 3,
+            "detail": {
+                "status": "dead"
+            },
+            "at": "2030-04-01T08:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:b1"
+            ]
+        },
+        {
+            "seq": 4,
+            "detail": {
+                "command": "Run it again."
+            },
+            "at": "2030-04-01T10:00:00.000Z",
+            "type": "rerun",
+            "actor": "human",
+            "evidence": [
+                "run:b2"
+            ]
+        },
+        {
+            "seq": 5,
+            "detail": {
+                "status": "failed"
+            },
+            "at": "2030-04-01T10:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:b2"
+            ]
+        },
+        {
+            "seq": 6,
+            "detail": {
+                "command": "Re-run the test gate."
+            },
+            "at": "2030-04-01T12:00:00.000Z",
+            "type": "retry",
+            "actor": "human",
+            "evidence": [
+                "run:b3"
+            ]
+        },
+        {
+            "seq": 7,
+            "detail": {
+                "status": "succeeded"
+            },
+            "at": "2030-04-01T12:50:00.000Z",
+            "type": "run_finished",
+            "actor": "system",
+            "evidence": [
+                "run:b3"
+            ]
+        }
+    ],
+    "questions": [
+        {
+            "id": "q-1",
+            "run": "b1",
+            "askedAt": "2030-04-01T08:10:00.000Z",
+            "answeredAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:20:00.000Z"
+            },
+            "answeredBy": {
+                "state": "measured",
+                "value": "human"
+            },
+            "answeredByBasis": "recorded",
+            "waitMs": {
+                "state": "measured",
+                "value": 600000
+            },
+            "evidence": [
+                "run:b1/question:q-1#0",
+                "run:b1/question:q-1#0/answeredBy"
+            ]
+        }
+    ],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "agentTurns": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "fixture"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

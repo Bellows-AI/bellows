@@ -1,0 +1,86 @@
+{
+    "schemaVersion": 1,
+    "taxonomyVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "task-c"
+    },
+    "judge": {
+        "kind": "human",
+        "id": "hand-labels"
+    },
+    "labels": [
+        {
+            "intervention": "review_comment@enrichment:pr/reviewComment#0",
+            "causes": [
+                {
+                    "code": "agent_verification",
+                    "confidence": 0.8,
+                    "evidence": [
+                        "enrichment:pr/reviewComment#0"
+                    ]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "review_comment@enrichment:pr/reviewComment#1",
+            "causes": [
+                {
+                    "code": "reviewer_preference",
+                    "confidence": 0.9,
+                    "evidence": [
+                        "enrichment:pr/reviewComment#1"
+                    ]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "follow_up@run:c2",
+            "causes": [
+                {
+                    "code": "agent_scope",
+                    "confidence": 0.9,
+                    "evidence": [
+                        "event:3"
+                    ]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "follow_up@run:c3",
+            "causes": [
+                {
+                    "code": "agent_reasoning",
+                    "confidence": 0.7,
+                    "evidence": [
+                        "event:4"
+                    ]
+                },
+                {
+                    "code": "missing_guardrail",
+                    "confidence": 0.6,
+                    "evidence": [
+                        "event:4"
+                    ]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "approval@run:c1#0",
+            "causes": [
+                {
+                    "code": "required_approval",
+                    "confidence": 1,
+                    "evidence": [
+                        "run:c1"
+                    ]
+                }
+            ],
+            "kind": "none"
+        }
+    ]
+}

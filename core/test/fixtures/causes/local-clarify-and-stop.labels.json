@@ -1,0 +1,54 @@
+{
+    "schemaVersion": 1,
+    "taxonomyVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-d"
+    },
+    "judge": {
+        "kind": "human",
+        "id": "hand-labels"
+    },
+    "labels": [
+        {
+            "intervention": "question_answered@line:5",
+            "causes": [
+                {
+                    "code": "missing_context",
+                    "confidence": 0.8,
+                    "evidence": [
+                        "line:4",
+                        "line:5"
+                    ]
+                }
+            ],
+            "kind": "clarification"
+        },
+        {
+            "intervention": "follow_up@line:10",
+            "causes": [
+                {
+                    "code": "spec_changed",
+                    "confidence": 0.6,
+                    "evidence": [
+                        "line:10"
+                    ]
+                }
+            ],
+            "kind": "correction"
+        },
+        {
+            "intervention": "stop@line:15",
+            "causes": [
+                {
+                    "code": "unknown",
+                    "confidence": 0.5,
+                    "evidence": [
+                        "line:15"
+                    ]
+                }
+            ],
+            "kind": "none"
+        }
+    ]
+}
