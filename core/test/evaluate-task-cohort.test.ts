@@ -139,7 +139,7 @@ describe('metric denominators', () => {
         const small = m(build(), 'small', 'rework');
         expect(small).toMatchObject({ n: 7, unmeasured: 0, mean: 0.1429, median: 0 });
         expect(small.meanInterval).toHaveLength(2);
-        expect(m(build(), 'overall', 'rework')).toMatchObject({ n: 11, mean: 0.5455, median: 0 });
+        expect(m(build(), 'overall', 'rework')).toMatchObject({ n: 11, mean: 0.3636, median: 0 });
     });
 
     it('cost per delivered task counts failed and abandoned tasks; an unmeasured cost is left out', () => {
@@ -147,7 +147,7 @@ describe('metric denominators', () => {
         // measured wall clock of the 8 small tasks (t04 has none): 30+40+120+200+90+150+60+45 min over 6 delivered
         expect(small).toMatchObject({ n: 8, unmeasured: 1, delivered: 6 });
         expect(small.value).toBe(((30 + 40 + 120 + 200 + 90 + 150 + 60 + 45) * 60000) / 6);
-        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ unmeasured: 2 });
+        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ unmeasured: 1 });
     });
 
     it('escaped defects, human touch time and delivered per engineering hour are unmeasured without a source', () => {

@@ -1,0 +1,123 @@
+{
+    "metricsVersion": 1,
+    "evidenceSchemaVersion": 1,
+    "defaults": {
+        "minN": 5,
+        "bootstrap": { "seed": 20300101, "resamples": 1000, "level": 0.95 },
+        "wilsonZ": 1.96,
+        "window": "by finish (task.endedAt); a manifest may choose start (task.startedAt); from inclusive, to exclusive, UTC"
+    },
+    "codeDeliveryExcludedKinds": ["spike", "plan"],
+    "metrics": [
+        {
+            "id": "delivery_rate",
+            "type": "rate",
+            "numerator": "tasks with delivery.prState = merged",
+            "denominator": "in-scope tasks with delivery.prState measured",
+            "exclusions": "archived, not delivered by design, kind spike or plan",
+            "missingness": "delivery.prState unmeasured (every local session): left out of the denominator, counted in unmeasured",
+            "window": "by finish",
+            "strata": "manifest strata key (complexity, executor, kind)",
+            "uncertainty": "Wilson 95% interval"
+        },
+        {
+            "id": "first_pass_yield",
+            "type": "rate",
+            "numerator": "delivered tasks with zero correction-type interventions",
+            "denominator": "in-scope tasks with delivery measured and corrections measurable",
+            "exclusions": "as delivery_rate; a correction is a follow_up or rerun run, or a retry run with newCommit true; a retry with newCommit false (gate-only) and a retry or rerun right after an infrastructure failure are not; questions are not",
+            "missingness": "a retry whose newCommit is unmeasured, with no correction otherwise seen, is unmeasured",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "Wilson 95% interval"
+        },
+        {
+            "id": "autonomous_delivery_rate",
+            "type": "rate",
+            "numerator": "delivered tasks with no human touch after creation",
+            "denominator": "in-scope tasks with delivery measured and touches measurable",
+            "exclusions": "as delivery_rate; a human touch is a non-first run by a human, a question answered by a human, a stop or review_comment event by a human; the merge itself is not",
+            "missingness": "an unknown actor or unmeasured answerer with no definite touch is unmeasured",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "Wilson 95% interval"
+        },
+        {
+            "id": "human_touch_time",
+            "type": "unmeasured",
+            "numerator": "minutes of human active time per task",
+            "denominator": "in-scope tasks",
+            "exclusions": "as delivery_rate",
+            "missingness": "unmeasured on the board today: no document field carries it; filled by per-event human dwell or message-to-reply intervals from the board UI or a local transcript",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of the mean and median once measured"
+        },
+        {
+            "id": "cost_per_delivered_wall_clock_ms",
+            "type": "ratio",
+            "numerator": "sum of cost.wallClockMs over all in-scope tasks, delivered, failed and abandoned",
+            "denominator": "delivered tasks among those",
+            "exclusions": "as delivery_rate",
+            "missingness": "a task with cost.wallClockMs or delivery unmeasured is left out of both sums and counted in unmeasured",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of tasks, fixed seed, 95% percentile interval"
+        },
+        {
+            "id": "cost_per_delivered_tokens",
+            "type": "ratio",
+            "numerator": "sum of cost.tokens (input, output, cacheRead, cacheCreation) over all in-scope tasks, failed and abandoned included",
+            "denominator": "delivered tasks among those",
+            "exclusions": "as delivery_rate",
+            "missingness": "a task with tokens or delivery unmeasured is left out of both sums (the board carries no tokens)",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of tasks, fixed seed, 95% percentile interval"
+        },
+        {
+            "id": "rework",
+            "type": "mean",
+            "numerator": "correction-type interventions per delivered task, as counted for first_pass_yield",
+            "denominator": "delivered in-scope tasks with corrections measurable",
+            "exclusions": "as delivery_rate",
+            "missingness": "delivery or corrections unmeasured: left out, counted in unmeasured",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of the mean and the median, fixed seed, 95% percentile interval"
+        },
+        {
+            "id": "escaped_defects",
+            "type": "rate",
+            "numerator": "delivered tasks with at least one defect in the defects file that fixes them",
+            "denominator": "delivered in-scope tasks whose merge is at least observationDays before observedThrough",
+            "exclusions": "as delivery_rate; a defect naming no delivered in-scope task is an orphan, reported, not counted",
+            "missingness": "unmeasured without the defects file; a delivered task merged too late or with no mergedAt is unmeasured",
+            "window": "by finish, then an observation of observationDays after the merge",
+            "strata": "manifest strata key",
+            "uncertainty": "Wilson 95% interval"
+        },
+        {
+            "id": "autonomous_throughput",
+            "type": "rate_per_day",
+            "numerator": "autonomously delivered tasks",
+            "denominator": "days in the window (UTC)",
+            "exclusions": "as delivery_rate",
+            "missingness": "unmeasured without a manifest window; a task whose autonomy is unmeasured is left out, so the count is a lower bound",
+            "window": "by finish, every day of the window",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of per-day counts, fixed seed, 95% percentile interval"
+        },
+        {
+            "id": "delivered_per_engineering_hour",
+            "type": "unmeasured",
+            "numerator": "delivered tasks",
+            "denominator": "human engineering hours, which is human_touch_time",
+            "exclusions": "as delivery_rate",
+            "missingness": "unmeasured while human_touch_time is",
+            "window": "by finish",
+            "strata": "manifest strata key",
+            "uncertainty": "bootstrap of tasks once measured"
+        }
+    ]
+}
