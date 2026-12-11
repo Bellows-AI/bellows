@@ -32,8 +32,9 @@ const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${
     score: (doc: unknown, judgments?: unknown) => Scored;
     main: (argv: string[]) => Cli;
 };
-const { main: extractMain } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
+const { main: extractMain, extractBoard } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
     main: (argv: string[]) => Cli;
+    extractBoard: (input: unknown) => { delivery: Record<string, unknown> };
 };
 const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
     validate: (
@@ -945,5 +946,16 @@ describe('evaluate-task dimensions: a spec the judge cannot see', () => {
     it('does the same for acceptance, which is unmeasured and never not_met', () => {
         expect(spec.protocols['acceptance-criteria'].answer).toMatch(/unmeasured when the judge cannot see the spec/);
         expect(spec.protocols['acceptance-criteria'].answer).toMatch(/never not_met/);
+    });
+});
+
+describe('evaluate-task evidence: a closed pull request carries its close time', () => {
+    const board = () => json(join(EVIDENCE_FIXTURES, 'board-delivered-after-failed-run.json'));
+
+    it('delivery.closedAt is measured from enrichment.pr.closedAt, and absent without one', () => {
+        const withClose = { ...board(), enrichment: { pr: { state: 'closed', mergedAt: null, closedAt: '2030-01-02T00:00:00.000Z', mergedBy: null, reviewComments: [] } } };
+        expect(extractBoard(withClose).delivery.closedAt).toEqual({ state: 'measured', value: '2030-01-02T00:00:00.000Z' });
+        const without = { ...board(), enrichment: { pr: { state: 'closed', mergedAt: null, mergedBy: null, reviewComments: [] } } };
+        expect(extractBoard(without).delivery).not.toHaveProperty('closedAt');
     });
 });

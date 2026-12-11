@@ -3,7 +3,7 @@
 //
 //   node enrich.mjs <investigate.json>   prints the same JSON with an `enrichment` block
 //
-// `enrichment` is what extract.mjs reads: `pr` ({state, mergedAt, mergedBy, reviewComments[]}) and
+// `enrichment` is what extract.mjs reads: `pr` ({state, mergedAt, closedAt, mergedBy, reviewComments[]}) and
 // `commits` ([{sha, at}]). Only counts, times and `human`/`automation` are kept: no login, name,
 // body, email or avatar is ever written. Without a publication the block is `{}`.
 // A failing, empty or malformed `gh` answer is inconclusive: exit 1 with the reason, print nothing,
@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 
 const ACTOR = { human: 'human', automation: 'automation' };
 const PR_STATES = { MERGED: 'merged', OPEN: 'open', CLOSED: 'closed' };
-const VIEW_FIELDS = 'state,mergedAt,mergedBy,commits,reviews';
+const VIEW_FIELDS = 'state,mergedAt,closedAt,mergedBy,commits,reviews';
 const PR_URL_PATTERN = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#].*)?$/;
 const USAGE = 'usage: enrich.mjs <investigate.json>\n';
 const GH_MAX_BUFFER = 64 * 1024 * 1024;
@@ -98,6 +98,8 @@ const readPr = (view) => {
     if (!Array.isArray(view.commits)) throw new Error('gh pr view listed no commits');
     let mergedAt = null;
     let mergedBy = null;
+    // Only a pull request closed unmerged has a close time of its own: a merge is its end.
+    const closedAt = state === 'closed' && text(view.closedAt) ? iso(view.closedAt, 'gh pr view closedAt') : null;
     if (state === 'merged') {
         mergedAt = iso(view.mergedAt, 'gh pr view mergedAt');
         if (!view.mergedBy) throw new Error('gh pr view reported a merged pull request with no merger');
@@ -114,7 +116,7 @@ const readPr = (view) => {
     const reviews = (Array.isArray(view.reviews) ? view.reviews : [])
         .filter((r) => text(r?.body) && text(r?.submittedAt))
         .map((r) => ({ at: iso(r.submittedAt, 'a review'), actor: actorOf(r.author) }));
-    return { state, mergedAt, mergedBy, commits, reviews };
+    return { state, mergedAt, closedAt, mergedBy, commits, reviews };
 };
 
 const readLineComments = (raw) => {

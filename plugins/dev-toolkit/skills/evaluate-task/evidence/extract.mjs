@@ -375,6 +375,7 @@ export function extractBoard(input) {
         prState: pr?.state ? known(pr.state) : noState,
         mergedAt: pr?.mergedAt ? known(pr.mergedAt) : pr?.state ? unknown('the pull request is not merged') : noState,
         mergedBy: pr?.mergedAt ? known(ACTOR[pr.mergedBy] ?? ACTOR.unknown) : pr?.state ? unknown('the pull request is not merged') : noState,
+        ...(pr?.closedAt ? { closedAt: known(pr.closedAt) } : {}),
         outsideRunCommits,
         evidence: [...(publication ? [`run:${publication.id}`] : ['thread']), ...(outsideRunCommits.state === MEASURED ? outside.map((i) => `enrichment:commit#${i}`) : [])],
     };

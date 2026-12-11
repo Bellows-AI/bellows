@@ -114,6 +114,9 @@
         "mergedAt": {
           "$ref": "#/$defs/measured_timestamp"
         },
+        "closedAt": {
+          "$ref": "#/$defs/measured_timestamp"
+        },
         "mergedBy": {
           "$ref": "#/$defs/measured_actor"
         },

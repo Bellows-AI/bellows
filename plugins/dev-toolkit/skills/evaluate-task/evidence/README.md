@@ -28,7 +28,7 @@ non-zero exit so no task is scored on a guessed state.
 
 | Block | Source | Kept |
 | --- | --- | --- |
-| `enrichment.pr.state`, `mergedAt` | `gh pr view <url> --json state,mergedAt,mergedBy,commits,reviews` | `merged`, `open` or `closed`; the merge time |
+| `enrichment.pr.state`, `mergedAt` | `gh pr view <url> --json state,mergedAt,closedAt,mergedBy,commits,reviews` | `merged`, `open` or `closed`; the merge time, and the close time of a PR closed unmerged (`delivery.closedAt`, present only then) |
 | `enrichment.pr.mergedBy` | the same | `human`, or `automation` for a bot account |
 | `enrichment.pr.reviewComments[]` | submitted review bodies, and `gh api repos/<o>/<r>/pulls/<n>/comments --paginate` | `{at, actor}` only |
 | `enrichment.commits[]` | the PR's commits | `{sha, at}` with the committed date |
