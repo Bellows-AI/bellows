@@ -33,13 +33,21 @@
             "state": "measured",
             "value": 1500000
         },
+        "elapsedMs": {
+            "state": "measured",
+            "value": 18000000
+        },
         "humanWaitMs": {
             "state": "measured",
             "value": 17700000
         },
         "systemMs": {
             "state": "measured",
-            "value": 0
+            "value": 1500000
+        },
+        "otherMs": {
+            "state": "unmeasured",
+            "reason": "systemMs plus human wait exceed elapsedMs: 19200000 ms exceeds 18000000 ms"
         },
         "humanWaitParts": {
             "questionWaitMs": {
@@ -104,7 +112,7 @@
         "version": 1,
         "modelUsd": {
             "state": "unmeasured",
-            "reason": "the evidence carries no dollar cost"
+            "reason": "no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost"
         },
         "computeUsd": {
             "state": "measured",
@@ -116,7 +124,7 @@
         },
         "totalUsd": {
             "state": "unmeasured",
-            "reason": "modelUsd unmeasured: the evidence carries no dollar cost",
+            "reason": "modelUsd unmeasured: no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost",
             "measuredParts": {
                 "computeUsd": 0.25,
                 "humanUsd": 33.333333

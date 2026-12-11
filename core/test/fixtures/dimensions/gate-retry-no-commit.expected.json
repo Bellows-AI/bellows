@@ -33,13 +33,22 @@
             "state": "measured",
             "value": 18000000
         },
-        "humanWaitMs": {
+        "elapsedMs": {
             "state": "measured",
-            "value": 17400000
+            "value": 18000000
+        },
+        "humanWaitMs": {
+            "state": "unmeasured",
+            "reason": "run run-b2 was created before run run-b1 finished",
+            "lowerBoundMs": 17400000
         },
         "systemMs": {
             "state": "measured",
-            "value": 600000
+            "value": 18000000
+        },
+        "otherMs": {
+            "state": "unmeasured",
+            "reason": "run run-b2 was created before run run-b1 finished"
         },
         "humanWaitParts": {
             "questionWaitMs": {
@@ -47,8 +56,9 @@
                 "value": 0
             },
             "runGapMs": {
-                "state": "measured",
-                "value": 0
+                "state": "unmeasured",
+                "reason": "run run-b2 was created before run run-b1 finished",
+                "lowerBoundMs": 0
             },
             "prWaitMs": {
                 "state": "measured",
@@ -105,7 +115,7 @@
         "version": 1,
         "modelUsd": {
             "state": "unmeasured",
-            "reason": "the evidence carries no dollar cost"
+            "reason": "no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost"
         },
         "computeUsd": {
             "state": "measured",
@@ -117,7 +127,7 @@
         },
         "totalUsd": {
             "state": "unmeasured",
-            "reason": "modelUsd unmeasured: the evidence carries no dollar cost",
+            "reason": "modelUsd unmeasured: no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost",
             "measuredParts": {
                 "computeUsd": 3,
                 "humanUsd": 33.333333

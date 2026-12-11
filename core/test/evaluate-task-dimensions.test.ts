@@ -38,7 +38,7 @@ const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${
 };
 const { main: extractMain, extractBoard } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
     main: (argv: string[]) => Cli;
-    extractBoard: (input: unknown) => { delivery: Record<string, unknown> };
+    extractBoard: (input: any) => { delivery: Record<string, unknown>; runs: unknown[] };
 };
 const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
     validate: (
@@ -964,6 +964,23 @@ describe('evaluate-task dimensions: a spec the judge cannot see', () => {
     });
 });
 
+describe('evaluate-task evidence: a run carries the dollars it reports', () => {
+    const board = () => json(join(EVIDENCE_FIXTURES, 'board-delivered-after-failed-run.json'));
+
+    it('runs[].costUsd is measured from runtime.costUsd when a number, unmeasured when null or absent', () => {
+        const input = board();
+        const thread = (input.data ?? input).thread;
+        thread[0].runtime = { costUsd: 1.5 };
+        thread[1].runtime = { costUsd: null };
+        const costOf = (id: string) =>
+            (extractBoard(input).runs as { id: string; costUsd: unknown }[]).find((r) => r.id === id)?.costUsd;
+        expect(costOf(thread[0].id)).toEqual({ state: 'measured', value: 1.5 });
+        expect(costOf(thread[1].id)).toMatchObject({ state: 'unmeasured', reason: expect.any(String) });
+        delete thread[1].runtime;
+        expect(costOf(thread[1].id)).toMatchObject({ state: 'unmeasured' });
+    });
+});
+
 describe('evaluate-task evidence: a closed pull request carries its close time', () => {
     const board = () => json(join(EVIDENCE_FIXTURES, 'board-delivered-after-failed-run.json'));
 
@@ -992,7 +1009,7 @@ describe('evaluate-task evidence: a closed pull request carries its close time',
     });
 });
 
-describe('evaluate-task time: system time is wall clock without the time a person held it', () => {
+describe('evaluate-task time: system time is the banked run time; human wait and elapsed time sit beside it', () => {
     type Doc = ReturnType<typeof evidence>;
     const m = (value: unknown) => ({ state: 'measured', value });
     const u = (reason = 'not recorded') => ({ state: 'unmeasured', reason });
@@ -1049,43 +1066,135 @@ describe('evaluate-task time: system time is wall clock without the time a perso
         });
     const t = (doc: Doc) => score(doc).time;
 
-    it('with nothing waited on a person, system time is the wall clock', () => {
+    const withRuns = (doc: Doc, runs: { from: [number, number]; to: [number, number]; wallMin: number }[]) => {
+        const base = doc.runs[0];
+        doc.runs = runs.map((r, i) => ({
+            ...base,
+            id: `run-${i + 1}`,
+            index: i,
+            kind: i === 0 ? 'first' : 'follow_up',
+            actor: i === 0 ? 'automation' : 'human',
+            createdAt: m(at(...r.from)),
+            startedAt: m(at(...r.from)),
+            finishedAt: m(at(...r.to)),
+            wallClockMs: m(r.wallMin * MIN),
+        }));
+        doc.cost.wallClockMs = m(runs.reduce((t, r) => t + r.wallMin, 0) * MIN);
+    };
+
+    it('with nothing waited on a person, system time is the wall clock and elapsed time is the same', () => {
         expect(t(plain())).toMatchObject({
             wallClockMs: m(60 * MIN),
             humanWaitMs: m(0),
             systemMs: m(60 * MIN),
+            elapsedMs: m(60 * MIN),
+            otherMs: m(0),
         });
     });
 
-    it('a question wait is excluded from system time', () => {
+    it('system time is the banked wall clock: a question wait is outside it, so it is shown as human wait and not subtracted', () => {
         const doc = plain();
+        // the run stayed open 60 minutes, 10 of them waiting for an answer, which the banked clock leaves out
+        doc.cost.wallClockMs = m(50 * MIN);
+        doc.runs[0].wallClockMs = m(50 * MIN);
         question(doc, m(10 * MIN));
-        expect(t(doc)).toMatchObject({ humanWaitMs: m(10 * MIN), systemMs: m(50 * MIN) });
+        expect(t(doc)).toMatchObject({
+            humanWaitMs: m(10 * MIN),
+            systemMs: m(50 * MIN),
+            elapsedMs: m(60 * MIN),
+            otherMs: m(0),
+        });
         expect(t(doc).humanWaitParts.questionWaitMs).toEqual(m(10 * MIN));
     });
 
-    it('the gap between a run finishing and the next run starting is excluded from system time', () => {
+    it('a real shape: one run with a banked wall clock and a PR merged 44 minutes after it finished', () => {
         const doc = plain();
-        secondRun(doc);
+        withRuns(doc, [{ from: [8, 0], to: [8, 52], wallMin: 52 }]);
+        doc.delivery.mergedAt = m(at(9, 36));
+        expect(t(doc)).toMatchObject({
+            systemMs: m(52 * MIN),
+            humanWaitMs: m(44 * MIN),
+            elapsedMs: m(96 * MIN),
+            otherMs: m(0),
+        });
+        expect(t(doc).humanWaitParts.prWaitMs).toEqual(m(44 * MIN));
+    });
+
+    it('a real shape: two runs with a gap between them, system time is both runs and the gap is human wait', () => {
+        const doc = plain();
+        withRuns(doc, [
+            { from: [8, 0], to: [8, 40], wallMin: 40 },
+            { from: [9, 10], to: [9, 40], wallMin: 30 },
+        ]);
+        doc.delivery.mergedAt = m(at(9, 40));
         const out = t(doc);
         expect(out.humanWaitParts.runGapMs).toEqual(m(30 * MIN));
-        expect(out).toMatchObject({ humanWaitMs: m(30 * MIN), systemMs: m(90 * MIN) });
+        expect(out).toMatchObject({
+            systemMs: m(70 * MIN),
+            humanWaitMs: m(30 * MIN),
+            elapsedMs: m(100 * MIN),
+            otherMs: m(0),
+        });
     });
 
-    it('a PR waiting after the last run until merge is excluded from system time', () => {
+    it('systemMs + humanWaitMs + otherMs is elapsedMs; the remainder is time before a run started, measured', () => {
         const doc = plain();
-        doc.delivery.mergedAt = m(at(9, 45));
+        withRuns(doc, [
+            { from: [8, 0], to: [8, 50], wallMin: 40 },
+            { from: [9, 20], to: [10, 0], wallMin: 35 },
+        ]);
+        question(doc, m(10 * MIN));
+        doc.delivery.mergedAt = m(at(10, 30));
         const out = t(doc);
-        expect(out.humanWaitParts.prWaitMs).toEqual(m(45 * MIN));
-        expect(out).toMatchObject({ humanWaitMs: m(45 * MIN), systemMs: m(15 * MIN) });
+        expect(out.humanWaitMs).toEqual(m((10 + 30 + 30) * MIN));
+        expect(out.systemMs).toEqual(m(75 * MIN));
+        expect(out.elapsedMs).toEqual(m(150 * MIN));
+        expect(out.otherMs).toEqual(m(5 * MIN));
+        expect(out.systemMs.value + out.humanWaitMs.value + out.otherMs.value).toBe(out.elapsedMs.value);
     });
 
-    it('a PR closed unmerged ends its wait at the close time', () => {
+    it('a negative remainder is a defect: otherMs is unmeasured with the reason, never clamped to 0', () => {
+        const doc = plain();
+        // 80 minutes of banked time inside a 60 minute window
+        doc.cost.wallClockMs = m(80 * MIN);
+        const out = t(doc);
+        expect(out.systemMs).toEqual(m(80 * MIN));
+        expect(out.otherMs).toMatchObject({ state: 'unmeasured', reason: expect.stringMatching(/exceed/) });
+        expect(out.otherMs).not.toHaveProperty('value');
+    });
+
+    it('a PR that ended before the last run finished is a defect: its wait is unmeasured, never 0', () => {
+        const doc = plain();
+        doc.delivery.mergedAt = m(at(8, 30));
+        const out = t(doc);
+        expect(out.humanWaitParts.prWaitMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/before/),
+        });
+        expect(out.humanWaitMs.state).toBe('unmeasured');
+        expect(out.elapsedMs).toEqual(m(60 * MIN));
+    });
+
+    it('a run that started before the previous one finished is a defect: the gap is unmeasured, never 0', () => {
+        const doc = plain();
+        withRuns(doc, [
+            { from: [8, 0], to: [9, 0], wallMin: 60 },
+            { from: [8, 50], to: [9, 30], wallMin: 40 },
+        ]);
+        doc.delivery.mergedAt = m(at(9, 30));
+        expect(t(doc).humanWaitParts.runGapMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/before/),
+        });
+    });
+
+    it('a PR closed unmerged ends its wait, and the elapsed time, at the close time', () => {
         const doc = plain();
         doc.delivery.prState = m('closed');
         doc.delivery.mergedAt = u('the pull request is not merged');
         doc.delivery.closedAt = m(at(9, 20));
         expect(t(doc).humanWaitParts.prWaitMs).toEqual(m(20 * MIN));
+        expect(t(doc).elapsedMs).toEqual(m(80 * MIN));
         delete doc.delivery.closedAt;
         expect(t(doc).humanWaitParts.prWaitMs).toMatchObject({
             state: 'unmeasured',
@@ -1093,34 +1202,18 @@ describe('evaluate-task time: system time is wall clock without the time a perso
         });
     });
 
-    it('all three waits add up', () => {
-        const doc = plain();
-        question(doc, m(10 * MIN));
-        secondRun(doc);
-        doc.delivery.mergedAt = m(at(11));
-        expect(t(doc)).toMatchObject({ humanWaitMs: m((10 + 30 + 30) * MIN), systemMs: m(50 * MIN) });
-    });
-
-    it('a wait longer than the wall clock leaves zero system time, never a negative one', () => {
-        const doc = plain();
-        question(doc, m(90 * MIN));
-        expect(t(doc).systemMs).toEqual(m(0));
-    });
-
-    it('an unmeasured human wait leaves system time unmeasured, with a lower bound and an upper bound, never 0', () => {
+    it('an open PR has no wait to measure: human wait is unmeasured with a lower bound, system time and elapsed time are not', () => {
         const doc = plain();
         doc.delivery.prState = m('open');
         doc.delivery.mergedAt = u('the pull request is not merged');
-        question(doc, m(10 * MIN));
         const out = t(doc);
         expect(out.humanWaitParts.prWaitMs).toMatchObject({
             state: 'unmeasured',
             reason: expect.stringMatching(/still open/),
         });
-        expect(out.humanWaitMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 10 * MIN });
-        // setup 5 min and gates 4 min are system time whatever else waited.
-        expect(out.systemMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 9 * MIN, upperBoundMs: 50 * MIN });
-        expect(out.systemMs).not.toHaveProperty('value');
+        expect(out.humanWaitMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 0 });
+        // elapsed time stops at the last run, so the open PR adds nothing to it
+        expect(out).toMatchObject({ systemMs: m(60 * MIN), elapsedMs: m(60 * MIN), otherMs: m(0) });
     });
 
     it.each([
@@ -1139,19 +1232,28 @@ describe('evaluate-task time: system time is wall clock without the time a perso
                 d.delivery.mergedAt = u('no state');
             },
         ],
-    ])('%s leaves human wait and system time unmeasured', (_name, edit) => {
+    ])('%s leaves human wait unmeasured and never blocks system time', (_name, edit) => {
         const doc = plain();
         edit(doc);
         const out = t(doc);
         expect(out.humanWaitMs.state).toBe('unmeasured');
-        expect(out.systemMs.state).toBe('unmeasured');
-        expect(out.systemMs.lowerBoundMs).toBeGreaterThanOrEqual(0);
+        expect(out.otherMs.state).toBe('unmeasured');
+        expect(out.systemMs.state).toBe('measured');
+        expect(out.humanWaitMs.lowerBoundMs).toBeGreaterThanOrEqual(0);
     });
 
     it('an unmeasured wall clock leaves system time unmeasured', () => {
         const doc = plain();
         doc.cost.wallClockMs = u('no wall clock');
-        expect(t(doc).systemMs).toMatchObject({ state: 'unmeasured', reason: 'no wall clock' });
+        const out = t(doc);
+        expect(out.systemMs).toMatchObject({ state: 'unmeasured', reason: 'no wall clock' });
+        expect(out.otherMs.state).toBe('unmeasured');
+    });
+
+    it('a first run with no creation time leaves elapsed time unmeasured', () => {
+        const doc = plain();
+        doc.runs[0].createdAt = u('no stamp');
+        expect(t(doc).elapsedMs).toMatchObject({ state: 'unmeasured' });
     });
 
     it('gate time unmeasured keeps its lower bound in the breakdown and never blocks system time', () => {
@@ -1187,8 +1289,60 @@ describe('evaluate-task time: system time is wall clock without the time a perso
             expect(c(priced()).rates).toEqual(rates);
         });
 
-        it('modelUsd is the priced token cost the evidence carries', () => {
-            expect(c(priced()).modelUsd).toEqual(m(2.5));
+        it('modelUsd is the priced token cost the evidence carries, with the basis priced', () => {
+            expect(c(priced()).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+        });
+
+        describe('modelUsd prefers the dollars the runs report', () => {
+            const reported = (doc: Doc, ...values: unknown[]) =>
+                values.forEach((v, i) => {
+                    doc.runs[i].costUsd = typeof v === 'number' ? m(v) : u('the run reports no dollar cost');
+                });
+
+            it('is the sum of the runs reported dollars when every run has one, basis reported, over priced tokens', () => {
+                const doc = priced();
+                secondRun(doc);
+                reported(doc, 1.25, 0.75);
+                expect(c(doc).modelUsd).toEqual({ ...m(2), basis: 'reported' });
+            });
+
+            it('falls back to priced tokens when a run reports none, and says priced', () => {
+                const doc = priced();
+                secondRun(doc);
+                reported(doc, 1.25, null);
+                expect(c(doc).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+            });
+
+            it('is unmeasured, with both reasons, when nothing reports and tokens are unpriced', () => {
+                const doc = plain();
+                doc.cost.usd = u('no tokens recorded');
+                reported(doc, null);
+                const out = c(doc).modelUsd;
+                expect(out).toMatchObject({ state: 'unmeasured', reason: expect.stringMatching(/no tokens recorded/) });
+                expect(out).not.toHaveProperty('value');
+            });
+
+            it('a run without a costUsd field at all (an older document) reports nothing', () => {
+                const doc = priced();
+                delete doc.runs[0].costUsd;
+                expect(c(doc).modelUsd.basis).toBe('priced');
+            });
+
+            it('a reported 0 after real work is unmeasured, never a free run', () => {
+                const doc = priced();
+                reported(doc, 0);
+                doc.runs[0].agentTurns = m(12);
+                expect(c(doc).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+                doc.runs[0].agentTurns = u('no turns counted');
+                expect(c(doc).modelUsd.basis).toBe('priced');
+            });
+
+            it('a reported 0 from a run that had no agent turns is a real 0', () => {
+                const doc = priced();
+                reported(doc, 0);
+                doc.runs[0].agentTurns = m(0);
+                expect(c(doc).modelUsd).toEqual({ ...m(0), basis: 'reported' });
+            });
         });
 
         it('computeUsd is runner minutes times the per-minute rate, and the human wait is not runner time', () => {
@@ -1273,7 +1427,10 @@ describe('evaluate-task time: system time is wall clock without the time a perso
             const doc = plain();
             doc.cost.usd = u('no tokens recorded');
             const out = c(doc);
-            expect(out.modelUsd).toMatchObject({ state: 'unmeasured', reason: 'no tokens recorded' });
+            expect(out.modelUsd).toMatchObject({
+                state: 'unmeasured',
+                reason: expect.stringMatching(/no tokens recorded/),
+            });
             expect(out.totalUsd).toMatchObject({
                 state: 'unmeasured',
                 reason: expect.stringMatching(/modelUsd/),
@@ -1330,12 +1487,17 @@ describe('evaluate-task validator: the goal-met table and the never-0 rule', () 
         expect(violations(p).map((v) => v.reason)).toEqual([expect.stringMatching(/not the sum/)]);
     });
 
-    it('rejects a measured systemMs whose human wait is unmeasured', () => {
+    it('rejects a negative time, and a remainder that does not close the elapsed time', () => {
         const o = out();
-        o.time.humanWaitMs = { state: 'unmeasured', reason: 'x' };
-        o.time.systemMs = { state: 'measured', value: 5 };
-        expect(violations(o).map((v) => v.reason)).toEqual([
-            expect.stringMatching(/systemMs is measured.*humanWaitMs/),
-        ]);
+        o.time.systemMs = { state: 'measured', value: -5 };
+        expect(violations(o).map((v) => v.reason)).toEqual([expect.stringMatching(/systemMs is negative/)]);
+        const p = out();
+        p.time.systemMs = { state: 'measured', value: 10 };
+        p.time.humanWaitMs = { state: 'measured', value: 5 };
+        p.time.otherMs = { state: 'measured', value: 1 };
+        p.time.elapsedMs = { state: 'measured', value: 20 };
+        expect(violations(p).map((v) => v.reason)).toEqual([expect.stringMatching(/not elapsedMs/)]);
+        p.time.otherMs = { state: 'measured', value: 5 };
+        expect(violations(p)).toEqual([]);
     });
 });

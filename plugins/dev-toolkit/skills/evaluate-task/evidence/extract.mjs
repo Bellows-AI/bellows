@@ -267,6 +267,7 @@ export function extractBoard(input) {
             startedAt: orUnknown(text(run.startedAt), 'the run never started'),
             finishedAt: orUnknown(text(run.finishedAt), 'the run has not finished'),
             wallClockMs: orUnknown(num(run.wallClockMs), 'no wall clock was banked for the run'),
+            costUsd: orUnknown(num(run.runtime?.costUsd), 'the run reports no dollar cost'),
             setupMs: orUnknown(num(run.setupMs), 'no setup time recorded for the run'),
             agentTurns: orUnknown(num(run.agentTurns), 'no agent turns were counted for the run'),
             failure,

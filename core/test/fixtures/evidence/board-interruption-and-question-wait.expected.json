@@ -61,6 +61,10 @@
                 "state": "measured",
                 "value": 3600000
             },
+            "costUsd": {
+                "state": "unmeasured",
+                "reason": "the run reports no dollar cost"
+            },
             "setupMs": {
                 "state": "unmeasured",
                 "reason": "no setup time recorded for the run"
@@ -103,6 +107,10 @@
             "wallClockMs": {
                 "state": "unmeasured",
                 "reason": "no wall clock was banked for the run"
+            },
+            "costUsd": {
+                "state": "unmeasured",
+                "reason": "the run reports no dollar cost"
             },
             "setupMs": {
                 "state": "unmeasured",
@@ -405,10 +413,12 @@
             "delivery.mergedAt",
             "delivery.mergedBy",
             "delivery.outsideRunCommits",
+            "runs[0].costUsd",
             "runs[0].setupMs",
             "runs[0].newCommit",
             "runs[1].startedAt",
             "runs[1].wallClockMs",
+            "runs[1].costUsd",
             "runs[1].setupMs",
             "runs[1].agentTurns",
             "runs[1].newCommit",

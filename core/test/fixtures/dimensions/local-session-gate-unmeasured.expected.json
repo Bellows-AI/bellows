@@ -35,16 +35,22 @@
             "state": "measured",
             "value": 3000000
         },
+        "elapsedMs": {
+            "state": "measured",
+            "value": 600000
+        },
         "humanWaitMs": {
             "state": "unmeasured",
             "reason": "the pull request state is unmeasured: a local transcript carries no pull request state",
             "lowerBoundMs": 1800000
         },
         "systemMs": {
+            "state": "measured",
+            "value": 3000000
+        },
+        "otherMs": {
             "state": "unmeasured",
-            "reason": "the pull request state is unmeasured: a local transcript carries no pull request state",
-            "lowerBoundMs": 0,
-            "upperBoundMs": 1200000
+            "reason": "the pull request state is unmeasured: a local transcript carries no pull request state"
         },
         "humanWaitParts": {
             "questionWaitMs": {
@@ -115,7 +121,7 @@
         "version": 1,
         "modelUsd": {
             "state": "unmeasured",
-            "reason": "the evidence carries no dollar cost"
+            "reason": "no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost"
         },
         "computeUsd": {
             "state": "measured",
@@ -128,7 +134,7 @@
         },
         "totalUsd": {
             "state": "unmeasured",
-            "reason": "modelUsd, humanUsd unmeasured: the evidence carries no dollar cost",
+            "reason": "modelUsd, humanUsd unmeasured: no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost",
             "measuredParts": {
                 "computeUsd": 0.5
             },

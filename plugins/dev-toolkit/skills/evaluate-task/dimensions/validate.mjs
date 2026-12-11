@@ -19,6 +19,7 @@ import { goalMetValue, suggestedDisciplineBand } from './score.mjs';
 
 const DIMENSIONS = ['autonomy', 'discipline', 'inputReadiness'];
 const USD_TOLERANCE = 1e-6;
+const MS_TOLERANCE = 1;
 const UNMEASURED = 'unmeasured';
 const NEEDS_JUDGE = 'needs_judge';
 const MEASURED = 'measured';
@@ -56,10 +57,14 @@ const unmeasuredWithValue = (m) => m?.state === UNMEASURED && 'value' in m;
 /** Time and cost outputs that break their rule: an unmeasured value that carries a number, a measured total with an unmeasured part or a wrong sum. */
 function primaryViolations(out, flag) {
     const { time, cost } = out;
-    for (const name of ['humanWaitMs', 'systemMs']) {
+    const spans = ['systemMs', 'humanWaitMs', 'elapsedMs', 'otherMs'];
+    for (const name of spans) {
         if (unmeasuredWithValue(time?.[name])) flag('time', `${name} is unmeasured but carries a value`);
+        else if (isMeasured(time?.[name]) && time[name].value < 0) flag('time', `${name} is negative: a defect is unmeasured, never clamped`);
     }
-    if (isMeasured(time?.systemMs) && !isMeasured(time.humanWaitMs)) flag('time', 'systemMs is measured but humanWaitMs is unmeasured');
+    if (spans.every((name) => isMeasured(time?.[name])) && Math.abs(time.systemMs.value + time.humanWaitMs.value + time.otherMs.value - time.elapsedMs.value) > MS_TOLERANCE) {
+        flag('time', 'systemMs + humanWaitMs + otherMs is not elapsedMs');
+    }
     const parts = ['modelUsd', 'computeUsd', 'humanUsd'];
     for (const name of [...parts, 'totalUsd']) {
         if (unmeasuredWithValue(cost?.[name])) flag('cost', `${name} is unmeasured but carries a value`);

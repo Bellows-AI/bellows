@@ -559,7 +559,7 @@ export const renderMarkdown = (r) => {
         out.push(`## Variants by ${v.by}`, '');
         out.push(`Price table v${v.priceTable.version}, dated ${v.priceTable.date}; documents priced with: ${Object.entries(v.documentPriceTables).map(([k, n]) => `v${k} (${n})`).join(', ') || 'none'}. A model missing from the table is unmeasured, never zero.`);
         out.push(`Rates (a baseline, expected to change): compute USD ${v.rates.computePerMinuteUsd} per runner minute, a human touch ${v.rates.minutesPerTouch} min at USD ${v.rates.humanHourlyUsd} per hour.`);
-        out.push('Goal met is met over the tasks with a value (needs_judge and unmeasured are counted apart). System time is wall clock without the time a person held the task. An unmeasured value is left out of the median and p90 and counted, never a 0.');
+        out.push('Goal met is met over the tasks with a value (needs_judge and unmeasured are counted apart). System time is the runs' banked wall clock; time a person held the task is not part of it. An unmeasured value is left out of the median and p90 and counted, never a 0.');
         out.push('Pareto: yes when no other variant of the stratum has medians at least as low on system time and total dollars over goal-met tasks; – when not comparable. Variants are not ranked, and only compared within a complexity stratum.', '');
         for (const st of v.strata) {
             out.push(`### ${st.key}`, '');

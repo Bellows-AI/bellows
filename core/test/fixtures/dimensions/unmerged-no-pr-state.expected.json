@@ -33,16 +33,22 @@
             "state": "measured",
             "value": 1200000
         },
+        "elapsedMs": {
+            "state": "measured",
+            "value": 600000
+        },
         "humanWaitMs": {
             "state": "unmeasured",
             "reason": "the pull request state is unmeasured: investigate carries no pull request state (supply enrichment.pr)",
             "lowerBoundMs": 0
         },
         "systemMs": {
+            "state": "measured",
+            "value": 1200000
+        },
+        "otherMs": {
             "state": "unmeasured",
-            "reason": "the pull request state is unmeasured: investigate carries no pull request state (supply enrichment.pr)",
-            "lowerBoundMs": 0,
-            "upperBoundMs": 1200000
+            "reason": "the pull request state is unmeasured: investigate carries no pull request state (supply enrichment.pr)"
         },
         "humanWaitParts": {
             "questionWaitMs": {
@@ -107,7 +113,7 @@
         "version": 1,
         "modelUsd": {
             "state": "unmeasured",
-            "reason": "the evidence carries no dollar cost"
+            "reason": "no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost"
         },
         "computeUsd": {
             "state": "measured",
@@ -120,7 +126,7 @@
         },
         "totalUsd": {
             "state": "unmeasured",
-            "reason": "modelUsd, humanUsd unmeasured: the evidence carries no dollar cost",
+            "reason": "modelUsd, humanUsd unmeasured: no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost",
             "measuredParts": {
                 "computeUsd": 0.2
             },

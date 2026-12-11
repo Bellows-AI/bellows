@@ -196,6 +196,9 @@
           "wallClockMs": {
             "$ref": "#/$defs/measured_count"
           },
+          "costUsd": {
+            "$ref": "#/$defs/measured_usd"
+          },
           "setupMs": {
             "$ref": "#/$defs/measured_count"
           },
@@ -828,6 +831,17 @@
         {
           "$ref": "#/$defs/unmeasured"
         }
+      ]
+    },
+    "measured_usd": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["state", "value"],
+          "additionalProperties": false,
+          "properties": { "state": { "const": "measured" }, "value": { "type": "number", "minimum": 0 } }
+        },
+        { "$ref": "#/$defs/unmeasured" }
       ]
     },
     "measured_count": {

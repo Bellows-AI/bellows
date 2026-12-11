@@ -89,31 +89,62 @@ export function goalMet(doc, judgment = {}) {
 
 // ----------------------------------------------------------------------------------------- time
 
-/** Gaps between a run's finishedAt and the next run's createdAt: time the task sat until a person started it again. */
+const stamp = (m) => Date.parse(m.value);
+
+/** Gaps between a run's finishedAt and the next run's createdAt: time the task sat until a person started it again. A run created before the previous one finished is a defect in the evidence, not a 0. */
 function runGapMs(doc) {
     const gaps = doc.runs.slice(1).map((run, i) => {
-        const { finishedAt } = doc.runs[i];
-        if (!isKnown(finishedAt)) return unknown(`run ${doc.runs[i].id} has no finish time: ${finishedAt.reason}`);
+        const prev = doc.runs[i];
+        if (!isKnown(prev.finishedAt)) return unknown(`run ${prev.id} has no finish time: ${prev.finishedAt.reason}`);
         if (!isKnown(run.createdAt)) return unknown(`run ${run.id} has no creation time: ${run.createdAt.reason}`);
-        return known(Math.max(0, Date.parse(run.createdAt.value) - Date.parse(finishedAt.value)));
+        const gap = stamp(run.createdAt) - stamp(prev.finishedAt);
+        return gap < 0 ? unknown(`run ${run.id} was created before run ${prev.id} finished`) : known(gap);
     });
     return sumMeasured(gaps, 'a run has no recorded stamp');
 }
 
-/** From the last run's finishedAt until the pull request merged or closed. A PR still open has no end, so it is unmeasured. */
+/** Where the pull request's life ends: its merge or close time. A PR still open has no end (`open`); any other gap in the evidence says why in `reason`. */
+function prEnd(doc) {
+    const { prState, mergedAt, closedAt } = doc.delivery;
+    if (!isKnown(prState)) return { end: null, open: false, reason: `the pull request state is unmeasured: ${prState.reason}` };
+    if (prState.value === DELIVERY_MERGED) return isKnown(mergedAt) ? { end: mergedAt.value } : { end: null, open: false, reason: mergedAt.reason };
+    if (prState.value === DELIVERY_CLOSED) {
+        return isKnown(closedAt) ? { end: closedAt.value } : { end: null, open: false, reason: 'the evidence carries no close time for the closed pull request' };
+    }
+    return { end: null, open: true, reason: 'the pull request is still open, so its wait has no end' };
+}
+
+/** From the last run's finishedAt until the pull request merged or closed. Ending before the last run finished is a defect in the evidence, not a 0. */
 function prWaitMs(doc) {
     const last = doc.runs[doc.runs.length - 1];
-    const { prState, mergedAt, closedAt } = doc.delivery;
     if (!last) return unknown('the task has no run');
     if (!isKnown(last.finishedAt)) return unknown(`the last run has no finish time: ${last.finishedAt.reason}`);
-    if (!isKnown(prState)) return unknown(`the pull request state is unmeasured: ${prState.reason}`);
-    let end = null;
-    if (prState.value === DELIVERY_MERGED) end = mergedAt;
-    else if (prState.value === DELIVERY_CLOSED) end = closedAt ?? unknown('the evidence carries no close time for the closed pull request');
-    else return unknown('the pull request is still open, so its wait has no end');
-    if (!isKnown(end)) return unknown(end.reason);
-    return known(Math.max(0, Date.parse(end.value) - Date.parse(last.finishedAt.value)));
+    const { end, reason } = prEnd(doc);
+    if (end === null) return unknown(reason);
+    const wait = Date.parse(end) - stamp(last.finishedAt);
+    return wait < 0 ? unknown('the pull request ended before the last run finished') : known(wait);
 }
+
+/** From the first run's creation to the pull request's end, or to the last run's finish when the PR has no end. */
+function elapsedMs(doc) {
+    const first = doc.runs[0];
+    const last = doc.runs[doc.runs.length - 1];
+    if (!first) return unknown('the task has no run');
+    if (!isKnown(first.createdAt)) return unknown(`the first run has no creation time: ${first.createdAt.reason}`);
+    if (!isKnown(last.finishedAt)) return unknown(`the last run has no finish time: ${last.finishedAt.reason}`);
+    const { end } = prEnd(doc);
+    const finish = stamp(last.finishedAt);
+    const to = end !== null && Date.parse(end) >= finish ? Date.parse(end) : finish;
+    const elapsed = to - stamp(first.createdAt);
+    return elapsed < 0 ? unknown('the last run finished before the first run was created') : known(elapsed);
+}
+
+/** A difference of two measured durations; a negative one is a defect in the evidence, so it is unmeasured with the reason, never clamped to 0. */
+const diffMs = (a, b, reason) => {
+    const bad = firstUnknown([a, b]);
+    if (bad) return unknown(bad.reason ?? reason);
+    return a.value < b.value ? unknown(`${reason}: ${b.value} ms exceeds ${a.value} ms`) : known(a.value - b.value);
+};
 
 export function time(doc) {
     const { cost } = doc;
@@ -122,22 +153,22 @@ export function time(doc) {
     const questionWaitMs = sumMeasured(doc.questions.map((q) => q.waitMs), 'a question has no recorded wait');
     const humanWaitParts = { questionWaitMs, runGapMs: runGapMs(doc), prWaitMs: prWaitMs(doc) };
     const humanWaitMs = sumMeasured(Object.values(humanWaitParts), 'a human wait part is unmeasured');
-    // Setup and gate time are the system's whatever else waited, so they bound system time from below.
-    const lowerBoundMs = (isKnown(cost.setupMs) ? cost.setupMs.value : 0) + (isKnown(gateMs) ? gateMs.value : (gateMs.lowerBoundMs ?? 0));
-    let systemMs;
-    if (!isKnown(cost.wallClockMs)) systemMs = unknown(cost.wallClockMs.reason, { lowerBoundMs });
-    else if (!isKnown(humanWaitMs)) {
-        systemMs = unknown(humanWaitMs.reason, { lowerBoundMs, upperBoundMs: Math.max(0, cost.wallClockMs.value - humanWaitMs.lowerBoundMs) });
-    } else systemMs = known(Math.max(0, cost.wallClockMs.value - humanWaitMs.value));
-    const diff = (a, b, reason) => {
-        const bad = firstUnknown([a, b]);
-        return bad ? unknown(bad.reason ?? reason) : known(Math.max(0, a.value - b.value));
-    };
-    const agentAndSetupMs = diff(cost.wallClockMs, gateMs, 'gate time or wall clock is unmeasured');
-    const agentMs =
-        isKnown(agentAndSetupMs) && isKnown(cost.setupMs)
-            ? known(Math.max(0, agentAndSetupMs.value - cost.setupMs.value))
-            : unknown(isKnown(agentAndSetupMs) ? cost.setupMs.reason : agentAndSetupMs.reason);
+    // The banked wall clock is the runs' active time only: it pauses while a question waits, and holds neither the
+    // gaps between runs nor the pull request's wait. So system time is the clock itself and nothing is subtracted.
+    const systemMs = cost.wallClockMs;
+    const elapsed = elapsedMs(doc);
+    // A pull request still open adds nothing to an elapsed time that stops at the last run.
+    const prInWindow = prEnd(doc).open ? known(0) : humanWaitParts.prWaitMs;
+    const inWindow = sumMeasured([questionWaitMs, humanWaitParts.runGapMs, prInWindow], 'a human wait part is unmeasured');
+    let otherMs;
+    if (!isKnown(elapsed)) otherMs = unknown(elapsed.reason);
+    else if (!isKnown(systemMs)) otherMs = unknown(systemMs.reason);
+    else if (!isKnown(inWindow)) otherMs = unknown(inWindow.reason);
+    else {
+        otherMs = diffMs(elapsed, known(systemMs.value + inWindow.value), 'systemMs plus human wait exceed elapsedMs');
+    }
+    const agentAndSetupMs = diffMs(cost.wallClockMs, gateMs, 'gate time exceeds wall clock');
+    const agentMs = isKnown(cost.setupMs) ? diffMs(agentAndSetupMs, cost.setupMs, 'setup time exceeds the agent and setup time') : unknown(isKnown(agentAndSetupMs) ? cost.setupMs?.reason : agentAndSetupMs.reason);
     const gateShare =
         isKnown(gateMs) && isKnown(cost.wallClockMs) && cost.wallClockMs.value > 0
             ? known(gateMs.value / cost.wallClockMs.value)
@@ -153,8 +184,10 @@ export function time(doc) {
     return {
         version: SPEC.primary.time.version,
         wallClockMs: cost.wallClockMs,
+        elapsedMs: elapsed,
         humanWaitMs,
         systemMs,
+        otherMs,
         humanWaitParts,
         breakdown: {
             setupMs: cost.setupMs,
@@ -198,9 +231,28 @@ function touches(doc) {
     return { answeredQuestions, followUpRuns, reviewComments, humanMerge };
 }
 
+/** The dollars a run reports. A reported 0 after real work is not a measurement, so it counts only for a run that had no agent turns. */
+function reportedUsd(run) {
+    const reported = run.costUsd;
+    if (!isKnown(reported)) return unknown(reported?.reason ?? 'the run reports no dollar cost');
+    if (reported.value === 0 && !(isKnown(run.agentTurns) && run.agentTurns.value === 0)) {
+        return unknown('the run reports 0 dollars though it did work, which is not a measurement');
+    }
+    return reported;
+}
+
+/** Model dollars: the runs' own reported dollars when every run has them (basis reported), else tokens times prices (basis priced), else unmeasured. */
+function modelCost(doc) {
+    const runs = doc.runs.map(reportedUsd);
+    if (runs.length > 0 && runs.every(isKnown)) return { ...known(usd(runs.reduce((t, r) => t + r.value, 0))), basis: 'reported' };
+    const priced = doc.cost.usd === undefined ? unknown('the evidence carries no dollar cost') : doc.cost.usd;
+    if (isKnown(priced)) return { ...known(priced.value), basis: 'priced' };
+    return unknown(`no run reports dollars (${firstUnknown(runs)?.reason ?? 'the task has no run'}); priced tokens: ${priced.reason}`);
+}
+
 export function cost(doc, prices = PRICES) {
     const { rates } = prices;
-    const modelUsd = doc.cost.usd === undefined ? unknown('the evidence carries no dollar cost') : isKnown(doc.cost.usd) ? known(doc.cost.usd.value) : unknown(doc.cost.usd.reason);
+    const modelUsd = modelCost(doc);
     const wall = doc.cost.wallClockMs;
     const computeUsd = isKnown(wall) ? known(usd((wall.value / MS_PER_MINUTE) * rates.computePerMinuteUsd)) : unknown(wall.reason);
     const touch = touches(doc);
