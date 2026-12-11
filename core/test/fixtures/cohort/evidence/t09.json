@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "kind": "board",
+    "id": "task-t09"
+  },
+  "task": {
+    "startedAt": {
+      "state": "measured",
+      "value": "2030-01-10T09:00:00.000Z"
+    },
+    "endedAt": {
+      "state": "measured",
+      "value": "2030-01-10T09:45:00.000Z"
+    },
+    "evidence": [
+      "run:t09-r0"
+    ]
+  },
+  "delivery": {
+    "prUrl": {
+      "state": "measured",
+      "value": "https://example.com/example-org/example-repo/pull/9"
+    },
+    "prState": {
+      "state": "measured",
+      "value": "open"
+    },
+    "mergedAt": {
+      "state": "unmeasured",
+      "reason": "not merged"
+    },
+    "mergedBy": {
+      "state": "unmeasured",
+      "reason": "not merged"
+    },
+    "evidence": [
+      "run:t09-r0"
+    ]
+  },
+  "runs": [
+    {
+      "id": "t09-r0",
+      "index": 0,
+      "kind": "first",
+      "actor": "human",
+      "status": "stopped",
+      "startedAt": {
+        "state": "measured",
+        "value": "2030-01-10T09:00:00.000Z"
+      },
+      "finishedAt": {
+        "state": "measured",
+        "value": "2030-01-10T09:05:00.000Z"
+      },
+      "wallClockMs": {
+        "state": "measured",
+        "value": 300000
+      },
+      "setupMs": {
+        "state": "measured",
+        "value": 60000
+      },
+      "agentTurns": {
+        "state": "measured",
+        "value": 10
+      },
+      "failure": {
+        "class": "none",
+        "kind": null,
+        "cause": null,
+        "gate": null
+      },
+      "newCommit": {
+        "state": "measured",
+        "value": false
+      },
+      "evidence": [
+        "run:t09-r0"
+      ]
+    }
+  ],
+  "gates": {
+    "state": "measured",
+    "value": []
+  },
+  "events": [
+    {
+      "seq": 0,
+      "at": "2030-01-10T09:00:00.000Z",
+      "type": "task_created",
+      "actor": "human",
+      "detail": {},
+      "evidence": [
+        "run:t09-r0"
+      ]
+    },
+    {
+      "seq": 1,
+      "at": "2030-01-10T09:05:00.000Z",
+      "type": "run_finished",
+      "actor": "system",
+      "detail": {
+        "status": "stopped"
+      },
+      "evidence": [
+        "run:t09-r0"
+      ]
+    },
+    {
+      "seq": 2,
+      "at": "2030-01-10T09:06:00.000Z",
+      "type": "stop",
+      "actor": "human",
+      "detail": {},
+      "evidence": [
+        "run:t09-r0"
+      ]
+    }
+  ],
+  "questions": [],
+  "interruptions": [],
+  "approvals": {
+    "state": "unmeasured",
+    "reason": "no workflow"
+  },
+  "cost": {
+    "wallClockMs": {
+      "state": "measured",
+      "value": 2700000
+    },
+    "setupMs": {
+      "state": "measured",
+      "value": 60000
+    },
+    "gateMs": {
+      "state": "unmeasured",
+      "reason": "no gate stamps"
+    },
+    "agentTurns": {
+      "state": "measured",
+      "value": 10
+    },
+    "tokens": {
+      "state": "measured",
+      "value": {
+        "input": 900,
+        "output": 450,
+        "cacheRead": 1800,
+        "cacheCreation": 225
+      }
+    },
+    "gateMsLowerBound": {
+      "state": "unmeasured",
+      "reason": "no gate stamps"
+    }
+  },
+  "completeness": {
+    "unmeasured": []
+  }
+}

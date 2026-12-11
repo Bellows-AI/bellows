@@ -1,0 +1,11 @@
+{
+    "defectsVersion": 1,
+    "observedThrough": "2030-03-15T00:00:00.000Z",
+    "observationDays": 30,
+    "defects": [
+        { "id": "defect-1", "fixesTask": "task-t01" },
+        { "id": "defect-2", "fixesTask": "task-t11" },
+        { "id": "defect-3", "fixesTask": "task-t11" },
+        { "id": "defect-4", "fixesTask": "task-unknown" }
+    ]
+}
