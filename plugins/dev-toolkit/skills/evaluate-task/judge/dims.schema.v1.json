@@ -1,0 +1,43 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "evaluate-task/judge/dims.schema.v1.json",
+    "title": "Semantic judge dimensions, v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["outcome", "discipline", "inputReadiness"],
+    "$defs": {
+        "band": { "enum": [1, 2, 3, 4, "unmeasured"] },
+        "rationale": { "type": "string", "pattern": "^\\s*(\\S+\\s+){0,39}\\S+\\s*$" }
+    },
+    "properties": {
+        "outcome": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["acceptanceMet"],
+            "properties": { "acceptanceMet": { "enum": ["met", "partly", "not_met", "unmeasured"] } }
+        },
+        "discipline": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["band", "verificationQuality", "scopeAdherence", "testFirst", "rationale"],
+            "properties": {
+                "band": { "$ref": "#/$defs/band" },
+                "verificationQuality": { "enum": ["strong", "adequate", "weak", "unmeasured"] },
+                "scopeAdherence": { "enum": ["in_scope", "minor_creep", "major_creep", "unmeasured"] },
+                "testFirst": { "enum": ["yes", "partly", "no", "unmeasured"] },
+                "rationale": { "$ref": "#/$defs/rationale" }
+            }
+        },
+        "inputReadiness": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["band", "specClarity", "complexityStratum", "rationale"],
+            "properties": {
+                "band": { "$ref": "#/$defs/band" },
+                "specClarity": { "enum": ["clear", "partial", "vague", "unmeasured"] },
+                "complexityStratum": { "enum": ["small", "medium", "large", "unmeasured"] },
+                "rationale": { "$ref": "#/$defs/rationale" }
+            }
+        }
+    }
+}

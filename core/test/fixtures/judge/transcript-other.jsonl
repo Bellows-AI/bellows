@@ -1,0 +1,2 @@
+{"event": "message", "role": "agent", "text": "hello"}
+{"event": "tool", "name": "shell"}

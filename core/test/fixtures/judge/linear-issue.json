@@ -1,0 +1,6 @@
+{
+    "identifier": "ABC-123",
+    "title": "Helper rejects empty input",
+    "description": "WHEN the helper gets an empty string THEN it SHALL return an empty list.",
+    "state": { "name": "In Progress" }
+}

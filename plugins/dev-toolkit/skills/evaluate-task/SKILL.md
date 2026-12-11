@@ -14,6 +14,8 @@ this file.
 The skill is read-only: it never posts, comments, edits, re-runs or stores anything, and prints the
 scorecard in the conversation only.
 
+The semantic judge reads a per-task bundle (the evidence chain, the linked spec, a transcript digest, the PR) assembled by `judge/bundle.mjs`; its brief is `${CLAUDE_PLUGIN_ROOT}/skills/evaluate-task/judge/README.md`.
+
 ## Rules
 
 - **An unanswered count is `unmeasured`, never zero.** A failed, empty, timed-out or unreadable
