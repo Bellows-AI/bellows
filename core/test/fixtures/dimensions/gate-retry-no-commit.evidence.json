@@ -13,9 +13,7 @@
             "state": "measured",
             "value": "2030-04-01T08:10:00.000Z"
         },
-        "evidence": [
-            "run:run-b1"
-        ]
+        "evidence": ["run:run-b1"]
     },
     "delivery": {
         "prUrl": {
@@ -34,9 +32,7 @@
             "state": "measured",
             "value": "human"
         },
-        "evidence": [
-            "thread"
-        ]
+        "evidence": ["thread"]
     },
     "runs": [
         {
@@ -75,9 +71,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:run-b1"
-            ]
+            "evidence": ["run:run-b1"]
         },
         {
             "id": "run-b2",
@@ -115,9 +109,7 @@
                 "state": "measured",
                 "value": false
             },
-            "evidence": [
-                "run:run-b2"
-            ]
+            "evidence": ["run:run-b2"]
         }
     ],
     "gates": {
@@ -157,9 +149,7 @@
                     "value": 0
                 },
                 "reused": false,
-                "evidence": [
-                    "run:run-b1/gate:test#0"
-                ],
+                "evidence": ["run:run-b1/gate:test#0"],
                 "durationLowerBoundMs": {
                     "state": "measured",
                     "value": 1800000
@@ -199,9 +189,7 @@
                     "value": 0
                 },
                 "reused": false,
-                "evidence": [
-                    "run:run-b2/gate:test#0"
-                ],
+                "evidence": ["run:run-b2/gate:test#0"],
                 "durationLowerBoundMs": {
                     "state": "unmeasured",
                     "reason": "not timed out"

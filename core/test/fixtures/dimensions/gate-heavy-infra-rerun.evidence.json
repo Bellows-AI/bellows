@@ -13,9 +13,7 @@
             "state": "measured",
             "value": "2030-04-01T08:10:00.000Z"
         },
-        "evidence": [
-            "run:run-e1"
-        ]
+        "evidence": ["run:run-e1"]
     },
     "delivery": {
         "prUrl": {
@@ -34,9 +32,7 @@
             "state": "measured",
             "value": "human"
         },
-        "evidence": [
-            "thread"
-        ]
+        "evidence": ["thread"]
     },
     "runs": [
         {
@@ -75,9 +71,7 @@
                 "state": "unmeasured",
                 "reason": "no head commit recorded for the run (supply enrichment.headShas)"
             },
-            "evidence": [
-                "run:run-e1"
-            ]
+            "evidence": ["run:run-e1"]
         },
         {
             "id": "run-e2",
@@ -115,9 +109,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:run-e2"
-            ]
+            "evidence": ["run:run-e2"]
         }
     ],
     "gates": {
@@ -157,9 +149,7 @@
                     "value": 0
                 },
                 "reused": false,
-                "evidence": [
-                    "run:run-e2/gate:test#0"
-                ],
+                "evidence": ["run:run-e2/gate:test#0"],
                 "durationLowerBoundMs": {
                     "state": "unmeasured",
                     "reason": "not timed out"
@@ -199,9 +189,7 @@
                     "value": 0
                 },
                 "reused": false,
-                "evidence": [
-                    "run:run-e2/gate:lint#0"
-                ],
+                "evidence": ["run:run-e2/gate:lint#0"],
                 "durationLowerBoundMs": {
                     "state": "unmeasured",
                     "reason": "not timed out"

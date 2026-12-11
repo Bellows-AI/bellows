@@ -13,9 +13,7 @@
             "state": "measured",
             "value": "2030-04-01T08:10:00.000Z"
         },
-        "evidence": [
-            "run:sess-h1"
-        ]
+        "evidence": ["run:sess-h1"]
     },
     "delivery": {
         "prUrl": {
@@ -34,9 +32,7 @@
             "state": "unmeasured",
             "reason": "x"
         },
-        "evidence": [
-            "line:9"
-        ]
+        "evidence": ["line:9"]
     },
     "runs": [
         {
@@ -75,9 +71,7 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": [
-                "run:sess-h1"
-            ]
+            "evidence": ["run:sess-h1"]
         }
     ],
     "gates": {
@@ -103,9 +97,7 @@
                 "state": "measured",
                 "value": 1800000
             },
-            "evidence": [
-                "run:sess-h1/question:q-1#0"
-            ]
+            "evidence": ["run:sess-h1/question:q-1#0"]
         }
     ],
     "interruptions": [],

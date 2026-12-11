@@ -30,7 +30,10 @@ const { score } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as
     score: (doc: unknown) => Scored;
 };
 const { validate } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
-    validate: (outputs: Scored[], labels: unknown[]) => { dimensions: Report; unmatchedOutputs: string[]; unmatchedLabels: string[] };
+    validate: (
+        outputs: Scored[],
+        labels: unknown[]
+    ) => { dimensions: Report; unmatchedOutputs: string[]; unmatchedLabels: string[] };
 };
 
 const NAMES = readdirSync(FIXTURES)
@@ -53,9 +56,13 @@ describe('evaluate-task dimensions: spec', () => {
     it('defines exactly the five dimensions, each versioned, with a missingness rule and no total', () => {
         expect(spec.version).toBe(1);
         expect(Object.keys(spec.dimensions)).toEqual(DIMENSIONS);
-        for (const d of Object.values<{ version: number; missingness: string; scale: string; v1: string[]; subMeasures: object }>(
-            spec.dimensions
-        )) {
+        for (const d of Object.values<{
+            version: number;
+            missingness: string;
+            scale: string;
+            v1: string[];
+            subMeasures: object;
+        }>(spec.dimensions)) {
             expect(d.version).toBe(1);
             expect(d.missingness).toMatch(/never 0/);
             expect(d.scale).not.toBe('');
@@ -66,7 +73,9 @@ describe('evaluate-task dimensions: spec', () => {
     });
 
     it('marks every sub-measure deterministic or semantic, and a semantic one names a protocol that exists', () => {
-        for (const d of Object.values<{ subMeasures: Record<string, { kind: string; protocol?: string }> }>(spec.dimensions)) {
+        for (const d of Object.values<{ subMeasures: Record<string, { kind: string; protocol?: string }> }>(
+            spec.dimensions
+        )) {
             for (const s of Object.values(d.subMeasures)) {
                 expect(['deterministic', 'semantic', 'stratum']).toContain(s.kind);
                 if (s.kind !== 'deterministic') expect(spec.protocols).toHaveProperty([s.protocol ?? 'none']);
@@ -88,7 +97,9 @@ describe('evaluate-task dimensions: spec', () => {
 describe('evaluate-task dimensions: score', () => {
     it('has at least seven synthetic evidence documents, each valid against the v1 evidence schema', () => {
         expect(NAMES.length).toBeGreaterThanOrEqual(7);
-        const validateDoc = new Ajv2020({ strict: true, formats: { 'date-time': true } }).compile(json(EVIDENCE_SCHEMA));
+        const validateDoc = new Ajv2020({ strict: true, formats: { 'date-time': true } }).compile(
+            json(EVIDENCE_SCHEMA)
+        );
         for (const n of NAMES) expect(validateDoc(evidence(n)), n).toBe(true);
     });
 
@@ -128,7 +139,10 @@ describe('evaluate-task dimensions: score', () => {
 
     it('a gate retry with no new commit is not autonomy rework, and neither is an infrastructure rerun', () => {
         const retry = scored('gate-retry-no-commit').dimensions.autonomy;
-        expect(retry?.subMeasures.reworkRuns).toEqual({ state: 'measured', value: { count: 0, byHuman: 0, unattributed: 0 } });
+        expect(retry?.subMeasures.reworkRuns).toEqual({
+            state: 'measured',
+            value: { count: 0, byHuman: 0, unattributed: 0 },
+        });
         expect(retry?.subMeasures.gateRetriesWithoutCommit).toEqual({ state: 'measured', value: 1 });
         const rerun = scored('gate-heavy-infra-rerun').dimensions.autonomy;
         expect(rerun?.subMeasures.reworkRuns).toMatchObject({ state: 'measured', value: { count: 0 } });
@@ -138,7 +152,10 @@ describe('evaluate-task dimensions: score', () => {
     it('a follow-up after a gate failure that did commit is rework; an unknown commit is unmeasured, not 0', () => {
         const doc = evidence('gate-retry-no-commit');
         doc.runs[1].newCommit = { state: 'measured', value: true };
-        expect(score(doc).dimensions.autonomy?.subMeasures.reworkRuns).toMatchObject({ state: 'measured', value: { count: 1 } });
+        expect(score(doc).dimensions.autonomy?.subMeasures.reworkRuns).toMatchObject({
+            state: 'measured',
+            value: { count: 1 },
+        });
         doc.runs[1].newCommit = { state: 'unmeasured', reason: 'no head commit' };
         const rework = score(doc).dimensions.autonomy;
         expect(rework?.subMeasures.reworkRuns?.state).toBe('unmeasured');
@@ -166,9 +183,14 @@ describe('evaluate-task dimensions: score', () => {
     it('a pending question leaves waiting unmeasured with its measured part as a lower bound', () => {
         const doc = evidence('long-optional-wait');
         doc.questions.push({
-            id: 'q-2', run: 'run-d1', askedAt: '2030-04-02T08:00:00.000Z',
-            answeredAt: { state: 'unmeasured', reason: 'pending' }, answeredBy: { state: 'unmeasured', reason: 'pending' },
-            answeredByBasis: null, waitMs: { state: 'unmeasured', reason: 'pending' }, evidence: ['run:run-d1/question:q-2#1'],
+            id: 'q-2',
+            run: 'run-d1',
+            askedAt: '2030-04-02T08:00:00.000Z',
+            answeredAt: { state: 'unmeasured', reason: 'pending' },
+            answeredBy: { state: 'unmeasured', reason: 'pending' },
+            answeredByBasis: null,
+            waitMs: { state: 'unmeasured', reason: 'pending' },
+            evidence: ['run:run-d1/question:q-2#1'],
         });
         const w = score(doc).dimensions.efficiency?.subMeasures.waitingMs;
         expect(w?.state).toBe('unmeasured');
@@ -181,9 +203,11 @@ describe('evaluate-task dimensions: score', () => {
         expect(e?.subMeasures.agentAndSetupMs?.state).toBe('unmeasured');
         expect(e?.subMeasures.gateShare?.state).toBe('unmeasured');
         expect(e?.band.state).toBe('unmeasured');
-        expect(e?.subMeasures.tokens).toMatchObject({ state: 'measured', value: { total: 6050 } });
+        expect(e?.subMeasures.tokens).toMatchObject({ state: 'measured', value: { allTokens: 6050 } });
         expect(e?.subMeasures.costUsd?.state).toBe('unmeasured');
-        expect(scored('local-session-gate-unmeasured').dimensions.discipline?.subMeasures.gatesRan?.state).toBe('unmeasured');
+        expect(scored('local-session-gate-unmeasured').dimensions.discipline?.subMeasures.gatesRan?.state).toBe(
+            'unmeasured'
+        );
     });
 
     it('a gate that timed out with no stamps keeps a lower bound and never a made-up duration', () => {
@@ -231,10 +255,27 @@ describe('evaluate-task dimensions: validate against labels', () => {
         const report = validate(outputs(), labels());
         expect(report.unmatchedOutputs).toEqual([]);
         expect(report.unmatchedLabels).toEqual([]);
-        expect(report.dimensions.outcome).toMatchObject({ tasks: 8, compared: 6, exact: 6, adjacent: 6, outputUnmeasured: 2 });
-        expect(report.dimensions.autonomy).toMatchObject({ compared: 8, exact: 6, adjacent: 8, exactRate: 0.75, adjacentRate: 1 });
+        expect(report.dimensions.outcome).toMatchObject({
+            tasks: 8,
+            compared: 6,
+            exact: 6,
+            adjacent: 6,
+            outputUnmeasured: 2,
+        });
+        expect(report.dimensions.autonomy).toMatchObject({
+            compared: 8,
+            exact: 6,
+            adjacent: 8,
+            exactRate: 0.75,
+            adjacentRate: 1,
+        });
         expect(report.dimensions.efficiency).toMatchObject({
-            compared: 5, exact: 4, adjacent: 5, outputUnmeasured: 3, labelUnmeasured: 2, bothUnmeasured: 2,
+            compared: 5,
+            exact: 4,
+            adjacent: 5,
+            outputUnmeasured: 3,
+            labelUnmeasured: 2,
+            bothUnmeasured: 2,
         });
     });
 
@@ -253,7 +294,10 @@ describe('evaluate-task dimensions: validate against labels', () => {
     });
 
     it('lists outputs and labels that have no partner', () => {
-        const report = validate(outputs().slice(1), labels().slice(0, 7));
+        const report = validate(
+            outputs().filter((o) => o.source.id !== 'run-a1'),
+            labels().filter((l) => l.task !== 'sess-h1')
+        );
         expect(report.unmatchedOutputs).toEqual(['sess-h1']);
         expect(report.unmatchedLabels).toEqual(['run-a1']);
     });
@@ -273,7 +317,9 @@ describe('evaluate-task dimensions: CLI', () => {
         const bad = spawnSync('node', [join(DIR, 'score.mjs'), join(FIXTURES, 'nope.json')], { encoding: 'utf8' });
         expect(bad.status).toBe(2);
         const files = NAMES.map((n) => join(FIXTURES, `${n}.expected.json`));
-        const v = spawnSync('node', [join(DIR, 'validate.mjs'), join(FIXTURES, 'labels'), ...files], { encoding: 'utf8' });
+        const v = spawnSync('node', [join(DIR, 'validate.mjs'), join(FIXTURES, 'labels'), ...files], {
+            encoding: 'utf8',
+        });
         expect(v.status, v.stderr).toBe(0);
         expect(JSON.parse(v.stdout)).toEqual(validate(NAMES.map(scored), labels()));
     });

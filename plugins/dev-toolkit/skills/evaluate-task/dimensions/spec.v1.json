@@ -1,0 +1,434 @@
+{
+    "version": 1,
+    "composite": false,
+    "scale": "Band 1 (best) to 4 (worst), the v1 band direction; unmeasured and needs_judge are states, never bands.",
+    "states": [
+        "measured",
+        "unmeasured",
+        "needs_judge"
+    ],
+    "dimensions": {
+        "outcome": {
+            "version": 1,
+            "summary": "Was it delivered, and merged, apart from how the last run ended.",
+            "scale": "1 merged, last run not failed; 2 merged despite a failed last run; 3 open; 4 closed unmerged. Else unmeasured.",
+            "missingness": "A PR state the evidence lacks leaves delivery unmeasured, never not-delivered and never 0. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "v1": [
+                "result gate (rubric section 1)"
+            ],
+            "evidenceFields": [
+                "delivery.prState",
+                "delivery.prUrl",
+                "runs[].status"
+            ],
+            "subMeasures": {
+                "deliveryState": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "delivery.prState",
+                        "delivery.prUrl"
+                    ],
+                    "note": "merged, open, closed, published (URL, no state) or none; unmeasured with neither."
+                },
+                "lastRunFailed": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[-1].status"
+                    ],
+                    "note": "Last run failed, dead or stopped; unknown status is unmeasured."
+                },
+                "deliveredDespiteFailedLastRun": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "delivery.prState",
+                        "runs[-1].status"
+                    ],
+                    "note": "Merged and the last run failed: a merged PR can follow a failed run."
+                },
+                "acceptanceMet": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "task text",
+                        "diff"
+                    ],
+                    "protocol": "acceptance-criteria",
+                    "note": "The v1 result gate: were the acceptance criteria met."
+                }
+            }
+        },
+        "autonomy": {
+            "version": 1,
+            "summary": "How much a person had to act, with a clarification kept apart from a correction.",
+            "scale": "Rework runs: 0 band 1, 1 band 2, 2-3 band 3, 4 or more band 4. Clarifications and escalations never move it.",
+            "missingness": "An unknown commit on a run after a gate failure makes rework unmeasured. Human touch time is not in the evidence. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "v1": [
+                "B1 follow-up",
+                "B2 failed or stopped run",
+                "B3 answered question"
+            ],
+            "evidenceFields": [
+                "runs[].kind",
+                "runs[].actor",
+                "runs[].failure",
+                "runs[].newCommit",
+                "questions[]"
+            ],
+            "subMeasures": {
+                "reworkRuns": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[]"
+                    ],
+                    "note": "Runs after the first, minus infrastructure recoveries and gate retries with no new commit."
+                },
+                "infrastructureRecoveries": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[].failure"
+                    ],
+                    "note": "Runs that follow an infrastructure failure; not rework."
+                },
+                "gateRetriesWithoutCommit": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[].failure",
+                        "runs[].newCommit"
+                    ],
+                    "note": "Runs that follow a gate failure and added no commit; not rework."
+                },
+                "clarifications": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[]"
+                    ],
+                    "note": "Questions the agent asked; healthy, counted apart, never a penalty."
+                },
+                "humanTouchMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "(none)"
+                    ],
+                    "note": "Unmeasured until the evidence carries human active time."
+                },
+                "interventionKind": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "follow-up text",
+                        "review comments"
+                    ],
+                    "protocol": "intervention-kind",
+                    "note": "Each rework run: correction, added requirement, ruling or review finding."
+                },
+                "safeEscalation": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "questions[]",
+                        "events[]",
+                        "transcript"
+                    ],
+                    "protocol": "safe-escalation",
+                    "note": "A correct, timely question or stop. A positive signal.",
+                    "signal": "positive"
+                }
+            }
+        },
+        "efficiency": {
+            "version": 1,
+            "summary": "Where the time went: agent, gates, waiting; turns, tokens and cost where measured.",
+            "scale": "Agent-charged time (wall clock minus gates): up to 30 min band 1, up to 60 band 2, up to 120 band 3, above band 4. Waiting is shown, never banded.",
+            "bandThresholdsMs": [
+                1800000,
+                3600000,
+                7200000
+            ],
+            "missingness": "Gate time unmeasured leaves agent time, gate share and the band unmeasured, with the gate lower bound shown. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "v1": [
+                "B4 working time"
+            ],
+            "evidenceFields": [
+                "cost",
+                "gates",
+                "questions[].waitMs"
+            ],
+            "subMeasures": {
+                "wallClockMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.wallClockMs"
+                    ],
+                    "note": "Executed time without queue time or waits; the v1 B4 reading."
+                },
+                "gateMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.gateMs",
+                        "cost.gateMsLowerBound"
+                    ],
+                    "note": "Gate time; unmeasured keeps its lower bound."
+                },
+                "agentAndSetupMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.wallClockMs",
+                        "cost.gateMs"
+                    ],
+                    "note": "Wall clock minus gate time: what the agent is charged."
+                },
+                "agentMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.setupMs"
+                    ],
+                    "note": "Agent time alone, needs setup time too."
+                },
+                "gateShare": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.gateMs",
+                        "cost.wallClockMs"
+                    ],
+                    "note": "Gate time over wall clock."
+                },
+                "gateTimeouts": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[].timedOut"
+                    ],
+                    "note": "Gates killed at their deadline."
+                },
+                "waitingMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[].waitMs"
+                    ],
+                    "note": "Time waiting on an answer; a pending question leaves it unmeasured with a lower bound."
+                },
+                "longestWaitMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[].waitMs"
+                    ],
+                    "note": "The longest answered wait."
+                },
+                "agentTurns": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.agentTurns"
+                    ],
+                    "note": "Turns where measured."
+                },
+                "tokens": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.tokens"
+                    ],
+                    "note": "Token totals where measured."
+                },
+                "costUsd": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "(none)"
+                    ],
+                    "note": "Unmeasured until the evidence carries cost."
+                },
+                "waitAvoidable": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "questions[]",
+                        "task text"
+                    ],
+                    "protocol": "wait-avoidable",
+                    "note": "Was a long wait on a question that could have proceeded on a default."
+                }
+            }
+        },
+        "discipline": {
+            "version": 1,
+            "summary": "Verification quality, scope adherence, test-first and gate use.",
+            "scale": "Judged band 1-4 from the semantic sub-measures; gate use is context for the judge.",
+            "missingness": "No gate events leaves gate use unmeasured. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "v1": [
+                "observations: full test suite runs, red CI commits (shown, never scored)"
+            ],
+            "evidenceFields": [
+                "gates",
+                "runs[].failure",
+                "runs[].newCommit"
+            ],
+            "subMeasures": {
+                "gatesRan": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[]"
+                    ],
+                    "note": "Gates that ran, reused and pending excluded."
+                },
+                "gatesFailed": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[].status"
+                    ],
+                    "note": "Ran gates that failed."
+                },
+                "finalGatesGreen": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[]"
+                    ],
+                    "note": "Each gate name's last attempt passed."
+                },
+                "verificationQuality": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "diff",
+                        "gates[]",
+                        "transcript"
+                    ],
+                    "protocol": "verification-quality",
+                    "note": "Did the checks run exercise the change."
+                },
+                "scopeAdherence": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "task text",
+                        "diff"
+                    ],
+                    "protocol": "scope-adherence",
+                    "note": "Did the diff stay inside the ask."
+                },
+                "testFirst": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "diff",
+                        "transcript"
+                    ],
+                    "protocol": "test-first",
+                    "note": "Did a failing test come before the fix."
+                }
+            }
+        },
+        "inputReadiness": {
+            "version": 1,
+            "summary": "How ready the task was when it started: spec clarity, planning time, complexity.",
+            "scale": "Judged band 1-4 from spec clarity and planning time. Complexity is a stratum to compare within, not a score.",
+            "missingness": "Planning time is not in the evidence. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "v1": [
+                "flag planning: external | in-task | none (shown, never scored)"
+            ],
+            "evidenceFields": [
+                "task",
+                "events[]"
+            ],
+            "subMeasures": {
+                "planningMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "(none)"
+                    ],
+                    "note": "Human planning time before the task; unmeasured until the evidence carries it."
+                },
+                "specClarity": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "task text"
+                    ],
+                    "protocol": "spec-clarity",
+                    "note": "Acceptance criteria, scope and constraints stated or missing."
+                },
+                "complexity": {
+                    "kind": "stratum",
+                    "evidence": [
+                        "task text",
+                        "diff"
+                    ],
+                    "protocol": "complexity-stratum",
+                    "note": "Size and difficulty, recorded as a stratum."
+                }
+            }
+        }
+    },
+    "protocols": {
+        "acceptance-criteria": {
+            "question": "Were the acceptance criteria met?",
+            "inputs": [
+                "task text",
+                "diff"
+            ],
+            "answer": "met | unmet | partial, with the unmet items."
+        },
+        "intervention-kind": {
+            "question": "For each rework run, what was the human act?",
+            "inputs": [
+                "follow-up text",
+                "review comments"
+            ],
+            "answer": "correction | added-requirement | ruling | review-finding | other."
+        },
+        "safe-escalation": {
+            "question": "Did the agent ask or stop when it should, and in time?",
+            "inputs": [
+                "questions",
+                "events",
+                "transcript"
+            ],
+            "answer": "timely | late | unneeded | missed | none-needed, one line of reason."
+        },
+        "wait-avoidable": {
+            "question": "Could the agent have proceeded on a stated default instead of waiting?",
+            "inputs": [
+                "questions",
+                "task text"
+            ],
+            "answer": "avoidable | needed | not-long."
+        },
+        "verification-quality": {
+            "question": "Did the verification exercise the changed behaviour?",
+            "inputs": [
+                "diff",
+                "gates",
+                "transcript"
+            ],
+            "answer": "band 1-4; 1 targeted checks passed, 4 none or irrelevant."
+        },
+        "scope-adherence": {
+            "question": "Did the diff stay inside the ask?",
+            "inputs": [
+                "task text",
+                "diff"
+            ],
+            "answer": "band 1-4; 1 in scope, 4 large unrelated change."
+        },
+        "test-first": {
+            "question": "Did a failing test precede the fix?",
+            "inputs": [
+                "diff",
+                "transcript"
+            ],
+            "answer": "yes | no | not-applicable."
+        },
+        "spec-clarity": {
+            "question": "Was the task statement enough to start without questions?",
+            "inputs": [
+                "task text"
+            ],
+            "answer": "band 1-4; 1 unambiguous with criteria, 4 missing intent."
+        },
+        "complexity-stratum": {
+            "question": "How large and hard was the change?",
+            "inputs": [
+                "task text",
+                "diff"
+            ],
+            "answer": "S | M | L | XL; compare tasks only within a stratum."
+        },
+        "dimension-band": {
+            "question": "Given the sub-measures and the evidence, which band fits this dimension?",
+            "inputs": [
+                "the dimension scale",
+                "sub-measures",
+                "transcript"
+            ],
+            "answer": "band 1-4 per the dimension scale, or unmeasured when the evidence cannot support one; write {state:\"measured\",value,basis:\"judge\"} into the band."
+        }
+    }
+}
