@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
@@ -24,6 +25,7 @@ const CASES = [
         input: 'board-interruption-and-question-wait.json',
     },
     { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
+    { name: 'local-session-edit-trace', flag: '--local', input: 'local-session-edit-trace.jsonl' },
 ] as const;
 
 const extract = (flag: string, input: string) =>
@@ -168,6 +170,61 @@ describe('evaluate-task evidence extractor', () => {
         expect(doc.questions[0].waitMs).toEqual({ state: 'measured', value: 1800000 });
         expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 300000 });
         expect(doc.cost.wallClockMs).toEqual({ state: 'measured', value: 460000 });
+    });
+
+    it('every run carries a stop reason that is one of the enum, never forced into a class', () => {
+        const reasons = (name: string) => run(name).doc.runs.map((r: { stopReason: string }) => r.stopReason);
+        // A gate failure, a success, then a last run that failed on a gate again.
+        expect(reasons('board-delivered-after-failed-run')).toEqual(['gate_failed', 'finished', 'gate_failed']);
+        // A run ending with an unanswered question asked; a stop by a recorded person is a stop by a person.
+        expect(reasons('board-interruption-and-question-wait')).toEqual(['asked', 'stopped_by_person']);
+        // The session ends on a person's interrupt.
+        expect(reasons('local-session-no-gates')).toEqual(['stopped_by_person']);
+        expect(reasons('local-session-edit-trace')).toEqual(['finished']);
+    });
+
+    it('a stopped run with no recorded person, and a failed agent run, stay unknown', () => {
+        const input = JSON.parse(readFileSync(join(FIXTURES, 'board-interruption-and-question-wait.json'), 'utf8'));
+        const thread = input.data.thread;
+        thread[1].stoppedBy = null;
+        thread[0].status = 'failed';
+        thread[0].failureKind = 'agent_error';
+        thread[0].questions = [];
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const file = join(dir, 'input.json');
+        writeFileSync(file, JSON.stringify(input));
+        const r = spawnSync('node', [EXTRACT, '--board', file], { encoding: 'utf8' });
+        expect(r.status, r.stderr).toBe(0);
+        expect(JSON.parse(r.stdout).runs.map((x: { stopReason: string }) => x.stopReason)).toEqual([
+            'unknown',
+            'unknown',
+        ]);
+    });
+
+    it('a board task has no tool-call order: the trace is unmeasured, not empty', () => {
+        expect(run('board-delivered-after-failed-run').doc.trace.state).toBe('unmeasured');
+    });
+
+    it('a local session traces edits and test runs in order, classing files and reading the result', () => {
+        const trace = run('local-session-edit-trace').doc.trace;
+        expect(trace.state).toBe('measured');
+        const rows = trace.value.map((t: { kind: string; fileClass: string | null; outcome: string | null }) =>
+            [t.kind, t.fileClass, t.outcome].join(':')
+        );
+        expect(rows).toEqual([
+            'edit:code:',
+            'test_run::failed',
+            'edit:test:',
+            'test_run::passed',
+            'edit:doc:',
+            'edit:code:',
+        ]);
+    });
+
+    it('a local session with no edit or test call has an empty measured trace; a passing npm test is a test run', () => {
+        const trace = run('local-session-no-gates').doc.trace;
+        expect(trace.value).toHaveLength(1);
+        expect(trace.value[0]).toMatchObject({ kind: 'test_run', outcome: 'passed' });
     });
 
     it('refuses a missing or unreadable input with exit 2 and no document', () => {

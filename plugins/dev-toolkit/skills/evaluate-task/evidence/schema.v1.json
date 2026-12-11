@@ -14,6 +14,7 @@
     "questions",
     "interruptions",
     "approvals",
+    "trace",
     "cost",
     "completeness"
   ],
@@ -141,6 +142,7 @@
           "setupMs",
           "agentTurns",
           "failure",
+          "stopReason",
           "newCommit",
           "evidence"
         ],
@@ -227,6 +229,9 @@
                 ]
               }
             }
+          },
+          "stopReason": {
+            "enum": ["finished", "asked", "gate_failed", "stopped_by_person", "infrastructure", "unknown"]
           },
           "newCommit": {
             "$ref": "#/$defs/measured_bool"
@@ -511,6 +516,35 @@
           }
         }
       }
+    },
+    "trace": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["state", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "state": { "const": "measured" },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["seq", "at", "kind", "fileClass", "outcome", "evidence"],
+                "properties": {
+                  "seq": { "type": "integer", "minimum": 0 },
+                  "at": { "type": ["string", "null"], "format": "date-time" },
+                  "kind": { "enum": ["edit", "test_run"] },
+                  "fileClass": { "enum": ["code", "test", "doc", null] },
+                  "outcome": { "enum": ["passed", "failed", "unknown", null] },
+                  "evidence": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                }
+              }
+            }
+          }
+        },
+        { "$ref": "#/$defs/unmeasured" }
+      ]
     },
     "approvals": {
       "oneOf": [

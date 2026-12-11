@@ -67,6 +67,7 @@
                 "cause": null,
                 "gate": null
             },
+            "stopReason": "stopped_by_person",
             "newCommit": {
                 "state": "measured",
                 "value": true
@@ -193,6 +194,19 @@
     "approvals": {
         "state": "unmeasured",
         "reason": "a local transcript carries no workflow approval points"
+    },
+    "trace": {
+        "state": "measured",
+        "value": [
+            {
+                "seq": 0,
+                "at": "2030-03-01T09:00:10.000Z",
+                "evidence": ["line:2"],
+                "kind": "test_run",
+                "fileClass": null,
+                "outcome": "passed"
+            }
+        ]
     },
     "cost": {
         "wallClockMs": {

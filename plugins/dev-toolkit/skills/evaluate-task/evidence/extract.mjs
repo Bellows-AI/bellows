@@ -39,6 +39,21 @@ const WRAPPERS = [
 const INTERRUPT_MARK = '[Request interrupted by user]';
 const ASK_TOOL = 'AskUserQuestion';
 const COMMIT_PATTERN = /\bgit\s+commit\b/;
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const BASH_TOOL = 'Bash';
+// A Bash call that runs tests or a gate: a runner by name, a package test script, or the gate client.
+const TEST_COMMAND = /\b(vitest|jest|pytest|mocha|go\s+test|cargo\s+test|npm\s+(run\s+)?test\S*|factory-gate)\b|playwright\s+test/;
+const DOC_FILE = /\.(md|mdx|txt|rst)$/i;
+const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]*$|_test\.[^/]+$/;
+const STOP = {
+    finished: 'finished',
+    asked: 'asked',
+    gateFailed: 'gate_failed',
+    byPerson: 'stopped_by_person',
+    infrastructure: 'infrastructure',
+    unknown: 'unknown',
+};
+const END_TURN = 'end_turn';
 
 const known = (value) => ({ state: MEASURED, value });
 const unknown = (reason) => ({ state: UNMEASURED, reason });
@@ -105,6 +120,16 @@ const failureOf = (run) => {
     else if (run.status === 'failed') cls = kind === null ? 'unmeasured' : 'agent';
     const failed = onGate && Array.isArray(run.gates) ? run.gates.find((g) => g.status === 'failed') : null;
     return { class: cls, kind, cause, gate: text(failed?.name) };
+};
+
+/** Why a run ended, from what the board recorded; a run that fits no class stays `unknown`. */
+const stopReasonOf = (run, failure) => {
+    if (run.status === 'stopped' && run.stoppedBy) return STOP.byPerson;
+    if (failure.class === 'infrastructure') return STOP.infrastructure;
+    if (failure.class === 'gate') return STOP.gateFailed;
+    if ((run.questions ?? []).some((q) => !text(q.answeredAt))) return STOP.asked;
+    if (run.status === 'succeeded') return STOP.finished;
+    return STOP.unknown;
 };
 
 const runActor = (run) => {
@@ -203,6 +228,7 @@ function extractBoard(input) {
             setupMs: orUnknown(num(run.setupMs), 'no setup time recorded for the run'),
             agentTurns: orUnknown(num(run.agentTurns), 'no agent turns were counted for the run'),
             failure,
+            stopReason: stopReasonOf(run, failure),
             newCommit,
             evidence: [`run:${id}`],
         });
@@ -324,6 +350,7 @@ function extractBoard(input) {
         questions,
         interruptions,
         approvals,
+        trace: unknown('investigate output carries no tool calls'),
         cost: {
             wallClockMs: sumOf(runs.map((r) => r.wallClockMs), 'no runs'),
             setupMs: sumOf(runs.map((r) => r.setupMs), 'no runs'),
@@ -359,6 +386,38 @@ const bodyOf = (entry) => {
     if (typeof content === 'string') return content;
     return blocksOf(entry).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 };
+
+const fileClassOf = (path) => {
+    if (DOC_FILE.test(path)) return 'doc';
+    return TEST_FILE.test(path) ? 'test' : 'code';
+};
+
+/** The edits and test runs of a transcript, in call order, each test run with its result. */
+function traceOf(kept) {
+    const results = new Map();
+    for (const { entry } of kept) {
+        if (entry.type !== 'user') continue;
+        for (const b of blocksOf(entry)) if (b.type === 'tool_result') results.set(b.tool_use_id, b);
+    }
+    const trace = [];
+    for (const { line, entry } of kept) {
+        if (entry.type !== 'assistant') continue;
+        for (const block of blocksOf(entry)) {
+            if (block.type !== 'tool_use') continue;
+            const base = { seq: trace.length, at: entry.timestamp, evidence: [`line:${line}`] };
+            if (EDIT_TOOLS.has(block.name)) {
+                const path = text(block.input?.file_path) ?? text(block.input?.notebook_path);
+                if (path) trace.push({ ...base, kind: 'edit', fileClass: fileClassOf(path), outcome: null });
+            } else if (block.name === BASH_TOOL && TEST_COMMAND.test(String(block.input?.command ?? ''))) {
+                const result = results.get(block.id);
+                let outcome = 'unknown';
+                if (result) outcome = result.is_error === true ? 'failed' : 'passed';
+                trace.push({ ...base, kind: 'test_run', fileClass: null, outcome });
+            }
+        }
+    }
+    return trace;
+}
 
 function extractLocal(lines) {
     const all = [];
@@ -477,6 +536,12 @@ function extractLocal(lines) {
 
     const lastAssistant = [...kept].reverse().find(({ entry }) => entry.type === 'assistant');
     const endedOnError = lastAssistant?.entry.isApiErrorMessage === true;
+    const lastEntry = last.entry;
+    let stopReason = STOP.unknown;
+    if (endedOnError) stopReason = STOP.infrastructure;
+    else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
+    else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
+    else if (lastEntry === lastAssistant?.entry && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
     const wall = people.length > 0 ? known(workedMs) : unknown('the transcript holds no person message');
     const run = {
         id: runId,
@@ -490,6 +555,7 @@ function extractLocal(lines) {
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),
         failure: endedOnError ? { class: 'infrastructure', kind: 'api_error', cause: null, gate: null } : { class: 'unmeasured', kind: null, cause: null, gate: null },
+        stopReason,
         newCommit: known(commits.length > 0),
         evidence: [`line:${first.line}-${last.line}`],
     };
@@ -511,6 +577,7 @@ function extractLocal(lines) {
         questions,
         interruptions,
         approvals: unknown('a local transcript carries no workflow approval points'),
+        trace: known(traceOf(kept)),
         cost: {
             wallClockMs: wall,
             setupMs: run.setupMs,

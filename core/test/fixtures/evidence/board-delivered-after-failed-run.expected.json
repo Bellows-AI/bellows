@@ -67,6 +67,7 @@
                 "cause": "environment",
                 "gate": "test"
             },
+            "stopReason": "gate_failed",
             "newCommit": {
                 "state": "measured",
                 "value": true
@@ -105,6 +106,7 @@
                 "cause": null,
                 "gate": null
             },
+            "stopReason": "finished",
             "newCommit": {
                 "state": "measured",
                 "value": false
@@ -143,6 +145,7 @@
                 "cause": "verification",
                 "gate": "test"
             },
+            "stopReason": "gate_failed",
             "newCommit": {
                 "state": "measured",
                 "value": true
@@ -540,6 +543,10 @@
         "state": "measured",
         "value": []
     },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "investigate output carries no tool calls"
+    },
     "cost": {
         "wallClockMs": {
             "state": "measured",
@@ -610,6 +617,7 @@
             "gates.value[6].durationLowerBoundMs",
             "gates.value[6].timeoutMs",
             "gates.value[6].timedOut",
+            "trace",
             "cost.gateMs",
             "cost.tokens"
         ]
