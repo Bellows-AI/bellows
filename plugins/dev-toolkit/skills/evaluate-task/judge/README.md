@@ -78,7 +78,7 @@ rejected as evidence pointers, so put quotes in the label's note.
 { outcome:        { acceptanceMet: met | partly | not_met },
   discipline:     { verificationQuality: 1-4, scopeAdherence: 1-4, testFirst: yes | no | not-applicable,
                     override?: { value: 1-4, rationale } },
-  inputReadiness: { specClarity: 1-4, complexityStratum: S | M | L | XL, rationale? },
+  inputReadiness: { specClarity: 1-4, complexityStratum: <15m | 15-60m | 1-4h | >4h, rationale? },
   reasons?:       { <answer name>: "why it is unmeasured" } }
 ```
 

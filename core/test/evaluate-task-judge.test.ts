@@ -353,11 +353,11 @@ describe('the judge answers', () => {
     const dims = (over: any = {}) => ({
         outcome: { acceptanceMet: 'met' },
         discipline: { verificationQuality: 1, scopeAdherence: 1, testFirst: 'yes' },
-        inputReadiness: { specClarity: 2, complexityStratum: 'S', rationale: 'The issue states the scenario.' },
+        inputReadiness: { specClarity: 2, complexityStratum: '15-60m', rationale: 'The issue states the scenario.' },
         ...over,
     });
 
-    it('accepts a sound document and rejects a band of 0, a stratum outside S-XL or a long rationale', () => {
+    it('accepts a sound document and rejects a band of 0, a stratum outside the human-time buckets or a long rationale', () => {
         expect(validate(dims()), JSON.stringify(validate.errors)).toBe(true);
         expect(validate(dims({ discipline: { ...dims().discipline, scopeAdherence: 0 } }))).toBe(false);
         expect(validate(dims({ inputReadiness: { ...dims().inputReadiness, complexityStratum: 'medium' } }))).toBe(

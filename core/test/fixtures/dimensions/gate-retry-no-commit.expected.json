@@ -27,7 +27,7 @@
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v1.json#/protocols/acceptance-criteria"
+                "protocol": "spec.v2.json#/protocols/acceptance-criteria"
             }
         },
         "autonomy": {

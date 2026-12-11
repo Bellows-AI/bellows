@@ -39,7 +39,7 @@
             "required": ["specClarity", "complexityStratum"],
             "properties": {
                 "specClarity": { "$ref": "#/$defs/band" },
-                "complexityStratum": { "enum": ["S", "M", "L", "XL", "unmeasured"] },
+                "complexityStratum": { "enum": ["<15m", "15-60m", "1-4h", ">4h", "unmeasured"] },
                 "rationale": { "$ref": "#/$defs/rationale" }
             }
         },
