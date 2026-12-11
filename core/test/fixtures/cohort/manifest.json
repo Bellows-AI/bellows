@@ -1,0 +1,32 @@
+{
+    "manifestVersion": 1,
+    "window": { "by": "finish", "from": "2030-01-01T00:00:00.000Z", "to": "2030-02-01T00:00:00.000Z" },
+    "strata": ["complexity"],
+    "minN": 5,
+    "rubricVersion": null,
+    "tasks": {
+        "task-t01": { "complexity": "small" },
+        "task-t02": { "complexity": "small" },
+        "task-t03": { "complexity": "small" },
+        "task-t04": { "complexity": "small" },
+        "task-t05": { "complexity": "small" },
+        "task-t06": { "complexity": "small" },
+        "task-t07": { "complexity": "small" },
+        "task-t08": { "complexity": "small" },
+        "task-t09": { "complexity": "small" },
+        "task-t10": { "complexity": "small", "kind": "spike" },
+        "task-t11": { "complexity": "large" },
+        "task-t12": { "complexity": "large" },
+        "task-t13": { "complexity": "large" },
+        "task-t14": { "complexity": "large" },
+        "task-t15": { "complexity": "large", "archived": true },
+        "t16": { "complexity": "large" },
+        "t17": { "complexity": "large" },
+        "task-t18": { "complexity": "large", "kind": "plan" },
+        "task-t19": { "complexity": "large", "notDeliveredByDesign": true },
+        "task-t20": { "complexity": "medium" },
+        "task-t21": { "complexity": "medium" },
+        "task-t22": { "complexity": "small" },
+        "task-t23": { "complexity": "small" }
+    }
+}
