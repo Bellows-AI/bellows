@@ -1,5 +1,5 @@
 {
-    "version": 1,
+    "version": 2,
     "composite": false,
     "scale": "Band 1 (best) to 4 (worst), the v1 band direction; unmeasured and needs_judge are states, never bands.",
     "states": [
@@ -392,7 +392,7 @@
             }
         },
         "inputReadiness": {
-            "version": 1,
+            "version": 2,
             "summary": "How ready the task was when it started: spec clarity, planning time, complexity.",
             "scale": "Judged band 1-4 from spec clarity and planning time. Complexity is a stratum to compare within, not a score.",
             "missingness": "Planning time is not in the evidence. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
