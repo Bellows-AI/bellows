@@ -24,7 +24,7 @@ const ACTOR_HUMAN = 'human';
 const GATE_NOT_RUN = new Set(['pending']);
 const STOP_REASONS = ['finished', 'asked', 'gate_failed', 'stopped_by_person', 'infrastructure', 'unknown'];
 const HUMAN_INPUT_EVENTS = new Set(['task_created', 'follow_up', 'retry', 'rerun', 'question_answered']);
-const STRETCH_END_EVENTS = new Set(['question_asked', 'run_finished', 'stop']);
+const STRETCH_END_EVENTS = new Set(['question_asked', 'run_finished', 'turn_finished', 'stop', 'interruption']);
 const GATE_FAILED = 'failed';
 const GATE_PASSED = 'passed';
 const TRACE_EDIT = 'edit';
@@ -32,6 +32,7 @@ const TRACE_TEST_RUN = 'test_run';
 const FILE_DOC = 'doc';
 const FILE_TEST = 'test';
 const OUTCOME_FAILED = 'failed';
+const OUTCOME_UNKNOWN = 'unknown';
 const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
 
 const known = (value) => ({ state: MEASURED, value });
@@ -110,17 +111,29 @@ function longestUnattendedMs(doc) {
     const starts = doc.events.filter(isInput);
     if (starts.length === 0) return unknown('the evidence records no human input');
     if (starts.some((e) => e.at === null)) return unknown('a human input has no timestamp');
+    // Only the agent's own ends close a stretch: a turn, a run, a question, an interrupt. The next human
+    // input is not one, since the time before it may be the person's, not the agent's.
     const ends = [
-        ...doc.events.filter((e) => e.at !== null && (STRETCH_END_EVENTS.has(e.type) || isInput(e))).map((e) => Date.parse(e.at)),
+        ...doc.events.filter((e) => e.at !== null && STRETCH_END_EVENTS.has(e.type)).map((e) => Date.parse(e.at)),
         ...doc.runs.filter((r) => isKnown(r.finishedAt)).map((r) => Date.parse(r.finishedAt.value)),
     ];
+    const inputs = starts.map((e) => Date.parse(e.at));
+    // Work resumes where an interruption ends; a resume the evidence does not record starts nothing.
+    const resumes = doc.interruptions.filter((i) => isKnown(i.resumedAt)).map((i) => Date.parse(i.resumedAt.value));
     let longest = 0;
-    for (const start of starts) {
-        const from = Date.parse(start.at);
-        const later = ends.filter((end) => end > from);
+    const stretches = [...inputs.map((from) => ({ from, after: (end) => end > from })), ...resumes.map((from) => ({ from, after: (end) => end >= from }))];
+    for (const { from, after } of stretches) {
+        const later = ends.filter(after);
         if (later.length === 0) return unknown('no event or run finish ends the stretch after a human input');
-        longest = Math.max(longest, Math.min(...later) - from);
+        const end = Math.min(...later);
+        if (inputs.some((input) => input > from && input < end)) {
+            return unknown('a human input follows with no recorded end of the agent turn before it');
+        }
+        longest = Math.max(longest, end - from);
     }
+    // Work after an interruption whose resume is not recorded cannot be placed: the answer is a lower bound.
+    const lost = doc.interruptions.some((i) => !isKnown(i.resumedAt) && ends.some((end) => end > Date.parse(i.at)));
+    if (lost) return unknown('an interruption has no recorded resume, so the work after it cannot be placed', { lowerBoundMs: longest });
     return known(longest);
 }
 
@@ -220,6 +233,9 @@ function attemptsByGate(doc) {
     if (!isKnown(doc.gates)) return unknown(doc.gates.reason ?? 'no gate events');
     const ran = doc.gates.value.filter(didRun);
     if (ran.length === 0) return unknown('no gate ran');
+    if (ran.some((g) => g.status !== GATE_FAILED && g.status !== GATE_PASSED)) {
+        return unknown('a gate attempt neither passed nor failed');
+    }
     const byName = new Map();
     for (const g of ran) byName.set(g.name, [...(byName.get(g.name) ?? []), g]);
     return known(byName);
@@ -239,10 +255,10 @@ function recoveryAttempts(doc) {
     return known(out);
 }
 
-/** How a failed attempt failed: its exit code and failed test count, when recorded; null when neither is. */
+/** How a failed attempt failed: its exit code and failed test count. Null when either is unrecorded, since two such failures cannot be told apart. */
 function failureSignature(g) {
-    const parts = [g.exitCode, g.failedTests].map((m) => (isKnown(m) && m.value !== null ? m.value : null));
-    return parts.every((p) => p === null) ? null : parts.join('/');
+    const parts = [g.exitCode, g.failedTests];
+    return parts.every(isKnown) ? parts.map((m) => m.value).join('/') : null;
 }
 
 /** The longest run of one gate failing the same way in a row. A failure with no signature breaks the run and leaves the answer unmeasured. */
@@ -262,7 +278,7 @@ function repeatedFailureStreak(doc) {
             if (length > best.length) best = { gate: name, length };
         }
     }
-    return incomparable ? unknown('a failed gate attempt records neither an exit code nor a failed test count', { lowerBound: best.length }) : known(best);
+    return incomparable ? unknown('a failed gate attempt has no recorded exit code or failed test count to compare', { lowerBound: best.length }) : known(best);
 }
 
 /** A test or gate ran after the final code or test file edit. */
@@ -274,16 +290,23 @@ function testsRanAfterLastEdit(doc) {
     return known(trace.slice(lastEdit + 1).some((s) => s.kind === TRACE_TEST_RUN));
 }
 
-/** Test-file edits between a failing test run and the next test run: a hint, never a verdict. */
+/** Test-file edits between a failing test run and the next test run: a hint, never a verdict. A run whose outcome is unknown could have failed, so an edit after it is a doubt, not a zero. */
 function testFilesEditedAfterFailure(doc) {
     if (!isKnown(doc.trace)) return unknown(doc.trace.reason);
-    let afterFailure = false;
-    let count = 0;
+    let last = null;
+    let confirmed = 0;
+    let doubtful = 0;
     for (const s of doc.trace.value) {
-        if (s.kind === TRACE_TEST_RUN) afterFailure = s.outcome === OUTCOME_FAILED;
-        else if (s.kind === TRACE_EDIT && s.fileClass === FILE_TEST && afterFailure) count += 1;
+        if (s.kind === TRACE_TEST_RUN) last = s.outcome;
+        else if (s.kind === TRACE_EDIT && s.fileClass === FILE_TEST) {
+            if (last === OUTCOME_FAILED) confirmed += 1;
+            else if (last === OUTCOME_UNKNOWN) doubtful += 1;
+        }
     }
-    return known(count);
+    if (doubtful > 0) {
+        return unknown('a test run before a test file edit has no recorded outcome', { lowerBound: confirmed });
+    }
+    return known(confirmed);
 }
 
 function discipline(doc) {

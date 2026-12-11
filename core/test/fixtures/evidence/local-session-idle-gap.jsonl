@@ -1,0 +1,4 @@
+{"type": "user", "timestamp": "2030-05-02T10:00:00.000Z", "sessionId": "sess-0003", "message": {"role": "user", "content": "Fix the parser."}}
+{"type": "assistant", "timestamp": "2030-05-02T10:01:00.000Z", "sessionId": "sess-0003", "message": {"id": "a1", "role": "assistant", "content": [{"type": "text", "text": "Done."}], "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}, "stop_reason": "end_turn"}}
+{"type": "user", "timestamp": "2030-05-03T10:00:00.000Z", "sessionId": "sess-0003", "message": {"role": "user", "content": "Also handle empty input."}}
+{"type": "assistant", "timestamp": "2030-05-03T10:02:00.000Z", "sessionId": "sess-0003", "message": {"id": "a2", "role": "assistant", "content": [{"type": "text", "text": "Done."}], "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}, "stop_reason": "end_turn"}}

@@ -140,9 +140,9 @@
                         "questions[]",
                         "runs[].finishedAt"
                     ],
-                    "note": "Longest stretch from a human input (request, follow-up, answer, rerun by a person) to the next question, run end or human event; a question wait is not agent time.",
+                    "note": "Longest stretch from a human input (request, follow-up, answer, rerun by a person) to the agent's next question, turn end, run end or interrupt; a question wait or idle time before the next human input is not agent time.",
                     "context": true,
-                    "missingness": "unmeasured with no dated human input, or when no later event or run finish ends a stretch."
+                    "missingness": "unmeasured with no dated human input, when no agent end follows an input, or when a human input comes before the agent's end."
                 },
                 "interventionKind": {
                     "kind": "semantic",
@@ -348,7 +348,7 @@
                     ],
                     "note": "Test-file edits between a failing test run and the next test run. A hint for an `integrity-failed` judgement, never a verdict on its own.",
                     "context": true,
-                    "missingness": "unmeasured without a trace, never 0."
+                    "missingness": "unmeasured without a trace, or (with a lowerBound) when a test file edit follows a run of unknown outcome; never 0."
                 },
                 "verificationQuality": {
                     "kind": "semantic",

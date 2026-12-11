@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["thread"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "dead",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-04-01T08:00:00.000Z"
@@ -69,7 +77,7 @@
             },
             "newCommit": {
                 "state": "unmeasured",
-                "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+                "reason": "no commits supplied for the task (supply enrichment.commits)"
             },
             "evidence": ["run:run-e1"],
             "stopReason": "infrastructure"
@@ -80,6 +88,10 @@
             "kind": "rerun",
             "actor": "automation",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-04-01T08:00:00.000Z"
@@ -237,7 +249,18 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.outsideRunCommits",
+            "runs[0].setupMs",
+            "runs[0].newCommit",
+            "gates.value[0].startedAt",
+            "gates.value[0].finishedAt",
+            "gates.value[0].durationLowerBoundMs",
+            "gates.value[1].startedAt",
+            "gates.value[1].finishedAt",
+            "gates.value[1].durationLowerBoundMs",
+            "cost.tokens"
+        ]
     },
     "trace": {
         "state": "unmeasured",

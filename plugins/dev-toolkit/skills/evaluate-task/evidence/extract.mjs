@@ -8,6 +8,7 @@
 // same bytes. A fact the source does not carry is `{state: 'unmeasured', reason}`, never 0.
 // Exit: 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const PRICES = JSON.parse(readFileSync(new URL('../cost/prices.v1.json', import.meta.url), 'utf8'));
 const TOKENS_PER_PRICE_UNIT = 1e6;
@@ -48,6 +49,9 @@ const COMMIT_PATTERN = /\bgit\s+commit\b/;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const BASH_TOOL = 'Bash';
 // A Bash call that runs tests or a gate: a runner by name, a package test script, or 
+// A call that only reads a stored report or lists what exists runs nothing, whatever pattern matched it.
+const READ_ONLY_COMMAND = /\s--(last|list|help)\b/;
+const VERIFY_FLAG = '--verify-command';
 const TEST_COMMAND = /\b(vitest|jest|pytest|mocha|go\s+test|cargo\s+test|npm\s+(run\s+)?test\S*)\b|playwright\s+test/;
 const DOC_FILE = /\.(md|mdx|txt|rst)$/i;
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]*$|_test\.[^/]+$/;
@@ -200,14 +204,30 @@ function gateFacts(run, runId, attemptOf) {
     });
 }
 
-function extractBoard(input) {
+// A run's `[createdAt, finishedAt]` in epoch ms, or null when either stamp is missing or unparseable.
+// `startedAt` is the start of the latest claim: an interruption (drain, lost pod, expired lease) claims the
+// run again and moves it, so only `createdAt` bounds everything the run did.
+function windowOf(run) {
+    const from = Date.parse(text(run.createdAt) ?? '');
+    const to = Date.parse(text(run.finishedAt) ?? '');
+    return Number.isNaN(from) || Number.isNaN(to) ? null : { from, to };
+}
+const inWindow = (at, window) => {
+    const t = Date.parse(text(at) ?? '');
+    return !Number.isNaN(t) && t >= window.from && t <= window.to;
+};
+
+export function extractBoard(input) {
     const data = input?.data ?? input;
     if (!data || !Array.isArray(data.thread) || data.thread.length === 0) {
         throw new Error('no data.thread array in the investigate input');
     }
     const enrichment = input.enrichment ?? {};
-    const shaOf = (id) => text(enrichment.headShas?.[id]);
+    const commits = Array.isArray(enrichment.commits) ? enrichment.commits : null;
     const thread = [...data.thread].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
+    // A commit belongs to the run whose window holds it; in two windows (they should not overlap) the later run.
+    const windows = thread.map(windowOf);
+    const ownerOf = (commits ?? []).map((c) => windows.findLastIndex((w) => w && inWindow(c.at, w)));
 
     const runs = [];
     const gates = [];
@@ -232,17 +252,16 @@ function extractBoard(input) {
             else if (ENDED_BAD.has(prev.status)) kind = 'retry';
             else kind = 'follow_up';
         }
-        const sha = shaOf(id);
-        const prevSha = prev ? shaOf(prev.id) : null;
-        let newCommit = unknown('no head commit recorded for the run (supply enrichment.headShas)');
-        if (index === 0 && sha) newCommit = known(true);
-        else if (index > 0 && sha && prevSha) newCommit = known(sha !== prevSha);
+        let newCommit = unknown('no commits supplied for the task (supply enrichment.commits)');
+        if (commits && !windows[index]) newCommit = unknown('the run has no creation or finish stamp to place a commit in');
+        else if (commits) newCommit = known(ownerOf.includes(index));
         runs.push({
             id,
             index,
             kind,
             actor,
             status: String(run.status),
+            createdAt: orUnknown(text(run.createdAt), 'the run has no creation stamp'),
             startedAt: orUnknown(text(run.startedAt), 'the run never started'),
             finishedAt: orUnknown(text(run.finishedAt), 'the run has not finished'),
             wallClockMs: orUnknown(num(run.wallClockMs), 'no wall clock was banked for the run'),
@@ -342,12 +361,20 @@ function extractBoard(input) {
     (pr?.reviewComments ?? []).forEach((c, i) => {
         events.push({ at: text(c.at), type: 'review_comment', actor: ACTOR[c.actor] ?? ACTOR.unknown, detail: {}, evidence: [`enrichment:pr/reviewComment#${i}`] });
     });
+    const outside = ownerOf.flatMap((owner, i) => (owner === -1 ? [i] : []));
+    // A commit is only "outside every run" when every run has a window to be outside of.
+    const outsideRunCommits = !commits
+        ? unknown('no commits supplied for the task (supply enrichment.commits)')
+        : windows.every(Boolean)
+          ? known(outside.length)
+          : unknown('a run has no creation or finish stamp, so a commit cannot be placed outside every run');
     const delivery = {
         prUrl: publication?.url ? known(publication.url) : unknown('the thread has no publication'),
         prState: pr?.state ? known(pr.state) : noState,
         mergedAt: pr?.mergedAt ? known(pr.mergedAt) : pr?.state ? unknown('the pull request is not merged') : noState,
         mergedBy: pr?.mergedAt ? known(ACTOR[pr.mergedBy] ?? ACTOR.unknown) : pr?.state ? unknown('the pull request is not merged') : noState,
-        evidence: publication ? [`run:${publication.id}`] : ['thread'],
+        outsideRunCommits,
+        evidence: [...(publication ? [`run:${publication.id}`] : ['thread']), ...(outsideRunCommits.state === MEASURED ? outside.map((i) => `enrichment:commit#${i}`) : [])],
     };
 
     // The approval a workflow wait recorded: it rides every member of the thread, read from the last one that has it.
@@ -363,7 +390,7 @@ function extractBoard(input) {
     return withCompleteness({
         schemaVersion: SCHEMA_VERSION,
         source: { kind: 'board', id: text(thread[0].rootJobId) ?? runs[0].id },
-        task: { startedAt: runs[0].startedAt, endedAt: last.finishedAt, evidence: [`run:${runs[0].id}`, `run:${last.id}`] },
+        task: { startedAt: runs[0].createdAt, endedAt: last.finishedAt, evidence: [`run:${runs[0].id}`, `run:${last.id}`] },
         delivery,
         runs,
         gates: gatesSeen ? known(gates) : unknown('no run carries a gate list'),
@@ -416,7 +443,9 @@ const fileClassOf = (path) => {
 };
 
 /** The edits and test runs of a transcript, in call order, each test run with its result. */
-function traceOf(kept) {
+function traceOf(kept, verifyCommands) {
+    const isTestRun = (command) =>
+        (TEST_COMMAND.test(command) || verifyCommands.some((pattern) => pattern.test(command))) && !READ_ONLY_COMMAND.test(command);
     const results = new Map();
     for (const { entry } of kept) {
         if (entry.type !== 'user') continue;
@@ -431,7 +460,7 @@ function traceOf(kept) {
             if (EDIT_TOOLS.has(block.name)) {
                 const path = text(block.input?.file_path) ?? text(block.input?.notebook_path);
                 if (path) trace.push({ ...base, kind: 'edit', fileClass: fileClassOf(path), outcome: null });
-            } else if (block.name === BASH_TOOL && TEST_COMMAND.test(String(block.input?.command ?? ''))) {
+            } else if (block.name === BASH_TOOL && isTestRun(String(block.input?.command ?? ''))) {
                 const result = results.get(block.id);
                 let outcome = 'unknown';
                 if (result) outcome = result.is_error === true ? 'failed' : 'passed';
@@ -442,7 +471,14 @@ function traceOf(kept) {
     return trace;
 }
 
-function extractLocal(lines) {
+/** An entry of the agent's own work: an assistant message, the result of a tool it called, or the interrupt that cut it off. */
+const isAgentEntry = (entry) =>
+    entry.type === 'assistant' ||
+    (entry.type === 'user' &&
+        entry.isMeta !== true &&
+        (blocksOf(entry).some((b) => b.type === 'tool_result') || bodyOf(entry).trimStart().startsWith(INTERRUPT_MARK)));
+
+export function extractLocal(lines, verifyCommands = []) {
     const all = [];
     lines.forEach((raw, i) => {
         if (raw.trim() === '') return;
@@ -500,15 +536,31 @@ function extractLocal(lines) {
     // Person messages: the first is the request, each later one a follow-up; each spans to the next.
     const people = kept.filter(({ entry }) => isPersonMessage(entry));
     let workedMs = 0;
+    // An API error is downtime until the next entry; a person's request spans it without the agent working.
+    const downtimes = kept.flatMap(({ line, entry }, i) =>
+        entry.type === 'assistant' && entry.isApiErrorMessage === true
+            ? [{ line, at: Date.parse(entry.timestamp), ms: kept[i + 1] ? ms(entry.timestamp, kept[i + 1].entry.timestamp) : null }]
+            : []
+    );
+    let workedKnown = true;
     people.forEach((p, i) => {
         const next = people[i + 1];
-        const before = next ? kept.filter((k) => k.line < next.line) : kept;
-        const end = before[before.length - 1];
-        const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
-        const waits = questions
-            .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
-            .reduce((total, q) => total + q.waitMs.value, 0);
-        workedMs += Math.max(0, span - waits);
+        // The agent's turn ends at its last message or tool result before the next person message. A meta
+        // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
+        const agent = kept.filter((k) => k.line > p.line && (!next || k.line < next.line) && isAgentEntry(k.entry));
+        const end = agent[agent.length - 1] ?? null;
+        if (end) {
+            const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
+            const waits = questions
+                .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
+                .reduce((total, q) => total + q.waitMs.value, 0);
+            const endAt = Date.parse(end.entry.timestamp);
+            const down = downtimes.filter((d) => d.line > p.line && (!next || d.line < next.line) && d.at < endAt);
+            if (down.some((d) => d.ms === null)) workedKnown = false;
+            const downMs = down.reduce((total, d) => total + (d.ms ?? 0), 0);
+            workedMs += Math.max(0, span - waits - downMs);
+            events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
+        }
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
         events.push({
             at: p.entry.timestamp,
@@ -566,20 +618,23 @@ function extractLocal(lines) {
     const lastAssistant = [...kept].reverse().find(({ entry }) => entry.type === 'assistant');
     const endedOnError = lastAssistant?.entry.isApiErrorMessage === true;
     const lastEntry = last.entry;
+    const lastAgent = [...kept].reverse().find(({ entry }) => isAgentEntry(entry));
     let stopReason = STOP.unknown;
     if (endedOnError) stopReason = STOP.infrastructure;
     else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
     else if (lastEntry === lastAssistant?.entry && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
-    const wall = people.length > 0 ? known(workedMs) : unknown('the transcript holds no person message');
+    let wall = unknown('the transcript holds no person message');
+    if (people.length > 0) wall = workedKnown ? known(workedMs) : unknown('an API error inside the work has no measured duration');
     const run = {
         id: runId,
         index: 0,
         kind: 'first',
         actor: ACTOR.human,
         status: 'unknown',
+        createdAt: known(first.entry.timestamp),
         startedAt: known(first.entry.timestamp),
-        finishedAt: known(last.entry.timestamp),
+        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no entry of the agent'),
         wallClockMs: wall,
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),
@@ -592,12 +647,13 @@ function extractLocal(lines) {
     return withCompleteness({
         schemaVersion: SCHEMA_VERSION,
         source: { kind: 'local', id: sessionId },
-        task: { startedAt: run.startedAt, endedAt: run.finishedAt, evidence: run.evidence },
+        task: { startedAt: run.createdAt, endedAt: run.finishedAt, evidence: run.evidence },
         delivery: {
             prUrl: link ? known(link.entry.prUrl) : unknown('the transcript has no pr-link entry'),
             prState: noState,
             mergedAt: noState,
             mergedBy: noState,
+            outsideRunCommits: unknown('a local transcript carries no pull request commits'),
             evidence: link ? [`line:${link.line}`] : [run.evidence[0]],
         },
         runs: [run],
@@ -606,7 +662,7 @@ function extractLocal(lines) {
         questions,
         interruptions,
         approvals: unknown('a local transcript carries no workflow approval points'),
-        trace: known(traceOf(kept)),
+        trace: known(traceOf(kept, verifyCommands)),
         variant: { ...noVariant(), model: modelIds.length > 0 ? known(modelIds.join(MODEL_SEPARATOR)) : unknown('no assistant entry records a model') },
         cost: {
             wallClockMs: wall,
@@ -625,17 +681,29 @@ function extractLocal(lines) {
 
 // ------------------------------------------------------------------------------------------ cli
 
-const [mode, path] = process.argv.slice(2);
-if ((mode !== '--board' && mode !== '--local') || !path) {
-    console.error('usage: extract.mjs --board <investigate.json> | --local <session.jsonl>');
-    process.exit(2);
+export const main = (argv) => {
+    const [mode, path, ...rest] = argv;
+    const flagsOk = rest.length % 2 === 0 && rest.every((arg, i) => (i % 2 === 0 ? arg === VERIFY_FLAG : arg !== ''));
+    if ((mode !== '--board' && mode !== '--local') || !path || !flagsOk) {
+        return {
+            code: 2,
+            stdout: '',
+            stderr: `usage: extract.mjs --board <investigate.json> | --local <session.jsonl> [${VERIFY_FLAG} <regex>]...\n`,
+        };
+    }
+    try {
+        const verifyCommands = rest.filter((_, i) => i % 2 === 1).map((pattern) => new RegExp(pattern));
+        const raw = readFileSync(path, 'utf8');
+        const doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'), verifyCommands);
+        return { code: 0, stdout: `${JSON.stringify(doc, null, 2)}\n`, stderr: '' };
+    } catch (error) {
+        return { code: 2, stdout: '', stderr: `extract.mjs: ${error.message}\n` };
+    }
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const { code, stdout, stderr } = main(process.argv.slice(2));
+    process.stdout.write(stdout);
+    process.stderr.write(stderr);
+    process.exitCode = code;
 }
-let doc;
-try {
-    const raw = readFileSync(path, 'utf8');
-    doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'));
-} catch (error) {
-    console.error(`extract.mjs: ${error.message}`);
-    process.exit(2);
-}
-process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
 const DIR = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions');
 const FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'dimensions');
+const EVIDENCE_FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'evidence');
+const EXTRACT = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence', 'extract.mjs');
 const EVIDENCE_SCHEMA = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence', 'schema.v1.json');
 
 type Measure = { state: string; value?: unknown; reason?: string; protocol?: string; lowerBoundMs?: number };
@@ -473,10 +476,105 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         expect(sub(code, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(0));
     });
 
-    it('testFilesEditedAfterFailure is unmeasured with no trace, and a run with unknown outcome is not a failure', () => {
+    it('testFilesEditedAfterFailure is unmeasured with no trace', () => {
         expect(sub(base(), 'discipline', 'testFilesEditedAfterFailure')?.state).toBe('unmeasured');
-        const unknown = withTrace(['test_run', null, 'unknown'], ['edit', 'test', null]);
-        expect(sub(unknown, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(0));
+    });
+
+    it('testFilesEditedAfterFailure is unmeasured, with a lower bound, when a run of unknown outcome precedes a test edit', () => {
+        const unknownRun = withTrace(['test_run', null, 'unknown'], ['edit', 'test', null]);
+        const out = sub(unknownRun, 'discipline', 'testFilesEditedAfterFailure');
+        expect(out).toMatchObject({ state: 'unmeasured', lowerBound: 0 });
+        expect(out?.reason).toMatch(/outcome/);
+        const mixed = withTrace(
+            ['test_run', null, 'failed'],
+            ['edit', 'test', null],
+            ['test_run', null, 'unknown'],
+            ['edit', 'test', null]
+        );
+        expect(sub(mixed, 'discipline', 'testFilesEditedAfterFailure')).toMatchObject({
+            state: 'unmeasured',
+            lowerBound: 1,
+        });
+        // An unknown run followed by a known pass leaves nothing in doubt.
+        const settled = withTrace(['test_run', null, 'unknown'], ['test_run', null, 'passed'], ['edit', 'test', null]);
+        expect(sub(settled, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(0));
+    });
+
+    it('a gate attempt with an unrecognised status, or a failure that cannot be compared, is unmeasured', () => {
+        const odd = withGates(gate('test', 'failed', 1, 2), gate('test', 'running', null, null));
+        expect(sub(odd, 'discipline', 'recoveryAttempts')?.state).toBe('unmeasured');
+        expect(sub(odd, 'discipline', 'repeatedFailureStreak')?.state).toBe('unmeasured');
+        const partial = withGates(gate('test', 'failed', 1, null), gate('test', 'failed', 1, 2));
+        expect(sub(partial, 'discipline', 'repeatedFailureStreak')?.state).toBe('unmeasured');
+    });
+
+    it('longestUnattendedMs ends a stretch at the turn end, so a night of idle time is not agent work', () => {
+        const doc = base();
+        doc.events = [
+            event(0, at(0), 'task_created', 'human'),
+            event(1, at(1), 'turn_finished', 'agent'),
+            event(2, at(1440), 'follow_up', 'human'),
+            event(3, at(1442), 'turn_finished', 'agent'),
+        ];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(2 * MIN));
+    });
+
+    it('an interruption ends a stretch; with no recorded resume the work after it cannot be placed, so it is unmeasured with a lower bound', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1), 'interruption', 'system')];
+        doc.interruptions = [{ at: at(1), resumedAt: u('the instant only') }];
+        doc.runs[0].finishedAt = m(at(1440));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toMatchObject({ state: 'unmeasured', lowerBoundMs: MIN });
+        doc.interruptions = [{ at: at(1), resumedAt: m(at(1439)) }];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(MIN));
+    });
+
+    it('longestUnattendedMs is unmeasured when the next human input comes before any recorded end of the agent', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1440), 'follow_up', 'human')];
+        doc.runs[0].finishedAt = m(at(1442));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')?.state).toBe('unmeasured');
+    });
+
+    describe('from a transcript through extraction to scoring', () => {
+        const scoreLocal = (name: string, extra: string[] = []) => {
+            const r = spawnSync('node', [EXTRACT, '--local', join(EVIDENCE_FIXTURES, name), ...extra], {
+                encoding: 'utf8',
+            });
+            expect(r.status, r.stderr).toBe(0);
+            return score(JSON.parse(r.stdout));
+        };
+
+        it('a request, a turn end and a next-day request count minutes, not a day', () => {
+            const a = scoreLocal('local-session-idle-gap.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(2 * MIN));
+        });
+
+        it('a late meta entry after a turn leaves 1 minute of unattended work, not a day', () => {
+            const a = scoreLocal('local-session-late-meta.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('an API error closes the stretch: a request, an error a minute later and a reply a day later is a minute', () => {
+            const a = scoreLocal('local-session-api-error-gap.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a request that got no assistant entry leaves the unattended stretch unmeasured', () => {
+            const a = scoreLocal('local-session-no-reply.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs?.state).toBe('unmeasured');
+        });
+
+        it('edit, failing gate, test edit, passing gate: tests ran after the last edit, one test file edited after a failure', () => {
+            const d = scoreLocal('local-session-gate-runs.jsonl', [
+                '--verify-command',
+                'factory-gate\\s+[^-\\s]',
+                '--verify-command',
+                'verify:ui',
+            ]).dimensions.discipline;
+            expect(d?.subMeasures.testsRanAfterLastEdit).toEqual(m(true));
+            expect(d?.subMeasures.testFilesEditedAfterFailure).toEqual(m(1));
+        });
     });
 
     it('prints every new signal in the score output', () => {

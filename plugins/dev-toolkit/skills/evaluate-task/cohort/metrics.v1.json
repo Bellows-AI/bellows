@@ -6,7 +6,7 @@
         "bootstrap": { "seed": 20300101, "resamples": 1000, "level": 0.95 },
         "wilsonZ": 1.96,
         "horizonRate": 0.5,
-        "window": "by finish (task.endedAt); a manifest may choose start (task.startedAt); from inclusive, to exclusive, UTC"
+        "window": "by finish (task.endedAt); a manifest may choose start (task.startedAt, the first run's creation); from inclusive, to exclusive, UTC"
     },
     "humanTimeBuckets": ["<15m", "15-60m", "1-4h", ">4h"],
     "codeDeliveryExcludedKinds": ["spike", "plan"],

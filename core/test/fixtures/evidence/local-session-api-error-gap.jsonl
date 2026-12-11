@@ -1,0 +1,3 @@
+{"type": "user", "timestamp": "2030-05-10T10:00:00.000Z", "sessionId": "sess-0007", "message": {"role": "user", "content": "Fix the parser."}}
+{"type": "assistant", "timestamp": "2030-05-10T10:01:00.000Z", "sessionId": "sess-0007", "message": {"id": "e1", "role": "assistant", "content": [{"type": "text", "text": "API Error: connection reset"}]}, "isApiErrorMessage": true}
+{"type": "assistant", "timestamp": "2030-05-11T10:01:00.000Z", "sessionId": "sess-0007", "message": {"id": "a1", "role": "assistant", "content": [{"type": "text", "text": "Done."}], "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}, "stop_reason": "end_turn"}}

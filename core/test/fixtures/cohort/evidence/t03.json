@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t03-r0"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-04T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-04T09:00:00.000Z"
@@ -72,7 +80,7 @@
                 "value": true
             },
             "evidence": ["run:t03-r0"],
-            "stopReason": "unknown"
+            "stopReason": "gate_failed"
         },
         {
             "id": "t03-r1",
@@ -80,6 +88,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-04T09:10:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-04T09:10:00.000Z"
@@ -111,7 +123,7 @@
                 "value": false
             },
             "evidence": ["run:t03-r1"],
-            "stopReason": "unknown"
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -235,10 +247,22 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.outsideRunCommits",
+            "gates.value[0].startedAt",
+            "gates.value[0].finishedAt",
+            "gates.value[0].durationMs",
+            "gates.value[0].timeoutMs",
+            "gates.value[0].timedOut",
+            "gates.value[0].failedTests",
+            "gates.value[0].durationLowerBoundMs",
+            "approvals",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
     },
     "trace": {
         "state": "unmeasured",
-        "reason": "synthetic fixture carries no tool calls"
+        "reason": "no tool calls recorded"
     }
 }

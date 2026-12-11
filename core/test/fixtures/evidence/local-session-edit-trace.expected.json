@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "a local transcript carries no pull request state"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request commits"
+        },
         "evidence": ["line:1-14"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "unknown",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-05-01T10:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-05-01T10:00:00.000Z"
@@ -90,6 +98,14 @@
                 "message": "Fix the parser."
             },
             "evidence": ["line:1"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-05-01T10:02:50.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:14"]
         }
     ],
     "questions": [],
@@ -206,6 +222,7 @@
             "delivery.prState",
             "delivery.mergedAt",
             "delivery.mergedBy",
+            "delivery.outsideRunCommits",
             "runs[0].setupMs",
             "gates",
             "approvals",

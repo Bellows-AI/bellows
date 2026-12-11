@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t08-r0"]
     },
     "runs": [
@@ -41,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-09T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-09T09:00:00.000Z"
@@ -72,7 +80,7 @@
                 "value": true
             },
             "evidence": ["run:t08-r0"],
-            "stopReason": "unknown"
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -173,10 +181,10 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": ["delivery.outsideRunCommits", "approvals", "cost.gateMs", "cost.gateMsLowerBound"]
     },
     "trace": {
         "state": "unmeasured",
-        "reason": "synthetic fixture carries no tool calls"
+        "reason": "no tool calls recorded"
     }
 }
