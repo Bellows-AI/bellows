@@ -822,6 +822,17 @@ describe('evaluate-task dimensions: discipline suggestedBand', () => {
         expect(disciplineOf(1, 9, 'yes').band.state).toBe('unmeasured');
     });
 
+    it.each([
+        [{ value: 7, rationale: 'x' }],
+        [{ value: 'unmeasured', rationale: 'x' }],
+        [{ value: 2 }],
+        [{ value: 2, rationale: '  ' }],
+    ])('an invalid override %j gives an unmeasured band, never a measured one', (override) => {
+        const band = disciplineOf(1, 1, 'yes', override).band;
+        expect(band.state).toBe('unmeasured');
+        expect(band.reason).toMatch(/override/);
+    });
+
     it('keeps a judge override beside the suggestion, with its rationale', () => {
         const d = disciplineOf(1, 1, 'yes', { value: 2, rationale: 'flaky check was ignored' });
         expect(d.band).toEqual({
@@ -848,8 +859,11 @@ describe('evaluate-task dimensions: validator rules', () => {
     });
 
     it('rejects a discipline override without a rationale, or with a blank one', () => {
-        for (const override of [{ value: 3 }, { value: 3, rationale: '  ' }]) {
-            expect(violations(judged(discipline(override)))).toEqual([
+        for (const rationale of [undefined, '  ']) {
+            // The scorer no longer emits this band; the validator still guards a hand-edited document.
+            const out = judged(discipline());
+            out.dimensions.discipline!.band = { state: 'measured', value: 3, basis: 'judge', rationale } as Measure;
+            expect(violations(out)).toEqual([
                 { task: doc.source.id, dimension: 'discipline', reason: expect.stringMatching(/without a rationale/) },
             ]);
         }

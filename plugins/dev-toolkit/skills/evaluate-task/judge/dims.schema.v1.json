@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "evaluate-task/judge/dims.schema.v1.json",
-    "title": "Semantic judge dimensions, v1",
+    "title": "Semantic judge answers, v1: the judgments document `dimensions/score.mjs <evidence> <judgments>` reads",
     "type": "object",
     "additionalProperties": false,
     "required": ["outcome", "discipline", "inputReadiness"],
@@ -19,25 +19,34 @@
         "discipline": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["band", "verificationQuality", "scopeAdherence", "testFirst", "rationale"],
+            "required": ["verificationQuality", "scopeAdherence", "testFirst"],
             "properties": {
-                "band": { "$ref": "#/$defs/band" },
-                "verificationQuality": { "enum": ["strong", "adequate", "weak", "unmeasured"] },
-                "scopeAdherence": { "enum": ["in_scope", "minor_creep", "major_creep", "unmeasured"] },
-                "testFirst": { "enum": ["yes", "partly", "no", "unmeasured"] },
-                "rationale": { "$ref": "#/$defs/rationale" }
+                "verificationQuality": { "$ref": "#/$defs/band" },
+                "scopeAdherence": { "$ref": "#/$defs/band" },
+                "testFirst": { "enum": ["yes", "no", "not-applicable", "unmeasured"] },
+                "override": {
+                    "description": "A band 1-4 that replaces the suggested one; the rationale is required.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value", "rationale"],
+                    "properties": { "value": { "enum": [1, 2, 3, 4] }, "rationale": { "type": "string", "minLength": 1, "pattern": "\\S" } }
+                }
             }
         },
         "inputReadiness": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["band", "specClarity", "complexityStratum", "rationale"],
+            "required": ["specClarity", "complexityStratum"],
             "properties": {
-                "band": { "$ref": "#/$defs/band" },
-                "specClarity": { "enum": ["clear", "partial", "vague", "unmeasured"] },
-                "complexityStratum": { "enum": ["small", "medium", "large", "unmeasured"] },
+                "specClarity": { "$ref": "#/$defs/band" },
+                "complexityStratum": { "enum": ["S", "M", "L", "XL", "unmeasured"] },
                 "rationale": { "$ref": "#/$defs/rationale" }
             }
+        },
+        "reasons": {
+            "description": "Why each answer that is \"unmeasured\" is, keyed by the answer's name (acceptanceMet, verificationQuality, scopeAdherence, testFirst, specClarity, complexityStratum).",
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": "\\S" }
         }
     }
 }

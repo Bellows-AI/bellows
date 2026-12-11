@@ -16,7 +16,7 @@ needs no hand-built inputs. `bundle.mjs` assembles it; the judge brief below is 
 | --- | --- | --- |
 | `investigate.json`, `evidence.json`, `dimensions.json`, `candidates.json` | the input, `evidence/extract.mjs`, `dimensions/score.mjs`, `causes/candidates.mjs` | called in-process |
 | `spec.json` | `linear issue view <KEY> --json`, or the first run's command | see below |
-| `transcript.<runId>.jsonl` | `bellows job read <runId> --stream transcript --session <s> --all --json` | cut at 2 MB by default |
+| `transcript.<runId>.jsonl` | `bellows job read <runId> --stream transcript --session <s> --all --json` | the concatenated `data.segments[].text` of every envelope page; cut at 2 MB by default |
 | `transcript.<runId>.digest.json` | derived from the transcript | ordered action timeline plus summary |
 | `pr.json`, `pr.diff` | `gh pr view`, `gh pr diff` | diff capped at 4000 lines; absent without a PR |
 | `manifest.json` | the bundle | each file, its source, `measured`, `unmeasured` (with `reason`) or `absent` |
@@ -24,6 +24,11 @@ needs no hand-built inputs. `bundle.mjs` assembles it; the judge brief below is 
 - **Never read the transcript without `--stream`.** The unfiltered read starts with the `checkpoint`
   stream, a binary git bundle. The main session is the `transcript` stream whose session is not a
   subagent's (`agent-…`).
+- **`--json` is an envelope, not JSON lines.** `--all` prints one `{ok, data: {segments, nextCursor}}`
+  document per page, back to back; `transcriptOf` in `bundle.mjs` parses each and joins the segment texts.
+  A run's follow-up resumes the same session, so its slice starts at a non-zero `offset` (a `gapBefore`
+  may precede it): the digest records `offset`, `gapBefore` and `incomplete` (a segment whose state is
+  not `ok`), and a judge must not read the slice as the session start.
 - **`spec.json`.** The first key shaped `ABC-123` in the earliest run's command is fetched with
   `linear` and written `{state: "measured", source: "linear", key, title, description}`. A GitHub
   reference (`#12`, an issues URL) is not fetched and stays unmeasured; a Jira key goes to `linear`,
@@ -37,7 +42,9 @@ needs no hand-built inputs. `bundle.mjs` assembles it; the judge brief below is 
   command (200 characters) and `failed`/`exitCode` when the transcript carries them. `summary` holds
   `firstTestEditIndex`, `firstSourceEditIndex`, `testRunsBeforeFirstSourceEdit` (test and gate runs),
   `failingTestRunBeforeFirstSourceEdit` (the test-first signal) and `testRunsAfterLastEdit`.
-  Another executor's format is `{state: "unmeasured", reason: "unsupported transcript format"}`.
+  Entries that are not `user`/`assistant` (`queue-operation`, `summary`, `system`) and subagent entries
+  (`isSidechain`) are skipped. Only a transcript with no Claude Code entry at all is
+  `{state: "unmeasured", reason: "unsupported transcript format"}`.
   A truncated raw transcript says `rawTruncated: true` in the digest, which is built from the full read.
 
 ## Judge brief
@@ -56,12 +63,22 @@ clarification/correction `kind`, evidence pointers; `unknown` when no cause reac
 zero candidates means an empty `labels` array. Validate with ajv and `checkLabelSet`. Quoted lines are
 rejected as evidence pointers, so put quotes in the label's note.
 
-**Output 2, `t<N>.dims.json`:** valid against `dims.schema.v1.json`: `outcome.acceptanceMet`
-(`met|partly|not_met|unmeasured`); `discipline` band 1-4 with `verificationQuality`
-(`strong|adequate|weak|unmeasured`), `scopeAdherence` (`in_scope|minor_creep|major_creep|unmeasured`),
-`testFirst` (`yes|partly|no|unmeasured`), `rationale` up to 40 words; `inputReadiness` band with
-`specClarity` (`clear|partial|vague|unmeasured`), `complexityStratum` (`small|medium|large|unmeasured`),
-`rationale`. Band is 1 (best) to 4 or `"unmeasured"`, never 0.
+**Output 2, `t<N>.dims.json`:** the judgments document `node ../dimensions/score.mjs <evidence.json>
+<t<N>.dims.json>` reads, valid against `dims.schema.v1.json`; the values are the protocols' in
+`../dimensions/spec.v1.json#/protocols`:
+
+```
+{ outcome:        { acceptanceMet: met | partly | not_met },
+  discipline:     { verificationQuality: 1-4, scopeAdherence: 1-4, testFirst: yes | no | not-applicable,
+                    override?: { value: 1-4, rationale } },
+  inputReadiness: { specClarity: 1-4, complexityStratum: S | M | L | XL, rationale? },
+  reasons?:       { <answer name>: "why it is unmeasured" } }
+```
+
+Any answer may be `"unmeasured"` with a reason under `reasons`; never `0` and never a guess. The
+scorer derives the discipline band from the three answers; `override` replaces it only with a band 1-4
+and a rationale. `rationale` is at most 40 words. `checkDims(dims, spec, evidence)` verifies the
+reasons, the spec rule below and that `score()` accepts every answer.
 
 **Rules**
 
@@ -69,12 +86,8 @@ rejected as evidence pointers, so put quotes in the label's note.
   task is an input-readiness problem. No overall grade.
 - Judge test-first and verification quality from `transcript.*.digest.json` first; open the raw
   transcript only to confirm a specific step.
-- Judge spec clarity from `spec.json`. When `spec.json` is `unmeasured`, spec clarity and the
-  input-readiness band are `"unmeasured"`, never `"vague"`: a spec the judge cannot see is a gap in the
-  judge's view, not a vague input. `checkDims(dims, spec)` enforces it.
-- A digest that is `unmeasured` leaves test-first and verification quality `"unmeasured"` unless the
-  evidence document and PR support a band on their own.
-
-**Follow-up (BEL-751):** `dimensions/spec.v1.json` does not say that an unmeasured spec makes spec
-clarity and the readiness band unmeasured; this README states it and `checkDims` enforces it, and the
-rule belongs in the dimension spec once `dimensions/` is free.
+- Judge spec clarity from `spec.json`. When `spec.json` is `unmeasured`, `acceptanceMet` and
+  `specClarity` are `"unmeasured"`, never `not_met` or band 4: a spec the judge cannot see is a gap in
+  the judge's view, not a vague input. `checkDims` enforces it.
+- A digest that is `unmeasured` leaves `testFirst` `"unmeasured"` unless the evidence document and PR
+  support an answer on their own.

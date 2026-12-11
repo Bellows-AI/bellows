@@ -1,0 +1,64 @@
+{
+ "ok": true,
+ "command": "job read",
+ "outcome": "ok",
+ "exitCode": 0,
+ "data": {
+  "streams": [
+   {
+    "attempt": 1,
+    "executor": "claude-code",
+    "session": "3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f",
+    "stream": "transcript",
+    "chunks": 3,
+    "bytes": 47005
+   }
+  ],
+  "segments": [
+   {
+    "attempt": "1",
+    "executor": "claude-code",
+    "session": "3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f",
+    "stream": "transcript",
+    "offset": "1035418",
+    "length": "1861",
+    "gapBefore": "1035418",
+    "state": "ok",
+    "text": "{\"type\": \"queue-operation\", \"operation\": \"enqueue\", \"timestamp\": \"2030-01-01T10:00:00Z\"}\n{\"type\": \"system\", \"subtype\": \"info\", \"timestamp\": \"2030-01-01T10:00:30Z\"}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:01:00Z\", \"message\": {\"role\": \"user\", \"content\": \"Fix the empty input bug.\"}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:02:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"Read\", \"input\": {\"file_path\": \"/work/src/helper.ts\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:03:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t1\", \"content\": \"export const helper = ...\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"isSidechain\": true, \"timestamp\": \"2030-01-01T10:03:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"s1\", \"name\": \"Edit\", \"input\": {\"file_path\": \"/work/src/other.ts\"}}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:04:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t2\", \"name\": \"Write\", \"input\": {\"file_path\": \"/work/test/helper.test.ts\", \"content\": \"it('empty')\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:05:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t2\", \"content\": \"ok\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:06:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t3\", \"name\": \"Bash\", \"input\": {\"command\": \"npx vitest run test/helper.test.ts\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:07:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t3\", \"content\": \"Exit code 1\\n1 failed\", \"is_error\": true}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:08:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use"
+   }
+  ],
+  "nextCursor": "c1"
+ }
+}
+{
+ "ok": true,
+ "command": "job read",
+ "outcome": "ok",
+ "exitCode": 0,
+ "data": {
+  "streams": [
+   {
+    "attempt": 1,
+    "executor": "claude-code",
+    "session": "3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f",
+    "stream": "transcript",
+    "chunks": 3,
+    "bytes": 47005
+   }
+  ],
+  "segments": [
+   {
+    "attempt": "1",
+    "executor": "claude-code",
+    "session": "3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f",
+    "stream": "transcript",
+    "offset": "1037279",
+    "length": "1861",
+    "gapBefore": "0",
+    "state": "ok",
+    "text": "\", \"id\": \"t4\", \"name\": \"Edit\", \"input\": {\"file_path\": \"/work/src/helper.ts\", \"old_string\": \"a\", \"new_string\": \"b\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:09:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t4\", \"content\": \"ok\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:10:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t5\", \"name\": \"Bash\", \"input\": {\"command\": \"npx vitest run test/helper.test.ts\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:11:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t5\", \"content\": \"1 passed\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:12:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t6\", \"name\": \"Bash\", \"input\": {\"command\": \"git status\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:13:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t6\", \"content\": \"clean\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:14:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t7\", \"name\": \"Bash\", \"input\": {\"command\": \"factory-gate test\"}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:15:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t7\", \"content\": \"passed\", \"is_error\": false}]}}\n{\"type\": \"assistant\", \"timestamp\": \"2030-01-01T10:16:00Z\", \"message\": {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"t8\", \"name\": \"AskUserQuestion\", \"input\": {\"questions\": []}}]}}\n{\"type\": \"user\", \"timestamp\": \"2030-01-01T10:17:00Z\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"t8\", \"content\": \"yes\", \"is_error\": false}]}}\n{\"type\": \"summary\", \"summary\": \"x\"}\n"
+   }
+  ],
+  "nextCursor": null
+ }
+}

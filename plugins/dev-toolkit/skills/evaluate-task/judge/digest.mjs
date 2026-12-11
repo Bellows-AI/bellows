@@ -81,7 +81,8 @@ const isRun = (s) => s.kind === KIND.TEST_RUN || s.kind === KIND.GATE_RUN;
 
 /** The digest of `raw` (the transcript text); `meta` is merged in (run, session, truncation). */
 export const digest = (raw, meta = {}) => {
-    const entries = parseLines(raw);
+    // A subagent's entries (`isSidechain`) are not the main agent's actions.
+    const entries = parseLines(raw).filter((e) => e.isSidechain !== true);
     if (!isClaude(entries)) return { ...meta, state: 'unmeasured', reason: UNSUPPORTED };
     const steps = [];
     const byToolUse = new Map();

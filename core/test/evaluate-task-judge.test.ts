@@ -18,8 +18,16 @@ const load = async (f: string) => (await import(new URL(`file://${join(JUDGE, f)
 const bundle = await load('bundle.mjs');
 const { digest } = await load('digest.mjs');
 const { checkDims } = await load('check-dims.mjs');
+const { score } = await load('../dimensions/score.mjs');
 
 const fixture = (name: string) => readFileSync(join(FIXTURES, 'judge', name), 'utf8');
+const TRANSCRIPT = bundle.transcriptOf(fixture('read-envelope.txt')).text as string;
+/** A `job read --json` answer carrying `text`, in the real envelope shape. */
+const envelope = (text: string) =>
+    JSON.stringify({
+        ok: true,
+        data: { segments: [{ offset: '0', gapBefore: '0', state: 'ok', text }], nextCursor: null },
+    });
 const MAIN = '3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f';
 const investigate = (command = '/factory-fix ABC-123') => {
     const input = JSON.parse(readFileSync(join(FIXTURES, 'evidence', 'board-delivered-after-failed-run.json'), 'utf8'));
@@ -38,7 +46,7 @@ const fake = (a: Answers = {}) => {
         calls.push([command, ...args]);
         if (command === 'linear') return (a.linear ?? (() => fixture('linear-issue.json')))();
         if (command === 'bellows' && args[1] === 'streams') return a.streams ?? fixture('streams.json');
-        if (command === 'bellows' && args[1] === 'read') return a.transcript ?? fixture('transcript.jsonl');
+        if (command === 'bellows' && args[1] === 'read') return a.transcript ?? fixture('read-envelope.txt');
         if (command === 'gh') {
             if (a.gh) return a.gh(args);
             if (args[1] === 'diff') return 'diff --git a/x b/x\n+line\n';
@@ -78,8 +86,30 @@ describe('the transcript read', () => {
     });
 });
 
+describe('the transcript envelope', () => {
+    it('concatenates the segments of every page, split mid-line, and keeps the slice position', () => {
+        const read = bundle.transcriptOf(fixture('read-envelope.txt'));
+        expect(read).toMatchObject({ offset: 1035418, gapBefore: 1035418, incomplete: false });
+        for (const line of read.text.split('\n').filter(Boolean)) expect(() => JSON.parse(line)).not.toThrow();
+    });
+
+    it('yields a measured digest with steps, skipping queue-operation, system and subagent entries', () => {
+        const b = bundle.assemble(investigate(), { run: fake().run });
+        const d = parse(b, 'transcript.run-a1.digest.json');
+        expect(d).toMatchObject({ state: 'measured', offset: 1035418, gapBefore: 1035418, incomplete: false });
+        expect(d.steps.length).toBe(7);
+        expect(JSON.stringify(d.steps)).not.toContain('other.ts');
+        expect(b.files['transcript.run-a1.jsonl']).toBe(TRANSCRIPT);
+    });
+
+    it('is unmeasured, never a crash, for an answer that is not an envelope', () => {
+        const b = bundle.assemble(investigate(), { run: fake({ transcript: 'not json' }).run });
+        expect(parse(b, 'transcript.run-a1.digest.json').state).toBe('unmeasured');
+    });
+});
+
 describe('the digest', () => {
-    const d = digest(fixture('transcript.jsonl'), { runId: 'r' });
+    const d = digest(TRANSCRIPT, { runId: 'r' });
 
     it('lists the actions in order with kind, time and classified paths', () => {
         expect(d.state).toBe('measured');
@@ -174,14 +204,14 @@ describe('the bundle', () => {
         expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(400);
         expect(raw.endsWith('\n')).toBe(true);
         const d = parse(b, 'transcript.run-a1.digest.json');
-        expect(d).toMatchObject({ rawTruncated: true, rawBytes: Buffer.byteLength(fixture('transcript.jsonl')) });
+        expect(d).toMatchObject({ rawTruncated: true, rawBytes: Buffer.byteLength(TRANSCRIPT) });
         expect(d.steps.length).toBe(7);
         expect(b.manifest.files.find((f: any) => f.file === 'transcript.run-a1.jsonl').note).toContain('truncated');
     });
 
     it('writes an unmeasured digest for a foreign transcript and for an unreadable stream list', () => {
         const foreign = bundle.assemble(investigate(), {
-            run: fake({ transcript: fixture('transcript-other.jsonl') }).run,
+            run: fake({ transcript: envelope(fixture('transcript-other.jsonl')) }).run,
         });
         expect(parse(foreign, 'transcript.run-a1.digest.json')).toMatchObject({
             state: 'unmeasured',
@@ -257,44 +287,87 @@ describe('the bundle', () => {
     });
 });
 
-describe('the dims schema', () => {
+describe('the judge answers', () => {
     const ajv = new Ajv2020({ strict: true });
     const validate = ajv.compile(JSON.parse(readFileSync(join(JUDGE, 'dims.schema.v1.json'), 'utf8')));
+    const evidence = () =>
+        JSON.parse(readFileSync(join(FIXTURES, 'dimensions', 'healthy-clarification.evidence.json'), 'utf8'));
     const dims = (over: any = {}) => ({
         outcome: { acceptanceMet: 'met' },
-        discipline: {
-            band: 2,
-            verificationQuality: 'adequate',
-            scopeAdherence: 'in_scope',
-            testFirst: 'yes',
-            rationale: 'Failing test first, then the fix, then a green gate.',
-        },
-        inputReadiness: {
-            band: 1,
-            specClarity: 'clear',
-            complexityStratum: 'small',
-            rationale: 'The issue states the scenario.',
-        },
+        discipline: { verificationQuality: 1, scopeAdherence: 1, testFirst: 'yes' },
+        inputReadiness: { specClarity: 2, complexityStratum: 'S', rationale: 'The issue states the scenario.' },
         ...over,
     });
 
-    it('accepts a sound document and rejects a band of 0 or a long rationale', () => {
+    it('accepts a sound document and rejects a band of 0, a stratum outside S-XL or a long rationale', () => {
         expect(validate(dims()), JSON.stringify(validate.errors)).toBe(true);
-        expect(validate(dims({ discipline: { ...dims().discipline, band: 0 } }))).toBe(false);
+        expect(validate(dims({ discipline: { ...dims().discipline, scopeAdherence: 0 } }))).toBe(false);
+        expect(validate(dims({ inputReadiness: { ...dims().inputReadiness, complexityStratum: 'medium' } }))).toBe(
+            false
+        );
         expect(validate(dims({ inputReadiness: { ...dims().inputReadiness, rationale: 'w '.repeat(41) } }))).toBe(
+            false
+        );
+        expect(validate(dims({ discipline: { ...dims().discipline, override: { value: 2, rationale: '' } } }))).toBe(
             false
         );
     });
 
-    it('an unmeasured spec forces specClarity and the band to unmeasured', () => {
+    it('every enum value appears in the protocol answer it is taken from', () => {
+        const spec = JSON.parse(
+            readFileSync(
+                join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions', 'spec.v1.json'),
+                'utf8'
+            )
+        );
+        const answer = (p: string) => spec.protocols[p].answer as string;
+        const props = (validate as any).schema.properties;
+        const check = (values: string[], protocol: string) => {
+            for (const v of values) expect(answer(protocol), `${protocol}: ${v}`).toContain(v);
+        };
+        check(
+            props.outcome.properties.acceptanceMet.enum.filter((v: string) => v !== 'unmeasured'),
+            'acceptance-criteria'
+        );
+        check(
+            props.discipline.properties.testFirst.enum.filter((v: string) => v !== 'unmeasured'),
+            'test-first'
+        );
+        check(
+            props.inputReadiness.properties.complexityStratum.enum.filter((v: string) => v !== 'unmeasured'),
+            'complexity-stratum'
+        );
+        expect(answer('verification-quality')).toContain('band 1-4');
+        expect(answer('scope-adherence')).toContain('band 1-4');
+        expect(answer('spec-clarity')).toContain('band 1-4');
+    });
+
+    it('a document valid against the schema scores to measured outcome and discipline bands', () => {
+        expect(validate(dims())).toBe(true);
+        const d = score(evidence(), dims()).dimensions;
+        expect(d.outcome.band.state).toBe('measured');
+        expect(d.discipline.band.state).toBe('measured');
+        expect(checkDims(dims(), { state: 'measured' }, evidence())).toEqual([]);
+    });
+
+    it('checkDims reports an answer score() rejects and an invalid override', () => {
+        const bad = dims({ discipline: { verificationQuality: 9, scopeAdherence: 1, testFirst: 'yes' } });
+        expect(checkDims(bad, { state: 'measured' }, evidence()).join()).toContain('verificationQuality');
+        const override = dims({ discipline: { ...dims().discipline, override: { value: 7, rationale: 'x' } } });
+        expect(checkDims(override, { state: 'measured' }, evidence()).join()).toContain('override');
+    });
+
+    it('an unmeasured answer needs a reason, and an unmeasured spec forces acceptance and spec clarity to unmeasured', () => {
         const spec = { state: 'unmeasured', reason: 'x' };
         expect(checkDims(dims(), spec).length).toBe(2);
-        expect(
-            checkDims(
-                dims({ inputReadiness: { ...dims().inputReadiness, band: 'unmeasured', specClarity: 'unmeasured' } }),
-                spec
-            )
-        ).toEqual([]);
+        const sound = dims({
+            outcome: { acceptanceMet: 'unmeasured' },
+            inputReadiness: { ...dims().inputReadiness, specClarity: 'unmeasured' },
+            reasons: { acceptanceMet: 'no spec', specClarity: 'no spec' },
+        });
+        expect(validate(sound), JSON.stringify(validate.errors)).toBe(true);
+        expect(checkDims(sound, spec)).toEqual([]);
+        expect(checkDims({ ...sound, reasons: {} }, spec).length).toBe(2);
         expect(checkDims(dims(), { state: 'measured' })).toEqual([]);
     });
 });

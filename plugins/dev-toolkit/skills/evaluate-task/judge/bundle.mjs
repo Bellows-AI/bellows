@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { candidates } from '../causes/candidates.mjs';
 import { score } from '../dimensions/score.mjs';
-import { enrich } from '../evidence/enrich.mjs';
+import { enrich, parseJsonStream } from '../evidence/enrich.mjs';
 import { extractBoard } from '../evidence/extract.mjs';
 import { digest } from './digest.mjs';
 
@@ -75,6 +75,25 @@ export const mainSession = (listing) => {
     return sessions.find((s) => MAIN_SESSION.test(s)) ?? sessions[0] ?? null;
 };
 
+/**
+ * The transcript text of a `bellows job read --json` answer. `--all` prints one envelope per page, back to
+ * back; the transcript is the concatenation of every `data.segments[].text` in order. `offset` and
+ * `gapBefore` (strings in the envelope) are the first segment's: a run resumed from a session starts mid-file.
+ */
+export const transcriptOf = (raw) => {
+    const segments = parseJsonStream(raw).flatMap((doc) => {
+        if (doc?.ok === false || !Array.isArray(doc?.data?.segments)) throw new Error('the read answered no segments');
+        return doc.data.segments;
+    });
+    const number = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+    return {
+        text: segments.map((s) => (typeof s.text === 'string' ? s.text : '')).join(''),
+        offset: number(segments[0]?.offset),
+        gapBefore: number(segments[0]?.gapBefore),
+        incomplete: segments.some((s) => s.state !== 'ok'),
+    };
+};
+
 const cut = (raw, maxBytes) => {
     const buf = Buffer.from(raw, 'utf8');
     if (buf.length <= maxBytes) return { kept: raw, truncated: false, bytes: buf.length };
@@ -99,8 +118,15 @@ const readTranscript = (runId, run, maxBytes) => {
     } catch (e) {
         return failed(`transcript of ${runId} could not be read: ${reasonOf(e)}`);
     }
-    const { kept, truncated, bytes } = cut(raw, maxBytes);
-    const d = digest(raw, { runId, session, rawBytes: bytes, rawTruncated: truncated, ...(truncated ? { rawKeptBytes: Buffer.byteLength(kept) } : {}) });
+    let read;
+    try {
+        read = transcriptOf(raw);
+    } catch (e) {
+        return failed(`transcript of ${runId} could not be parsed: ${reasonOf(e)}`);
+    }
+    const { kept, truncated, bytes } = cut(read.text, maxBytes);
+    const slice = { offset: read.offset, gapBefore: read.gapBefore, incomplete: read.incomplete };
+    const d = digest(read.text, { runId, session, ...slice, rawBytes: bytes, rawTruncated: truncated, ...(truncated ? { rawKeptBytes: Buffer.byteLength(kept) } : {}) });
     const source = `bellows job read ${runId} --stream transcript --session ${session}`;
     return {
         files: { [`transcript.${runId}.jsonl`]: kept, [digestFile]: d },
