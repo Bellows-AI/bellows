@@ -374,7 +374,7 @@ describe('the judge answers', () => {
     it('every enum value appears in the protocol answer it is taken from', () => {
         const spec = JSON.parse(
             readFileSync(
-                join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions', 'spec.v1.json'),
+                join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions', 'spec.v2.json'),
                 'utf8'
             )
         );

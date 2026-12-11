@@ -5,14 +5,14 @@
 //
 // Prints { specVersion, source, dimensions, v1 }: a vector of five, never a total. Deterministic
 // sub-measures are computed; semantic ones are { state: 'needs_judge', protocol } for a model judge
-// (spec.v1.json#/protocols); a judge's answers go in as the optional second argument (judgments.json:
+// (spec.v2.json#/protocols); a judge's answers go in as the optional second argument (judgments.json:
 // { outcome: { acceptanceMet }, discipline: { verificationQuality, scopeAdherence, testFirst, override } })
 // and turn the outcome and discipline bands from needs_judge into measured. An input the evidence marks unmeasured leaves the sub-measure
 // unmeasured, never 0. No clock, no network, stable order. Exit 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const SPEC = JSON.parse(readFileSync(new URL('spec.v1.json', import.meta.url), 'utf8'));
+const SPEC = JSON.parse(readFileSync(new URL('spec.v2.json', import.meta.url), 'utf8'));
 const MEASURED = 'measured';
 const UNMEASURED = 'unmeasured';
 const NEEDS_JUDGE = 'needs_judge';
@@ -44,7 +44,7 @@ const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
 
 const known = (value) => ({ state: MEASURED, value });
 const unknown = (reason, extra = {}) => ({ state: UNMEASURED, reason, ...extra });
-const judge = (name) => ({ state: NEEDS_JUDGE, protocol: `spec.v1.json#/protocols/${name}` });
+const judge = (name) => ({ state: NEEDS_JUDGE, protocol: `spec.v2.json#/protocols/${name}` });
 const isKnown = (m) => m?.state === MEASURED;
 const firstUnknown = (list) => list.find((m) => !isKnown(m));
 /** The documented semantic sub-measures of a dimension, as needs_judge. */
@@ -70,7 +70,7 @@ function countBy(items, test, reason) {
 
 const isBand = (v) => Number.isInteger(v) && v >= 1 && v <= 4;
 
-/** The outcome band from a judged acceptanceMet and the delivery state; the table is spec.v1.json#/dimensions/outcome/bandTable. Anything not merged or closed counts as open. */
+/** The outcome band from a judged acceptanceMet and the delivery state; the table is spec.v2.json#/dimensions/outcome/bandTable. Anything not merged or closed counts as open. */
 export function outcomeBand(acceptance, delivery) {
     const row = SPEC.dimensions.outcome.bandTable[acceptance];
     if (!row) return undefined;

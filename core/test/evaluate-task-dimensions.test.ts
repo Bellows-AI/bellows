@@ -61,21 +61,24 @@ const labels = () =>
         .map((f) => json(join(FIXTURES, 'labels', f)));
 const DIMENSIONS = ['outcome', 'autonomy', 'efficiency', 'discipline', 'inputReadiness'];
 const MIN = 60000;
+/** inputReadiness changed its complexity scale (S/M/L/XL to human-time buckets), so it and the spec are v2. */
+const SCALE_CHANGED_VERSION = 2;
 
 describe('evaluate-task dimensions: spec', () => {
-    const spec = json(join(DIR, 'spec.v1.json'));
+    const spec = json(join(DIR, 'spec.v2.json'));
 
     it('defines exactly the five dimensions, each versioned, with a missingness rule and no total', () => {
-        expect(spec.version).toBe(1);
+        expect(spec.version).toBe(2);
         expect(Object.keys(spec.dimensions)).toEqual(DIMENSIONS);
         for (const d of Object.values<{
+            name: string;
             version: number;
             missingness: string;
             scale: string;
             v1: string[];
             subMeasures: object;
-        }>(spec.dimensions)) {
-            expect(d.version).toBe(1);
+        }>(Object.entries(spec.dimensions).map(([name, d]) => ({ ...(d as object), name })) as never)) {
+            expect(d.version).toBe(d.name === 'inputReadiness' ? SCALE_CHANGED_VERSION : 1);
             expect(d.missingness).toMatch(/never 0/);
             expect(d.scale).not.toBe('');
             expect(d.v1.length).toBeGreaterThan(0);
@@ -98,6 +101,16 @@ describe('evaluate-task dimensions: spec', () => {
     it('records complexity as a stratum and safe escalation as a positive signal, in the spec', () => {
         expect(spec.dimensions.inputReadiness.subMeasures.complexity.kind).toBe('stratum');
         expect(spec.dimensions.autonomy.subMeasures.safeEscalation.signal).toBe('positive');
+    });
+
+    it('ships only the current spec version: the retired v1 file is gone', () => {
+        expect(readdirSync(DIR).filter((f) => f.startsWith('spec.'))).toEqual(['spec.v2.json']);
+    });
+
+    it('the complexity protocol answers with an estimated human-time bucket', () => {
+        const answer: string = spec.protocols['complexity-stratum'].answer;
+        for (const b of ['<15m', '15-60m', '1-4h', '>4h']) expect(answer).toContain(b);
+        expect(answer).not.toMatch(/\bXL\b/);
     });
 
     it('maps the dimensions to the v1 rubric terms', () => {
@@ -125,7 +138,9 @@ describe('evaluate-task dimensions: score', () => {
             expect(Object.keys(out.dimensions)).toEqual(DIMENSIONS);
             const text = JSON.stringify(out);
             expect(text).not.toMatch(/"(total|composite|rank|overall)"/i);
-            for (const d of DIMENSIONS) expect(out.dimensions[d]?.version).toBe(1);
+            expect(out.specVersion).toBe(2);
+            for (const d of DIMENSIONS)
+                expect(out.dimensions[d]?.version).toBe(d === 'inputReadiness' ? SCALE_CHANGED_VERSION : 1);
         }
     });
 
@@ -244,7 +259,7 @@ describe('evaluate-task dimensions: score', () => {
             ['inputReadiness', 'complexity'],
         ] as const) {
             expect(out[d]?.subMeasures[m]).toMatchObject({ state: 'needs_judge' });
-            expect(out[d]?.subMeasures[m]?.protocol).toMatch(/^spec\.v1\.json#\/protocols\//);
+            expect(out[d]?.subMeasures[m]?.protocol).toMatch(/^spec\.v2\.json#\/protocols\//);
         }
         expect(out.inputReadiness?.subMeasures.planningMs?.state).toBe('unmeasured');
         expect(out.discipline?.band).toMatchObject({ state: 'needs_judge' });
@@ -306,7 +321,7 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
     });
 
     it('lists the eight signals in the spec, each with evidence fields, as context that moves no band', () => {
-        const spec = json(join(DIR, 'spec.v1.json'));
+        const spec = json(join(DIR, 'spec.v2.json'));
         const signals = {
             autonomy: ['interruptRate', 'stopReasons', 'longestUnattendedMs'],
             discipline: [
@@ -446,7 +461,7 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
     it('planFidelity waits for the plan-fidelity judge', () => {
         expect(sub(base(), 'discipline', 'planFidelity')).toEqual({
             state: 'needs_judge',
-            protocol: 'spec.v1.json#/protocols/plan-fidelity',
+            protocol: 'spec.v2.json#/protocols/plan-fidelity',
         });
     });
 
@@ -724,7 +739,7 @@ describe('evaluate-task dimensions: outcome scores acceptance', () => {
     });
 
     it('writes the table in the spec, matching what the scorer computes', () => {
-        const spec = json(join(DIR, 'spec.v1.json'));
+        const spec = json(join(DIR, 'spec.v2.json'));
         expect(spec.dimensions.outcome.bandTable).toEqual({
             met: { merged: 1, open: 2, closed: 4 },
             partly: { merged: 2, open: 3, closed: 4 },
@@ -735,7 +750,7 @@ describe('evaluate-task dimensions: outcome scores acceptance', () => {
     it('without a judged acceptanceMet the band is needs_judge, whatever the merge state', () => {
         for (const state of ['merged', 'open', 'closed']) {
             const o = outcomeOf(withDelivery(state));
-            expect(o.band).toEqual({ state: 'needs_judge', protocol: 'spec.v1.json#/protocols/acceptance-criteria' });
+            expect(o.band).toEqual({ state: 'needs_judge', protocol: 'spec.v2.json#/protocols/acceptance-criteria' });
             expect(o.subMeasures.acceptanceMet?.state).toBe('needs_judge');
         }
     });
@@ -912,7 +927,7 @@ describe('evaluate-task dimensions: validator rules', () => {
 });
 
 describe('evaluate-task dimensions: a spec the judge cannot see', () => {
-    const spec = json(join(DIR, 'spec.v1.json'));
+    const spec = json(join(DIR, 'spec.v2.json'));
 
     it('makes spec clarity and the input-readiness band unmeasured, never vague', () => {
         const clarity: string = spec.protocols['spec-clarity'].answer;
