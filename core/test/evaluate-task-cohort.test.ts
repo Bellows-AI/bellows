@@ -145,12 +145,12 @@ describe('metric denominators', () => {
         expect(m(build(), 'overall', 'rework')).toMatchObject({ n: 11, mean: 0.3636, median: 0 });
     });
 
-    it('cost per delivered task counts failed and abandoned tasks; an unmeasured cost is left out', () => {
+    it('cost per delivered task counts failed and abandoned tasks; one unmeasured cost makes it a lower bound, never a value', () => {
         const small = m(build(), 'small', 'cost_per_delivered_wall_clock_ms');
-        // measured wall clock of the 8 small tasks (t04 has none): 30+40+120+200+90+150+60+45 min over 6 delivered
-        expect(small).toMatchObject({ n: 8, unmeasured: 1, delivered: 6 });
-        expect(small.value).toBe(((30 + 40 + 120 + 200 + 90 + 150 + 60 + 45) * 60000) / 6);
-        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ unmeasured: 1 });
+        // measured wall clock of the 8 small tasks (t04 has none): 30+40+120+200+90+150+60+45 min; 7 delivered in all
+        expect(small).toMatchObject({ status: 'unmeasured', n: 8, unmeasured: 1, value: null, interval: null });
+        expect(small.lowerBound).toBeCloseTo(((30 + 40 + 120 + 200 + 90 + 150 + 60 + 45) * 60000) / 7, 3);
+        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ status: 'unmeasured', value: null });
     });
 
     it('escaped defects, human touch time and delivered per engineering hour are unmeasured without a source', () => {
@@ -309,6 +309,24 @@ describe('variants', () => {
         ]);
         expect(v(r, 'unpriced')).toMatchObject({ n: 4, usdPerDelivered: null, usdStatus: 'unmeasured', pareto: null });
         expect(v(r, 'cheap').pareto).toBe(true);
+    });
+
+    it('a variant with some unpriced tasks has no cost per delivery and no Pareto verdict, only a labelled lower bound', () => {
+        const r = by([
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'partial', usd: 1 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, model: 'partial', usd: null, merged: false })),
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, model: 'full', usd: 2 })),
+        ]);
+        expect(v(r, 'partial')).toMatchObject({
+            usdStatus: 'unmeasured',
+            usdPerDelivered: null,
+            usdLowerBoundPerDelivered: 1,
+            usdUnmeasured: 5,
+            pareto: null,
+        });
+        // the fully priced variant is the only comparable one, and the partial one does not dominate it
+        expect(v(r, 'full')).toMatchObject({ usdPerDelivered: 2, usdLowerBoundPerDelivered: null, pareto: true });
+        expect(lib.renderMarkdown(r)).toMatch(/lower bound/);
     });
 
     it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {

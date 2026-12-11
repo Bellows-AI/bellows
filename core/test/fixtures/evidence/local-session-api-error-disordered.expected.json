@@ -142,6 +142,20 @@
         "state": "measured",
         "value": []
     },
+    "variant": {
+        "executor": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "model": {
+            "state": "unmeasured",
+            "reason": "no assistant entry records a model"
+        },
+        "skillVersion": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        }
+    },
     "cost": {
         "wallClockMs": {
             "state": "unmeasured",
@@ -171,6 +185,10 @@
                 "cacheRead": 0,
                 "cacheCreation": 0
             }
+        },
+        "usd": {
+            "state": "unmeasured",
+            "reason": "a message records no model"
         }
     },
     "completeness": {
@@ -185,10 +203,14 @@
             "gates",
             "interruptions[0].durationMs",
             "approvals",
+            "variant.executor",
+            "variant.model",
+            "variant.skillVersion",
             "cost.wallClockMs",
             "cost.setupMs",
             "cost.gateMs",
-            "cost.gateMsLowerBound"
+            "cost.gateMsLowerBound",
+            "cost.usd"
         ]
     }
 }

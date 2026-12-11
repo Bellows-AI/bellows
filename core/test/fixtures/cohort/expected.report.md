@@ -30,8 +30,8 @@ In scope 17 of 21. Excluded: archived 1, kind_plan 1, kind_spike 1, not_delivere
 | first_pass_yield | 15 | 2 | 0.5333 | [0.3012, 0.7519] | ok |
 | autonomous_delivery_rate | 15 | 2 | 0.3333 | [0.1518, 0.5829] | ok |
 | human_touch_time | 0 | 17 | – | – | unmeasured |
-| cost_per_delivered_wall_clock_ms | 14 | 3 | 14970000 | [8033333.3333, 27900000] | ok |
-| cost_per_delivered_tokens | 14 | 3 | 19762.5 | [11437.5, 34285.7143] | ok |
+| cost_per_delivered_wall_clock_ms | 14 | 3 | ≥ 13609090.9091 (lower bound) | – | unmeasured |
+| cost_per_delivered_tokens | 14 | 3 | ≥ 17965.9091 (lower bound) | – | unmeasured |
 | rework | 11 | 2 | mean 0.3636, median 0 | mean [0, 0.8182], median [0, 1] | ok |
 | escaped_defects | 0 | 17 | – | – | unmeasured |
 | autonomous_throughput | 15 | 2 | 0.1613 | [0.0323, 0.2903] | ok |
@@ -81,8 +81,8 @@ In scope 9 of 10. Excluded: kind_spike 1.
 | first_pass_yield | 9 | 0 | 0.6667 | [0.3542, 0.8794] | ok |
 | autonomous_delivery_rate | 9 | 0 | 0.3333 | [0.1206, 0.6458] | ok |
 | human_touch_time | 0 | 9 | – | – | unmeasured |
-| cost_per_delivered_wall_clock_ms | 8 | 1 | 7350000 | [4275000, 13000000] | ok |
-| cost_per_delivered_tokens | 8 | 1 | 10062.5 | [6515.625, 17812.5] | ok |
+| cost_per_delivered_wall_clock_ms | 8 | 1 | ≥ 6300000 (lower bound) | – | unmeasured |
+| cost_per_delivered_tokens | 8 | 1 | ≥ 8625 (lower bound) | – | unmeasured |
 | rework | 7 | 0 | mean 0.1429, median 0 | mean [0, 0.4286], median [0, 0] | ok |
 | escaped_defects | 0 | 9 | – | – | unmeasured |
 | autonomous_throughput | 9 | 0 | 0.0968 | [0, 0.1935] | ok |

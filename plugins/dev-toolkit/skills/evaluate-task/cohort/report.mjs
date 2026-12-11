@@ -179,6 +179,13 @@ const ratio = (pairs, unmeasured, minN, boot) => {
     };
 };
 
+/** Measured cost over every delivery: a floor on cost per delivered task when some cost is unmeasured. */
+const costFloor = (known, field) => {
+    const delivered = known.filter((t) => t.facts.delivered).length;
+    const measuredCost = known.filter((t) => t.facts[field] !== null);
+    return delivered === 0 || measuredCost.length === 0 ? null : r4(measuredCost.reduce((a, t) => a + t.facts[field], 0) / delivered);
+};
+
 const unmeasuredMetric = (inScope, reason) => ({
     status: 'unmeasured',
     n: 0,
@@ -222,8 +229,20 @@ const stratumMetrics = (tasks, ctx) => {
     const deliveredTasks = tasks.filter((t) => t.facts.delivered);
     const reworkable = deliveredTasks.filter((t) => t.facts.corrections !== null);
     const costOf = (field) => {
-        const usable = tasks.filter((t) => t.facts.delivered !== null && t.facts[field] !== null);
-        return ratio(usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered })), inScope - usable.length, minN, boot);
+        const known = tasks.filter((t) => t.facts.delivered !== null);
+        const usable = known.filter((t) => t.facts[field] !== null);
+        const pairs = usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered }));
+        if (usable.length === known.length) return ratio(pairs, inScope - usable.length, minN, boot);
+        // A task with unmeasured cost may have cost anything: no value, only a labelled floor.
+        return {
+            status: 'unmeasured',
+            n: usable.length,
+            unmeasured: inScope - usable.length,
+            delivered: pairs.filter((p) => p.delivered).length,
+            value: null,
+            interval: null,
+            lowerBound: costFloor(known, field),
+        };
     };
     const autonomous = tasks.map((t) => ({ v: t.facts.autonomous }));
     const measuredAuto = tasks.filter((t) => t.facts.autonomous !== null);
@@ -314,7 +333,8 @@ const variantRows = (tasks, by, minN) => {
         const st = status(known.length, mine.length - known.length, minN);
         const usable = known.filter((t) => t.facts.usd !== null);
         const usableDelivered = usable.filter((t) => t.facts.delivered).length;
-        let usdStatus = status(usable.length, mine.length - usable.length, minN);
+        const complete = usable.length === known.length;
+        let usdStatus = complete ? status(usable.length, mine.length - usable.length, minN) : 'unmeasured';
         if (usdStatus === 'ok' && usableDelivered === 0) usdStatus = 'no_delivered';
         return {
             key,
@@ -324,7 +344,9 @@ const variantRows = (tasks, by, minN) => {
             deliveryRate: st === 'ok' ? r4(delivered / known.length) : null,
             usdStatus,
             usdMeasured: usable.length,
+            usdUnmeasured: known.length - usable.length,
             usdPerDelivered: usdStatus === 'ok' ? r4(usable.reduce((a, t) => a + t.facts.usd, 0) / usableDelivered) : null,
+            usdLowerBoundPerDelivered: complete ? null : costFloor(known, 'usd'),
             pareto: null,
         };
     });
@@ -442,6 +464,7 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: var
 const fmt = (x) => (x === null ? '–' : String(x));
 const estimate = (id, m) => {
     if (m.value !== null && m.value !== undefined) return fmt(m.value);
+    if (m.lowerBound !== undefined && m.lowerBound !== null) return `≥ ${m.lowerBound} (lower bound)`;
     if (m.mean !== undefined && m.mean !== null) return `mean ${m.mean}, median ${m.median}`;
     return '–';
 };
@@ -486,7 +509,7 @@ export const renderMarkdown = (r) => {
         out.push('| Variant | n | Delivered | Delivery rate | USD per delivered | Priced tasks | Pareto |', '| --- | --- | --- | --- | --- | --- | --- |');
         for (const x of v.rows) {
             const pareto = x.pareto === null ? '–' : x.pareto ? 'yes' : 'no';
-            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
+            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${x.usdPerDelivered === null && x.usdLowerBoundPerDelivered !== null ? `≥ ${x.usdLowerBoundPerDelivered} (lower bound)` : fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
         }
         out.push('');
     }
