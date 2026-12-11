@@ -10,9 +10,9 @@
     "dimensions": {
         "outcome": {
             "version": 1,
-            "summary": "Was it delivered, and merged, apart from how the last run ended.",
-            "scale": "1 merged, last run not failed; 2 merged despite a failed last run; 3 open; 4 closed unmerged. Else unmeasured.",
-            "missingness": "A PR state the evidence lacks leaves delivery unmeasured, never not-delivered and never 0. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "summary": "Was the task's acceptance met, and was it delivered, apart from how the last run ended.",
+            "scale": "Band from acceptanceMet (met | partly | not_met, judged against the spec) and delivery. Table, acceptanceMet x delivery: met+merged 1; met+open 2; partly+merged 2; partly+open 3; not_met+merged 3; not_met+open 4; closed unmerged 4 whatever acceptanceMet says. 'open' stands for every delivery that is not merged or closed (an open PR, or none). Without a judged acceptanceMet the band is needs_judge, never a guess from merge state; acceptanceMet unmeasured makes the band unmeasured; delivery unmeasured makes it unmeasured. A failed last run alone never lowers the band.",
+            "missingness": "A PR state the evidence lacks leaves delivery unmeasured, never not-delivered and never 0. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names: delivery and a judged acceptanceMet.",
             "v1": [
                 "result gate (rubric section 1)"
             ],
@@ -35,7 +35,7 @@
                     "evidence": [
                         "runs[-1].status"
                     ],
-                    "note": "Last run failed, dead or stopped; unknown status is unmeasured."
+                    "note": "Last run failed, dead or stopped; unknown status is unmeasured. Context: it moves no band."
                 },
                 "deliveredDespiteFailedLastRun": {
                     "kind": "deterministic",
@@ -43,16 +43,34 @@
                         "delivery.prState",
                         "runs[-1].status"
                     ],
-                    "note": "Merged and the last run failed: a merged PR can follow a failed run."
+                    "note": "Merged and the last run failed: a merged PR can follow a failed run. Context: it moves no band."
                 },
                 "acceptanceMet": {
                     "kind": "semantic",
                     "evidence": [
                         "task text",
+                        "spec",
                         "diff"
                     ],
                     "protocol": "acceptance-criteria",
-                    "note": "The v1 result gate: were the acceptance criteria met."
+                    "note": "met | partly | not_met against the spec; the primary measure of the outcome band."
+                }
+            },
+            "bandTable": {
+                "met": {
+                    "merged": 1,
+                    "open": 2,
+                    "closed": 4
+                },
+                "partly": {
+                    "merged": 2,
+                    "open": 3,
+                    "closed": 4
+                },
+                "not_met": {
+                    "merged": 3,
+                    "open": 4,
+                    "closed": 4
                 }
             }
         },
@@ -279,8 +297,8 @@
         "discipline": {
             "version": 1,
             "summary": "Verification quality, scope adherence, test-first and gate use.",
-            "scale": "Judged band 1-4 from the semantic sub-measures; gate use is context for the judge.",
-            "missingness": "No gate events leaves gate use unmeasured. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names. The context sub-measures (recoveryAttempts, repeatedFailureStreak, planFidelity, testsRanAfterLastEdit, testFilesEditedAfterFailure) move no band.",
+            "scale": "Band 1-4 from verificationQuality (1-4), scopeAdherence (1-4) and testFirst (yes | no | not-applicable); gate use is context. 1: verificationQuality 1, scopeAdherence 1, testFirst yes or not-applicable. 2: exactly one step down: verificationQuality 2, or scopeAdherence 2, or testFirst no, the rest at best. 3: weak verification (verificationQuality 3), major creep (scopeAdherence 3), or two or more steps down. 4: no or irrelevant verification (verificationQuality 4), or the change contradicts the task (scopeAdherence 4). The scorer computes suggestedBand from the three when all are given; a judge may override it only with a rationale.",
+            "missingness": "No gate events leaves gate use unmeasured. A band with a judged sub-measure missing is needs_judge; with all three given it is the suggestedBand, or the judge's override with its rationale; a sub-measure judged unmeasured makes the band unmeasured. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names. The context sub-measures (recoveryAttempts, repeatedFailureStreak, planFidelity, testsRanAfterLastEdit, testFilesEditedAfterFailure) move no band.",
             "v1": [
                 "observations: full test suite runs, red CI commits (shown, never scored)"
             ],
@@ -389,12 +407,16 @@
                     "missingness": "Judged, so needs_judge until a judge answers; no plan is the answer no-plan, never unmeasured or a fault.",
                     "protocol": "plan-fidelity"
                 }
+            },
+            "suggestedBandRule": {
+                "steps": "(verificationQuality-1)+(scopeAdherence-1)+(testFirst is no ? 1 : 0)",
+                "band": "4 if either of verificationQuality or scopeAdherence is 4; 3 if either is 3 or steps >= 2; 2 if steps is 1; else 1"
             }
         },
         "inputReadiness": {
             "version": 1,
             "summary": "How ready the task was when it started: spec clarity, planning time, complexity.",
-            "scale": "Judged band 1-4 from spec clarity and planning time. Complexity is a stratum to compare within, not a score.",
+            "scale": "Judged band 1-4 from spec clarity and planning time. Complexity is a stratum to compare within, not a score. A spec the judge cannot see (a task that only references a tracker issue, with no resolved spec in the bundle) leaves specClarity and the band unmeasured, never vague.",
             "missingness": "Planning time is not in the evidence. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
             "v1": [
                 "flag planning: external | in-task | none (shown, never scored)"
@@ -436,9 +458,10 @@
             "question": "Were the acceptance criteria met?",
             "inputs": [
                 "task text",
+                "spec",
                 "diff"
             ],
-            "answer": "met | unmet | partial, with the unmet items."
+            "answer": "met | partly | not_met, with the unmet items; unmeasured when the judge cannot see the spec (a task that only references a tracker issue with no resolved spec in the bundle), never not_met."
         },
         "intervention-kind": {
             "question": "For each rework run, what was the human act?",
@@ -472,7 +495,7 @@
                 "gates",
                 "transcript"
             ],
-            "answer": "band 1-4; 1 targeted checks passed, 4 none or irrelevant."
+            "answer": "band 1-4; 1 targeted checks passed, 2 relevant but partial, 3 weak (ran, barely exercised the change), 4 none or irrelevant."
         },
         "scope-adherence": {
             "question": "Did the diff stay inside the ask?",
@@ -480,7 +503,7 @@
                 "task text",
                 "diff"
             ],
-            "answer": "band 1-4; 1 in scope, 4 large unrelated change."
+            "answer": "band 1-4; 1 in scope, 2 minor extras, 3 major creep, 4 the change contradicts the task."
         },
         "test-first": {
             "question": "Did a failing test precede the fix?",
@@ -495,7 +518,7 @@
             "inputs": [
                 "task text"
             ],
-            "answer": "band 1-4; 1 unambiguous with criteria, 4 missing intent."
+            "answer": "band 1-4; 1 unambiguous with criteria, 4 missing intent; unmeasured when the judge cannot see the spec (a task that only references a tracker issue, with no resolved spec in the bundle), never vague."
         },
         "complexity-stratum": {
             "question": "How large and hard was the change?",
@@ -512,7 +535,7 @@
                 "sub-measures",
                 "transcript"
             ],
-            "answer": "band 1-4 per the dimension scale, or unmeasured when the evidence cannot support one; write {state:\"measured\",value,basis:\"judge\"} into the band."
+            "answer": "band 1-4 per the dimension scale, or unmeasured when the evidence cannot support one; write {state:\"measured\",value,basis:\"judge\"} into the band. Discipline: start from suggestedBand; a different band needs a rationale in the band. Input readiness: unmeasured when the spec is not visible, never vague."
         },
         "plan-fidelity": {
             "question": "Did the work follow the agent's own plan?",
