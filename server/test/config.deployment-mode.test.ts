@@ -63,3 +63,40 @@ describe('CLOUD_SUBSCRIPTION_ORG_IDS', () => {
         expect(() => load({ CLOUD_SUBSCRIPTION_ORG_IDS: 'org-a,,org b' })).not.toThrow();
     });
 });
+
+describe('PROVIDER_CHECK_ALLOWED_HOSTS', () => {
+    const hosts = (value?: string) =>
+        load({
+            DEPLOYMENT_MODE: 'cloud',
+            ...free,
+            ...(value === undefined ? {} : { PROVIDER_CHECK_ALLOWED_HOSTS: value }),
+        });
+
+    it('reads a comma-separated list, lower-casing each host and collapsing duplicates', () => {
+        expect(hosts().providerCheckAllowedHosts).toEqual(new Set());
+        expect(hosts('').providerCheckAllowedHosts).toEqual(new Set());
+        expect(hosts('   ').providerCheckAllowedHosts).toEqual(new Set());
+        expect(hosts(' LiteLLM.Internal.Test , gw.internal.test,gw.internal.test').providerCheckAllowedHosts).toEqual(
+            new Set(['litellm.internal.test', 'gw.internal.test'])
+        );
+    });
+
+    it('refuses a malformed host, naming the variable but no listed host', () => {
+        for (const bad of [
+            'gw.internal.test,',
+            'https://gw.internal.test',
+            'gw.internal.test:4000',
+            '*.internal.test',
+            'gw internal',
+        ]) {
+            expect(() => hosts(bad)).toThrow(/PROVIDER_CHECK_ALLOWED_HOSTS/);
+        }
+        expect(() => hosts('secret-host.internal.test,bad entry')).toThrow(
+            /^(?![\s\S]*secret-host)[\s\S]*PROVIDER_CHECK_ALLOWED_HOSTS/
+        );
+    });
+
+    it('never refuses a self-hosted boot, where the list is ignored', () => {
+        expect(load({ PROVIDER_CHECK_ALLOWED_HOSTS: 'http://bad host/' }).providerCheckAllowedHosts).toEqual(new Set());
+    });
+});

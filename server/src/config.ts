@@ -211,6 +211,11 @@ export interface AppConfig {
      */
     readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
     /**
+     * PROVIDER_CHECK_ALLOWED_HOSTS: hostnames (exact, lower-case) the cloud provider key check may call even when they
+     * resolve to a special-use address, such as an operator-run internal gateway. Empty is none; self-hosted ignores it.
+     */
+    readonly providerCheckAllowedHosts: ReadonlySet<string>;
+    /**
      * The board operator (OPERATOR_GITHUB_IDS): the GitHub user ids that may list, suspend, refuse and reactivate
      * every organization (`routes/operator.ts`). Empty is nobody; cloud mode only, since only cloud reads a status.
      */
@@ -262,6 +267,19 @@ function loadCloudSubscriptionOrgIds(raw: string | undefined, deploymentMode: De
     if (deploymentMode !== CLOUD) return new Set();
     throw new Error(
         'CLOUD_SUBSCRIPTION_ORG_IDS must be a comma-separated list of organization ids, none empty or holding whitespace'
+    );
+}
+
+const BARE_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
+
+/** A malformed list refuses a cloud boot without echoing any entry; a self-hosted board ignores the list, so never refuses. */
+function loadProviderCheckAllowedHosts(raw: string | undefined, deploymentMode: DeploymentMode): ReadonlySet<string> {
+    if (raw === undefined || raw.trim() === '') return new Set();
+    const hosts = raw.split(',').map((part) => part.trim().toLowerCase());
+    if (hosts.every((host) => BARE_HOST.test(host))) return new Set(hosts);
+    if (deploymentMode !== CLOUD) return new Set();
+    throw new Error(
+        'PROVIDER_CHECK_ALLOWED_HOSTS must be a comma-separated list of bare hostnames, none empty and none with a scheme, port, path, wildcard or whitespace'
     );
 }
 
@@ -748,6 +766,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         runnerClasses: loadRunnerClassOptions(env.RUNNER_CLASSES),
         deploymentMode,
         cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),
+        providerCheckAllowedHosts: loadProviderCheckAllowedHosts(env.PROVIDER_CHECK_ALLOWED_HOSTS, deploymentMode),
         operatorGithubIds: loadOperatorGithubIds(env.OPERATOR_GITHUB_IDS, deploymentMode),
         driverCredentialBootstrap: loadDriverCredentialBootstrap(env.DRIVER_CREDENTIAL_SHA256),
         mcp: loadMcpConfig(

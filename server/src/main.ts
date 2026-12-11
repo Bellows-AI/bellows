@@ -426,7 +426,10 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         commercePlanWriter: commercePlanWriter({ sql, ready }),
         identity,
         appSlug: config.github.mode === 'app' ? createAppSlugProvider({ github: config.github }).slug : undefined,
-        providerKeys: createProviderKeys({ deploymentMode: config.deploymentMode }),
+        providerKeys: createProviderKeys({
+            deploymentMode: config.deploymentMode,
+            allowedHosts: config.providerCheckAllowedHosts,
+        }),
         metrics,
         loggerInstance: root,
     });
