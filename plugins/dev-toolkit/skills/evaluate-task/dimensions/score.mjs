@@ -353,6 +353,8 @@ function disciplineBand(subMeasures, override) {
     if (!parts.every(isKnown)) return judgeBand();
     const suggestedBand = suggestedDisciplineBand(...parts.map((m) => m.value));
     if (override === undefined) return { ...bandOf(suggestedBand), suggestedBand };
+    if (!isBand(override?.value)) return unknown(`the judge's override value ${JSON.stringify(override?.value ?? null)} is not a band 1-4`, { suggestedBand });
+    if (typeof override.rationale !== 'string' || override.rationale.trim() === '') return unknown('the judge\'s override has no rationale', { suggestedBand });
     return { ...known(override.value), basis: 'judge', suggestedBand, rationale: override.rationale };
 }
 

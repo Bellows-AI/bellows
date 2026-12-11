@@ -1,0 +1,11 @@
+{
+    "ok": true,
+    "data": {
+        "streams": [
+            { "stream": "checkpoint", "session": null, "bytes": 48213, "binary": true },
+            { "stream": "log", "session": null, "bytes": 5120 },
+            { "stream": "transcript", "session": "agent-a1b2c3d", "bytes": 2048 },
+            { "stream": "transcript", "session": "3f9c2a10-7b1e-4c55-9d2a-0e5b6c7d8e9f", "bytes": 4096 }
+        ]
+    }
+}

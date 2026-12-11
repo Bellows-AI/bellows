@@ -1,0 +1,52 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "evaluate-task/judge/dims.schema.v1.json",
+    "title": "Semantic judge answers, v1: the judgments document `dimensions/score.mjs <evidence> <judgments>` reads",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["outcome", "discipline", "inputReadiness"],
+    "$defs": {
+        "band": { "enum": [1, 2, 3, 4, "unmeasured"] },
+        "rationale": { "type": "string", "pattern": "^\\s*(\\S+\\s+){0,39}\\S+\\s*$" }
+    },
+    "properties": {
+        "outcome": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["acceptanceMet"],
+            "properties": { "acceptanceMet": { "enum": ["met", "partly", "not_met", "unmeasured"] } }
+        },
+        "discipline": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["verificationQuality", "scopeAdherence", "testFirst"],
+            "properties": {
+                "verificationQuality": { "$ref": "#/$defs/band" },
+                "scopeAdherence": { "$ref": "#/$defs/band" },
+                "testFirst": { "enum": ["yes", "no", "not-applicable", "unmeasured"] },
+                "override": {
+                    "description": "A band 1-4 that replaces the suggested one; the rationale is required.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["value", "rationale"],
+                    "properties": { "value": { "enum": [1, 2, 3, 4] }, "rationale": { "type": "string", "minLength": 1, "pattern": "\\S" } }
+                }
+            }
+        },
+        "inputReadiness": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["specClarity", "complexityStratum"],
+            "properties": {
+                "specClarity": { "$ref": "#/$defs/band" },
+                "complexityStratum": { "enum": ["S", "M", "L", "XL", "unmeasured"] },
+                "rationale": { "$ref": "#/$defs/rationale" }
+            }
+        },
+        "reasons": {
+            "description": "Why each answer that is \"unmeasured\" is, keyed by the answer's name (acceptanceMet, verificationQuality, scopeAdherence, testFirst, specClarity, complexityStratum).",
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": "\\S" }
+        }
+    }
+}
