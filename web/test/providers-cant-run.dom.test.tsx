@@ -21,6 +21,12 @@ const KEY_REJECTED = {
     message: 'invalid x-api-key',
 };
 
+const BUDGET_EXHAUSTED = {
+    reason: 'budget_exhausted' as const,
+    rejectedAt: '2026-11-27T10:30:00.000Z',
+    message: 'Budget has been exceeded! Max budget: 10.0',
+};
+
 const cardName = (name: string) => new RegExp(`^${name} \\((organization|personal)\\) provider$`);
 const card = (name: string) => screen.findByRole('region', { name: cardName(name) });
 const calls = (log: FetchCall[], method: string, url: string) =>
@@ -503,5 +509,25 @@ describe('Move and remove', () => {
         await user.click(within(dialog).getByRole('button', { name: 'Move and remove' }));
         expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Nothing was moved/);
         expect(within(dialog).getByRole('button', { name: 'Move and remove' })).toBeTruthy();
+    });
+});
+
+describe('a provider that is out of budget', () => {
+    it('shows the pill, the sentence, what it does to executors, Replace key, and its executors as Can’t run', async () => {
+        stubFetch(boardHandler(board({}, providerConnection('Anthropic', { cantRun: BUDGET_EXHAUSTED }))));
+        renderProviderPage(PAGE);
+        const anthropic = await card('Anthropic');
+
+        expect(within(anthropic).getByText('Out of budget')).toBeTruthy();
+        expect(
+            within(anthropic).getByText(
+                /Anthropic reported this key out of budget on 2026-11-27 10:30:00 UTC: Budget has been exceeded! Max budget: 10\.0\./
+            )
+        ).toBeTruthy();
+        expect(within(anthropic).getByText(/Check the key again once the provider’s budget resets/)).toBeTruthy();
+        expect(within(anthropic).getByRole('button', { name: 'Replace key' })).toBeTruthy();
+        expect(within(anthropic).queryByRole('button', { name: 'Reactivate' })).toBeNull();
+        const row = within(anthropic).getByRole('row', { name: /Claude Code · Opus/ });
+        expect(within(row).getByText('Can’t run')).toBeTruthy();
     });
 });
