@@ -374,7 +374,7 @@ describe('the judge answers', () => {
     it('every enum value appears in the protocol answer it is taken from', () => {
         const spec = JSON.parse(
             readFileSync(
-                join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions', 'spec.v2.json'),
+                join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions', 'spec.v3.json'),
                 'utf8'
             )
         );
@@ -400,12 +400,17 @@ describe('the judge answers', () => {
         expect(answer('spec-clarity')).toContain('band 1-4');
     });
 
-    it('a document valid against the schema scores to measured outcome and discipline bands', () => {
+    it('a document valid against the schema scores to a measured goal met and discipline band', () => {
         expect(validate(dims())).toBe(true);
-        const d = score(evidence(), dims()).dimensions;
-        expect(d.outcome.band.state).toBe('measured');
-        expect(d.discipline.band.state).toBe('measured');
+        const out = score(evidence(), dims());
+        expect(out.goalMet.state).toBe('measured');
+        expect(out.dimensions.discipline.band.state).toBe('measured');
         expect(checkDims(dims(), { state: 'measured' }, evidence())).toEqual([]);
+    });
+
+    it('checkDims reports an acceptanceMet that score() rejects', () => {
+        const bad = dims({ outcome: { acceptanceMet: 'mostly' } });
+        expect(checkDims(bad, { state: 'measured' }, evidence()).join()).toContain('acceptanceMet');
     });
 
     it('checkDims reports an answer score() rejects and an invalid override', () => {

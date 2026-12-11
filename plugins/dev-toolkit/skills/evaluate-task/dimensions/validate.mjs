@@ -7,15 +7,18 @@
 // `source.id`. A band the judge wrote into an output ({state:"measured", value, basis:"judge"}) is
 // compared like a deterministic one; `needs_judge` has no band yet. Per dimension: exact and adjacent
 // agreement over the tasks where both sides have a band (a rate is null when nothing compares, never
-// 0) and the coverage of unmeasured. It also checks every band follows its rule (`ruleViolations`):
-// outcome from a judged acceptanceMet and the delivery state, discipline from suggestedBand unless a
-// judge overrides it with a rationale. No composite. Exit 0 printed, 2 usage or unreadable input.
+// 0) and the coverage of unmeasured, for the three diagnostic dimensions. It also checks every output
+// follows its rule (`ruleViolations`): goal met from a judged acceptanceMet and the delivery state;
+// system time and each dollar part never a value, and never 0, while unmeasured, and a measured
+// systemMs or totalUsd only from measured parts; discipline from suggestedBand unless a judge
+// overrides it with a rationale. No composite. Exit 0 printed, 2 usage or unreadable input.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { outcomeBand, suggestedDisciplineBand } from './score.mjs';
+import { goalMetValue, suggestedDisciplineBand } from './score.mjs';
 
-const DIMENSIONS = ['outcome', 'autonomy', 'efficiency', 'discipline', 'inputReadiness'];
+const DIMENSIONS = ['autonomy', 'discipline', 'inputReadiness'];
+const USD_TOLERANCE = 1e-6;
 const UNMEASURED = 'unmeasured';
 const NEEDS_JUDGE = 'needs_judge';
 const MEASURED = 'measured';
@@ -47,21 +50,45 @@ function one(outputs, labels, name) {
     return { ...row, exactRate: rate(row.exact, row.compared), adjacentRate: rate(row.adjacent, row.compared) };
 }
 
-/** Bands that break their rule: an outcome not derived from acceptanceMet and delivery, a discipline band that departs from suggestedBand without a rationale. */
+/** An unmeasured measure never carries a value: 0 would read as measured. */
+const unmeasuredWithValue = (m) => m?.state === UNMEASURED && 'value' in m;
+
+/** Time and cost outputs that break their rule: an unmeasured value that carries a number, a measured total with an unmeasured part or a wrong sum. */
+function primaryViolations(out, flag) {
+    const { time, cost } = out;
+    for (const name of ['humanWaitMs', 'systemMs']) {
+        if (unmeasuredWithValue(time?.[name])) flag('time', `${name} is unmeasured but carries a value`);
+    }
+    if (isMeasured(time?.systemMs) && !isMeasured(time.humanWaitMs)) flag('time', 'systemMs is measured but humanWaitMs is unmeasured');
+    const parts = ['modelUsd', 'computeUsd', 'humanUsd'];
+    for (const name of [...parts, 'totalUsd']) {
+        if (unmeasuredWithValue(cost?.[name])) flag('cost', `${name} is unmeasured but carries a value`);
+    }
+    if (isMeasured(cost?.totalUsd)) {
+        const missing = parts.filter((p) => !isMeasured(cost[p]));
+        if (missing.length) flag('cost', `totalUsd is measured but ${missing.join(', ')} is unmeasured`);
+        else if (Math.abs(cost.totalUsd.value - parts.reduce((t, p) => t + cost[p].value, 0)) > USD_TOLERANCE) {
+            flag('cost', 'totalUsd is not the sum of modelUsd, computeUsd and humanUsd');
+        }
+    }
+}
+
+/** Outputs that break their rule: a goal met not derived from acceptanceMet and delivery, time or cost that breaks the never-0 rule, a discipline band that departs from suggestedBand without a rationale. */
 function ruleViolations(outputs) {
     const found = [];
     for (const out of outputs) {
         const task = out.source.id;
         const flag = (dimension, reason) => found.push({ task, dimension, reason });
-        const o = out.dimensions.outcome;
-        if (isMeasured(o?.band)) {
-            const { acceptanceMet, deliveryState } = o.subMeasures;
-            if (!isMeasured(acceptanceMet)) flag('outcome', 'band is measured without a judged acceptanceMet');
-            else if (!isMeasured(deliveryState)) flag('outcome', 'band is measured without a delivery state');
-            else if (o.band.value !== outcomeBand(acceptanceMet.value, deliveryState.value)) {
-                flag('outcome', `band ${o.band.value} is not the acceptanceMet ${acceptanceMet.value} and delivery ${deliveryState.value} band`);
+        const g = out.goalMet;
+        if (isMeasured(g)) {
+            const { acceptanceMet, deliveryState } = g.subMeasures;
+            if (!isMeasured(acceptanceMet)) flag('goalMet', 'goal met is measured without a judged acceptanceMet');
+            else if (!isMeasured(deliveryState)) flag('goalMet', 'goal met is measured without a delivery state');
+            else if (g.value !== goalMetValue(acceptanceMet.value, deliveryState.value)) {
+                flag('goalMet', `goal met ${g.value} is not the acceptanceMet ${acceptanceMet.value} and delivery ${deliveryState.value} value`);
             }
         }
+        primaryViolations(out, flag);
         const d = out.dimensions.discipline;
         const parts = ['verificationQuality', 'scopeAdherence', 'testFirst'].map((k) => d?.subMeasures[k]);
         if (isMeasured(d?.band) && !parts.every(isMeasured)) flag('discipline', 'band is measured without all three judged sub-measures');

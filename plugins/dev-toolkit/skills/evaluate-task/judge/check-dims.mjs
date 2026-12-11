@@ -32,8 +32,9 @@ export const checkDims = (dims, spec, evidence) => {
         }
     }
     if (evidence) {
-        const d = score(evidence, dims).dimensions;
-        const subs = { ...d.outcome.subMeasures, ...d.discipline.subMeasures };
+        const scored = score(evidence, dims);
+        const d = scored.dimensions;
+        const subs = { ...scored.goalMet.subMeasures, ...d.discipline.subMeasures };
         for (const [name, m] of Object.entries(subs)) {
             if (m.state === UNMEASURED && String(m.reason).includes(INVALID)) problems.push(`score() rejected ${name}: ${m.reason}`);
         }

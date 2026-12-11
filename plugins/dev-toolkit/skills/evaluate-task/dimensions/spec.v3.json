@@ -1,18 +1,40 @@
 {
-    "version": 2,
+    "version": 3,
     "composite": false,
-    "scale": "Band 1 (best) to 4 (worst), the v1 band direction; unmeasured and needs_judge are states, never bands.",
+    "scale": "Primary measures: goal met (met | partly | not_met), system time (ms) and cost (USD). Diagnostics: bands 1 (best) to 4; unmeasured and needs_judge are states, never bands or 0.",
     "states": [
         "measured",
         "unmeasured",
         "needs_judge"
     ],
-    "dimensions": {
-        "outcome": {
+    "primary": {
+        "goalMet": {
             "version": 1,
-            "summary": "Was the task's acceptance met, and was it delivered, apart from how the last run ended.",
-            "scale": "Band from acceptanceMet (met | partly | not_met, judged against the spec) and delivery. Table, acceptanceMet x delivery: met+merged 1; met+open 2; partly+merged 2; partly+open 3; not_met+merged 3; not_met+open 4; closed unmerged 4 whatever acceptanceMet says. 'open' stands for every delivery that is not merged or closed (an open PR, or none). Without a judged acceptanceMet the band is needs_judge, never a guess from merge state; acceptanceMet unmeasured makes the band unmeasured; delivery unmeasured makes it unmeasured. A failed last run alone never lowers the band.",
-            "missingness": "A PR state the evidence lacks leaves delivery unmeasured, never not-delivered and never 0. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names: delivery and a judged acceptanceMet.",
+            "summary": "Was the goal met: the task's acceptance met and delivered. A gate, never a band.",
+            "values": [
+                "met",
+                "partly",
+                "not_met"
+            ],
+            "scale": "One of met, partly, not_met from a judged acceptanceMet (met | partly | not_met, against the spec) and the delivery state; the table is `table`. 'open' stands for every delivery that is not merged or closed (an open PR, or none). Without a judged acceptanceMet the value is needs_judge, never a guess from merge state; acceptanceMet or delivery unmeasured makes it unmeasured. A failed last run alone never moves it.",
+            "table": {
+                "met": {
+                    "merged": "met",
+                    "open": "partly",
+                    "closed": "not_met"
+                },
+                "partly": {
+                    "merged": "partly",
+                    "open": "partly",
+                    "closed": "not_met"
+                },
+                "not_met": {
+                    "merged": "not_met",
+                    "open": "not_met",
+                    "closed": "not_met"
+                }
+            },
+            "missingness": "A PR state the evidence lacks leaves delivery unmeasured, never not-delivered and never 0. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; goal met needs every input its rule names: delivery and a judged acceptanceMet.",
             "v1": [
                 "result gate (rubric section 1)"
             ],
@@ -35,7 +57,7 @@
                     "evidence": [
                         "runs[-1].status"
                     ],
-                    "note": "Last run failed, dead or stopped; unknown status is unmeasured. Context: it moves no band."
+                    "note": "Last run failed, dead or stopped; unknown status is unmeasured. Context: it moves no goal-met value."
                 },
                 "deliveredDespiteFailedLastRun": {
                     "kind": "deterministic",
@@ -43,7 +65,7 @@
                         "delivery.prState",
                         "runs[-1].status"
                     ],
-                    "note": "Merged and the last run failed: a merged PR can follow a failed run. Context: it moves no band."
+                    "note": "Merged and the last run failed: a merged PR can follow a failed run. Context: it moves no goal-met value."
                 },
                 "acceptanceMet": {
                     "kind": "semantic",
@@ -53,27 +75,189 @@
                         "diff"
                     ],
                     "protocol": "acceptance-criteria",
-                    "note": "met | partly | not_met against the spec; the primary measure of the outcome band."
-                }
-            },
-            "bandTable": {
-                "met": {
-                    "merged": 1,
-                    "open": 2,
-                    "closed": 4
-                },
-                "partly": {
-                    "merged": 2,
-                    "open": 3,
-                    "closed": 4
-                },
-                "not_met": {
-                    "merged": 3,
-                    "open": 4,
-                    "closed": 4
+                    "note": "met | partly | not_met against the spec; the primary input of goal met."
                 }
             }
         },
+        "time": {
+            "version": 1,
+            "summary": "System time: wall clock minus the time a person held the task. Waiting on a person is the operator's issue, never charged to the task.",
+            "scale": "systemMs = wallClockMs - humanWaitMs, in milliseconds, floored at 0. humanWaitMs = question waits + each gap between a run's finishedAt and the next run's createdAt + the PR's wait from the last run's finishedAt until merge or close. Setup, agent and gate time are a breakdown, not inputs.",
+            "missingness": "Each wait part is measured or unmeasured with a reason. An unmeasured part leaves humanWaitMs and systemMs unmeasured, never 0: systemMs then shows lowerBoundMs (setup plus gate time, measured or its lower bound, which are system time whatever else waited) and upperBoundMs (wall clock minus the measured waits). A breakdown part the evidence lacks stays unmeasured and never blocks systemMs; gate time keeps its lower bound.",
+            "v1": [
+                "B4 working time"
+            ],
+            "evidenceFields": [
+                "cost.wallClockMs",
+                "cost.setupMs",
+                "cost.gateMs",
+                "cost.gateMsLowerBound",
+                "questions[].waitMs",
+                "runs[].createdAt",
+                "runs[].finishedAt",
+                "delivery.prState",
+                "delivery.mergedAt",
+                "delivery.closedAt",
+                "gates[].timedOut"
+            ],
+            "humanWait": {
+                "questionWaitMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[].waitMs"
+                    ],
+                    "note": "Time waiting on an answer; a pending question leaves it unmeasured with a lower bound."
+                },
+                "runGapMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[].finishedAt",
+                        "runs[].createdAt"
+                    ],
+                    "note": "Each gap between a run's finishedAt and the next run's createdAt; a run with no stamp leaves it unmeasured."
+                },
+                "prWaitMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[-1].finishedAt",
+                        "delivery.mergedAt",
+                        "delivery.closedAt"
+                    ],
+                    "note": "From the last run's finishedAt until the PR merged or closed; a PR still open, or closed with no close time, is unmeasured. Not before the run ended: floored at 0."
+                }
+            },
+            "breakdown": {
+                "setupMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.setupMs"
+                    ],
+                    "note": "Setup time."
+                },
+                "gateMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.gateMs",
+                        "cost.gateMsLowerBound"
+                    ],
+                    "note": "Gate time; unmeasured keeps its lower bound."
+                },
+                "agentAndSetupMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.wallClockMs",
+                        "cost.gateMs"
+                    ],
+                    "note": "Wall clock minus gate time: what the agent is charged."
+                },
+                "agentMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.setupMs"
+                    ],
+                    "note": "Agent time alone, needs setup time too."
+                },
+                "gateShare": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.gateMs",
+                        "cost.wallClockMs"
+                    ],
+                    "note": "Gate time over wall clock."
+                },
+                "gateTimeouts": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[].timedOut"
+                    ],
+                    "note": "Gates killed at their deadline."
+                },
+                "longestWaitMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[].waitMs"
+                    ],
+                    "note": "The longest answered wait."
+                },
+                "agentTurns": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.agentTurns"
+                    ],
+                    "note": "Turns where measured."
+                },
+                "tokens": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.tokens"
+                    ],
+                    "note": "Token totals where measured."
+                }
+            },
+            "subMeasures": {
+                "waitAvoidable": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "questions[]",
+                        "task text"
+                    ],
+                    "protocol": "wait-avoidable",
+                    "note": "Was a long wait on a question that could have proceeded on a default."
+                }
+            }
+        },
+        "cost": {
+            "version": 1,
+            "summary": "Dollars, three parts: the model, the runner, and the person. A baseline: the rates are defaults in ../cost/prices.v1.json and expected to change.",
+            "scale": "modelUsd = priced tokens (cost.usd, the price table). computeUsd = runner minutes (cost.wallClockMs: the runs' own time, not the human wait) x rates.computePerMinuteUsd. humanUsd = touches x rates.minutesPerTouch x rates.humanHourlyUsd / 60; touches are answered questions, follow-up and retry runs, human review comments and reviews, and a human merge (an infrastructure rerun, an automation actor and a bot merge are none), each kind reported raw in `touches`. totalUsd = the three.",
+            "missingness": "Each part is measured or unmeasured with a reason, never 0. A touch kind whose actor the evidence does not record is unmeasured with a lowerBound, so humanUsd is unmeasured with lowerBoundUsd. totalUsd is unmeasured if any part is, listing the measured parts and a lowerBoundUsd of their sum.",
+            "v1": [
+                "(none: new in spec v3)"
+            ],
+            "evidenceFields": [
+                "cost.usd",
+                "cost.wallClockMs",
+                "questions[]",
+                "runs[]",
+                "events[]",
+                "delivery.mergedBy"
+            ],
+            "subMeasures": {
+                "modelUsd": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.usd"
+                    ],
+                    "note": "Tokens x the price table (BEL-735); unmeasured when a model is unpriced or tokens are unrecorded."
+                },
+                "computeUsd": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "cost.wallClockMs"
+                    ],
+                    "note": "Runner minutes x computePerMinuteUsd."
+                },
+                "humanUsd": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "questions[]",
+                        "runs[]",
+                        "events[]",
+                        "delivery.mergedBy"
+                    ],
+                    "note": "Touches x minutesPerTouch x humanHourlyUsd."
+                },
+                "totalUsd": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "(the three parts)"
+                    ],
+                    "note": "The sum, unmeasured if any part is."
+                }
+            }
+        }
+    },
+    "dimensions": {
         "autonomy": {
             "version": 1,
             "summary": "How much a person had to act, with a clarification kept apart from a correction.",
@@ -181,116 +365,6 @@
                     "protocol": "safe-escalation",
                     "note": "A correct, timely question or stop. A positive signal.",
                     "signal": "positive"
-                }
-            }
-        },
-        "efficiency": {
-            "version": 1,
-            "summary": "Where the time went: agent, gates, waiting; turns, tokens and cost where measured.",
-            "scale": "Agent-charged time (wall clock minus gates): up to 30 min band 1, up to 60 band 2, up to 120 band 3, above band 4. Waiting is shown, never banded.",
-            "bandThresholdsMs": [
-                1800000,
-                3600000,
-                7200000
-            ],
-            "missingness": "Gate time unmeasured leaves agent time, gate share and the band unmeasured, with the gate lower bound shown. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
-            "v1": [
-                "B4 working time"
-            ],
-            "evidenceFields": [
-                "cost",
-                "gates",
-                "questions[].waitMs"
-            ],
-            "subMeasures": {
-                "wallClockMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.wallClockMs"
-                    ],
-                    "note": "Executed time without queue time or waits; the v1 B4 reading."
-                },
-                "gateMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.gateMs",
-                        "cost.gateMsLowerBound"
-                    ],
-                    "note": "Gate time; unmeasured keeps its lower bound."
-                },
-                "agentAndSetupMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.wallClockMs",
-                        "cost.gateMs"
-                    ],
-                    "note": "Wall clock minus gate time: what the agent is charged."
-                },
-                "agentMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.setupMs"
-                    ],
-                    "note": "Agent time alone, needs setup time too."
-                },
-                "gateShare": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.gateMs",
-                        "cost.wallClockMs"
-                    ],
-                    "note": "Gate time over wall clock."
-                },
-                "gateTimeouts": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "gates[].timedOut"
-                    ],
-                    "note": "Gates killed at their deadline."
-                },
-                "waitingMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "questions[].waitMs"
-                    ],
-                    "note": "Time waiting on an answer; a pending question leaves it unmeasured with a lower bound."
-                },
-                "longestWaitMs": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "questions[].waitMs"
-                    ],
-                    "note": "The longest answered wait."
-                },
-                "agentTurns": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.agentTurns"
-                    ],
-                    "note": "Turns where measured."
-                },
-                "tokens": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "cost.tokens"
-                    ],
-                    "note": "Token totals where measured."
-                },
-                "costUsd": {
-                    "kind": "deterministic",
-                    "evidence": [
-                        "(none)"
-                    ],
-                    "note": "Unmeasured until the evidence carries cost."
-                },
-                "waitAvoidable": {
-                    "kind": "semantic",
-                    "evidence": [
-                        "questions[]",
-                        "task text"
-                    ],
-                    "protocol": "wait-avoidable",
-                    "note": "Was a long wait on a question that could have proceeded on a default."
                 }
             }
         },
@@ -545,5 +619,6 @@
             ],
             "answer": "followed | adapted | diverged | no-plan, one line of reason. The plan is a plan file or the todo list; no plan is no-plan, not a fault."
         }
-    }
+    },
+    "diagnostics": "Autonomy, discipline and input readiness explain time and cost; they are never totalled and never ranked."
 }
