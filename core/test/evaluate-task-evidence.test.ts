@@ -30,6 +30,13 @@ const CASES = [
     { name: 'local-session-no-reply', flag: '--local', input: 'local-session-no-reply.jsonl' },
     { name: 'local-session-api-error-gap', flag: '--local', input: 'local-session-api-error-gap.jsonl' },
     { name: 'local-session-api-error-disordered', flag: '--local', input: 'local-session-api-error-disordered.jsonl' },
+    { name: 'local-session-api-error-meta', flag: '--local', input: 'local-session-api-error-meta.jsonl' },
+    {
+        name: 'local-session-api-error-unrecovered',
+        flag: '--local',
+        input: 'local-session-api-error-unrecovered.jsonl',
+    },
+    { name: 'local-session-end-before-request', flag: '--local', input: 'local-session-end-before-request.jsonl' },
     { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
@@ -251,7 +258,10 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('local-session-no-reply');
         const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
         expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
-        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+        // The second request has no agent entry: its worked time is unknown, not 0.
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+        // The last request got no reply: the agent did not finish, whatever its earlier turn said.
+        expect(doc.runs[0].stopReason).toBe('unknown');
     });
 
     it('downtime across an API error is taken out of worked time by its measured duration', () => {
@@ -264,6 +274,64 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('local-session-api-error-disordered');
         expect(doc.interruptions[0].durationMs.state).toBe('unmeasured');
         expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+    });
+
+    it('an interruption recovers at the next agent entry, never a meta notification in between', () => {
+        const { doc } = run('local-session-api-error-meta');
+        expect(doc.interruptions[0].resumedAt).toEqual({ state: 'measured', value: '2030-05-14T10:01:00.000Z' });
+        expect(doc.interruptions[0].durationMs).toEqual({ state: 'measured', value: 24 * 3600000 });
+        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+    });
+
+    it('a recovery that is missing, earlier than the error, or after the next request leaves resumedAt and duration unmeasured', () => {
+        for (const name of ['local-session-api-error-disordered', 'local-session-api-error-unrecovered']) {
+            const [it] = run(name).doc.interruptions;
+            expect(it.resumedAt.state, name).toBe('unmeasured');
+            expect(it.durationMs.state, name).toBe('unmeasured');
+        }
+    });
+
+    it('an agent entry dated before its request is no turn end and makes worked time unmeasured, never 0', () => {
+        const { doc } = run('local-session-end-before-request');
+        expect(doc.events.filter((e: { type: string }) => e.type === 'turn_finished')).toEqual([]);
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+        expect(doc.runs[0].wallClockMs.reason).toMatch(/dated after/);
+        // The run-end boundary is the same entry: invalid, so no end, no task end, and no stop reason.
+        expect(doc.runs[0].finishedAt.state).toBe('unmeasured');
+        expect(doc.task.endedAt.state).toBe('unmeasured');
+        expect(doc.runs[0].stopReason).toBe('unknown');
+    });
+
+    it('a malformed usage counter leaves tokens unmeasured, and an absent cache counter is none', () => {
+        const lines = readFileSync(join(FIXTURES, 'local-session-end-before-request.jsonl'), 'utf8').trim().split('\n');
+        const bad = JSON.parse(lines[1] ?? '');
+        bad.message.usage.output_tokens = 'many';
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const write = (usage: unknown) => {
+            const file = join(dir, `${Math.random()}.jsonl`);
+            const entry = { ...bad, message: { ...bad.message, usage } };
+            writeFileSync(file, `${lines[0]}\n${JSON.stringify(entry)}\n`);
+            return JSON.parse(spawnSync('node', [EXTRACT, '--local', file], { encoding: 'utf8' }).stdout).cost.tokens;
+        };
+        expect(write(bad.message.usage).state).toBe('unmeasured');
+        expect(write({ input_tokens: 3, output_tokens: 4 })).toEqual({
+            state: 'measured',
+            value: { input: 3, output: 4, cacheRead: 0, cacheCreation: 0 },
+        });
+    });
+
+    it('a malformed usage counter leaves dollars unmeasured, never a price of the valid part', () => {
+        const lines = readFileSync(join(FIXTURES, 'local-session-end-before-request.jsonl'), 'utf8').trim().split('\n');
+        const base = JSON.parse(lines[1] ?? '');
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const usd = (usage: unknown) => {
+            const file = join(dir, `${Math.random()}.jsonl`);
+            const message = { ...base.message, model: 'model-priced-a', usage };
+            writeFileSync(file, `${lines[0]}\n${JSON.stringify({ ...base, message })}\n`);
+            return JSON.parse(spawnSync('node', [EXTRACT, '--local', file], { encoding: 'utf8' }).stdout).cost.usd;
+        };
+        expect(usd({ input_tokens: 1000000, output_tokens: 'many' }).state).toBe('unmeasured');
+        expect(usd({ input_tokens: 1000000, output_tokens: 0 }).value).toBe(2);
     });
 
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {

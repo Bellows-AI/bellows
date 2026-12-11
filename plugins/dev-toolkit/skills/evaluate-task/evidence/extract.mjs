@@ -169,7 +169,9 @@ function gateFacts(run, runId, attemptOf) {
         const stamped = text(g.startedAt) && text(g.finishedAt);
         const reused = Boolean(g.reused);
         const ran = (g.status === 'passed' || g.status === 'failed') && !reused;
-        const failures = Array.isArray(g.result?.failures) ? g.result.failures.length + (num(g.result.moreFailures) ?? 0) : null;
+        // An absent `moreFailures` means none were cut off; a malformed one leaves the count unknown.
+        const more = g.result?.moreFailures === undefined || g.result.moreFailures === null ? 0 : num(g.result.moreFailures);
+        const failures = Array.isArray(g.result?.failures) && more !== null ? g.result.failures.length + more : null;
         const evidence = [`run:${runId}/gate:${g.name}#${index}`];
         // A deadline kill: the executor's flag when it sent one, else the sentence in the gate's output.
         const deadlineText = ran ? DEADLINE_PATTERN.exec(String(g.output ?? '')) : null;
@@ -478,6 +480,28 @@ const isAgentEntry = (entry) =>
         entry.isMeta !== true &&
         (blocksOf(entry).some((b) => b.type === 'tool_result') || bodyOf(entry).trimStart().startsWith(INTERRUPT_MARK)));
 
+// Every boundary of a local session comes from these: the agent's own entries, never a meta or notification
+// entry, never one that is not later than the instant it bounds, never one past the next person message.
+
+// `since` is required: a boundary with no instant to be later than cannot be checked, so a call without one throws.
+const requireSince = (since) => {
+    if (!text(since)) throw new Error('an agent-entry boundary needs the instant it must not precede');
+};
+
+/** The first agent entry of `kept` strictly after `line` and before `limit`, if it is not earlier than `since`; else null. */
+const nextAgentEntry = (kept, line, limit, since) => {
+    requireSince(since);
+    const next = kept.find((k) => k.line > line && k.line < limit && isAgentEntry(k.entry));
+    return next && ms(since, next.entry.timestamp) !== null ? next : null;
+};
+
+/** The last agent entry of `kept` strictly after `after` and before `before`, if it is not earlier than `since`; else null. */
+const lastAgentEntry = (kept, after, before, since) => {
+    requireSince(since);
+    const last = kept.findLast((k) => k.line > after && k.line < before && isAgentEntry(k.entry));
+    return last && ms(since, last.entry.timestamp) !== null ? last : null;
+};
+
 export function extractLocal(lines, verifyCommands = []) {
     const all = [];
     lines.forEach((raw, i) => {
@@ -536,29 +560,30 @@ export function extractLocal(lines, verifyCommands = []) {
     // Person messages: the first is the request, each later one a follow-up; each spans to the next.
     const people = kept.filter(({ entry }) => isPersonMessage(entry));
     let workedMs = 0;
-    // An API error is downtime until the next entry; a person's request spans it without the agent working.
-    const downtimes = kept.flatMap(({ line, entry }, i) =>
-        entry.type === 'assistant' && entry.isApiErrorMessage === true
-            ? [{ line, at: Date.parse(entry.timestamp), ms: kept[i + 1] ? ms(entry.timestamp, kept[i + 1].entry.timestamp) : null }]
-            : []
-    );
-    let workedKnown = true;
+    // An API error is downtime until the agent's next entry, before the next person message. Without one,
+    // or one earlier than the error, the recovery and the downtime are unmeasured.
+    const downtimes = kept.flatMap(({ line, entry }) => {
+        if (entry.type !== 'assistant' || entry.isApiErrorMessage !== true) return [];
+        const nextPerson = people.find((p) => p.line > line)?.line ?? Number.POSITIVE_INFINITY;
+        const resumed = nextAgentEntry(kept, line, nextPerson, entry.timestamp);
+        return [{ line, entry, resumed, at: Date.parse(entry.timestamp), ms: resumed ? ms(entry.timestamp, resumed.entry.timestamp) : null }];
+    });
+    let workedWhy = null;
     people.forEach((p, i) => {
         const next = people[i + 1];
         // The agent's turn ends at its last message or tool result before the next person message. A meta
         // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
-        const agent = kept.filter((k) => k.line > p.line && (!next || k.line < next.line) && isAgentEntry(k.entry));
-        const end = agent[agent.length - 1] ?? null;
-        if (end) {
-            const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
+        const end = lastAgentEntry(kept, p.line, next?.line ?? Number.POSITIVE_INFINITY, p.entry.timestamp);
+        if (!end) workedWhy = 'a request has no agent entry dated after it';
+        else {
+            const span = ms(p.entry.timestamp, end.entry.timestamp);
             const waits = questions
                 .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
                 .reduce((total, q) => total + q.waitMs.value, 0);
             const endAt = Date.parse(end.entry.timestamp);
             const down = downtimes.filter((d) => d.line > p.line && (!next || d.line < next.line) && d.at < endAt);
-            if (down.some((d) => d.ms === null)) workedKnown = false;
-            const downMs = down.reduce((total, d) => total + (d.ms ?? 0), 0);
-            workedMs += Math.max(0, span - waits - downMs);
+            if (down.some((d) => d.ms === null)) workedWhy = 'an API error inside the work has no measured duration';
+            else workedMs += Math.max(0, span - waits - down.reduce((total, d) => total + d.ms, 0));
             events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
         }
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
@@ -576,23 +601,21 @@ export function extractLocal(lines, verifyCommands = []) {
         }
     }
 
-    // Interruptions: an API or connection error entry, resumed by the entry that follows it.
-    const interruptions = [];
-    kept.forEach(({ line, entry }, i) => {
-        if (entry.type !== 'assistant' || entry.isApiErrorMessage !== true) return;
-        const resumed = kept[i + 1];
+    // Interruptions: an API or connection error entry, recovered by the agent's next entry.
+    const interruptions = downtimes.map(({ line, entry, resumed, ms: downMs }) => {
+        const noRecovery = 'the agent has no later entry before the next request, or it is dated earlier than the error';
         const evidence = [`line:${line}`];
         if (resumed) evidence.push(`line:${resumed.line}`);
-        interruptions.push({
+        events.push({ at: entry.timestamp, type: 'interruption', actor: ACTOR.system, detail: {}, evidence: [`line:${line}`] });
+        return {
             run: runId,
             at: entry.timestamp,
             kind: 'api_error',
             reason: firstLine(bodyOf(entry)),
-            durationMs: resumed ? orUnknown(ms(entry.timestamp, resumed.entry.timestamp), 'the entries are out of order') : unknown('the session ended on the error'),
-            resumedAt: resumed ? known(resumed.entry.timestamp) : unknown('the session ended on the error'),
+            durationMs: orUnknown(downMs, noRecovery),
+            resumedAt: resumed ? known(resumed.entry.timestamp) : unknown(noRecovery),
             evidence,
-        });
-        events.push({ at: entry.timestamp, type: 'interruption', actor: ACTOR.system, detail: {}, evidence: [`line:${line}`] });
+        };
     });
 
     // Delivery: the transcript names a pull request, never its state.
@@ -612,20 +635,27 @@ export function extractLocal(lines, verifyCommands = []) {
     }
     const messages = [...seen].map(([id, usage]) => ({ model: models.get(id), usage }));
     const modelIds = [...new Set(messages.map((m) => m.model).filter((m) => m !== null))].sort();
+    // `input_tokens` and `output_tokens` are always sent; a cache counter that is absent means none. Any other
+    // value that is not a count leaves the whole total unknown.
+    const COUNTERS = [['input_tokens', true], ['output_tokens', true], ['cache_read_input_tokens', false], ['cache_creation_input_tokens', false]];
+    const usageValid = [...seen.values()].every((u) => COUNTERS.every(([key, required]) => num(u[key]) !== null || (!required && (u[key] === undefined || u[key] === null))));
     const total = (key) => [...seen.values()].reduce((sum, u) => sum + (num(u[key]) ?? 0), 0);
     const turns = new Set(kept.filter(({ entry }) => entry.type === 'assistant' && entry.isApiErrorMessage !== true && text(entry.message?.id)).map(({ entry }) => entry.message.id));
 
-    const lastAssistant = [...kept].reverse().find(({ entry }) => entry.type === 'assistant');
-    const endedOnError = lastAssistant?.entry.isApiErrorMessage === true;
-    const lastEntry = last.entry;
-    const lastAgent = [...kept].reverse().find(({ entry }) => isAgentEntry(entry));
+    // The run ends at the agent's last entry, which must not precede the task's first entry.
+    const lastAgent = lastAgentEntry(kept, 0, Number.POSITIVE_INFINITY, first.entry.timestamp);
+    const lastEntry = lastAgent?.entry;
+    const endedOnError = lastEntry?.isApiErrorMessage === true;
+    // A request the agent never answered means it did not finish, whatever its last entry says.
+    const unanswered = lastAgent !== null && people.some((p) => p.line > lastAgent.line);
     let stopReason = STOP.unknown;
-    if (endedOnError) stopReason = STOP.infrastructure;
-    else if (lastEntry.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
+    if (lastAgent === null) stopReason = STOP.unknown;
+    else if (endedOnError) stopReason = STOP.infrastructure;
+    else if (lastEntry?.type === 'user' && bodyOf(lastEntry).trimStart().startsWith(INTERRUPT_MARK)) stopReason = STOP.byPerson;
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
-    else if (lastEntry === lastAssistant?.entry && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
+    else if (!unanswered && lastEntry?.type === 'assistant' && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
     let wall = unknown('the transcript holds no person message');
-    if (people.length > 0) wall = workedKnown ? known(workedMs) : unknown('an API error inside the work has no measured duration');
+    if (people.length > 0) wall = workedWhy === null ? known(workedMs) : unknown(workedWhy);
     const run = {
         id: runId,
         index: 0,
@@ -634,7 +664,7 @@ export function extractLocal(lines, verifyCommands = []) {
         status: 'unknown',
         createdAt: known(first.entry.timestamp),
         startedAt: known(first.entry.timestamp),
-        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no entry of the agent'),
+        finishedAt: lastAgent ? known(lastAgent.entry.timestamp) : unknown('the transcript holds no agent entry dated after its first entry'),
         wallClockMs: wall,
         setupMs: unknown('a local transcript records no setup'),
         agentTurns: known(turns.size),
@@ -671,10 +701,10 @@ export function extractLocal(lines, verifyCommands = []) {
             gateMsLowerBound: unknown('a local transcript carries no gate events'),
             agentTurns: run.agentTurns,
             tokens:
-                seen.size > 0
+                seen.size > 0 && usageValid
                     ? known({ input: total('input_tokens'), output: total('output_tokens'), cacheRead: total('cache_read_input_tokens'), cacheCreation: total('cache_creation_input_tokens') })
-                    : unknown('no assistant entry carries usage'),
-            usd: usdOf(messages),
+                    : unknown(seen.size > 0 ? 'an assistant entry carries a usage counter that is not a count' : 'no assistant entry carries usage'),
+            usd: usageValid ? usdOf(messages) : unknown('an assistant entry carries a usage counter that is not a count'),
         },
     });
 }

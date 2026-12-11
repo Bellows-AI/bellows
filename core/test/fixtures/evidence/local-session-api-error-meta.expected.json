@@ -1,0 +1,213 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-0009"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-05-13T10:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-05-14T10:01:00.000Z"
+        },
+        "evidence": ["line:1-4"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "the transcript has no pr-link entry"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request commits"
+        },
+        "evidence": ["line:1-4"]
+    },
+    "runs": [
+        {
+            "id": "sess-0009",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "unknown",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-05-13T10:00:00.000Z"
+            },
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-05-13T10:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-05-14T10:01:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 60000
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "a local transcript records no setup"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 1
+            },
+            "failure": {
+                "class": "unmeasured",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "stopReason": "finished",
+            "newCommit": {
+                "state": "measured",
+                "value": false
+            },
+            "evidence": ["line:1-4"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no gate events"
+    },
+    "events": [
+        {
+            "seq": 0,
+            "at": "2030-05-13T10:00:00.000Z",
+            "type": "task_created",
+            "actor": "human",
+            "detail": {
+                "newCommit": false,
+                "message": "Fix the parser."
+            },
+            "evidence": ["line:1"]
+        },
+        {
+            "seq": 1,
+            "at": "2030-05-13T10:01:00.000Z",
+            "type": "interruption",
+            "actor": "system",
+            "detail": {},
+            "evidence": ["line:2"]
+        },
+        {
+            "seq": 2,
+            "at": "2030-05-14T10:01:00.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:4"]
+        }
+    ],
+    "questions": [],
+    "interruptions": [
+        {
+            "run": "sess-0009",
+            "at": "2030-05-13T10:01:00.000Z",
+            "kind": "api_error",
+            "reason": "API Error: connection reset",
+            "durationMs": {
+                "state": "measured",
+                "value": 86400000
+            },
+            "resumedAt": {
+                "state": "measured",
+                "value": "2030-05-14T10:01:00.000Z"
+            },
+            "evidence": ["line:2", "line:4"]
+        }
+    ],
+    "approvals": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no workflow approval points"
+    },
+    "trace": {
+        "state": "measured",
+        "value": []
+    },
+    "variant": {
+        "executor": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        },
+        "model": {
+            "state": "unmeasured",
+            "reason": "no assistant entry records a model"
+        },
+        "skillVersion": {
+            "state": "unmeasured",
+            "reason": "the source records no executor, model or skill version"
+        }
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 60000
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript records no setup"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 1
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 10,
+                "output": 5,
+                "cacheRead": 0,
+                "cacheCreation": 0
+            }
+        },
+        "usd": {
+            "state": "unmeasured",
+            "reason": "a message records no model"
+        }
+    },
+    "completeness": {
+        "unmeasured": [
+            "delivery.prUrl",
+            "delivery.prState",
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "delivery.outsideRunCommits",
+            "runs[0].setupMs",
+            "gates",
+            "approvals",
+            "variant.executor",
+            "variant.model",
+            "variant.skillVersion",
+            "cost.setupMs",
+            "cost.gateMs",
+            "cost.gateMsLowerBound",
+            "cost.usd"
+        ]
+    }
+}

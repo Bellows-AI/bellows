@@ -125,13 +125,13 @@
             "reason": "API Error: connection reset",
             "durationMs": {
                 "state": "unmeasured",
-                "reason": "the entries are out of order"
+                "reason": "the agent has no later entry before the next request, or it is dated earlier than the error"
             },
             "resumedAt": {
-                "state": "measured",
-                "value": "2030-05-12T10:01:00.000Z"
+                "state": "unmeasured",
+                "reason": "the agent has no later entry before the next request, or it is dated earlier than the error"
             },
-            "evidence": ["line:2", "line:3"]
+            "evidence": ["line:2"]
         }
     ],
     "approvals": {
@@ -202,6 +202,7 @@
             "runs[0].setupMs",
             "gates",
             "interruptions[0].durationMs",
+            "interruptions[0].resumedAt",
             "approvals",
             "variant.executor",
             "variant.model",

@@ -119,7 +119,8 @@ function longestUnattendedMs(doc) {
     ];
     const inputs = starts.map((e) => Date.parse(e.at));
     // Work resumes where an interruption ends; a resume the evidence does not record starts nothing.
-    const resumes = doc.interruptions.filter((i) => isKnown(i.resumedAt)).map((i) => Date.parse(i.resumedAt.value));
+    const recovered = (i) => isKnown(i.resumedAt) && Date.parse(i.resumedAt.value) >= Date.parse(i.at);
+    const resumes = doc.interruptions.filter(recovered).map((i) => Date.parse(i.resumedAt.value));
     let longest = 0;
     const stretches = [...inputs.map((from) => ({ from, after: (end) => end > from })), ...resumes.map((from) => ({ from, after: (end) => end >= from }))];
     for (const { from, after } of stretches) {
@@ -132,7 +133,7 @@ function longestUnattendedMs(doc) {
         longest = Math.max(longest, end - from);
     }
     // Work after an interruption whose resume is not recorded cannot be placed: the answer is a lower bound.
-    const lost = doc.interruptions.some((i) => !isKnown(i.resumedAt) && ends.some((end) => end > Date.parse(i.at)));
+    const lost = doc.interruptions.some((i) => !recovered(i) && ends.some((end) => end > Date.parse(i.at)));
     if (lost) return unknown('an interruption has no recorded resume, so the work after it cannot be placed', { lowerBoundMs: longest });
     return known(longest);
 }

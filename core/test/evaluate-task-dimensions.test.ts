@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +14,7 @@ const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
 const DIR = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'dimensions');
 const FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'dimensions');
 const EVIDENCE_FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'evidence');
-const EXTRACT = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence', 'extract.mjs');
+const EVIDENCE_DIR = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence');
 const EVIDENCE_SCHEMA = join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'evidence', 'schema.v1.json');
 
 type Measure = { state: string; value?: unknown; reason?: string; protocol?: string; lowerBoundMs?: number };
@@ -31,6 +30,9 @@ type Report = Record<string, Record<string, unknown>>;
 type Cli = { code: number; stdout: string; stderr: string };
 const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
     score: (doc: unknown) => Scored;
+    main: (argv: string[]) => Cli;
+};
+const { main: extractMain } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
     main: (argv: string[]) => Cli;
 };
 const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
@@ -538,6 +540,17 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(MIN));
     });
 
+    it('a recorded resume earlier than its interruption is no resume', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(2), 'interruption', 'system')];
+        doc.interruptions = [{ at: at(2), resumedAt: m(at(1)) }];
+        doc.runs[0].finishedAt = m(at(1440));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toMatchObject({
+            state: 'unmeasured',
+            lowerBoundMs: 2 * MIN,
+        });
+    });
+
     it('longestUnattendedMs is unmeasured when the next human input comes before any recorded end of the agent', () => {
         const doc = base();
         doc.events = [event(0, at(0), 'task_created', 'human'), event(1, at(1440), 'follow_up', 'human')];
@@ -547,10 +560,8 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
 
     describe('from a transcript through extraction to scoring', () => {
         const scoreLocal = (name: string, extra: string[] = []) => {
-            const r = spawnSync('node', [EXTRACT, '--local', join(EVIDENCE_FIXTURES, name), ...extra], {
-                encoding: 'utf8',
-            });
-            expect(r.status, r.stderr).toBe(0);
+            const r = extractMain(['--local', join(EVIDENCE_FIXTURES, name), ...extra]);
+            expect(r.code, r.stderr).toBe(0);
             return score(JSON.parse(r.stdout));
         };
 
@@ -567,6 +578,16 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
         it('an API error closes the stretch: a request, an error a minute later and a reply a day later is a minute', () => {
             const a = scoreLocal('local-session-api-error-gap.jsonl').dimensions.autonomy;
             expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a meta notification after the error does not recover it: still a minute, not a day', () => {
+            const a = scoreLocal('local-session-api-error-meta.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toEqual(m(MIN));
+        });
+
+        it('a recovery earlier than the error leaves the stretch unmeasured with its lower bound', () => {
+            const a = scoreLocal('local-session-api-error-disordered.jsonl').dimensions.autonomy;
+            expect(a?.subMeasures.longestUnattendedMs).toMatchObject({ state: 'unmeasured' });
         });
 
         it('a request that got no assistant entry leaves the unattended stretch unmeasured', () => {
