@@ -1,0 +1,142 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-h1"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:10:00.000Z"
+        },
+        "evidence": ["run:sess-h1"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "measured",
+            "value": "https://example.com/example-org/example-repo/pull/9"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request state"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "x"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "x"
+        },
+        "evidence": ["line:9"]
+    },
+    "runs": [
+        {
+            "id": "sess-h1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "unknown",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:10:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 3000000
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "no setup time recorded for the run"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "unmeasured",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:sess-h1"]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "a local transcript carries no gate events"
+    },
+    "events": [],
+    "questions": [
+        {
+            "id": "q-1",
+            "run": "sess-h1",
+            "askedAt": "2030-04-01T08:05:00.000Z",
+            "answeredAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:35:00.000Z"
+            },
+            "answeredBy": {
+                "state": "measured",
+                "value": "human"
+            },
+            "answeredByBasis": "recorded",
+            "waitMs": {
+                "state": "measured",
+                "value": 1800000
+            },
+            "evidence": ["run:sess-h1/question:q-1#0"]
+        }
+    ],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 3000000
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "no setup time recorded for the run"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 10
+        },
+        "tokens": {
+            "state": "measured",
+            "value": {
+                "input": 5000,
+                "output": 900,
+                "cacheRead": 100,
+                "cacheCreation": 50
+            }
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no gate events"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

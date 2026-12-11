@@ -1,0 +1,218 @@
+{
+    "specVersion": 1,
+    "source": {
+        "kind": "local",
+        "id": "sess-h1"
+    },
+    "dimensions": {
+        "outcome": {
+            "version": 1,
+            "subMeasures": {
+                "deliveryState": {
+                    "state": "unmeasured",
+                    "reason": "a pull request exists but its state is not recorded",
+                    "published": true
+                },
+                "lastRunFailed": {
+                    "state": "unmeasured",
+                    "reason": "the last run has no known status"
+                },
+                "deliveredDespiteFailedLastRun": {
+                    "state": "unmeasured",
+                    "reason": "a pull request exists but its state is not recorded",
+                    "published": true
+                },
+                "acceptanceMet": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/acceptance-criteria"
+                }
+            },
+            "band": {
+                "state": "unmeasured",
+                "reason": "delivery state or last run status is unmeasured"
+            }
+        },
+        "autonomy": {
+            "version": 1,
+            "subMeasures": {
+                "reworkRuns": {
+                    "state": "measured",
+                    "value": {
+                        "count": 0,
+                        "byHuman": 0,
+                        "unattributed": 0
+                    }
+                },
+                "infrastructureRecoveries": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "gateRetriesWithoutCommit": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "clarifications": {
+                    "state": "measured",
+                    "value": 1
+                },
+                "humanTouchMs": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no human active time"
+                },
+                "interventionKind": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/intervention-kind"
+                },
+                "safeEscalation": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/safe-escalation"
+                }
+            },
+            "band": {
+                "state": "measured",
+                "value": 1,
+                "basis": "deterministic"
+            }
+        },
+        "efficiency": {
+            "version": 1,
+            "subMeasures": {
+                "wallClockMs": {
+                    "state": "measured",
+                    "value": 3000000
+                },
+                "gateMs": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "agentAndSetupMs": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "agentMs": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "gateShare": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "gateTimeouts": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "waitingMs": {
+                    "state": "measured",
+                    "value": 1800000
+                },
+                "longestWaitMs": {
+                    "state": "measured",
+                    "value": 1800000
+                },
+                "agentTurns": {
+                    "state": "measured",
+                    "value": 10
+                },
+                "tokens": {
+                    "state": "measured",
+                    "value": {
+                        "input": 5000,
+                        "output": 900,
+                        "cacheRead": 100,
+                        "cacheCreation": 50,
+                        "allTokens": 6050
+                    }
+                },
+                "costUsd": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no dollar cost"
+                },
+                "waitAvoidable": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/wait-avoidable"
+                }
+            },
+            "band": {
+                "state": "unmeasured",
+                "reason": "a local transcript carries no gate events"
+            }
+        },
+        "discipline": {
+            "version": 1,
+            "subMeasures": {
+                "gatesRan": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "gatesFailed": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "finalGatesGreen": {
+                    "state": "unmeasured",
+                    "reason": "a local transcript carries no gate events"
+                },
+                "verificationQuality": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/verification-quality"
+                },
+                "scopeAdherence": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/scope-adherence"
+                },
+                "testFirst": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/test-first"
+                }
+            },
+            "band": {
+                "state": "needs_judge",
+                "protocol": "spec.v1.json#/protocols/dimension-band"
+            }
+        },
+        "inputReadiness": {
+            "version": 1,
+            "subMeasures": {
+                "planningMs": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no planning time"
+                },
+                "specClarity": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/spec-clarity"
+                },
+                "complexity": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/complexity-stratum"
+                }
+            },
+            "band": {
+                "state": "needs_judge",
+                "protocol": "spec.v1.json#/protocols/dimension-band"
+            }
+        }
+    },
+    "v1": {
+        "B1": {
+            "state": "measured",
+            "value": 0
+        },
+        "B2": {
+            "state": "unmeasured",
+            "reason": "a run has no known status or failure class",
+            "lowerBound": 0
+        },
+        "B3": {
+            "state": "measured",
+            "value": 1
+        },
+        "B4Ms": {
+            "state": "measured",
+            "value": 3000000
+        },
+        "B4Exceeded": {
+            "state": "measured",
+            "value": false
+        }
+    }
+}

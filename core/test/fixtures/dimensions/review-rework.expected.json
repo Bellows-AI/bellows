@@ -1,0 +1,211 @@
+{
+    "specVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "run-f1"
+    },
+    "dimensions": {
+        "outcome": {
+            "version": 1,
+            "subMeasures": {
+                "deliveryState": {
+                    "state": "measured",
+                    "value": "merged"
+                },
+                "lastRunFailed": {
+                    "state": "measured",
+                    "value": false
+                },
+                "deliveredDespiteFailedLastRun": {
+                    "state": "measured",
+                    "value": false
+                },
+                "acceptanceMet": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/acceptance-criteria"
+                }
+            },
+            "band": {
+                "state": "measured",
+                "value": 1,
+                "basis": "deterministic"
+            }
+        },
+        "autonomy": {
+            "version": 1,
+            "subMeasures": {
+                "reworkRuns": {
+                    "state": "measured",
+                    "value": {
+                        "count": 3,
+                        "byHuman": 3,
+                        "unattributed": 0
+                    }
+                },
+                "infrastructureRecoveries": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "gateRetriesWithoutCommit": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "clarifications": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "humanTouchMs": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no human active time"
+                },
+                "interventionKind": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/intervention-kind"
+                },
+                "safeEscalation": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/safe-escalation"
+                }
+            },
+            "band": {
+                "state": "measured",
+                "value": 3,
+                "basis": "deterministic"
+            }
+        },
+        "efficiency": {
+            "version": 1,
+            "subMeasures": {
+                "wallClockMs": {
+                    "state": "measured",
+                    "value": 10800000
+                },
+                "gateMs": {
+                    "state": "measured",
+                    "value": 600000
+                },
+                "agentAndSetupMs": {
+                    "state": "measured",
+                    "value": 10200000
+                },
+                "agentMs": {
+                    "state": "unmeasured",
+                    "reason": "no setup time recorded for the run"
+                },
+                "gateShare": {
+                    "state": "measured",
+                    "value": 0.05555555555555555
+                },
+                "gateTimeouts": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "waitingMs": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "longestWaitMs": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "agentTurns": {
+                    "state": "measured",
+                    "value": 10
+                },
+                "tokens": {
+                    "state": "unmeasured",
+                    "reason": "no tokens recorded"
+                },
+                "costUsd": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no dollar cost"
+                },
+                "waitAvoidable": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/wait-avoidable"
+                }
+            },
+            "band": {
+                "state": "measured",
+                "value": 4,
+                "basis": "deterministic"
+            }
+        },
+        "discipline": {
+            "version": 1,
+            "subMeasures": {
+                "gatesRan": {
+                    "state": "measured",
+                    "value": 1
+                },
+                "gatesFailed": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "finalGatesGreen": {
+                    "state": "measured",
+                    "value": true
+                },
+                "verificationQuality": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/verification-quality"
+                },
+                "scopeAdherence": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/scope-adherence"
+                },
+                "testFirst": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/test-first"
+                }
+            },
+            "band": {
+                "state": "needs_judge",
+                "protocol": "spec.v1.json#/protocols/dimension-band"
+            }
+        },
+        "inputReadiness": {
+            "version": 1,
+            "subMeasures": {
+                "planningMs": {
+                    "state": "unmeasured",
+                    "reason": "the evidence carries no planning time"
+                },
+                "specClarity": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/spec-clarity"
+                },
+                "complexity": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/complexity-stratum"
+                }
+            },
+            "band": {
+                "state": "needs_judge",
+                "protocol": "spec.v1.json#/protocols/dimension-band"
+            }
+        }
+    },
+    "v1": {
+        "B1": {
+            "state": "measured",
+            "value": 3
+        },
+        "B2": {
+            "state": "measured",
+            "value": 0
+        },
+        "B3": {
+            "state": "measured",
+            "value": 0
+        },
+        "B4Ms": {
+            "state": "measured",
+            "value": 10800000
+        },
+        "B4Exceeded": {
+            "state": "measured",
+            "value": true
+        }
+    }
+}

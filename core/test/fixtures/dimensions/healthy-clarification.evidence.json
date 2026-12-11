@@ -1,0 +1,182 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "run-c1"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:10:00.000Z"
+        },
+        "evidence": ["run:run-c1"]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "measured",
+            "value": "https://example.com/example-org/example-repo/pull/1"
+        },
+        "prState": {
+            "state": "measured",
+            "value": "merged"
+        },
+        "mergedAt": {
+            "state": "measured",
+            "value": "2030-04-01T13:00:00.000Z"
+        },
+        "mergedBy": {
+            "state": "measured",
+            "value": "human"
+        },
+        "evidence": ["thread"]
+    },
+    "runs": [
+        {
+            "id": "run-c1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:10:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 1500000
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "no setup time recorded for the run"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "measured",
+                "value": true
+            },
+            "evidence": ["run:run-c1"]
+        }
+    ],
+    "gates": {
+        "state": "measured",
+        "value": [
+            {
+                "run": "run-c1",
+                "name": "test",
+                "attempt": 1,
+                "status": "passed",
+                "startedAt": {
+                    "state": "unmeasured",
+                    "reason": "x"
+                },
+                "finishedAt": {
+                    "state": "unmeasured",
+                    "reason": "x"
+                },
+                "durationMs": {
+                    "state": "measured",
+                    "value": 240000
+                },
+                "timeoutMs": {
+                    "state": "measured",
+                    "value": 1800000
+                },
+                "timedOut": {
+                    "state": "measured",
+                    "value": false
+                },
+                "exitCode": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "failedTests": {
+                    "state": "measured",
+                    "value": 0
+                },
+                "reused": false,
+                "evidence": ["run:run-c1/gate:test#0"],
+                "durationLowerBoundMs": {
+                    "state": "unmeasured",
+                    "reason": "not timed out"
+                }
+            }
+        ]
+    },
+    "events": [],
+    "questions": [
+        {
+            "id": "q-1",
+            "run": "run-c1",
+            "askedAt": "2030-04-01T08:05:00.000Z",
+            "answeredAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:10:00.000Z"
+            },
+            "answeredBy": {
+                "state": "measured",
+                "value": "human"
+            },
+            "answeredByBasis": "recorded",
+            "waitMs": {
+                "state": "measured",
+                "value": 300000
+            },
+            "evidence": ["run:run-c1/question:q-1#0"]
+        }
+    ],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 1500000
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "no setup time recorded for the run"
+        },
+        "gateMs": {
+            "state": "measured",
+            "value": 240000
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 10
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "no tokens recorded"
+        },
+        "gateMsLowerBound": {
+            "state": "measured",
+            "value": {
+                "ms": 240000,
+                "uncovered": 0,
+                "unlistedRuns": 0
+            }
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}

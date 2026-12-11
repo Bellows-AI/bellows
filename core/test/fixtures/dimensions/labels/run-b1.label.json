@@ -1,0 +1,11 @@
+{
+    "task": "run-b1",
+    "labeler": "synthetic",
+    "bands": {
+        "outcome": 1,
+        "autonomy": 2,
+        "efficiency": "unmeasured",
+        "discipline": 1,
+        "inputReadiness": 2
+    }
+}

@@ -1,0 +1,11 @@
+{
+    "task": "sess-h1",
+    "labeler": "synthetic",
+    "bands": {
+        "outcome": 1,
+        "autonomy": 1,
+        "efficiency": 2,
+        "discipline": 2,
+        "inputReadiness": 2
+    }
+}

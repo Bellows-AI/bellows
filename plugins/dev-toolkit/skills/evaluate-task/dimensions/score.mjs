@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+// Score one evidence document (../evidence/schema.v1.json) on five independent dimensions.
+//
+//   node score.mjs <evidence.json>
+//
+// Prints { specVersion, source, dimensions, v1 }: a vector of five, never a total. Deterministic
+// sub-measures are computed; semantic ones are { state: 'needs_judge', protocol } for a model judge
+// (spec.v1.json#/protocols). An input the evidence marks unmeasured leaves the sub-measure
+// unmeasured, never 0. No clock, no network, stable order. Exit 0 printed, 2 usage or unreadable input.
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const SPEC = JSON.parse(readFileSync(new URL('spec.v1.json', import.meta.url), 'utf8'));
+const MEASURED = 'measured';
+const UNMEASURED = 'unmeasured';
+const NEEDS_JUDGE = 'needs_judge';
+const ENDED_BAD = new Set(['failed', 'dead', 'stopped']);
+const CLASS_GATE = 'gate';
+const CLASS_INFRA = 'infrastructure';
+const CLASS_UNMEASURED = 'unmeasured';
+const B2_STATUS = new Set(['failed', 'stopped']);
+const ACTOR_AUTOMATION = new Set(['automation', 'system']);
+const ACTOR_HUMAN = 'human';
+const GATE_NOT_RUN = new Set(['pending']);
+const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
+
+const known = (value) => ({ state: MEASURED, value });
+const unknown = (reason, extra = {}) => ({ state: UNMEASURED, reason, ...extra });
+const judge = (name) => ({ state: NEEDS_JUDGE, protocol: `spec.v1.json#/protocols/${name}` });
+const isKnown = (m) => m?.state === MEASURED;
+const firstUnknown = (list) => list.find((m) => !isKnown(m));
+/** The documented semantic sub-measures of a dimension, as needs_judge. */
+const judged = (dimension) =>
+    Object.fromEntries(
+        Object.entries(SPEC.dimensions[dimension].subMeasures)
+            .filter(([, s]) => s.kind !== 'deterministic')
+            .map(([name, s]) => [name, judge(s.protocol)])
+    );
+const dimension = (name, subMeasures, band) => ({ version: SPEC.dimensions[name].version, subMeasures, band });
+const bandOf = (value) => ({ ...known(value), basis: 'deterministic' });
+const judgeBand = () => judge('dimension-band');
+const lowerBand = (value, thresholds) => 1 + thresholds.filter((t) => value > t).length;
+
+/** Count items by a tri-state predicate (true, false, null = unknown); any unknown leaves the count unmeasured with its lower bound. */
+function countBy(items, test, reason) {
+    const results = items.map(test);
+    const known_ = results.filter((r) => r !== null);
+    const lower = known_.filter(Boolean).length;
+    if (known_.length !== results.length) return unknown(reason, { lowerBound: lower });
+    return known(lower);
+}
+
+function outcome(doc) {
+    const { prState, prUrl } = doc.delivery;
+    let deliveryState = unknown(prState.reason ?? 'no pull request state');
+    if (isKnown(prState)) deliveryState = known(prState.value);
+    else if (isKnown(prUrl)) deliveryState = unknown('a pull request exists but its state is not recorded', { published: true });
+    const last = doc.runs[doc.runs.length - 1];
+    const lastRunFailed =
+        !last || last.status === 'unknown' ? unknown('the last run has no known status') : known(ENDED_BAD.has(last.status));
+    let despite = firstUnknown([deliveryState, lastRunFailed]) ?? known(deliveryState.value === 'merged' && lastRunFailed.value);
+    if (isKnown(deliveryState) && deliveryState.value !== 'merged') despite = known(false);
+    let band = unknown('delivery state or last run status is unmeasured');
+    if (isKnown(deliveryState)) {
+        const state = deliveryState.value;
+        if (state === 'merged' && isKnown(lastRunFailed)) band = bandOf(lastRunFailed.value ? 2 : 1);
+        else if (state === 'open') band = bandOf(3);
+        else if (state === 'closed') band = bandOf(4);
+    }
+    return dimension('outcome', { deliveryState, lastRunFailed, deliveredDespiteFailedLastRun: despite, ...judged('outcome') }, band);
+}
+
+/** A run after the first is rework unless it recovers from infrastructure loss or retries a gate with no new commit. */
+function classifyRuns(runs) {
+    return runs.slice(1).map((run, i) => {
+        const prev = runs[i];
+        if (prev.failure.class === CLASS_INFRA) return { run, kind: 'infrastructure_recovery' };
+        if (prev.failure.class === CLASS_GATE) {
+            if (!isKnown(run.newCommit)) return { run, kind: 'unknown' };
+            return { run, kind: run.newCommit.value ? 'rework' : 'gate_retry' };
+        }
+        return { run, kind: 'rework' };
+    });
+}
+
+function autonomy(doc) {
+    const classified = classifyRuns(doc.runs);
+    const unclassified = classified.filter((c) => c.kind === 'unknown');
+    const rework = classified.filter((c) => c.kind === 'rework');
+    const byHuman = rework.filter((c) => c.run.actor === ACTOR_HUMAN).length;
+    const unattributed = rework.filter((c) => !ACTOR_AUTOMATION.has(c.run.actor) && c.run.actor !== ACTOR_HUMAN).length;
+    const reworkRuns = unclassified.length
+        ? unknown('a run after a gate failure has no recorded commit, so it cannot be told from a gate retry', {
+              lowerBound: rework.length,
+          })
+        : known({ count: rework.length, byHuman, unattributed });
+    const kindCount = (kind) => (unclassified.length ? unknown('a run after a gate failure has no recorded commit') : known(classified.filter((c) => c.kind === kind).length));
+    let band = unknown(reworkRuns.reason ?? 'rework is unmeasured');
+    if (isKnown(reworkRuns)) band = bandOf(lowerBand(reworkRuns.value.count, [0, 1, 3]));
+    return dimension(
+        'autonomy',
+        {
+            reworkRuns,
+            infrastructureRecoveries: kindCount('infrastructure_recovery'),
+            gateRetriesWithoutCommit: kindCount('gate_retry'),
+            clarifications: known(doc.questions.length),
+            humanTouchMs: unknown('the evidence carries no human active time'),
+            ...judged('autonomy'),
+        },
+        band
+    );
+}
+
+function sumMeasured(measures, reason) {
+    const bad = firstUnknown(measures);
+    if (bad) {
+        const part = measures.filter(isKnown).reduce((t, m) => t + m.value, 0);
+        return unknown(bad.reason ?? reason, { lowerBoundMs: part });
+    }
+    return known(measures.reduce((t, m) => t + m.value, 0));
+}
+
+function efficiency(doc) {
+    const { cost } = doc;
+    const bound = isKnown(cost.gateMsLowerBound) ? cost.gateMsLowerBound.value.ms : null;
+    const gateMs = isKnown(cost.gateMs)
+        ? cost.gateMs
+        : unknown(cost.gateMs.reason, bound === null ? {} : { lowerBoundMs: bound });
+    const diff = (a, b, reason) => {
+        const bad = firstUnknown([a, b]);
+        return bad ? unknown(bad.reason ?? reason) : known(Math.max(0, a.value - b.value));
+    };
+    const agentAndSetupMs = diff(cost.wallClockMs, gateMs, 'gate time or wall clock is unmeasured');
+    const agentMs = isKnown(agentAndSetupMs) && isKnown(cost.setupMs)
+        ? known(Math.max(0, agentAndSetupMs.value - cost.setupMs.value))
+        : unknown(isKnown(agentAndSetupMs) ? cost.setupMs.reason : agentAndSetupMs.reason);
+    const gateShare =
+        isKnown(gateMs) && isKnown(cost.wallClockMs) && cost.wallClockMs.value > 0
+            ? known(gateMs.value / cost.wallClockMs.value)
+            : unknown(isKnown(gateMs) ? 'wall clock is unmeasured or zero' : gateMs.reason);
+    const gates = isKnown(doc.gates) ? doc.gates.value : null;
+    const gateTimeouts = gates
+        ? countBy(gates.filter((g) => !g.reused && !GATE_NOT_RUN.has(g.status)), (g) => (isKnown(g.timedOut) ? g.timedOut.value : null), 'a gate has no recorded timeout fact')
+        : unknown(doc.gates.reason);
+    const waitingMs = sumMeasured(doc.questions.map((q) => q.waitMs), 'a question has no recorded wait');
+    const waits = doc.questions.map((q) => q.waitMs).filter(isKnown);
+    const longestWaitMs = known(waits.reduce((t, m) => Math.max(t, m.value), 0));
+    const tokens = isKnown(cost.tokens)
+        ? known({ ...cost.tokens.value, allTokens: Object.values(cost.tokens.value).reduce((t, n) => t + n, 0) })
+        : unknown(cost.tokens.reason);
+    const band = isKnown(agentAndSetupMs) ? bandOf(lowerBand(agentAndSetupMs.value, SPEC.dimensions.efficiency.bandThresholdsMs)) : unknown(agentAndSetupMs.reason);
+    return dimension(
+        'efficiency',
+        {
+            wallClockMs: cost.wallClockMs,
+            gateMs,
+            agentAndSetupMs,
+            agentMs,
+            gateShare,
+            gateTimeouts,
+            waitingMs,
+            longestWaitMs,
+            agentTurns: cost.agentTurns,
+            tokens,
+            costUsd: unknown('the evidence carries no dollar cost'),
+            ...judged('efficiency'),
+        },
+        band
+    );
+}
+
+function discipline(doc) {
+    const none = (reason) => ({ gatesRan: unknown(reason), gatesFailed: unknown(reason), finalGatesGreen: unknown(reason) });
+    let gateUse = none(doc.gates.reason ?? 'no gate events');
+    if (isKnown(doc.gates)) {
+        const ran = doc.gates.value.filter((g) => !g.reused && !GATE_NOT_RUN.has(g.status));
+        const last = new Map();
+        for (const g of ran) last.set(g.name, g);
+        gateUse = {
+            gatesRan: known(ran.length),
+            gatesFailed: known(ran.filter((g) => g.status === 'failed').length),
+            finalGatesGreen: ran.length ? known([...last.values()].every((g) => g.status === 'passed')) : unknown('no gate ran'),
+        };
+    }
+    return dimension('discipline', { ...gateUse, ...judged('discipline') }, judgeBand());
+}
+
+function inputReadiness() {
+    return dimension('inputReadiness', { planningMs: unknown('the evidence carries no planning time'), ...judged('inputReadiness') }, judgeBand());
+}
+
+/** The v1 rubric counts, beside the vector so the baseline stays comparable. Never a score. */
+function v1Counts(doc) {
+    const runs = doc.runs;
+    const b1 = known(runs.filter((r) => r.kind === 'follow_up').length);
+    const b2 = countBy(
+        runs,
+        (r) => {
+            if (r.status === 'unknown') return null;
+            if (!B2_STATUS.has(r.status)) return false;
+            return r.failure.class === CLASS_UNMEASURED ? null : r.failure.class !== CLASS_INFRA;
+        },
+        'a run has no known status or failure class'
+    );
+    const b3 = known(doc.questions.filter((q) => isKnown(q.answeredBy) && q.answeredBy.value === ACTOR_HUMAN).length);
+    const b4 = doc.cost.wallClockMs;
+    return { B1: b1, B2: b2, B3: b3, B4Ms: b4, B4Exceeded: isKnown(b4) ? known(b4.value > B4_THRESHOLD_MS) : unknown(b4.reason) };
+}
+
+export function score(doc) {
+    return {
+        specVersion: SPEC.version,
+        source: doc.source,
+        dimensions: {
+            outcome: outcome(doc),
+            autonomy: autonomy(doc),
+            efficiency: efficiency(doc),
+            discipline: discipline(doc),
+            inputReadiness: inputReadiness(),
+        },
+        v1: v1Counts(doc),
+    };
+}
+
+/** The CLI as a function: argv after the script name in, exit code and output out. */
+export function main(argv) {
+    try {
+        if (argv.length !== 1) throw new Error('usage: node score.mjs <evidence.json>');
+        const doc = JSON.parse(readFileSync(argv[0], 'utf8'));
+        return { code: 0, stdout: `${JSON.stringify(score(doc), null, 4)}\n`, stderr: '' };
+    } catch (e) {
+        return { code: 2, stdout: '', stderr: `${e.message}\n` };
+    }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const r = main(process.argv.slice(2));
+    process.stdout.write(r.stdout);
+    process.stderr.write(r.stderr);
+    process.exit(r.code);
+}
