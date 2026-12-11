@@ -51,7 +51,9 @@ const blockedOf = (text) => {
 // retried past and recovered from is not evidence. A timeout, a 5xx or an unparseable error is none: an explicit auth
 // signal is required. The message is the provider's own sentence, capped; the board strips names before storing it.
 const AUTH_STATUS = /\bAPI Error:?\s*(401|403)\b/;
-const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key/i;
+const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key/i;
+// A 403 about a model outside the key's allowlist says nothing about the key itself.
+const MODEL_NOT_ALLOWED = /is not available for this API key/i;
 /** @param {string} text */
 const refusalMessage = (text) => {
     const json = text.slice(text.indexOf('{'));
@@ -71,7 +73,10 @@ const refusalMessage = (text) => {
 const authRefusalOf = (entry, text) => {
     if (entry.isApiErrorMessage !== true) return null;
     const status = AUTH_STATUS.exec(text);
-    if (status) return { status: Number(status[1]), message: refusalMessage(text) };
+    if (status) {
+        if (Number(status[1]) === 403 && MODEL_NOT_ALLOWED.test(text)) return null;
+        return { status: Number(status[1]), message: refusalMessage(text) };
+    }
     if (entry.error === 'authentication_failed' || INVALID_KEY.test(text)) {
         return { status: 401, message: refusalMessage(text) };
     }

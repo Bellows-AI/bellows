@@ -686,6 +686,24 @@ describe('claude-bridge provider auth refusal marker', () => {
         expect(markerLines(result.stderr)).toEqual(['FACTORY_PROVIDER_AUTH_REFUSED: 401 invalid x-api-key']);
     });
 
+    it('reads a LiteLLM authentication error without a status as a 401', async () => {
+        const result = await run({ env: resultOf({ is_error: true, result: 'Authentication Error, Key is blocked.' }) });
+
+        expect(markerLines(result.stderr)).toEqual(['FACTORY_PROVIDER_AUTH_REFUSED: 401 Authentication Error, Key is blocked.']);
+    });
+
+    it('prints nothing for a 403 that says the model is not available for the key', async () => {
+        const result = await run({
+            env: resultOf({
+                is_error: true,
+                api_error_status: 403,
+                result: 'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"The requested model is not available for this API key"}}',
+            }),
+        });
+
+        expect(markerLines(result.stderr)).toEqual([]);
+    });
+
     it('reads the status the CLI reports, and a 403', async () => {
         const result = await run({ env: resultOf({ is_error: true, api_error_status: 403, result: 'forbidden' }) });
 

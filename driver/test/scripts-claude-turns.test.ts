@@ -194,6 +194,23 @@ describe('the claude-code close-time provider auth refusal', () => {
         ).toEqual({ status: 401, message: 'invalid x-api-key' });
     });
 
+    it('reads a LiteLLM authentication error without a status as a 401 refusal', () => {
+        expect(refusalOf(error('Authentication Error, Key is blocked.'))).toEqual({
+            status: 401,
+            message: 'Authentication Error, Key is blocked.',
+        });
+    });
+
+    it('is none for a 403 that says the model is not available for the key', () => {
+        expect(
+            refusalOf(
+                error(
+                    'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"The requested model is not available for this API key"}}'
+                )
+            )
+        ).toBeNull();
+    });
+
     it('reads a 403 and the CLI invalid-key error as refusals', () => {
         expect(refusalOf(error('API Error: 403 forbidden for this key'))).toMatchObject({ status: 403 });
         expect(
