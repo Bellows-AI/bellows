@@ -1,7 +1,7 @@
-# Engineering loop dimensions v1
+# Engineering loop dimensions v2
 
 Five independent readings of one finished task, refining the v1 rubric (`../rubric.md`) rather than
-replacing it. `spec.v1.json` is the definition; `score.mjs` reads one evidence document
+replacing it. `spec.v2.json` is the definition; `score.mjs` reads one evidence document
 (`../evidence/schema.v1.json`) and never the raw board or transcript.
 
 ```
@@ -15,7 +15,7 @@ node validate.mjs <labels-dir> <score-output.json>...   # agreement with human l
 | autonomy | `runs`, `questions`, `interruptions`, `events` | B1, B2, B3 | rework runs, clarifications apart, human touch (unmeasured); context: `interruptRate`, `stopReasons`, `longestUnattendedMs` | intervention kind, safe escalation (positive) |
 | efficiency | `cost`, `gates`, `questions` | B4 | gate vs agent vs waiting, turns, tokens | wait avoidable |
 | discipline | `gates`, `trace` | observations | gates ran, failed, final green; context: `recoveryAttempts`, `repeatedFailureStreak`, `testsRanAfterLastEdit`, `testFilesEditedAfterFailure` | verification quality, scope adherence, test-first; context: `planFidelity` |
-| inputReadiness | task | flag `planning` | planning time (unmeasured) | spec clarity, complexity (a stratum) |
+| inputReadiness | task | flag `planning` | planning time (unmeasured) | spec clarity, complexity (a stratum: estimated human time, `<15m`, `15-60m`, `1-4h`, `>4h`) |
 
 ## Invariants
 
@@ -32,5 +32,5 @@ node validate.mjs <labels-dir> <score-output.json>...   # agreement with human l
 - Complexity is a stratum to compare within, never a score.
 - A judge writes its band as `{state:"measured", value, basis:"judge"}` into the output; `validate.mjs` compares it.
 - Labels: `{task, labeler, bands}` per task, one band or `"unmeasured"` per dimension; real labels stay private.
-- Versioned: `spec.v1.json` `version`; a change to a scale or rule is a new version.
+- Versioned: `spec.v2.json` `version`, printed by `score.mjs` as `specVersion` so results of two versions are told apart; a change to a scale or rule is a new version. v2: the `complexity-stratum` scale is an estimated human-time bucket (was S/M/L/XL), so `inputReadiness` is version 2; the other four dimensions are unchanged at 1.
 - Code: `score.mjs`, `validate.mjs`. Test: `core/test/evaluate-task-dimensions.test.ts`.

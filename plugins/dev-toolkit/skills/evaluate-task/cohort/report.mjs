@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // Cohort report over v1 evidence documents. Deterministic: no clock, no network, stable order.
-// Usage: node report.mjs <evidence-dir> [--manifest f] [--defects f] [--format md|json] [--min-n N]
+// Usage: node report.mjs <evidence-dir> [--manifest f] [--defects f] [--format md|json] [--min-n N] [--by executor|model|skill-version]
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const DEFS = JSON.parse(readFileSync(new URL('./metrics.v1.json', import.meta.url), 'utf8'));
+const PRICES = JSON.parse(readFileSync(new URL('../cost/prices.v1.json', import.meta.url), 'utf8'));
 const DAY = 86400000;
+const UNKNOWN = 'unknown';
+const VARIANT_KEYS = { executor: 'executor', model: 'model', 'skill-version': 'skillVersion' };
 const OVERALL = 'overall';
-const STRATUM_DEFAULTS = { complexity: 'unassigned', executor: 'unassigned', kind: 'code' };
+const STRATUM_DEFAULTS = { complexity: 'unassigned', humanTime: 'unassigned', executor: 'unassigned', kind: 'code' };
 const HUMAN_EVENTS = new Set(['stop', 'review_comment']);
 const REQUIRED = ['task', 'delivery', 'runs', 'events', 'questions', 'cost'];
 
@@ -120,6 +123,8 @@ export const analyse = (doc) => {
         wallClockMs: measured(doc.cost.wallClockMs),
         tokens: tokens === null ? null : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheCreation,
         mergedAt: measured(doc.delivery.mergedAt),
+        usd: measured(doc.cost.usd),
+        variant: Object.fromEntries(Object.values(VARIANT_KEYS).map((k) => [k, measured(doc.variant?.[k]) ?? UNKNOWN])),
     };
 };
 
@@ -174,6 +179,13 @@ const ratio = (pairs, unmeasured, minN, boot) => {
     };
 };
 
+/** Measured cost over every delivery: a floor on cost per delivered task when some cost is unmeasured. */
+const costFloor = (known, field) => {
+    const delivered = known.filter((t) => t.facts.delivered).length;
+    const measuredCost = known.filter((t) => t.facts[field] !== null);
+    return delivered === 0 || measuredCost.length === 0 ? null : r4(measuredCost.reduce((a, t) => a + t.facts[field], 0) / delivered);
+};
+
 const unmeasuredMetric = (inScope, reason) => ({
     status: 'unmeasured',
     n: 0,
@@ -217,8 +229,21 @@ const stratumMetrics = (tasks, ctx) => {
     const deliveredTasks = tasks.filter((t) => t.facts.delivered);
     const reworkable = deliveredTasks.filter((t) => t.facts.corrections !== null);
     const costOf = (field) => {
-        const usable = tasks.filter((t) => t.facts.delivered !== null && t.facts[field] !== null);
-        return ratio(usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered })), inScope - usable.length, minN, boot);
+        const known = tasks.filter((t) => t.facts.delivered !== null);
+        const usable = known.filter((t) => t.facts[field] !== null);
+        const pairs = usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered }));
+        // Complete means every in-scope task, whatever its delivery, has the cost measured.
+        if (tasks.every((t) => t.facts[field] !== null)) return ratio(pairs, inScope - usable.length, minN, boot);
+        // A task with unmeasured cost may have cost anything: no value, only a labelled floor.
+        return {
+            status: 'unmeasured',
+            n: usable.length,
+            unmeasured: inScope - usable.length,
+            delivered: pairs.filter((p) => p.delivered).length,
+            value: null,
+            interval: null,
+            lowerBound: costFloor(known, field),
+        };
     };
     const autonomous = tasks.map((t) => ({ v: t.facts.autonomous }));
     const measuredAuto = tasks.filter((t) => t.facts.autonomous !== null);
@@ -266,7 +291,72 @@ const stratumMetrics = (tasks, ctx) => {
     return metrics;
 };
 
-export const buildReport = ({ docs, manifest = {}, defects = null, minN }) => {
+/** Per human-time bucket, the autonomous delivery rate; the horizon is the largest bucket at 50% or more. */
+const autonomyHorizon = (tasks, minN) => {
+    const buckets = DEFS.humanTimeBuckets.map((bucket) => {
+        const inBucket = tasks.filter((t) => t.bucket === bucket);
+        const known = inBucket.filter((t) => t.facts.autonomous !== null);
+        const k = known.filter((t) => t.facts.autonomous).length;
+        const st = status(known.length, inBucket.length - known.length, minN);
+        const ok = st === 'ok';
+        return {
+            bucket,
+            status: st,
+            n: known.length,
+            unmeasured: inBucket.length - known.length,
+            autonomous: k,
+            rate: ok ? r4(k / known.length) : null,
+            interval: ok ? wilson(k, known.length) : null,
+        };
+    });
+    const unbucketed = tasks.filter((t) => t.bucket === null).length;
+    const reaching = buckets.filter((b) => b.rate !== null && b.rate >= DEFS.defaults.horizonRate);
+    const sized = buckets.some((b) => b.status === 'ok');
+    const bucketed = buckets.some((b) => b.n + b.unmeasured > 0);
+    let st = 'ok';
+    if (!bucketed) st = 'unmeasured';
+    else if (!sized) st = 'cohort_too_small';
+    else if (reaching.length === 0) st = 'none_reach';
+    return { status: st, horizon: reaching.length ? reaching[reaching.length - 1].bucket : null, minRate: DEFS.defaults.horizonRate, unbucketed, buckets };
+};
+
+const dominates = (a, b) =>
+    a.deliveryRate >= b.deliveryRate && a.usdPerDelivered <= b.usdPerDelivered && (a.deliveryRate > b.deliveryRate || a.usdPerDelivered < b.usdPerDelivered);
+
+/** Delivery rate and dollars per delivered task for each variant; Pareto membership only, never a rank. */
+const variantRows = (tasks, by, minN) => {
+    const field = VARIANT_KEYS[by];
+    const keys = [...new Set(tasks.map((t) => t.facts.variant[field]))].sort();
+    const rows = keys.map((key) => {
+        const mine = tasks.filter((t) => t.facts.variant[field] === key);
+        const known = mine.filter((t) => t.facts.delivered !== null);
+        const delivered = known.filter((t) => t.facts.delivered).length;
+        const st = status(known.length, mine.length - known.length, minN);
+        const usable = known.filter((t) => t.facts.usd !== null);
+        const usableDelivered = usable.filter((t) => t.facts.delivered).length;
+        const complete = mine.every((t) => t.facts.usd !== null);
+        let usdStatus = complete ? status(usable.length, mine.length - usable.length, minN) : 'unmeasured';
+        if (usdStatus === 'ok' && usableDelivered === 0) usdStatus = 'no_delivered';
+        return {
+            key,
+            n: mine.length,
+            status: st,
+            delivered,
+            deliveryRate: st === 'ok' ? r4(delivered / known.length) : null,
+            usdStatus,
+            usdMeasured: usable.length,
+            usdUnmeasured: mine.filter((t) => t.facts.usd === null).length,
+            usdPerDelivered: usdStatus === 'ok' ? r4(usable.reduce((a, t) => a + t.facts.usd, 0) / usableDelivered) : null,
+            usdLowerBoundPerDelivered: complete ? null : costFloor(known, 'usd'),
+            pareto: null,
+        };
+    });
+    const comparable = rows.filter((r) => r.status === 'ok' && r.usdStatus === 'ok');
+    for (const r of comparable) r.pareto = !comparable.some((o) => o !== r && dominates(o, r));
+    return rows;
+};
+
+export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: variantBy = null }) => {
     const min = minN ?? manifest.minN ?? DEFS.defaults.minN;
     const boot = DEFS.defaults.bootstrap;
     const window = manifest.window ?? null;
@@ -318,7 +408,8 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN }) => {
                 ? `kind_${kind}`
                 : null;
         const stratum = strataKeys.map((k) => (k === 'kind' ? kind : (m[k] ?? STRATUM_DEFAULTS[k] ?? 'unassigned'))).join(' / ');
-        tasks.push({ key, stratum, reason, windowAt: at, facts: analyse(doc) });
+        const bucket = DEFS.humanTimeBuckets.includes(m.humanTime) ? m.humanTime : null;
+        tasks.push({ key, stratum, bucket, reason, windowAt: at, facts: analyse(doc) });
     }
     c.inCohort = tasks.length;
     c.excluded = sortedObject(tasks.reduce((o, t) => (t.reason ? (bump(o, t.reason), o) : o), {}));
@@ -342,6 +433,11 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN }) => {
             metrics,
         };
     });
+    const priceSeen = {};
+    for (const { doc } of docs) {
+        const t = valid(doc) ? measured(doc.cost.usd) : null;
+        if (doc && t !== null) bump(priceSeen, String(doc.cost.usd.priceTable?.version ?? UNKNOWN));
+    }
     return {
         reportVersion: 1,
         metricsVersion: DEFS.metricsVersion,
@@ -352,12 +448,24 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN }) => {
         versions: { schema: sortedObject(schema), rubric: sortedObject(rubric) },
         cohort: c,
         strata: rows,
+        autonomyHorizon: autonomyHorizon(scoped, min),
+        ...(variantBy === null
+            ? {}
+            : {
+                  variants: {
+                      by: variantBy,
+                      priceTable: { version: PRICES.version, date: PRICES.date },
+                      documentPriceTables: sortedObject(priceSeen),
+                      rows: variantRows(scoped, variantBy, min),
+                  },
+              }),
     };
 };
 
 const fmt = (x) => (x === null ? '–' : String(x));
 const estimate = (id, m) => {
     if (m.value !== null && m.value !== undefined) return fmt(m.value);
+    if (m.lowerBound !== undefined && m.lowerBound !== null) return `≥ ${m.lowerBound} (lower bound)`;
     if (m.mean !== undefined && m.mean !== null) return `mean ${m.mean}, median ${m.median}`;
     return '–';
 };
@@ -376,6 +484,15 @@ export const renderMarkdown = (r) => {
     out.push('## Cohort', '');
     out.push(`Documents ${c.documents}: rejected ${c.rejected}, duplicates ${c.duplicates}, outside window ${c.outsideWindow}, no window stamp ${c.unwindowed}, rubric mismatch ${c.rubricExcluded}, in cohort ${c.inCohort}, in scope ${c.inScope}.`);
     out.push(`Excluded from code-delivery metrics: ${Object.entries(c.excluded).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`, '');
+    const h = r.autonomyHorizon;
+    out.push('## Autonomy horizon', '');
+    out.push(`Largest estimated human-time bucket whose autonomous delivery rate is at least ${h.minRate}: ${h.horizon ?? 'none'} (${h.status}). Tasks without a bucket: ${h.unbucketed}.`, '');
+    out.push('| Bucket | n | Unmeasured | Autonomous | Rate | 95% interval | Status |', '| --- | --- | --- | --- | --- | --- | --- |');
+    for (const b of h.buckets) {
+        const note = b.status === 'n_below_min' ? `cohort too small (n below ${r.minN})` : b.status;
+        out.push(`| ${b.bucket} | ${b.n} | ${b.unmeasured} | ${b.autonomous} | ${fmt(b.rate)} | ${b.interval ? `[${b.interval[0]}, ${b.interval[1]}]` : '–'} | ${note} |`);
+    }
+    out.push('');
     for (const s of r.strata) {
         out.push(`## ${s.key}`, '');
         out.push(`In scope ${s.cohort.inScope} of ${s.cohort.total}${s.smallN ? ` (n below ${r.minN}: flagged)` : ''}. Excluded: ${Object.entries(s.cohort.excluded).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`, '');
@@ -385,24 +502,37 @@ export const renderMarkdown = (r) => {
         }
         out.push('');
     }
+    if (r.variants) {
+        const v = r.variants;
+        out.push(`## Variants by ${v.by}`, '');
+        out.push(`Price table v${v.priceTable.version}, dated ${v.priceTable.date}; documents priced with: ${Object.entries(v.documentPriceTables).map(([k, n]) => `v${k} (${n})`).join(', ') || 'none'}. A model missing from the table is unmeasured, never zero.`);
+        out.push('Pareto: yes when no other variant has a delivery rate at least as high and a cost per delivered task at least as low; – when not comparable. Variants are not ranked.', '');
+        out.push('| Variant | n | Delivered | Delivery rate | USD per delivered | Priced tasks | Pareto |', '| --- | --- | --- | --- | --- | --- | --- |');
+        for (const x of v.rows) {
+            const pareto = x.pareto === null ? '–' : x.pareto ? 'yes' : 'no';
+            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${x.usdPerDelivered === null && x.usdLowerBoundPerDelivered !== null ? `≥ ${x.usdLowerBoundPerDelivered} (lower bound)` : fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
+        }
+        out.push('');
+    }
     return `${out.join('\n').trimEnd()}\n`;
 };
 
-const USAGE = 'usage: report.mjs <evidence-dir> [--manifest file] [--defects file] [--format md|json] [--min-n N]';
+const USAGE = 'usage: report.mjs <evidence-dir> [--manifest file] [--defects file] [--format md|json] [--min-n N] [--by executor|model|skill-version]';
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 export const main = (argv) => {
-    const args = { dir: null, manifest: null, defects: null, format: 'md', minN: undefined };
+    const args = { dir: null, manifest: null, defects: null, format: 'md', minN: undefined, by: null };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--manifest') args.manifest = argv[++i];
         else if (a === '--defects') args.defects = argv[++i];
         else if (a === '--format') args.format = argv[++i];
+        else if (a === '--by') args.by = argv[++i];
         else if (a === '--min-n') args.minN = Number(argv[++i]);
         else if (args.dir === null && !a.startsWith('--')) args.dir = a;
         else return { code: 2, stdout: '', stderr: `${USAGE}\n` };
     }
-    if (args.dir === null || !['md', 'json'].includes(args.format) || (args.minN !== undefined && !(args.minN >= 1))) {
+    if (args.dir === null || !['md', 'json'].includes(args.format) || (args.by !== null && !(args.by in VARIANT_KEYS)) || (args.minN !== undefined && !(args.minN >= 1))) {
         return { code: 2, stdout: '', stderr: `${USAGE}\n` };
     }
     try {
@@ -411,6 +541,7 @@ export const main = (argv) => {
             manifest: args.manifest ? readJson(args.manifest) : {},
             defects: args.defects ? readJson(args.defects) : null,
             minN: args.minN,
+            by: args.by,
         });
         const stdout = args.format === 'json' ? `${JSON.stringify(report, null, 2)}\n` : renderMarkdown(report);
         return { code: 0, stdout, stderr: '' };

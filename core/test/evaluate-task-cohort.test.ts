@@ -145,12 +145,12 @@ describe('metric denominators', () => {
         expect(m(build(), 'overall', 'rework')).toMatchObject({ n: 11, mean: 0.3636, median: 0 });
     });
 
-    it('cost per delivered task counts failed and abandoned tasks; an unmeasured cost is left out', () => {
+    it('cost per delivered task counts failed and abandoned tasks; one unmeasured cost makes it a lower bound, never a value', () => {
         const small = m(build(), 'small', 'cost_per_delivered_wall_clock_ms');
-        // measured wall clock of the 8 small tasks (t04 has none): 30+40+120+200+90+150+60+45 min over 6 delivered
-        expect(small).toMatchObject({ n: 8, unmeasured: 1, delivered: 6 });
-        expect(small.value).toBe(((30 + 40 + 120 + 200 + 90 + 150 + 60 + 45) * 60000) / 6);
-        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ unmeasured: 1 });
+        // measured wall clock of the 8 small tasks (t04 has none): 30+40+120+200+90+150+60+45 min; 7 delivered in all
+        expect(small).toMatchObject({ status: 'unmeasured', n: 8, unmeasured: 1, value: null, interval: null });
+        expect(small.lowerBound).toBeCloseTo(((30 + 40 + 120 + 200 + 90 + 150 + 60 + 45) * 60000) / 7, 3);
+        expect(m(build(), 'small', 'cost_per_delivered_tokens')).toMatchObject({ status: 'unmeasured', value: null });
     });
 
     it('escaped defects, human touch time and delivered per engineering hour are unmeasured without a source', () => {
@@ -183,6 +183,217 @@ describe('metric denominators', () => {
     });
 });
 
+/** Minimal synthetic evidence documents: just the fields the report reads. */
+const unm = { state: 'unmeasured', reason: 'synthetic' };
+const meas = (value: unknown) => ({ state: 'measured', value });
+type Spec = {
+    id: string;
+    bucket?: string;
+    merged?: boolean;
+    human?: boolean;
+    usd?: number | null;
+    model?: string;
+    /** Wall clock and tokens: a number is measured, absent is unmeasured. */
+    wall?: number;
+    tokens?: number;
+    /** The pull request state is unmeasured, so whether it delivered is unknown. */
+    unknownDelivery?: boolean;
+};
+const synth = (s: Spec) => ({
+    schemaVersion: 1,
+    source: { kind: 'board', id: s.id },
+    task: { startedAt: meas('2030-01-02T00:00:00.000Z'), endedAt: meas('2030-01-03T00:00:00.000Z'), evidence: [] },
+    delivery: { prState: s.unknownDelivery ? unm : meas(s.merged === false ? 'closed' : 'merged'), mergedAt: unm },
+    runs: [
+        {
+            index: 0,
+            kind: 'first',
+            actor: s.human ? 'human' : 'automation',
+            failure: { class: 'none' },
+            newCommit: unm,
+        },
+        ...(s.human
+            ? [{ index: 1, kind: 'follow_up', actor: 'human', failure: { class: 'none' }, newCommit: unm }]
+            : []),
+    ],
+    events: [],
+    questions: [],
+    variant: s.model
+        ? { executor: meas('exec-a'), model: meas(s.model), skillVersion: unm }
+        : { executor: unm, model: unm, skillVersion: unm },
+    cost: {
+        wallClockMs: s.wall === undefined ? unm : meas(s.wall),
+        tokens: s.tokens === undefined ? unm : meas({ input: s.tokens, output: 0, cacheRead: 0, cacheCreation: 0 }),
+        usd:
+            s.usd === null || s.usd === undefined
+                ? unm
+                : { state: 'measured', value: s.usd, priceTable: { version: 1 } },
+    },
+});
+const cohort = (specs: Spec[], extra: Record<string, unknown> = {}) => {
+    const docs = specs.map((s) => ({ file: `${s.id}.json`, doc: synth(s) }));
+    const tasks = Object.fromEntries(specs.map((s) => [s.id, { humanTime: s.bucket }]));
+    return lib.buildReport({
+        docs,
+        manifest: { strata: ['humanTime'], tasks, ...extra },
+        minN: 3,
+    }) as Report;
+};
+const many = (bucket: string, delivered: number, total: number, prefix: string): Spec[] =>
+    Array.from({ length: total }, (_, i) => ({ id: `${prefix}${i}`, bucket, human: i >= delivered }));
+
+describe('autonomy horizon', () => {
+    it('is the largest human-time bucket whose autonomous delivery rate is at least 50%', () => {
+        const r = cohort([
+            ...many('<15m', 3, 3, 'a'),
+            ...many('15-60m', 2, 3, 'b'),
+            ...many('1-4h', 1, 3, 'c'),
+            ...many('>4h', 0, 3, 'd'),
+        ]);
+        expect(r.autonomyHorizon.status).toBe('ok');
+        expect(r.autonomyHorizon.horizon).toBe('15-60m');
+        expect(r.autonomyHorizon.buckets.map((b: Estimate) => [b.bucket, b.n, b.autonomous, b.status])).toEqual([
+            ['<15m', 3, 3, 'ok'],
+            ['15-60m', 3, 2, 'ok'],
+            ['1-4h', 3, 1, 'ok'],
+            ['>4h', 3, 0, 'ok'],
+        ]);
+    });
+
+    it('a bucket below the minimum cohort size gives no horizon, and the report says so', () => {
+        const r = cohort([...many('<15m', 3, 3, 'a'), ...many('15-60m', 2, 2, 'b')]);
+        const h = r.autonomyHorizon;
+        expect(h.horizon).toBe('<15m');
+        expect(h.buckets[1]).toMatchObject({ bucket: '15-60m', status: 'n_below_min', rate: null });
+        expect(lib.renderMarkdown(r)).toContain('cohort too small');
+        const none = cohort(many('1-4h', 2, 2, 'c'));
+        expect(none.autonomyHorizon).toMatchObject({ status: 'cohort_too_small', horizon: null });
+    });
+
+    it('no bucket reaching 50% gives no horizon; unbucketed tasks are unmeasured, never a bucket', () => {
+        expect(cohort(many('<15m', 1, 3, 'a')).autonomyHorizon).toMatchObject({ status: 'none_reach', horizon: null });
+        const r = cohort([{ id: 'x1' }, { id: 'x2' }]);
+        expect(r.autonomyHorizon).toMatchObject({ status: 'unmeasured', horizon: null, unbucketed: 2 });
+    });
+
+    it('is the fixture cohort too: no bucket recorded means unmeasured', () => {
+        expect(build().autonomyHorizon.status).toBe('unmeasured');
+    });
+});
+
+describe('cost aggregates: completeness is decided over every in-scope task', () => {
+    // five delivered tasks with measured cost, one whose delivery and cost are both unmeasured
+    const six = (): Spec[] => [
+        ...Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, bucket: '<15m', wall: 60000, tokens: 100 })),
+        { id: 'x1', bucket: '<15m', unknownDelivery: true },
+    ];
+    it.each(['cost_per_delivered_wall_clock_ms', 'cost_per_delivered_tokens'])(
+        '%s is unmeasured with a lower bound, overall and per stratum',
+        (id) => {
+            const r = cohort(six());
+            for (const key of ['overall', '<15m']) {
+                const e = row(r, key).metrics[id] as Estimate;
+                expect(e, `${key} ${id}`).toMatchObject({ status: 'unmeasured', value: null, interval: null });
+                expect(e.lowerBound).not.toBeNull();
+            }
+        }
+    );
+});
+
+describe('variants', () => {
+    const specs: Spec[] = [
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1 })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, model: 'poor', usd: 5, merged: i === 0 })),
+    ];
+    const by = (specsIn: Spec[], key = 'model', minN = 3) =>
+        lib.buildReport({
+            docs: specsIn.map((s) => ({ file: `${s.id}.json`, doc: synth(s) })),
+            manifest: {},
+            minN,
+            by: key,
+        }) as Report;
+    const v = (r: Report, key: string) => r.variants.rows.find((x: Estimate) => x.key === key) as Estimate;
+
+    it('reports delivery rate and cost per delivered task, and marks only Pareto membership', () => {
+        const r = by(specs);
+        expect(r.variants.by).toBe('model');
+        expect(v(r, 'cheap')).toMatchObject({ n: 4, delivered: 4, deliveryRate: 1, usdPerDelivered: 1, pareto: true });
+        expect(v(r, 'strong')).toMatchObject({ usdPerDelivered: 4, pareto: false });
+        expect(v(r, 'poor')).toMatchObject({ deliveryRate: 0.25, usdPerDelivered: 20, pareto: false });
+        expect(JSON.stringify(r.variants)).not.toMatch(/rank|score|total/i);
+    });
+
+    it('keeps a better-but-dearer variant on the front', () => {
+        const r = by([
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1, merged: i < 2 })),
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
+        ]);
+        expect(v(r, 'cheap').pareto).toBe(true);
+        expect(v(r, 'strong').pareto).toBe(true);
+    });
+
+    it('a model missing from the price table gives unmeasured cost, never zero, and no Pareto verdict', () => {
+        const r = by([
+            ...specs,
+            ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, model: 'unpriced', usd: null })),
+        ]);
+        expect(v(r, 'unpriced')).toMatchObject({ n: 4, usdPerDelivered: null, usdStatus: 'unmeasured', pareto: null });
+        expect(v(r, 'cheap').pareto).toBe(true);
+    });
+
+    it('a variant with some unpriced tasks has no cost per delivery and no Pareto verdict, only a labelled lower bound', () => {
+        const r = by([
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'partial', usd: 1 })),
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, model: 'partial', usd: null, merged: false })),
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, model: 'full', usd: 2 })),
+        ]);
+        expect(v(r, 'partial')).toMatchObject({
+            usdStatus: 'unmeasured',
+            usdPerDelivered: null,
+            usdLowerBoundPerDelivered: 1,
+            usdUnmeasured: 5,
+            pareto: null,
+        });
+        // the fully priced variant is the only comparable one, and the partial one does not dominate it
+        expect(v(r, 'full')).toMatchObject({ usdPerDelivered: 2, usdLowerBoundPerDelivered: null, pareto: true });
+        expect(lib.renderMarkdown(r)).toMatch(/lower bound/);
+    });
+
+    it('an unpriced task of unknown delivery still makes the variant cost unmeasured, with no Pareto verdict', () => {
+        const r = by([
+            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'm', usd: 1 })),
+            { id: 'u1', model: 'm', usd: null, unknownDelivery: true },
+        ]);
+        expect(v(r, 'm')).toMatchObject({
+            n: 6,
+            usdStatus: 'unmeasured',
+            usdPerDelivered: null,
+            usdUnmeasured: 1,
+            pareto: null,
+        });
+        expect(v(r, 'm').usdLowerBoundPerDelivered).toBe(1);
+    });
+
+    it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {
+        const r = by([...specs, { id: 'k1' }, { id: 'k2' }]);
+        expect(v(r, 'unknown')).toMatchObject({ n: 2, status: 'n_below_min', deliveryRate: null, pareto: null });
+        expect(by(specs, 'executor').variants.rows.map((x: Estimate) => x.key)).toEqual(['exec-a']);
+        expect(by(specs, 'skill-version').variants.rows.map((x: Estimate) => x.key)).toEqual(['unknown']);
+    });
+
+    it('states the price table version it used', () => {
+        const r = by(specs);
+        expect(r.variants.priceTable).toMatchObject({ version: 1, date: expect.any(String) });
+        expect(lib.renderMarkdown(r)).toMatch(/Price table v1/);
+    });
+
+    it('main refuses an unknown --by key', () => {
+        expect(lib.main([EVIDENCE, '--by', 'person']).code).toBe(2);
+        expect(lib.main([EVIDENCE, '--by', 'model', '--format', 'json']).code).toBe(0);
+    });
+});
+
 describe('the report', () => {
     it('matches the expected JSON and Markdown', () => {
         const r = build();
@@ -209,7 +420,7 @@ describe('the report', () => {
     it('ships metrics.v1.json with every metric the report computes', () => {
         const defs = json(join(COHORT, 'metrics.v1.json'));
         const ids = defs.metrics.map((d: { id: string }) => d.id);
-        expect(ids).toEqual(Object.keys(row(build(), 'overall').metrics));
+        expect(ids).toEqual([...Object.keys(row(build(), 'overall').metrics), 'autonomy_horizon']);
         for (const d of defs.metrics) {
             for (const f of [
                 'numerator',

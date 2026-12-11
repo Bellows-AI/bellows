@@ -613,6 +613,16 @@
         }
       ]
     },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executor", "model", "skillVersion"],
+      "properties": {
+        "executor": { "$ref": "#/$defs/measured_string" },
+        "model": { "$ref": "#/$defs/measured_string" },
+        "skillVersion": { "$ref": "#/$defs/measured_string" }
+      }
+    },
     "cost": {
       "type": "object",
       "additionalProperties": false,
@@ -683,6 +693,26 @@
             {
               "$ref": "#/$defs/unmeasured"
             }
+          ]
+        },
+        "usd": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["state", "value", "priceTable"],
+              "additionalProperties": false,
+              "properties": {
+                "state": { "const": "measured" },
+                "value": { "type": "number", "minimum": 0 },
+                "priceTable": {
+                  "type": "object",
+                  "required": ["version", "date"],
+                  "additionalProperties": false,
+                  "properties": { "version": { "type": "integer", "minimum": 1 }, "date": { "type": "string" } }
+                }
+              }
+            },
+            { "$ref": "#/$defs/unmeasured" }
           ]
         },
         "gateMsLowerBound": {

@@ -1,5 +1,5 @@
 {
-    "version": 1,
+    "version": 2,
     "composite": false,
     "scale": "Band 1 (best) to 4 (worst), the v1 band direction; unmeasured and needs_judge are states, never bands.",
     "states": [
@@ -392,7 +392,7 @@
             }
         },
         "inputReadiness": {
-            "version": 1,
+            "version": 2,
             "summary": "How ready the task was when it started: spec clarity, planning time, complexity.",
             "scale": "Judged band 1-4 from spec clarity and planning time. Complexity is a stratum to compare within, not a score.",
             "missingness": "Planning time is not in the evidence. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
@@ -426,7 +426,7 @@
                         "diff"
                     ],
                     "protocol": "complexity-stratum",
-                    "note": "Size and difficulty, recorded as a stratum."
+                    "note": "Estimated human time, recorded as a bucket and used as a stratum."
                 }
             }
         }
@@ -498,12 +498,12 @@
             "answer": "band 1-4; 1 unambiguous with criteria, 4 missing intent."
         },
         "complexity-stratum": {
-            "question": "How large and hard was the change?",
+            "question": "How long would a person need to do this change by hand?",
             "inputs": [
                 "task text",
                 "diff"
             ],
-            "answer": "S | M | L | XL; compare tasks only within a stratum."
+            "answer": "the estimated human time to do the change by hand, as a bucket: <15m | 15-60m | 1-4h | >4h; compare tasks only within a bucket."
         },
         "dimension-band": {
             "question": "Given the sub-measures and the evidence, which band fits this dimension?",
