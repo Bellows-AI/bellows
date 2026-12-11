@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "not merged"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t09-r0"]
     },
     "runs": [
@@ -144,6 +148,13 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.mergedAt",
+            "delivery.mergedBy",
+            "delivery.outsideRunCommits",
+            "approvals",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
     }
 }

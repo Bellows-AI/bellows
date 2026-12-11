@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "investigate carries no pull request state (supply enrichment.pr)"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["thread"]
     },
     "runs": [
@@ -69,7 +73,7 @@
             },
             "newCommit": {
                 "state": "unmeasured",
-                "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+                "reason": "no commits supplied for the task (supply enrichment.commits)"
             },
             "evidence": ["run:run-b1"]
         },
@@ -107,7 +111,7 @@
             },
             "newCommit": {
                 "state": "unmeasured",
-                "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+                "reason": "no commits supplied for the task (supply enrichment.commits)"
             },
             "evidence": ["run:run-b2"]
         }
@@ -368,6 +372,7 @@
             "delivery.prState",
             "delivery.mergedAt",
             "delivery.mergedBy",
+            "delivery.outsideRunCommits",
             "runs[0].setupMs",
             "runs[0].newCommit",
             "runs[1].startedAt",

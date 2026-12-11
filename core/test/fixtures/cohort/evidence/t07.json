@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t07-r0"]
     },
     "runs": [
@@ -208,6 +212,12 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.outsideRunCommits",
+            "runs[0].newCommit",
+            "approvals",
+            "cost.gateMs",
+            "cost.gateMsLowerBound"
+        ]
     }
 }

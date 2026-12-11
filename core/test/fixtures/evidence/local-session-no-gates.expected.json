@@ -32,6 +32,10 @@
             "state": "unmeasured",
             "reason": "a local transcript carries no pull request state"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "a local transcript carries no pull request commits"
+        },
         "evidence": ["line:9"]
     },
     "runs": [
@@ -230,6 +234,7 @@
             "delivery.prState",
             "delivery.mergedAt",
             "delivery.mergedBy",
+            "delivery.outsideRunCommits",
             "runs[0].setupMs",
             "gates",
             "approvals",

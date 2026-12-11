@@ -76,6 +76,7 @@
         "prState",
         "mergedAt",
         "mergedBy",
+        "outsideRunCommits",
         "evidence"
       ],
       "properties": {
@@ -114,6 +115,9 @@
         },
         "mergedBy": {
           "$ref": "#/$defs/measured_actor"
+        },
+        "outsideRunCommits": {
+          "$ref": "#/$defs/measured_count"
         },
         "evidence": {
           "type": "array",

@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "unmeasured",
+            "reason": "no commits supplied for the task (supply enrichment.commits)"
+        },
         "evidence": ["run:t04-r0"]
     },
     "runs": [
@@ -324,6 +328,27 @@
         }
     },
     "completeness": {
-        "unmeasured": []
+        "unmeasured": [
+            "delivery.outsideRunCommits",
+            "gates.value[0].startedAt",
+            "gates.value[0].finishedAt",
+            "gates.value[0].durationMs",
+            "gates.value[0].timeoutMs",
+            "gates.value[0].timedOut",
+            "gates.value[0].failedTests",
+            "gates.value[0].durationLowerBoundMs",
+            "gates.value[1].startedAt",
+            "gates.value[1].finishedAt",
+            "gates.value[1].durationMs",
+            "gates.value[1].timeoutMs",
+            "gates.value[1].timedOut",
+            "gates.value[1].failedTests",
+            "gates.value[1].durationLowerBoundMs",
+            "approvals",
+            "cost.wallClockMs",
+            "cost.gateMs",
+            "cost.tokens",
+            "cost.gateMsLowerBound"
+        ]
     }
 }

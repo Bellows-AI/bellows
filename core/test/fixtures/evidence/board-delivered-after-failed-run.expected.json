@@ -32,6 +32,10 @@
             "state": "measured",
             "value": "human"
         },
+        "outsideRunCommits": {
+            "state": "measured",
+            "value": 0
+        },
         "evidence": ["run:run-a1"]
     },
     "runs": [

@@ -16,7 +16,8 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 | Delivery, apart from the last run | `delivery.prState`, `mergedAt`, `mergedBy` | `enrichment.pr` only | unmeasured |
 | Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
 | Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
-| New commit | `runs[].newCommit` | `enrichment.headShas` | `git commit` in Bash |
+| New commit | `runs[].newCommit` | `enrichment.commits`, each placed in the run whose `[startedAt, finishedAt]` holds it | `git commit` in Bash |
+| Commits no run made | `delivery.outsideRunCommits` (a count; evidence `enrichment:commit#i`) | `enrichment.commits` outside every run window | unmeasured |
 | Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
 | Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
 | Infra interruptions | `interruptions[]`: `at`, `kind`, `durationMs` | `interruptions` (instant only) | API-error entries |
@@ -30,7 +31,8 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - A fact the source does not carry is `{"state":"unmeasured","reason":…}`, never 0.
 - Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
 - Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
-- `enrichment` (`headShas`, `pr`) is optional input beside the investigate JSON; `investigate` does not print it.
+- `enrichment` (`pr`, `commits`) is optional input beside the investigate JSON; `investigate` does not print it, `enrich.mjs` writes it.
+- `newCommit` is unmeasured without `enrichment.commits` or when the run lacks a start or finish stamp; with commits known and none in the window it is measured `false`. `outsideRunCommits` is unmeasured when any run lacks a window.
 - Failure `gate`, for any `failureKind: gate` whatever its cause (`environment` included): only a grader with the diff can say whether the gate was the agent's; `cause` is kept. Infrastructure is `dead`, a platform kind, or a transport/environment cause on another kind.
 - A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
 - An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.

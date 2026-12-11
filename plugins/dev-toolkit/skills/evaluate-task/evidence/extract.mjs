@@ -8,6 +8,7 @@
 // same bytes. A fact the source does not carry is `{state: 'unmeasured', reason}`, never 0.
 // Exit: 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 const SCHEMA_VERSION = 1;
 const MEASURED = 'measured';
@@ -154,13 +155,24 @@ function gateFacts(run, runId, attemptOf) {
     });
 }
 
-function extractBoard(input) {
+// A run's `[startedAt, finishedAt]` in epoch ms, or null when either stamp is missing or unparseable.
+function windowOf(run) {
+    const from = Date.parse(text(run.startedAt) ?? '');
+    const to = Date.parse(text(run.finishedAt) ?? '');
+    return Number.isNaN(from) || Number.isNaN(to) ? null : { from, to };
+}
+const inWindow = (at, window) => {
+    const t = Date.parse(text(at) ?? '');
+    return !Number.isNaN(t) && t >= window.from && t <= window.to;
+};
+
+export function extractBoard(input) {
     const data = input?.data ?? input;
     if (!data || !Array.isArray(data.thread) || data.thread.length === 0) {
         throw new Error('no data.thread array in the investigate input');
     }
     const enrichment = input.enrichment ?? {};
-    const shaOf = (id) => text(enrichment.headShas?.[id]);
+    const commits = Array.isArray(enrichment.commits) ? enrichment.commits : null;
     const thread = [...data.thread].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
 
     const runs = [];
@@ -186,11 +198,10 @@ function extractBoard(input) {
             else if (ENDED_BAD.has(prev.status)) kind = 'retry';
             else kind = 'follow_up';
         }
-        const sha = shaOf(id);
-        const prevSha = prev ? shaOf(prev.id) : null;
-        let newCommit = unknown('no head commit recorded for the run (supply enrichment.headShas)');
-        if (index === 0 && sha) newCommit = known(true);
-        else if (index > 0 && sha && prevSha) newCommit = known(sha !== prevSha);
+        const window = windowOf(run);
+        let newCommit = unknown('no commits supplied for the task (supply enrichment.commits)');
+        if (commits && !window) newCommit = unknown('the run has no start or finish stamp to place a commit in');
+        else if (commits) newCommit = known(commits.some((c) => inWindow(c.at, window)));
         runs.push({
             id,
             index,
@@ -295,12 +306,24 @@ function extractBoard(input) {
     (pr?.reviewComments ?? []).forEach((c, i) => {
         events.push({ at: text(c.at), type: 'review_comment', actor: ACTOR[c.actor] ?? ACTOR.unknown, detail: {}, evidence: [`enrichment:pr/reviewComment#${i}`] });
     });
+    const windows = thread.map(windowOf);
+    const outside = [];
+    (commits ?? []).forEach((c, i) => {
+        if (!windows.some((w) => w && inWindow(c.at, w))) outside.push(i);
+    });
+    // A commit is only "outside every run" when every run has a window to be outside of.
+    const outsideRunCommits = !commits
+        ? unknown('no commits supplied for the task (supply enrichment.commits)')
+        : windows.every(Boolean)
+          ? known(outside.length)
+          : unknown('a run has no start or finish stamp, so a commit cannot be placed outside every run');
     const delivery = {
         prUrl: publication?.url ? known(publication.url) : unknown('the thread has no publication'),
         prState: pr?.state ? known(pr.state) : noState,
         mergedAt: pr?.mergedAt ? known(pr.mergedAt) : pr?.state ? unknown('the pull request is not merged') : noState,
         mergedBy: pr?.mergedAt ? known(ACTOR[pr.mergedBy] ?? ACTOR.unknown) : pr?.state ? unknown('the pull request is not merged') : noState,
-        evidence: publication ? [`run:${publication.id}`] : ['thread'],
+        outsideRunCommits,
+        evidence: [...(publication ? [`run:${publication.id}`] : ['thread']), ...(outsideRunCommits.state === MEASURED ? outside.map((i) => `enrichment:commit#${i}`) : [])],
     };
 
     // The approval a workflow wait recorded: it rides every member of the thread, read from the last one that has it.
@@ -360,7 +383,7 @@ const bodyOf = (entry) => {
     return blocksOf(entry).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 };
 
-function extractLocal(lines) {
+export function extractLocal(lines) {
     const all = [];
     lines.forEach((raw, i) => {
         if (raw.trim() === '') return;
@@ -503,6 +526,7 @@ function extractLocal(lines) {
             prState: noState,
             mergedAt: noState,
             mergedBy: noState,
+            outsideRunCommits: unknown('a local transcript carries no pull request commits'),
             evidence: link ? [`line:${link.line}`] : [run.evidence[0]],
         },
         runs: [run],
@@ -527,17 +551,23 @@ function extractLocal(lines) {
 
 // ------------------------------------------------------------------------------------------ cli
 
-const [mode, path] = process.argv.slice(2);
-if ((mode !== '--board' && mode !== '--local') || !path) {
-    console.error('usage: extract.mjs --board <investigate.json> | --local <session.jsonl>');
-    process.exit(2);
+export const main = (argv) => {
+    const [mode, path] = argv;
+    if ((mode !== '--board' && mode !== '--local') || !path) {
+        return { code: 2, stdout: '', stderr: 'usage: extract.mjs --board <investigate.json> | --local <session.jsonl>\n' };
+    }
+    try {
+        const raw = readFileSync(path, 'utf8');
+        const doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'));
+        return { code: 0, stdout: `${JSON.stringify(doc, null, 2)}\n`, stderr: '' };
+    } catch (error) {
+        return { code: 2, stdout: '', stderr: `extract.mjs: ${error.message}\n` };
+    }
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const { code, stdout, stderr } = main(process.argv.slice(2));
+    process.stdout.write(stdout);
+    process.stderr.write(stderr);
+    process.exitCode = code;
 }
-let doc;
-try {
-    const raw = readFileSync(path, 'utf8');
-    doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'));
-} catch (error) {
-    console.error(`extract.mjs: ${error.message}`);
-    process.exit(2);
-}
-process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
