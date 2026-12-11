@@ -179,11 +179,33 @@ const ratio = (pairs, unmeasured, minN, boot) => {
     };
 };
 
-/** Measured cost over every delivery: a floor on cost per delivered task when some cost is unmeasured. */
-const costFloor = (known, field) => {
-    const delivered = known.filter((t) => t.facts.delivered).length;
-    const measuredCost = known.filter((t) => t.facts[field] !== null);
-    return delivered === 0 || measuredCost.length === 0 ? null : r4(measuredCost.reduce((a, t) => a + t.facts[field], 0) / delivered);
+/**
+ * Cost per delivered task over every in-scope task: the numerator sums all of them, delivered or not. It is `ok`
+ * only when every task has a known delivery state and a measured cost; otherwise `unmeasured`, with a reason and
+ * bounds (the measured sum over all-unknowns-delivered, and over none-delivered when every cost is measured).
+ */
+const costPerDelivered = (tasks, field, minN, boot) => {
+    const unknownDelivery = tasks.filter((t) => t.facts.delivered === null).length;
+    const unmeasuredCost = tasks.filter((t) => t.facts[field] === null).length;
+    const both = tasks.filter((t) => t.facts.delivered !== null && t.facts[field] !== null);
+    const pairs = both.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered }));
+    if (unknownDelivery === 0 && unmeasuredCost === 0) return { ...ratio(pairs, 0, minN, boot), reason: null, lowerBound: null, upperBound: null };
+    const delivered = tasks.filter((t) => t.facts.delivered).length;
+    const sum = tasks.filter((t) => t.facts[field] !== null).reduce((a, t) => a + t.facts[field], 0);
+    const reasons = [];
+    if (unknownDelivery > 0) reasons.push(`${unknownDelivery} in-scope ${unknownDelivery === 1 ? 'task has' : 'tasks have'} unknown delivery, so the delivered count is unknown`);
+    if (unmeasuredCost > 0) reasons.push(`${unmeasuredCost} in-scope ${unmeasuredCost === 1 ? 'task has' : 'tasks have'} unmeasured cost`);
+    return {
+        status: 'unmeasured',
+        n: both.length,
+        unmeasured: tasks.length - both.length,
+        delivered,
+        value: null,
+        interval: null,
+        reason: reasons.join('; '),
+        lowerBound: delivered + unknownDelivery === 0 || unmeasuredCost === tasks.length ? null : r4(sum / (delivered + unknownDelivery)),
+        upperBound: unmeasuredCost === 0 && delivered > 0 ? r4(sum / delivered) : null,
+    };
 };
 
 const unmeasuredMetric = (inScope, reason) => ({
@@ -228,23 +250,7 @@ const stratumMetrics = (tasks, ctx) => {
     }));
     const deliveredTasks = tasks.filter((t) => t.facts.delivered);
     const reworkable = deliveredTasks.filter((t) => t.facts.corrections !== null);
-    const costOf = (field) => {
-        const known = tasks.filter((t) => t.facts.delivered !== null);
-        const usable = known.filter((t) => t.facts[field] !== null);
-        const pairs = usable.map((t) => ({ cost: t.facts[field], delivered: t.facts.delivered }));
-        // Complete means every in-scope task, whatever its delivery, has the cost measured.
-        if (tasks.every((t) => t.facts[field] !== null)) return ratio(pairs, inScope - usable.length, minN, boot);
-        // A task with unmeasured cost may have cost anything: no value, only a labelled floor.
-        return {
-            status: 'unmeasured',
-            n: usable.length,
-            unmeasured: inScope - usable.length,
-            delivered: pairs.filter((p) => p.delivered).length,
-            value: null,
-            interval: null,
-            lowerBound: costFloor(known, field),
-        };
-    };
+    const costOf = (field) => costPerDelivered(tasks, field, minN, boot);
     const autonomous = tasks.map((t) => ({ v: t.facts.autonomous }));
     const measuredAuto = tasks.filter((t) => t.facts.autonomous !== null);
     let throughput;
@@ -325,6 +331,7 @@ const dominates = (a, b) =>
 
 /** Delivery rate and dollars per delivered task for each variant; Pareto membership only, never a rank. */
 const variantRows = (tasks, by, minN) => {
+    const boot = DEFS.defaults.bootstrap;
     const field = VARIANT_KEYS[by];
     const keys = [...new Set(tasks.map((t) => t.facts.variant[field]))].sort();
     const rows = keys.map((key) => {
@@ -332,22 +339,20 @@ const variantRows = (tasks, by, minN) => {
         const known = mine.filter((t) => t.facts.delivered !== null);
         const delivered = known.filter((t) => t.facts.delivered).length;
         const st = status(known.length, mine.length - known.length, minN);
-        const usable = known.filter((t) => t.facts.usd !== null);
-        const usableDelivered = usable.filter((t) => t.facts.delivered).length;
-        const complete = mine.every((t) => t.facts.usd !== null);
-        let usdStatus = complete ? status(usable.length, mine.length - usable.length, minN) : 'unmeasured';
-        if (usdStatus === 'ok' && usableDelivered === 0) usdStatus = 'no_delivered';
+        const cost = costPerDelivered(mine, 'usd', minN, boot);
         return {
             key,
             n: mine.length,
             status: st,
             delivered,
             deliveryRate: st === 'ok' ? r4(delivered / known.length) : null,
-            usdStatus,
-            usdMeasured: usable.length,
+            usdStatus: cost.status,
+            usdMeasured: mine.filter((t) => t.facts.usd !== null).length,
             usdUnmeasured: mine.filter((t) => t.facts.usd === null).length,
-            usdPerDelivered: usdStatus === 'ok' ? r4(usable.reduce((a, t) => a + t.facts.usd, 0) / usableDelivered) : null,
-            usdLowerBoundPerDelivered: complete ? null : costFloor(known, 'usd'),
+            usdPerDelivered: cost.value,
+            usdLowerBoundPerDelivered: cost.lowerBound,
+            usdUpperBoundPerDelivered: cost.upperBound,
+            usdReason: cost.reason,
             pareto: null,
         };
     });
@@ -465,7 +470,7 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: var
 const fmt = (x) => (x === null ? '–' : String(x));
 const estimate = (id, m) => {
     if (m.value !== null && m.value !== undefined) return fmt(m.value);
-    if (m.lowerBound !== undefined && m.lowerBound !== null) return `≥ ${m.lowerBound} (lower bound)`;
+    if (m.lowerBound !== undefined && m.lowerBound !== null) return `between ${m.lowerBound} (lower bound) and ${m.upperBound ?? 'unbounded'}`;
     if (m.mean !== undefined && m.mean !== null) return `mean ${m.mean}, median ${m.median}`;
     return '–';
 };
@@ -510,7 +515,7 @@ export const renderMarkdown = (r) => {
         out.push('| Variant | n | Delivered | Delivery rate | USD per delivered | Priced tasks | Pareto |', '| --- | --- | --- | --- | --- | --- | --- |');
         for (const x of v.rows) {
             const pareto = x.pareto === null ? '–' : x.pareto ? 'yes' : 'no';
-            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${x.usdPerDelivered === null && x.usdLowerBoundPerDelivered !== null ? `≥ ${x.usdLowerBoundPerDelivered} (lower bound)` : fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
+            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${x.usdPerDelivered === null && x.usdLowerBoundPerDelivered !== null ? `between ${x.usdLowerBoundPerDelivered} (lower bound) and ${x.usdUpperBoundPerDelivered ?? 'unbounded'}` : fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
         }
         out.push('');
     }

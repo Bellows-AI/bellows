@@ -300,6 +300,55 @@ describe('cost aggregates: completeness is decided over every in-scope task', ()
     );
 });
 
+describe('cost aggregates: every in-scope task is summed, and unknown delivery makes the count unknown', () => {
+    // five delivered tasks costing 1 each, one task of unknown delivery costing 100
+    const specs = (): Spec[] => [
+        ...Array.from({ length: 5 }, (_, i) => ({
+            id: `d${i}`,
+            bucket: '<15m',
+            wall: 1,
+            tokens: 1,
+            usd: 1,
+            model: 'm',
+        })),
+        { id: 'x1', bucket: '<15m', wall: 100, tokens: 100, usd: 100, model: 'm', unknownDelivery: true },
+    ];
+    it.each(['cost_per_delivered_wall_clock_ms', 'cost_per_delivered_tokens'])(
+        '%s: unmeasured, names the unknown delivery, bounds the value, drops nothing',
+        (id) => {
+            const r = cohort(specs());
+            for (const key of ['overall', '<15m']) {
+                const e = row(r, key).metrics[id] as Estimate;
+                expect(e, `${key} ${id}`).toMatchObject({ status: 'unmeasured', value: null, interval: null });
+                expect(e.reason).toMatch(/1 .*unknown delivery/);
+                expect(e.lowerBound).toBeCloseTo(105 / 6, 4);
+                expect(e.upperBound).toBe(21);
+            }
+        }
+    );
+    it('dollars per variant: unmeasured, bounded, no Pareto verdict', () => {
+        const r = lib.buildReport({
+            docs: specs().map((s) => ({ file: `${s.id}.json`, doc: synth(s) })),
+            manifest: {},
+            minN: 3,
+            by: 'model',
+        }) as Report;
+        const x = r.variants.rows[0] as Estimate;
+        expect(x).toMatchObject({
+            usdStatus: 'unmeasured',
+            usdPerDelivered: null,
+            usdUpperBoundPerDelivered: 21,
+            pareto: null,
+        });
+        expect(x.usdLowerBoundPerDelivered).toBeCloseTo(105 / 6, 4);
+        expect(x.usdReason).toMatch(/1 .*unknown delivery/);
+    });
+    it('every task known and measured is still ok', () => {
+        const r = cohort(specs().slice(0, 5));
+        expect(row(r, 'overall').metrics.cost_per_delivered_wall_clock_ms).toMatchObject({ status: 'ok', value: 1 });
+    });
+});
+
 describe('variants', () => {
     const specs: Spec[] = [
         ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1 })),
@@ -372,7 +421,7 @@ describe('variants', () => {
             usdUnmeasured: 1,
             pareto: null,
         });
-        expect(v(r, 'm').usdLowerBoundPerDelivered).toBe(1);
+        expect(v(r, 'm').usdLowerBoundPerDelivered).toBeCloseTo(5 / 6, 4);
     });
 
     it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {

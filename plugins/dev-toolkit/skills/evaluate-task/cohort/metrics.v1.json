@@ -61,7 +61,7 @@
             "numerator": "sum of cost.wallClockMs over all in-scope tasks, delivered, failed and abandoned",
             "denominator": "delivered tasks among those",
             "exclusions": "as delivery_rate",
-            "missingness": "any in-scope task, whatever its delivery, with cost.wallClockMs unmeasured makes the ratio unmeasured (value null), never a partial sum; a lowerBound (measured cost over every delivery) is shown, labelled; a task with delivery unmeasured is left out and counted in unmeasured",
+            "missingness": "any in-scope task with cost.wallClockMs unmeasured, or with delivery unmeasured (the delivered count is then unknown), makes the ratio unmeasured (value null) with a reason and lowerBound/upperBound, never a partial sum",
             "window": "by finish",
             "strata": "manifest strata key",
             "uncertainty": "bootstrap of tasks, fixed seed, 95% percentile interval"
@@ -72,7 +72,7 @@
             "numerator": "sum of cost.tokens (input, output, cacheRead, cacheCreation) over all in-scope tasks, failed and abandoned included",
             "denominator": "delivered tasks among those",
             "exclusions": "as delivery_rate",
-            "missingness": "any in-scope task, whatever its delivery, with tokens unmeasured (a board source carries none) makes the ratio unmeasured with a labelled lowerBound, never a partial sum; a task with delivery unmeasured is left out and counted in unmeasured",
+            "missingness": "any in-scope task with tokens unmeasured (a board source carries none), or with delivery unmeasured, makes the ratio unmeasured with a reason and lowerBound/upperBound, never a partial sum",
             "window": "by finish",
             "strata": "manifest strata key",
             "uncertainty": "bootstrap of tasks, fixed seed, 95% percentile interval"

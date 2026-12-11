@@ -30,8 +30,8 @@ In scope 17 of 21. Excluded: archived 1, kind_plan 1, kind_spike 1, not_delivere
 | first_pass_yield | 15 | 2 | 0.5333 | [0.3012, 0.7519] | ok |
 | autonomous_delivery_rate | 15 | 2 | 0.3333 | [0.1518, 0.5829] | ok |
 | human_touch_time | 0 | 17 | – | – | unmeasured |
-| cost_per_delivered_wall_clock_ms | 14 | 3 | ≥ 13609090.9091 (lower bound) | – | unmeasured |
-| cost_per_delivered_tokens | 14 | 3 | ≥ 17965.9091 (lower bound) | – | unmeasured |
+| cost_per_delivered_wall_clock_ms | 14 | 3 | between 12092307.6923 (lower bound) and unbounded | – | unmeasured |
+| cost_per_delivered_tokens | 14 | 3 | between 18230.7692 (lower bound) and unbounded | – | unmeasured |
 | rework | 11 | 2 | mean 0.3636, median 0 | mean [0, 0.8182], median [0, 1] | ok |
 | escaped_defects | 0 | 17 | – | – | unmeasured |
 | autonomous_throughput | 15 | 2 | 0.1613 | [0.0323, 0.2903] | ok |
@@ -47,8 +47,8 @@ In scope 6 of 9. Excluded: archived 1, kind_plan 1, not_delivered_by_design 1.
 | first_pass_yield | 4 | 2 | – | – | n_below_min |
 | autonomous_delivery_rate | 4 | 2 | – | – | n_below_min |
 | human_touch_time | 0 | 6 | – | – | unmeasured |
-| cost_per_delivered_wall_clock_ms | 4 | 2 | – | – | n_below_min |
-| cost_per_delivered_tokens | 4 | 2 | – | – | n_below_min |
+| cost_per_delivered_wall_clock_ms | 4 | 2 | between 20460000 (lower bound) and 34100000 | – | unmeasured |
+| cost_per_delivered_tokens | 4 | 2 | between 31875 (lower bound) and 53125 | – | unmeasured |
 | rework | 3 | 2 | – | – | n_below_min |
 | escaped_defects | 0 | 6 | – | – | unmeasured |
 | autonomous_throughput | 4 | 2 | – | – | n_below_min |
@@ -81,8 +81,8 @@ In scope 9 of 10. Excluded: kind_spike 1.
 | first_pass_yield | 9 | 0 | 0.6667 | [0.3542, 0.8794] | ok |
 | autonomous_delivery_rate | 9 | 0 | 0.3333 | [0.1206, 0.6458] | ok |
 | human_touch_time | 0 | 9 | – | – | unmeasured |
-| cost_per_delivered_wall_clock_ms | 8 | 1 | ≥ 6300000 (lower bound) | – | unmeasured |
-| cost_per_delivered_tokens | 8 | 1 | ≥ 8625 (lower bound) | – | unmeasured |
+| cost_per_delivered_wall_clock_ms | 8 | 1 | between 6300000 (lower bound) and unbounded | – | unmeasured |
+| cost_per_delivered_tokens | 8 | 1 | between 8625 (lower bound) and unbounded | – | unmeasured |
 | rework | 7 | 0 | mean 0.1429, median 0 | mean [0, 0.4286], median [0, 0] | ok |
 | escaped_defects | 0 | 9 | – | – | unmeasured |
 | autonomous_throughput | 9 | 0 | 0.0968 | [0, 0.1935] | ok |

@@ -88,19 +88,23 @@
                     "status": "unmeasured",
                     "n": 14,
                     "unmeasured": 3,
-                    "delivered": 10,
+                    "delivered": 11,
                     "value": null,
                     "interval": null,
-                    "lowerBound": 13609090.9091
+                    "reason": "2 in-scope tasks have unknown delivery, so the delivered count is unknown; 1 in-scope task has unmeasured cost",
+                    "lowerBound": 12092307.6923,
+                    "upperBound": null
                 },
                 "cost_per_delivered_tokens": {
                     "status": "unmeasured",
                     "n": 14,
                     "unmeasured": 3,
-                    "delivered": 10,
+                    "delivered": 11,
                     "value": null,
                     "interval": null,
-                    "lowerBound": 17965.9091
+                    "reason": "2 in-scope tasks have unknown delivery, so the delivered count is unknown; 1 in-scope task has unmeasured cost",
+                    "lowerBound": 18230.7692,
+                    "upperBound": null
                 },
                 "rework": {
                     "status": "ok",
@@ -184,20 +188,26 @@
                     "reason": "no document field carries human active time; a per-event human dwell or message-to-reply interval would fill it"
                 },
                 "cost_per_delivered_wall_clock_ms": {
-                    "status": "n_below_min",
+                    "status": "unmeasured",
                     "n": 4,
                     "unmeasured": 2,
                     "delivered": 3,
                     "value": null,
-                    "interval": null
+                    "interval": null,
+                    "reason": "2 in-scope tasks have unknown delivery, so the delivered count is unknown",
+                    "lowerBound": 20460000,
+                    "upperBound": 34100000
                 },
                 "cost_per_delivered_tokens": {
-                    "status": "n_below_min",
+                    "status": "unmeasured",
                     "n": 4,
                     "unmeasured": 2,
                     "delivered": 3,
                     "value": null,
-                    "interval": null
+                    "interval": null,
+                    "reason": "2 in-scope tasks have unknown delivery, so the delivered count is unknown",
+                    "lowerBound": 31875,
+                    "upperBound": 53125
                 },
                 "rework": {
                     "status": "n_below_min",
@@ -282,7 +292,10 @@
                     "unmeasured": 0,
                     "delivered": 1,
                     "value": null,
-                    "interval": null
+                    "interval": null,
+                    "reason": null,
+                    "lowerBound": null,
+                    "upperBound": null
                 },
                 "cost_per_delivered_tokens": {
                     "status": "n_below_min",
@@ -290,7 +303,10 @@
                     "unmeasured": 0,
                     "delivered": 1,
                     "value": null,
-                    "interval": null
+                    "interval": null,
+                    "reason": null,
+                    "lowerBound": null,
+                    "upperBound": null
                 },
                 "rework": {
                     "status": "n_below_min",
@@ -375,19 +391,23 @@
                     "status": "unmeasured",
                     "n": 8,
                     "unmeasured": 1,
-                    "delivered": 6,
+                    "delivered": 7,
                     "value": null,
                     "interval": null,
-                    "lowerBound": 6300000
+                    "reason": "1 in-scope task has unmeasured cost",
+                    "lowerBound": 6300000,
+                    "upperBound": null
                 },
                 "cost_per_delivered_tokens": {
                     "status": "unmeasured",
                     "n": 8,
                     "unmeasured": 1,
-                    "delivered": 6,
+                    "delivered": 7,
                     "value": null,
                     "interval": null,
-                    "lowerBound": 8625
+                    "reason": "1 in-scope task has unmeasured cost",
+                    "lowerBound": 8625,
+                    "upperBound": null
                 },
                 "rework": {
                     "status": "ok",
