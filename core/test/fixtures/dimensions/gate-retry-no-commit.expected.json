@@ -1,5 +1,5 @@
 {
-    "specVersion": 1,
+    "specVersion": 2,
     "source": {
         "kind": "board",
         "id": "run-b1"
@@ -22,12 +22,12 @@
                 },
                 "acceptanceMet": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/acceptance-criteria"
+                    "protocol": "spec.v2.json#/protocols/acceptance-criteria"
                 }
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v1.json#/protocols/acceptance-criteria"
+                "protocol": "spec.v2.json#/protocols/acceptance-criteria"
             }
         },
         "autonomy": {
@@ -82,11 +82,11 @@
                 },
                 "interventionKind": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/intervention-kind"
+                    "protocol": "spec.v2.json#/protocols/intervention-kind"
                 },
                 "safeEscalation": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/safe-escalation"
+                    "protocol": "spec.v2.json#/protocols/safe-escalation"
                 }
             },
             "band": {
@@ -145,7 +145,7 @@
                 },
                 "waitAvoidable": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/wait-avoidable"
+                    "protocol": "spec.v2.json#/protocols/wait-avoidable"
                 }
             },
             "band": {
@@ -194,28 +194,28 @@
                 },
                 "verificationQuality": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/verification-quality"
+                    "protocol": "spec.v2.json#/protocols/verification-quality"
                 },
                 "scopeAdherence": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/scope-adherence"
+                    "protocol": "spec.v2.json#/protocols/scope-adherence"
                 },
                 "testFirst": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/test-first"
+                    "protocol": "spec.v2.json#/protocols/test-first"
                 },
                 "planFidelity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/plan-fidelity"
+                    "protocol": "spec.v2.json#/protocols/plan-fidelity"
                 }
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v1.json#/protocols/dimension-band"
+                "protocol": "spec.v2.json#/protocols/dimension-band"
             }
         },
         "inputReadiness": {
-            "version": 1,
+            "version": 2,
             "subMeasures": {
                 "planningMs": {
                     "state": "unmeasured",
@@ -223,16 +223,16 @@
                 },
                 "specClarity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/spec-clarity"
+                    "protocol": "spec.v2.json#/protocols/spec-clarity"
                 },
                 "complexity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v1.json#/protocols/complexity-stratum"
+                    "protocol": "spec.v2.json#/protocols/complexity-stratum"
                 }
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v1.json#/protocols/dimension-band"
+                "protocol": "spec.v2.json#/protocols/dimension-band"
             }
         }
     },

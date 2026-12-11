@@ -320,6 +320,20 @@ describe('evaluate-task evidence extractor', () => {
         });
     });
 
+    it('a malformed usage counter leaves dollars unmeasured, never a price of the valid part', () => {
+        const lines = readFileSync(join(FIXTURES, 'local-session-end-before-request.jsonl'), 'utf8').trim().split('\n');
+        const base = JSON.parse(lines[1] ?? '');
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const usd = (usage: unknown) => {
+            const file = join(dir, `${Math.random()}.jsonl`);
+            const message = { ...base.message, model: 'model-priced-a', usage };
+            writeFileSync(file, `${lines[0]}\n${JSON.stringify({ ...base, message })}\n`);
+            return JSON.parse(spawnSync('node', [EXTRACT, '--local', file], { encoding: 'utf8' }).stdout).cost.usd;
+        };
+        expect(usd({ input_tokens: 1000000, output_tokens: 'many' }).state).toBe('unmeasured');
+        expect(usd({ input_tokens: 1000000, output_tokens: 0 }).value).toBe(2);
+    });
+
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {
         const trace = (extra: string[]) => {
             const r = extract('--local', 'local-session-gate-runs.jsonl', extra);
@@ -350,5 +364,48 @@ describe('evaluate-task evidence extractor', () => {
 
     it('ships the README beside the schema', () => {
         expect(existsSync(join(DIR, 'README.md'))).toBe(true);
+    });
+});
+
+describe('evaluate-task evidence: variant and dollars', () => {
+    const local = (name: string) => {
+        const r = extract('--local', name);
+        expect(r.status, r.stderr).toBe(0);
+        return JSON.parse(r.stdout);
+    };
+    const prices = JSON.parse(readFileSync(join(DIR, '..', 'cost', 'prices.v1.json'), 'utf8'));
+
+    it('ships a price table with its version and date', () => {
+        expect(prices.version).toBe(1);
+        expect(prices.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(Object.keys(prices.models).length).toBeGreaterThan(0);
+    });
+
+    it('prices tokens by message and model against the table, and names the table', () => {
+        const doc = local('local-session-priced.jsonl');
+        const p = prices.models['model-priced-a'];
+        const per = (1000000 * p.input + 100000 * p.output + 2000000 * p.cacheRead + 400000 * p.cacheCreation) / 1e6;
+        expect(doc.cost.usd).toEqual({
+            state: 'measured',
+            value: Math.round(per * 2 * 1e6) / 1e6,
+            priceTable: { version: prices.version, date: prices.date },
+        });
+        expect(doc.variant.model).toEqual({ state: 'measured', value: 'model-priced-a' });
+        expect(validator()(doc)).toBe(true);
+    });
+
+    it('a model missing from the price table is unmeasured cost, never zero', () => {
+        const doc = local('local-session-unpriced.jsonl');
+        expect(doc.cost.usd.state).toBe('unmeasured');
+        expect(doc.cost.usd.reason).toContain('model-not-in-table');
+        expect(doc.variant.model).toEqual({ state: 'measured', value: 'model-not-in-table+model-priced-a' });
+        expect(validator()(doc)).toBe(true);
+    });
+
+    it('a source without a model, executor or skill version leaves the variant unmeasured', () => {
+        for (const doc of [local('local-session-no-gates.jsonl'), run('board-delivered-after-failed-run').doc]) {
+            expect(doc.cost.usd.state).toBe('unmeasured');
+            for (const k of ['executor', 'model', 'skillVersion']) expect(doc.variant[k].state).toBe('unmeasured');
+        }
     });
 });

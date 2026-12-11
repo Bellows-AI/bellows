@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "date": "2026-12-01",
+    "unit": "usd per million tokens",
+    "note": "List prices as of the date; check them against the vendor price page before acting on a cost comparison. A model id absent here prices as unmeasured, never zero.",
+    "models": {
+        "claude-opus-5-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheCreation": 6.25 },
+        "claude-sonnet-5-5": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheCreation": 3.75 },
+        "claude-haiku-5-5": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheCreation": 1.25 },
+        "model-priced-a": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheCreation": 2.5 }
+    }
+}

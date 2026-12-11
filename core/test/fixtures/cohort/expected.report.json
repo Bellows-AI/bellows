@@ -85,20 +85,22 @@
                     "reason": "no document field carries human active time; a per-event human dwell or message-to-reply interval would fill it"
                 },
                 "cost_per_delivered_wall_clock_ms": {
-                    "status": "ok",
+                    "status": "unmeasured",
                     "n": 14,
                     "unmeasured": 3,
                     "delivered": 10,
-                    "value": 14970000,
-                    "interval": [8033333.3333, 27900000]
+                    "value": null,
+                    "interval": null,
+                    "lowerBound": 13609090.9091
                 },
                 "cost_per_delivered_tokens": {
-                    "status": "ok",
+                    "status": "unmeasured",
                     "n": 14,
                     "unmeasured": 3,
                     "delivered": 10,
-                    "value": 19762.5,
-                    "interval": [11437.5, 34285.7143]
+                    "value": null,
+                    "interval": null,
+                    "lowerBound": 17965.9091
                 },
                 "rework": {
                     "status": "ok",
@@ -370,20 +372,22 @@
                     "reason": "no document field carries human active time; a per-event human dwell or message-to-reply interval would fill it"
                 },
                 "cost_per_delivered_wall_clock_ms": {
-                    "status": "ok",
+                    "status": "unmeasured",
                     "n": 8,
                     "unmeasured": 1,
                     "delivered": 6,
-                    "value": 7350000,
-                    "interval": [4275000, 13000000]
+                    "value": null,
+                    "interval": null,
+                    "lowerBound": 6300000
                 },
                 "cost_per_delivered_tokens": {
-                    "status": "ok",
+                    "status": "unmeasured",
                     "n": 8,
                     "unmeasured": 1,
                     "delivered": 6,
-                    "value": 10062.5,
-                    "interval": [6515.625, 17812.5]
+                    "value": null,
+                    "interval": null,
+                    "lowerBound": 8625
                 },
                 "rework": {
                     "status": "ok",
@@ -421,5 +425,49 @@
                 }
             }
         }
-    ]
+    ],
+    "autonomyHorizon": {
+        "status": "unmeasured",
+        "horizon": null,
+        "minRate": 0.5,
+        "unbucketed": 17,
+        "buckets": [
+            {
+                "bucket": "<15m",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": "15-60m",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": "1-4h",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            },
+            {
+                "bucket": ">4h",
+                "status": "no_data",
+                "n": 0,
+                "unmeasured": 0,
+                "autonomous": 0,
+                "rate": null,
+                "interval": null
+            }
+        ]
+    }
 }
