@@ -60,7 +60,7 @@
             "version": 1,
             "summary": "How much a person had to act, with a clarification kept apart from a correction.",
             "scale": "Rework runs: 0 band 1, 1 band 2, 2-3 band 3, 4 or more band 4. Clarifications and escalations never move it.",
-            "missingness": "An unknown commit on a run after a gate failure makes rework unmeasured. Human touch time is not in the evidence. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "missingness": "An unknown commit on a run after a gate failure makes rework unmeasured. Human touch time is not in the evidence. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names. The context sub-measures (interruptRate, stopReasons, longestUnattendedMs) move no band; changing a band rule is a new spec version.",
             "v1": [
                 "B1 follow-up",
                 "B2 failed or stopped run",
@@ -71,7 +71,11 @@
                 "runs[].actor",
                 "runs[].failure",
                 "runs[].newCommit",
-                "questions[]"
+                "questions[]",
+                "runs[].stopReason",
+                "interruptions[]",
+                "events[]",
+                "cost.agentTurns"
             ],
             "subMeasures": {
                 "reworkRuns": {
@@ -109,6 +113,36 @@
                         "(none)"
                     ],
                     "note": "Unmeasured until the evidence carries human active time."
+                },
+                "interruptRate": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "interruptions[]",
+                        "cost.agentTurns"
+                    ],
+                    "note": "Infrastructure interruptions per agent turn; {count, agentTurns, perTurn}. Context, moves no band.",
+                    "context": true,
+                    "missingness": "unmeasured when agent turns are unmeasured or zero, never 0."
+                },
+                "stopReasons": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "runs[].stopReason"
+                    ],
+                    "note": "Runs counted by why they ended: finished, asked, gate_failed, stopped_by_person, infrastructure, unknown. A run that fits no class is unknown, never forced.",
+                    "context": true,
+                    "missingness": "Never unmeasured (an unmeasured stopReason would be unknown): every run carries a stopReason, and unknown is a class, not a gap."
+                },
+                "longestUnattendedMs": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "events[]",
+                        "questions[]",
+                        "runs[].finishedAt"
+                    ],
+                    "note": "Longest stretch from a human input (request, follow-up, answer, rerun by a person) to the next question, run end or human event; a question wait is not agent time.",
+                    "context": true,
+                    "missingness": "unmeasured with no dated human input, or when no later event or run finish ends a stretch."
                 },
                 "interventionKind": {
                     "kind": "semantic",
@@ -246,14 +280,15 @@
             "version": 1,
             "summary": "Verification quality, scope adherence, test-first and gate use.",
             "scale": "Judged band 1-4 from the semantic sub-measures; gate use is context for the judge.",
-            "missingness": "No gate events leaves gate use unmeasured. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names.",
+            "missingness": "No gate events leaves gate use unmeasured. A band without a judge is needs_judge. An input the evidence marks unmeasured makes the sub-measure unmeasured, never 0; a dimension band needs every input its rule names. The context sub-measures (recoveryAttempts, repeatedFailureStreak, planFidelity, testsRanAfterLastEdit, testFilesEditedAfterFailure) move no band.",
             "v1": [
                 "observations: full test suite runs, red CI commits (shown, never scored)"
             ],
             "evidenceFields": [
                 "gates",
                 "runs[].failure",
-                "runs[].newCommit"
+                "runs[].newCommit",
+                "trace[]"
             ],
             "subMeasures": {
                 "gatesRan": {
@@ -276,6 +311,44 @@
                         "gates[]"
                     ],
                     "note": "Each gate name's last attempt passed."
+                },
+                "recoveryAttempts": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[]"
+                    ],
+                    "note": "Per gate that failed: ran attempts from its first red to its next green, and whether it recovered. Gates never red are not listed.",
+                    "context": true,
+                    "missingness": "unmeasured with no gate events or no gate that ran, never 0."
+                },
+                "repeatedFailureStreak": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "gates[].status",
+                        "gates[].exitCode",
+                        "gates[].failedTests"
+                    ],
+                    "note": "Longest run of one gate failing the same way (exit code, failed test count) in a row; {gate, length}, length 0 when no gate failed.",
+                    "context": true,
+                    "missingness": "unmeasured when a failed attempt records neither exit code nor failed tests; keeps a lowerBound."
+                },
+                "testsRanAfterLastEdit": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "trace[]"
+                    ],
+                    "note": "A test or gate run came after the final code or test file edit; doc edits are ignored.",
+                    "context": true,
+                    "missingness": "unmeasured without a trace (a board task has none) or with no code edit, never false."
+                },
+                "testFilesEditedAfterFailure": {
+                    "kind": "deterministic",
+                    "evidence": [
+                        "trace[]"
+                    ],
+                    "note": "Test-file edits between a failing test run and the next test run. A hint for an `integrity-failed` judgement, never a verdict on its own.",
+                    "context": true,
+                    "missingness": "unmeasured without a trace, never 0."
                 },
                 "verificationQuality": {
                     "kind": "semantic",
@@ -304,6 +377,17 @@
                     ],
                     "protocol": "test-first",
                     "note": "Did a failing test come before the fix."
+                },
+                "planFidelity": {
+                    "kind": "semantic",
+                    "evidence": [
+                        "plan",
+                        "diff"
+                    ],
+                    "note": "Did the work follow the agent's own plan (plan file or todo list). Context, moves no band.",
+                    "context": true,
+                    "missingness": "Judged, so needs_judge until a judge answers; no plan is the answer no-plan, never unmeasured or a fault.",
+                    "protocol": "plan-fidelity"
                 }
             }
         },
@@ -429,6 +513,14 @@
                 "transcript"
             ],
             "answer": "band 1-4 per the dimension scale, or unmeasured when the evidence cannot support one; write {state:\"measured\",value,basis:\"judge\"} into the band."
+        },
+        "plan-fidelity": {
+            "question": "Did the work follow the agent's own plan?",
+            "inputs": [
+                "plan",
+                "diff"
+            ],
+            "answer": "followed | adapted | diverged | no-plan, one line of reason. The plan is a plan file or the todo list; no plan is no-plan, not a fault."
         }
     }
 }

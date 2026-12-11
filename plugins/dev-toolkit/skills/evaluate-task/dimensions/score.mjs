@@ -22,6 +22,16 @@ const B2_STATUS = new Set(['failed', 'stopped']);
 const ACTOR_AUTOMATION = new Set(['automation', 'system']);
 const ACTOR_HUMAN = 'human';
 const GATE_NOT_RUN = new Set(['pending']);
+const STOP_REASONS = ['finished', 'asked', 'gate_failed', 'stopped_by_person', 'infrastructure', 'unknown'];
+const HUMAN_INPUT_EVENTS = new Set(['task_created', 'follow_up', 'retry', 'rerun', 'question_answered']);
+const STRETCH_END_EVENTS = new Set(['question_asked', 'run_finished', 'stop']);
+const GATE_FAILED = 'failed';
+const GATE_PASSED = 'passed';
+const TRACE_EDIT = 'edit';
+const TRACE_TEST_RUN = 'test_run';
+const FILE_DOC = 'doc';
+const FILE_TEST = 'test';
+const OUTCOME_FAILED = 'failed';
 const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
 
 const known = (value) => ({ state: MEASURED, value });
@@ -83,6 +93,37 @@ function classifyRuns(runs) {
     });
 }
 
+/** Interruptions per agent turn. No turn count, or none counted, leaves the rate unmeasured. */
+function interruptRate(doc) {
+    const turns = doc.cost.agentTurns;
+    if (!isKnown(turns)) return unknown(turns.reason);
+    if (turns.value === 0) return unknown('no agent turn was counted');
+    const count = doc.interruptions.length;
+    return known({ count, agentTurns: turns.value, perTurn: count / turns.value });
+}
+
+const stopReasons = (doc) => known(Object.fromEntries(STOP_REASONS.map((r) => [r, doc.runs.filter((run) => run.stopReason === r).length])));
+
+/** The longest stretch from a human input to the next question, run end or human event. A question wait is not in it. */
+function longestUnattendedMs(doc) {
+    const isInput = (e) => e.actor === ACTOR_HUMAN && HUMAN_INPUT_EVENTS.has(e.type);
+    const starts = doc.events.filter(isInput);
+    if (starts.length === 0) return unknown('the evidence records no human input');
+    if (starts.some((e) => e.at === null)) return unknown('a human input has no timestamp');
+    const ends = [
+        ...doc.events.filter((e) => e.at !== null && (STRETCH_END_EVENTS.has(e.type) || isInput(e))).map((e) => Date.parse(e.at)),
+        ...doc.runs.filter((r) => isKnown(r.finishedAt)).map((r) => Date.parse(r.finishedAt.value)),
+    ];
+    let longest = 0;
+    for (const start of starts) {
+        const from = Date.parse(start.at);
+        const later = ends.filter((end) => end > from);
+        if (later.length === 0) return unknown('no event or run finish ends the stretch after a human input');
+        longest = Math.max(longest, Math.min(...later) - from);
+    }
+    return known(longest);
+}
+
 function autonomy(doc) {
     const classified = classifyRuns(doc.runs);
     const unclassified = classified.filter((c) => c.kind === 'unknown');
@@ -105,6 +146,9 @@ function autonomy(doc) {
             gateRetriesWithoutCommit: kindCount('gate_retry'),
             clarifications: known(doc.questions.length),
             humanTouchMs: unknown('the evidence carries no human active time'),
+            interruptRate: interruptRate(doc),
+            stopReasons: stopReasons(doc),
+            longestUnattendedMs: longestUnattendedMs(doc),
             ...judged('autonomy'),
         },
         band
@@ -169,11 +213,84 @@ function efficiency(doc) {
     );
 }
 
+const didRun = (g) => !g.reused && !GATE_NOT_RUN.has(g.status);
+
+/** Gate attempts that ran, grouped by gate name in order of first appearance, or why there are none. */
+function attemptsByGate(doc) {
+    if (!isKnown(doc.gates)) return unknown(doc.gates.reason ?? 'no gate events');
+    const ran = doc.gates.value.filter(didRun);
+    if (ran.length === 0) return unknown('no gate ran');
+    const byName = new Map();
+    for (const g of ran) byName.set(g.name, [...(byName.get(g.name) ?? []), g]);
+    return known(byName);
+}
+
+/** Per gate that went red: ran attempts from its first red to its next green. Never-red gates are not listed. */
+function recoveryAttempts(doc) {
+    const attempts = attemptsByGate(doc);
+    if (!isKnown(attempts)) return attempts;
+    const out = {};
+    for (const [name, list] of attempts.value) {
+        const red = list.findIndex((g) => g.status === GATE_FAILED);
+        if (red === -1) continue;
+        const green = list.findIndex((g, i) => i > red && g.status === GATE_PASSED);
+        out[name] = green === -1 ? { attempts: list.length - red, recovered: false } : { attempts: green - red + 1, recovered: true };
+    }
+    return known(out);
+}
+
+/** How a failed attempt failed: its exit code and failed test count, when recorded; null when neither is. */
+function failureSignature(g) {
+    const parts = [g.exitCode, g.failedTests].map((m) => (isKnown(m) && m.value !== null ? m.value : null));
+    return parts.every((p) => p === null) ? null : parts.join('/');
+}
+
+/** The longest run of one gate failing the same way in a row. A failure with no signature breaks the run and leaves the answer unmeasured. */
+function repeatedFailureStreak(doc) {
+    const attempts = attemptsByGate(doc);
+    if (!isKnown(attempts)) return attempts;
+    let best = { gate: null, length: 0 };
+    let incomparable = false;
+    for (const [name, list] of attempts.value) {
+        let signature = null;
+        let length = 0;
+        for (const g of list) {
+            const next = g.status === GATE_FAILED ? failureSignature(g) : null;
+            if (g.status === GATE_FAILED && next === null) incomparable = true;
+            length = next !== null && next === signature ? length + 1 : Number(next !== null);
+            signature = next;
+            if (length > best.length) best = { gate: name, length };
+        }
+    }
+    return incomparable ? unknown('a failed gate attempt records neither an exit code nor a failed test count', { lowerBound: best.length }) : known(best);
+}
+
+/** A test or gate ran after the final code or test file edit. */
+function testsRanAfterLastEdit(doc) {
+    if (!isKnown(doc.trace)) return unknown(doc.trace.reason);
+    const trace = doc.trace.value;
+    const lastEdit = trace.findLastIndex((s) => s.kind === TRACE_EDIT && s.fileClass !== FILE_DOC);
+    if (lastEdit === -1) return unknown('the session made no code edit');
+    return known(trace.slice(lastEdit + 1).some((s) => s.kind === TRACE_TEST_RUN));
+}
+
+/** Test-file edits between a failing test run and the next test run: a hint, never a verdict. */
+function testFilesEditedAfterFailure(doc) {
+    if (!isKnown(doc.trace)) return unknown(doc.trace.reason);
+    let afterFailure = false;
+    let count = 0;
+    for (const s of doc.trace.value) {
+        if (s.kind === TRACE_TEST_RUN) afterFailure = s.outcome === OUTCOME_FAILED;
+        else if (s.kind === TRACE_EDIT && s.fileClass === FILE_TEST && afterFailure) count += 1;
+    }
+    return known(count);
+}
+
 function discipline(doc) {
     const none = (reason) => ({ gatesRan: unknown(reason), gatesFailed: unknown(reason), finalGatesGreen: unknown(reason) });
     let gateUse = none(doc.gates.reason ?? 'no gate events');
     if (isKnown(doc.gates)) {
-        const ran = doc.gates.value.filter((g) => !g.reused && !GATE_NOT_RUN.has(g.status));
+        const ran = doc.gates.value.filter(didRun);
         const last = new Map();
         for (const g of ran) last.set(g.name, g);
         gateUse = {
@@ -182,7 +299,13 @@ function discipline(doc) {
             finalGatesGreen: ran.length ? known([...last.values()].every((g) => g.status === 'passed')) : unknown('no gate ran'),
         };
     }
-    return dimension('discipline', { ...gateUse, ...judged('discipline') }, judgeBand());
+    const signals = {
+        recoveryAttempts: recoveryAttempts(doc),
+        repeatedFailureStreak: repeatedFailureStreak(doc),
+        testsRanAfterLastEdit: testsRanAfterLastEdit(doc),
+        testFilesEditedAfterFailure: testFilesEditedAfterFailure(doc),
+    };
+    return dimension('discipline', { ...gateUse, ...signals, ...judged('discipline') }, judgeBand());
 }
 
 function inputReadiness() {

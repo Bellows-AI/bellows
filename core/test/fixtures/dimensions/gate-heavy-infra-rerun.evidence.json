@@ -71,7 +71,8 @@
                 "state": "unmeasured",
                 "reason": "no head commit recorded for the run (supply enrichment.headShas)"
             },
-            "evidence": ["run:run-e1"]
+            "evidence": ["run:run-e1"],
+            "stopReason": "infrastructure"
         },
         {
             "id": "run-e2",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-e2"]
+            "evidence": ["run:run-e2"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -236,5 +238,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

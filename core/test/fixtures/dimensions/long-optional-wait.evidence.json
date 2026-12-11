@@ -71,7 +71,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:run-d1"]
+            "evidence": ["run:run-d1"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -178,5 +179,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

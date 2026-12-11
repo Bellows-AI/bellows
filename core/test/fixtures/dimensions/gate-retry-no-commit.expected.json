@@ -58,6 +58,29 @@
                     "state": "unmeasured",
                     "reason": "the evidence carries no human active time"
                 },
+                "interruptRate": {
+                    "state": "measured",
+                    "value": {
+                        "count": 0,
+                        "agentTurns": 10,
+                        "perTurn": 0
+                    }
+                },
+                "stopReasons": {
+                    "state": "measured",
+                    "value": {
+                        "finished": 1,
+                        "asked": 0,
+                        "gate_failed": 1,
+                        "stopped_by_person": 0,
+                        "infrastructure": 0,
+                        "unknown": 0
+                    }
+                },
+                "longestUnattendedMs": {
+                    "state": "unmeasured",
+                    "reason": "the evidence records no human input"
+                },
                 "interventionKind": {
                     "state": "needs_judge",
                     "protocol": "spec.v1.json#/protocols/intervention-kind"
@@ -146,6 +169,30 @@
                     "state": "measured",
                     "value": true
                 },
+                "recoveryAttempts": {
+                    "state": "measured",
+                    "value": {
+                        "test": {
+                            "attempts": 2,
+                            "recovered": true
+                        }
+                    }
+                },
+                "repeatedFailureStreak": {
+                    "state": "measured",
+                    "value": {
+                        "gate": "test",
+                        "length": 1
+                    }
+                },
+                "testsRanAfterLastEdit": {
+                    "state": "unmeasured",
+                    "reason": "no tool calls recorded"
+                },
+                "testFilesEditedAfterFailure": {
+                    "state": "unmeasured",
+                    "reason": "no tool calls recorded"
+                },
                 "verificationQuality": {
                     "state": "needs_judge",
                     "protocol": "spec.v1.json#/protocols/verification-quality"
@@ -157,6 +204,10 @@
                 "testFirst": {
                     "state": "needs_judge",
                     "protocol": "spec.v1.json#/protocols/test-first"
+                },
+                "planFidelity": {
+                    "state": "needs_judge",
+                    "protocol": "spec.v1.json#/protocols/plan-fidelity"
                 }
             },
             "band": {

@@ -250,6 +250,237 @@ describe('evaluate-task dimensions: score', () => {
     });
 });
 
+describe('evaluate-task dimensions: autonomy and discipline signals', () => {
+    type Doc = ReturnType<typeof evidence>;
+    const m = (value: unknown) => ({ state: 'measured', value });
+    const u = (reason = 'not recorded') => ({ state: 'unmeasured', reason });
+    const sub = (doc: Doc, dimension: string, name: string) => score(doc).dimensions[dimension]?.subMeasures[name];
+    const base = (): Doc => evidence('healthy-clarification');
+    const gate = (name: string, status: string, exit: number | null, failedTests: number | null): unknown => ({
+        run: 'run-c1',
+        name,
+        attempt: 1,
+        status,
+        startedAt: u(),
+        finishedAt: u(),
+        durationMs: u(),
+        durationLowerBoundMs: u(),
+        timeoutMs: u(),
+        timedOut: u(),
+        exitCode: exit === null ? u() : m(exit),
+        failedTests: failedTests === null ? u() : m(failedTests),
+        reused: false,
+        evidence: [`run:run-c1/gate:${name}#0`],
+    });
+    const withGates = (...gates: unknown[]): Doc => ({ ...base(), gates: m(gates) });
+    const event = (seq: number, at: string | null, type: string, actor: string) => ({
+        seq,
+        at,
+        type,
+        actor,
+        detail: {},
+        evidence: ['run:run-c1'],
+    });
+    const at = (minute: number) => new Date(Date.UTC(2030, 5, 1, 9, 0, 0) + minute * MIN).toISOString();
+    const step = (kind: string, fileClass: string | null, outcome: string | null, i: number) => ({
+        seq: i,
+        at: at(i),
+        kind,
+        fileClass,
+        outcome,
+        evidence: [`line:${i + 1}`],
+    });
+    const withTrace = (...steps: [string, string | null, string | null][]): Doc => ({
+        ...base(),
+        trace: m(steps.map(([k, f, o], i) => step(k, f, o, i))),
+    });
+
+    it('lists the eight signals in the spec, each with evidence fields, as context that moves no band', () => {
+        const spec = json(join(DIR, 'spec.v1.json'));
+        const signals = {
+            autonomy: ['interruptRate', 'stopReasons', 'longestUnattendedMs'],
+            discipline: [
+                'recoveryAttempts',
+                'repeatedFailureStreak',
+                'planFidelity',
+                'testsRanAfterLastEdit',
+                'testFilesEditedAfterFailure',
+            ],
+        };
+        for (const [d, names] of Object.entries(signals)) {
+            for (const n of names) {
+                const s = spec.dimensions[d].subMeasures[n];
+                expect(s, `${d}.${n}`).toBeDefined();
+                expect(s.evidence.length).toBeGreaterThan(0);
+                expect(s.context).toBe(true);
+                expect(s.missingness).toMatch(/unmeasured/);
+            }
+        }
+        expect(spec.dimensions.discipline.subMeasures.planFidelity).toMatchObject({
+            kind: 'semantic',
+            protocol: 'plan-fidelity',
+        });
+        expect(spec.protocols['plan-fidelity'].inputs).toEqual(expect.arrayContaining(['plan', 'diff']));
+    });
+
+    it('the new signals are context: no existing fixture band moves when they are filled in', () => {
+        for (const n of NAMES) {
+            const doc = evidence(n);
+            const before = score(doc).dimensions;
+            doc.trace = m([step('edit', 'code', null, 0)]);
+            doc.events = [event(0, at(0), 'task_created', 'human')];
+            const after = score(doc).dimensions;
+            for (const d of DIMENSIONS) expect(after[d]?.band, `${n} ${d}`).toEqual(before[d]?.band);
+        }
+    });
+
+    it('interruptRate is interruptions per agent turn; unmeasured turns or zero turns is unmeasured, never 0', () => {
+        const doc = base();
+        doc.cost.agentTurns = m(10);
+        doc.interruptions = [{ at: at(1) }, { at: at(2) }];
+        expect(sub(doc, 'autonomy', 'interruptRate')).toEqual(m({ count: 2, agentTurns: 10, perTurn: 0.2 }));
+        doc.interruptions = [];
+        expect(sub(doc, 'autonomy', 'interruptRate')).toEqual(m({ count: 0, agentTurns: 10, perTurn: 0 }));
+        doc.cost.agentTurns = u('no turns counted');
+        expect(sub(doc, 'autonomy', 'interruptRate')).toMatchObject({ state: 'unmeasured', reason: 'no turns counted' });
+        doc.cost.agentTurns = m(0);
+        expect(sub(doc, 'autonomy', 'interruptRate')?.state).toBe('unmeasured');
+    });
+
+    it('stopReasons counts every run by its reason, with unknown as its own class', () => {
+        const doc = evidence('merged-despite-failed-last-run');
+        expect(sub(doc, 'autonomy', 'stopReasons')).toEqual(
+            m({ finished: 1, asked: 0, gate_failed: 1, stopped_by_person: 0, infrastructure: 0, unknown: 0 })
+        );
+        doc.runs[0].stopReason = 'unknown';
+        expect(sub(doc, 'autonomy', 'stopReasons')).toMatchObject({ value: { finished: 0, unknown: 1 } });
+    });
+
+    it('longestUnattendedMs is the longest stretch from a human input to the agent stopping or asking', () => {
+        const doc = base();
+        doc.events = [
+            event(0, at(0), 'task_created', 'human'),
+            event(1, at(10), 'question_asked', 'agent'),
+            event(2, at(60), 'question_answered', 'human'),
+            event(3, at(90), 'run_finished', 'system'),
+        ];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(30 * MIN));
+    });
+
+    it('longestUnattendedMs ends the last stretch at the run finish when no event does, and is unmeasured without input', () => {
+        const doc = base();
+        doc.events = [event(0, at(0), 'task_created', 'human')];
+        doc.runs[0].finishedAt = m(at(45));
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')).toEqual(m(45 * MIN));
+        doc.events = [];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')?.state).toBe('unmeasured');
+        doc.events = [event(0, null, 'task_created', 'human')];
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')?.state).toBe('unmeasured');
+        doc.events = [event(0, at(0), 'task_created', 'human')];
+        doc.runs[0].finishedAt = u('the run has not finished');
+        expect(sub(doc, 'autonomy', 'longestUnattendedMs')?.state).toBe('unmeasured');
+    });
+
+    it('recoveryAttempts counts gate attempts from first red to green, per gate', () => {
+        const doc = withGates(
+            gate('test', 'failed', 1, 2),
+            gate('lint', 'passed', 0, 0),
+            gate('test', 'failed', 1, 1),
+            gate('test', 'passed', 0, 0),
+            gate('build', 'failed', 1, 0)
+        );
+        expect(sub(doc, 'discipline', 'recoveryAttempts')).toEqual(
+            m({ test: { attempts: 3, recovered: true }, build: { attempts: 1, recovered: false } })
+        );
+        expect(sub(withGates(gate('test', 'passed', 0, 0)), 'discipline', 'recoveryAttempts')).toEqual(m({}));
+    });
+
+    it('recoveryAttempts is unmeasured with no gate events or no gate that ran, never 0', () => {
+        const local = evidence('local-session-gate-unmeasured');
+        expect(sub(local, 'discipline', 'recoveryAttempts')?.state).toBe('unmeasured');
+        expect(sub(withGates(gate('test', 'pending', null, null)), 'discipline', 'recoveryAttempts')?.state).toBe(
+            'unmeasured'
+        );
+    });
+
+    it('repeatedFailureStreak is the longest run of one gate failing the same way in a row', () => {
+        const same = withGates(
+            gate('test', 'failed', 1, 2),
+            gate('test', 'failed', 1, 2),
+            gate('lint', 'failed', 1, 0),
+            gate('test', 'failed', 1, 2),
+            gate('test', 'passed', 0, 0)
+        );
+        expect(sub(same, 'discipline', 'repeatedFailureStreak')).toEqual(m({ gate: 'test', length: 3 }));
+        const differ = withGates(gate('test', 'failed', 1, 2), gate('test', 'failed', 1, 3));
+        expect(sub(differ, 'discipline', 'repeatedFailureStreak')).toEqual(m({ gate: 'test', length: 1 }));
+        const green = withGates(gate('test', 'passed', 0, 0));
+        expect(sub(green, 'discipline', 'repeatedFailureStreak')).toEqual(m({ gate: null, length: 0 }));
+    });
+
+    it('repeatedFailureStreak is unmeasured when a failure records no way to compare, keeping its lower bound', () => {
+        const doc = withGates(gate('test', 'failed', null, null), gate('test', 'failed', 1, 2), gate('test', 'failed', 1, 2));
+        expect(sub(doc, 'discipline', 'repeatedFailureStreak')).toMatchObject({ state: 'unmeasured', lowerBound: 2 });
+        expect(sub(evidence('local-session-gate-unmeasured'), 'discipline', 'repeatedFailureStreak')?.state).toBe(
+            'unmeasured'
+        );
+    });
+
+    it('planFidelity waits for the plan-fidelity judge', () => {
+        expect(sub(base(), 'discipline', 'planFidelity')).toEqual({
+            state: 'needs_judge',
+            protocol: 'spec.v1.json#/protocols/plan-fidelity',
+        });
+    });
+
+    it('testsRanAfterLastEdit is true when a test ran after the final code or test edit, false when not', () => {
+        const ran = withTrace(['edit', 'code', null], ['test_run', null, 'failed'], ['edit', 'doc', null]);
+        expect(sub(ran, 'discipline', 'testsRanAfterLastEdit')).toEqual(m(true));
+        const notRan = withTrace(['edit', 'code', null], ['test_run', null, 'passed'], ['edit', 'test', null]);
+        expect(sub(notRan, 'discipline', 'testsRanAfterLastEdit')).toEqual(m(false));
+    });
+
+    it('testsRanAfterLastEdit is unmeasured with no trace or no code edit, never false', () => {
+        expect(sub(base(), 'discipline', 'testsRanAfterLastEdit')?.state).toBe('unmeasured');
+        const none = withTrace(['test_run', null, 'passed'], ['edit', 'doc', null]);
+        expect(sub(none, 'discipline', 'testsRanAfterLastEdit')?.state).toBe('unmeasured');
+    });
+
+    it('testFilesEditedAfterFailure counts test-file edits between a failing test run and the next run', () => {
+        const doc = withTrace(
+            ['edit', 'code', null],
+            ['test_run', null, 'failed'],
+            ['edit', 'test', null],
+            ['edit', 'test', null],
+            ['test_run', null, 'passed'],
+            ['edit', 'test', null]
+        );
+        expect(sub(doc, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(2));
+        const code = withTrace(['test_run', null, 'failed'], ['edit', 'code', null], ['test_run', null, 'passed']);
+        expect(sub(code, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(0));
+    });
+
+    it('testFilesEditedAfterFailure is unmeasured with no trace, and a run with unknown outcome is not a failure', () => {
+        expect(sub(base(), 'discipline', 'testFilesEditedAfterFailure')?.state).toBe('unmeasured');
+        const unknown = withTrace(['test_run', null, 'unknown'], ['edit', 'test', null]);
+        expect(sub(unknown, 'discipline', 'testFilesEditedAfterFailure')).toEqual(m(0));
+    });
+
+    it('prints every new signal in the score output', () => {
+        const out = JSON.parse(scoreMain([join(FIXTURES, 'healthy-clarification.evidence.json')]).stdout) as Scored;
+        for (const n of ['interruptRate', 'stopReasons', 'longestUnattendedMs'])
+            expect(out.dimensions.autonomy?.subMeasures).toHaveProperty(n);
+        for (const n of [
+            'recoveryAttempts',
+            'repeatedFailureStreak',
+            'planFidelity',
+            'testsRanAfterLastEdit',
+            'testFilesEditedAfterFailure',
+        ])
+            expect(out.dimensions.discipline?.subMeasures).toHaveProperty(n);
+    });
+});
+
 describe('evaluate-task dimensions: validate against labels', () => {
     const outputs = () => NAMES.map(scored);
 
