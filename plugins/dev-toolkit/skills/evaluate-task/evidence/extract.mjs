@@ -148,7 +148,9 @@ function gateFacts(run, runId, attemptOf) {
         const stamped = text(g.startedAt) && text(g.finishedAt);
         const reused = Boolean(g.reused);
         const ran = (g.status === 'passed' || g.status === 'failed') && !reused;
-        const failures = Array.isArray(g.result?.failures) ? g.result.failures.length + (num(g.result.moreFailures) ?? 0) : null;
+        // An absent `moreFailures` means none were cut off; a malformed one leaves the count unknown.
+        const more = g.result?.moreFailures === undefined || g.result.moreFailures === null ? 0 : num(g.result.moreFailures);
+        const failures = Array.isArray(g.result?.failures) && more !== null ? g.result.failures.length + more : null;
         const evidence = [`run:${runId}/gate:${g.name}#${index}`];
         // A deadline kill: the executor's flag when it sent one, else the sentence in the gate's output.
         const deadlineText = ran ? DEADLINE_PATTERN.exec(String(g.output ?? '')) : null;
@@ -464,9 +466,11 @@ const nextAgentEntry = (kept, line, limit, since) => {
     return next && ms(since, next.entry.timestamp) !== null ? next : null;
 };
 
-/** The last agent entry of `kept` strictly between two lines, or null. */
-const lastAgentEntry = (kept, after = 0, before = Number.POSITIVE_INFINITY) =>
-    kept.findLast((k) => k.line > after && k.line < before && isAgentEntry(k.entry)) ?? null;
+/** The last agent entry of `kept` strictly between two lines, if it is not earlier than `since` (when given); else null. */
+const lastAgentEntry = (kept, after = 0, before = Number.POSITIVE_INFINITY, since = null) => {
+    const last = kept.findLast((k) => k.line > after && k.line < before && isAgentEntry(k.entry));
+    return last && (since === null || ms(since, last.entry.timestamp) !== null) ? last : null;
+};
 
 export function extractLocal(lines, verifyCommands = []) {
     const all = [];
@@ -534,22 +538,22 @@ export function extractLocal(lines, verifyCommands = []) {
         const resumed = nextAgentEntry(kept, line, nextPerson, entry.timestamp);
         return [{ line, entry, resumed, at: Date.parse(entry.timestamp), ms: resumed ? ms(entry.timestamp, resumed.entry.timestamp) : null }];
     });
-    let workedKnown = true;
+    let workedWhy = null;
     people.forEach((p, i) => {
         const next = people[i + 1];
         // The agent's turn ends at its last message or tool result before the next person message. A meta
         // or notification entry that lands later is not the agent's, and what follows the turn is the person's time.
-        const end = lastAgentEntry(kept, p.line, next?.line);
-        if (end) {
-            const span = ms(p.entry.timestamp, end.entry.timestamp) ?? 0;
+        const end = lastAgentEntry(kept, p.line, next?.line, p.entry.timestamp);
+        if (!end) workedWhy = 'a request has no agent entry dated after it';
+        else {
+            const span = ms(p.entry.timestamp, end.entry.timestamp);
             const waits = questions
                 .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
                 .reduce((total, q) => total + q.waitMs.value, 0);
             const endAt = Date.parse(end.entry.timestamp);
             const down = downtimes.filter((d) => d.line > p.line && (!next || d.line < next.line) && d.at < endAt);
-            if (down.some((d) => d.ms === null)) workedKnown = false;
-            const downMs = down.reduce((total, d) => total + (d.ms ?? 0), 0);
-            workedMs += Math.max(0, span - waits - downMs);
+            if (down.some((d) => d.ms === null)) workedWhy = 'an API error inside the work has no measured duration';
+            else workedMs += Math.max(0, span - waits - down.reduce((total, d) => total + d.ms, 0));
             events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
         }
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
@@ -595,6 +599,10 @@ export function extractLocal(lines, verifyCommands = []) {
         const usage = entry.message?.usage;
         if (entry.type === 'assistant' && usage && typeof usage === 'object' && text(entry.message.id)) seen.set(entry.message.id, usage);
     }
+    // `input_tokens` and `output_tokens` are always sent; a cache counter that is absent means none. Any other
+    // value that is not a count leaves the whole total unknown.
+    const COUNTERS = [['input_tokens', true], ['output_tokens', true], ['cache_read_input_tokens', false], ['cache_creation_input_tokens', false]];
+    const usageValid = [...seen.values()].every((u) => COUNTERS.every(([key, required]) => num(u[key]) !== null || (!required && (u[key] === undefined || u[key] === null))));
     const total = (key) => [...seen.values()].reduce((sum, u) => sum + (num(u[key]) ?? 0), 0);
     const turns = new Set(kept.filter(({ entry }) => entry.type === 'assistant' && entry.isApiErrorMessage !== true && text(entry.message?.id)).map(({ entry }) => entry.message.id));
 
@@ -609,7 +617,7 @@ export function extractLocal(lines, verifyCommands = []) {
     else if (questions.some((q) => q.answeredAt.state !== MEASURED)) stopReason = STOP.asked;
     else if (!unanswered && lastEntry?.type === 'assistant' && lastEntry.message?.stop_reason === END_TURN) stopReason = STOP.finished;
     let wall = unknown('the transcript holds no person message');
-    if (people.length > 0) wall = workedKnown ? known(workedMs) : unknown('an API error inside the work has no measured duration');
+    if (people.length > 0) wall = workedWhy === null ? known(workedMs) : unknown(workedWhy);
     const run = {
         id: runId,
         index: 0,
@@ -654,9 +662,9 @@ export function extractLocal(lines, verifyCommands = []) {
             gateMsLowerBound: unknown('a local transcript carries no gate events'),
             agentTurns: run.agentTurns,
             tokens:
-                seen.size > 0
+                seen.size > 0 && usageValid
                     ? known({ input: total('input_tokens'), output: total('output_tokens'), cacheRead: total('cache_read_input_tokens'), cacheCreation: total('cache_creation_input_tokens') })
-                    : unknown('no assistant entry carries usage'),
+                    : unknown(seen.size > 0 ? 'an assistant entry carries a usage counter that is not a count' : 'no assistant entry carries usage'),
         },
     });
 }

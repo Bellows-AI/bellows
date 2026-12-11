@@ -58,8 +58,8 @@
                 "value": "2030-05-08T10:01:00.000Z"
             },
             "wallClockMs": {
-                "state": "measured",
-                "value": 60000
+                "state": "unmeasured",
+                "reason": "a request has no agent entry dated after it"
             },
             "setupMs": {
                 "state": "unmeasured",
@@ -131,8 +131,8 @@
     },
     "cost": {
         "wallClockMs": {
-            "state": "measured",
-            "value": 60000
+            "state": "unmeasured",
+            "reason": "a request has no agent entry dated after it"
         },
         "setupMs": {
             "state": "unmeasured",
@@ -167,9 +167,11 @@
             "delivery.mergedAt",
             "delivery.mergedBy",
             "delivery.outsideRunCommits",
+            "runs[0].wallClockMs",
             "runs[0].setupMs",
             "gates",
             "approvals",
+            "cost.wallClockMs",
             "cost.setupMs",
             "cost.gateMs",
             "cost.gateMsLowerBound"

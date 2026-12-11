@@ -36,6 +36,7 @@ const CASES = [
         flag: '--local',
         input: 'local-session-api-error-unrecovered.jsonl',
     },
+    { name: 'local-session-end-before-request', flag: '--local', input: 'local-session-end-before-request.jsonl' },
     { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
@@ -257,7 +258,8 @@ describe('evaluate-task evidence extractor', () => {
         const { doc } = run('local-session-no-reply');
         const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
         expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-08T10:01:00.000Z']);
-        expect(doc.runs[0].wallClockMs).toEqual({ state: 'measured', value: 60000 });
+        // The second request has no agent entry: its worked time is unknown, not 0.
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
         // The last request got no reply: the agent did not finish, whatever its earlier turn said.
         expect(doc.runs[0].stopReason).toBe('unknown');
     });
@@ -287,6 +289,31 @@ describe('evaluate-task evidence extractor', () => {
             expect(it.resumedAt.state, name).toBe('unmeasured');
             expect(it.durationMs.state, name).toBe('unmeasured');
         }
+    });
+
+    it('an agent entry dated before its request is no turn end and makes worked time unmeasured, never 0', () => {
+        const { doc } = run('local-session-end-before-request');
+        expect(doc.events.filter((e: { type: string }) => e.type === 'turn_finished')).toEqual([]);
+        expect(doc.runs[0].wallClockMs.state).toBe('unmeasured');
+        expect(doc.runs[0].wallClockMs.reason).toMatch(/dated after/);
+    });
+
+    it('a malformed usage counter leaves tokens unmeasured, and an absent cache counter is none', () => {
+        const lines = readFileSync(join(FIXTURES, 'local-session-end-before-request.jsonl'), 'utf8').trim().split('\n');
+        const bad = JSON.parse(lines[1] ?? '');
+        bad.message.usage.output_tokens = 'many';
+        const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
+        const write = (usage: unknown) => {
+            const file = join(dir, `${Math.random()}.jsonl`);
+            const entry = { ...bad, message: { ...bad.message, usage } };
+            writeFileSync(file, `${lines[0]}\n${JSON.stringify(entry)}\n`);
+            return JSON.parse(spawnSync('node', [EXTRACT, '--local', file], { encoding: 'utf8' }).stdout).cost.tokens;
+        };
+        expect(write(bad.message.usage).state).toBe('unmeasured');
+        expect(write({ input_tokens: 3, output_tokens: 4 })).toEqual({
+            state: 'measured',
+            value: { input: 3, output: 4, cacheRead: 0, cacheCreation: 0 },
+        });
     });
 
     it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {
