@@ -177,6 +177,24 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: errors and turn
         expect(answer.error).toBe('transient 500, retried through');
     });
 
+    const litellmRefusal = (error: object) => {
+        const db = new DatabaseSync(fx.dbPath());
+        insertMessage(db, 'ses_mine', { role: 'assistant', error });
+        db.close();
+        return fx.run(fx.dbPath(), MINE).answer.authRefusal;
+    };
+
+    it('lifts a LiteLLM authentication error without a status as a 401 refusal', () => {
+        expect(
+            litellmRefusal({ name: 'APIError', data: { message: 'Authentication Error, Key is blocked.' } })
+        ).toEqual({ status: 401, message: 'Authentication Error, Key is blocked.' });
+    });
+
+    it('is none for a 403 that says the model is not available for the key', () => {
+        const refusal = (message: string) => ({ name: 'APIError', data: { message, statusCode: 403 } });
+        expect(litellmRefusal(refusal('The requested model is not available for this API key'))).toBeNull();
+    });
+
     it('lifts a final 401/403 as the auth refusal, and none for a 5xx, a timeout or one the run recovered from', () => {
         const refusal = (statusCode: number, message: string) => ({
             role: 'assistant',
