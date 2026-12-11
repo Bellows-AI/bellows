@@ -33,7 +33,7 @@ type Report = Record<string, Record<string, unknown>>;
 
 type Cli = { code: number; stdout: string; stderr: string };
 const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
-    score: (doc: unknown, judgments?: unknown) => Scored;
+    score: (doc: unknown, judgments?: unknown, prices?: unknown) => Scored;
     main: (argv: string[]) => Cli;
 };
 const { main: extractMain, extractBoard } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {

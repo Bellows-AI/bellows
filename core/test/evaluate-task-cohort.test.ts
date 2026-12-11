@@ -194,20 +194,21 @@ type Spec = {
     usd?: number | null;
     model?: string;
     /** Wall clock and tokens: a number is measured, absent is unmeasured. */
-    wall?: number;
+    wall?: number | undefined;
     tokens?: number;
     /** The pull request state is unmeasured, so whether it delivered is unknown. */
     unknownDelivery?: boolean;
     /** The pull request is still open: delivered nowhere, and its wait has no end. */
     open?: boolean;
     /** The complexity stratum and the judged acceptance the manifest carries. */
-    complexity?: string;
-    accept?: string;
+    complexity?: string | undefined;
+    accept?: string | undefined;
 };
 const T_START = '2030-01-02T00:00:00.000Z';
 /** Every run ends here, the next starts here and the pull request is settled here: nothing waited on a person. */
 const T_END = '2030-01-02T01:00:00.000Z';
-const prStateOf = (s: Spec) => (s.unknownDelivery ? unm : meas(s.open ? 'open' : s.merged === false ? 'closed' : 'merged'));
+const prStateOf = (s: Spec) =>
+    s.unknownDelivery ? unm : meas(s.open ? 'open' : s.merged === false ? 'closed' : 'merged');
 const synthRun = (s: Spec, index: number, kind: string, actor: string) => ({
     id: `${s.id}-r${index}`,
     index,
@@ -326,17 +327,22 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
     const prices = json(join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'cost', 'prices.v1.json'));
     const MIN = 60000;
     /** A task of `minutes` runner time, `usd` of model cost, goal met when `accept` is met and the PR merged. */
-    const task = (id: string, model: string, minutes: number | null, usd: number | null, extra: Partial<Spec> = {}): Spec => ({
+    const task = (
+        id: string,
+        model: string,
+        spend: { minutes: number | null; usd: number | null },
+        extra: Partial<Spec> = {}
+    ): Spec => ({
         id,
         model,
         complexity: 'small',
         accept: 'met',
-        wall: minutes === null ? undefined : minutes * MIN,
-        usd,
+        wall: spend.minutes === null ? undefined : spend.minutes * MIN,
+        usd: spend.usd,
         ...extra,
     });
     const group = (model: string, minutes: number[], usd: number[], extra: Partial<Spec> = {}) =>
-        minutes.map((m, i) => task(`${model}${i}`, model, m, usd[i], extra));
+        minutes.map((m, i) => task(`${model}${i}`, model, { minutes: m, usd: usd[i] ?? null }, extra));
     const by = (specsIn: Spec[], key = 'model', minN = 3) =>
         lib.buildReport({
             docs: specsIn.map((x) => ({ file: `${x.id}.json`, doc: synth(x) })),
@@ -357,21 +363,27 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
     it('reports the goal-met rate: met over the tasks with a goal-met value, partly and not_met counted apart', () => {
         const r = by([
             ...group('m', [10, 10, 10], [1, 1, 1]),
-            task('p1', 'm', 10, 1, { accept: 'partly' }),
-            task('n1', 'm', 10, 1, { accept: 'not_met' }),
-            task('c1', 'm', 10, 1, { merged: false }),
-            task('o1', 'm', 10, 1, { open: true }),
+            task('p1', 'm', { minutes: 10, usd: 1 }, { accept: 'partly' }),
+            task('n1', 'm', { minutes: 10, usd: 1 }, { accept: 'not_met' }),
+            task('c1', 'm', { minutes: 10, usd: 1 }, { merged: false }),
+            task('o1', 'm', { minutes: 10, usd: 1 }, { open: true }),
         ]);
         expect(v(r, 'm').goalMet).toMatchObject({ met: 3, partly: 2, not_met: 2, unmeasured: 0, n: 7, rate: 0.4286 });
     });
 
     it('a task with no judged acceptance in the manifest is needs_judge, left out of the rate and counted', () => {
-        const r = by([...group('m', [10, 10, 10], [1, 1, 1]), task('j1', 'm', 10, 1, { accept: undefined })]);
+        const r = by([
+            ...group('m', [10, 10, 10], [1, 1, 1]),
+            task('j1', 'm', { minutes: 10, usd: 1 }, { accept: undefined }),
+        ]);
         expect(v(r, 'm').goalMet).toMatchObject({ met: 3, n: 3, unmeasured: 1, rate: 1 });
     });
 
     it('an unmeasured PR state leaves goal met unmeasured, never not_met', () => {
-        const r = by([...group('m', [10, 10, 10], [1, 1, 1]), task('u1', 'm', 10, 1, { unknownDelivery: true })]);
+        const r = by([
+            ...group('m', [10, 10, 10], [1, 1, 1]),
+            task('u1', 'm', { minutes: 10, usd: 1 }, { unknownDelivery: true }),
+        ]);
         expect(v(r, 'm').goalMet).toMatchObject({ met: 3, not_met: 0, unmeasured: 1, n: 3 });
     });
 
@@ -385,20 +397,20 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
             p90: 50 * MIN,
         });
         const dollars = [10, 20, 30, 40, 50].map((m, i) => total(m, i + 1));
-        expect(v(r, 'm').totalUsd.median).toBeCloseTo(dollars[2], 5);
-        expect(v(r, 'm').totalUsd.p90).toBeCloseTo(dollars[4], 5);
+        expect(v(r, 'm').totalUsd.median).toBeCloseTo(dollars[2] as number, 5);
+        expect(v(r, 'm').totalUsd.p90).toBeCloseTo(dollars[4] as number, 5);
     });
 
     it('p90 is the nearest rank: the 9th of 10', () => {
-        const r = by(group('m', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], Array(10).fill(1)));
+        const r = by(group('m', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], new Array(10).fill(1)));
         expect(v(r, 'm').systemMs).toMatchObject({ median: 5.5 * MIN, p90: 9 * MIN });
     });
 
     it('excludes an unmeasured value from the medians and shows how many, never counting it as 0', () => {
         const r = by([
             ...group('m', [10, 20, 30, 40, 50], [1, 2, 3, 4, 5]),
-            task('x1', 'm', null, null),
-            task('x2', 'm', 30, null),
+            task('x1', 'm', { minutes: null, usd: null }),
+            task('x2', 'm', { minutes: 30, usd: null }),
         ]);
         expect(v(r, 'm').systemMs).toMatchObject({ n: 6, unmeasured: 1, median: 30 * MIN });
         // x1 has no wall clock and x2 no model cost: neither has a total, and neither is a 0 in the median
@@ -437,7 +449,10 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
     });
 
     it('a variant with no goal-met task has no front point and no Pareto verdict', () => {
-        const r = by([...group('a', [20, 20, 20], [2, 2, 2]), ...group('z', [5, 5, 5], [0.1, 0.1, 0.1], { accept: 'not_met' })]);
+        const r = by([
+            ...group('a', [20, 20, 20], [2, 2, 2]),
+            ...group('z', [5, 5, 5], [0.1, 0.1, 0.1], { accept: 'not_met' }),
+        ]);
         expect(v(r, 'z').frontPoint).toMatchObject({ n: 0, systemMsMedian: null, totalUsdMedian: null });
         expect(v(r, 'z').pareto).toBeNull();
         expect(v(r, 'a').pareto).toBe(true);
@@ -460,7 +475,10 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
     });
 
     it('a task with no complexity in the manifest is in the unassigned stratum, not mixed into another', () => {
-        const r = by([...group('a', [10, 10, 10], [1, 1, 1]), ...group('a', [90, 90, 90], [1, 1, 1], { complexity: undefined }).map((t) => ({ ...t, id: `${t.id}u` }))]);
+        const r = by([
+            ...group('a', [10, 10, 10], [1, 1, 1]),
+            ...group('a', [90, 90, 90], [1, 1, 1], { complexity: undefined }).map((t) => ({ ...t, id: `${t.id}u` })),
+        ]);
         expect(r.variants.strata.map((x: Estimate) => x.key)).toEqual(['small', 'unassigned']);
     });
 
@@ -471,10 +489,18 @@ describe('variants: goal met, system time and cost per complexity stratum', () =
     });
 
     it('a missing variant field is the variant unknown, not dropped', () => {
-        const r = by([...group('a', [10, 10, 10], [1, 1, 1]), { id: 'k1', complexity: 'small' }, { id: 'k2', complexity: 'small' }]);
+        const r = by([
+            ...group('a', [10, 10, 10], [1, 1, 1]),
+            { id: 'k1', complexity: 'small' },
+            { id: 'k2', complexity: 'small' },
+        ]);
         expect(v(r, 'unknown')).toMatchObject({ n: 2, status: 'n_below_min', pareto: null });
-        expect(by(group('a', [10, 10, 10], [1, 1, 1]), 'executor').variants.strata[0].rows.map((x: Estimate) => x.key)).toEqual(['exec-a']);
-        expect(by(group('a', [10, 10, 10], [1, 1, 1]), 'skill-version').variants.strata[0].rows.map((x: Estimate) => x.key)).toEqual(['unknown']);
+        expect(
+            by(group('a', [10, 10, 10], [1, 1, 1]), 'executor').variants.strata[0].rows.map((x: Estimate) => x.key)
+        ).toEqual(['exec-a']);
+        expect(
+            by(group('a', [10, 10, 10], [1, 1, 1]), 'skill-version').variants.strata[0].rows.map((x: Estimate) => x.key)
+        ).toEqual(['unknown']);
     });
 
     it('states the price table and the rates it used', () => {
