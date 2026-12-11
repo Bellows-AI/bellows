@@ -2,7 +2,7 @@
 // Compares two label sets for the same evidence document: a human and a judge, or two judge runs.
 // Usage: node agreement.mjs <labels-a.json> <labels-b.json>   (exit 2 on unreadable input)
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { CAUSES, primaryCause, UNKNOWN } from './lib.mjs';
 
 const unmeasured = (reason) => ({ state: 'unmeasured', reason });
@@ -74,14 +74,20 @@ export const agreement = (a, b) => {
     };
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The CLI: `{code, out, err}` for `argv` (the arguments after the script name), so a test needs no process. */
+export const main = (argv, read = (file) => readFileSync(file, 'utf8')) => {
     try {
-        const [fa, fb] = process.argv.slice(2);
+        const [fa, fb] = argv;
         if (!fa || !fb) throw new Error('usage: node agreement.mjs <labels-a.json> <labels-b.json>');
-        const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
-        process.stdout.write(`${JSON.stringify(agreement(read(fa), read(fb)), null, 4)}\n`);
+        return { code: 0, out: `${JSON.stringify(agreement(JSON.parse(read(fa)), JSON.parse(read(fb))), null, 4)}\n`, err: '' };
     } catch (err) {
-        process.stderr.write(`${err.message}\n`);
-        process.exit(2);
+        return { code: 2, out: '', err: `${err.message}\n` };
     }
+};
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    const { code, out, err } = main(process.argv.slice(2));
+    process.stdout.write(out);
+    process.stderr.write(err);
+    process.exitCode = code;
 }

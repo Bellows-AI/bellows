@@ -2,7 +2,7 @@
 // Cause counts over label sets. An intervention counts once per cause it carries; `unknown` is a row, not dropped.
 // Usage: node aggregate.mjs <labels.json>...   (exit 2 on unreadable input)
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { checkCauses as checkCauseList, CAUSES, KINDS, primaryCause, UNKNOWN } from './lib.mjs';
 
 const round = (x) => Math.round(x * 1e6) / 1e6;
@@ -39,14 +39,19 @@ export const aggregate = (sets) => {
     };
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The CLI: `{code, out, err}` for `argv` (the arguments after the script name), so a test needs no process. */
+export const main = (argv, read = (file) => readFileSync(file, 'utf8')) => {
     try {
-        const files = process.argv.slice(2);
-        if (files.length === 0) throw new Error('usage: node aggregate.mjs <labels.json>...');
-        const out = aggregate(files.map((f) => JSON.parse(readFileSync(f, 'utf8'))));
-        process.stdout.write(`${JSON.stringify(out, null, 4)}\n`);
+        if (argv.length === 0) throw new Error('usage: node aggregate.mjs <labels.json>...');
+        return { code: 0, out: `${JSON.stringify(aggregate(argv.map((f) => JSON.parse(read(f)))), null, 4)}\n`, err: '' };
     } catch (err) {
-        process.stderr.write(`${err.message}\n`);
-        process.exit(2);
+        return { code: 2, out: '', err: `${err.message}\n` };
     }
+};
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    const { code, out, err } = main(process.argv.slice(2));
+    process.stdout.write(out);
+    process.stderr.write(err);
+    process.exitCode = code;
 }

@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,9 +15,9 @@ const DIR = join(SKILL, 'causes');
 const FIXTURES = join(ROOT, 'core', 'test', 'fixtures', 'causes');
 
 const load = async (file: string) => import(pathToFileURL(join(DIR, file)).href);
-const { candidates } = await load('candidates.mjs');
-const { agreement } = await load('agreement.mjs');
-const { aggregate } = await load('aggregate.mjs');
+const { candidates, main: candidatesCli } = await load('candidates.mjs');
+const { agreement, main: agreementCli } = await load('agreement.mjs');
+const { aggregate, main: aggregateCli } = await load('aggregate.mjs');
 const { CAUSES, primaryCause, checkLabelSet, resolvePointer } = await load('lib.mjs');
 
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
@@ -292,22 +291,24 @@ describe('aggregate', () => {
 });
 
 describe('CLIs', () => {
-    const cli = (script: string, ...args: string[]) =>
-        spawnSync('node', [join(DIR, script), ...args], { encoding: 'utf8' });
-
-    it('candidates, agreement and aggregate print their documents; each exits 2 on bad input', () => {
+    it('candidates, agreement and aggregate return their documents; each returns exit 2 on bad input', () => {
         const files = NAMES.map((n) => join(FIXTURES, `${n}.labels.json`));
-        const doc = cli('candidates.mjs', join(FIXTURES, 'board-spec-and-context.json'));
-        expect(doc.status, doc.stderr).toBe(0);
-        expect(JSON.parse(doc.stdout)).toEqual(candidates(evidenceDoc('board-spec-and-context')));
-        const same = cli('agreement.mjs', files[0] as string, files[0] as string);
-        expect(same.status, same.stderr).toBe(0);
-        expect(JSON.parse(same.stdout).exactSet.value).toBe(1);
-        const all = cli('aggregate.mjs', ...files);
-        expect(all.status, all.stderr).toBe(0);
-        expect(JSON.parse(all.stdout)).toEqual(aggregate(NAMES.map(labelSet)));
-        expect(cli('candidates.mjs', '/nonexistent.json').status).toBe(2);
-        expect(cli('agreement.mjs', files[0] as string).status).toBe(2);
-        expect(cli('aggregate.mjs').status).toBe(2);
+        const doc = candidatesCli([join(FIXTURES, 'board-spec-and-context.json')]);
+        expect(doc.code, doc.err).toBe(0);
+        expect(JSON.parse(doc.out)).toEqual(candidates(evidenceDoc('board-spec-and-context')));
+        const same = agreementCli([files[0] as string, files[0] as string]);
+        expect(same.code, same.err).toBe(0);
+        expect(JSON.parse(same.out).exactSet.value).toBe(1);
+        const all = aggregateCli(files);
+        expect(all.code, all.err).toBe(0);
+        expect(JSON.parse(all.out)).toEqual(aggregate(NAMES.map(labelSet)));
+        expect(candidatesCli(['/nonexistent.json']).code).toBe(2);
+        expect(candidatesCli([]).err).toMatch(/usage/);
+        expect(agreementCli([files[0] as string]).code).toBe(2);
+        expect(aggregateCli([]).code).toBe(2);
+    });
+
+    it('importing a script does not run it', () => {
+        expect(typeof candidatesCli).toBe('function');
     });
 });

@@ -28,11 +28,6 @@
     "core/test/dev-toolkit-plugin.test.ts": [
         "**"
     ],
-    "core/test/evaluate-task-causes.test.ts": [
-        "plugins/dev-toolkit/skills/evaluate-task/causes/",
-        "plugins/dev-toolkit/skills/evaluate-task/evidence/schema.v1.json",
-        "core/test/fixtures/causes/"
-    ],
     "core/test/evaluate-task-evidence.test.ts": [
         "plugins/dev-toolkit/skills/evaluate-task/evidence/",
         "core/test/fixtures/evidence/"

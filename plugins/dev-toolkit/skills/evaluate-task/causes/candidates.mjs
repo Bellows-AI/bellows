@@ -3,7 +3,7 @@
 // each with a stable ref and deterministic hints. A hint is a rule that needs no judgment; it is not a label.
 // Usage: node candidates.mjs <evidence.json>   (exit 2 on unreadable input)
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 export const SCHEMA_VERSION = 1;
 const INTERVENTION_EVENTS = new Set(['follow_up', 'retry', 'rerun', 'question_answered', 'stop', 'review_comment']);
@@ -81,13 +81,20 @@ export const candidates = (doc) => {
     return { schemaVersion: SCHEMA_VERSION, source: doc.source, candidates: list };
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The CLI: `{code, out, err}` for `argv` (the arguments after the script name), so a test needs no process. */
+export const main = (argv, read = (file) => readFileSync(file, 'utf8')) => {
     try {
-        const file = process.argv[2];
+        const [file] = argv;
         if (!file) throw new Error('usage: node candidates.mjs <evidence.json>');
-        process.stdout.write(`${JSON.stringify(candidates(JSON.parse(readFileSync(file, 'utf8'))), null, 4)}\n`);
+        return { code: 0, out: `${JSON.stringify(candidates(JSON.parse(read(file))), null, 4)}\n`, err: '' };
     } catch (err) {
-        process.stderr.write(`${err.message}\n`);
-        process.exit(2);
+        return { code: 2, out: '', err: `${err.message}\n` };
     }
+};
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    const { code, out, err } = main(process.argv.slice(2));
+    process.stdout.write(out);
+    process.stderr.write(err);
+    process.exitCode = code;
 }

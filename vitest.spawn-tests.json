@@ -5,7 +5,6 @@
         "core/test/ci-workflows.test.ts",
         "core/test/dev-toolkit-install.test.ts",
         "core/test/dev-toolkit-plugin.test.ts",
-        "core/test/evaluate-task-causes.test.ts",
         "core/test/evaluate-task-evidence.test.ts",
         "core/test/github-review-fix-scripts.test.ts",
         "core/test/import-graph.git.test.ts",
