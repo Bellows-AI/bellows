@@ -286,7 +286,10 @@ describe('evaluate-task dimensions: validate against labels', () => {
 
     it('a judge band written into the output is compared like any other', () => {
         const outs = outputs();
-        for (const o of outs) o.dimensions.discipline.band = { state: 'measured', value: 1, basis: 'judge' } as Measure;
+        for (const o of outs) {
+            const dim = o.dimensions.discipline;
+            if (dim) dim.band = { state: 'measured', value: 1, basis: 'judge' } as Measure;
+        }
         const d = validate(outs, labels()).dimensions.discipline;
         expect(d).toMatchObject({ compared: 8, outputNeedsJudge: 0 });
         expect(d?.exact).toBe(3);
