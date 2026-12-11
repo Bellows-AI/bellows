@@ -1,0 +1,123 @@
+{
+    "schemaVersion": 1,
+    "source": {
+        "kind": "board",
+        "id": "run-g1"
+    },
+    "task": {
+        "startedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:00:00.000Z"
+        },
+        "endedAt": {
+            "state": "measured",
+            "value": "2030-04-01T08:10:00.000Z"
+        },
+        "evidence": [
+            "run:run-g1"
+        ]
+    },
+    "delivery": {
+        "prUrl": {
+            "state": "unmeasured",
+            "reason": "the thread has no publication"
+        },
+        "prState": {
+            "state": "unmeasured",
+            "reason": "investigate carries no pull request state (supply enrichment.pr)"
+        },
+        "mergedAt": {
+            "state": "unmeasured",
+            "reason": "x"
+        },
+        "mergedBy": {
+            "state": "unmeasured",
+            "reason": "x"
+        },
+        "evidence": [
+            "thread"
+        ]
+    },
+    "runs": [
+        {
+            "id": "run-g1",
+            "index": 0,
+            "kind": "first",
+            "actor": "human",
+            "status": "succeeded",
+            "startedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:00:00.000Z"
+            },
+            "finishedAt": {
+                "state": "measured",
+                "value": "2030-04-01T08:10:00.000Z"
+            },
+            "wallClockMs": {
+                "state": "measured",
+                "value": 1200000
+            },
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "no setup time recorded for the run"
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "failure": {
+                "class": "none",
+                "kind": null,
+                "cause": null,
+                "gate": null
+            },
+            "newCommit": {
+                "state": "unmeasured",
+                "reason": "no head commit recorded for the run (supply enrichment.headShas)"
+            },
+            "evidence": [
+                "run:run-g1"
+            ]
+        }
+    ],
+    "gates": {
+        "state": "unmeasured",
+        "reason": "no run carries a gate list"
+    },
+    "events": [],
+    "questions": [],
+    "interruptions": [],
+    "approvals": {
+        "state": "measured",
+        "value": []
+    },
+    "cost": {
+        "wallClockMs": {
+            "state": "measured",
+            "value": 1200000
+        },
+        "setupMs": {
+            "state": "unmeasured",
+            "reason": "no setup time recorded for the run"
+        },
+        "gateMs": {
+            "state": "unmeasured",
+            "reason": "no gates"
+        },
+        "agentTurns": {
+            "state": "measured",
+            "value": 10
+        },
+        "tokens": {
+            "state": "unmeasured",
+            "reason": "no tokens recorded"
+        },
+        "gateMsLowerBound": {
+            "state": "unmeasured",
+            "reason": "no gates"
+        }
+    },
+    "completeness": {
+        "unmeasured": []
+    }
+}
