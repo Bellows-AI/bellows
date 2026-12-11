@@ -244,7 +244,11 @@ describe('providerCantRunReason', () => {
     });
 
     it('names a used-up budget, behind deactivation, the policy and a rejected key', () => {
-        const spent = { deactivatedAt: null, provider: 'anthropic', budgetExhaustedAt: '2026-11-28T00:00:00Z' } as const;
+        const spent = {
+            deactivatedAt: null,
+            provider: 'anthropic',
+            budgetExhaustedAt: '2026-11-28T00:00:00Z',
+        } as const;
         expect(providerCantRunReason(spent, selfHosted, 'o')).toBe('budget_exhausted');
         expect(providerCantRunReason({ ...spent, keyRejectedAt: '2026-11-28T00:00:00Z' }, selfHosted, 'o')).toBe(
             'key_rejected'
@@ -281,6 +285,8 @@ describe('keyRejectedMessageOf', () => {
 
     it('keeps the budget sentence whole and redacts the key hash', () => {
         const raw = `Budget has been exceeded! Key=${'a'.repeat(64)} Current cost: 12.5, Max budget: 10.0`;
-        expect(keyRejectedMessageOf(raw)).toBe('Budget has been exceeded! Key=[redacted] Current cost: 12.5, Max budget: 10.0');
+        expect(keyRejectedMessageOf(raw)).toBe(
+            'Budget has been exceeded! Key=[redacted] Current cost: 12.5, Max budget: 10.0'
+        );
     });
 });

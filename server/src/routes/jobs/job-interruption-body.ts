@@ -42,6 +42,19 @@ function providerRefusalOf(
     return { message };
 }
 
+/** Both provider-refusal fields, at most one of them sent; the refusal message for the first bad one. */
+function providerRefusalsOf(
+    raw: Record<string, unknown>,
+    release: boolean
+): { rejected: { message: string } | null; exhausted: { message: string } | null } | string {
+    const rejected = providerRefusalOf('providerKeyRejected', raw.providerKeyRejected, release);
+    if (typeof rejected === 'string') return rejected;
+    const exhausted = providerRefusalOf('providerBudgetExhausted', raw.providerBudgetExhausted, release);
+    if (typeof exhausted === 'string') return exhausted;
+    if (rejected && exhausted) return 'providerKeyRejected and providerBudgetExhausted are exclusive';
+    return { rejected, exhausted };
+}
+
 /** The interruption body's fields, or the refusal message for the first bad one. */
 export function interruptionOf(raw: Record<string, unknown>):
     | ({
@@ -65,11 +78,9 @@ export function interruptionOf(raw: Record<string, unknown>):
         return 'an adoption (release false) names its claimSeq';
     const flagged = releaseFlagsOf(raw, release);
     if (typeof flagged === 'string') return flagged;
-    const rejected = providerRefusalOf('providerKeyRejected', raw.providerKeyRejected, release);
-    if (typeof rejected === 'string') return rejected;
-    const exhausted = providerRefusalOf('providerBudgetExhausted', raw.providerBudgetExhausted, release);
-    if (typeof exhausted === 'string') return exhausted;
-    if (rejected && exhausted) return 'providerKeyRejected and providerBudgetExhausted are exclusive';
+    const refusals = providerRefusalsOf(raw, release);
+    if (typeof refusals === 'string') return refusals;
+    const { rejected, exhausted } = refusals;
     return {
         reason,
         release,

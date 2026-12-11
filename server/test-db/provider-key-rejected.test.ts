@@ -484,7 +484,10 @@ describe.skipIf(!enabled)('a provider connection out of budget', () => {
         const verify = () => call(admin, 'POST', `${CONNECTIONS}/${connectionId}/verify`);
 
         fake.reply('/v1/models', serverError);
-        expect((await verify()).json).toMatchObject({ ok: false, connection: { cantRun: { reason: 'budget_exhausted' } } });
+        expect((await verify()).json).toMatchObject({
+            ok: false,
+            connection: { cantRun: { reason: 'budget_exhausted' } },
+        });
         expect((await budgetStampOf(connectionId)).at).not.toBeNull();
 
         fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
