@@ -42,6 +42,9 @@ const COMMIT_PATTERN = /\bgit\s+commit\b/;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const BASH_TOOL = 'Bash';
 // A Bash call that runs tests or a gate: a runner by name, a package test script, or 
+// A call that only reads a stored report or lists what exists runs nothing, whatever pattern matched it.
+const READ_ONLY_COMMAND = /\s--(last|list|help)\b/;
+const VERIFY_FLAG = '--verify-command';
 const TEST_COMMAND = /\b(vitest|jest|pytest|mocha|go\s+test|cargo\s+test|npm\s+(run\s+)?test\S*)\b|playwright\s+test/;
 const DOC_FILE = /\.(md|mdx|txt|rst)$/i;
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]*$|_test\.[^/]+$/;
@@ -393,7 +396,9 @@ const fileClassOf = (path) => {
 };
 
 /** The edits and test runs of a transcript, in call order, each test run with its result. */
-function traceOf(kept) {
+function traceOf(kept, verifyCommands) {
+    const isTestRun = (command) =>
+        (TEST_COMMAND.test(command) || verifyCommands.some((pattern) => pattern.test(command))) && !READ_ONLY_COMMAND.test(command);
     const results = new Map();
     for (const { entry } of kept) {
         if (entry.type !== 'user') continue;
@@ -408,7 +413,7 @@ function traceOf(kept) {
             if (EDIT_TOOLS.has(block.name)) {
                 const path = text(block.input?.file_path) ?? text(block.input?.notebook_path);
                 if (path) trace.push({ ...base, kind: 'edit', fileClass: fileClassOf(path), outcome: null });
-            } else if (block.name === BASH_TOOL && TEST_COMMAND.test(String(block.input?.command ?? ''))) {
+            } else if (block.name === BASH_TOOL && isTestRun(String(block.input?.command ?? ''))) {
                 const result = results.get(block.id);
                 let outcome = 'unknown';
                 if (result) outcome = result.is_error === true ? 'failed' : 'passed';
@@ -419,7 +424,7 @@ function traceOf(kept) {
     return trace;
 }
 
-function extractLocal(lines) {
+function extractLocal(lines, verifyCommands = []) {
     const all = [];
     lines.forEach((raw, i) => {
         if (raw.trim() === '') return;
@@ -486,6 +491,8 @@ function extractLocal(lines) {
             .filter((q) => q.waitMs.state === MEASURED && Date.parse(q.askedAt) >= Date.parse(p.entry.timestamp) && Date.parse(q.askedAt) <= Date.parse(end.entry.timestamp))
             .reduce((total, q) => total + q.waitMs.value, 0);
         workedMs += Math.max(0, span - waits);
+        // The agent's turn ends at the last entry before the next person message; what follows is the person's time.
+        events.push({ at: end.entry.timestamp, type: 'turn_finished', actor: ACTOR.agent, detail: {}, evidence: [`line:${end.line}`] });
         const inSpan = commits.some((c) => c > p.line && (!next || c < next.line));
         events.push({
             at: p.entry.timestamp,
@@ -577,7 +584,7 @@ function extractLocal(lines) {
         questions,
         interruptions,
         approvals: unknown('a local transcript carries no workflow approval points'),
-        trace: known(traceOf(kept)),
+        trace: known(traceOf(kept, verifyCommands)),
         cost: {
             wallClockMs: wall,
             setupMs: run.setupMs,
@@ -594,15 +601,17 @@ function extractLocal(lines) {
 
 // ------------------------------------------------------------------------------------------ cli
 
-const [mode, path] = process.argv.slice(2);
-if ((mode !== '--board' && mode !== '--local') || !path) {
-    console.error('usage: extract.mjs --board <investigate.json> | --local <session.jsonl>');
+const [mode, path, ...rest] = process.argv.slice(2);
+const flagsOk = rest.length % 2 === 0 && rest.every((arg, i) => (i % 2 === 0 ? arg === VERIFY_FLAG : arg !== ''));
+if ((mode !== '--board' && mode !== '--local') || !path || !flagsOk) {
+    console.error(`usage: extract.mjs --board <investigate.json> | --local <session.jsonl> [${VERIFY_FLAG} <regex>]...`);
     process.exit(2);
 }
 let doc;
 try {
+    const verifyCommands = rest.filter((_, i) => i % 2 === 1).map((pattern) => new RegExp(pattern));
     const raw = readFileSync(path, 'utf8');
-    doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'));
+    doc = mode === '--board' ? extractBoard(JSON.parse(raw)) : extractLocal(raw.split('\n'), verifyCommands);
 } catch (error) {
     console.error(`extract.mjs: ${error.message}`);
     process.exit(2);

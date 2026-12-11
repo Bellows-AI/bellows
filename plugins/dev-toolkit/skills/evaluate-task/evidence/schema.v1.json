@@ -402,7 +402,8 @@
               "pr_published",
               "pr_merged",
               "review_comment",
-              "commit"
+              "commit",
+              "turn_finished"
             ]
           },
           "actor": {

@@ -5,7 +5,7 @@ The facts a grader reads about one finished task, the same whichever executor ra
 
 ```
 node extract.mjs --board <investigate.json>   # `bellows job investigate <id> --json`
-node extract.mjs --local <session.jsonl>      # one Claude Code transcript
+node extract.mjs --local <session.jsonl> [--verify-command <regex>]...   # one Claude Code transcript
 ```
 
 Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
@@ -40,6 +40,8 @@ Deterministic: no clock, no network, stable order. Exit 2 on unreadable input.
 - `answeredBy` is `human` with basis `recorded` (a user object, never copied) or `no answerer recorded` (null).
 - `stopReason` is never forced: a run that fits no class is `unknown`. Order of precedence: person stop, infrastructure, gate failure, unanswered question, success.
 - `trace` is unmeasured for a board task (investigate carries no tool calls); a local trace with no edit or test call is measured and empty. A test file is a path under `test/`, `tests/` or `__tests__/`, `*.test.*`, `*.spec.*`, `test_*` or `*_test.*`; a doc is `.md`, `.mdx`, `.txt`, `.rst`.
+- A local test run is a Bash call to a generic runner (`vitest`, `jest`, `pytest`, `mocha`, `go test`, `cargo test`, `npm test`, `playwright test`) or one matching a caller's `--verify-command` regex, so a runner with its own verification client passes its command. A call with `--last`, `--list` or `--help` only reads and is never a run. Its `outcome` is the result's `is_error`.
+- A local `turn_finished` event (actor `agent`) marks the last entry before the next person message; a board run's end is `run_finished`. Time after it is the person's.
 - Code: `extract.mjs`. Test: `core/test/evaluate-task-evidence.test.ts`.
 
 ## Harbor ATIF

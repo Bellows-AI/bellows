@@ -71,7 +71,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t12-r0"]
+            "evidence": ["run:t12-r0"],
+            "stopReason": "gate_failed"
         },
         {
             "id": "t12-r1",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t12-r1"]
+            "evidence": ["run:t12-r1"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -234,5 +236,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

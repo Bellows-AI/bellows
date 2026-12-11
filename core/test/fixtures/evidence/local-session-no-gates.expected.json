@@ -117,6 +117,14 @@
         },
         {
             "seq": 4,
+            "at": "2030-03-01T09:31:40.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:8"]
+        },
+        {
+            "seq": 5,
             "at": "2030-03-01T09:31:50.000Z",
             "type": "pr_published",
             "actor": "agent",
@@ -126,7 +134,7 @@
             "evidence": ["line:9"]
         },
         {
-            "seq": 5,
+            "seq": 6,
             "at": "2030-03-01T10:00:00.000Z",
             "type": "follow_up",
             "actor": "human",
@@ -137,7 +145,7 @@
             "evidence": ["line:10"]
         },
         {
-            "seq": 6,
+            "seq": 7,
             "at": "2030-03-01T10:00:10.000Z",
             "type": "interruption",
             "actor": "system",
@@ -145,7 +153,15 @@
             "evidence": ["line:11"]
         },
         {
-            "seq": 7,
+            "seq": 8,
+            "at": "2030-03-01T10:06:00.000Z",
+            "type": "turn_finished",
+            "actor": "agent",
+            "detail": {},
+            "evidence": ["line:15"]
+        },
+        {
+            "seq": 9,
             "at": "2030-03-01T10:06:00.000Z",
             "type": "stop",
             "actor": "human",

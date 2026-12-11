@@ -71,7 +71,8 @@
                 "state": "unmeasured",
                 "reason": "no commit record"
             },
-            "evidence": ["run:t07-r0"]
+            "evidence": ["run:t07-r0"],
+            "stopReason": "infrastructure"
         },
         {
             "id": "t07-r1",
@@ -109,7 +110,8 @@
                 "state": "measured",
                 "value": true
             },
-            "evidence": ["run:t07-r1"]
+            "evidence": ["run:t07-r1"],
+            "stopReason": "finished"
         }
     ],
     "gates": {
@@ -209,5 +211,9 @@
     },
     "completeness": {
         "unmeasured": []
+    },
+    "trace": {
+        "state": "unmeasured",
+        "reason": "no tool calls recorded"
     }
 }

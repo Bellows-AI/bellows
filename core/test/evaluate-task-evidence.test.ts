@@ -26,10 +26,11 @@ const CASES = [
     },
     { name: 'local-session-no-gates', flag: '--local', input: 'local-session-no-gates.jsonl' },
     { name: 'local-session-edit-trace', flag: '--local', input: 'local-session-edit-trace.jsonl' },
+    { name: 'local-session-idle-gap', flag: '--local', input: 'local-session-idle-gap.jsonl' },
 ] as const;
 
-const extract = (flag: string, input: string) =>
-    spawnSync('node', [EXTRACT, flag, join(FIXTURES, input)], { encoding: 'utf8' });
+const extract = (flag: string, input: string, extra: string[] = []) =>
+    spawnSync('node', [EXTRACT, flag, join(FIXTURES, input), ...extra], { encoding: 'utf8' });
 const run = (name: string) => {
     const c = CASES.find((x) => x.name === name);
     if (!c) throw new Error(name);
@@ -225,6 +226,32 @@ describe('evaluate-task evidence extractor', () => {
         const trace = run('local-session-no-gates').doc.trace;
         expect(trace.value).toHaveLength(1);
         expect(trace.value[0]).toMatchObject({ kind: 'test_run', outcome: 'passed' });
+    });
+
+    it('a local turn ends at its last entry before the next person message, so idle time is never agent time', () => {
+        const { doc } = run('local-session-idle-gap');
+        const ends = doc.events.filter((e: { type: string }) => e.type === 'turn_finished');
+        expect(ends.map((e: { at: string }) => e.at)).toEqual(['2030-05-02T10:01:00.000Z', '2030-05-03T10:02:00.000Z']);
+        expect(ends[0].actor).toBe('agent');
+    });
+
+    it('a verification command named by the caller is a test run with its result; read-only calls are not', () => {
+        const trace = (extra: string[]) => {
+            const r = extract('--local', 'local-session-gate-runs.jsonl', extra);
+            expect(r.status, r.stderr).toBe(0);
+            return JSON.parse(r.stdout).trace.value.map(
+                (s: { kind: string; fileClass: string | null; outcome: string | null }) =>
+                    [s.kind, s.fileClass, s.outcome].join(':')
+            );
+        };
+        const expected = ['edit:code:', 'test_run::failed', 'edit:test:', 'test_run::passed', 'test_run::passed'];
+        expect(trace(['--verify-command', 'factory-gate\\s+[^-\\s]', '--verify-command', 'verify:ui'])).toEqual(
+            expected
+        );
+        // A broad pattern still skips the read-only reads of a stored report and the list.
+        expect(trace(['--verify-command', 'factory-gate', '--verify-command', 'verify:ui'])).toEqual(expected);
+        // With no extra pattern the plugin knows only generic runners.
+        expect(trace([])).toEqual(['edit:code:', 'edit:test:']);
     });
 
     it('refuses a missing or unreadable input with exit 2 and no document', () => {
