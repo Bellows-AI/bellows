@@ -1,6 +1,6 @@
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
-import { openPinnedGet, PinError, pinnedAddress, type Resolve } from '../net/pinned-request.js';
+import { bareHost, openPinnedGet, PinError, pinnedAddress, type Resolve } from '../net/pinned-request.js';
 
 /**
  * The provider check's one outbound GET (docs/security.md): resolve-and-pin under the deployment's address rule, no
@@ -26,6 +26,8 @@ export interface Outbound {
     resolve: Resolve;
     /** The address rule: special-use addresses in cloud, nothing self-hosted. */
     refused: (address: string) => boolean;
+    /** Hostnames the address rule skips (docs/security.md); empty in self-hosted. */
+    allowedHosts: ReadonlySet<string>;
     maxBytes: number;
 }
 
@@ -109,13 +111,15 @@ export const getJson = (url: URL, headers: Record<string, string>, out: Outbound
             outgoing.on('error', () => finish(new CheckFailure(ERROR_CODES.UNREACHABLE)));
             outgoing.end();
         };
-        pinnedAddress(url, out.resolve, out.refused).then(connect, (e: unknown) =>
-            finish(
-                new CheckFailure(
-                    e instanceof PinError && e.failure === 'address'
-                        ? ERROR_CODES.REFUSED_IN_CLOUD
-                        : ERROR_CODES.UNREACHABLE
+        pinnedAddress(url, out.resolve, out.allowedHosts.has(bareHost(url)) ? () => false : out.refused).then(
+            connect,
+            (e: unknown) =>
+                finish(
+                    new CheckFailure(
+                        e instanceof PinError && e.failure === 'address'
+                            ? ERROR_CODES.REFUSED_IN_CLOUD
+                            : ERROR_CODES.UNREACHABLE
+                    )
                 )
-            )
         );
     });

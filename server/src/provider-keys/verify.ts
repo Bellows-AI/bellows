@@ -6,7 +6,7 @@ import { CheckFailure, type CheckCode, type Outbound } from './http.js';
 
 /**
  * The board's check of a provider key a member pasted (docs/api.md, `POST /api/provider-connections/verify`): one read against
- * the provider, nothing stored. Cloud resolves, pins and refuses special-use addresses for every request; self-hosted
+ * the provider, nothing stored. Cloud resolves, pins and refuses special-use addresses for every request, except to a host the operator listed (`PROVIDER_CHECK_ALLOWED_HOSTS`); self-hosted
  * allows private ones, since a proxy on the company network is the normal case. The key travels in one header and
  * nowhere else: no answer, message or error carries it.
  */
@@ -36,6 +36,8 @@ export interface ProviderKeysOptions {
     /** One deadline for the whole check: every lookup, request and body. */
     deadlineMs?: number | undefined;
     maxBytes?: number | undefined;
+    /** Hostnames cloud's special-use refusal skips, exact and lower-case; ignored self-hosted. */
+    allowedHosts?: ReadonlySet<string> | undefined;
 }
 
 const DEFAULT_ENDPOINTS: Partial<Record<HostedProvider, string>> = {
@@ -81,6 +83,7 @@ export const createProviderKeys = (options: ProviderKeysOptions): ProviderKeys =
     const settings = {
         resolve: options.resolve ?? systemResolve,
         refused: cloud ? isSpecialUseAddress : never,
+        allowedHosts: cloud ? (options.allowedHosts ?? new Set<string>()) : new Set<string>(),
         maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
     };
     const deadlineMs = options.deadlineMs ?? DEFAULT_DEADLINE_MS;

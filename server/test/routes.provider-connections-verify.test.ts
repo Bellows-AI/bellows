@@ -34,7 +34,11 @@ afterEach(async () => {
     await fake.close();
 });
 
-async function boot(deploymentMode: 'self-hosted' | 'cloud' = 'self-hosted', subscriptionOrgIds: string[] = []) {
+async function boot(
+    deploymentMode: 'self-hosted' | 'cloud' = 'self-hosted',
+    subscriptionOrgIds: string[] = [],
+    allowedHosts: string[] = []
+) {
     const auth = memoryAuthStore();
     const alice = auth.seedMember('test-org', 'alice');
     const bob = auth.seedMember('test-org', 'bob');
@@ -50,6 +54,7 @@ async function boot(deploymentMode: 'self-hosted' | 'cloud' = 'self-hosted', sub
         auth,
         providerKeys: createProviderKeys({
             deploymentMode,
+            allowedHosts: new Set(allowedHosts),
             endpoints: { anthropic: fake.origin, openai: fake.origin, openrouter: `${fake.origin}/api` },
         }),
         logger: { level: 'trace', stream: { write: (line: string) => void lines.push(line) } },
@@ -123,6 +128,14 @@ describe('POST /api/provider-connections/verify', () => {
         expect(res.statusCode).toBe(HTTP_OK);
         expect(res.json()).toMatchObject({ ok: false, code: 'REFUSED_IN_CLOUD' });
         expect(fake.requests).toEqual([]);
+    });
+
+    it('cloud: a base URL on a listed host is checked', async () => {
+        const { app, alice } = await boot('cloud', [], ['127.0.0.1']);
+        fake.reply('/v1/models', modelList('m'));
+        const res = await verify(app, alice, { provider: 'litellm', key: KEY, baseUrl: fake.origin });
+        expect(res.statusCode).toBe(HTTP_OK);
+        expect(res.json()).toMatchObject({ ok: true });
     });
 
     it('cloud: a subscription token passes the format check for a listed org', async () => {
