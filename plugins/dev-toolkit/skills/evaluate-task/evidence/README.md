@@ -41,9 +41,10 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 | --- | --- | --- | --- |
 | Version | `schemaVersion` (1) | written | written |
 | Delivery, apart from the last run | `delivery.prState`, `mergedAt`, `mergedBy` | `enrichment.pr` only | unmeasured |
+| Task start | `task.startedAt`: the first run's `createdAt` | the thread | the first entry |
 | Run, actor, kind | `runs[]` (`first`, `follow_up`, `retry`, `rerun`) | thread, `author`, `workflowNode` | the session |
 | Failure class | `runs[].failure`: `class` (`infrastructure`, `gate`, `agent`, `none`), `kind`, `cause`, `gate` | `status`, `failureKind`, `failureCause`, first failed gate | API-error end only |
-| New commit | `runs[].newCommit` | `enrichment.commits`, each placed in the run whose `[startedAt, finishedAt]` holds it | `git commit` in Bash |
+| New commit | `runs[].newCommit` | `enrichment.commits`, each placed in the run whose `[createdAt, finishedAt]` holds it | `git commit` in Bash |
 | Commits no run made | `delivery.outsideRunCommits` (a count; evidence `enrichment:commit#i`) | `enrichment.commits` outside every run window | unmeasured |
 | Gate time and deadline | `gates[]`: `durationMs`, `durationLowerBoundMs`, `timedOut`, `failedTests`; `cost.gateMsLowerBound` | `gates` | unmeasured |
 | Questions | `questions[]`: `askedAt`, `answeredAt`, `answeredBy`, `answeredByBasis`, `waitMs` | `questions` | `AskUserQuestion` |
@@ -59,7 +60,8 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 - Every fact has `evidence` pointers: `run:<id>`, `run:<id>/gate:<name>#<i>`, `line:<n>`.
 - Actor is `human`, `automation`, `agent`, `system` or `unknown`; a null board answerer is still `human`.
 - `enrichment` (`pr`, `commits`) is optional input beside the investigate JSON; `investigate` does not print it, `enrich.mjs` writes it.
-- `newCommit` is unmeasured without `enrichment.commits` or when the run lacks a start or finish stamp; with commits known and none in the window it is measured `false`. `outsideRunCommits` is unmeasured when any run lacks a window.
+- `runs[].createdAt` is when the run was created; `runs[].startedAt` is the start of its **latest claim**. A drain, a lost pod or an expired lease claims the run again and moves `startedAt` to the resume time, up to hours later, so `startedAt` never says when the run began or bounds its work. A commit is placed by `[createdAt, finishedAt]`; in two windows it goes to the later run.
+- `newCommit` is unmeasured without `enrichment.commits` or when the run lacks a creation or finish stamp; with commits known and none in the window it is measured `false`. `outsideRunCommits` is unmeasured when any run lacks a window.
 - Failure `gate`, for any `failureKind: gate` whatever its cause (`environment` included): only a grader with the diff can say whether the gate was the agent's; `cause` is kept. Infrastructure is `dead`, a platform kind, or a transport/environment cause on another kind.
 - A timeout is the executor's `timedOut` flag, else the output sentence `the gate exceeded its <n>ms deadline` (evidence `…/output`); a gate with neither stamps nor that sentence has `timedOut` unmeasured, never false.
 - An unstamped timed-out gate has `durationMs` unmeasured and `durationLowerBoundMs` = its deadline. `cost.gateMs` is unmeasured if any gate that ran is; `gateMsLowerBound` sums durations and bounds, `uncovered` counts ran gates it misses.

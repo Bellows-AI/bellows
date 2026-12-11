@@ -45,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "dead",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-08T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-08T09:00:00.000Z"
@@ -83,6 +87,10 @@
             "kind": "retry",
             "actor": "automation",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-08T09:10:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-08T09:10:00.000Z"

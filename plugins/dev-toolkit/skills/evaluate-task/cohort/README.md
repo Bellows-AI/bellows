@@ -27,7 +27,7 @@ without `.json` when null (local). The evidence document carries none of these, 
 
 ## Invariants
 
-- Window: by finish (`task.endedAt`) unless the manifest says start; `from` inclusive, `to` exclusive, UTC. A task with no stamp is `unwindowed`.
+- Window: by finish (`task.endedAt`) unless the manifest says start (`task.startedAt`, the first run's creation, not a resumed claim); `from` inclusive, `to` exclusive, UTC. A task with no stamp is `unwindowed`.
 - Scope: archived, not-delivered-by-design and kind spike or plan tasks are out of every metric; counted per stratum.
 - Missing is never 0: a task whose input is unmeasured leaves that metric's denominator and is counted in `unmeasured`.
 - Correction: a `follow_up` or `rerun` run, or a `retry` with a new commit. A gate-only retry, a resumption after an infrastructure failure and a question are not.

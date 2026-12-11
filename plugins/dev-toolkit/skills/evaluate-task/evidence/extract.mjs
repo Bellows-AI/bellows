@@ -155,9 +155,11 @@ function gateFacts(run, runId, attemptOf) {
     });
 }
 
-// A run's `[startedAt, finishedAt]` in epoch ms, or null when either stamp is missing or unparseable.
+// A run's `[createdAt, finishedAt]` in epoch ms, or null when either stamp is missing or unparseable.
+// `startedAt` is the start of the latest claim: an interruption (drain, lost pod, expired lease) claims the
+// run again and moves it, so only `createdAt` bounds everything the run did.
 function windowOf(run) {
-    const from = Date.parse(text(run.startedAt) ?? '');
+    const from = Date.parse(text(run.createdAt) ?? '');
     const to = Date.parse(text(run.finishedAt) ?? '');
     return Number.isNaN(from) || Number.isNaN(to) ? null : { from, to };
 }
@@ -174,6 +176,9 @@ export function extractBoard(input) {
     const enrichment = input.enrichment ?? {};
     const commits = Array.isArray(enrichment.commits) ? enrichment.commits : null;
     const thread = [...data.thread].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
+    // A commit belongs to the run whose window holds it; in two windows (they should not overlap) the later run.
+    const windows = thread.map(windowOf);
+    const ownerOf = (commits ?? []).map((c) => windows.findLastIndex((w) => w && inWindow(c.at, w)));
 
     const runs = [];
     const gates = [];
@@ -198,16 +203,16 @@ export function extractBoard(input) {
             else if (ENDED_BAD.has(prev.status)) kind = 'retry';
             else kind = 'follow_up';
         }
-        const window = windowOf(run);
         let newCommit = unknown('no commits supplied for the task (supply enrichment.commits)');
-        if (commits && !window) newCommit = unknown('the run has no start or finish stamp to place a commit in');
-        else if (commits) newCommit = known(commits.some((c) => inWindow(c.at, window)));
+        if (commits && !windows[index]) newCommit = unknown('the run has no creation or finish stamp to place a commit in');
+        else if (commits) newCommit = known(ownerOf.includes(index));
         runs.push({
             id,
             index,
             kind,
             actor,
             status: String(run.status),
+            createdAt: orUnknown(text(run.createdAt), 'the run has no creation stamp'),
             startedAt: orUnknown(text(run.startedAt), 'the run never started'),
             finishedAt: orUnknown(text(run.finishedAt), 'the run has not finished'),
             wallClockMs: orUnknown(num(run.wallClockMs), 'no wall clock was banked for the run'),
@@ -306,17 +311,13 @@ export function extractBoard(input) {
     (pr?.reviewComments ?? []).forEach((c, i) => {
         events.push({ at: text(c.at), type: 'review_comment', actor: ACTOR[c.actor] ?? ACTOR.unknown, detail: {}, evidence: [`enrichment:pr/reviewComment#${i}`] });
     });
-    const windows = thread.map(windowOf);
-    const outside = [];
-    (commits ?? []).forEach((c, i) => {
-        if (!windows.some((w) => w && inWindow(c.at, w))) outside.push(i);
-    });
+    const outside = ownerOf.flatMap((owner, i) => (owner === -1 ? [i] : []));
     // A commit is only "outside every run" when every run has a window to be outside of.
     const outsideRunCommits = !commits
         ? unknown('no commits supplied for the task (supply enrichment.commits)')
         : windows.every(Boolean)
           ? known(outside.length)
-          : unknown('a run has no start or finish stamp, so a commit cannot be placed outside every run');
+          : unknown('a run has no creation or finish stamp, so a commit cannot be placed outside every run');
     const delivery = {
         prUrl: publication?.url ? known(publication.url) : unknown('the thread has no publication'),
         prState: pr?.state ? known(pr.state) : noState,
@@ -339,7 +340,7 @@ export function extractBoard(input) {
     return withCompleteness({
         schemaVersion: SCHEMA_VERSION,
         source: { kind: 'board', id: text(thread[0].rootJobId) ?? runs[0].id },
-        task: { startedAt: runs[0].startedAt, endedAt: last.finishedAt, evidence: [`run:${runs[0].id}`, `run:${last.id}`] },
+        task: { startedAt: runs[0].createdAt, endedAt: last.finishedAt, evidence: [`run:${runs[0].id}`, `run:${last.id}`] },
         delivery,
         runs,
         gates: gatesSeen ? known(gates) : unknown('no run carries a gate list'),
@@ -507,6 +508,7 @@ export function extractLocal(lines) {
         kind: 'first',
         actor: ACTOR.human,
         status: 'unknown',
+        createdAt: known(first.entry.timestamp),
         startedAt: known(first.entry.timestamp),
         finishedAt: known(last.entry.timestamp),
         wallClockMs: wall,
@@ -520,7 +522,7 @@ export function extractLocal(lines) {
     return withCompleteness({
         schemaVersion: SCHEMA_VERSION,
         source: { kind: 'local', id: sessionId },
-        task: { startedAt: run.startedAt, endedAt: run.finishedAt, evidence: run.evidence },
+        task: { startedAt: run.createdAt, endedAt: run.finishedAt, evidence: run.evidence },
         delivery: {
             prUrl: link ? known(link.entry.prUrl) : unknown('the transcript has no pr-link entry'),
             prState: noState,

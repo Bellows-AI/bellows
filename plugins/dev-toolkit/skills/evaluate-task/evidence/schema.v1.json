@@ -139,6 +139,7 @@
           "kind",
           "actor",
           "status",
+          "createdAt",
           "startedAt",
           "finishedAt",
           "wallClockMs",
@@ -177,6 +178,9 @@
               "stopped",
               "unknown"
             ]
+          },
+          "createdAt": {
+            "$ref": "#/$defs/measured_timestamp"
           },
           "startedAt": {
             "$ref": "#/$defs/measured_timestamp"

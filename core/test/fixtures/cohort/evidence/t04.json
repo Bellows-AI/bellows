@@ -45,6 +45,10 @@
             "kind": "first",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:00:00.000Z"
@@ -83,6 +87,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "failed",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:10:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:10:00.000Z"
@@ -121,6 +129,10 @@
             "kind": "retry",
             "actor": "human",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-01-05T09:20:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-01-05T09:20:00.000Z"

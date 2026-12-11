@@ -7,7 +7,7 @@
     "task": {
         "startedAt": {
             "state": "measured",
-            "value": "2030-02-01T08:01:00.000Z"
+            "value": "2030-02-01T08:00:00.000Z"
         },
         "endedAt": {
             "state": "measured",
@@ -45,6 +45,10 @@
             "kind": "first",
             "actor": "unknown",
             "status": "succeeded",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-02-01T08:00:00.000Z"
+            },
             "startedAt": {
                 "state": "measured",
                 "value": "2030-02-01T08:01:00.000Z"
@@ -83,6 +87,10 @@
             "kind": "follow_up",
             "actor": "automation",
             "status": "stopped",
+            "createdAt": {
+                "state": "measured",
+                "value": "2030-02-02T08:00:00.000Z"
+            },
             "startedAt": {
                 "state": "unmeasured",
                 "reason": "the run never started"

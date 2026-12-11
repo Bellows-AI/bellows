@@ -1,0 +1,129 @@
+{
+    "data": {
+        "job": {
+            "id": "run-d1",
+            "rootJobId": "run-d1",
+            "status": "succeeded"
+        },
+        "thread": [
+            {
+                "id": "run-d1",
+                "rootJobId": "run-d1",
+                "followUpTo": null,
+                "workflowNode": null,
+                "command": "Fix the parser.",
+                "status": "succeeded",
+                "author": null,
+                "wallClockMs": 600000,
+                "setupMs": null,
+                "agentTurns": 10,
+                "failureKind": null,
+                "failureCause": null,
+                "gates": [],
+                "questions": [],
+                "publication": null,
+                "stoppedBy": null,
+                "doneBy": null,
+                "waitReason": null,
+                "waitingSince": null,
+                "waitTerminalReason": null,
+                "createdAt": "2030-03-01T20:10:00.000Z",
+                "startedAt": "2030-03-01T22:48:00.000Z",
+                "finishedAt": "2030-03-01T23:10:00.000Z",
+                "interruptions": [
+                    {
+                        "at": "2030-03-01T21:47:00.000Z",
+                        "reason": "finish supervisor lost",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "nodeLoss": true
+                    },
+                    {
+                        "at": "2030-03-01T21:52:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T21:57:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:02:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:07:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:12:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:17:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:22:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:27:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:32:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:37:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:42:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    },
+                    {
+                        "at": "2030-03-01T22:47:00.000Z",
+                        "reason": "lease expired",
+                        "claimSeq": 1,
+                        "refunded": true,
+                        "leaseExpired": true
+                    }
+                ]
+            }
+        ]
+    }
+}
