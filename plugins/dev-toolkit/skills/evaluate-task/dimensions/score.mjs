@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Score one evidence document (../evidence/schema.v1.json) on five independent dimensions.
 //
-//   node score.mjs <evidence.json>
+//   node score.mjs <evidence.json> [judgments.json]
 //
 // Prints { specVersion, source, dimensions, v1 }: a vector of five, never a total. Deterministic
 // sub-measures are computed; semantic ones are { state: 'needs_judge', protocol } for a model judge
-// (spec.v1.json#/protocols). An input the evidence marks unmeasured leaves the sub-measure
+// (spec.v1.json#/protocols); a judge's answers go in as the optional second argument (judgments.json:
+// { outcome: { acceptanceMet }, discipline: { verificationQuality, scopeAdherence, testFirst, override } })
+// and turn the outcome and discipline bands from needs_judge into measured. An input the evidence marks unmeasured leaves the sub-measure
 // unmeasured, never 0. No clock, no network, stable order. Exit 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +35,11 @@ const FILE_DOC = 'doc';
 const FILE_TEST = 'test';
 const OUTCOME_FAILED = 'failed';
 const OUTCOME_UNKNOWN = 'unknown';
+const ACCEPTANCE = ['met', 'partly', 'not_met'];
+const TEST_FIRST = ['yes', 'no', 'not-applicable'];
+const DELIVERY_MERGED = 'merged';
+const DELIVERY_CLOSED = 'closed';
+const DELIVERY_PUBLISHED = 'published';
 const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
 
 const known = (value) => ({ state: MEASURED, value });
@@ -61,7 +68,34 @@ function countBy(items, test, reason) {
     return known(lower);
 }
 
-function outcome(doc) {
+const isBand = (v) => Number.isInteger(v) && v >= 1 && v <= 4;
+
+/** The outcome band from a judged acceptanceMet and the delivery state; the table is spec.v1.json#/dimensions/outcome/bandTable. Anything not merged or closed counts as open. */
+export function outcomeBand(acceptance, delivery) {
+    const row = SPEC.dimensions.outcome.bandTable[acceptance];
+    if (!row) return undefined;
+    if (delivery === DELIVERY_MERGED) return row.merged;
+    return delivery === DELIVERY_CLOSED ? row.closed : row.open;
+}
+
+/** The discipline band the three judged sub-measures call for; undefined unless each is valid. */
+export function suggestedDisciplineBand(verificationQuality, scopeAdherence, testFirst) {
+    if (!isBand(verificationQuality) || !isBand(scopeAdherence) || !TEST_FIRST.includes(testFirst)) return undefined;
+    const worst = Math.max(verificationQuality, scopeAdherence);
+    const steps = verificationQuality - 1 + (scopeAdherence - 1) + Number(testFirst === 'no');
+    if (worst >= 4) return 4;
+    if (worst >= 3 || steps >= 2) return 3;
+    return steps === 1 ? 2 : 1;
+}
+
+/** A judged sub-measure from a judgment: absent stays needs_judge, 'unmeasured' (or an invalid answer) is unmeasured. */
+function judgedAnswer(answer, allowed, protocol) {
+    if (answer === undefined) return judge(protocol);
+    if (allowed(answer)) return { ...known(answer), basis: 'judge' };
+    return unknown(answer === UNMEASURED ? 'the judge could not measure it' : `the judge answered ${JSON.stringify(answer)}, which the protocol does not allow`);
+}
+
+function outcome(doc, judgment = {}) {
     const { prState, prUrl } = doc.delivery;
     let deliveryState = unknown(prState.reason ?? 'no pull request state');
     if (isKnown(prState)) deliveryState = known(prState.value);
@@ -71,14 +105,15 @@ function outcome(doc) {
         !last || last.status === 'unknown' ? unknown('the last run has no known status') : known(ENDED_BAD.has(last.status));
     let despite = firstUnknown([deliveryState, lastRunFailed]) ?? known(deliveryState.value === 'merged' && lastRunFailed.value);
     if (isKnown(deliveryState) && deliveryState.value !== 'merged') despite = known(false);
-    let band = unknown('delivery state or last run status is unmeasured');
-    if (isKnown(deliveryState)) {
-        const state = deliveryState.value;
-        if (state === 'merged' && isKnown(lastRunFailed)) band = bandOf(lastRunFailed.value ? 2 : 1);
-        else if (state === 'open') band = bandOf(3);
-        else if (state === 'closed') band = bandOf(4);
+    const acceptanceMet = judgedAnswer(judgment.acceptanceMet, (a) => ACCEPTANCE.includes(a), 'acceptance-criteria');
+    let band = unknown('delivery state is unmeasured');
+    if (isKnown(deliveryState) && deliveryState.value === DELIVERY_PUBLISHED) band = unknown(deliveryState.reason);
+    else if (isKnown(deliveryState)) {
+        if (isKnown(acceptanceMet)) band = bandOf(outcomeBand(acceptanceMet.value, deliveryState.value));
+        else if (acceptanceMet.state === NEEDS_JUDGE) band = judge('acceptance-criteria');
+        else band = unknown(`acceptanceMet is unmeasured: ${acceptanceMet.reason}`);
     }
-    return dimension('outcome', { deliveryState, lastRunFailed, deliveredDespiteFailedLastRun: despite, ...judged('outcome') }, band);
+    return dimension('outcome', { deliveryState, lastRunFailed, deliveredDespiteFailedLastRun: despite, acceptanceMet }, band);
 }
 
 /** A run after the first is rework unless it recovers from infrastructure loss or retries a gate with no new commit. */
@@ -310,7 +345,18 @@ function testFilesEditedAfterFailure(doc) {
     return known(confirmed);
 }
 
-function discipline(doc) {
+/** The band from the three judged sub-measures, or the judge's override of it (kept with its rationale, which the validator requires). */
+function disciplineBand(subMeasures, override) {
+    const parts = [subMeasures.verificationQuality, subMeasures.scopeAdherence, subMeasures.testFirst];
+    const bad = parts.find((m) => m.state === UNMEASURED);
+    if (bad) return unknown(`a judged sub-measure is unmeasured: ${bad.reason}`);
+    if (!parts.every(isKnown)) return judgeBand();
+    const suggestedBand = suggestedDisciplineBand(...parts.map((m) => m.value));
+    if (override === undefined) return { ...bandOf(suggestedBand), suggestedBand };
+    return { ...known(override.value), basis: 'judge', suggestedBand, rationale: override.rationale };
+}
+
+function discipline(doc, judgment = {}) {
     const none = (reason) => ({ gatesRan: unknown(reason), gatesFailed: unknown(reason), finalGatesGreen: unknown(reason) });
     let gateUse = none(doc.gates.reason ?? 'no gate events');
     if (isKnown(doc.gates)) {
@@ -329,7 +375,18 @@ function discipline(doc) {
         testsRanAfterLastEdit: testsRanAfterLastEdit(doc),
         testFilesEditedAfterFailure: testFilesEditedAfterFailure(doc),
     };
-    return dimension('discipline', { ...gateUse, ...signals, ...judged('discipline') }, judgeBand());
+    const semantic = {
+        verificationQuality: judgedAnswer(judgment.verificationQuality, isBand, 'verification-quality'),
+        scopeAdherence: judgedAnswer(judgment.scopeAdherence, isBand, 'scope-adherence'),
+        testFirst: judgedAnswer(judgment.testFirst, (a) => TEST_FIRST.includes(a), 'test-first'),
+    };
+    const { verificationQuality, scopeAdherence, testFirst } = semantic;
+    const rest = judged('discipline');
+    return dimension(
+        'discipline',
+        { ...gateUse, ...signals, ...rest, verificationQuality, scopeAdherence, testFirst },
+        disciplineBand(semantic, judgment.override)
+    );
 }
 
 function inputReadiness() {
@@ -354,15 +411,15 @@ function v1Counts(doc) {
     return { B1: b1, B2: b2, B3: b3, B4Ms: b4, B4Exceeded: isKnown(b4) ? known(b4.value > B4_THRESHOLD_MS) : unknown(b4.reason) };
 }
 
-export function score(doc) {
+export function score(doc, judgments = {}) {
     return {
         specVersion: SPEC.version,
         source: doc.source,
         dimensions: {
-            outcome: outcome(doc),
+            outcome: outcome(doc, judgments.outcome),
             autonomy: autonomy(doc),
             efficiency: efficiency(doc),
-            discipline: discipline(doc),
+            discipline: discipline(doc, judgments.discipline),
             inputReadiness: inputReadiness(),
         },
         v1: v1Counts(doc),
@@ -372,9 +429,10 @@ export function score(doc) {
 /** The CLI as a function: argv after the script name in, exit code and output out. */
 export function main(argv) {
     try {
-        if (argv.length !== 1) throw new Error('usage: node score.mjs <evidence.json>');
+        if (argv.length < 1 || argv.length > 2) throw new Error('usage: node score.mjs <evidence.json> [judgments.json]');
         const doc = JSON.parse(readFileSync(argv[0], 'utf8'));
-        return { code: 0, stdout: `${JSON.stringify(score(doc), null, 4)}\n`, stderr: '' };
+        const judgments = argv[1] ? JSON.parse(readFileSync(argv[1], 'utf8')) : {};
+        return { code: 0, stdout: `${JSON.stringify(score(doc, judgments), null, 4)}\n`, stderr: '' };
     } catch (e) {
         return { code: 2, stdout: '', stderr: `${e.message}\n` };
     }

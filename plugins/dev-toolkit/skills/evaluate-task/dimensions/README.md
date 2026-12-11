@@ -5,13 +5,13 @@ replacing it. `spec.v1.json` is the definition; `score.mjs` reads one evidence d
 (`../evidence/schema.v1.json`) and never the raw board or transcript.
 
 ```
-node score.mjs <evidence.json>                          # the vector of five, plus the v1 counts
-node validate.mjs <labels-dir> <score-output.json>...   # agreement with human labels
+node score.mjs <evidence.json> [judgments.json]         # the vector of five, plus the v1 counts
+node validate.mjs <labels-dir> <score-output.json>...   # agreement with human labels, and bands that break their rule
 ```
 
 | Dimension | Reads | v1 term | Deterministic | Semantic (judge) |
 | --- | --- | --- | --- | --- |
-| outcome | `delivery`, last run | result gate | delivery state, last run failed, delivered despite it | acceptance met |
+| outcome | `delivery`, last run | result gate | delivery state; context: last run failed, delivered despite it | acceptance met (primary: the band) |
 | autonomy | `runs`, `questions`, `interruptions`, `events` | B1, B2, B3 | rework runs, clarifications apart, human touch (unmeasured); context: `interruptRate`, `stopReasons`, `longestUnattendedMs` | intervention kind, safe escalation (positive) |
 | efficiency | `cost`, `gates`, `questions` | B4 | gate vs agent vs waiting, turns, tokens | wait avoidable |
 | discipline | `gates`, `trace` | observations | gates ran, failed, final green; context: `recoveryAttempts`, `repeatedFailureStreak`, `testsRanAfterLastEdit`, `testFilesEditedAfterFailure` | verification quality, scope adherence, test-first; context: `planFidelity` |
@@ -32,5 +32,9 @@ node validate.mjs <labels-dir> <score-output.json>...   # agreement with human l
 - Complexity is a stratum to compare within, never a score.
 - A judge writes its band as `{state:"measured", value, basis:"judge"}` into the output; `validate.mjs` compares it.
 - Labels: `{task, labeler, bands}` per task, one band or `"unmeasured"` per dimension; real labels stay private.
+- Outcome is acceptance, then delivery: the table in `spec.v1.json` (`bandTable`) maps a judged `acceptanceMet` (met, partly, not_met) and the delivery state to a band; closed unmerged is 4. No judged `acceptanceMet` is `needs_judge`, an unmeasured one an unmeasured band. A failed last run moves no band.
+- Discipline's `suggestedBand` is computed from `verificationQuality` (1-4), `scopeAdherence` (1-4) and `testFirst` once all three are judged: 1 all best; 2 one step down; 3 weak verification, major creep or two steps; 4 no verification or the change contradicts the task. A judge override needs a `rationale`; `validate.mjs` lists a band that departs without one under `ruleViolations`, as it does an outcome band the table does not give.
+- A judge's answers reach the scorer as the optional `judgments.json`: `{outcome:{acceptanceMet}, discipline:{verificationQuality, scopeAdherence, testFirst, override:{value, rationale}}}`.
+- A spec the judge cannot see (a task that only references a tracker issue, no resolved spec in the bundle) is `unmeasured` for `specClarity`, the input-readiness band and `acceptanceMet`, never `vague` or `not_met`.
 - Versioned: `spec.v1.json` `version`; a change to a scale or rule is a new version.
 - Code: `score.mjs`, `validate.mjs`. Test: `core/test/evaluate-task-dimensions.test.ts`.
