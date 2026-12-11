@@ -8,7 +8,7 @@
 // (spec.v1.json#/protocols). An input the evidence marks unmeasured leaves the sub-measure
 // unmeasured, never 0. No clock, no network, stable order. Exit 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 const SPEC = JSON.parse(readFileSync(new URL('spec.v1.json', import.meta.url), 'utf8'));
 const MEASURED = 'measured';
@@ -222,14 +222,20 @@ export function score(doc) {
     };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    let doc;
+/** The CLI as a function: argv after the script name in, exit code and output out. */
+export function main(argv) {
     try {
-        if (process.argv.length !== 3) throw new Error('usage: node score.mjs <evidence.json>');
-        doc = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+        if (argv.length !== 1) throw new Error('usage: node score.mjs <evidence.json>');
+        const doc = JSON.parse(readFileSync(argv[0], 'utf8'));
+        return { code: 0, stdout: `${JSON.stringify(score(doc), null, 4)}\n`, stderr: '' };
     } catch (e) {
-        process.stderr.write(`${e.message}\n`);
-        process.exit(2);
+        return { code: 2, stdout: '', stderr: `${e.message}\n` };
     }
-    process.stdout.write(`${JSON.stringify(score(doc), null, 4)}\n`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const r = main(process.argv.slice(2));
+    process.stdout.write(r.stdout);
+    process.stderr.write(r.stderr);
+    process.exit(r.code);
 }

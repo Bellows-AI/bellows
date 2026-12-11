@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,14 +25,17 @@ type Scored = {
 };
 type Report = Record<string, Record<string, unknown>>;
 
-const { score } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
+type Cli = { code: number; stdout: string; stderr: string };
+const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
     score: (doc: unknown) => Scored;
+    main: (argv: string[]) => Cli;
 };
-const { validate } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
+const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
     validate: (
         outputs: Scored[],
         labels: unknown[]
     ) => { dimensions: Report; unmatchedOutputs: string[]; unmatchedLabels: string[] };
+    main: (argv: string[]) => Cli;
 };
 
 const NAMES = readdirSync(FIXTURES)
@@ -311,19 +313,20 @@ describe('evaluate-task dimensions: validate against labels', () => {
 });
 
 describe('evaluate-task dimensions: CLI', () => {
-    it('score.mjs and validate.mjs print the same documents the functions return', () => {
-        const s = spawnSync('node', [join(DIR, 'score.mjs'), join(FIXTURES, 'healthy-clarification.evidence.json')], {
-            encoding: 'utf8',
-        });
-        expect(s.status, s.stderr).toBe(0);
-        expect(JSON.parse(s.stdout)).toEqual(scored('healthy-clarification'));
-        const bad = spawnSync('node', [join(DIR, 'score.mjs'), join(FIXTURES, 'nope.json')], { encoding: 'utf8' });
-        expect(bad.status).toBe(2);
+    it('score main prints the same document the function returns, and exits 2 on bad input', () => {
+        const ok = scoreMain([join(FIXTURES, 'healthy-clarification.evidence.json')]);
+        expect(ok.code).toBe(0);
+        expect(JSON.parse(ok.stdout)).toEqual(scored('healthy-clarification'));
+        expect(scoreMain([join(FIXTURES, 'nope.json')]).code).toBe(2);
+        expect(scoreMain([])).toMatchObject({ code: 2, stderr: expect.stringContaining('usage') });
+    });
+
+    it('validate main prints the report the function returns, and exits 2 on bad input', () => {
         const files = NAMES.map((n) => join(FIXTURES, `${n}.expected.json`));
-        const v = spawnSync('node', [join(DIR, 'validate.mjs'), join(FIXTURES, 'labels'), ...files], {
-            encoding: 'utf8',
-        });
-        expect(v.status, v.stderr).toBe(0);
-        expect(JSON.parse(v.stdout)).toEqual(validate(NAMES.map(scored), labels()));
+        const ok = validateMain([join(FIXTURES, 'labels'), ...files]);
+        expect(ok.code).toBe(0);
+        expect(JSON.parse(ok.stdout)).toEqual(validate(NAMES.map(scored), labels()));
+        expect(validateMain([join(FIXTURES, 'labels')]).code).toBe(2);
+        expect(validateMain([join(FIXTURES, 'missing'), ...files]).code).toBe(2);
     });
 });

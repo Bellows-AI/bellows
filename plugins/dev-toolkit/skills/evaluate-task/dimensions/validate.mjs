@@ -10,7 +10,7 @@
 // 0) and the coverage of unmeasured. No composite. Exit 0 printed, 2 usage or unreadable input.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 const DIMENSIONS = ['outcome', 'autonomy', 'efficiency', 'discipline', 'inputReadiness'];
 const UNMEASURED = 'unmeasured';
@@ -53,19 +53,28 @@ export function validate(outputs, labels) {
     };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    let report;
+/** The CLI as a function: argv after the script name in, exit code and output out. */
+export function main(argv) {
     try {
-        const [dir, ...files] = process.argv.slice(2);
+        const [dir, ...files] = argv;
         if (!dir || files.length === 0) throw new Error('usage: node validate.mjs <labels-dir> <score-output.json>...');
         const labels = readdirSync(dir)
             .filter((f) => f.endsWith('.json'))
             .sort()
             .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
-        report = validate(files.map((f) => JSON.parse(readFileSync(f, 'utf8'))), labels);
+        const report = validate(
+            files.map((f) => JSON.parse(readFileSync(f, 'utf8'))),
+            labels
+        );
+        return { code: 0, stdout: `${JSON.stringify(report, null, 4)}\n`, stderr: '' };
     } catch (e) {
-        process.stderr.write(`${e.message}\n`);
-        process.exit(2);
+        return { code: 2, stdout: '', stderr: `${e.message}\n` };
     }
-    process.stdout.write(`${JSON.stringify(report, null, 4)}\n`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const r = main(process.argv.slice(2));
+    process.stdout.write(r.stdout);
+    process.stderr.write(r.stderr);
+    process.exit(r.code);
 }
