@@ -30,7 +30,9 @@ const ASK_TOOL = 'AskUserQuestion';
 const AUTH_MARKER = 'FACTORY_PROVIDER_AUTH_REFUSED:';
 const AUTH_MESSAGE_MAX = 300;
 const AUTH_STATUS = /\bAPI Error:?\s*(401|403)\b/;
-const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key/i;
+const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key/i;
+// A 403 about a model outside the key's allowlist says nothing about the key itself.
+const MODEL_NOT_ALLOWED = /is not available for this API key/i;
 
 /** The refusal a `result` event states, as `<status> <message>`, or null. */
 function authRefusalLine(event) {
@@ -40,6 +42,7 @@ function authRefusalLine(event) {
     const reported = Number(event.api_error_status);
     const status = reported === 401 || reported === 403 ? reported : fromText ? Number(fromText[1]) : INVALID_KEY.test(text) ? 401 : null;
     if (status === null) return null;
+    if (status === 403 && MODEL_NOT_ALLOWED.test(text)) return null;
     let message = text;
     try {
         message = JSON.parse(text.slice(text.indexOf('{')))?.error?.message ?? text;
