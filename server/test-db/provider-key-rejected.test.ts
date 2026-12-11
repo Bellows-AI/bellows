@@ -413,3 +413,74 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         expect((await stampOf(connectionId)).at).toBeNull();
     });
 });
+
+const BUDGET_MESSAGE = `Budget has been exceeded! Key=${'0123456789abcdef'.repeat(4)} Current cost: 12.5, Max budget: 10.0`;
+const budgetStampOf = async (id: string) =>
+    (
+        await sql<{ at: Date | null; message: string | null }[]>`
+            select budget_exhausted_at as at, budget_exhausted_message as message from provider_connection where id = ${id}
+        `
+    )[0]!;
+/** Stamps the connection as the hand-back of a spend refusal would. */
+const spend = (id: string) =>
+    sql`update provider_connection set budget_exhausted_at = now(), budget_exhausted_message = ${BUDGET_MESSAGE}
+        where id = ${id}`;
+
+describe.skipIf(!enabled)('a provider connection out of budget', () => {
+    it('lists an out-of-budget connection and holds its queued task', async () => {
+        const { connectionId } = await setup();
+        const queued = (await launch(member)).json.id as string;
+        await spend(connectionId);
+
+        const listed = await connectionOf(connectionId);
+        expect(listed.cantRun).toMatchObject({ reason: 'budget_exhausted', message: expect.any(String) });
+        expect(listed.cantRun.rejectedAt).toEqual(expect.any(String));
+        expect((await call(member, 'GET', '/api/workspace')).json.defaultExecutor).toEqual({
+            scope: 'org',
+            name: 'Claude',
+            unusable: 'provider_budget_exhausted',
+        });
+        expect(await claim('w1')).toBeNull();
+        const held = await (await jobs()).get(queued);
+        expect(held).toMatchObject({ status: 'queued', providerHold: { reason: 'budget_exhausted' } });
+        expect(held?.providerHold?.message).toMatch(/^Waiting: provider Anthropic \w+ is out of budget$/);
+    });
+
+    it('refuses a new task naming its executor with 409 budget_exhausted', async () => {
+        const { connectionId } = await setup();
+        await spend(connectionId);
+
+        for (const extra of [{ executor: 'Claude', executorScope: 'org' }, {}]) {
+            const refused = await launch(member, extra);
+            expect(refused.status).toBe(CONFLICT);
+            expect(refused.json).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', reason: 'budget_exhausted' });
+        }
+    });
+
+    it('starts the waiting task once the key is replaced', async () => {
+        const { connectionId } = await setup();
+        const queued = (await launch(member)).json.id as string;
+        await spend(connectionId);
+        expect(await claim('w1')).toBeNull();
+
+        const replaced = await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+        expect(replaced.status).toBe(OK);
+        expect(replaced.json.cantRun).toBeNull();
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+        expect((await claim('w2'))?.id).toBe(queued);
+    });
+
+    it('clears on a passing check and keeps the mark on an inconclusive one', async () => {
+        const { connectionId } = await setup();
+        await spend(connectionId);
+        const verify = () => call(admin, 'POST', `${CONNECTIONS}/${connectionId}/verify`);
+
+        fake.reply('/v1/models', serverError);
+        expect((await verify()).json).toMatchObject({ ok: false, connection: { cantRun: { reason: 'budget_exhausted' } } });
+        expect((await budgetStampOf(connectionId)).at).not.toBeNull();
+
+        fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
+        expect((await verify()).json).toMatchObject({ ok: true, connection: { cantRun: null } });
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+    });
+});
