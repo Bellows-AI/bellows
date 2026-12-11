@@ -1,0 +1,4 @@
+{
+    "outcome": { "acceptanceMet": "partly" },
+    "discipline": { "verificationQuality": 2, "scopeAdherence": 1, "testFirst": "yes" }
+}

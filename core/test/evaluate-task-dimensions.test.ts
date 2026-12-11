@@ -29,7 +29,7 @@ type Report = Record<string, Record<string, unknown>>;
 
 type Cli = { code: number; stdout: string; stderr: string };
 const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
-    score: (doc: unknown) => Scored;
+    score: (doc: unknown, judgments?: unknown) => Scored;
     main: (argv: string[]) => Cli;
 };
 const { main: extractMain } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
@@ -39,7 +39,12 @@ const { validate, main: validateMain } = (await import(new URL('validate.mjs', `
     validate: (
         outputs: Scored[],
         labels: unknown[]
-    ) => { dimensions: Report; unmatchedOutputs: string[]; unmatchedLabels: string[] };
+    ) => {
+        dimensions: Report;
+        ruleViolations: { task: string; dimension: string; reason: string }[];
+        unmatchedOutputs: string[];
+        unmatchedLabels: string[];
+    };
     main: (argv: string[]) => Cli;
 };
 
@@ -133,7 +138,7 @@ describe('evaluate-task dimensions: score', () => {
         expect(o?.subMeasures.deliveryState).toEqual({ state: 'measured', value: 'merged' });
         expect(o?.subMeasures.lastRunFailed).toEqual({ state: 'measured', value: true });
         expect(o?.subMeasures.deliveredDespiteFailedLastRun).toEqual({ state: 'measured', value: true });
-        expect(o?.band).toMatchObject({ state: 'measured', value: 2 });
+        expect(o?.band).toMatchObject({ state: 'needs_judge' });
     });
 
     it('gate time is not charged to agent efficiency', () => {
@@ -616,9 +621,8 @@ describe('evaluate-task dimensions: validate against labels', () => {
         expect(report.unmatchedLabels).toEqual([]);
         expect(report.dimensions.outcome).toMatchObject({
             tasks: 8,
-            compared: 6,
-            exact: 6,
-            adjacent: 6,
+            compared: 0,
+            outputNeedsJudge: 6,
             outputUnmeasured: 2,
         });
         expect(report.dimensions.autonomy).toMatchObject({
@@ -685,5 +689,232 @@ describe('evaluate-task dimensions: CLI', () => {
         expect(JSON.parse(ok.stdout)).toEqual(validate(NAMES.map(scored), labels()));
         expect(validateMain([join(FIXTURES, 'labels')]).code).toBe(2);
         expect(validateMain([join(FIXTURES, 'missing'), ...files]).code).toBe(2);
+    });
+});
+
+describe('evaluate-task dimensions: outcome scores acceptance', () => {
+    const base = evidence('healthy-clarification');
+    const withDelivery = (prState: string, lastStatus = 'succeeded') => {
+        const doc = structuredClone(base);
+        doc.delivery.prState = { state: 'measured', value: prState };
+        doc.runs[doc.runs.length - 1].status = lastStatus;
+        return doc;
+    };
+    const outcomeOf = (doc: unknown, acceptanceMet?: string) =>
+        score(doc, acceptanceMet === undefined ? {} : { outcome: { acceptanceMet } }).dimensions.outcome as Dimension;
+
+    it.each([
+        ['met', 'merged', 1],
+        ['met', 'open', 2],
+        ['partly', 'merged', 2],
+        ['partly', 'open', 3],
+        ['not_met', 'merged', 3],
+        ['not_met', 'open', 4],
+        ['met', 'closed', 4],
+        ['partly', 'closed', 4],
+        ['not_met', 'closed', 4],
+        ['met', 'none', 2],
+        ['not_met', 'none', 4],
+    ])('acceptance %s with delivery %s is band %i', (acceptance, delivery, band) => {
+        expect(outcomeOf(withDelivery(delivery), acceptance).band).toEqual({
+            state: 'measured',
+            value: band,
+            basis: 'deterministic',
+        });
+    });
+
+    it('writes the table in the spec, matching what the scorer computes', () => {
+        const spec = json(join(DIR, 'spec.v1.json'));
+        expect(spec.dimensions.outcome.bandTable).toEqual({
+            met: { merged: 1, open: 2, closed: 4 },
+            partly: { merged: 2, open: 3, closed: 4 },
+            not_met: { merged: 3, open: 4, closed: 4 },
+        });
+    });
+
+    it('without a judged acceptanceMet the band is needs_judge, whatever the merge state', () => {
+        for (const state of ['merged', 'open', 'closed']) {
+            const o = outcomeOf(withDelivery(state));
+            expect(o.band).toEqual({ state: 'needs_judge', protocol: 'spec.v1.json#/protocols/acceptance-criteria' });
+            expect(o.subMeasures.acceptanceMet?.state).toBe('needs_judge');
+        }
+    });
+
+    it('an unmeasured acceptanceMet leaves the band unmeasured, never a guess from merge state', () => {
+        for (const answer of ['unmeasured', 'unmet']) {
+            const o = outcomeOf(withDelivery('merged'), answer);
+            expect(o.subMeasures.acceptanceMet?.state).toBe('unmeasured');
+            expect(o.band.state).toBe('unmeasured');
+        }
+    });
+
+    it('unmeasured delivery leaves the band unmeasured even with a judged acceptanceMet', () => {
+        expect(outcomeOf(evidence('unmerged-no-pr-state'), 'met').band.state).toBe('unmeasured');
+    });
+
+    it('a failed last run no longer lowers the band; it stays a sub-measure', () => {
+        const ok = outcomeOf(withDelivery('merged'), 'met');
+        const failed = outcomeOf(withDelivery('merged', 'failed'), 'met');
+        expect(failed.band).toEqual(ok.band);
+        expect(failed.band).toMatchObject({ value: 1 });
+        expect(failed.subMeasures.lastRunFailed).toEqual({ state: 'measured', value: true });
+        expect(failed.subMeasures.deliveredDespiteFailedLastRun).toEqual({ state: 'measured', value: true });
+        expect(failed.subMeasures.deliveryState).toEqual({ state: 'measured', value: 'merged' });
+    });
+
+    it('records the judged acceptanceMet as a judge-basis sub-measure', () => {
+        expect(outcomeOf(withDelivery('merged'), 'partly').subMeasures.acceptanceMet).toEqual({
+            state: 'measured',
+            value: 'partly',
+            basis: 'judge',
+        });
+    });
+});
+
+describe('evaluate-task dimensions: discipline suggestedBand', () => {
+    const doc = evidence('healthy-clarification');
+    const disciplineOf = (
+        verificationQuality?: unknown,
+        scopeAdherence?: unknown,
+        testFirst?: unknown,
+        override?: unknown
+    ) =>
+        score(doc, { discipline: { verificationQuality, scopeAdherence, testFirst, override } }).dimensions
+            .discipline as Dimension;
+
+    it.each([
+        [1, 1, 'yes', 1],
+        [1, 1, 'not-applicable', 1],
+        [2, 1, 'yes', 2],
+        [1, 2, 'yes', 2],
+        [1, 1, 'no', 2],
+        [2, 2, 'yes', 3],
+        [2, 1, 'no', 3],
+        [3, 1, 'yes', 3],
+        [1, 3, 'yes', 3],
+        [3, 3, 'no', 3],
+        [4, 1, 'yes', 4],
+        [1, 4, 'yes', 4],
+        [4, 4, 'no', 4],
+    ])('verification %i, scope %i, test-first %s suggests band %i', (v, sc, tf, band) => {
+        expect(disciplineOf(v, sc, tf).band).toEqual({
+            state: 'measured',
+            value: band,
+            basis: 'deterministic',
+            suggestedBand: band,
+        });
+    });
+
+    it('spreads across bands 1 to 4 on the anchors, not one', () => {
+        const bands = [
+            disciplineOf(1, 1, 'yes'),
+            disciplineOf(2, 1, 'yes'),
+            disciplineOf(3, 1, 'yes'),
+            disciplineOf(4, 1, 'no'),
+        ].map((d) => d.band.value);
+        expect(bands).toEqual([1, 2, 3, 4]);
+    });
+
+    it('stays needs_judge until all three are given, and unmeasured when one is unmeasured', () => {
+        expect(disciplineOf(1, 1, undefined).band).toMatchObject({ state: 'needs_judge' });
+        expect(disciplineOf(undefined, undefined, undefined).band).toMatchObject({ state: 'needs_judge' });
+        expect(disciplineOf(1, 'unmeasured', 'yes').band.state).toBe('unmeasured');
+        expect(disciplineOf(1, 9, 'yes').band.state).toBe('unmeasured');
+    });
+
+    it('keeps a judge override beside the suggestion, with its rationale', () => {
+        const d = disciplineOf(1, 1, 'yes', { value: 2, rationale: 'flaky check was ignored' });
+        expect(d.band).toEqual({
+            state: 'measured',
+            value: 2,
+            basis: 'judge',
+            suggestedBand: 1,
+            rationale: 'flaky check was ignored',
+        });
+    });
+});
+
+describe('evaluate-task dimensions: validator rules', () => {
+    const doc = evidence('healthy-clarification');
+    const judged = (judgments: unknown) => score(doc, judgments);
+    const violations = (out: Scored) => validate([out], []).ruleViolations;
+    const discipline = (override?: unknown) => ({
+        discipline: { verificationQuality: 2, scopeAdherence: 1, testFirst: 'yes', override },
+    });
+
+    it('accepts scorer output that follows the rules, with no violations', () => {
+        expect(violations(judged({ outcome: { acceptanceMet: 'partly' }, ...discipline() }))).toEqual([]);
+        expect(violations(judged({}))).toEqual([]);
+    });
+
+    it('rejects a discipline override without a rationale, or with a blank one', () => {
+        for (const override of [{ value: 3 }, { value: 3, rationale: '  ' }]) {
+            expect(violations(judged(discipline(override)))).toEqual([
+                { task: doc.source.id, dimension: 'discipline', reason: expect.stringMatching(/without a rationale/) },
+            ]);
+        }
+    });
+
+    it('accepts an override with a rationale', () => {
+        expect(violations(judged(discipline({ value: 3, rationale: 'the check never ran the new path' })))).toEqual([]);
+    });
+
+    it('rejects a judge band written into the output that departs from suggestedBand without a rationale', () => {
+        const out = judged(discipline());
+        out.dimensions.discipline!.band = { state: 'measured', value: 1, basis: 'judge' } as Measure;
+        expect(violations(out)).toHaveLength(1);
+        out.dimensions.discipline!.band = { state: 'measured', value: 2, basis: 'judge' } as Measure;
+        expect(violations(out)).toEqual([]);
+    });
+
+    it('rejects an outcome band that is not the acceptanceMet and delivery band, or has no judged acceptanceMet', () => {
+        const out = judged({ outcome: { acceptanceMet: 'met' } });
+        out.dimensions.outcome!.band = { state: 'measured', value: 2, basis: 'deterministic' } as Measure;
+        expect(violations(out)).toEqual([
+            { task: doc.source.id, dimension: 'outcome', reason: expect.stringMatching(/not the acceptanceMet met/) },
+        ]);
+        const guess = judged({});
+        guess.dimensions.outcome!.band = { state: 'measured', value: 1, basis: 'deterministic' } as Measure;
+        expect(violations(guess)).toEqual([
+            {
+                task: doc.source.id,
+                dimension: 'outcome',
+                reason: expect.stringMatching(/without a judged acceptanceMet/),
+            },
+        ]);
+    });
+
+    it('scores a judgments file given as the second CLI argument', () => {
+        const run = scoreMain([
+            join(FIXTURES, 'healthy-clarification.evidence.json'),
+            join(FIXTURES, 'judgments', 'healthy-clarification.judgments.json'),
+        ]);
+        expect(run.code).toBe(0);
+        const out = JSON.parse(run.stdout) as Scored;
+        expect(out.dimensions.outcome?.band).toMatchObject({ state: 'measured', value: 2 });
+        expect(out.dimensions.discipline?.band).toMatchObject({ state: 'measured', value: 2, suggestedBand: 2 });
+        expect(scoreMain(['a', 'b', 'c'])).toMatchObject({ code: 2, stderr: expect.stringContaining('usage') });
+    });
+});
+
+describe('evaluate-task dimensions: a spec the judge cannot see', () => {
+    const spec = json(join(DIR, 'spec.v1.json'));
+
+    it('makes spec clarity and the input-readiness band unmeasured, never vague', () => {
+        const clarity: string = spec.protocols['spec-clarity'].answer;
+        expect(clarity).toMatch(/unmeasured/);
+        expect(clarity).toMatch(/only references a tracker issue/);
+        expect(clarity).toMatch(/never vague/);
+        const readiness: string = spec.dimensions.inputReadiness.scale;
+        expect(readiness).toMatch(/cannot see/);
+        expect(readiness).toMatch(/unmeasured, never vague/);
+        expect(spec.protocols['dimension-band'].answer).toMatch(
+            /Input readiness: unmeasured when the spec is not visible, never vague/
+        );
+    });
+
+    it('does the same for acceptance, which is unmeasured and never not_met', () => {
+        expect(spec.protocols['acceptance-criteria'].answer).toMatch(/unmeasured when the judge cannot see the spec/);
+        expect(spec.protocols['acceptance-criteria'].answer).toMatch(/never not_met/);
     });
 });
