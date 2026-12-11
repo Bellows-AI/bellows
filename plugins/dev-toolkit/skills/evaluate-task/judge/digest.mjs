@@ -20,9 +20,9 @@ export const TEST_PATH_PATTERNS = [
     /_test\.(go|py)$/,
     /(^|\/)test_[^/]*\.py$/,
 ];
-/** A Bash command is a test run when it matches one of these; `factory-gate` is a gate run. */
+/** A Bash command is a test run when it matches one of these; one that names a `gate` is a gate run. */
 export const TEST_COMMAND_PATTERN = /\b(vitest|jest|mocha|pytest|phpunit|rspec)\b|\b(npm|yarn|pnpm)\s+(run\s+)?test\b|\bgo\s+test\b|\bcargo\s+test\b/;
-export const GATE_COMMAND_PATTERN = /\bfactory-gate\b/;
+export const GATE_COMMAND_PATTERN = /\bgates?\b/;
 
 export const roleOf = (path) => (TEST_PATH_PATTERNS.some((p) => p.test(path)) ? FILE_ROLE.TEST : FILE_ROLE.SOURCE);
 
