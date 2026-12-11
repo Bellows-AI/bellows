@@ -427,6 +427,14 @@ const spend = (id: string) =>
         where id = ${id}`;
 
 describe.skipIf(!enabled)('a provider connection out of budget', () => {
+    /** The run reached the provider and was refused for spend: the hand-back the driver sends. */
+    const exhaust = async (jobId: string, leaseToken: string, message = BUDGET_MESSAGE) =>
+        (await jobs()).interrupt(jobId, leaseToken, {
+            reason: 'the provider reported the budget used up',
+            release: true,
+            providerBudgetExhausted: { message },
+        });
+
     it('lists an out-of-budget connection and holds its queued task', async () => {
         const { connectionId } = await setup();
         const queued = (await launch(member)).json.id as string;
@@ -481,6 +489,38 @@ describe.skipIf(!enabled)('a provider connection out of budget', () => {
 
         fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
         expect((await verify()).json).toMatchObject({ ok: true, connection: { cantRun: null } });
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+    });
+
+    it('marks the connection on the budget hand-back, spends no attempt and holds the task', async () => {
+        const { connectionId } = await setup();
+        const run = await running();
+        expect(await attemptsOf(run.id)).toBe(1);
+
+        expect(await exhaust(run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+        expect(await attemptsOf(run.id)).toBe(0);
+        const stamp = await budgetStampOf(connectionId);
+        expect(stamp.at).not.toBeNull();
+        expect(stamp.message).toContain('Budget has been exceeded!');
+        expect(stamp.message).not.toContain('0123456789abcdef');
+        expect(await stampOf(connectionId)).toEqual({ at: null, message: null });
+        expect((await connectionOf(connectionId)).cantRun).toMatchObject({ reason: 'budget_exhausted' });
+        expect(await claim('w2')).toBeNull();
+        expect(await (await jobs()).get(run.id)).toMatchObject({
+            status: 'queued',
+            providerHold: { reason: 'budget_exhausted' },
+        });
+    });
+
+    it('hands back free without marking a budget when the key was replaced since the run began', async () => {
+        const { connectionId } = await setup();
+        const run = await running();
+        await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+
+        expect(await exhaust(run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+        expect(await attemptsOf(run.id)).toBe(0);
         expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
     });
 });

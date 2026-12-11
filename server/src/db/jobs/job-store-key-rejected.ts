@@ -50,3 +50,21 @@ export async function markKeyRejected(
         where org_id = ${orgId} and id = ${connectionId}
     `;
 }
+
+/** Stamps the connection the hand-back named out of budget: the first stamp's time is kept, the message is the latest refusal's. */
+export async function markBudgetExhausted(
+    tx: TransactionSql,
+    {
+        orgId,
+        connectionId,
+        exhaustion,
+    }: { orgId: string; connectionId: string | null; exhaustion?: { message: string } | undefined }
+): Promise<void> {
+    if (connectionId === null || !exhaustion) return;
+    await tx`
+        update provider_connection set
+            budget_exhausted_at = coalesce(budget_exhausted_at, now()),
+            budget_exhausted_message = ${keyRejectedMessageOf(exhaustion.message)}
+        where org_id = ${orgId} and id = ${connectionId}
+    `;
+}

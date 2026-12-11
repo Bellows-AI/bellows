@@ -25,13 +25,19 @@ function releaseFlagsOf(raw: Record<string, unknown>, release: boolean): Release
     return flags;
 }
 
-/** `providerKeyRejected: { message }`: the run's provider auth refusal, a release's flag; the message is sanitized when stored. */
-function providerKeyRejectedOf(raw: unknown, release: boolean): { message: string } | null | string {
+type ProviderRefusalField = 'providerKeyRejected' | 'providerBudgetExhausted';
+
+/** `<field>: { message }`: the run's provider refusal (a rejected key, a used-up budget), a release's flag; the message is sanitized when stored. */
+function providerRefusalOf(
+    field: ProviderRefusalField,
+    raw: unknown,
+    release: boolean
+): { message: string } | null | string {
     if (raw === undefined || raw === null) return null;
-    if (!release) return 'providerKeyRejected applies to a release';
+    if (!release) return `${field} applies to a release`;
     const message = (raw as { message?: unknown }).message;
     if (typeof raw !== 'object' || typeof message !== 'string' || message.length > INTERRUPTION_REASON_MAX) {
-        return `providerKeyRejected must be { message } with a message of at most ${INTERRUPTION_REASON_MAX} characters`;
+        return `${field} must be { message } with a message of at most ${INTERRUPTION_REASON_MAX} characters`;
     }
     return { message };
 }
@@ -43,6 +49,7 @@ export function interruptionOf(raw: Record<string, unknown>):
           release: boolean;
           claimSeq: number | null;
           providerKeyRejected?: { message: string };
+          providerBudgetExhausted?: { message: string };
       } & ReleaseFlags)
     | string {
     const { reason, release, claimSeq } = raw;
@@ -58,13 +65,17 @@ export function interruptionOf(raw: Record<string, unknown>):
         return 'an adoption (release false) names its claimSeq';
     const flagged = releaseFlagsOf(raw, release);
     if (typeof flagged === 'string') return flagged;
-    const rejected = providerKeyRejectedOf(raw.providerKeyRejected, release);
+    const rejected = providerRefusalOf('providerKeyRejected', raw.providerKeyRejected, release);
     if (typeof rejected === 'string') return rejected;
+    const exhausted = providerRefusalOf('providerBudgetExhausted', raw.providerBudgetExhausted, release);
+    if (typeof exhausted === 'string') return exhausted;
+    if (rejected && exhausted) return 'providerKeyRejected and providerBudgetExhausted are exclusive';
     return {
         reason,
         release,
         claimSeq: (claimSeq as number | null | undefined) ?? null,
         ...flagged,
         ...(rejected ? { providerKeyRejected: rejected } : {}),
+        ...(exhausted ? { providerBudgetExhausted: exhausted } : {}),
     };
 }
