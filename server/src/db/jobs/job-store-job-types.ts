@@ -123,6 +123,19 @@ export interface ServiceStatus {
 }
 
 /**
+ * One model's usage over a run: four token counts and the dollars the executor reported. A figure the
+ * executor did not report is null — never 0, which means zero usage.
+ */
+export interface ModelUsage {
+    model: string;
+    input: number | null;
+    output: number | null;
+    cacheRead: number | null;
+    cacheCreation: number | null;
+    costUsd: number | null;
+}
+
+/**
  * The running attempt's vitals, sampled by the driver off its runner container and reported beside
  * the output tail: whether the container is actually doing work (CPU, memory) and what the agent
  * says it is doing right now (the stream's last line, its tool call most often). Current/last
@@ -140,6 +153,12 @@ export interface RuntimeVitals {
     activity: string | null;
     /** When the driver took the sample. A reader can see staleness from this alone. */
     sampledAt: string;
+    /**
+     * The run's usage per model, read by the runner from the executor's own session record at close and
+     * stored with the verdict, beside `contextTokens` and `costUsd`. Absent when the read answered none —
+     * not reported, never an empty list.
+     */
+    modelUsage?: ModelUsage[];
     /**
      * The attempt's declared `.bellows.yaml` services and their current states — present only
      * when the attempt declared any and the driver could read them. Cleared with the numbers on

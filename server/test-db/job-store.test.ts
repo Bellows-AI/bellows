@@ -787,6 +787,31 @@ describe.skipIf(!enabled)('job store', () => {
         expect(await store.get(id)).toMatchObject({ output: 'done' });
     });
 
+    // The per-model usage rides the verdict into the same vitals. A run that reported none keeps no
+    // key at all (not reported), a measured zero stays 0, and a repeated verdict cannot add twice.
+    it('stores per-model usage with the verdict, and none when the run reported none', async () => {
+        const usage = [
+            { model: 'model-a', input: 10, output: 0, cacheRead: 7_000_000_000, cacheCreation: null, costUsd: 0.25 },
+            { model: 'model-b', input: null, output: null, cacheRead: null, cacheCreation: null, costUsd: null },
+        ];
+        const reported = await queue('echo hi');
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        const verdict = { status: 'succeeded', exitCode: 0, output: 'done', modelUsage: usage } as const;
+        await store.complete(reported.id, claim!.leaseToken, verdict);
+        await store.complete(reported.id, claim!.leaseToken, verdict);
+        expect((await store.get(reported.id))?.runtime).toEqual({ modelUsage: usage });
+
+        const silent = await queue('echo hi');
+        const second = await store.claim('w1', LEASE_SECONDS);
+        await store.complete(silent.id, second!.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'done',
+            modelUsage: null,
+        });
+        expect((await store.get(silent.id))?.runtime ?? {}).not.toHaveProperty('modelUsage');
+    });
+
     it('records the session an attempt is running as', async () => {
         const { id } = await queue('echo hi');
         const claim = await store.claim('w1', LEASE_SECONDS);

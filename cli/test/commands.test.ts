@@ -233,6 +233,21 @@ describe('bellows job investigate', () => {
         expect(calls[1]!.url).toBe('http://board/api/jobs/job-1/thread');
     });
 
+    it('carries each run’s model usage in --json, an unreported figure null', async () => {
+        const modelUsage = [
+            { model: 'model-a', input: 3, output: 0, cacheRead: null, cacheCreation: null, costUsd: null },
+        ];
+        const detail = { ...job({ status: 'succeeded' }), runtime: { modelUsage } };
+        const { out, io } = harness(ENV, (index) => (index === 0 ? json(detail) : json({ jobs: [detail] })));
+
+        const code = await run(['job', 'investigate', 'job-1', '--json'], io);
+
+        expect(code).toBe(0);
+        const printed = JSON.parse(out.join(''));
+        expect(printed.data.job.runtime.modelUsage).toEqual(modelUsage);
+        expect(printed.data.thread[0].runtime.modelUsage).toEqual(modelUsage);
+    });
+
     it('prints "not run" for a pending gate of a finished job, and "pending" while it runs', async () => {
         const gates = [
             { name: 'test', status: 'failed', exitCode: 1, output: null },

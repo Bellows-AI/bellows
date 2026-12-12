@@ -166,6 +166,20 @@ describe('the poll loop', () => {
         });
     });
 
+    it('reports the per-model usage with the verdict, and none when the read answered none', async () => {
+        const modelUsage = [
+            { model: 'model-a', input: 1, output: 2, cacheRead: null, cacheCreation: 0, costUsd: null },
+        ];
+        const board = stubBoard([job(1), job(2)]);
+        let ran = 0;
+        const runner = stubRunner(async () => (ran++ === 0 ? ok({ modelUsage }) : ok()));
+
+        await drive({ ...board, runner });
+
+        expect(board.board.completed[0]).toMatchObject({ modelUsage });
+        expect(board.board.completed[1]).not.toHaveProperty('modelUsage');
+    });
+
     // The first job's runner reads a value and it rides the report; the second job's runner read
     // nothing, so the field stays OFF the wire entirely and the board stores unmeasured / null —
     // the never-zero contract holds on the driver's side too.

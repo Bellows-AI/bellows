@@ -391,6 +391,28 @@ describe('the kubernetes runner under opencode', () => {
         expect(jobPosts).toHaveLength(1);
     });
 
+    // Executor parity for the per-model usage: the same readout scripts answer it, and the same merge rides it.
+    it("reads a claude-code run's per-model usage and prices the run from it, as the docker runner does", async () => {
+        const usage = [{ model: 'model-a', input: 5, output: 6, cacheRead: 0, cacheCreation: 0, costUsd: 0.4 }];
+        const { request } = opencodeFake();
+        const steps = fakeSteps((step) =>
+            step.kind === 'probe' ? stepOk(`${JSON.stringify({ turns: 2, usage })}\n`) : defaultStepAnswer(step)
+        );
+        const outcome = await ocRunner(request, steps).run(job, { id: SESSION, resume: false });
+
+        expect(outcome.modelUsage).toEqual(usage);
+        expect(outcome.costUsd).toBe(0.4);
+    });
+
+    it("rides an opencode run's per-model usage on the outcome, and none when the readout carried none", async () => {
+        const usage = [{ model: 'model-a', input: 5, output: 6, cacheRead: null, cacheCreation: 1, costUsd: 0.12 }];
+        const reported = opencodeFake({ log: JSON.stringify({ id: 'ses_n3w', cost: 0.12, usage }) });
+        expect((await ocRunner(reported.request, reported.steps).run(opencodeJob, null)).modelUsage).toEqual(usage);
+
+        const silent = opencodeFake({ log: JSON.stringify({ id: 'ses_n3w', usage: [] }) });
+        expect((await ocRunner(silent.request, silent.steps).run(opencodeJob, null)).modelUsage).toBeUndefined();
+    });
+
     it('scrapes nothing for a claude-code run, whose session is known at spawn', async () => {
         const { request, steps } = opencodeFake({ log: 'irrelevant' });
         await ocRunner(request, steps).run(job, { id: SESSION, resume: false });

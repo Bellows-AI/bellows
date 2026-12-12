@@ -111,6 +111,7 @@ interface StoreStub extends JobStore {
         output: string | null;
         contextTokens: number | null;
         contextCostUsd: number | null;
+        modelUsage: unknown;
         agentTurns: number | null;
         setupMs: number | null;
         summary: string | null;
@@ -494,7 +495,18 @@ function stubStore(
         async complete(
             id: string,
             _token: string,
-            { output, contextTokens, contextCostUsd, agentTurns, setupMs, summary, failureKind, failureCause, evidence }
+            {
+                output,
+                contextTokens,
+                contextCostUsd,
+                modelUsage,
+                agentTurns,
+                setupMs,
+                summary,
+                failureKind,
+                failureCause,
+                evidence,
+            }
         ) {
             boom();
             stub.completed.push({
@@ -502,6 +514,7 @@ function stubStore(
                 output,
                 contextTokens: contextTokens ?? null,
                 contextCostUsd: contextCostUsd ?? null,
+                modelUsage: modelUsage ?? null,
                 agentTurns: agentTurns ?? null,
                 setupMs: setupMs ?? null,
                 summary: summary ?? null,
@@ -3334,6 +3347,7 @@ describe('POST /api/jobs/:id/complete', () => {
                 output: 'hello',
                 contextTokens: null,
                 contextCostUsd: null,
+                modelUsage: null,
                 agentTurns: null,
                 setupMs: null,
                 summary: null,
@@ -3373,6 +3387,17 @@ describe('POST /api/jobs/:id/complete', () => {
             { contextTokens: 90433, contextCostUsd: 0.31 },
             { contextTokens: 90433, contextCostUsd: 0.31 },
         ],
+        [
+            'the per-model usage, an unreported figure null and a measured zero zero',
+            { modelUsage: [{ model: 'model-a', input: 5, output: 0, costUsd: 0.5, extra: 'dropped' }] },
+            {
+                modelUsage: [
+                    { model: 'model-a', input: 5, output: 0, cacheRead: null, cacheCreation: null, costUsd: 0.5 },
+                ],
+            },
+        ],
+        ['null for an empty usage list', { modelUsage: [] }, { modelUsage: null }],
+        ['null when the report carries no usage', {}, { modelUsage: null }],
         ['the agent-turn count when the driver measured one', { agentTurns: 11 }, { agentTurns: 11 }],
         ['null when the report carries no agent-turn count', {}, { agentTurns: null }],
         ['the environment.setup time when the driver ran setup', { setupMs: 4200 }, { setupMs: 4200 }],
@@ -3447,6 +3472,11 @@ describe('POST /api/jobs/:id/complete', () => {
         ['a negative token count', 'BAD_CONTEXT', { contextTokens: -1 }],
         ['an absurd token count', 'BAD_CONTEXT', { contextTokens: 100_000_001 }],
         ['a string cost', 'BAD_CONTEXT', { contextCostUsd: 'free' }],
+        ['usage that is not a list', 'BAD_CONTEXT', { modelUsage: 'lots' }],
+        ['a usage entry with no model', 'BAD_CONTEXT', { modelUsage: [{ input: 1 }] }],
+        ['a fractional usage count', 'BAD_CONTEXT', { modelUsage: [{ model: 'm', input: 1.5 }] }],
+        ['a negative usage count', 'BAD_CONTEXT', { modelUsage: [{ model: 'm', output: -1 }] }],
+        ['a string usage cost', 'BAD_CONTEXT', { modelUsage: [{ model: 'm', costUsd: 'free' }] }],
         ['a negative cost', 'BAD_CONTEXT', { contextCostUsd: -0.01 }],
         ['evidence as a string', 'BAD_EVIDENCE', { evidence: 'h:1' }],
         [

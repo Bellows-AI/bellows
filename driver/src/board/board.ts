@@ -1,5 +1,6 @@
 import { type ConnectionOutcome, connectionCalls, type RequirementVerdict } from './board-connection.js';
 import type { GateResult } from '../gates/gate-result.js';
+import type { ModelUsage } from '../model-usage.js';
 import type { LastGateReport } from './board-gate-runs.js';
 import { heldBeat } from './board-heartbeat.js';
 import type { Interruption } from './board-interruption.js';
@@ -691,6 +692,8 @@ export interface Board extends PhaseCheckpointBoard, RecordBoard {
             output: string;
             contextTokens?: number | null;
             contextCostUsd?: number | null;
+            /** Per-model usage the close-time read lifted; absent when it answered none — never an empty list. */
+            modelUsage?: ModelUsage[];
             agentTurns?: number | null;
             /** How long `environment.setup` ran before the agent; absent when none ran. */
             setupMs?: number;

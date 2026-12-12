@@ -1,0 +1,116 @@
+{
+    "ok": true,
+    "command": "job investigate",
+    "outcome": "ok",
+    "exitCode": 0,
+    "error": null,
+    "data": {
+        "job": {
+            "id": "run-m2",
+            "rootJobId": "run-m1",
+            "status": "succeeded"
+        },
+        "thread": [
+            {
+                "id": "run-m2",
+                "rootJobId": "run-m1",
+                "followUpTo": "run-m1",
+                "workflowNode": null,
+                "command": "Tighten it.",
+                "status": "succeeded",
+                "author": {
+                    "id": "user-1",
+                    "login": "dev-a",
+                    "name": "Dev A",
+                    "avatarUrl": "https://example.com/avatar/1"
+                },
+                "createdAt": "2030-01-01T12:00:00.000Z",
+                "startedAt": "2030-01-01T12:00:30.000Z",
+                "finishedAt": "2030-01-01T12:00:00.000Z",
+                "wallClockMs": 1770000,
+                "setupMs": 30000,
+                "agentTurns": 4,
+                "failureKind": null,
+                "failureCause": null,
+                "gates": [],
+                "questions": [],
+                "interruptions": [],
+                "publication": null,
+                "stoppedBy": null,
+                "doneBy": null,
+                "waitReason": null,
+                "waitingSince": null,
+                "waitTerminalReason": null,
+                "runtime": {
+                    "cpuPercent": null,
+                    "sampledAt": "2030-01-01T12:20:00.000Z",
+                    "costUsd": 0.25,
+                    "modelUsage": [
+                        {
+                            "model": "claude-opus-5-5",
+                            "input": 5,
+                            "output": 10,
+                            "cacheRead": 100,
+                            "cacheCreation": 0,
+                            "costUsd": 0.25
+                        }
+                    ]
+                }
+            },
+            {
+                "id": "run-m1",
+                "rootJobId": "run-m1",
+                "followUpTo": null,
+                "workflowNode": null,
+                "command": "Add the feature.",
+                "status": "succeeded",
+                "author": {
+                    "id": "user-1",
+                    "login": "dev-a",
+                    "name": "Dev A",
+                    "avatarUrl": "https://example.com/avatar/1"
+                },
+                "createdAt": "2030-01-01T10:00:00.000Z",
+                "startedAt": "2030-01-01T10:00:30.000Z",
+                "finishedAt": "2030-01-01T11:00:00.000Z",
+                "wallClockMs": 1770000,
+                "setupMs": 30000,
+                "agentTurns": 12,
+                "failureKind": null,
+                "failureCause": null,
+                "gates": [],
+                "questions": [],
+                "interruptions": [],
+                "publication": null,
+                "stoppedBy": null,
+                "doneBy": null,
+                "waitReason": null,
+                "waitingSince": null,
+                "waitTerminalReason": null,
+                "runtime": {
+                    "cpuPercent": null,
+                    "sampledAt": "2030-01-01T10:20:00.000Z",
+                    "costUsd": 0.75,
+                    "modelUsage": [
+                        {
+                            "model": "claude-opus-5-5",
+                            "input": 20,
+                            "output": 50,
+                            "cacheRead": 400,
+                            "cacheCreation": 150,
+                            "costUsd": 0.7
+                        },
+                        {
+                            "model": "claude-haiku-5-5",
+                            "input": 10,
+                            "output": 20,
+                            "cacheRead": 100,
+                            "cacheCreation": 50,
+                            "costUsd": 0.05
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}

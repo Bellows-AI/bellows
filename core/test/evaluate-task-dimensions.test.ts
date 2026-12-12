@@ -38,7 +38,11 @@ const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${
 };
 const { main: extractMain, extractBoard } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
     main: (argv: string[]) => Cli;
-    extractBoard: (input: any) => { delivery: Record<string, unknown>; runs: unknown[] };
+    extractBoard: (input: any) => {
+        delivery: Record<string, unknown>;
+        runs: unknown[];
+        cost: { tokens: any; usd: any };
+    };
 };
 const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
     validate: (
@@ -1499,5 +1503,57 @@ describe('evaluate-task validator: the goal-met table and the never-0 rule', () 
         expect(violations(p).map((v) => v.reason)).toEqual([expect.stringMatching(/not elapsedMs/)]);
         p.time.otherMs = { state: 'measured', value: 5 };
         expect(violations(p)).toEqual([]);
+    });
+});
+
+describe('evaluate-task evidence: model usage the board reports per run', () => {
+    const board = () => json(join(EVIDENCE_FIXTURES, 'board-model-usage.json'));
+
+    it('fills cost.tokens from the runs per-model usage and runs[].costUsd from their reported dollars', () => {
+        const doc = extractBoard(board());
+        expect(doc.cost.tokens).toEqual({
+            state: 'measured',
+            value: { input: 35, output: 80, cacheRead: 600, cacheCreation: 200 },
+        });
+        expect(doc.cost.usd.state).toBe('measured');
+        expect((doc.runs as { costUsd: unknown }[]).map((r) => r.costUsd)).toEqual([
+            { state: 'measured', value: 0.75 },
+            { state: 'measured', value: 0.25 },
+        ]);
+    });
+
+    it('makes modelUsd measured, from the reported dollars, on a task of claude runs', () => {
+        const { modelUsd } = score(extractBoard(board())).cost;
+        expect(modelUsd).toMatchObject({ state: 'measured', value: 1, basis: 'reported' });
+    });
+
+    it('prices the tokens when a run reports no dollars', () => {
+        const input = board();
+        for (const run of input.data.thread) run.runtime.costUsd = null;
+        const { modelUsd } = score(extractBoard(input)).cost;
+        expect(modelUsd).toMatchObject({ state: 'measured', basis: 'priced' });
+    });
+
+    it('is unmeasured, never zero, when a run reports nothing or a counter is missing', () => {
+        const silent = board();
+        delete silent.data.thread[0].runtime.modelUsage;
+        expect(extractBoard(silent).cost.tokens).toMatchObject({ state: 'unmeasured' });
+        expect(extractBoard(silent).cost.usd).toMatchObject({ state: 'unmeasured' });
+
+        const partial = board();
+        partial.data.thread[0].runtime.modelUsage[0].cacheRead = null;
+        expect(extractBoard(partial).cost.tokens).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringContaining('cacheRead'),
+        });
+
+        const none = board();
+        for (const run of none.data.thread) delete run.runtime;
+        const doc = extractBoard(none);
+        expect(doc.cost.tokens.state).toBe('unmeasured');
+        expect((doc.runs as { costUsd: { state: string } }[]).map((r) => r.costUsd.state)).toEqual([
+            'unmeasured',
+            'unmeasured',
+        ]);
     });
 });

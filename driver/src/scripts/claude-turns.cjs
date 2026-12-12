@@ -24,11 +24,23 @@
 // an assistant response is a `type: "assistant"` entry whose message content carries the text
 // blocks. A parse miss is null, not a wrong number — a CLI that changes its transcript shape
 // costs its turn figure and its summary, never corrupts either.
+//
+// The same read lifts the run's model usage. Tokens: each assistant message id counted once (the CLI
+// writes one entry per content block, every one repeating the message's usage), per model, over the
+// same run window — subagent entries riding the file included, since they cost the run too. Input and
+// output are always sent; a cache counter a message omits means none. Dollars: the bridge appends
+// every `result` event's per-model cost to USAGE_LEDGER beside the transcript; each CLI process's
+// figures are cumulative, so the latest per process and model inside the run window is summed. No
+// ledger, or no entry for a model, leaves that model's cost null. A CLI killed before its `result`
+// leaves tokens in the transcript but no dollars: the ledger covers only turns that finished.
 const fs = require('node:fs');
 const path = require('node:path');
 
 const RUN_STARTED_MS = Date.parse(process.env.RUN_STARTED_AT ?? '');
 const SUMMARY_MAX_CHARS = 400;
+// Written by docker/claude-executor/claude-bridge.cjs; the two must agree on the name and the line shape.
+const USAGE_LEDGER = 'factory-usage.jsonl';
+const SYNTHETIC_MODEL = '<synthetic>';
 const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
 
 // The agent's blocked report: the final text's LAST non-empty line, when it starts with the
@@ -55,6 +67,95 @@ const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key/i
 // A 403 about a model outside the key's allowlist says nothing about the key itself.
 const HTTP_FORBIDDEN = 403;
 const MODEL_NOT_ALLOWED = /is not available for this API key/i;
+/** A finite non-negative number, or null. @param {any} v */
+const count = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+/** @param {number | null} total @param {any} v */
+const plus = (total, v) => (count(v) === null ? total : (total ?? 0) + v);
+
+/**
+ * One ledger line's `[process\0model, model, usd]` figures when it is a row inside the run window, else none.
+ * @param {string} line
+ * @returns {[string, string, number][]}
+ */
+const ledgerRow = (line) => {
+    let row;
+    try {
+        row = JSON.parse(line);
+    } catch {
+        return [];
+    }
+    if (!row || typeof row.models !== 'object' || row.models === null) return [];
+    if (!Number.isNaN(RUN_STARTED_MS)) {
+        const at = typeof row.at === 'string' ? Date.parse(row.at) : Number.NaN;
+        if (Number.isNaN(at) || at < RUN_STARTED_MS) return [];
+    }
+    const key = typeof row.process === 'string' ? row.process : '';
+    return Object.entries(row.models)
+        .filter(([, usd]) => typeof usd === 'number' && count(usd) !== null)
+        .map(([model, usd]) => [`${key}\u0000${model}`, model, /** @type {number} */ (usd)]);
+};
+
+/**
+ * The ledger's dollars per model inside the run window.
+ * @param {string} dir
+ * @returns {Map<string, number>}
+ */
+const ledgerCosts = (dir) => {
+    /** @type {Map<string, number>} */
+    const costs = new Map();
+    let raw = '';
+    try {
+        raw = fs.readFileSync(path.join(dir, USAGE_LEDGER), 'utf8');
+    } catch {
+        return costs;
+    }
+    // A CLI's figures are cumulative over its own process: the latest per process and model, then summed.
+    /** @type {Map<string, { model: string, usd: number }>} */
+    const latest = new Map();
+    for (const [id, model, usd] of raw.split('\n').flatMap(ledgerRow)) {
+        latest.set(id, { model, usd: Math.max(latest.get(id)?.usd ?? 0, usd) });
+    }
+    for (const { model, usd } of latest.values()) costs.set(model, (costs.get(model) ?? 0) + usd);
+    return costs;
+};
+
+/**
+ * Books one assistant message's usage under its id, so a message repeated per content block counts once.
+ * @param {Map<string, { model: string, usage: any }>} messageUsage
+ * @param {any} message
+ */
+const bookMessageUsage = (messageUsage, message) => {
+    if (!message || typeof message.id !== 'string' || typeof message.model !== 'string') return;
+    if (message.model === SYNTHETIC_MODEL || !message.usage || typeof message.usage !== 'object') return;
+    messageUsage.set(message.id, { model: message.model, usage: message.usage });
+};
+
+/**
+ * The per-model usage answer: tokens from the booked messages, dollars from the ledger.
+ * @param {Map<string, { model: string, usage: any }>} messageUsage
+ * @param {string} dir
+ */
+const usageOf = (messageUsage, dir) => {
+    const none = { input: null, output: null, cacheRead: null, cacheCreation: null };
+    /** @type {Map<string, typeof none>} */
+    const perModel = new Map();
+    for (const { model, usage } of messageUsage.values()) {
+        const held = perModel.get(model) ?? { ...none };
+        held.input = plus(held.input, usage.input_tokens);
+        held.output = plus(held.output, usage.output_tokens);
+        held.cacheRead = plus(held.cacheRead, usage.cache_read_input_tokens ?? 0);
+        held.cacheCreation = plus(held.cacheCreation, usage.cache_creation_input_tokens ?? 0);
+        perModel.set(model, held);
+    }
+    const costs = ledgerCosts(dir);
+    return [...new Set([...perModel.keys(), ...costs.keys()])].sort().map((model) => ({
+        model,
+        ...(perModel.get(model) ?? none),
+        costUsd: costs.get(model) ?? null,
+    }));
+};
+
 /** @param {string} text */
 const refusalMessage = (text) => {
     const json = text.slice(text.indexOf('{'));
@@ -103,13 +204,12 @@ try {
     let summary = null;
     let blocked = null;
     let providerAuthRefusal = null;
+    /** @type {Map<string, { model: string, usage: any }>} */
+    const messageUsage = new Map();
     for (const line of fs.readFileSync(found, 'utf8').split('\n')) {
         if (!line.trim()) continue;
         const entry = JSON.parse(line);
         if (entry.type !== 'assistant') continue;
-        // A sidechain entry is a subagent conversation riding the same file — not the run's
-        // own conversation, never counted.
-        if (entry.isSidechain === true) continue;
         // The per-run delta: an entry written before this run began belongs to the run (or
         // runs) before it. An entry with no timestamp cannot be placed in either — skipped
         // rather than mis-booked, for the same reason a parse miss is null.
@@ -117,6 +217,10 @@ try {
             const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : null;
             if (at === null || Number.isNaN(at) || at < RUN_STARTED_MS) continue;
         }
+        bookMessageUsage(messageUsage, entry.message);
+        // A sidechain entry is a subagent conversation riding the same file — not the run's
+        // own conversation, never counted as a turn (its usage was booked above).
+        if (entry.isSidechain === true) continue;
         turns += 1;
         // The run's summary: the LAST assistant entry that carries text blocks — the agent's
         // final words, collapsed to one line. A run cut off mid-tool-call has none here, and
@@ -137,7 +241,8 @@ try {
             blocked = blockedOf(text);
         }
     }
-    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal }));
+    const usage = usageOf(messageUsage, dir);
+    console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal, usage }));
 } catch (e) {
     console.log(
         JSON.stringify({
@@ -145,6 +250,7 @@ try {
             summary: null,
             blocked: null,
             providerAuthRefusal: null,
+            usage: null,
             error: e instanceof Error ? e.message : String(e),
         })
     );

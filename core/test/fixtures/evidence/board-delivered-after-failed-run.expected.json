@@ -616,11 +616,11 @@
         },
         "tokens": {
             "state": "unmeasured",
-            "reason": "investigate output carries no token usage"
+            "reason": "run run-a1 reports no model usage"
         },
         "usd": {
             "state": "unmeasured",
-            "reason": "investigate output carries no token usage"
+            "reason": "run run-a1 reports no model usage"
         }
     },
     "completeness": {

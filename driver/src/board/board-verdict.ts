@@ -25,6 +25,7 @@ function completeBody({
     output,
     contextTokens,
     contextCostUsd,
+    modelUsage,
     agentTurns,
     setupMs,
     summary,
@@ -39,6 +40,7 @@ function completeBody({
         output,
         ...(typeof contextTokens === 'number' ? { contextTokens } : {}),
         ...(typeof contextCostUsd === 'number' ? { contextCostUsd } : {}),
+        ...(modelUsage ? { modelUsage } : {}),
         // A number only: null and absent both stay off the wire, and the board stores
         // unmeasured — the never-zero contract is the driver's to keep too.
         ...(typeof agentTurns === 'number' ? { agentTurns } : {}),

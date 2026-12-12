@@ -16,6 +16,7 @@ const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 
 const EXIT_USAGE = 64;
 const EXIT_NOT_FOUND = 127;
@@ -72,6 +73,38 @@ function budgetRefusalLine(event) {
         // Not JSON: the text from the sentence on is the message.
     }
     return String(message).replace(/\s+/g, ' ').trim().slice(0, BUDGET_MESSAGE_MAX);
+}
+
+// The run's dollars, kept where a lost runner cannot lose them: every `result` event's per-model cost is appended
+// as one line to the ledger in the CLAUDE_CONFIG_DIR (the task volume), which the close-time read
+// (driver/src/scripts/claude-turns.cjs, USAGE_LEDGER — keep the name in step) sums. A CLI's costs are cumulative over
+// its own process, so each line names the process and the reader takes the latest figure per process and model.
+const USAGE_LEDGER = 'factory-usage.jsonl';
+const PROCESS_ID = randomUUID();
+
+/** The cost of each model a `result` event reports, `{ model: usd }`; empty when it reports none. */
+function resultCosts(event) {
+    const models = {};
+    const reported = event.modelUsage;
+    if (reported && typeof reported === 'object') {
+        for (const [model, figures] of Object.entries(reported)) {
+            const usd = figures?.costUSD;
+            if (typeof usd === 'number' && Number.isFinite(usd) && usd >= 0) models[model] = usd;
+        }
+    }
+    return models;
+}
+
+/** Appends the event's costs to the ledger. A failed write costs the dollars, never the run. */
+function recordCosts(event) {
+    const models = resultCosts(event);
+    const dir = process.env.CLAUDE_CONFIG_DIR;
+    if (!dir || Object.keys(models).length === 0) return;
+    try {
+        fs.appendFileSync(path.join(dir, USAGE_LEDGER), `${JSON.stringify({ at: new Date().toISOString(), process: PROCESS_ID, models })}\n`);
+    } catch {
+        // The ledger is best effort; the transcript still holds the tokens.
+    }
 }
 
 const MSG_TOOL_DENIED = "Not pre-approved by the runner's allowlist, and nobody can approve it in this run.";
@@ -236,6 +269,7 @@ function main() {
         if (event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
             subagentsRunning = event.tasks.some((task) => task?.task_type === 'local_agent');
         } else if (event.type === 'result') {
+            recordCosts(event);
             const exhausted = budgetRefusalLine(event);
             if (exhausted !== null && !refusalReported) {
                 refusalReported = true;
