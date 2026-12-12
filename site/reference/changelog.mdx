@@ -45,7 +45,7 @@ User-facing changes only. Self-hosting upgrade notes live in the release notes o
   **Improved**
   - A failed gate keeps its whole output as a log stream of the task, readable with `bellows job read <id> --stream gate-<gate name>-<run id>` or `factory-gate <name> --last --full`. The report's excerpt names the failing files even when long stack traces follow them. See [Gates](/guides/gates).
   - Each gate run records a structured result: failed tests, selection, slowest files and resources.
-  - On Kubernetes, each container of a runner pod is sized by its role, so a microVM runner fits its node, and the gate's `/tmp` is kept in memory. Gates on microVM runners no longer time out on a shared CPU cap or slow disk.
+  - On Kubernetes, each container of a runner pod is sized by its role, so a VM-isolated runner fits its node, and the gate's `/tmp` is kept in memory. Gates on VM-isolated runners no longer time out on a shared CPU cap or slow disk.
 </Update>
 
 <Update label="v0.1.6" description="2026-11-22">
@@ -73,12 +73,12 @@ User-facing changes only. Self-hosting upgrade notes live in the release notes o
 
 <Update label="v0.1.4" description="2026-11-19">
   **Fixed**
-  - On Kubernetes, a slow health check no longer restarts a running service such as a throwaway database in the middle of a gate. Before this fix, one slow check on a busy microVM runner could drop the gate's database connections. See [Services](/guides/services).
+  - On Kubernetes, a slow health check no longer restarts a running service such as a throwaway database in the middle of a gate. Before this fix, one slow check on a busy VM-isolated runner could drop the gate's database connections. See [Services](/guides/services).
 </Update>
 
 <Update label="v0.1.2" description="2026-11-19">
   **New**
-  - **In-memory service data.** A service in `.bellows.yaml` can keep its data in memory with `tmpfs`, which makes a throwaway database much faster in a microVM runner class. See [Keep a database in memory](/guides/services#keep-a-database-in-memory).
+  - **In-memory service data.** A service in `.bellows.yaml` can keep its data in memory with `tmpfs`, which makes a throwaway database much faster in a VM-isolated runner class. See [Keep a database in memory](/guides/services#keep-a-database-in-memory).
 
   **Improved**
   - Gates marked `parallel` that are declared next to each other run at the same time in the end-of-run pass. See [Parallel gates](/guides/gates#parallel-gates).
@@ -92,7 +92,7 @@ User-facing changes only. Self-hosting upgrade notes live in the release notes o
 <Update label="v0.0.17" description="2026-11-17">
   **New**
   - **Linear.** Connect Linear and work Linear issues from a task, alongside Jira and GitHub. See [Connections](/guides/connections#linear).
-  - **Runner classes.** Organization executors can pick a runner class: more memory or CPU, and on Kubernetes a microVM runtime or a Docker daemon for your gates. See [Executors](/guides/executors#runner-class).
+  - **Runner classes.** Organization executors can pick a runner class: more memory or CPU, and on Kubernetes VM isolation or a Docker daemon for your gates. See [Executors](/guides/executors#runner-class).
   - **Guided first run.** New organizations get a guided setup: repositories, model and tools, then a first task. See [Quickstart](/overview/quickstart).
   - **Organization lifecycle and limits.** Organizations have a status and a delete-after date, plan limits and allowances, audit events and per-organization metrics. See [Organization status and plan limits](/guides/organization), [Members and roles](/guides/members) and [Audit log](/guides/audit-log).
 
