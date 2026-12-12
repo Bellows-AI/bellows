@@ -129,7 +129,9 @@ export async function handleMoveAndRemove(
     const ends = await readMoveEnds({ ctx, request, reply }, id, parsed.targetId);
     if (!ends) return reply;
     const { source, target } = ends;
-    if (target.connection.cantRun) return unavailable(reply, target.connection.cantRun.reason);
+    // A used-up budget is not a refusal here: the executors move and show Can't run there until it clears.
+    const { cantRun } = target.connection;
+    if (cantRun && cantRun.reason !== 'budget_exhausted') return unavailable(reply, cantRun.reason);
     const verdict = limiter.hit(`${ctx.caller.org.id}:${viewer}`);
     if (!verdict.ok) {
         reply.header('retry-after', String(verdict.retryAfterSeconds));

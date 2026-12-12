@@ -11,7 +11,8 @@ import { modelList, serverError, startFakeProvider, unauthorized, type FakeProvi
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
-import { expireLease } from './fixtures-jobs.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
+import { expireLease, recordInterruptions } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**
@@ -526,4 +527,40 @@ describe.skipIf(!enabled)('a provider connection out of budget', () => {
         expect(await attemptsOf(run.id)).toBe(0);
         expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
     });
+});
+
+describe.skipIf(!enabled)('a provider refusal hand-back and the interruption budget', () => {
+    const handBacks = {
+        'a rejected key': (id: string, leaseToken: string) => refuse(id, leaseToken),
+        'a used-up budget': (id: string, leaseToken: string) =>
+            jobs().then((store) =>
+                store.interrupt(id, leaseToken, {
+                    reason: 'the provider reported the budget used up',
+                    release: true,
+                    providerBudgetExhausted: { message: BUDGET_MESSAGE },
+                })
+            ),
+    } as const;
+
+    it.each(Object.keys(handBacks) as (keyof typeof handBacks)[])(
+        'does not spend the budget when %s hands a run back, so the task still recovers',
+        async (kind) => {
+            const { connectionId } = await setup();
+            const run = await running();
+            await recordInterruptions(sql, run.id, INTERRUPTION_BUDGET - 1);
+
+            expect(await handBacks[kind](run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+            // The count stays one under the limit: a replaced key lets the task run, and a plain release is still accepted.
+            await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+            const again = await claim('w2');
+            expect(again?.id).toBe(run.id);
+            expect(
+                await (await jobs()).interrupt(run.id, again!.leaseToken, {
+                    reason: 'the node was drained',
+                    release: true,
+                })
+            ).toMatchObject({ result: 'ok', status: 'queued' });
+        }
+    );
 });

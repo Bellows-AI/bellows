@@ -289,6 +289,20 @@ describe.skipIf(!enabled)('move and remove', () => {
         expect((await executors())[0]!.connection).toBe(connectionId);
     });
 
+    it('accepts a target that is out of budget: the executors move and show Can’t run there', async () => {
+        const { connectionId } = await setup();
+        const target = await createConnection(admin);
+        await sql`update provider_connection set budget_exhausted_at = now(), budget_exhausted_message = 'used up'
+            where id = ${target}`;
+        fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
+
+        const moved = await move(admin, connectionId, target);
+
+        expect(moved.status).toBe(OK);
+        expect((await executors())[0]!.connection).toBe(target);
+        expect(await connectionIds()).toEqual([target]);
+    });
+
     it('leaves a plain DELETE refused while the connection is referenced', async () => {
         const { connectionId } = await setup();
         const refused = await call(admin, 'DELETE', `${CONNECTIONS}/${connectionId}`);
