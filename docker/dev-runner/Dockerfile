@@ -49,9 +49,9 @@ RUN case "$TARGETARCH" in amd64) sha="$DOCKER_SHA256_amd64" arch=x86_64 ;; arm64
     && docker --version
 
 # The two CLI plugins, where the docker CLI looks for system-wide plugins.
-ARG COMPOSE_VERSION=5.7.1
-ARG COMPOSE_SHA256_amd64=af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
-ARG COMPOSE_SHA256_arm64=f2f49f903240895fa764c0dca3a14548b754ad9426f6b609ccaf55ec5a3aa2a5
+ARG COMPOSE_VERSION=5.8.1
+ARG COMPOSE_SHA256_amd64=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+ARG COMPOSE_SHA256_arm64=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
 RUN case "$TARGETARCH" in amd64) sha="$COMPOSE_SHA256_amd64" arch=x86_64 ;; arm64) sha="$COMPOSE_SHA256_arm64" arch=aarch64 ;; *) echo "no compose for $TARGETARCH" >&2; exit 1 ;; esac \
     && mkdir -p /usr/local/lib/docker/cli-plugins \
     && curl -fsSL --proto '=https' --tlsv1.2 -o /usr/local/lib/docker/cli-plugins/docker-compose \
