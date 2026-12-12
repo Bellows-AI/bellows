@@ -79,6 +79,7 @@ const FACTORY_STATE_EXCLUDE = '/.factory/';
 // How deep a fresh tree's branches are fetched; a tree whose HEAD and base meet nowhere is deepened
 // DEEPEN_FIRST, then twice as much, DEEPEN_ROUNDS times, then unshallowed (ensureMergeBase).
 const CLONE_DEPTH = 50;
+const TRACKING_GLOB = '+refs/heads/*:refs/remotes/origin/*';
 const LISTING_PREVIEW_MAX = 120;
 const DEEPEN_FIRST = 64;
 const DEEPEN_ROUNDS = 6;
@@ -656,6 +657,8 @@ const createTree = () => {
     cloneInto(build);
     repo = build;
     wt = build;
+    // The transfer was single-branch; the config returns to the standard glob so a later push records its tracking ref.
+    git('config', 'remote.origin.fetch', TRACKING_GLOB);
     excludeFactoryState();
     fetchTracked(true);
     const { base, hasBase } = resolveBase();
