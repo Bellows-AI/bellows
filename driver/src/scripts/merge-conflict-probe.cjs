@@ -152,13 +152,14 @@ function ensureCleanCheckout(publication) {
 }
 
 /**
- * Fetches the PR's recorded base, authenticated when a token is available. { ok } or a refusal.
+ * Fetches the PR's recorded base into origin/<base> by explicit refspec (a single-branch clone's configured refspec names only the default), authenticated when a token is available. { ok } or a refusal.
  * @param {Publication} publication
  * @returns {{ ok: boolean }}
  */
 function fetchBase(publication) {
     const token = process.env.GITHUB_TOKEN;
     try {
+        const spec = '+refs/heads/' + publication.baseBranch + ':refs/remotes/origin/' + publication.baseBranch;
         if (token) {
             const origin = git('remote', 'get-url', 'origin');
             if (!origin.startsWith('https://')) {
@@ -172,10 +173,10 @@ function fetchBase(publication) {
                 'http.followRedirects=initial',
                 'fetch',
                 'origin',
-                publication.baseBranch
+                spec
             );
         } else {
-            git('fetch', 'origin', publication.baseBranch);
+            git('fetch', 'origin', spec);
         }
     } catch (e) {
         fail('auth_failed', 'could not fetch the pull request’s base: ' + errText(e));
