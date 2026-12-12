@@ -72,13 +72,22 @@ const isRecord = (value: unknown): value is Config =>
 const OPTIONS_API_KEY = 'apiKey';
 const OPTIONS_BASE_URL = 'baseURL';
 
-/** The model id an OpenAI-compatible block declares: the executor's `model` with the fixed provider prefix off. */
-const customModelName = (model: string | null): string | null =>
-    model === null
-        ? null
-        : model.startsWith(`${CUSTOM_PROVIDER_ID}/`)
-          ? model.slice(CUSTOM_PROVIDER_ID.length + 1)
-          : model;
+/** The model id a generated block declares: the executor's `model` with its provider prefix off. */
+const modelWithout = (model: string | null, prefix: string): string | null =>
+    model === null ? null : model.startsWith(`${prefix}/`) ? model.slice(prefix.length + 1) : model;
+
+const customModelName = (model: string | null): string | null => modelWithout(model, CUSTOM_PROVIDER_ID);
+
+/**
+ * The model id a connection's block declares under `models`: an OpenAI-compatible endpoint's, and a LiteLLM proxy's
+ * (OpenCode resolves `anthropic/<model>` against its catalogue and fails on a model the proxy serves but it does not
+ * list). Null for a provider whose models OpenCode already knows.
+ */
+function declaredModelName(provider: ModelProvider | null, model: string | null): string | null {
+    if (provider === 'openai-compatible') return customModelName(model);
+    if (provider === 'litellm') return modelWithout(model, OPENCODE_PREFIX.litellm ?? '');
+    return null;
+}
 
 /** The generated key slot's value: the claim's literal, else the reference the editor shows. */
 const keySlot = (fields: AppliedFields): string => fields.key ?? `{provider:${fields.connectionName}}`;
@@ -91,8 +100,12 @@ function openCodeBlock(fields: AppliedFields): { id: string; block: Config } | n
     if (id === null) return null;
     const options: Config = { [OPTIONS_API_KEY]: keySlot(fields) };
     if (baseUrl !== null) options[OPTIONS_BASE_URL] = executorBaseUrl(provider, OPENCODE, baseUrl);
+    const name = declaredModelName(provider, model);
+    if (provider === 'litellm') {
+        const models = name ? { models: { [name]: { name, limit: customModelEntry.limit } } } : {};
+        return { id, block: { options, ...models } };
+    }
     if (provider !== 'openai-compatible') return { id, block: { options } };
-    const name = customModelName(model);
     return {
         id,
         block: {
@@ -154,7 +167,7 @@ function generatedOver(own: Config, fields: AppliedFields): Config {
     const providers = asRecord(own.provider);
     const ownProvider = asRecord(providers[generated.id]);
     const block = mergeOver(ownProvider, generated.block);
-    const name = fields.provider === 'openai-compatible' ? customModelName(fields.model) : null;
+    const name = declaredModelName(fields.provider, fields.model);
     const limit = name ? ownModelLimit(ownProvider, name) : {};
     const withLimit =
         name && Object.keys(limit).length > 0 ? mergeOver(block, { models: { [name]: { limit } } }) : block;
@@ -173,9 +186,8 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     let options = isStoredMarker(given[OPTIONS_API_KEY]) ? given : withoutKey(given, OPTIONS_API_KEY);
     if (fields.baseUrl !== null) options = withoutKey(options, OPTIONS_BASE_URL);
     let own = withPruned(block, 'options', options);
-    if (fields.provider !== 'openai-compatible') return own;
-    own = withoutKey(withoutKey(own, 'npm'), 'name');
-    const name = customModelName(fields.model);
+    if (fields.provider === 'openai-compatible') own = withoutKey(withoutKey(own, 'npm'), 'name');
+    const name = declaredModelName(fields.provider, fields.model);
     if (!name) return own;
     const limit = ownModelLimit(own, name);
     const models = asRecord(own.models);
