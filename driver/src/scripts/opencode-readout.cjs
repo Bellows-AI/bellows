@@ -71,7 +71,8 @@ const rawReplacer = (_key, value) =>
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
-const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key|incorrect api key/i;
+const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key|incorrect api key/i;
+const MODEL_NOT_ALLOWED = /is not available for this API key/i;
 /**
  * The provider's auth refusal an assistant message's error states: an explicit HTTP 401/403, or the provider's
  * invalid-key error type (a 401). Nothing else counts — an error with no status or invalid-key signal is no refusal.
@@ -83,6 +84,7 @@ const authRefusalOf = (error, message) => {
     const text = String(message ?? '');
     const status = Number(error.data?.statusCode ?? error.statusCode);
     const explicit = status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+    if (status === HTTP_FORBIDDEN && MODEL_NOT_ALLOWED.test(text)) return null;
     if (!explicit && !INVALID_KEY.test(text)) return null;
     return {
         status: explicit ? status : HTTP_UNAUTHORIZED,

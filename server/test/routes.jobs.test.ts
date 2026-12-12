@@ -132,6 +132,7 @@ interface StoreStub extends JobStore {
             blocked?: boolean;
             nodeLoss?: boolean;
             daemonLoss?: boolean;
+            providerBudgetExhausted?: { message: string };
         };
     }[];
     followUps: { parentId: string; command: string; createdBy: string | null; model?: string | null }[];
@@ -2341,6 +2342,47 @@ describe('POST /api/jobs/:id/interrupt', () => {
             claimSeq: null,
             nodeLoss: true,
         });
+    });
+
+    it('passes a provider budget exhaustion through, and refuses it beside a key rejection or on an adoption', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const instance = await harnessWith(store);
+        const url = `/api/jobs/${ID}/interrupt`;
+        const message = 'Budget has been exceeded! Max budget: 10.0';
+
+        const sent = await post(instance, url, {
+            leaseToken: TOKEN,
+            reason: 'the provider reported the budget used up',
+            release: true,
+            providerBudgetExhausted: { message },
+        });
+        expect(sent.statusCode).toBe(200);
+        expect(store.interrupted[0]!.interruption).toEqual({
+            reason: 'the provider reported the budget used up',
+            release: true,
+            claimSeq: null,
+            providerBudgetExhausted: { message },
+        });
+
+        const both = await post(instance, url, {
+            leaseToken: TOKEN,
+            reason: 'x',
+            release: true,
+            providerKeyRejected: { message },
+            providerBudgetExhausted: { message },
+        });
+        expect(both.statusCode).toBe(400);
+        expect(both.json()).toMatchObject({ code: 'BAD_BODY' });
+        const adoption = await post(instance, url, {
+            leaseToken: TOKEN,
+            reason: 'x',
+            release: false,
+            claimSeq: 2,
+            providerBudgetExhausted: { message },
+        });
+        expect(adoption.statusCode).toBe(400);
+        expect(adoption.json()).toMatchObject({ code: 'BAD_BODY' });
+        expect(store.interrupted).toHaveLength(1);
     });
 
     it('passes a dockerd-loss release through to the store, beside its node-loss flag', async () => {

@@ -31,14 +31,16 @@ export interface ProviderConnectionMeta {
 /**
  * Why a provider connection cannot run a task: its owner deactivated it (the key is kept), the deployment refuses
  * the provider for this org (a subscription token in a non-exempt cloud org), or the provider refused its key on
- * evidence (`key_rejected`: a run's auth refusal or a live check, cleared by a replacement or a passing check).
+ * evidence (`key_rejected`: a run's auth refusal or a live check, cleared by a replacement or a passing check), or
+ * the provider reported its budget used up (`budget_exhausted`, cleared by a replacement or a passing check).
  * Deactivation and the policy are computed; the rejection is the one stored fact.
  */
-export type ProviderCantRunReason = 'deactivated' | 'not_allowed' | 'key_rejected';
+export type ProviderCantRunReason = 'deactivated' | 'not_allowed' | 'key_rejected' | 'budget_exhausted';
 
 /**
  * The payload shape of a reason: `cantRun: { reason }` on a connection or an executor row, null when it can run. A
- * `key_rejected` connection also carries when the provider refused the key and its message (an executor row does not).
+ * `key_rejected` connection also carries when the provider refused the key and its message (an executor row does not);
+ * so does a `budget_exhausted` one (the provider reported its budget used up, cleared by a replacement or a passing check).
  */
 export interface CantRun {
     readonly reason: ProviderCantRunReason;
@@ -51,6 +53,8 @@ export const PROVIDER_CANT_RUN_MESSAGE: Readonly<Record<ProviderCantRunReason, s
     deactivated: 'The provider connection is deactivated.',
     not_allowed: 'This deployment does not allow this provider for the organization.',
     key_rejected: "The provider refused this connection's key. Replace the key.",
+    budget_exhausted:
+        "The provider reports this connection's budget is used up. Check the key again once the budget resets, or replace the key.",
 };
 
 /**
@@ -66,6 +70,7 @@ const HOLD_CAUSE: Readonly<Record<ProviderCantRunReason, string>> = {
     deactivated: 'is deactivated',
     not_allowed: 'is not allowed',
     key_rejected: 'refused its key',
+    budget_exhausted: 'is out of budget',
 };
 
 export const providerHoldOf = (provider: string, reason: ProviderCantRunReason): ProviderHold => ({
@@ -101,6 +106,7 @@ export interface CantRunSubject {
     readonly deactivatedAt: Date | string | null;
     readonly provider: ModelProvider;
     readonly keyRejectedAt?: Date | string | null;
+    readonly budgetExhaustedAt?: Date | string | null;
 }
 
 /** The one rule submission, listing and the claim's wait share. Deactivation outranks the policy, the policy a rejection. */
@@ -116,7 +122,8 @@ export function providerCantRunReason(
 export function cantRunUnder(connection: CantRunSubject, subscriptionAllowed: boolean): ProviderCantRunReason | null {
     if (connection.deactivatedAt !== null) return 'deactivated';
     if (!providerAvailable(connection.provider, subscriptionAllowed)) return 'not_allowed';
-    return (connection.keyRejectedAt ?? null) === null ? null : 'key_rejected';
+    if ((connection.keyRejectedAt ?? null) !== null) return 'key_rejected';
+    return (connection.budgetExhaustedAt ?? null) === null ? null : 'budget_exhausted';
 }
 
 /** A bound on one scope's list (a ceiling, not a policy), enforced by the store under the write. */

@@ -15,6 +15,7 @@ import {
     connectionModelRefusal,
     connectionSelectionRefusal,
     providerCantRunReason,
+    providerHoldOf,
     keyRejectedMessageOf,
 } from '../src/provider-connections.js';
 
@@ -86,6 +87,24 @@ describe('connectionModelRefusal', () => {
 });
 
 describe('applyConnectionLayer', () => {
+    it('gives each executor the endpoint form it takes', () => {
+        for (const baseUrl of ['http://proxy:4000/v1', 'http://proxy:4000']) {
+            const claude = applyConnectionLayer(undefined, CLAUDE_CODE, { provider: 'litellm', key: 'k', baseUrl });
+            const opencode = applyConnectionLayer(undefined, OPENCODE, { provider: 'litellm', key: 'k', baseUrl });
+            expect(claude.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000');
+            expect(opencode.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000/v1');
+        }
+    });
+
+    it('passes an OpenAI-style endpoint through unchanged', () => {
+        const { env } = applyConnectionLayer(undefined, OPENCODE, {
+            provider: 'openai',
+            key: 'k',
+            baseUrl: 'https://gw.example.test/v1',
+        });
+        expect(env.OPENAI_BASE_URL).toBe('https://gw.example.test/v1');
+    });
+
     it('sets the key and a custom endpoint above the ambient scopes', () => {
         const { env } = applyConnectionLayer({ ANTHROPIC_API_KEY: 'ambient', OTHER: 'x' }, CLAUDE_CODE, {
             provider: 'litellm',
@@ -241,6 +260,30 @@ describe('providerCantRunReason', () => {
         expect(providerCantRunReason({ ...rejected, provider: 'subscription' }, cloud, 'o')).toBe('not_allowed');
         expect(providerCantRunReason({ ...rejected, keyRejectedAt: null }, selfHosted, 'o')).toBeNull();
     });
+
+    it('names a used-up budget, behind deactivation, the policy and a rejected key', () => {
+        const spent = {
+            deactivatedAt: null,
+            provider: 'anthropic',
+            budgetExhaustedAt: '2026-11-28T00:00:00Z',
+        } as const;
+        expect(providerCantRunReason(spent, selfHosted, 'o')).toBe('budget_exhausted');
+        expect(providerCantRunReason({ ...spent, keyRejectedAt: '2026-11-28T00:00:00Z' }, selfHosted, 'o')).toBe(
+            'key_rejected'
+        );
+        expect(providerCantRunReason({ ...spent, deactivatedAt: '2026-11-28T00:00:00Z' }, selfHosted, 'o')).toBe(
+            'deactivated'
+        );
+        expect(providerCantRunReason({ ...spent, provider: 'subscription' }, cloud, 'o')).toBe('not_allowed');
+        expect(providerCantRunReason({ ...spent, budgetExhaustedAt: null }, selfHosted, 'o')).toBeNull();
+    });
+
+    it('says a held task is out of budget', () => {
+        expect(providerHoldOf('Team', 'budget_exhausted')).toEqual({
+            reason: 'budget_exhausted',
+            message: 'Waiting: provider Team is out of budget',
+        });
+    });
 });
 
 describe('keyRejectedMessageOf', () => {
@@ -256,5 +299,12 @@ describe('keyRejectedMessageOf', () => {
         expect(out).not.toMatch(/sk-proj|ana@|org-AbC|aaaaaaaa/);
         expect(out).toContain('Incorrect API key provided');
         expect(keyRejectedMessageOf('   ')).toBe('The provider refused the key.');
+    });
+
+    it('keeps the budget sentence whole and redacts the key hash', () => {
+        const raw = `Budget has been exceeded! Key=${'a'.repeat(64)} Current cost: 12.5, Max budget: 10.0`;
+        expect(keyRejectedMessageOf(raw)).toBe(
+            'Budget has been exceeded! Key=[redacted] Current cost: 12.5, Max budget: 10.0'
+        );
     });
 });

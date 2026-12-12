@@ -15,6 +15,7 @@
 import { boardLabelArgs, JOB_LABEL, LEASE_LABEL, SERVICE_LABEL } from '../labels.js';
 import type { BoardJob, ServiceStatus } from '../board/board.js';
 import { type DriverConfig, gateAdvertiseUrlFor } from '../config.js';
+import { MISSING_SERVICE_STATE } from '../cause-names.js';
 import { memoryQuantityToBytes } from '../quantities.js';
 
 /** One service of the claim's plan, as the board resolved it. `environment` preserves the file's order. */
@@ -107,9 +108,6 @@ export const SERVICE_PROBE_RECORD = '/tmp/.factory-generation';
 /** True when a tmpfs on `path` would cover the probe's record (`/` is reserved already). */
 const hidesProbeRecord = (path: string): boolean =>
     path === SERVICE_PROBE_RECORD || SERVICE_PROBE_RECORD.startsWith(`${path}/`);
-
-/** The state a declared service reports when the executor lists nothing for it: gone, not failed. */
-export const MISSING_SERVICE_STATE = 'missing';
 
 /**
  * The declared fleet of each attempt, by lease token, recorded once the fleet is started and

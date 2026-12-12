@@ -48,6 +48,39 @@ describe('the opencode auth-refusal marker', () => {
         expect(markerFor([BOOT('r1', '/workspace'), ERROR('r1', 'ProviderAuthError')])).toBe('');
     });
 
+    it('reads LiteLLM authentication errors as a 401, including the invalid key wording', () => {
+        for (const message of [
+            'AI_APICallError: Authentication Error, Key is blocked. Contact the admin.',
+            'AI_APICallError: Authentication Error - Expired Key. Key expired at 2026-01-01.',
+            'AI_APICallError: Authentication Error, Invalid API key provided.',
+        ]) {
+            expect(markerFor([BOOT('r1', '/workspace'), ERROR('r1', message)])).toBe(
+                `FACTORY_PROVIDER_AUTH_REFUSED: 401 ${message}\n`
+            );
+        }
+    });
+
+    it('prints nothing for a budget message that carries 401 or 403 as numbers', () => {
+        expect(
+            markerFor([
+                BOOT('r1', '/workspace'),
+                ERROR('r1', 'ExceededBudget: Budget has been exceeded! Current cost: 403.5, Max budget: 401'),
+            ])
+        ).toBe('');
+    });
+
+    it('prints nothing for a 403 that says the model is not available for the key', () => {
+        expect(
+            markerFor([
+                BOOT('r1', '/workspace'),
+                ERROR(
+                    'r1',
+                    'AI_APICallError: HTTP 403 permission_error: The requested model is not available for this API key'
+                ),
+            ])
+        ).toBe('');
+    });
+
     it('prints nothing for a 5xx, a timeout, a recovered run, another directory or a missing log', () => {
         expect(markerFor([BOOT('r1', '/workspace'), ERROR('r1', 'APIError 502 bad gateway')])).toBe('');
         expect(markerFor([BOOT('r1', '/workspace'), ERROR('r1', 'request timed out')])).toBe('');

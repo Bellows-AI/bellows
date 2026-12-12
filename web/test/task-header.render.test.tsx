@@ -47,6 +47,23 @@ describe('the task page header', () => {
         expect(html).toMatch(/<a [^>]*href="\/settings\/providers"[^>]*>Providers and executors<\/a>/);
     });
 
+    it('says an exhausted budget as Provider out of budget, linking to the providers page', () => {
+        const held = {
+            status: 'queued' as const,
+            finishedAt: null,
+            exitCode: null,
+            providerHold: {
+                reason: 'budget_exhausted' as const,
+                message: 'Waiting: provider Team key is out of budget',
+            },
+        };
+        const html = renderHeader({ jobs: [job(held)] });
+
+        expect(html).toContain('Provider out of budget.');
+        expect(html).toContain('Waiting: provider Team key is out of budget');
+        expect(html).toMatch(/<a [^>]*href="\/settings\/providers"[^>]*>Providers and executors<\/a>/);
+    });
+
     it('says a provider hold in its own line, not as a review wait', () => {
         const held = {
             status: 'queued' as const,

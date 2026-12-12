@@ -34,6 +34,36 @@ const CUSTOM = {
 } as const;
 
 describe('appliedExecutorConfig', () => {
+    it('gives Claude Code a LiteLLM endpoint without /v1 however it was saved', () => {
+        for (const baseUrl of ['http://proxy:4000/v1', 'http://proxy:4000']) {
+            const fields = {
+                type: 'claude-code',
+                provider: 'litellm',
+                connectionName: 'Proxy',
+                baseUrl,
+                model: 'claude-sonnet-5-5',
+            } as const;
+            const config = appliedExecutorConfig({ ...fields, own: {} }) as { env: { ANTHROPIC_BASE_URL: string } };
+            expect(config.env.ANTHROPIC_BASE_URL).toBe('http://proxy:4000');
+        }
+    });
+
+    it('gives OpenCode a LiteLLM endpoint with /v1 however it was saved', () => {
+        for (const baseUrl of ['http://proxy:4000', 'http://proxy:4000/v1/']) {
+            const fields = {
+                type: 'opencode',
+                provider: 'litellm',
+                connectionName: 'Proxy',
+                baseUrl,
+                model: 'anthropic/claude-sonnet-5-5',
+            } as const;
+            const config = appliedExecutorConfig({ ...fields, own: {} }) as {
+                provider: { anthropic: { options: { baseURL: string } } };
+            };
+            expect(config.provider.anthropic.options.baseURL).toBe('http://proxy:4000/v1');
+        }
+    });
+
     it('gives Claude Code the model and the key by reference, over the executor’s own keys', () => {
         const own = { permissions: { allow: ['Bash(ls)'] }, env: { FOO: '{env:FOO_SECRET}' } };
         expect(appliedExecutorConfig({ ...CLAUDE, own })).toEqual({

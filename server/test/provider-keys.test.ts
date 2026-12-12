@@ -128,6 +128,16 @@ describe('each provider, when the key is good', () => {
         });
     });
 
+    it('litellm: a key at or over its budget is NO_CREDIT', async () => {
+        fake.reply('/v1/models', modelList('gpt-4o'));
+        for (const spend of [10, 12.5]) {
+            fake.reply('/key/info', liteLlmKeyInfo(10, spend));
+            expect(
+                await keys().verify({ subscriptionAllowed: true, provider: 'litellm', key: KEY, baseUrl: fake.origin })
+            ).toMatchObject({ ok: false, code: 'NO_CREDIT' });
+        }
+    });
+
     it('litellm: /key/info without a numeric budget omits it', async () => {
         fake.reply('/v1/models', modelList('gpt-4o'));
         fake.reply('/key/info', liteLlmKeyInfo(null, 3));
@@ -331,6 +341,71 @@ describe('baseUrl (F7)', () => {
             provider: 'litellm',
             key: KEY,
             baseUrl: fake.origin,
+        });
+        expect(answer).toMatchObject({ ok: false, code: 'REFUSED_IN_CLOUD' });
+        expect(fake.requests).toEqual([]);
+    });
+
+    it('cloud: a listed host that resolves privately is checked', async () => {
+        fake.reply('/v1/models', modelList('m'));
+        const listed = keys({
+            deploymentMode: 'cloud',
+            allowedHosts: new Set(['litellm.internal.test']),
+            resolve: async () => ['127.0.0.1'],
+        });
+        const answer = await listed.verify({
+            subscriptionAllowed: true,
+            provider: 'litellm',
+            key: KEY,
+            baseUrl: `http://litellm.internal.test:${fake.port}`,
+        });
+        expect(answer).toEqual({ ok: true, models: ['m'] });
+        expect(fake.requests[0]?.headers.host).toBe(`litellm.internal.test:${fake.port}`);
+    });
+
+    it('cloud: the listed host matches in any letter case', async () => {
+        fake.reply('/v1/models', modelList('m'));
+        const listed = keys({
+            deploymentMode: 'cloud',
+            allowedHosts: new Set(['litellm.internal.test']),
+            resolve: async () => ['127.0.0.1'],
+        });
+        const answer = await listed.verify({
+            subscriptionAllowed: true,
+            provider: 'litellm',
+            key: KEY,
+            baseUrl: `http://LiteLLM.Internal.Test:${fake.port}`,
+        });
+        expect(answer).toEqual({ ok: true, models: ['m'] });
+    });
+
+    it('cloud: an unlisted host is still refused when another is listed', async () => {
+        const listed = keys({
+            deploymentMode: 'cloud',
+            allowedHosts: new Set(['litellm.internal.test']),
+            resolve: async () => ['127.0.0.1'],
+        });
+        const answer = await listed.verify({
+            subscriptionAllowed: true,
+            provider: 'litellm',
+            key: KEY,
+            baseUrl: `http://other.internal.test:${fake.port}`,
+        });
+        expect(answer).toMatchObject({ ok: false, code: 'REFUSED_IN_CLOUD' });
+        expect(fake.requests).toEqual([]);
+    });
+
+    it('cloud: a subdomain of a listed host is not listed', async () => {
+        const listed = keys({
+            deploymentMode: 'cloud',
+            allowedHosts: new Set(['litellm.internal.test']),
+            resolve: async () => ['127.0.0.1'],
+        });
+        const answer = await listed.verify({
+            subscriptionAllowed: true,
+            provider: 'litellm',
+            key: KEY,
+            baseUrl: `http://sub.litellm.internal.test:${fake.port}`,
         });
         expect(answer).toMatchObject({ ok: false, code: 'REFUSED_IN_CLOUD' });
         expect(fake.requests).toEqual([]);

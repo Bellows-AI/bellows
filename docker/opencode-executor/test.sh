@@ -412,6 +412,13 @@ check_refusal 'a 401 as the last word prints the auth-refusal marker' 'API Error
 check_refusal 'a 5xx prints no auth-refusal marker' 'API Error 502 bad gateway' '' ''
 check_refusal 'a run that kept logging after the 401 prints no auth-refusal marker' 'API Error 401 invalid x-api-key' \
     'timestamp=2026-09-13T11:04:00.000Z level=INFO run=arf0run1 message=loop step=1' ''
+check_refusal 'a LiteLLM blocked-key authentication error prints the auth-refusal marker' \
+    'Authentication Error, Key is blocked.' '' \
+    'FACTORY_PROVIDER_AUTH_REFUSED: 401 Authentication Error, Key is blocked.'
+check_refusal 'a budget message with 403-like numbers prints no auth-refusal marker' \
+    'Budget has been exceeded! Current cost: 403.5, Max budget: 401' '' ''
+check_refusal 'a 403 for a model outside the key allowlist prints no auth-refusal marker' \
+    'HTTP 403 The requested model is not available for this API key' '' ''
 
 # The driver's exact argv shape, through the wrapper: `run <prompt>`. Relies on opencode's
 # anonymous free tier, since no credential is baked (checked above). Bounded by timeout(1) where

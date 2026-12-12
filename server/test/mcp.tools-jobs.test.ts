@@ -406,6 +406,19 @@ describe('investigate_job and list_questions', () => {
         expect((await call(url, 'alice', 'get_task', { taskId: JOB_A })).data.providerHold).toEqual(providerHold);
     });
 
+    it('carries a budget-exhausted provider hold on the run and task views', async () => {
+        const providerHold = { reason: 'budget_exhausted', message: 'Waiting: provider Team key is out of budget' };
+        const held = run(JOB_A, { status: 'queued', startedAt: null, finishedAt: null, exitCode: null, providerHold });
+        const url = await boot({ a: { thread: [held] }, b: { thread: [run(JOB_B, { rootJobId: JOB_B })] } });
+
+        const investigated = await call(url, 'alice', 'investigate_job', { jobId: JOB_A });
+        expect(investigated.isError).toBeFalsy();
+        expect(investigated.data.job.providerHold).toEqual(providerHold);
+        const task = await call(url, 'alice', 'get_task', { taskId: JOB_A });
+        expect(task.isError).toBeFalsy();
+        expect(task.data.providerHold).toEqual(providerHold);
+    });
+
     it('surfaces a durable integration requirement as needs_attention', async () => {
         const requirement = {
             provider: 'jira',

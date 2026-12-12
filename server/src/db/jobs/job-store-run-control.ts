@@ -5,7 +5,7 @@
 import type { JobActionStore } from './job-store-action-types.js';
 import type { Fragment, TransactionSql } from 'postgres';
 import { stopReviewsOf, stopRows } from './job-store-rows.js';
-import { keyRejectionTarget, markKeyRejected } from './job-store-key-rejected.js';
+import { keyRejectionTarget, markBudgetExhausted, markKeyRejected } from './job-store-key-rejected.js';
 import { interruptionsSpent, releaseOpen } from './job-store-interruption-budget.js';
 import { settleIfMergeClosed } from './job-store-merge.js';
 import { fingerprintOf, missedSettle, recordReceipt, settleReplayOf, type SettleKey } from './job-store-receipts.js';
@@ -160,9 +160,13 @@ export async function interruptJob(
         daemonLoss = false,
         orgSuspended = false,
         providerKeyRejected,
+        providerBudgetExhausted,
     }: Parameters<JobStore['interrupt']>[2]
 ): ReturnType<JobStore['interrupt']> {
     const { sql, orgId, wallTick } = ctx;
+    // A provider refusal is attributed alike whichever it is, a rejected key or a used-up budget (a body sends one).
+    const refusal = providerKeyRejected ?? providerBudgetExhausted;
+    const refusalFlag = providerKeyRejected ? 'providerKeyRejected' : 'providerBudgetExhausted';
     // One lease-guarded update, an agent ran: the segment banks to the
     // wall clock and `started_at` clears, so the next claim banks nothing twice. `release` false is
     // an adoption: an attempt this claim superseded was the one interrupted (`claimSeq` names it),
@@ -173,7 +177,7 @@ export async function interruptJob(
         sql.json({
             reason,
             at: new Date().toISOString(),
-            ...(keyRejected ? { providerKeyRejected: true } : {}),
+            ...(keyRejected ? { [refusalFlag]: true } : {}),
             ...(blocked ? { blocked: true } : {}),
             ...(requirement ? { requirement: true } : {}),
             ...(nodeLoss ? { nodeLoss: true } : {}),
@@ -216,6 +220,7 @@ export async function interruptJob(
             daemonLoss,
             ...(orgSuspended ? { orgSuspended } : {}),
             ...(providerKeyRejected ? { providerKeyRejected: providerKeyRejected.message } : {}),
+            ...(providerBudgetExhausted ? { providerBudgetExhausted: providerBudgetExhausted.message } : {}),
         }),
     };
     const tally = createTally();
@@ -224,7 +229,7 @@ export async function interruptJob(
             orgId,
             jobId: id,
             release,
-            rejection: providerKeyRejected,
+            rejection: refusal,
         });
         const keyRejected = rejection.attributed;
         const open = openOf(keyRejected);
@@ -238,6 +243,7 @@ export async function interruptJob(
             orgSuspended,
             refused,
             keyRejected,
+            budgetExhausted: providerBudgetExhausted !== undefined,
         });
         // A staged conclusion is the attempt's outcome: nothing hands it back instead.
         if (release && (await stagedFingerprint(tx, key)) !== null) return { result: 'conflict' };
@@ -273,6 +279,11 @@ export async function interruptJob(
             if (row.status === 'stopped') await settleIfMergeClosed(ctx, row.root_job_id, tx);
             await settleHandBack(tx, { orgId, id, handedBack: release && requirement });
             await markKeyRejected(tx, { orgId, connectionId: rejection.connectionId, rejection: providerKeyRejected });
+            await markBudgetExhausted(tx, {
+                orgId,
+                connectionId: rejection.connectionId,
+                exhaustion: providerBudgetExhausted,
+            });
             const answer = { result: 'ok', status: row.status } as const;
             if (release) await recordReceipt(tx, key, answer);
             return answer;
@@ -293,6 +304,7 @@ function interruptionCause(flags: {
     orgSuspended: boolean;
     refused: boolean;
     keyRejected: boolean;
+    budgetExhausted: boolean;
 }): InterruptionCause {
     if (!flags.release) return 'adopted';
     // A dockerd loss is sent beside `nodeLoss`: the narrower flag names it.
@@ -300,7 +312,7 @@ function interruptionCause(flags: {
     if (flags.nodeLoss) return 'node_loss';
     if (flags.blocked) return 'blocked';
     if (flags.requirement) return 'requirement';
-    if (flags.keyRejected) return 'key_rejected';
+    if (flags.keyRejected) return flags.budgetExhausted ? 'budget_exhausted' : 'key_rejected';
     if (flags.orgSuspended) return 'org_suspended';
     if (flags.refused) return 'refused';
     return 'handback';

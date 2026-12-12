@@ -127,10 +127,10 @@ export interface ProviderConnectionStore {
  * `unavailable` when the connection cannot run (deactivated, or its provider not allowed here), so no key is read.
  */
 /**
- * What stops a claim reading a named key. A rejected key is not one: its tasks wait at the queue, and a takeover or a
+ * What stops a claim reading a named key. A rejected key or a used-up budget is not one: its tasks wait at the queue, and a takeover or a
  * resumed run is never refused for it (docs/workspace.md), so the claim reads the key and the next refusal hands back.
  */
-export type ClaimUnavailableReason = Exclude<ProviderCantRunReason, 'key_rejected'>;
+export type ClaimUnavailableReason = Exclude<ProviderCantRunReason, 'key_rejected' | 'budget_exhausted'>;
 
 export type ClaimNamedKey =
     | { readonly key: string }
@@ -275,6 +275,8 @@ interface Row {
     deactivated_at?: Date | null;
     key_rejected_at?: Date | null;
     key_rejected_message?: string | null;
+    budget_exhausted_at?: Date | null;
+    budget_exhausted_message?: string | null;
 }
 
 /** The sealed row a superseding write or a fail-closed read starts from: the reference is not null. */
@@ -286,12 +288,12 @@ interface SealedRow extends Row {
 /** The columns a metadata answer is built from: never `secret_ref` or `secret_version` unguarded. */
 const META_COLUMNS = (exec: Sql | TransactionSql) =>
     exec`id, name, provider, user_id, base_url, (secret_ref is not null) as has_key, deactivated_at,
-        key_rejected_at, key_rejected_message`;
+        key_rejected_at, key_rejected_message, budget_exhausted_at, budget_exhausted_message`;
 
 /** The columns a sealed row with its cant-run state is read from. */
 const SEALED_COLUMNS = (exec: Sql | TransactionSql) =>
     exec`id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
-        key_rejected_at, key_rejected_message`;
+        key_rejected_at, key_rejected_message, budget_exhausted_at, budget_exhausted_message`;
 
 /** The claim's credential for a sealed row, read fail-closed, with the key version it was read at (`recordClaimedExecutor`). */
 async function claimAnswer(secrets: SecretStore, orgId: string, row: SealedRow) {
@@ -381,7 +383,7 @@ export async function replaceConnectionRow(
 ): Promise<{ row: Row; superseded: ReturnType<typeof retiredConnectionSecret> | undefined } | null> {
     const [current] = await tx<SealedRow[]>`
         select id, name, provider, user_id, base_url, secret_ref, secret_version, deactivated_at,
-               key_rejected_at, key_rejected_message
+               key_rejected_at, key_rejected_message, budget_exhausted_at, budget_exhausted_message
         from provider_connection
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
         for update
@@ -393,9 +395,9 @@ export async function replaceConnectionRow(
         update provider_connection set
             name = ${name}, base_url = ${baseUrl}, updated_at = now()
             -- A replaced key is a fresh start: the provider has not refused it yet.
-            ${made ? tx`, secret_ref = ${made.ref}, secret_version = ${made.version}, key_rejected_at = null, key_rejected_message = null` : tx``}
+            ${made ? tx`, secret_ref = ${made.ref}, secret_version = ${made.version}, key_rejected_at = null, key_rejected_message = null, budget_exhausted_at = null, budget_exhausted_message = null` : tx``}
         where org_id = ${orgId} and id = ${id} and user_id is not distinct from ${owner}
-        returning id, name, provider, user_id, base_url, secret_ref, deactivated_at, key_rejected_at, key_rejected_message
+        returning id, name, provider, user_id, base_url, secret_ref, deactivated_at, key_rejected_at, key_rejected_message, budget_exhausted_at, budget_exhausted_message
     `;
     if (!row) return null;
     return {

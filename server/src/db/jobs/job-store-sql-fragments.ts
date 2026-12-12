@@ -85,7 +85,7 @@ export function wallTickFragment(sql: Sql): Fragment {
  * they cannot drift apart. A deactivated or not-allowed provider holds a task only while NEVER claimed (`claim_seq =
  * 0`, still queued): a task that already ran — a running takeover, or a released attempt back in the queue after node
  * loss, a drain or a block — resumes, since a started task finishes. `started_at` cannot say so: a release clears it.
- * A rejected key holds every queued task, started or not: the key is dead, so a resumed run would only fail again (the
+ * A rejected key or a used-up budget holds every queued task, started or not: a resumed run would only fail again (the
  * hand-back that recorded it is why such a task is queued with `claim_seq > 0`). A running takeover is never held.
  */
 const queued = (sql: Sql, alias: string): Fragment => sql`(${sql(alias)}.status = 'queued')`;
@@ -105,6 +105,7 @@ const holdRow = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragmen
                     when c.provider = 'subscription' and not ${subscriptionAllowed}::boolean
                          and ${row}.claim_seq = 0 then 'not_allowed'
                     when c.key_rejected_at is not null then 'key_rejected'
+                    when c.budget_exhausted_at is not null then 'budget_exhausted'
                end as hold_reason, c.name as hold_name
         from executor_profile p
         join provider_connection c on c.org_id = p.org_id and c.id = p.provider_connection_id
@@ -116,7 +117,7 @@ const holdRow = (sql: Sql, alias: string, subscriptionAllowed: boolean): Fragmen
 };
 
 /**
- * The claim's wait: a queued task whose executor cannot run is not offered (never-claimed, except a rejected key, which holds
+ * The claim's wait: a queued task whose executor cannot run is not offered (never-claimed, except a rejected key or a used-up budget, which hold
  * every queued task). It spends no attempt; reactivating the provider, or moving the executor to another connection, makes it claimable again
  * with no other action.
  */

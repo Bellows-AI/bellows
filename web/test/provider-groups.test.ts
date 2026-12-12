@@ -4,6 +4,8 @@ import type { WorkspacePayload } from '../src/api/useWorkspace.js';
 import { saveReason } from '../src/providers/executor-form.js';
 import {
     canManage,
+    cantRunCause,
+    cantRunSentence,
     isEmptySetup,
     myDefaultId,
     orgDefaultId,
@@ -184,6 +186,22 @@ describe('providerStatePills', () => {
         expect(providerStatePills({ ...connection('c', 'org'), cantRun: { reason: 'key_rejected' } })).toEqual([
             'Key rejected',
         ]);
+    });
+
+    it('says an out-of-budget provider', () => {
+        const spent = {
+            ...connection('c', 'org'),
+            cantRun: {
+                reason: 'budget_exhausted' as const,
+                rejectedAt: '2026-11-27T10:30:00.000Z',
+                message: 'Budget has been exceeded! Max budget: 10.0',
+            },
+        };
+        expect(providerStatePills(spent)).toEqual(['Out of budget']);
+        expect(cantRunSentence(spent, 'budget_exhausted')).toBe(
+            'Anthropic reported this key out of budget on 2026-11-27 10:30:00 UTC: Budget has been exceeded! Max budget: 10.0.'
+        );
+        expect(cantRunCause('Team', 'budget_exhausted')).toBe('provider Team is out of budget');
     });
 
     it('reads a payload without cantRun as a provider that can run', () => {

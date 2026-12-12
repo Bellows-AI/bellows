@@ -133,6 +133,7 @@ const CANT_RUN_PILL: Record<ProviderCantRunReason, string> = {
     deactivated: 'Deactivated',
     not_allowed: 'Not allowed',
     key_rejected: 'Key rejected',
+    budget_exhausted: 'Out of budget',
 };
 
 /** The pill an executor row of a provider that cannot run wears. */
@@ -146,6 +147,7 @@ export function providerStatePills(connection: ProviderConnectionMeta): readonly
 /** What a card says under a provider that cannot run, before the executors table. */
 export function cantRunSentence(connection: ProviderConnectionMeta, reason: ProviderCantRunReason): string {
     if (reason === 'key_rejected') return keyRejectedSentence(connection);
+    if (reason === 'budget_exhausted') return budgetExhaustedSentence(connection);
     if (reason === 'not_allowed') return 'Not allowed on this deployment for your organization.';
     return connection.scope === 'org' ? 'Deactivated by an admin. The key is kept.' : 'Deactivated. The key is kept.';
 }
@@ -159,9 +161,22 @@ export function keyRejectedSentence(connection: ProviderConnectionMeta): string 
     return `${label} refused this key${when}${why}.`;
 }
 
+/** "<provider> reported this key out of budget on <when>: <message>.", the one sentence a used-up budget says. */
+export function budgetExhaustedSentence(connection: ProviderConnectionMeta): string {
+    const { rejectedAt, message } = connection.cantRun ?? {};
+    const label = PROVIDER_META[connection.provider].label;
+    const when = rejectedAt ? ` on ${timestamp(rejectedAt)} UTC` : '';
+    const why = message ? `: ${message.replace(/[.\s]+$/, '')}` : '';
+    return `${label} reported this key out of budget${when}${why}.`;
+}
+
 /** What a rejected key does to its executors, said under its sentence: a running task is handed back, never failed. */
 export const KEY_REJECTED_EFFECT =
     'Its executors can’t run: a new task naming one is refused, and a queued one waits until the key is replaced.';
+
+/** What a used-up budget does to its executors, and the way out: a check that passes, or a new key. */
+export const BUDGET_EXHAUSTED_EFFECT =
+    'Its executors can’t run: a new task naming one is refused, and a queued one waits. Check the key again once the provider’s budget resets: a passing check, or a replaced key, starts it.';
 
 /** What a provider that cannot run does to its executors, said under its sentence. */
 export const CANT_RUN_EFFECT =
@@ -173,6 +188,7 @@ export const CANT_RUN_WORD: Record<ProviderCantRunReason, string> = {
     deactivated: 'deactivated',
     not_allowed: 'not allowed',
     key_rejected: 'refusing its key',
+    budget_exhausted: 'out of budget',
 };
 
 /** "provider X is deactivated": the cause a refusal, a disabled action and a default card each say. */

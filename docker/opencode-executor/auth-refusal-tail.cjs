@@ -5,7 +5,7 @@
  * the output tail when that read cannot (`FACTORY_PROVIDER_AUTH_REFUSED: <status> <message>`, loop-ledger.ts).
  *
  * Evidence is the member log's last word for THIS run (bound by its boot line, like rate-limit-watch.cjs): a `stream
- * error` carrying an explicit HTTP 401/403 or the invalid-key error type. A run that kept logging after it recovered; a
+ * error` carrying a 401/403 after a status word (`HTTP`, `status`, `API Error`) or the invalid-key wording. A run that kept logging after it recovered; a
  * timeout, a 5xx or an unreadable log prints nothing.
  *
  * Environment (set by the entrypoint; paths, never credentials): WORKDIR, XDG_DATA_HOME (unset means inert).
@@ -18,7 +18,8 @@ const TAIL_BYTES = 4 * 1024 * 1024;
 const MESSAGE_MAX = 300;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
-const INVALID_KEY = /authentication_error|invalid x-api-key|invalid api key|incorrect api key/i;
+const INVALID_KEY = /authentication[ _]error|invalid x-api-key|invalid api key|incorrect api key/i;
+const MODEL_NOT_ALLOWED = /is not available for this API key/i;
 
 const WORKDIR = process.env.WORKDIR ?? process.cwd();
 const DATA = (process.env.XDG_DATA_HOME ?? '').trim();
@@ -42,10 +43,13 @@ function tail() {
     }
 }
 
-/** The status a stream error's message states, or null: explicit 401/403, else the invalid-key type as 401. */
+/** The status a stream error's message states, or null: a 401/403 after a status word, else the invalid-key wording as 401. A 403 about a model outside the key's allowlist is none. */
 function statusOf(message) {
-    const explicit = /\b(401|403)\b/.exec(message);
-    if (explicit) return Number(explicit[1]) === HTTP_FORBIDDEN ? HTTP_FORBIDDEN : HTTP_UNAUTHORIZED;
+    const explicit = /\b(?:HTTP|status(?:Code| code)?|API ?Error)[\s:=]*(401|403)\b(?!\.\d)/i.exec(message);
+    if (explicit) {
+        const status = Number(explicit[1]);
+        return status === HTTP_FORBIDDEN ? (MODEL_NOT_ALLOWED.test(message) ? null : HTTP_FORBIDDEN) : HTTP_UNAUTHORIZED;
+    }
     return INVALID_KEY.test(message) ? HTTP_UNAUTHORIZED : null;
 }
 
