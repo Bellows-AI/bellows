@@ -14,6 +14,7 @@ import {
     canManage,
     CANT_RUN_EFFECT,
     CANT_RUN_EXECUTOR_PILL,
+    BUDGET_EXHAUSTED_EFFECT,
     KEY_REJECTED_EFFECT,
     cantRunSentence,
     cantRunCause,
@@ -282,10 +283,14 @@ function CantRunNote({
         <div className="provider-cant-run" role="note">
             <span>
                 {cantRunSentence(connection, reason)}{' '}
-                {reason === 'key_rejected' ? KEY_REJECTED_EFFECT : CANT_RUN_EFFECT}
+                {reason === 'key_rejected'
+                    ? KEY_REJECTED_EFFECT
+                    : reason === 'budget_exhausted'
+                      ? BUDGET_EXHAUSTED_EFFECT
+                      : CANT_RUN_EFFECT}
                 {reason === 'not_allowed' ? ` ${NOT_ALLOWED_FIX}` : ''}
             </span>
-            {reason === 'key_rejected' && canManage(connection.scope, admin) ? (
+            {(reason === 'key_rejected' || reason === 'budget_exhausted') && canManage(connection.scope, admin) ? (
                 <button
                     type="button"
                     className="tertiary"

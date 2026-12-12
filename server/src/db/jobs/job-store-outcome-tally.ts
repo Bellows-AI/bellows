@@ -16,6 +16,7 @@ export type InterruptionCause =
     | 'blocked'
     | 'requirement'
     | 'key_rejected'
+    | 'budget_exhausted'
     | 'org_suspended'
     | 'refused'
     | 'handback'

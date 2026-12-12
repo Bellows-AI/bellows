@@ -11,7 +11,8 @@ import { modelList, serverError, startFakeProvider, unauthorized, type FakeProvi
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { randomGithubId, testOrg, testUser } from './fixtures-accounts.js';
-import { expireLease } from './fixtures-jobs.js';
+import { INTERRUPTION_BUDGET } from '../src/db/jobs/job-store-interruption-budget.js';
+import { expireLease, recordInterruptions } from './fixtures-jobs.js';
 import { useTestDb } from './harness.js';
 
 /**
@@ -412,4 +413,154 @@ describe.skipIf(!enabled)('a provider key the provider refused', () => {
         expect(refused.status).toBe(403);
         expect((await stampOf(connectionId)).at).toBeNull();
     });
+});
+
+const BUDGET_MESSAGE = `Budget has been exceeded! Key=${'0123456789abcdef'.repeat(4)} Current cost: 12.5, Max budget: 10.0`;
+const budgetStampOf = async (id: string) =>
+    (
+        await sql<{ at: Date | null; message: string | null }[]>`
+            select budget_exhausted_at as at, budget_exhausted_message as message from provider_connection where id = ${id}
+        `
+    )[0]!;
+/** Stamps the connection as the hand-back of a spend refusal would. */
+const spend = (id: string) =>
+    sql`update provider_connection set budget_exhausted_at = now(), budget_exhausted_message = ${BUDGET_MESSAGE}
+        where id = ${id}`;
+
+describe.skipIf(!enabled)('a provider connection out of budget', () => {
+    /** The run reached the provider and was refused for spend: the hand-back the driver sends. */
+    const exhaust = async (jobId: string, leaseToken: string, message = BUDGET_MESSAGE) =>
+        (await jobs()).interrupt(jobId, leaseToken, {
+            reason: 'the provider reported the budget used up',
+            release: true,
+            providerBudgetExhausted: { message },
+        });
+
+    it('lists an out-of-budget connection and holds its queued task', async () => {
+        const { connectionId } = await setup();
+        const queued = (await launch(member)).json.id as string;
+        await spend(connectionId);
+
+        const listed = await connectionOf(connectionId);
+        expect(listed.cantRun).toMatchObject({ reason: 'budget_exhausted', message: expect.any(String) });
+        expect(listed.cantRun.rejectedAt).toEqual(expect.any(String));
+        expect((await call(member, 'GET', '/api/workspace')).json.defaultExecutor).toEqual({
+            scope: 'org',
+            name: 'Claude',
+            unusable: 'provider_budget_exhausted',
+        });
+        expect(await claim('w1')).toBeNull();
+        const held = await (await jobs()).get(queued);
+        expect(held).toMatchObject({ status: 'queued', providerHold: { reason: 'budget_exhausted' } });
+        expect(held?.providerHold?.message).toMatch(/^Waiting: provider Anthropic \w+ is out of budget$/);
+    });
+
+    it('refuses a new task naming its executor with 409 budget_exhausted', async () => {
+        const { connectionId } = await setup();
+        await spend(connectionId);
+
+        for (const extra of [{ executor: 'Claude', executorScope: 'org' }, {}]) {
+            const refused = await launch(member, extra);
+            expect(refused.status).toBe(CONFLICT);
+            expect(refused.json).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', reason: 'budget_exhausted' });
+        }
+    });
+
+    it('starts the waiting task once the key is replaced', async () => {
+        const { connectionId } = await setup();
+        const queued = (await launch(member)).json.id as string;
+        await spend(connectionId);
+        expect(await claim('w1')).toBeNull();
+
+        const replaced = await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+        expect(replaced.status).toBe(OK);
+        expect(replaced.json.cantRun).toBeNull();
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+        expect((await claim('w2'))?.id).toBe(queued);
+    });
+
+    it('clears on a passing check and keeps the mark on an inconclusive one', async () => {
+        const { connectionId } = await setup();
+        await spend(connectionId);
+        const verify = () => call(admin, 'POST', `${CONNECTIONS}/${connectionId}/verify`);
+
+        fake.reply('/v1/models', serverError);
+        expect((await verify()).json).toMatchObject({
+            ok: false,
+            connection: { cantRun: { reason: 'budget_exhausted' } },
+        });
+        expect((await budgetStampOf(connectionId)).at).not.toBeNull();
+
+        fake.reply('/v1/models', modelList('claude-sonnet-4-5'));
+        expect((await verify()).json).toMatchObject({ ok: true, connection: { cantRun: null } });
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+    });
+
+    it('marks the connection on the budget hand-back, spends no attempt and holds the task', async () => {
+        const { connectionId } = await setup();
+        const run = await running();
+        expect(await attemptsOf(run.id)).toBe(1);
+
+        expect(await exhaust(run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+        expect(await attemptsOf(run.id)).toBe(0);
+        const stamp = await budgetStampOf(connectionId);
+        expect(stamp.at).not.toBeNull();
+        expect(stamp.message).toContain('Budget has been exceeded!');
+        expect(stamp.message).not.toContain('0123456789abcdef');
+        expect(await stampOf(connectionId)).toEqual({ at: null, message: null });
+        expect((await connectionOf(connectionId)).cantRun).toMatchObject({ reason: 'budget_exhausted' });
+        expect(await claim('w2')).toBeNull();
+        expect(await (await jobs()).get(run.id)).toMatchObject({
+            status: 'queued',
+            providerHold: { reason: 'budget_exhausted' },
+        });
+    });
+
+    it('hands back free without marking a budget when the key was replaced since the run began', async () => {
+        const { connectionId } = await setup();
+        const run = await running();
+        await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+
+        expect(await exhaust(run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+        expect(await attemptsOf(run.id)).toBe(0);
+        expect(await budgetStampOf(connectionId)).toEqual({ at: null, message: null });
+    });
+});
+
+describe.skipIf(!enabled)('a provider refusal hand-back and the interruption budget', () => {
+    const handBacks = {
+        'a rejected key': (id: string, leaseToken: string) => refuse(id, leaseToken),
+        'a used-up budget': (id: string, leaseToken: string) =>
+            jobs().then((store) =>
+                store.interrupt(id, leaseToken, {
+                    reason: 'the provider reported the budget used up',
+                    release: true,
+                    providerBudgetExhausted: { message: BUDGET_MESSAGE },
+                })
+            ),
+    } as const;
+
+    it.each(Object.keys(handBacks) as (keyof typeof handBacks)[])(
+        'does not spend the budget when %s hands a run back, so the task still recovers',
+        async (kind) => {
+            const { connectionId } = await setup();
+            const run = await running();
+            await recordInterruptions(sql, run.id, INTERRUPTION_BUDGET - 1);
+
+            expect(await handBacks[kind](run.id, run.leaseToken)).toMatchObject({ result: 'ok', status: 'queued' });
+
+            // The count stays one under the limit: a replaced key lets the task run, and a plain release is still accepted.
+            await call(admin, 'PUT', `${CONNECTIONS}/${connectionId}`, { key: NEW_KEY });
+            const again = await claim('w2');
+            expect(again?.id).toBe(run.id);
+            expect(
+                await (await jobs()).interrupt(run.id, again!.leaseToken, {
+                    reason: 'the node was drained',
+                    release: true,
+                })
+            ).toMatchObject({ result: 'ok', status: 'queued' });
+        }
+    );
 });

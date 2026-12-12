@@ -261,13 +261,19 @@ export function TaskHeader({
     );
 }
 
-/** The line a task held by its executor's provider says; a rejected key says so and links to the fix. */
+/** The line a task held by its executor's provider says; a rejected key or a used-up budget says so and links to the fix. */
 function ProviderHoldNote({ hold }: { hold: NonNullable<Job['providerHold']> }) {
     return (
         <p className="muted task-wait" role="status">
             {hold.reason === 'key_rejected' ? (
                 <>
                     <b>Provider key rejected.</b> {hold.message}. It starts once the key is replaced under{' '}
+                    <Link to="/settings/providers">Providers and executors</Link>.
+                </>
+            ) : hold.reason === 'budget_exhausted' ? (
+                <>
+                    <b>Provider out of budget.</b> {hold.message}. It starts once the key is checked again after the
+                    provider’s budget resets, or replaced, under{' '}
                     <Link to="/settings/providers">Providers and executors</Link>.
                 </>
             ) : (

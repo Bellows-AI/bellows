@@ -31,7 +31,7 @@ Use these to find valid values before you create a task.
 | --- | --- | --- |
 | `list_tasks` | Lists tasks like the inbox. Sections: `attention` (default), `running`, `review`, `past`, `archived` | `state`, `q`, `author`, `repo`, `sort`, `limit` (1-50), `cursor` |
 | `get_task` | Reads one task: head run status, repo, branches, pull request, open questions, every run, attachment metadata | `taskId` |
-| `get_task_result` | The verified outcome of the head run: state, summary, pull request, gate `checks`, what you must answer, failure cause, and `providerHold` (also on each run of `get_task`: why a queued task is held by its executor's provider: `deactivated`, `not_allowed` or `key_rejected`, with a message; `null` otherwise) | `taskId` |
+| `get_task_result` | The verified outcome of the head run: state, summary, pull request, gate `checks`, what you must answer, failure cause, and `providerHold` (also on each run of `get_task`: why a queued task is held by its executor's provider: `deactivated`, `not_allowed`, `key_rejected` or `budget_exhausted`, with a message; `null` otherwise) | `taskId` |
 | `list_jobs` | Lists runs, newest first. Use `list_tasks` to page through tasks | `status`, `repo`, `limit` (1-200) |
 | `investigate_job` | Reads a run and its whole thread: status, failure kind and cause, gates, pull request, bounded output | `jobId` |
 | `job_activity` | Reads token usage over time, plus the gates and pull requests recorded for the run and its task | `jobId` |
