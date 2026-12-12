@@ -160,7 +160,7 @@ Required on every boot. Read from the server's environment only, from `secrets.e
 | `SECRETS_VAULT_TOKEN` | with `token` | none | Fixed client token. Development only. |
 | `SECRETS_GCP_PROJECT` | gcp | none | Google Cloud project id the secrets live in. |
 | `SECRETS_GCP_PREFIX` | | `bellows-` | Starts every secret's name. An IAM condition on the name prefix can fence the service account to it. |
-| `SECRETS_GCP_LOCATION` | | `europe-west3` | The one region each secret is replicated to (user-managed replication). |
+| `SECRETS_GCP_LOCATION` | gcp | none | The one region each secret is replicated to (user-managed replication). |
 | `SECRETS_GCP_KMS_KEY` | | none | Customer-managed key `projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>`, in the same location. |
 
 The `gcp` backend uses Application Default Credentials only: Workload Identity on GKE, `gcloud auth application-default login` locally. There is no key file option, and a service-account key file is refused. `SECRETS_DATA_KEYS` and `SECRETS_ACTIVE_KEY_ID` are refused with `gcp`.

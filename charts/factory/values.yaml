@@ -365,7 +365,7 @@ secretStore:
         project: ''
         # Starts every secret's name; the IAM condition fences the service account to it. Empty: `bellows-`.
         prefix: ''
-        # The one region each secret is replicated to (user-managed replication). Empty: `europe-west3`.
+        # The one region each secret is replicated to (user-managed replication). Required with backend gcp.
         location: ''
         # Optional customer-managed key, projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>, in `location`.
         kmsKey: ''

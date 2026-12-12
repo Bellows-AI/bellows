@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { loadSecretBackend } from '../src/secrets/secret-backend.js';
 import { SecretKeyConfigError } from '../src/secrets/secret-keys.js';
 
-/** The gcp backend's settings (docs/secrets.md): project required, ADC only, every other backend's variable refused. */
+/** The gcp backend's settings (docs/secrets.md): project and location required, ADC only, every other backend's variable refused. */
 const key = () => randomBytes(32).toString('base64');
 const operation = () => ({ SECRETS_OPERATION_KEY: key(), SECRETS_FINGERPRINT_KEY: key() });
 const gcp = (extra: Record<string, string> = {}) => ({
     SECRETS_BACKEND: 'gcp',
     SECRETS_GCP_PROJECT: 'example-project-1',
+    SECRETS_GCP_LOCATION: 'us-central1',
     ...operation(),
     ...extra,
 });
@@ -23,37 +24,35 @@ function refusal(env: Record<string, string>): Error {
 }
 
 describe('loadSecretBackend with SECRETS_BACKEND=gcp', () => {
-    it('loads with a project alone and defaults the prefix and an EU location', () => {
+    it('loads with a project and a location and defaults the prefix', () => {
         const loaded = loadSecretBackend(gcp());
         expect(loaded.kind).toBe('gcp');
         if (loaded.kind !== 'gcp') throw new Error('unreachable');
         expect(loaded.gcp).toEqual({
             project: 'example-project-1',
             prefix: 'bellows-',
-            location: 'europe-west3',
+            location: 'us-central1',
             kmsKey: null,
         });
         expect(loaded.keys.operationKey).toHaveLength(32);
     });
 
     it('takes a prefix, a location and a KMS key', () => {
-        const kms = 'projects/example-project-1/locations/europe-west3/keyRings/ring/cryptoKeys/key';
+        const kms = 'projects/example-project-1/locations/us-central1/keyRings/ring/cryptoKeys/key';
         const loaded = loadSecretBackend(
-            gcp({ SECRETS_GCP_PREFIX: 'acme_', SECRETS_GCP_LOCATION: 'europe-west1', SECRETS_GCP_KMS_KEY: kms })
+            gcp({ SECRETS_GCP_PREFIX: 'acme_', SECRETS_GCP_LOCATION: 'us-east1', SECRETS_GCP_KMS_KEY: kms })
         );
         if (loaded.kind !== 'gcp') throw new Error('unreachable');
         expect(loaded.gcp).toEqual({
             project: 'example-project-1',
             prefix: 'acme_',
-            location: 'europe-west1',
+            location: 'us-east1',
             kmsKey: kms,
         });
     });
 
     it('treats a blank variable, as a rendered chart leaves it, as unset', () => {
-        const loaded = loadSecretBackend(
-            gcp({ SECRETS_GCP_PREFIX: ' ', SECRETS_GCP_LOCATION: '', SECRETS_GCP_KMS_KEY: '' })
-        );
+        const loaded = loadSecretBackend(gcp({ SECRETS_GCP_PREFIX: ' ', SECRETS_GCP_KMS_KEY: '' }));
         if (loaded.kind !== 'gcp') throw new Error('unreachable');
         expect(loaded.gcp.prefix).toBe('bellows-');
         expect(loaded.gcp.kmsKey).toBeNull();
@@ -64,6 +63,13 @@ describe('loadSecretBackend with SECRETS_BACKEND=gcp', () => {
         const error = refusal(without);
         expect(error).toBeInstanceOf(SecretKeyConfigError);
         expect(error.message).toContain('SECRETS_GCP_PROJECT is required');
+    });
+
+    it.each([{}, { SECRETS_GCP_LOCATION: ' ' }])('fails at boot naming the missing location (%o)', (extra) => {
+        const { SECRETS_GCP_LOCATION: _omitted, ...without } = gcp();
+        const error = refusal({ ...without, ...extra });
+        expect(error).toBeInstanceOf(SecretKeyConfigError);
+        expect(error.message).toContain('SECRETS_GCP_LOCATION is required');
     });
 
     it.each([
