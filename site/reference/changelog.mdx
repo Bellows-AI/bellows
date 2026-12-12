@@ -5,6 +5,21 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.12" description="2026-12-12">
+  v0.1.11 was tagged but is incomplete: its release images were not published. Upgrade from v0.1.10 straight to v0.1.12.
+
+  **New**
+  - **LiteLLM connections work end to end.** One base URL runs both Claude Code and OpenCode. See [Connections](/guides/connections).
+  - **An "out of budget" connection state.** When a provider reports that a key's budget is used up, the connection is marked out of budget and new tasks wait instead of failing. See [Executors](/guides/executors).
+  - **Internal gateway key check.** Self-hosted cloud operators can let the provider key check reach listed internal hosts, such as an in-cluster LiteLLM proxy, with `PROVIDER_CHECK_ALLOWED_HOSTS`. See [Configuration](/self-host/configuration).
+  - **An evaluate-task skill** scores a finished task against a rubric: goal met, system time and dollar cost. See [Skills](/guides/skills).
+
+  **Fixed**
+  - A key that LiteLLM refuses is marked rejected on both executors.
+  - A refusal for an exhausted budget no longer fails the task; it marks the connection and hands the run back.
+  - An in-cluster gateway can be saved as a provider connection once its host is allowed.
+</Update>
+
 <Update label="v0.1.10" description="2026-12-08">
   **New**
   - **Providers are connections you set up once.** A model credential is now a provider connection, such as Anthropic, OpenRouter, OpenAI, an OpenAI-compatible endpoint, LiteLLM or a Claude subscription. Each executor runs on one, and you can pick a default executor for yourself or for the whole organization. Onboarding sets up your first provider in three steps. See [Executors](/guides/executors).
