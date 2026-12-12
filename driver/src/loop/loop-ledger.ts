@@ -11,8 +11,7 @@ import { gateCauseOf } from '../gates/gate-cause.js';
 import type { GateFailure } from './loop-gates.js';
 import type { PublishResult } from '../publish/publish.js';
 import { serviceHint } from '../runner.js';
-import { SPOOL_FULL_CAUSE } from '../transcript/transcript-export.js';
-import { MISSING_SERVICE_STATE } from '../services/services.js';
+import { MISSING_SERVICE_STATE, SPOOL_FULL_CAUSE } from '../cause-names.js';
 import type { DeadService, ProviderAuthRefusal, RunOutcome } from '../runner.js';
 
 /** One terminal condition of the attempt. */
