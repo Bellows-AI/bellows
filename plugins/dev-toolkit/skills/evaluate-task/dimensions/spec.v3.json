@@ -231,7 +231,7 @@
                         "runs[].costUsd",
                         "cost.usd"
                     ],
-                    "note": "Reported run dollars when every run has them (basis reported), else tokens x the price table (BEL-735; basis priced); unmeasured when neither."
+                    "note": "Reported run dollars when every run has them (basis reported), else tokens x the price table (basis priced); unmeasured when neither."
                 },
                 "computeUsd": {
                     "kind": "deterministic",
