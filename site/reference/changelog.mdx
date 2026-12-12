@@ -5,6 +5,17 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.13" description="2026-12-12">
+  **New**
+  - **Every run reports its model cost and token usage.** Per model: input, output, cache read and cache creation tokens, and the dollars the provider reported. `bellows job investigate` shows them. See [CLI commands](/cli/commands).
+
+  **Improved**
+  - **Large repositories check out faster.** A task's checkout is a shallow clone of the last 50 commits of the default branch, plus the task's base and branch. The agent sees only that history. See [Limits](/reference/limits).
+
+  **Fixed**
+  - OpenCode on a LiteLLM connection runs a model the proxy serves even when OpenCode's own model list does not include it. See [Connections](/guides/connections).
+</Update>
+
 <Update label="v0.1.12" description="2026-12-12">
   v0.1.11 was tagged but is incomplete: its release images were not published. Upgrade from v0.1.10 straight to v0.1.12.
 
