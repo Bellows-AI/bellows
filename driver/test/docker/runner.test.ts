@@ -125,6 +125,31 @@ describe('the docker runner', () => {
         expect(spawnFn.mock.calls).toEqual([['docker', ['start', '-a', containerName(job)], expect.anything()]]);
     });
 
+    // The usage window is the RUN's first claim across its attempts, not this runner's start: a run a lost runner
+    // began and this one finished still counts the first attempt's turns and usage.
+    it('bounds the close-time claude read by the run’s first claim, not the runner’s own start', async () => {
+        const first = '2000-01-01T00:00:00.000Z';
+        const readouts: string[][] = [];
+        const exec = withTaskVolume((args: string[]) => {
+            if (args[0] === 'run' && args.includes('claude-executor')) readouts.push(args);
+            return noContainer(args);
+        });
+        const runner = dockerRunner(exec, { env: { RUNNER_SERVICES: '0' }, spawn: spawnChild('done\n', '', 0) });
+
+        await runner.run({ ...job, runStartedAt: first }, { id: SESSION, resume: false });
+        const window = (args: string[]) => args.find((arg) => arg.startsWith('RUN_STARTED_AT='));
+        expect(readouts.map(window)).toEqual([`RUN_STARTED_AT=${first}`]);
+
+        readouts.length = 0;
+        await runner.run(
+            { ...job, leaseToken: '22222222-2222-4222-8222-222222222222' },
+            { id: SESSION, resume: false }
+        );
+        // No first claim sent: the runner's own start stands, which is later than any claim.
+        expect(window(readouts[0] ?? [])).toMatch(/^RUN_STARTED_AT=\d{4}-/);
+        expect(window(readouts[0] ?? [])).not.toBe(`RUN_STARTED_AT=${first}`);
+    });
+
     it('copies the rendered otel.json into an opencode runner, where its plugin is pointed', async () => {
         const calls: { args: string[]; input?: Buffer }[] = [];
         const exec = (args: string[], options?: { input?: Buffer }) => {

@@ -8,6 +8,7 @@
 import { createHash } from 'node:crypto';
 import type { BoardJob, ReviewClaim, ServiceStatus } from './board/board.js';
 import type { HelperCall, HelperPlan, HelperResult } from './supervisor/helpers.js';
+import type { ModelUsage } from './model-usage.js';
 import type { Bound } from './poll.js';
 import type { PublishOptions, PublishResult, SyncResult, ReclaimResult, TreeProbe } from './publish/publish.js';
 import type { SnapshotResult } from './review/review-snapshot.js';
@@ -83,6 +84,12 @@ export interface RunOutcome {
      */
     contextTokens?: number | null;
     costUsd?: number | null;
+    /**
+     * Per-model token usage and reported dollars, read at close from the executor's own session
+     * record (claude: the transcript and the bridge's cost ledger on the task volume; opencode: its
+     * session database). Absent when the read answered none — not reported, never zero.
+     */
+    modelUsage?: ModelUsage[];
     /**
      * Why the post-run session scrape failed, when it failed: the readout's own error line, the
      * docker rejection, or null when it answered nothing at all. The loop logs it beside the

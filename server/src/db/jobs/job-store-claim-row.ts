@@ -3,6 +3,7 @@ import type { TransactionSql } from 'postgres';
 import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
 import type { Claim } from './job-store-claim-types.js';
+import { firstClaimAt } from './job-store-provenance.js';
 
 /** The claimed row as the acquisition's RETURNING reads it (`job-store-claim.ts`): what `buildClaimResult` turns into a `Claim`. */
 export interface ClaimCandidateRow {
@@ -69,5 +70,6 @@ export async function withClaimAttachments(
     orgId: string,
     claim: Omit<Claim, 'attachments'>
 ): Promise<Claim> {
-    return { ...claim, attachments: await effectiveAttachments(tx, orgId, claim.id) };
+    const runStartedAt = await firstClaimAt(tx, orgId, claim.id);
+    return { ...claim, runStartedAt, attachments: await effectiveAttachments(tx, orgId, claim.id) };
 }

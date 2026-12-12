@@ -127,6 +127,24 @@ describe('the close-time readouts an adoption performs', () => {
         expect(deletes(calls).some((call) => call.path.startsWith(jobPath(NS, priorName)))).toBe(false);
     });
 
+    // The adopting claim is the same run's later attempt: its reads start at the run's first claim, so the usage
+    // and turns the lost runner already spent are counted, not dropped with that runner's start.
+    it.each([
+        ['claude', adopter, 'scrape', 3],
+        ['opencode', opencodeAdopter, 'attach', 2],
+    ] as const)(
+        'bounds the %s close-time read of an adopted run by its first claim',
+        async (_name, claim, read, at) => {
+            const first = '2000-01-01T00:00:00.000Z';
+            const { deps } = world([runnerItem()]);
+            const injected = reads();
+
+            await adoptFinishedRunner(deps, { ...claim, runStartedAt: first }, injected);
+
+            expect(injected[read].mock.calls[0]?.[at]).toBe(first);
+        }
+    );
+
     it('hands an opencode run to the attach with the earlier lease and its start, and scrapes nothing', async () => {
         const { deps } = world([runnerItem()]);
         const injected = reads();

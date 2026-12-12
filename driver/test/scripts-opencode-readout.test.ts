@@ -324,3 +324,28 @@ describe.skipIf(!hasNodeSqlite())('the opencode session readout: run summary', (
         expect(fx.run(fx.dbPath(), MINE).answer.summary).toBe('old words');
     });
 });
+
+describe.skipIf(!hasNodeSqlite())('the opencode session readout: model usage', () => {
+    const fx = opencodeReadoutFixture();
+
+    it('sums per model, reasoning counted as output, with an unreported counter left null', () => {
+        const db = new DatabaseSync(fx.dbPath());
+        const message = (modelID: string, tokens: object, cost: number) =>
+            insertMessage(db, 'ses_mine', { role: 'assistant', finish: 'stop', modelID, tokens, cost });
+        message('model-a', { total: 10, input: 4, output: 3, reasoning: 2, cache: { read: 7, write: 1 } }, 0.1);
+        message('model-a', { total: 10, input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, 0.2);
+        message('model-b', { total: 5, input: 2, output: 2 }, 0.05);
+        db.close();
+
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.usage).toEqual([
+            { model: 'model-a', input: 5, output: 6, cacheRead: 7, cacheCreation: 1, costUsd: expect.closeTo(0.3) },
+            { model: 'model-b', input: 2, output: 2, cacheRead: null, cacheCreation: null, costUsd: 0.05 },
+        ]);
+    });
+
+    it('reports no usage for messages that name no model', () => {
+        const { answer } = fx.run(fx.dbPath(), MINE);
+        expect(answer.usage).toEqual([]);
+    });
+});

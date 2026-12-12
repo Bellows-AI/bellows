@@ -161,10 +161,12 @@ export async function reportFinish(ctx: AttemptCtx, finish: FinishCtx): Promise<
 /** What the run's close-time reads lifted; an unmeasured read stays off the report. */
 function runReadsOf(
     outcome: RunOutcome
-): Pick<VerdictBody, 'contextTokens' | 'contextCostUsd' | 'agentTurns' | 'summary'> {
+): Pick<VerdictBody, 'contextTokens' | 'contextCostUsd' | 'agentTurns' | 'summary' | 'modelUsage'> {
     return {
         contextTokens: outcome.contextTokens ?? null,
         contextCostUsd: outcome.costUsd ?? null,
+        // Absent stays absent: a run whose read answered no usage reports none, never an empty list.
+        ...(outcome.modelUsage ? { modelUsage: outcome.modelUsage } : {}),
         // A number only: an unmeasured read stays off the report and the board stores null.
         ...(typeof outcome.agentTurns === 'number' ? { agentTurns: outcome.agentTurns } : {}),
         // The run's last words, when the close-time read lifted them; absent stays absent.

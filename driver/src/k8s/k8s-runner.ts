@@ -5,6 +5,7 @@ import {
     mergeOpencodeOutcome,
     opencodeReadFailed,
     parseClaudeCloseRead,
+    readWindowStart,
     mergeClaudeCloseRead,
     CLAUDE_READ_NONE,
     type ClaudeCloseRead,
@@ -472,11 +473,11 @@ async function run0(deps: K8sDeps, job: BoardJob, req: RunRequest): Promise<RunO
 
     if (job.executorType === OPENCODE) {
         // The session export rides the same readout, one consistent snapshot with its figures.
-        await attachOpencodeOutcome(live, job, startedAt, outcome);
+        await attachOpencodeOutcome(live, job, readWindowStart(job, startedAt), outcome);
     }
 
     if (job.executorType === CLAUDE_CODE && session) {
-        const read = await scrapeClaudeCloseRead(live, job, session.id, startedAt);
+        const read = await scrapeClaudeCloseRead(live, job, session.id, readWindowStart(job, startedAt));
         mergeClaudeCloseRead(outcome, read);
     }
     return outcome;

@@ -11,7 +11,14 @@ import { MAX_TASK_SKILLS, SKILL_NAME, SKILL_NAME_LIMIT } from '@factory-ai/core/
 import type { ExecutorScope } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
 import { GATES_OUTCOMES, type RecordedEvidence } from '../../db/evidence-policy.js';
-import type { FailureCause, FailureKind, JobOutcome, JobStatus } from '../../db/jobs/job-store-job-types.js';
+import type {
+    FailureCause,
+    FailureKind,
+    JobOutcome,
+    JobStatus,
+    ModelUsage,
+} from '../../db/jobs/job-store-job-types.js';
+import { validateModelUsage } from './job-model-usage.js';
 import {
     type ParamValues,
     type WorkflowDefinition,
@@ -240,6 +247,7 @@ export interface CompleteFields {
     output: string | null;
     contextTokens: number | null;
     contextCostUsd: number | null;
+    modelUsage: ModelUsage[] | null;
     agentTurns: number | null;
     setupMs: number | null;
     summary: string | null;
@@ -454,6 +462,8 @@ export function validateCompleteFields(
     const { status, exitCode, output, contextTokens, contextCostUsd, agentTurns, summary, failureKind } = fields;
     const refusal = measuredFieldRefusal(fields) ?? closingFieldRefusal(fields);
     if (refusal !== null) return { ok: false, ...refusal };
+    const modelUsage = validateModelUsage(fields.modelUsage);
+    if (!modelUsage.ok) return { ok: false, code: ERROR_CODES.BAD_CONTEXT, message: modelUsage.message };
     return {
         ok: true,
         value: {
@@ -462,6 +472,7 @@ export function validateCompleteFields(
             output: typeof output === 'string' ? output.slice(0, OUTPUT_LIMIT) : null,
             contextTokens: (contextTokens as number | undefined) ?? null,
             contextCostUsd: (contextCostUsd as number | undefined) ?? null,
+            modelUsage: modelUsage.value,
             agentTurns: (agentTurns as number | undefined) ?? null,
             setupMs: (fields.setupMs as number | undefined) ?? null,
             summary: summaryValue(summary),

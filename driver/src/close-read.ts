@@ -12,6 +12,56 @@ import { pollFor, type Sleep } from './poll.js';
 import { CLOSE_READ_DEADLINE_MS, type ProviderAuthRefusal, type RunOutcome, type RunSession } from './runner.js';
 import { CLAUDE_CODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
+import type { ModelUsage } from './model-usage.js';
+
+const COUNT_KEYS = ['input', 'output', 'cacheRead', 'cacheCreation'] as const;
+
+/** A finite non-negative number, or null for anything else. */
+const measured = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
+/**
+ * The entries a readout printed, or undefined when it printed none usable: an entry without a model
+ * name is dropped, a malformed figure becomes null, and a list that ends up empty is not a report.
+ */
+export function modelUsageOf(raw: unknown): ModelUsage[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const entries: ModelUsage[] = [];
+    for (const item of raw) {
+        if (typeof item !== 'object' || item === null) continue;
+        const entry = item as Record<string, unknown>;
+        if (typeof entry.model !== 'string' || !entry.model) continue;
+        const [input, output, cacheRead, cacheCreation] = COUNT_KEYS.map((key) => {
+            const count = measured(entry[key]);
+            return count === null ? null : Math.round(count);
+        });
+        entries.push({
+            model: entry.model,
+            input: input ?? null,
+            output: output ?? null,
+            cacheRead: cacheRead ?? null,
+            cacheCreation: cacheCreation ?? null,
+            costUsd: measured(entry.costUsd),
+        });
+    }
+    return entries.length > 0 ? entries : undefined;
+}
+
+/** The run's dollars across its models; null when no model reported a cost. */
+export function totalCostUsd(usage: readonly ModelUsage[]): number | null {
+    const costs = usage.map((entry) => entry.costUsd).filter((cost): cost is number => cost !== null);
+    return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
+}
+
+/**
+ * Where the close-time reads start counting: the run's first claim across all of its attempts, so an adopted
+ * run keeps its earlier runner's turns and usage. A follow-up is its own job with its own first claim, so it
+ * never reaches back into the run before it. An older board sends none: the current runner's start stands.
+ */
+export const readWindowStart = (run: { runStartedAt?: string | null | undefined }, runnerStartedAt: string): string => {
+    const first = run.runStartedAt;
+    return typeof first === 'string' && first < runnerStartedAt ? first : runnerStartedAt;
+};
 
 /** What the readout answers: the session the run used, how it ended, and the context it reached. */
 export interface OpencodeRunOutcome {
@@ -19,6 +69,8 @@ export interface OpencodeRunOutcome {
     finishReason: string | null;
     contextTokens: number | null;
     costUsd: number | null;
+    /** Per-model usage of the run's own messages; absent when the readout answered none — not reported, never zero. */
+    modelUsage?: ModelUsage[];
     /**
      * The agent turns the root conversation took. Null when the readout answered no count —
      * unmeasured, never zero.
@@ -138,6 +190,7 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
         blocked?: unknown;
         error?: unknown;
         authRefusal?: unknown;
+        usage?: unknown;
     } | null>(stdout, () => null);
     if (parsed === null) return nothing;
     const sessionId = typeof parsed.id === 'string' && /^ses_[A-Za-z0-9._-]+$/.test(parsed.id) ? parsed.id : null;
@@ -150,8 +203,10 @@ export function parseOpencodeRunOutcome(stdout: string, headCut = false): Openco
     const blocked = typeof parsed.blocked === 'string' ? parsed.blocked : null;
     const error = nonEmptyString(parsed.error);
     const authRefusal = authRefusalOf(parsed.authRefusal);
+    const modelUsage = modelUsageOf(parsed.usage);
     return {
         ...(authRefusal ? { authRefusal } : {}),
+        ...(modelUsage ? { modelUsage } : {}),
         sessionId,
         finishReason,
         contextTokens,
@@ -239,6 +294,7 @@ export function mergeOpencodeOutcome(outcome: RunOutcome, scraped: OpencodeRunOu
     if (scraped.finishReason) outcome.finishReason = scraped.finishReason;
     if (scraped.contextTokens !== null) outcome.contextTokens = scraped.contextTokens;
     if (scraped.costUsd !== null) outcome.costUsd = scraped.costUsd;
+    if (scraped.modelUsage) outcome.modelUsage = scraped.modelUsage;
     // The readout's turn count rides the same line: assistant response cycles of the root
     // session, already scoped by the parent_id-is-null selection the script makes.
     if (scraped.agentTurns !== null) outcome.agentTurns = scraped.agentTurns;
@@ -263,6 +319,8 @@ export interface ClaudeCloseRead {
     summary: string | null;
     blocked: string | null;
     providerAuthRefusal?: ProviderAuthRefusal;
+    /** Per-model usage of the run's own messages; absent when the read answered none. */
+    modelUsage?: ModelUsage[];
 }
 
 const HTTP_UNAUTHORIZED = 401;
@@ -285,11 +343,14 @@ export function parseClaudeCloseRead(stdout: string): ClaudeCloseRead {
         summary?: unknown;
         blocked?: unknown;
         providerAuthRefusal?: unknown;
+        usage?: unknown;
     } | null>(stdout, () => null);
     if (parsed === null) return CLAUDE_READ_NONE;
     const providerAuthRefusal = authRefusalOf(parsed.providerAuthRefusal);
+    const modelUsage = modelUsageOf(parsed.usage);
     return {
         ...(providerAuthRefusal ? { providerAuthRefusal } : {}),
+        ...(modelUsage ? { modelUsage } : {}),
         turns:
             typeof parsed.turns === 'number' && Number.isInteger(parsed.turns) && parsed.turns >= 0
                 ? parsed.turns
@@ -305,6 +366,11 @@ export function mergeClaudeCloseRead(outcome: RunOutcome, read: ClaudeCloseRead)
     if (read.summary) outcome.summary = read.summary;
     if (read.blocked !== null) outcome.blockedLine = read.blocked;
     if (read.providerAuthRefusal) outcome.providerAuthRefusal = read.providerAuthRefusal;
+    if (read.modelUsage) {
+        outcome.modelUsage = read.modelUsage;
+        const costUsd = totalCostUsd(read.modelUsage);
+        if (costUsd !== null) outcome.costUsd = costUsd;
+    }
 }
 
 /**

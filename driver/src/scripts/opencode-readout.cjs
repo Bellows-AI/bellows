@@ -234,6 +234,38 @@ const printExport = (db) => {
     }
 };
 
+/** A finite non-negative number, or null. @param {any} v */
+const measured = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+/** @param {number | null} total @param {any} v */
+const plus = (total, v) => (measured(v) === null ? total : (total ?? 0) + v);
+
+// One assistant message's usage booked under its model. Reasoning tokens are billed as output, so they
+// count there. A counter the message does not carry leaves that model's figure unmeasured until a
+// message carries it; a message with no model is not attributable and books nothing.
+/**
+ * @param {Map<string, any>} perModel
+ * @param {any} d
+ */
+function bookUsage(perModel, d) {
+    const model = d.modelID ?? d.model?.modelID;
+    if (typeof model !== 'string' || !model) return;
+    const held = perModel.get(model) ?? {
+        input: null,
+        output: null,
+        cacheRead: null,
+        cacheCreation: null,
+        costUsd: null,
+    };
+    const t = d.tokens && typeof d.tokens === 'object' ? d.tokens : {};
+    held.input = plus(held.input, t.input);
+    const out = measured(t.output) === null ? null : t.output + (measured(t.reasoning) ?? 0);
+    held.output = plus(held.output, out);
+    held.cacheRead = plus(held.cacheRead, t.cache?.read);
+    held.cacheCreation = plus(held.cacheCreation, t.cache?.write);
+    held.costUsd = plus(held.costUsd, d.cost);
+    perModel.set(model, held);
+}
+
 try {
     const dbPath = process.env.OPENCODE_DB;
     const dir = process.env.OPENCODE_DIR;
@@ -254,6 +286,9 @@ try {
         let tokens = 0;
         let cost = 0;
         let error = null;
+        // Per-model usage over the same window as the figures above: `modelID` -> counters.
+        /** @type {Map<string, { input: number | null, output: number | null, cacheRead: number | null, cacheCreation: number | null, costUsd: number | null }>} */
+        const perModel = new Map();
         // The provider's auth refusal that ENDED the run: HTTP 401/403 (or opencode's provider-auth error) on an
         // assistant message, cleared by any later message that went through. A timeout or 5xx is none.
         let authRefusal = null;
@@ -279,6 +314,7 @@ try {
             if (d.finish) finish = d.finish;
             if (d.tokens && typeof d.tokens.total === 'number') tokens = Math.max(tokens, d.tokens.total);
             if (typeof d.cost === 'number') cost += d.cost;
+            bookUsage(perModel, d);
             // The run's last word on why it stopped — an APIError whose provider message is the
             // premature stop's cause. The LAST one wins: an error opencode retried through is
             // history, and only the final rejection explains how the run ended.
@@ -308,7 +344,10 @@ try {
             blocked = null;
         }
         if (Number.isFinite(EXPORT_LIMIT_BYTES) && EXPORT_LIMIT_BYTES > 0) printExport(db);
-        console.log(JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error, authRefusal }));
+        const usage = [...perModel].sort(([a], [b]) => (a < b ? -1 : 1)).map(([model, held]) => ({ model, ...held }));
+        console.log(
+            JSON.stringify({ id: s.id, finish, tokens, cost, turns, summary, blocked, error, authRefusal, usage })
+        );
     } else {
         console.log(JSON.stringify({ error: `no session ran in ${dir}` }));
     }

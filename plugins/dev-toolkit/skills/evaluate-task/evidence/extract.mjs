@@ -124,6 +124,39 @@ function usdOf(messages) {
     return { state: MEASURED, value: Math.round(total * USD_DECIMALS) / USD_DECIMALS, priceTable: { version: PRICES.version, date: PRICES.date } };
 }
 
+const TOKEN_KEYS = ['input', 'output', 'cacheRead', 'cacheCreation'];
+const BOARD_USAGE_KEYS = { input: 'input_tokens', output: 'output_tokens', cacheRead: 'cache_read_input_tokens', cacheCreation: 'cache_creation_input_tokens' };
+
+/**
+ * Tokens and priced dollars of a board task, from the per-model usage each run reports (`runtime.modelUsage`).
+ * Measured only when every run that did work reports usage and every counter is a count: a run with no report
+ * (null, absent or an empty list) is unmeasured, never zero, and so is a counter the executor did not report.
+ */
+function boardUsage(thread) {
+    const missing = (reason) => ({ tokens: unknown(reason), usd: unknown(reason) });
+    const messages = [];
+    for (const run of thread) {
+        const usage = run.runtime?.modelUsage;
+        if (!Array.isArray(usage) || usage.length === 0) {
+            // A run that took no agent turn used no model: nothing to report is the true answer.
+            if (run.agentTurns === 0) continue;
+            return missing(`run ${run.id} reports no model usage`);
+        }
+        for (const entry of usage) {
+            const counts = Object.fromEntries(TOKEN_KEYS.map((key) => [key, num(entry?.[key])]));
+            const absent = TOKEN_KEYS.find((key) => counts[key] === null);
+            if (absent) return missing(`run ${run.id} reports no ${absent} tokens for model ${text(entry?.model) ?? 'unknown'}`);
+            messages.push({ model: text(entry.model), usage: Object.fromEntries(TOKEN_KEYS.map((key) => [BOARD_USAGE_KEYS[key], counts[key]])) });
+        }
+    }
+    if (messages.length === 0) return missing('no run reports model usage');
+    const total = (key) => messages.reduce((sum, { usage }) => sum + usage[BOARD_USAGE_KEYS[key]], 0);
+    return {
+        tokens: known(Object.fromEntries(TOKEN_KEYS.map((key) => [key, total(key)]))),
+        usd: usdOf(messages),
+    };
+}
+
 const noVariant = () => ({ executor: unknown(NO_VARIANT), model: unknown(NO_VARIANT), skillVersion: unknown(NO_VARIANT) });
 
 function withCompleteness(doc) {
@@ -391,6 +424,7 @@ export function extractBoard(input) {
     };
 
     const last = runs[runs.length - 1];
+    const usage = boardUsage(thread);
     return withCompleteness({
         schemaVersion: SCHEMA_VERSION,
         source: { kind: 'board', id: text(thread[0].rootJobId) ?? runs[0].id },
@@ -410,8 +444,7 @@ export function extractBoard(input) {
             gateMs: sumOf(gateMsParts, 'no gates'),
             gateMsLowerBound: gatesSeen ? known(bound) : unknown('no run carries a gate list'),
             agentTurns: sumOf(runs.map((r) => r.agentTurns), 'no runs'),
-            tokens: unknown('investigate output carries no token usage'),
-            usd: unknown('investigate output carries no token usage'),
+            ...usage,
         },
     });
 }

@@ -42,6 +42,13 @@ export interface Claim {
     lastAttempt: boolean;
     /** The row's claim sequence (057): bumped by every claim, never refunded like `attempts`. */
     claimSeq: number;
+    /**
+     * When the run's FIRST claim was taken, across every attempt that ever held it (the earliest
+     * `job_execution.created_at`). The close-time usage read is bounded by it, so a run a node loss
+     * interrupted and a new runner adopted counts the first attempt's usage too. Absent on a claim that
+     * records no execution (a review); a follow-up is its own row and starts its own window.
+     */
+    runStartedAt?: string | null;
     leaseToken: string;
     /**
      * The attempt's telemetry export credential (with its id), rendered into the runner's telemetry

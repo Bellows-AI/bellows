@@ -63,6 +63,7 @@ The primary executor â€” runners are Jobs the driver reconciles itself, no CRD â
   so nothing falls through to the LimitRange. `driver/src/k8s/k8s-podfields.ts`, `charts/factory/values.yaml`; the chart default's sum is pinned in `driver/test/k8s/pod-spec.test.ts`.
 - **The agent container's env holds no GitHub token and no route to the step channel**; the claim env and the
   board's GitHub token are a step's own `env`. `driver/test/supervised-steps.test.ts`, `driver/test/github-credential.test.ts`.
+- **A run's model usage reads the same on both executors**: the close-time claude and opencode readout scripts run as a step of the task pod (a reader Job for an adopted run) and are merged by `mergeClaudeCloseRead` / `mergeOpencodeOutcome`; the transcript and the bridge's cost ledger live on the task volume, so a lost runner loses neither; the window opens at the run's first claim (`readWindowStart`), so an adopting runner counts the lost one's turns and usage, and the verdict overwrites the stored usage, never adds. `driver/test/k8s/opencode.test.ts`, `driver/test/k8s-adopt.test.ts`.
 - **A stale acknowledgement never licenses a bump**: the acks are re-armed and re-acknowledged first
   (`bumpWhenAcked` in `driver/src/k8s/k8s-services.ts`, `driver/test/k8s/services.test.ts`).
 - **The fence orders contenders by `claim_seq`, never by a clock or the refundable attempt counter.**

@@ -76,6 +76,7 @@ const REQUIRED: Record<string, Check> = {
 const TYPED: Record<string, Check> = {
     maxAttempts: isNumber,
     lastAttempt: isBoolean,
+    runStartedAt: orNull(isString),
     ownSession: isBoolean,
     continuesInterrupted: isBoolean,
     followUp: isBoolean,

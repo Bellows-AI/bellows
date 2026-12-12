@@ -378,6 +378,39 @@ describe('claude-bridge stream', () => {
         expect(existsSync(join(result.dir, 'stdin-closed'))).toBe(true);
     });
 
+    it('appends each result event’s per-model dollars to the ledger on the task volume, one line per result', async () => {
+        const modelUsage = {
+            'model-a': { inputTokens: 1, costUSD: 0.4 },
+            'model-b': { costUSD: 'free' },
+            'model-c': {},
+        };
+        const config = mkdtempSync(join(tmpdir(), 'claude-bridge-config-'));
+        dirs.push(config);
+        const result = await run({
+            env: {
+                CLAUDE_CONFIG_DIR: config,
+                FAKE_RESULT: JSON.stringify({ type: 'result', subtype: 'success', total_cost_usd: 0.4, modelUsage }),
+            },
+        });
+
+        expect(result.code).toBe(0);
+        const lines = readFileSync(join(config, 'factory-usage.jsonl'), 'utf8').trim().split('\n');
+        expect(lines).toHaveLength(1);
+        expect(JSON.parse(lines[0] as string)).toEqual({
+            at: expect.any(String),
+            process: expect.any(String),
+            models: { 'model-a': 0.4 },
+        });
+    });
+
+    it('writes no ledger for a result that reports no per-model cost', async () => {
+        const config = mkdtempSync(join(tmpdir(), 'claude-bridge-config-'));
+        dirs.push(config);
+        await run({ env: { CLAUDE_CONFIG_DIR: config } });
+
+        expect(existsSync(join(config, 'factory-usage.jsonl'))).toBe(false);
+    });
+
     it('passes every CLI stdout line through unchanged', async () => {
         const lines = [
             { type: 'system', subtype: 'init' },

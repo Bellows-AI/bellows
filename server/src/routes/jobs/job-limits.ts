@@ -108,6 +108,10 @@ const SAMPLED_AT_LIMIT = 64;
 /** The context stats a verdict may carry: a token count no real window reaches, a cost no run hits. */
 export const CONTEXT_TOKENS_MAX = 100_000_000;
 export const CONTEXT_COST_MAX = 1_000_000;
+/** A verdict's per-model usage: cumulative counts over a whole run (cache reads run to billions), bounded to exact JSON integers. */
+export const MODEL_USAGE_TOKENS_MAX = Number.MAX_SAFE_INTEGER;
+export const MODEL_USAGE_ENTRIES_MAX = 64;
+export const MODEL_USAGE_NAME_MAX = 200;
 /** `job.agent_turns` is an int4 column: the route is the boundary that keeps the verdict writable. */
 export const AGENT_TURNS_MAX = 2_147_483_647;
 /**

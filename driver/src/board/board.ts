@@ -1,5 +1,6 @@
 import { type ConnectionOutcome, connectionCalls, type RequirementVerdict } from './board-connection.js';
 import type { GateResult } from '../gates/gate-result.js';
+import type { ModelUsage } from '../model-usage.js';
 import type { LastGateReport } from './board-gate-runs.js';
 import { heldBeat } from './board-heartbeat.js';
 import type { Interruption } from './board-interruption.js';
@@ -75,6 +76,12 @@ export interface BoardJob extends ClaimSkills {
      * are both spent. Only then does an attempt that cannot run report what ends it.
      */
     lastAttempt: boolean;
+    /**
+     * When the run's first claim was taken, across every attempt: the start of the close-time usage window, so a
+     * run an earlier runner began and a later one finished counts both. Absent on an older board; the readers then
+     * fall back to the runner's own start.
+     */
+    runStartedAt?: string | null | undefined;
     /**
      * The board's claim sequence for this row: bumped by every claim and never refunded, unlike
      * `attempts`. What the kubernetes checkout claim orders contenders by.
@@ -691,6 +698,8 @@ export interface Board extends PhaseCheckpointBoard, RecordBoard {
             output: string;
             contextTokens?: number | null;
             contextCostUsd?: number | null;
+            /** Per-model usage the close-time read lifted; absent when it answered none — never an empty list. */
+            modelUsage?: ModelUsage[];
             agentTurns?: number | null;
             /** How long `environment.setup` ran before the agent; absent when none ran. */
             setupMs?: number;

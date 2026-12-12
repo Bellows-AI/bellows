@@ -53,9 +53,9 @@ empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code:
 | Approvals | `approvals` | workflow wait fields | unmeasured |
 | Edits and test runs, in call order | `trace[]`: `kind` (`edit`, `test_run`), `fileClass` (`code`, `test`, `doc`), `outcome` | unmeasured | `Edit`/`Write`/`MultiEdit`/`NotebookEdit`, and a Bash call that runs a test runner; a failed result is `is_error` |
 | Actor per event | `events[].actor` | `author`, `stoppedBy`, `doneBy`, `answeredBy` | person messages |
-| Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; no tokens | `usage`, once per message |
-| Reported dollars | `runs[].costUsd` | unmeasured when `runtime.costUsd` is null or absent | `data.thread[].runtime.costUsd` of the investigate output; local transcripts report none |
-| Dollars | `cost.usd`: `value`, `priceTable{version,date}` | unmeasured (no tokens) | tokens × `../cost/prices.v1.json`, per message and model |
+| Cost | `cost`: wall clock, setup, gates, turns, tokens | run fields; tokens summed from `runtime.modelUsage` of every run, unmeasured when a run that took turns reports none or a counter is null | `usage`, once per message |
+| Reported dollars | `runs[].costUsd` | `runtime.costUsd` (claude: the bridge's per-model result costs summed; opencode: the session's); unmeasured when null or absent | `data.thread[].runtime.costUsd` of the investigate output; local transcripts report none |
+| Dollars | `cost.usd`: `value`, `priceTable{version,date}` | tokens × `../cost/prices.v1.json`, per model; unmeasured with the tokens | tokens × `../cost/prices.v1.json`, per message and model |
 | Variant | `variant`: `executor`, `model`, `skillVersion` | unmeasured: investigate carries none | `model` from assistant messages (several: sorted, joined by `+`); the others unmeasured |
 | Completeness | `completeness.unmeasured` | derived | derived |
 

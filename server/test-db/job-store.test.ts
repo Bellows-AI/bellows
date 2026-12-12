@@ -787,6 +787,31 @@ describe.skipIf(!enabled)('job store', () => {
         expect(await store.get(id)).toMatchObject({ output: 'done' });
     });
 
+    // The per-model usage rides the verdict into the same vitals. A run that reported none keeps no
+    // key at all (not reported), a measured zero stays 0, and a repeated verdict cannot add twice.
+    it('stores per-model usage with the verdict, and none when the run reported none', async () => {
+        const usage = [
+            { model: 'model-a', input: 10, output: 0, cacheRead: 7_000_000_000, cacheCreation: null, costUsd: 0.25 },
+            { model: 'model-b', input: null, output: null, cacheRead: null, cacheCreation: null, costUsd: null },
+        ];
+        const reported = await queue('echo hi');
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        const verdict = { status: 'succeeded', exitCode: 0, output: 'done', modelUsage: usage } as const;
+        await store.complete(reported.id, claim!.leaseToken, verdict);
+        await store.complete(reported.id, claim!.leaseToken, verdict);
+        expect((await store.get(reported.id))?.runtime).toEqual({ modelUsage: usage });
+
+        const silent = await queue('echo hi');
+        const second = await store.claim('w1', LEASE_SECONDS);
+        await store.complete(silent.id, second!.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'done',
+            modelUsage: null,
+        });
+        expect((await store.get(silent.id))?.runtime ?? {}).not.toHaveProperty('modelUsage');
+    });
+
     it('records the session an attempt is running as', async () => {
         const { id } = await queue('echo hi');
         const claim = await store.claim('w1', LEASE_SECONDS);
@@ -828,6 +853,25 @@ describe.skipIf(!enabled)('job store', () => {
 
         expect(second).toMatchObject({ id, claimSeq: 2, resumeSessionId: SESSION, followUp: false });
         expect((await store.get(id))?.sessionId).toBe(SESSION);
+    });
+
+    // The close-time usage window opens at the run's FIRST claim, across attempts: an adopted run keeps what the
+    // lost runner spent. A follow-up is its own row, so its window opens at its own first claim.
+    it('hands every claim of a run its first claim time, and a follow-up its own', async () => {
+        const { id } = await queue('echo hi');
+        const first = await store.claim('w1', LEASE_SECONDS);
+        expect(first?.runStartedAt).toEqual(expect.any(String));
+        await store.session(id, first!.leaseToken, SESSION);
+        await expireLease(sql, id);
+
+        const second = await store.claim('w2', LEASE_SECONDS);
+        expect(second).toMatchObject({ id, claimSeq: 2, runStartedAt: first!.runStartedAt });
+
+        await store.complete(id, second!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        const followUp = await mustFollowUp(id, 'again', null);
+        const followed = await store.claim('w3', LEASE_SECONDS);
+        expect(followed?.id).toBe(followUp.id);
+        expect(Date.parse(followed!.runStartedAt!)).toBeGreaterThan(Date.parse(first!.runStartedAt!));
     });
 
     it('parks a running job as stopped, keeping its session', async () => {

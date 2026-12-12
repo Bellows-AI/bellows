@@ -26,6 +26,7 @@ import type {
     GateReport,
     JobOutcome,
     LeaseResult,
+    ModelUsage,
     RuntimeVitals,
     SettleRefusal,
 } from './job-store-job-types.js';
@@ -141,6 +142,13 @@ export interface JobWorkerStore {
              */
             contextTokens?: number | null;
             contextCostUsd?: number | null;
+            /**
+             * The run's per-model token usage and reported dollars, read by the runner from the executor's own
+             * session record at close; stored in the `runtime` vitals beside the context stats. Null or absent
+             * means NOT REPORTED — the vitals keep no `modelUsage` key — and never zero usage. The verdict
+             * overwrites the key (no add), so a retried verdict or a recovered runner's second read cannot double-count.
+             */
+            modelUsage?: ModelUsage[] | null;
             /**
              * The agent turns the run's root conversation took, counted by the executor from its
              * own session records at close. Null means UNMEASURED — the read failed, the run was
@@ -384,7 +392,8 @@ async function stagedApart(tx: TransactionSql, key: SettleKey): Promise<boolean>
 
 /** The verdict's column values, each by the overwrite rule its comment names. */
 function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
-    const { contextTokens, contextCostUsd, agentTurns, setupMs = null, summary, failureKind, failureCause } = result;
+    const { contextTokens, contextCostUsd, modelUsage, agentTurns, setupMs = null, summary } = result;
+    const { failureKind, failureCause } = result;
     // The context stats ride the verdict and merge into the runtime vitals — the row keeps
     // its last CPU sample AND gains the context the run reached. The stats are stored
     // under the keys the task view reads (`contextTokens`, `costUsd`; the wire field is
@@ -393,10 +402,11 @@ function verdictPatchOf(tx: TransactionSql, result: CompleteResult) {
     // window" is visible even where no container sample ever landed. Neither stat present
     // → the column is left exactly as the samples left it.
     const context =
-        typeof contextTokens === 'number' || typeof contextCostUsd === 'number'
+        typeof contextTokens === 'number' || typeof contextCostUsd === 'number' || modelUsage?.length
             ? tx.json({
                   ...(typeof contextTokens === 'number' ? { contextTokens } : {}),
                   ...(typeof contextCostUsd === 'number' ? { costUsd: contextCostUsd } : {}),
+                  ...(modelUsage?.length ? { modelUsage } : {}),
               } as never)
             : null;
     // The close-time turn count: a number lands, and an absent one overwrites to null —

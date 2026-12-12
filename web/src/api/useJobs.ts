@@ -91,6 +91,15 @@ export interface RuntimeVitals {
      */
     contextTokens?: number | null;
     costUsd?: number | null;
+    /** Per-model usage the runner read at close; absent when the executor reported none (never zero). */
+    modelUsage?: {
+        model: string;
+        input: number | null;
+        output: number | null;
+        cacheRead: number | null;
+        cacheCreation: number | null;
+        costUsd: number | null;
+    }[];
     /**
      * The attempt's declared `.bellows.yaml` services and their current states — present only
      * when the attempt declared any and the driver could read them. Cleared with the numbers on

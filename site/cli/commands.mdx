@@ -87,7 +87,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | --- | --- |
 | `bellows task list` | One row per task plus its latest run. |
 | `bellows job list` | One row per run. |
-| `bellows job investigate <id>` | Show a run's details. |
+| `bellows job investigate <id>` | Show a run's details, including each run's model usage (`runtime.modelUsage`): per model, input, output, cache read and cache creation tokens, and the dollar cost when the executor reports one. A figure the executor did not report is `null` or absent, never `0`. |
 | `bellows job activity <id>` | Show a run's activity, including token usage. |
 | `bellows job streams <id>` | List a run's log streams. |
 | `bellows job read <id>` | Read a run's log. |

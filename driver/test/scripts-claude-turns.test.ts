@@ -236,3 +236,192 @@ describe('the claude-code close-time provider auth refusal', () => {
         ).toBeNull();
     });
 });
+
+const OPUS = 'claude-opus-test';
+const HAIKU = 'claude-haiku-test';
+const START = '2026-01-01T00:00:00.000Z';
+const AFTER = '2026-01-01T00:05:00.000Z';
+const BEFORE = '2025-12-31T23:00:00.000Z';
+
+/** One transcript entry shaped as the CLI writes it: one entry per content block, each repeating the message usage. */
+const entry = (id: string, model: string, usage: object, extra: { at?: string; isSidechain?: boolean } = {}) =>
+    JSON.stringify({
+        type: 'assistant',
+        timestamp: extra.at ?? AFTER,
+        message: { id, model, role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage },
+        ...(extra.isSidechain ? { isSidechain: true } : {}),
+    });
+
+describe('the claude close-time model usage read', () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-cusage-')));
+    });
+    const run = (): Record<string, any> =>
+        JSON.parse(
+            execFileSync('node', [pathOf('claude-turns.cjs')], {
+                env: {
+                    ...process.env,
+                    CLAUDE_TRANSCRIPT_DIR: dir,
+                    CLAUDE_SESSION_ID: SESSION_ID,
+                    RUN_STARTED_AT: START,
+                },
+                encoding: 'utf8',
+            })
+                .trim()
+                .split('\n')
+                .pop()!
+        );
+    const ledger = (...rows: object[]) =>
+        writeFileSync(join(dir, 'factory-usage.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
+
+    it('sums tokens per model, each message once, inside the run window, and costs from the ledger', () => {
+        writeSessionJsonl(dir, SESSION_ID, [
+            entry('m1', OPUS, {
+                input_tokens: 10,
+                output_tokens: 20,
+                cache_read_input_tokens: 100,
+                cache_creation_input_tokens: 40,
+            }),
+            // The same message again (a second content block): counted once.
+            entry('m1', OPUS, {
+                input_tokens: 10,
+                output_tokens: 20,
+                cache_read_input_tokens: 100,
+                cache_creation_input_tokens: 40,
+            }),
+            entry('m2', OPUS, {
+                input_tokens: 10,
+                output_tokens: 30,
+                cache_read_input_tokens: 300,
+                cache_creation_input_tokens: 110,
+            }),
+            // A subagent's message costs the run too; an earlier run's message and an API error are not this run's.
+            entry(
+                'm3',
+                HAIKU,
+                { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 100, cache_creation_input_tokens: 50 },
+                { isSidechain: true }
+            ),
+            entry('old', OPUS, { input_tokens: 999, output_tokens: 999 }, { at: BEFORE }),
+            entry('err', '<synthetic>', { input_tokens: 0, output_tokens: 0 }),
+        ]);
+        ledger({ at: AFTER, process: 'p1', models: { [OPUS]: 0.7, [HAIKU]: 0.05 } });
+
+        const answer = run();
+        expect(answer.usage).toEqual([
+            { model: HAIKU, input: 10, output: 20, cacheRead: 100, cacheCreation: 50, costUsd: 0.05 },
+            { model: OPUS, input: 20, output: 50, cacheRead: 400, cacheCreation: 150, costUsd: 0.7 },
+        ]);
+    });
+
+    it('takes a process’s latest cumulative cost, sums processes, and ignores the ledger before the run', () => {
+        writeSessionJsonl(dir, SESSION_ID, [entry('m1', OPUS, { input_tokens: 1, output_tokens: 1 })]);
+        ledger(
+            { at: BEFORE, process: 'p0', models: { [OPUS]: 5 } },
+            { at: AFTER, process: 'p1', models: { [OPUS]: 0.1 } },
+            { at: AFTER, process: 'p1', models: { [OPUS]: 0.3 } },
+            { at: AFTER, process: 'p2', models: { [OPUS]: 0.2 } }
+        );
+        expect(run().usage).toEqual([
+            { model: OPUS, input: 1, output: 1, cacheRead: 0, cacheCreation: 0, costUsd: 0.5 },
+        ]);
+    });
+
+    it('leaves the cost null when no ledger exists, and reports a run with no usage as an empty list', () => {
+        writeSessionJsonl(dir, SESSION_ID, [entry('m1', OPUS, { input_tokens: 4, output_tokens: 5 })]);
+        expect(run().usage).toEqual([
+            { model: OPUS, input: 4, output: 5, cacheRead: 0, cacheCreation: 0, costUsd: null },
+        ]);
+
+        writeSessionJsonl(dir, SESSION_ID, [
+            JSON.stringify({ type: 'assistant', timestamp: AFTER, message: { role: 'assistant' } }),
+        ]);
+        expect(run().usage).toEqual([]);
+    });
+
+    it('answers a null usage when the transcript is missing', () => {
+        expect(run().usage).toBeNull();
+    });
+
+    it('counts the subagents’ own session files of the run, inside the window, and no other session’s', () => {
+        const project = writeSessionJsonl(dir, SESSION_ID, [entry('m1', OPUS, { input_tokens: 1, output_tokens: 2 })]);
+        const subagents = join(project, SESSION_ID, 'subagents');
+        mkdirSync(subagents, { recursive: true });
+        const sub = (id: string, usage: object, extra: { at?: string } = {}) =>
+            entry(id, HAIKU, usage, { ...extra, isSidechain: true });
+        writeFileSync(
+            join(subagents, 'agent-a1.jsonl'),
+            [
+                sub('s1', { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 }),
+                sub('s1', { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 }),
+                sub('old', { input_tokens: 999, output_tokens: 999 }, { at: BEFORE }),
+            ].join('\n')
+        );
+        // Another session's subagents are not this run's.
+        const other = join(project, '44444444-4444-4444-8444-444444444444', 'subagents');
+        mkdirSync(other, { recursive: true });
+        writeFileSync(join(other, 'agent-b1.jsonl'), sub('x1', { input_tokens: 777, output_tokens: 777 }));
+
+        expect(run().usage).toEqual([
+            { model: HAIKU, input: 10, output: 20, cacheRead: 5, cacheCreation: 0, costUsd: null },
+            { model: OPUS, input: 1, output: 2, cacheRead: 0, cacheCreation: 0, costUsd: null },
+        ]);
+    });
+});
+
+/**
+ * An interrupted run: its first runner is lost after a `result`, a second adopts the session and finishes. The
+ * window the driver passes is the RUN's first start, so both attempts count; a follow-up on the same session is its
+ * own run with its own start, so it counts none of the run before it.
+ */
+describe('the claude close-time usage across a run’s attempts and its follow-ups', () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-cattempts-')));
+    });
+    const T = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`;
+    const read = (startedAt: string): Record<string, any> =>
+        JSON.parse(
+            execFileSync('node', [pathOf('claude-turns.cjs')], {
+                env: {
+                    ...process.env,
+                    CLAUDE_TRANSCRIPT_DIR: dir,
+                    CLAUDE_SESSION_ID: SESSION_ID,
+                    RUN_STARTED_AT: startedAt,
+                },
+                encoding: 'utf8',
+            })
+                .trim()
+                .split('\n')
+                .pop()!
+        );
+
+    it('sums both attempts of one run, and gives a follow-up only its own usage', () => {
+        writeSessionJsonl(dir, SESSION_ID, [
+            // Run 1, attempt 1 (runner lost after its result), then attempt 2 (adopted, finished).
+            entry('a1', OPUS, { input_tokens: 10, output_tokens: 20 }, { at: T(1) }),
+            entry('a2', OPUS, { input_tokens: 1, output_tokens: 2 }, { at: T(12) }),
+            // Run 2, a follow-up on the same session.
+            entry('f1', OPUS, { input_tokens: 100, output_tokens: 200 }, { at: T(31) }),
+        ]);
+        const ledger = (...rows: object[]) =>
+            writeFileSync(join(dir, 'factory-usage.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
+        ledger(
+            { at: T(5), process: 'attempt-1', models: { [OPUS]: 0.4 } },
+            { at: T(15), process: 'attempt-2', models: { [OPUS]: 0.1 } },
+            { at: T(35), process: 'follow-up', models: { [OPUS]: 0.9 } }
+        );
+
+        // Run 1's window opens at its first claim (minute 0), not at the adopting runner's start (minute 10).
+        expect(read(T(0)).usage).toEqual([
+            { model: OPUS, input: 111, output: 222, cacheRead: 0, cacheCreation: 0, costUsd: 1.4 },
+        ]);
+        // The adopting runner's own start, the old window, is what lost the first attempt.
+        expect(read(T(10)).usage[0]).toMatchObject({ input: 101, costUsd: 1 });
+        // The follow-up's window opens at its own first claim.
+        expect(read(T(30)).usage).toEqual([
+            { model: OPUS, input: 100, output: 200, cacheRead: 0, cacheCreation: 0, costUsd: 0.9 },
+        ]);
+    });
+});

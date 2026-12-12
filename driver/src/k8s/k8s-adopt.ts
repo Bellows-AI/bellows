@@ -1,6 +1,6 @@
 import type { BoardJob } from '../board/board.js';
 import type { ClaudeCloseRead } from '../close-read.js';
-import { mergeClaudeCloseRead } from '../close-read.js';
+import { mergeClaudeCloseRead, readWindowStart } from '../close-read.js';
 import { CLAUDE_CODE, OPENCODE } from '../executors.js';
 import { jobPath, jobPodsPath, jobsSelectorPath, podLogPath } from './k8s-auxspec.js';
 import { acquireClaim, readClaim, releaseClaimAfterGroupEnd, sweepClaimedFleets } from './k8s-fence.js';
@@ -478,9 +478,13 @@ function k8sAdoption(deps: K8sDeps, reads: CloseReads): AdoptPrimitives<EarlierR
         },
         closeReadout: async (outcome, { prior, session }, job, { startedAt, signal }) => {
             const live = withSignal(deps, signal);
-            if (job.executorType === OPENCODE) await reads.attachOpencodeOutcome(live, prior, startedAt, outcome);
+            if (job.executorType === OPENCODE)
+                await reads.attachOpencodeOutcome(live, prior, readWindowStart(job, startedAt), outcome);
             if (job.executorType === CLAUDE_CODE && session) {
-                mergeClaudeCloseRead(outcome, await reads.scrapeClaudeCloseRead(live, prior, session, startedAt));
+                mergeClaudeCloseRead(
+                    outcome,
+                    await reads.scrapeClaudeCloseRead(live, prior, session, readWindowStart(job, startedAt))
+                );
             }
         },
         recordKey: ({ prior }) => runnerName(prior),
