@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SCRIPT_IDENTITY, git, hasGit, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
+import { SCRIPT_IDENTITY, git, hasGit, runScript, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
 
 /**
  * The merge-conflict-autofix block's deterministic preflight, against real git —
@@ -94,6 +94,21 @@ describe.skipIf(!hasGit())('the merge-conflict-autofix probe script', () => {
         const gitDir = git(fx.checkout(), 'rev-parse', '--absolute-git-dir');
         expect(existsSync(join(gitDir, 'rebase-merge'))).toBe(false);
         expect(existsSync(join(gitDir, 'rebase-apply'))).toBe(false);
+    });
+
+    it('rebases onto a non-default base that moved after a single-branch checkout', () => {
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
+        expect(runScript({ ...fx.syncEnv(), BASE_BRANCH: 'batch-sandbox' })).toMatchObject({ ok: true, reason: null });
+        fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
+        git(fx.work(), 'switch', '-c', 'batch-sandbox');
+        fx.commitIn(fx.work(), 'SANDBOX.md', 'sandbox news\n', 'sandbox moves on');
+        git(fx.work(), 'push', 'origin', 'batch-sandbox');
+        git(fx.work(), 'switch', 'main');
+
+        const result = probe({ publication: publication({ baseBranch: 'batch-sandbox' }) });
+
+        expect(String(result.output).split('\n').pop()).toBe('MERGE-REBASED');
+        expect(existsSync(join(fx.checkout(), 'SANDBOX.md'))).toBe(true);
     });
 
     // The runner image's shape: no GIT_* identity, no global or system config — a rebase

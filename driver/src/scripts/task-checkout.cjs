@@ -51,14 +51,13 @@
 // tree a previous attempt left conflicted — a rebase in progress, or unmerged entries — is handed
 // over as it is, without a second rebase; a RESTORE claim reports the same.
 //
-// STARTING claims, tree absent: a partial clone (`--filter=blob:none --no-checkout`) into a build
+// STARTING claims, tree absent: a shallow clone of the remote default (`--depth 50 --single-branch --no-tags --no-checkout`) into a build
 // directory beside the path, then the branch is created from origin/<branch> when the thread already
 // pushed one (a fresh volume must not cost its commits), else at origin/<base>, and the finished tree
 // is renamed into place: a kill leaves a build directory the next claim removes, never a half-made
 // tree. A git dir with a commit and no index is such a half-made tree of an older sync: removed and
-// built again when it holds nothing else, refused when it holds files. Every git command that can
-// lazily fetch a partial clone's blobs (clone, fetch, checkout, rebase) runs under the credential
-// helper. A path that holds something this sync did not create is REFUSED, never deleted: whatever uncommitted work sits there belongs to an agent
+// built again when it holds nothing else, refused when it holds files. Every git command that talks to the
+// remote (clone, ls-remote, fetch and its deepening) runs under the credential helper, as do checkout and rebase. A path that holds something this sync did not create is REFUSED, never deleted: whatever uncommitted work sits there belongs to an agent
 // session. A remote with NO commits (a scaffolding task) has no origin/<default>: the tree starts
 // empty on an unborn task branch, and an existing tree is not rebased.
 const { execFileSync } = require('node:child_process');
@@ -77,6 +76,13 @@ const baseBranch = process.env.BASE_BRANCH || '';
 const GIT_ERROR_MAX_LENGTH = 200;
 const SYNC_ERROR_MAX_LENGTH = 300;
 const FACTORY_STATE_EXCLUDE = '/.factory/';
+// How deep a fresh tree's branches are fetched; a tree whose HEAD and base meet nowhere is deepened
+// DEEPEN_FIRST, then twice as much, DEEPEN_ROUNDS times, then unshallowed (ensureMergeBase).
+const CLONE_DEPTH = 50;
+const TRACKING_GLOB = '+refs/heads/*:refs/remotes/origin/*';
+const LISTING_PREVIEW_MAX = 120;
+const DEEPEN_FIRST = 64;
+const DEEPEN_ROUNDS = 6;
 
 /** @param {...string} a */
 const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
@@ -454,7 +460,7 @@ const defaultBranch = () => {
         return git('symbolic-ref', 'refs/remotes/origin/HEAD').replace('refs/remotes/origin/', '');
     } catch {
         try {
-            git('remote', 'set-head', 'origin', '--auto');
+            git(...withCredentials('remote', 'set-head', 'origin', '--auto'));
             return git('symbolic-ref', 'refs/remotes/origin/HEAD').replace('refs/remotes/origin/', '');
         } catch {
             return 'main';
@@ -477,14 +483,17 @@ const assertCredentialedOrigin = (present) => {
     }
 };
 
-/** Clones the remote (partial, no checkout) into `dest`, under the claim's credential helper. */
+/** Clones the remote default branch CLONE_DEPTH deep (single-branch, no tags, no checkout) into `dest`, under the claim's credential helper. */
 /** @param {string} dest */
 const cloneInto = (dest) =>
     execFileSync(
         'git',
         withCredentials(
             'clone',
-            '--filter=blob:none',
+            '--depth',
+            String(CLONE_DEPTH),
+            '--single-branch',
+            '--no-tags',
             '--no-checkout',
             '--config',
             'core.sharedRepository=group',
@@ -496,6 +505,88 @@ const cloneInto = (dest) =>
         ),
         { cwd: path.dirname(dest), encoding: 'utf8' }
     );
+
+/** @param {string} name */
+const trackingSpec = (name) => '+refs/heads/' + name + ':refs/remotes/origin/' + name;
+
+/**
+ * Whether the remote has branch `name`: one credentialed `ls-remote --exit-code`. Only git's exit 2 is a
+ * confirmed "no"; an exit-0 answer must name exactly refs/heads/<name> with an object id. Anything else
+ * (an empty or malformed answer, a transport failure) throws: an unconfirmed read never decides a branch
+ * is absent, which would refuse a base as missing or start a resumed task without its pushed commits.
+ */
+/** @param {string} name */
+const remoteHasBranch = (name) => {
+    let out;
+    try {
+        out = git(...withCredentials('ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name));
+    } catch (e) {
+        if (e && /** @type {{status?: number}} */ (e).status === 2) return false;
+        throw e;
+    }
+    const exact = out.split('\n').some((line) => {
+        const fields = line.split('\t');
+        return (
+            fields.length === 2 &&
+            /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(fields[0]) &&
+            fields[1] === 'refs/heads/' + name
+        );
+    });
+    if (exact) return true;
+    throw new Error(
+        'inconclusive branch listing for refs/heads/' + name + ': ' + JSON.stringify(out.slice(0, LISTING_PREVIEW_MAX))
+    );
+};
+
+/**
+ * Fetches the branches this tree tracks — the remote default, the claim's base and the task branch —
+ * by explicit refspec after a confirmed ls-remote each (`remoteHasBranch`), never a configured one: a configured refspec naming a
+ * branch the remote lacks makes every later fetch fatal. Only a just-cloned tree (`freshClone`, before
+ * any deepen) fetches CLONE_DEPTH deep; an existing tree fetches with no --depth at all, because a
+ * shallow boundary is repository-wide and a depth on any ref would cut history an earlier deepen
+ * fetched. A confirmed absence only skips the fetch: no tracking ref is ever deleted here.
+ */
+/** @param {boolean} freshClone */
+const fetchTracked = (freshClone) => {
+    const names = [...new Set([defaultBranch(), baseBranch, branch].filter(Boolean))];
+    const onRemote = names.filter((n) => remoteHasBranch(n));
+    if (onRemote.length === 0) return;
+    const depth = freshClone ? ['--depth', String(CLONE_DEPTH)] : [];
+    git(...withCredentials('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec)));
+};
+
+/** Whether HEAD and origin/<base> share a fetched commit; only git's exit 1 is "no". */
+/** @param {string} base */
+const meetsBase = (base) => {
+    try {
+        git('merge-base', 'HEAD', 'origin/' + base);
+        return true;
+    } catch (e) {
+        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
+        throw e;
+    }
+};
+
+const isShallow = () => git('rev-parse', '--is-shallow-repository') === 'true';
+
+/**
+ * A shallow tree whose HEAD and base meet nowhere in the fetched history (the base moved past the
+ * clone depth, or a resumed branch forked further back) is deepened DEEPEN_FIRST, then twice as much,
+ * DEEPEN_ROUNDS times, then unshallowed: the rebase, the merge-conflict probe, the PR summary and the
+ * git probe all need their merge base. The agent holds no token and cannot deepen it later.
+ */
+/** @param {string} base */
+const ensureMergeBase = (base) => {
+    const specs = [...new Set([base, branch])].filter((n) => hasRemoteRef(n)).map(trackingSpec);
+    let step = DEEPEN_FIRST;
+    for (let round = 0; round < DEEPEN_ROUNDS; round += 1, step *= 2) {
+        if (!isShallow() || meetsBase(base)) return;
+        git(...withCredentials('fetch', '--no-tags', '--deepen=' + step, 'origin', ...specs));
+    }
+    if (isShallow() && !meetsBase(base)) {
+        git(...withCredentials('fetch', '--no-tags', '--unshallow', 'origin', ...specs));
+    }
+};
 
 /** Rebases an existing tree onto the base, on the named branch it stands on (the task branch from its base or a detached HEAD); a conflicted tree is handed over. */
 /**
@@ -518,6 +609,7 @@ const rebaseExisting = (base, hasBase) => {
             inwFetching('checkout', '-b', branch, hasRemoteRef(branch) ? 'origin/' + branch : 'origin/' + base);
         }
     }
+    ensureMergeBase(base);
     startedRebase = true;
     try {
         inwFetching('rebase', '--autostash', 'origin/' + base);
@@ -565,11 +657,15 @@ const createTree = () => {
     cloneInto(build);
     repo = build;
     wt = build;
+    // The transfer was single-branch; the config returns to the standard glob so a later push records its tracking ref.
+    git('config', 'remote.origin.fetch', TRACKING_GLOB);
     excludeFactoryState();
+    fetchTracked(true);
     const { base, hasBase } = resolveBase();
     if (hasRemoteRef(branch)) inwFetching('checkout', '-b', branch, 'origin/' + branch);
     else if (hasBase) inwFetching('checkout', '-b', branch, 'origin/' + base);
     else startUnborn();
+    if (hasBase) ensureMergeBase(base);
     repo = final;
     wt = final;
     fs.renameSync(build, final);
@@ -599,7 +695,7 @@ const syncStarting = () => {
     const present = exists(wt + '/.git') && !discardInterruptedTree();
     assertCredentialedOrigin(present);
     if (!present) return createTree();
-    git(...withCredentials('fetch', 'origin', '--prune'));
+    fetchTracked(false);
     excludeFactoryState();
     const { base, hasBase } = resolveBase();
     return rebaseExisting(base, hasBase);
