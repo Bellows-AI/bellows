@@ -55,7 +55,7 @@ export function faultyGcpFetch(faults: SecretStoreFaults, real: typeof fetch): t
     }) as typeof fetch;
 }
 
-export const GCP_TEST_LOCATION = 'europe-west3';
+export const GCP_TEST_LOCATION = 'us-central1';
 
 export const gcpClient = (
     config: { prefix: string; endpoint?: string; fetch?: typeof fetch },

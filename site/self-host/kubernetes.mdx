@@ -85,7 +85,7 @@ The secret store holds the secrets members save in Settings. Pick one backend.
 | `database` | Encrypted (AES-256-GCM) in PostgreSQL | `dataKeys` (`<keyId>:<base64 of 32 bytes>`, comma separated, for example `echo "k1:$(openssl rand -base64 32)"`) and `activeKeyId` (one of the key ids) |
 | `aws` | AWS Secrets Manager | `aws.region`, `aws.prefix`, and workload identity on `dashboard.serviceAccount.annotations` |
 | `vault` | HashiCorp Vault KV v2 | `vault.addr`, `vault.mount`, `vault.prefix`, `vault.role`, `vault.audience` (default `vault`) |
-| `gcp` | Google Cloud Secret Manager | `gcp.project`, optional `gcp.prefix` (default `bellows-`), `gcp.location` (default `europe-west3`) and `gcp.kmsKey`, and Workload Identity: `iam.gke.io/gcp-service-account` on `dashboard.serviceAccount.annotations` |
+| `gcp` | Google Cloud Secret Manager | `gcp.project`, `gcp.location` (the one region each secret is replicated to), optional `gcp.prefix` (default `bellows-`) and `gcp.kmsKey`, and Workload Identity: `iam.gke.io/gcp-service-account` on `dashboard.serviceAccount.annotations` |
 
 Do not switch backends once secrets are stored. Only the dashboard container receives these keys.
 

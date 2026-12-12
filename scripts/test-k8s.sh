@@ -1175,8 +1175,8 @@ expect_contains 'a managed secret-store Secret serves the vault backend too' "$v
 # data key, and no credential is rendered (Workload Identity is the service-account annotation).
 GCP_SETS=(
     --set secretStore.backend=gcp --set secretStore.gcp.project=example-project
-    --set secretStore.gcp.prefix=acme- --set secretStore.gcp.location=europe-west1
-    --set secretStore.gcp.kmsKey=projects/example-project/locations/europe-west1/keyRings/ring/cryptoKeys/key
+    --set secretStore.gcp.prefix=acme- --set secretStore.gcp.location=us-east1
+    --set secretStore.gcp.kmsKey=projects/example-project/locations/us-east1/keyRings/ring/cryptoKeys/key
     --set-string secretStore.dataKeys= --set secretStore.activeKeyId=
 )
 gcp_render="$(gh_render "${GCP_SETS[@]}")"
@@ -1185,7 +1185,7 @@ gcp_dashboard="$(awk '/^ +containers:$/ { on = 1 } on' <<<"$gcp_doc" | awk '/^ +
 expect_contains 'the gcp backend is selected explicitly' "$gcp_dashboard" 'value: "gcp"'
 expect_contains 'the dashboard container gets the gcp project' "$gcp_dashboard" 'value: "example-project"'
 expect_contains 'the dashboard container gets the gcp prefix' "$gcp_dashboard" 'value: "acme-"'
-expect_contains 'the dashboard container gets the gcp location' "$gcp_dashboard" 'value: "europe-west1"'
+expect_contains 'the dashboard container gets the gcp location' "$gcp_dashboard" 'value: "us-east1"'
 expect_contains 'the dashboard container gets the gcp key' "$gcp_dashboard" 'cryptoKeys/key'
 [ "$(grep -c 'SECRETS_' <<<"$gcp_render")" = 7 ] && [ "$(grep -c 'SECRETS_' <<<"$gcp_dashboard")" = 7 ] &&
     ok 'every gcp-mode SECRETS_ variable is in the dashboard container alone' ||
@@ -1202,12 +1202,13 @@ expect_not_contains 'no configmap or collector carries a gcp setting' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' <<<"$gcp_render")" 'SECRETS_'
 gcp_driver="$(awk '/^# Source:/ { keep = ($0 ~ /driver-deployment.yaml$/) } keep' <<<"$gcp_render")"
 expect_not_contains 'the driver deployment carries no gcp setting' "$gcp_driver" 'SECRETS_'
-gcp_minimal="$(gh_render --set secretStore.backend=gcp --set secretStore.gcp.project=example-project --set-string secretStore.dataKeys= --set secretStore.activeKeyId=)"
+gcp_minimal="$(gh_render --set secretStore.backend=gcp --set secretStore.gcp.project=example-project --set secretStore.gcp.location=us-central1 --set-string secretStore.dataKeys= --set secretStore.activeKeyId=)"
 expect_not_contains 'an unset gcp prefix renders no variable, so the app default applies' "$gcp_minimal" 'SECRETS_GCP_PREFIX'
-expect_not_contains 'an unset gcp location renders no variable, so the app default applies' "$gcp_minimal" 'SECRETS_GCP_LOCATION'
 expect_not_contains 'an unset gcp key renders no variable' "$gcp_minimal" 'SECRETS_GCP_KMS_KEY'
 refuses 'a gcp store without a project is refused' 'secretStore.gcp.project is required' \
     "${GH_SETS[@]}" "${GCP_SETS[@]}" --set secretStore.gcp.project=
+refuses 'a gcp store without a location is refused' 'secretStore.gcp.location is required' \
+    "${GH_SETS[@]}" "${GCP_SETS[@]}" --set secretStore.gcp.location=
 refuses 'data keys under the gcp backend are refused' 'are for secretStore.backend database' \
     "${GH_SETS[@]}" "${GCP_SETS[@]}" --set-string secretStore.dataKeys=k1:AAAA
 refuses 'aws settings under the gcp backend are refused' 'are for secretStore.backend aws, not gcp' \
@@ -1219,7 +1220,7 @@ refuses 'gcp settings under the database backend are refused' 'secretStore.gcp.*
 refuses 'gcp settings under the aws backend are refused' 'secretStore.gcp.* is for secretStore.backend gcp, not aws' \
     "${GH_SETS[@]}" "${AWS_SETS[@]}" --set secretStore.gcp.prefix=acme-
 refuses 'gcp settings under the vault backend are refused' 'secretStore.gcp.* is for secretStore.backend gcp, not vault' \
-    "${GH_SETS[@]}" "${VAULT_SETS[@]}" --set secretStore.gcp.location=europe-west1
+    "${GH_SETS[@]}" "${VAULT_SETS[@]}" --set secretStore.gcp.location=us-east1
 gcp_byo="$(gh_render "${GCP_SETS[@]}" --set secretStore.existingSecret=managed-keys --set-string secretStore.operationKey= --set-string secretStore.fingerprintKey=)"
 expect_contains 'a managed secret-store Secret serves the gcp backend too' "$gcp_byo" 'name: managed-keys'
 

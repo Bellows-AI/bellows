@@ -215,6 +215,9 @@ the exempt namespaces the admission policy reads (templates/sandbox-admission.ya
 {{- if not .Values.secretStore.gcp.project }}
 {{- fail "secretStore.gcp.project is required with secretStore.backend gcp: the Google Cloud project id the secrets live in" }}
 {{- end }}
+{{- if not .Values.secretStore.gcp.location }}
+{{- fail "secretStore.gcp.location is required with secretStore.backend gcp: the one region each secret is replicated to (for example us-central1)" }}
+{{- end }}
 {{- if or .Values.secretStore.dataKeys .Values.secretStore.activeKeyId }}
 {{- fail "secretStore.dataKeys and secretStore.activeKeyId are for secretStore.backend database: a gcp store keeps no data key" }}
 {{- end }}

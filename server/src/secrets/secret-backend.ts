@@ -48,7 +48,6 @@ const GCP_PREFIX = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 const GCP_LOCATION = /^[a-z]+-[a-z]+[0-9]+$/;
 const GCP_KMS_KEY = /^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+$/;
 const GCP_DEFAULT_PREFIX = 'bellows-';
-const GCP_DEFAULT_LOCATION = 'europe-west3';
 const VAULT_SEGMENT = /^[A-Za-z0-9_+=@-][A-Za-z0-9_+=.@-]*$/;
 
 export interface AwsBackendConfig {
@@ -236,8 +235,8 @@ function loadGcp(env: Env): GcpBackendConfig {
     });
     const location = gcpSetting(env, 'SECRETS_GCP_LOCATION', {
         pattern: GCP_LOCATION,
-        fallback: GCP_DEFAULT_LOCATION,
-        shape: 'a Google Cloud region name such as europe-west3',
+        fallback: required(env, 'SECRETS_GCP_LOCATION'),
+        shape: 'a Google Cloud region name such as us-central1',
     });
     const kmsKey = gcpSetting(env, 'SECRETS_GCP_KMS_KEY', {
         pattern: GCP_KMS_KEY,
@@ -247,7 +246,7 @@ function loadGcp(env: Env): GcpBackendConfig {
     return {
         project: project ?? '',
         prefix: prefix ?? GCP_DEFAULT_PREFIX,
-        location: location ?? GCP_DEFAULT_LOCATION,
+        location: location ?? '',
         kmsKey,
     };
 }

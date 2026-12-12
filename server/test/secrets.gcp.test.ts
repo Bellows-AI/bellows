@@ -28,7 +28,7 @@ function setup(
     const client = createGcpObjectClient({
         project: GCP_TEST_PROJECT,
         prefix: PREFIX,
-        location: 'europe-west3',
+        location: 'us-central1',
         kmsKey: options.kmsKey ?? null,
         endpoint: 'https://secretmanager.test',
         credentials: options.credentials ?? (async () => ({ token: 'tok', quotaProject: null })),
@@ -75,20 +75,20 @@ describe('the gcp object client', () => {
     });
 
     it('creates the secret with user-managed replication in one location, and with a customer-managed key when set', async () => {
-        const kms = 'projects/p/locations/europe-west3/keyRings/r/cryptoKeys/k';
+        const kms = 'projects/p/locations/us-central1/keyRings/r/cryptoKeys/k';
         const { emulator, client, name } = setup({ kmsKey: kms });
         await client.put({ name, versionId: VERSION, payload: bytes('x') }, BUDGET, undefined);
         expect(emulator.requests[0]?.body).toEqual({
             replication: {
                 userManaged: {
-                    replicas: [{ location: 'europe-west3', customerManagedEncryption: { kmsKeyName: kms } }],
+                    replicas: [{ location: 'us-central1', customerManagedEncryption: { kmsKeyName: kms } }],
                 },
             },
         });
         const plain = setup();
         await plain.client.put({ name: plain.name, versionId: VERSION, payload: bytes('x') }, BUDGET, undefined);
         expect(plain.emulator.requests[0]?.body).toEqual({
-            replication: { userManaged: { replicas: [{ location: 'europe-west3' }] } },
+            replication: { userManaged: { replicas: [{ location: 'us-central1' }] } },
         });
     });
 
