@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
     mergeClaudeCloseRead,
     mergeOpencodeOutcome,
+    modelUsageOf,
     parseClaudeCloseRead,
     parseOpencodeRunOutcome,
+    readWindowStart,
+    totalCostUsd,
 } from '../src/close-read.js';
-import { modelUsageOf, totalCostUsd } from '../src/model-usage.js';
 import type { RunOutcome } from '../src/runner.js';
-import { readWindowStart } from '../src/close-read.js';
 
 const OPUS = 'claude-opus-test';
 const HAIKU = 'claude-haiku-test';
