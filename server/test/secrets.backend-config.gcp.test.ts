@@ -52,9 +52,7 @@ describe('loadSecretBackend with SECRETS_BACKEND=gcp', () => {
     });
 
     it('treats a blank variable, as a rendered chart leaves it, as unset', () => {
-        const loaded = loadSecretBackend(
-            gcp({ SECRETS_GCP_PREFIX: ' ', SECRETS_GCP_KMS_KEY: '' })
-        );
+        const loaded = loadSecretBackend(gcp({ SECRETS_GCP_PREFIX: ' ', SECRETS_GCP_KMS_KEY: '' }));
         if (loaded.kind !== 'gcp') throw new Error('unreachable');
         expect(loaded.gcp.prefix).toBe('bellows-');
         expect(loaded.gcp.kmsKey).toBeNull();
