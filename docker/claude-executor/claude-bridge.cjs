@@ -52,6 +52,28 @@ function authRefusalLine(event) {
     return `${status} ${String(message).replace(/\s+/g, ' ').trim().slice(0, AUTH_MESSAGE_MAX)}`;
 }
 
+// The provider's refusal of the run for spend (LiteLLM: HTTP 422 `budget_exceeded`), printed once to stderr when the
+// final `result` is an error stating it. The driver reads it from the output tail (driver/src/loop/loop-ledger.ts,
+// PROVIDER_BUDGET_MARKER). Only the sentence counts: a 422 alone is no spend signal.
+const BUDGET_MARKER = 'FACTORY_PROVIDER_BUDGET_EXHAUSTED:';
+const BUDGET_MESSAGE_MAX = 300;
+const BUDGET_EXCEEDED = /Budget has been exceeded/;
+
+/** The message of a `result` event's spend refusal, or null. */
+function budgetRefusalLine(event) {
+    if (event.is_error !== true) return null;
+    const text = typeof event.result === 'string' ? event.result : '';
+    const start = text.search(BUDGET_EXCEEDED);
+    if (start === -1) return null;
+    let message = text.slice(start);
+    try {
+        message = JSON.parse(text.slice(text.indexOf('{')))?.error?.message ?? message;
+    } catch {
+        // Not JSON: the text from the sentence on is the message.
+    }
+    return String(message).replace(/\s+/g, ' ').trim().slice(0, BUDGET_MESSAGE_MAX);
+}
+
 const MSG_TOOL_DENIED = "Not pre-approved by the runner's allowlist, and nobody can approve it in this run.";
 // The CLI asks about a compound command whose every part is allowlisted when it cannot match the
 // whole, so a Bash denial is not a verdict on its parts.
@@ -214,6 +236,11 @@ function main() {
         if (event.type === 'system' && event.subtype === 'background_tasks_changed' && Array.isArray(event.tasks)) {
             subagentsRunning = event.tasks.some((task) => task?.task_type === 'local_agent');
         } else if (event.type === 'result') {
+            const exhausted = budgetRefusalLine(event);
+            if (exhausted !== null && !refusalReported) {
+                refusalReported = true;
+                process.stderr.write(`${BUDGET_MARKER} ${exhausted}\n`);
+            }
             const refusal = authRefusalLine(event);
             if (refusal !== null && !refusalReported) {
                 refusalReported = true;

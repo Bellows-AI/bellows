@@ -257,17 +257,36 @@ async function park(ctx: AttemptCtx, decision: Extract<EndDecision, { kind: 'par
 
 /** The closed kind the log names for a hand-back: the narrowest flag it carries. */
 function interruptionKindOf(decision: Extract<EndDecision, { kind: 'interrupt' }>): string {
-    const { refused, blocked, requirement, providerKeyRejected, nodeLoss, daemonLoss, orgSuspended } = decision;
+    const {
+        refused,
+        blocked,
+        requirement,
+        providerKeyRejected,
+        providerBudgetExhausted,
+        nodeLoss,
+        daemonLoss,
+        orgSuspended,
+    } = decision;
     return (
         (refused && 'refused') ||
         (blocked && 'blocked') ||
         (requirement && 'requirement') ||
         (providerKeyRejected && 'provider key rejected') ||
+        (providerBudgetExhausted && 'provider out of budget') ||
         (nodeLoss && 'node loss') ||
         (daemonLoss && 'daemon loss') ||
         (orgSuspended && 'organization suspended') ||
         'interrupted'
     );
+}
+
+/** The provider-refusal flags a hand-back carries to the board: the key rejected, or the run refused for spend. */
+function providerRefusalFields(decision: Extract<EndDecision, { kind: 'interrupt' }>) {
+    const { providerKeyRejected, providerBudgetExhausted } = decision;
+    return {
+        ...(providerKeyRejected ? { providerKeyRejected } : {}),
+        ...(providerBudgetExhausted ? { providerBudgetExhausted } : {}),
+    };
 }
 
 /**
@@ -281,18 +300,8 @@ async function interrupt(
     after: Promise<void>
 ): Promise<LeaseState | null> {
     const { rt, job, state } = ctx;
-    const {
-        reason,
-        exitCode,
-        refused,
-        blocked,
-        requirement,
-        nodeLoss,
-        daemonLoss,
-        orgSuspended,
-        providerKeyRejected,
-        beforeInterrupt,
-    } = decision;
+    const { reason, exitCode, refused, blocked, requirement, nodeLoss, daemonLoss, orgSuspended, beforeInterrupt } =
+        decision;
     await beforeInterrupt?.().catch((e: Error) =>
         rt.log(`job ${job.id}: the work before the hand-back failed, handing back anyway: ${describeError(e)}`)
     );
@@ -313,7 +322,7 @@ async function interrupt(
                 ...(nodeLoss ? { nodeLoss } : {}),
                 ...(daemonLoss ? { daemonLoss } : {}),
                 ...(orgSuspended ? { orgSuspended } : {}),
-                ...(providerKeyRejected ? { providerKeyRejected } : {}),
+                ...providerRefusalFields(decision),
             }),
         { budgetMs: rt.config.leaseSeconds * MS_PER_SECOND, leaseLapsed: state.leaseExpiry.signal }
     ).catch((e: Error) => {

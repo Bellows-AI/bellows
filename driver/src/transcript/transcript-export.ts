@@ -27,9 +27,6 @@ export const EXPORT_FLUSH_MS = 15_000;
 /** The least a flush retries an unreachable holder before it fails the export (the script's own default). */
 const EXPORT_MIN_GIVEUP_MS = 600_000;
 
-/** The attempt failure cause when the spool cap is hit; also the manifest's terminal cause for it. */
-export const SPOOL_FULL_CAUSE = 'artifact_spool_full';
-
 /** The cause the reaper's one-shot exporter closes its manifests with: any other cause is a stream it did not drain. */
 export const VOLUME_EXPORT_CAUSE = 'reaper_export';
 

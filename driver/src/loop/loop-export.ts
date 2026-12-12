@@ -9,14 +9,10 @@ import type { RunOutcome } from '../runner.js';
 import { controlTokenOf, type ReviewExporter } from '../supervisor/supervised-steps.js';
 import type { KillRecord } from '../termination.js';
 import { killAgent } from './loop-attempt.js';
+import { SPOOL_FULL_CAUSE } from '../cause-names.js';
 import { attachTaskInputs } from './loop-inputs.js';
 import type { AttemptCtx, GateStack, LoopRuntime } from './loop-types.js';
-import {
-    EXPORT_PRODUCER,
-    EXPORT_SCHEMA_VERSION,
-    SPOOL_FULL_CAUSE,
-    VOLUME_EXPORT_CAUSE,
-} from '../transcript/transcript-export.js';
+import { EXPORT_PRODUCER, EXPORT_SCHEMA_VERSION, VOLUME_EXPORT_CAUSE } from '../transcript/transcript-export.js';
 import { describeError } from '../log.js';
 
 /**

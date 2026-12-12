@@ -11,8 +11,7 @@ import { gateCauseOf } from '../gates/gate-cause.js';
 import type { GateFailure } from './loop-gates.js';
 import type { PublishResult } from '../publish/publish.js';
 import { serviceHint } from '../runner.js';
-import { SPOOL_FULL_CAUSE } from '../transcript/transcript-export.js';
-import { MISSING_SERVICE_STATE } from '../services/services.js';
+import { MISSING_SERVICE_STATE, SPOOL_FULL_CAUSE } from '../cause-names.js';
 import type { DeadService, ProviderAuthRefusal, RunOutcome } from '../runner.js';
 
 /** One terminal condition of the attempt. */
@@ -68,6 +67,14 @@ export const BLOCKED_MARKER = 'FACTORY_BLOCKED:';
 const BLOCKED_TAIL_LINES = 20;
 const BLOCKED_REASON_MAX_CHARS = 300;
 
+/** The run's last `BLOCKED_TAIL_LINES` non-empty output lines, trimmed: where a final marker line counts. */
+const tailLinesOf = (outcome: RunOutcome): string[] =>
+    outcome.output
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(-BLOCKED_TAIL_LINES);
+
 /** `FACTORY_BLOCKED: none …` or `… not blocked …` — an agent that prints the marker to say it is NOT blocked. */
 const NOT_BLOCKED = /^(none|not blocked)\b/i;
 
@@ -82,11 +89,7 @@ const blockedText = (rest: string): string | null =>
 function blockedReason(outcome: RunOutcome): string | null {
     if (outcome.blockedLine !== undefined) return blockedText(outcome.blockedLine);
     if (outcome.summary) return null;
-    const lines = outcome.output
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(-BLOCKED_TAIL_LINES);
+    const lines = tailLinesOf(outcome);
     const marker = lines.findLast((line) => line.startsWith(BLOCKED_MARKER));
     return marker === undefined ? null : blockedText(marker.slice(BLOCKED_MARKER.length));
 }
@@ -104,14 +107,35 @@ const MARKER_BODY = /^(401|403)\s+(.*)$/;
 export function providerAuthRefusalOf(outcome: RunOutcome): ProviderAuthRefusal | null {
     if (outcome.providerAuthRefusal !== undefined) return outcome.providerAuthRefusal;
     if (outcome.summary) return null;
-    const lines = outcome.output
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(-BLOCKED_TAIL_LINES);
+    const lines = tailLinesOf(outcome);
     const marker = lines.findLast((line) => line.startsWith(PROVIDER_AUTH_MARKER));
     const body = marker === undefined ? null : MARKER_BODY.exec(marker.slice(PROVIDER_AUTH_MARKER.length).trim());
     return body === null ? null : { status: Number(body[1]), message: body[2]! };
+}
+
+/** The line the claude bridge prints when the run's final model call was refused for spend: `<message>`. */
+export const PROVIDER_BUDGET_MARKER = 'FACTORY_PROVIDER_BUDGET_EXHAUSTED:';
+/** OpenCode's own final error line for the same refusal. */
+const OPENCODE_BUDGET_LINE = 'Error: Budget has been exceeded';
+
+/**
+ * The provider's refusal of the run for spend, or null: the bridge's marker line, or OpenCode's own error line, among
+ * the output tail's last lines. A run that exited 0 finished, so it is none (a summary is not the test: the Claude
+ * close-time read records the terminal API error as the summary); the message is the provider's own text, which the
+ * board redacts and caps.
+ */
+export function providerBudgetRefusalOf(outcome: RunOutcome): { message: string } | null {
+    if (outcome.exitCode === 0) return null;
+    const line = tailLinesOf(outcome).findLast(
+        (candidate) => candidate.startsWith(PROVIDER_BUDGET_MARKER) || candidate.startsWith(OPENCODE_BUDGET_LINE)
+    );
+    if (line === undefined) return null;
+    const message = (
+        line.startsWith(PROVIDER_BUDGET_MARKER)
+            ? line.slice(PROVIDER_BUDGET_MARKER.length)
+            : line.slice('Error:'.length)
+    ).trim();
+    return message === '' ? null : { message };
 }
 
 const skips = (kind: FailureKind, note: string | null, skipWhy: string): Fault => ({

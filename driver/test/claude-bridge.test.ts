@@ -726,3 +726,53 @@ describe('claude-bridge provider auth refusal marker', () => {
         }
     });
 });
+
+describe('claude-bridge provider budget refusal marker', () => {
+    const resultOf = (event: Record<string, unknown>) => ({
+        FAKE_RESULT: JSON.stringify({ type: 'result', ...event }),
+    });
+    const markerLines = (stderr: string, marker: string) =>
+        stderr.split('\n').filter((line) => line.startsWith(marker));
+    const BUDGET = 'FACTORY_PROVIDER_BUDGET_EXHAUSTED:';
+    const AUTH = 'FACTORY_PROVIDER_AUTH_REFUSED:';
+
+    it('prints the budget marker once for a 422 spend refusal', async () => {
+        const result = await run({
+            env: resultOf({
+                is_error: true,
+                result: 'API Error: 422 Budget has been exceeded! Key=abc Current cost: 12.5, Max budget: 10.0',
+            }),
+        });
+
+        expect(markerLines(result.stderr, BUDGET)).toEqual([
+            'FACTORY_PROVIDER_BUDGET_EXHAUSTED: Budget has been exceeded! Key=abc Current cost: 12.5, Max budget: 10.0',
+        ]);
+        expect(markerLines(result.stderr, AUTH)).toEqual([]);
+    });
+
+    it('reads the message from a JSON error body', async () => {
+        const result = await run({
+            env: resultOf({
+                is_error: true,
+                result: 'API Error: 422 {"error":{"message":"Budget has been exceeded! Max budget: 10.0","type":"budget_exceeded"}}',
+            }),
+        });
+
+        expect(markerLines(result.stderr, BUDGET)).toEqual([
+            'FACTORY_PROVIDER_BUDGET_EXHAUSTED: Budget has been exceeded! Max budget: 10.0',
+        ]);
+    });
+
+    it('ignores a quoted sentence in a clean result and never reads a cost as an auth status', async () => {
+        const quoted = await run({
+            env: resultOf({ subtype: 'success', result: 'Budget has been exceeded! quoted by the agent' }),
+        });
+        expect(markerLines(quoted.stderr, BUDGET)).toEqual([]);
+
+        const cost = await run({
+            env: resultOf({ is_error: true, result: 'API Error: 422 Budget has been exceeded! Current cost: 403.5' }),
+        });
+        expect(markerLines(cost.stderr, BUDGET)).toHaveLength(1);
+        expect(markerLines(cost.stderr, AUTH)).toEqual([]);
+    });
+});
