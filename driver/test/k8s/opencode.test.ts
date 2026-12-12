@@ -391,6 +391,26 @@ describe('the kubernetes runner under opencode', () => {
         expect(jobPosts).toHaveLength(1);
     });
 
+    // The usage window is the run's first claim across its attempts: an adopting runner's own start would drop
+    // everything the lost runner had already spent.
+    it('bounds the claude and opencode readouts by the run’s first claim, not the runner’s own start', async () => {
+        const first = '2000-01-01T00:00:00.000Z';
+        const claude = opencodeFake();
+        const claudeSteps = fakeSteps((step) =>
+            step.kind === 'probe' ? stepOk('{"turns":1}\n') : defaultStepAnswer(step)
+        );
+        await ocRunner(claude.request, claudeSteps).run(
+            { ...job, runStartedAt: first },
+            { id: SESSION, resume: false }
+        );
+        const turns = claudeSteps.submitted.find((step) => step.argv.includes(claudeTurnsScript));
+        expect(turns?.env.RUN_STARTED_AT).toBe(first);
+
+        const oc = opencodeFake({ log: JSON.stringify({ id: 'ses_n3w' }) });
+        await ocRunner(oc.request, oc.steps).run({ ...opencodeJob, runStartedAt: first }, null);
+        expect(readoutsOf(oc.steps)[0]?.env.RUN_STARTED_MS).toBe(String(Date.parse(first)));
+    });
+
     // Executor parity for the per-model usage: the same readout scripts answer it, and the same merge rides it.
     it("reads a claude-code run's per-model usage and prices the run from it, as the docker runner does", async () => {
         const usage = [{ model: 'model-a', input: 5, output: 6, cacheRead: 0, cacheCreation: 0, costUsd: 0.4 }];

@@ -343,4 +343,85 @@ describe('the claude close-time model usage read', () => {
     it('answers a null usage when the transcript is missing', () => {
         expect(run().usage).toBeNull();
     });
+
+    it('counts the subagents’ own session files of the run, inside the window, and no other session’s', () => {
+        const project = writeSessionJsonl(dir, SESSION_ID, [entry('m1', OPUS, { input_tokens: 1, output_tokens: 2 })]);
+        const subagents = join(project, SESSION_ID, 'subagents');
+        mkdirSync(subagents, { recursive: true });
+        const sub = (id: string, usage: object, extra: { at?: string } = {}) =>
+            entry(id, HAIKU, usage, { ...extra, isSidechain: true });
+        writeFileSync(
+            join(subagents, 'agent-a1.jsonl'),
+            [
+                sub('s1', { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 }),
+                sub('s1', { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5 }),
+                sub('old', { input_tokens: 999, output_tokens: 999 }, { at: BEFORE }),
+            ].join('\n')
+        );
+        // Another session's subagents are not this run's.
+        const other = join(project, '44444444-4444-4444-8444-444444444444', 'subagents');
+        mkdirSync(other, { recursive: true });
+        writeFileSync(join(other, 'agent-b1.jsonl'), sub('x1', { input_tokens: 777, output_tokens: 777 }));
+
+        expect(run().usage).toEqual([
+            { model: HAIKU, input: 10, output: 20, cacheRead: 5, cacheCreation: 0, costUsd: null },
+            { model: OPUS, input: 1, output: 2, cacheRead: 0, cacheCreation: 0, costUsd: null },
+        ]);
+    });
+});
+
+/**
+ * An interrupted run: its first runner is lost after a `result`, a second adopts the session and finishes. The
+ * window the driver passes is the RUN's first start, so both attempts count; a follow-up on the same session is its
+ * own run with its own start, so it counts none of the run before it.
+ */
+describe('the claude close-time usage across a run’s attempts and its follow-ups', () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-cattempts-')));
+    });
+    const T = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`;
+    const read = (startedAt: string): Record<string, any> =>
+        JSON.parse(
+            execFileSync('node', [pathOf('claude-turns.cjs')], {
+                env: {
+                    ...process.env,
+                    CLAUDE_TRANSCRIPT_DIR: dir,
+                    CLAUDE_SESSION_ID: SESSION_ID,
+                    RUN_STARTED_AT: startedAt,
+                },
+                encoding: 'utf8',
+            })
+                .trim()
+                .split('\n')
+                .pop()!
+        );
+
+    it('sums both attempts of one run, and gives a follow-up only its own usage', () => {
+        writeSessionJsonl(dir, SESSION_ID, [
+            // Run 1, attempt 1 (runner lost after its result), then attempt 2 (adopted, finished).
+            entry('a1', OPUS, { input_tokens: 10, output_tokens: 20 }, { at: T(1) }),
+            entry('a2', OPUS, { input_tokens: 1, output_tokens: 2 }, { at: T(12) }),
+            // Run 2, a follow-up on the same session.
+            entry('f1', OPUS, { input_tokens: 100, output_tokens: 200 }, { at: T(31) }),
+        ]);
+        const ledger = (...rows: object[]) =>
+            writeFileSync(join(dir, 'factory-usage.jsonl'), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
+        ledger(
+            { at: T(5), process: 'attempt-1', models: { [OPUS]: 0.4 } },
+            { at: T(15), process: 'attempt-2', models: { [OPUS]: 0.1 } },
+            { at: T(35), process: 'follow-up', models: { [OPUS]: 0.9 } }
+        );
+
+        // Run 1's window opens at its first claim (minute 0), not at the adopting runner's start (minute 10).
+        expect(read(T(0)).usage).toEqual([
+            { model: OPUS, input: 111, output: 222, cacheRead: 0, cacheCreation: 0, costUsd: 1.4 },
+        ]);
+        // The adopting runner's own start, the old window, is what lost the first attempt.
+        expect(read(T(10)).usage[0]).toMatchObject({ input: 101, costUsd: 1 });
+        // The follow-up's window opens at its own first claim.
+        expect(read(T(30)).usage).toEqual([
+            { model: OPUS, input: 100, output: 200, cacheRead: 0, cacheCreation: 0, costUsd: 0.9 },
+        ]);
+    });
 });

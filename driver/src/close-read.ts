@@ -14,6 +14,16 @@ import { CLAUDE_CODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
 import { type ModelUsage, modelUsageOf, totalCostUsd } from './model-usage.js';
 
+/**
+ * Where the close-time reads start counting: the run's first claim across all of its attempts, so an adopted
+ * run keeps its earlier runner's turns and usage. A follow-up is its own job with its own first claim, so it
+ * never reaches back into the run before it. An older board sends none: the current runner's start stands.
+ */
+export const readWindowStart = (run: { runStartedAt?: string | null | undefined }, runnerStartedAt: string): string => {
+    const first = run.runStartedAt;
+    return typeof first === 'string' && first < runnerStartedAt ? first : runnerStartedAt;
+};
+
 /** What the readout answers: the session the run used, how it ended, and the context it reached. */
 export interface OpencodeRunOutcome {
     sessionId: string | null;

@@ -7,6 +7,7 @@ import {
 } from '../src/close-read.js';
 import { modelUsageOf, totalCostUsd } from '../src/model-usage.js';
 import type { RunOutcome } from '../src/runner.js';
+import { readWindowStart } from '../src/close-read.js';
 
 const OPUS = 'claude-opus-test';
 const HAIKU = 'claude-haiku-test';
@@ -91,5 +92,18 @@ describe('the opencode close-time usage on the outcome', () => {
         const bare = {} as RunOutcome;
         mergeOpencodeOutcome(bare, parseOpencodeRunOutcome(JSON.stringify({ id: 'ses_x', usage: [] })), null);
         expect(bare.modelUsage).toBeUndefined();
+    });
+});
+
+describe('the close-time read window', () => {
+    const RUNNER = '2026-01-01T00:10:00.000Z';
+
+    it('opens at the run’s first claim when the runner started later, so an adopted run keeps the lost runner’s usage', () => {
+        expect(readWindowStart({ runStartedAt: '2026-01-01T00:00:00.000Z' }, RUNNER)).toBe('2026-01-01T00:00:00.000Z');
+    });
+
+    it('is the runner’s own start when the board sent none or a later one', () => {
+        expect(readWindowStart({}, RUNNER)).toBe(RUNNER);
+        expect(readWindowStart({ runStartedAt: '2026-01-01T00:30:00.000Z' }, RUNNER)).toBe(RUNNER);
     });
 });

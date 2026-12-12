@@ -172,6 +172,18 @@ describe('adopting a finished runner container of an earlier claim (#792)', () =
         expect(removals(calls)).toEqual(['a5a5a5a5a5a5', 'older-mailbox']);
     });
 
+    // The adopting claim is the same run's later attempt: the readout window opens at the run's first claim, so the
+    // turns and usage the lost runner already spent are counted.
+    it('bounds the adopted run’s close-time read by the run’s first claim, not the old runner’s start', async () => {
+        const first = '2000-01-01T00:00:00.000Z';
+        const { exec, calls, logs } = daemon(listing());
+
+        await dockerRunner(exec, { spawn: logs }).adopt({ ...adopter, runStartedAt: first });
+
+        const readout = calls.find((args) => args[0] === 'run' && args.includes('claude-executor'));
+        expect(readout).toContain(`RUN_STARTED_AT=${first}`);
+    });
+
     it('keeps the read run through every later fence of the adopting attempt', async () => {
         const { exec, calls, logs } = daemon(listing());
         const runner = dockerRunner(exec, { spawn: logs });

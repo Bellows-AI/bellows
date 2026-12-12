@@ -14,6 +14,7 @@ import {
     readOpencodeWithRetries,
     readsAgentTurns,
     parseClaudeCloseRead,
+    readWindowStart,
     mergeClaudeCloseRead,
     CLAUDE_READ_NONE,
     parseOpencodeCacheProbe,
@@ -159,10 +160,13 @@ async function applyOpencodeCloseRead(outcome: RunOutcome, ctx: CloseReadContext
     const readOnce = async (deadline: number) =>
         (await taskVolumeIsOurs(ctx.execDocker, ctx.job, ctx.signal))
             ? ctx
-                  .execDocker(opencodeSessionReadoutArgs(ctx.config, ctx.job, ctx.startedAt), {
-                      timeout: timeLeft(deadline),
-                      ...(ctx.signal ? { signal: ctx.signal } : {}),
-                  })
+                  .execDocker(
+                      opencodeSessionReadoutArgs(ctx.config, ctx.job, readWindowStart(ctx.job, ctx.startedAt)),
+                      {
+                          timeout: timeLeft(deadline),
+                          ...(ctx.signal ? { signal: ctx.signal } : {}),
+                      }
+                  )
                   .then(
                       (read) => parseOpencodeRunOutcome(read.stdout),
                       (err: Error) => opencodeReadFailed(`the readout container failed: ${err.message}`)
@@ -187,10 +191,13 @@ async function applyClaudeCloseRead(
     if (!(await taskVolumeIsOurs(ctx.execDocker, ctx.job, ctx.signal)))
         return mergeClaudeCloseRead(outcome, CLAUDE_READ_NONE);
     const read = await ctx
-        .execDocker(claudeTurnsArgs(ctx.config, ctx.job, (session as RunSession).id, ctx.startedAt), {
-            timeout: CLOSE_READ_DEADLINE_MS,
-            ...(ctx.signal ? { signal: ctx.signal } : {}),
-        })
+        .execDocker(
+            claudeTurnsArgs(ctx.config, ctx.job, (session as RunSession).id, readWindowStart(ctx.job, ctx.startedAt)),
+            {
+                timeout: CLOSE_READ_DEADLINE_MS,
+                ...(ctx.signal ? { signal: ctx.signal } : {}),
+            }
+        )
         .then(
             (out) => parseClaudeCloseRead(out.stdout),
             () => CLAUDE_READ_NONE
@@ -543,10 +550,17 @@ function dockerAdoption(deps: AdoptDeps): AdoptPrimitives<DockerEarlier> {
             };
         },
         confirmOwnership: async () => undefined,
-        closeReadout: async (outcome, { prior, session }, _job, { startedAt, signal }) => {
+        closeReadout: async (outcome, { prior, session }, job, { startedAt, signal }) => {
             await applyCloseTimeReadout(
                 outcome,
-                { execDocker, config, job: prior, startedAt, ...(signal ? { signal } : {}) },
+                {
+                    execDocker,
+                    config,
+                    // The run's first claim rides the earlier attempt's job: the reads start counting there.
+                    job: { ...prior, runStartedAt: job.runStartedAt },
+                    startedAt,
+                    ...(signal ? { signal } : {}),
+                },
                 session ? { id: session, resume: false } : null
             );
         },

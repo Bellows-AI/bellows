@@ -14,7 +14,9 @@
 //                           the id excludes subagent conversations, which the CLI records under
 //                           their own session ids (and, in older layouts, marks isSidechain on
 //                           the entries — excluded here too, the same root-only rule either way).
-//   RUN_STARTED_AT        — the run's start as an ISO instant. A follow-up RESUMES this
+//   RUN_STARTED_AT        — the run's first start as an ISO instant, across every attempt that held it
+//                           (the board's `runStartedAt`: an adopted run keeps its lost runner's
+//                           turns and usage). A follow-up RESUMES this
 //                           transcript, so the count and the summary are bounded to entries
 //                           written at or after the run began — its own delta, never the earlier
 //                           runs' turns again. Absent, the whole transcript is counted (the
@@ -27,7 +29,7 @@
 //
 // The same read lifts the run's model usage. Tokens: each assistant message id counted once (the CLI
 // writes one entry per content block, every one repeating the message's usage), per model, over the
-// same run window — subagent entries riding the file included, since they cost the run too. Input and
+// same run window — subagent entries riding the file and the subagents' own files under <session>/subagents/ included, since they cost the run too. Input and
 // output are always sent; a cache counter a message omits means none. Dollars: the bridge appends
 // every `result` event's per-model cost to USAGE_LEDGER beside the transcript; each CLI process's
 // figures are cumulative, so the latest per process and model inside the run window is summed. No
@@ -129,6 +131,41 @@ const bookMessageUsage = (messageUsage, message) => {
     if (!message || typeof message.id !== 'string' || typeof message.model !== 'string') return;
     if (message.model === SYNTHETIC_MODEL || !message.usage || typeof message.usage !== 'object') return;
     messageUsage.set(message.id, { model: message.model, usage: message.usage });
+};
+
+/** Whether an entry was written inside the run window; one with no usable timestamp is in neither. @param {any} entry */
+const inRunWindow = (entry) => {
+    if (Number.isNaN(RUN_STARTED_MS)) return true;
+    const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN;
+    return !Number.isNaN(at) && at >= RUN_STARTED_MS;
+};
+
+/**
+ * Books the usage of the subagents' own session files, `<project>/<session>/subagents/*.jsonl` (the newer layout),
+ * inside the run window. A subagent's calls cost the run, and its file is never read for turns.
+ * @param {string} sessionFile
+ * @param {Map<string, { model: string, usage: any }>} messageUsage
+ */
+const bookSubagentUsage = (sessionFile, messageUsage) => {
+    const dir = path.join(sessionFile.slice(0, -'.jsonl'.length), 'subagents');
+    let names = [];
+    try {
+        names = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'));
+    } catch {
+        return;
+    }
+    for (const name of names) {
+        for (const line of fs.readFileSync(path.join(dir, name), 'utf8').split('\n')) {
+            let entry;
+            try {
+                entry = JSON.parse(line);
+            } catch {
+                continue;
+            }
+            if (entry && entry.type === 'assistant' && inRunWindow(entry))
+                bookMessageUsage(messageUsage, entry.message);
+        }
+    }
 };
 
 /**
@@ -241,6 +278,7 @@ try {
             blocked = blockedOf(text);
         }
     }
+    bookSubagentUsage(found, messageUsage);
     const usage = usageOf(messageUsage, dir);
     console.log(JSON.stringify({ turns, summary, blocked, providerAuthRefusal, usage }));
 } catch (e) {

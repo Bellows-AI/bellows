@@ -855,6 +855,25 @@ describe.skipIf(!enabled)('job store', () => {
         expect((await store.get(id))?.sessionId).toBe(SESSION);
     });
 
+    // The close-time usage window opens at the run's FIRST claim, across attempts: an adopted run keeps what the
+    // lost runner spent. A follow-up is its own row, so its window opens at its own first claim.
+    it('hands every claim of a run its first claim time, and a follow-up its own', async () => {
+        const { id } = await queue('echo hi');
+        const first = await store.claim('w1', LEASE_SECONDS);
+        expect(first?.runStartedAt).toEqual(expect.any(String));
+        await store.session(id, first!.leaseToken, SESSION);
+        await expireLease(sql, id);
+
+        const second = await store.claim('w2', LEASE_SECONDS);
+        expect(second).toMatchObject({ id, claimSeq: 2, runStartedAt: first!.runStartedAt });
+
+        await store.complete(id, second!.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        const followUp = await mustFollowUp(id, 'again', null);
+        const followed = await store.claim('w3', LEASE_SECONDS);
+        expect(followed?.id).toBe(followUp.id);
+        expect(Date.parse(followed!.runStartedAt!)).toBeGreaterThan(Date.parse(first!.runStartedAt!));
+    });
+
     it('parks a running job as stopped, keeping its session', async () => {
         const { id } = await queue('drive me');
         const claim = await store.claim('w1', LEASE_SECONDS);

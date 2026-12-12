@@ -24,6 +24,15 @@ describe('parseClaim', () => {
         expect('claim' in parsed && parsed.claim.id).toBe('job-1');
     });
 
+    it('keeps the run’s first claim time, and refuses one that is not a string', () => {
+        const kept = parseClaim({ ...WIRE, runStartedAt: '2026-08-21T12:00:00.000Z' });
+        expect('claim' in kept && kept.claim.runStartedAt).toBe('2026-08-21T12:00:00.000Z');
+        expect(malformedOf({ ...WIRE, runStartedAt: 5 })).toEqual(['runStartedAt']);
+        expect('claim' in parseClaim(WIRE) && 'runStartedAt' in (parseClaim(WIRE) as { claim: object }).claim).toBe(
+            false
+        );
+    });
+
     it('keeps the organization key the board issued, and drops one that is not a string', () => {
         const keyed = parseClaim({ ...WIRE, orgKey: 'org-key' });
         expect('claim' in keyed && keyed.claim.orgKey).toBe('org-key');

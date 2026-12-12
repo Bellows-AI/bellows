@@ -48,6 +48,15 @@ export async function recordExecution(tx: TransactionSql, orgId: string, jobId: 
     `;
 }
 
+/** The run's first claim across every attempt (the earliest claim execution): where its close-time usage window opens. */
+export async function firstClaimAt(tx: TransactionSql, orgId: string, jobId: string): Promise<string | null> {
+    const [first] = await tx<{ at: Date | null }[]>`
+        select min(created_at) as at from job_execution
+        where org_id = ${orgId} and job_id = ${jobId} and origin = 'claim'
+    `;
+    return first?.at?.toISOString() ?? null;
+}
+
 /**
  * What a session report says beyond the id. `agent` is the telemetry identity of the run
  * (first name wins). `observed` is true only for evidence the process ran — a live sample, a

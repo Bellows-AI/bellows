@@ -77,6 +77,12 @@ export interface BoardJob extends ClaimSkills {
      */
     lastAttempt: boolean;
     /**
+     * When the run's first claim was taken, across every attempt: the start of the close-time usage window, so a
+     * run an earlier runner began and a later one finished counts both. Absent on an older board; the readers then
+     * fall back to the runner's own start.
+     */
+    runStartedAt?: string | null | undefined;
+    /**
      * The board's claim sequence for this row: bumped by every claim and never refunded, unlike
      * `attempts`. What the kubernetes checkout claim orders contenders by.
      */
