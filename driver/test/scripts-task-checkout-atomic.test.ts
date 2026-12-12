@@ -173,7 +173,9 @@ describe.skipIf(!hasGit())('the task checkout script (atomic creation, credentia
 
             expect(syncWith(credentialed(spy.env))).toMatchObject({ ok: true, reason: null });
 
-            expect(git(fx.checkout(), 'config', '--get-all', 'remote.origin.fetch')).toBe('+refs/heads/main:refs/remotes/origin/main');
+            expect(git(fx.checkout(), 'config', '--get-all', 'remote.origin.fetch')).toBe(
+                '+refs/heads/main:refs/remotes/origin/main'
+            );
             expect(readFileSync(join(fx.checkout(), 'README.md'), 'utf8')).toBe('# factory\n');
             const withHelper = (sub: string) =>
                 spy
