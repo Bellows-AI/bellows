@@ -88,6 +88,7 @@
         "driver/test/scripts-task-checkout-empty.test.ts",
         "driver/test/scripts-task-checkout-restore.test.ts",
         "driver/test/scripts-task-checkout-review.test.ts",
+        "driver/test/scripts-task-checkout-shallow.test.ts",
         "driver/test/scripts-task-checkout-unreadable.test.ts",
         "driver/test/scripts-task-checkout.test.ts",
         "driver/test/scripts.test.ts",

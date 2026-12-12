@@ -4,7 +4,14 @@ import { claimContinuesSession, opencodeDbPath, runWorkingDir, transcriptDir } f
 import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
-import { checkoutDir, CREDENTIAL_HELPER, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
+import {
+    baseBranchOf,
+    checkoutDir,
+    CREDENTIAL_HELPER,
+    remoteUrl,
+    type SyncResult,
+    worktreeBranch,
+} from './publish/publish.js';
 import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
 import type { StepResult } from './supervisor-contract.js';
 import { FIRST_GENERATION } from './task-volume.js';
@@ -251,6 +258,7 @@ export async function restoreTaskTree(
     const pending = job.taskRestore;
     const checkout = checkoutDir(job);
     const remote = remoteUrl(host.config, job);
+    const base = baseBranchOf(job);
     if (!pending || pending.restored) return null;
     if (!pending.sessionsOnly && (!checkout || !remote)) return null;
     const result = await submitStep(
@@ -263,7 +271,12 @@ export async function restoreTaskTree(
                 ...claimStepEnv(job, options.githubToken),
                 ...(pending.sessionsOnly || !checkout || !remote
                     ? {}
-                    : { CHECKOUT: checkout, REMOTE: remote, BRANCH: worktreeBranch(job) }),
+                    : {
+                          CHECKOUT: checkout,
+                          REMOTE: remote,
+                          BRANCH: worktreeBranch(job),
+                          ...(base ? { BASE_BRANCH: base } : {}),
+                      }),
                 CHUNKS: JSON.stringify(pending.checkpoint?.chunks ?? []),
                 ...sessionEnv(job),
                 // The supervisor lays its control endpoint and token over this one step only.

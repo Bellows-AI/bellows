@@ -6,12 +6,19 @@ import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SCRIPT_IDENTITY, git, hasGit, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
+import {
+    SCRIPT_IDENTITY,
+    git,
+    hasGit,
+    importEmptyCommits,
+    setupWorktreeFixture,
+    silentLsRemote,
+} from './fixtures/git-worktree-support.js';
 
 /**
  * The checkpoint restore script: a checkpoint taken by scripts/checkpoint.cjs from a worked
  * task tree, served chunk by chunk over a control endpoint, is rebuilt into a fresh directory by the
- * script FILE as the container runs it. Real git on a real partial clone.
+ * script FILE as the container runs it. Real git on a real shallow clone.
  */
 const SCRIPTS = join(import.meta.dirname, '..', 'src', 'scripts');
 const CHUNK = 700;
@@ -205,6 +212,14 @@ describe.skipIf(!hasGit())('the checkpoint restore script', () => {
 
     const status = (cwd: string) => git(cwd, 'status', '--porcelain');
 
+    /** Appends `count` empty commits to the origin's main and pushes them: fast-import cannot extend the branch it starts from, so they land on `bulk` and main fast-forwards. */
+    const grow = (count: number): void => {
+        importEmptyCommits(fx.work(), 'bulk', count);
+        git(fx.work(), 'merge', '--ff-only', 'bulk');
+        git(fx.work(), 'branch', '-D', 'bulk');
+        git(fx.work(), 'push', 'origin', 'main');
+    };
+
     it('rebuilds the tree: commits, the edit, the deletion and the untracked file; not the ignored directory', async () => {
         workedTree();
         const head = git(fx.checkout(), 'rev-parse', 'HEAD');
@@ -241,6 +256,48 @@ describe.skipIf(!hasGit())('the checkpoint restore script', () => {
         expect(git(restoredTree(), 'rev-parse', 'HEAD')).toBe(head);
         expect(status(restoredTree())).toContain('M README.md');
         expect(readFileSync(join(restoredTree(), 'README.md'), 'utf8')).toBe('# agent edit\n');
+    });
+
+    it('restores a shallow tree that still meets a base which moved past the clone depth', async () => {
+        grow(400);
+        workedTree();
+        const fork = git(fx.checkout(), 'rev-parse', 'origin/main');
+        const { stream, chunks } = checkpointStream();
+        grow(120);
+        const { url } = await serve(stream);
+
+        expect(await restore(chunks, url)).toMatchObject({ ok: true, restored: true });
+
+        expect(git(restoredTree(), 'merge-base', 'HEAD', 'origin/main')).toBe(fork);
+        expect(git(restoredTree(), 'rev-parse', '--is-shallow-repository')).toBe('true');
+    });
+
+    it('fails without an unrestorable verdict when the branch listing is empty', async () => {
+        workedTree();
+        const { stream, chunks } = checkpointStream();
+        const { url } = await serve(stream);
+
+        const verdict = await restore(chunks, url, silentLsRemote());
+
+        expect(verdict.ok).toBe(false);
+        expect(verdict.kind).toBeUndefined();
+        expect(verdict.reason).toContain('inconclusive branch listing');
+        expect(existsSync(restoredTree())).toBe(false);
+    });
+
+    it('fetches the claim base branch into the restored tree', async () => {
+        git(fx.work(), 'push', 'origin', 'main:refs/heads/batch-sandbox');
+        const sandbox = git(fx.work(), 'rev-parse', 'main');
+        workedTree();
+        const { stream, chunks } = checkpointStream();
+        const { url } = await serve(stream);
+
+        expect(await restore(chunks, url, { BASE_BRANCH: 'batch-sandbox' })).toMatchObject({
+            ok: true,
+            restored: true,
+        });
+
+        expect(git(restoredTree(), 'rev-parse', 'origin/batch-sandbox')).toBe(sandbox);
     });
 
     it('falls back to the task branch when the header names an invalid branch', async () => {

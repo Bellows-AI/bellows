@@ -20,6 +20,7 @@ Values come from the Bellows code. Where a value is set by whoever runs Bellows,
 | Questions in one agent ask | 4, each with up to 4 options | The agent's question is refused |
 | Tasks per page (`GET /api/tasks`, `list_tasks`, `task list`) | Default 30, 1 to 50 | Refused: `limit must be an integer 1..50` |
 | Runs per page (`GET /api/jobs`) | Default 50, up to 200 | Refused |
+| Repository history in the task checkout | The last 50 commits of the default branch, plus the task's base and branch. Deeper only as far as the base branch needs | The agent's `git log`, `git blame` and `git show` stop at the oldest fetched commit |
 
 See [Writing good tasks](/guides/writing-good-tasks) and [Task lifecycle](/guides/task-lifecycle).
 

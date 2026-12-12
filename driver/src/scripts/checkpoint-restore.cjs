@@ -4,7 +4,7 @@
 // of the whole tree's commit (against what the remote already had), then the OpenCode snapshot. The
 // driver serves the stream's chunks over the control channel; this script reads each one (its sha256
 // checked against the board's pointer), then:
-//   1. partial-clones the remote like the startup sync (under the claim's credential helper);
+//   1. shallow-clones the remote like the startup sync (50 commits of the default branch, no tags), then fetches the claim's base and the checkpoint's branch (under the claim's credential helper);
 //   2. fetches every commit the BUNDLE itself says it needs and the clone lacks — a prerequisite the
 //      remote no longer has (a force-push, a deleted branch) is `checkpoint_unrestorable`;
 //   3. unbundles, puts the branch the checkpoint recorded (the task branch if the header's is invalid) on the
@@ -30,6 +30,7 @@
 //   CHECKOUT      — the task's own tree (`/task/<repo segment>`), to be created;
 //   REMOTE        — where it is cloned from;
 //   BRANCH        — the task branch, the fallback when the header names no valid branch;
+//   BASE_BRANCH   — optional: the claim's base branch (a batch task's target), fetched and deepened against like the default;
 //   CHUNKS        — JSON [{offset,length,sha256}]: the checkpoint stream, from the board's pointer;
 //   RESTORE_URL / RESTORE_TOKEN — the control endpoint serving the chunks, and its bearer (the supervisor adds them);
 //   SESSIONS_DIR  — optional: where the Claude session files go (`<transcript dir>/projects/<working dir>`);
@@ -47,6 +48,11 @@ const BLOCK_BYTES = 1_048_576;
 const HEADER_MAX_BYTES = 268_435_456; // the header lists every remote ref
 const BUNDLE_HEAD_MAX_BYTES = 268_435_456;
 const FETCH_BATCH = 100;
+const CLONE_DEPTH = 50;
+const TRACKING_GLOB = '+refs/heads/*:refs/remotes/origin/*';
+const LISTING_PREVIEW_MAX = 120;
+const DEEPEN_FIRST = 64;
+const DEEPEN_ROUNDS = 6;
 const CHUNK_TRIES = 4;
 const CHUNK_BACKOFF_MS = 500;
 const HTTP_NOT_FOUND = 404;
@@ -64,6 +70,7 @@ const token = process.env.RESTORE_TOKEN;
 const credHelper = process.env.CRED_HELPER;
 const sessionsDir = /** @type {string} */ (process.env.SESSIONS_DIR);
 const opencodeDb = /** @type {string} */ (process.env.OPENCODE_DB);
+const baseBranch = process.env.BASE_BRANCH || '';
 /** @typedef {{ offset: number, length: number, sha256: string }} Chunk */
 /** @typedef {{ route: string, params: Record<string, any> }} Source */
 /** @typedef {{ jobId: string, claimSeq: number, session: string, chunks: Chunk[], bytes: number }} Stream */
@@ -408,7 +415,7 @@ const ensureAllPresent = (repo, shas) => {
     let missing = missingOf(repo, shas);
     for (let i = 0; i < missing.length; i += FETCH_BATCH) {
         try {
-            git(repo, ['fetch', 'origin', ...missing.slice(i, i + FETCH_BATCH)]);
+            git(repo, ['fetch', '--no-tags', '--depth', '1', 'origin', ...missing.slice(i, i + FETCH_BATCH)]);
         } catch (e) {
             // A remote that no longer serves the commit is a verdict; a transport failure is the lease's to retry.
             if (GONE_FROM_REMOTE.test(detail(e))) {
@@ -447,12 +454,100 @@ const excludeFactoryState = (repo) => {
     fs.appendFileSync(exclude, FACTORY_STATE_EXCLUDE + '\n');
 };
 
+/** @param {string} name */
+const trackingSpec = (name) => '+refs/heads/' + name + ':refs/remotes/origin/' + name;
+
+/**
+ * @param {string} repo
+ * @param {string} name
+ */
+const tracks = (repo, name) => missingOf(repo, [`refs/remotes/origin/${name}`]).length === 0;
+
+/** Whether the remote has branch `name`; only ls-remote's exit 2 is "no", an empty or malformed answer throws (inconclusive). */
+/**
+ * @param {string} repo
+ * @param {string} name
+ */
+const remoteHasBranch = (repo, name) => {
+    let out;
+    try {
+        out = git(repo, ['ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name]);
+    } catch (e) {
+        if (e && /** @type {{status?: number}} */ (e).status === 2) return false;
+        throw e;
+    }
+    const exact = out.split('\n').some((line) => {
+        const fields = line.split('\t');
+        return (
+            fields.length === 2 &&
+            /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(fields[0]) &&
+            fields[1] === 'refs/heads/' + name
+        );
+    });
+    if (exact) return true;
+    throw new Error(
+        'inconclusive branch listing for refs/heads/' + name + ': ' + JSON.stringify(out.slice(0, LISTING_PREVIEW_MAX))
+    );
+};
+
+/** The claim's base and the checkpoint's branch, each fetched CLONE_DEPTH deep when the remote confirms it. */
+/**
+ * @param {string} repo
+ * @param {string} target
+ */
+const fetchTracked = (repo, target) => {
+    const names = [...new Set([baseBranch, target].filter(Boolean))];
+    const onRemote = names.filter((n) => !tracks(repo, n) && remoteHasBranch(repo, n));
+    if (onRemote.length) {
+        git(repo, ['fetch', '--no-tags', '--depth', String(CLONE_DEPTH), 'origin', ...onRemote.map(trackingSpec)]);
+    }
+};
+
+/**
+ * HEAD meets its base (the claim's, else the remote default) in the fetched history: deepened
+ * DEEPEN_FIRST, then twice as much, DEEPEN_ROUNDS times, then unshallowed, as the startup sync does.
+ */
+/**
+ * @param {string} repo
+ * @param {string} target
+ */
+const ensureMergeBase = (repo, target) => {
+    let base = baseBranch;
+    if (!base) {
+        try {
+            base = git(repo, ['symbolic-ref', 'refs/remotes/origin/HEAD']).replace('refs/remotes/origin/', '');
+        } catch {
+            return;
+        }
+    }
+    if (!tracks(repo, base)) return;
+    const specs = [...new Set([base, target])].filter((n) => tracks(repo, n)).map(trackingSpec);
+    const isShallow = () => git(repo, ['rev-parse', '--is-shallow-repository']) === 'true';
+    const meets = () => {
+        try {
+            git(repo, ['merge-base', 'HEAD', 'origin/' + base]);
+            return true;
+        } catch (e) {
+            if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
+            throw e;
+        }
+    };
+    let step = DEEPEN_FIRST;
+    for (let round = 0; round < DEEPEN_ROUNDS; round += 1, step *= 2) {
+        if (!isShallow() || meets()) return;
+        git(repo, ['fetch', '--no-tags', '--deepen=' + step, 'origin', ...specs]);
+    }
+    if (isShallow() && !meets()) git(repo, ['fetch', '--no-tags', '--unshallow', 'origin', ...specs]);
+};
+
 /**
  * @param {string} repo
  * @param {Header} header
  * @param {string} bundle
  */
 const rebuild = (repo, header, bundle) => {
+    const target = /** @type {string} */ (validBranch(repo, header.branch) ? header.branch : branch);
+    fetchTracked(repo, target);
     ensureAllPresent(repo, prerequisitesOf(bundle));
     git(repo, ['bundle', 'unbundle', bundle], undefined, true);
     if (missingOf(repo, [header.tip]).length > 0) throw unrestorable('the checkpoint bundle does not carry its tip');
@@ -460,13 +555,13 @@ const rebuild = (repo, header, bundle) => {
         throw unrestorable('the checkpoint bundle does not carry the commit the tree sat on');
     }
     excludeFactoryState(repo);
-    const target = validBranch(repo, header.branch) ? header.branch : branch;
     git(repo, ['symbolic-ref', 'HEAD', 'refs/heads/' + target]);
     if (header.parent) git(repo, ['update-ref', 'refs/heads/' + target, header.parent]);
     git(repo, ['read-tree', '-u', '--reset', header.tip]);
     // The index returns to the branch's commit: every uncommitted change stays in the working tree, unstaged.
     if (header.parent) git(repo, ['reset', '--quiet']);
     else git(repo, ['read-tree', '--empty']);
+    if (header.parent) ensureMergeBase(repo, target);
     if (missingOf(repo, [`refs/remotes/origin/${target}`]).length === 0) {
         git(repo, ['config', 'branch.' + target + '.remote', 'origin']);
         git(repo, ['config', 'branch.' + target + '.merge', 'refs/heads/' + target]);
@@ -560,7 +655,10 @@ const main = async () => {
         const tree = path.join(work, 'tree');
         git(work, [
             'clone',
-            '--filter=blob:none',
+            '--depth',
+            String(CLONE_DEPTH),
+            '--single-branch',
+            '--no-tags',
             '--no-checkout',
             '--config',
             'core.sharedRepository=group',
@@ -570,6 +668,8 @@ const main = async () => {
             remote,
             tree,
         ]);
+        // The transfer was single-branch; the config returns to the standard glob so a later push records its tracking ref.
+        git(tree, ['config', 'remote.origin.fetch', TRACKING_GLOB]);
         rebuild(tree, header, bundle);
         const database = opencodeDb && header.sqliteBytes > 0 ? stageDatabase(stream, header, line.length + 1) : null;
         fs.rmSync(bundle, { force: true });
