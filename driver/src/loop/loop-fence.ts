@@ -342,7 +342,10 @@ export const providerKeyRejectedDecision = (refusal: ProviderAuthRefusal, exitCo
  * The hand-back of a run the provider refused for spend (docs/jobs.md): released outside the interruption budget,
  * the board marks the connection out of budget and holds the task queued until the key is replaced or checked.
  */
-export const providerBudgetExhaustedDecision = (refusal: { message: string }, exitCode: number | null): EndDecision => ({
+export const providerBudgetExhaustedDecision = (
+    refusal: { message: string },
+    exitCode: number | null
+): EndDecision => ({
     kind: 'interrupt',
     reason: 'Provider out of budget: the provider refused the run for spend',
     exitCode,

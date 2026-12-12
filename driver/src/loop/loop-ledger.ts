@@ -132,7 +132,9 @@ export function providerBudgetRefusalOf(outcome: RunOutcome): { message: string 
     );
     if (line === undefined) return null;
     const message = (
-        line.startsWith(PROVIDER_BUDGET_MARKER) ? line.slice(PROVIDER_BUDGET_MARKER.length) : line.slice('Error:'.length)
+        line.startsWith(PROVIDER_BUDGET_MARKER)
+            ? line.slice(PROVIDER_BUDGET_MARKER.length)
+            : line.slice('Error:'.length)
     ).trim();
     return message === '' ? null : { message };
 }

@@ -731,7 +731,8 @@ describe('claude-bridge provider budget refusal marker', () => {
     const resultOf = (event: Record<string, unknown>) => ({
         FAKE_RESULT: JSON.stringify({ type: 'result', ...event }),
     });
-    const markerLines = (stderr: string, marker: string) => stderr.split('\n').filter((line) => line.startsWith(marker));
+    const markerLines = (stderr: string, marker: string) =>
+        stderr.split('\n').filter((line) => line.startsWith(marker));
     const BUDGET = 'FACTORY_PROVIDER_BUDGET_EXHAUSTED:';
     const AUTH = 'FACTORY_PROVIDER_AUTH_REFUSED:';
 
