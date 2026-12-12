@@ -33,4 +33,9 @@ export interface Interruption {
      * explicit 401/403 evidence, never for a timeout or a 5xx.
      */
     providerKeyRejected?: { message: string };
+    /**
+     * The run ended on the provider's refusal for spend (docs/jobs.md): the board marks the connection its executor
+     * selects as out of budget with this message and holds the task queued, spending no attempt.
+     */
+    providerBudgetExhausted?: { message: string };
 }

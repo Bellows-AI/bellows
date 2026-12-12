@@ -257,12 +257,14 @@ async function park(ctx: AttemptCtx, decision: Extract<EndDecision, { kind: 'par
 
 /** The closed kind the log names for a hand-back: the narrowest flag it carries. */
 function interruptionKindOf(decision: Extract<EndDecision, { kind: 'interrupt' }>): string {
-    const { refused, blocked, requirement, providerKeyRejected, nodeLoss, daemonLoss, orgSuspended } = decision;
+    const { refused, blocked, requirement, providerKeyRejected, providerBudgetExhausted, nodeLoss, daemonLoss, orgSuspended } =
+        decision;
     return (
         (refused && 'refused') ||
         (blocked && 'blocked') ||
         (requirement && 'requirement') ||
         (providerKeyRejected && 'provider key rejected') ||
+        (providerBudgetExhausted && 'provider out of budget') ||
         (nodeLoss && 'node loss') ||
         (daemonLoss && 'daemon loss') ||
         (orgSuspended && 'organization suspended') ||
@@ -291,6 +293,7 @@ async function interrupt(
         daemonLoss,
         orgSuspended,
         providerKeyRejected,
+        providerBudgetExhausted,
         beforeInterrupt,
     } = decision;
     await beforeInterrupt?.().catch((e: Error) =>
@@ -314,6 +317,7 @@ async function interrupt(
                 ...(daemonLoss ? { daemonLoss } : {}),
                 ...(orgSuspended ? { orgSuspended } : {}),
                 ...(providerKeyRejected ? { providerKeyRejected } : {}),
+                ...(providerBudgetExhausted ? { providerBudgetExhausted } : {}),
             }),
         { budgetMs: rt.config.leaseSeconds * MS_PER_SECOND, leaseLapsed: state.leaseExpiry.signal }
     ).catch((e: Error) => {

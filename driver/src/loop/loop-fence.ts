@@ -10,7 +10,7 @@ import { down, type JobState, raceStep } from './loop-attempt.js';
 import { lostOf, ORG_SUSPENDED_REASON } from './loop-phase.js';
 import type { BoardJob } from '../board/board.js';
 import { type GroupTakenAway, LeftoverTerminating, type ProviderAuthRefusal, type RunOutcome } from '../runner.js';
-import { providerAuthRefusalOf } from './loop-ledger.js';
+import { providerAuthRefusalOf, providerBudgetRefusalOf } from './loop-ledger.js';
 import { SYNC_FAILURE_KINDS, withConflictContext, type SyncResult } from '../publish/publish.js';
 import type { AttemptCtx, EndDecision, LoopRuntime, SetupHalt, VerdictBody } from './loop-types.js';
 import { type StartupCause, StartupRefused, transientStartup } from '../startup-cause.js';
@@ -316,6 +316,9 @@ export function unreportedDecision(outcome: RunOutcome, keyFromConnection: boole
     if (why !== null) return interruptDecision(why, outcome.exitCode, true);
     // Only a run that reached the provider can be refused by it: the agent ran, and its key was turned away.
     // And only when the board says the key was one connection's: any other key is the task's own, a plain failure.
+    // A spend refusal first: an explicit budget line is never an auth refusal, whichever read carried the other.
+    const exhausted = keyFromConnection ? providerBudgetRefusalOf(outcome) : null;
+    if (exhausted !== null) return providerBudgetExhaustedDecision(exhausted, outcome.exitCode);
     const refusal = keyFromConnection ? providerAuthRefusalOf(outcome) : null;
     return refusal === null ? null : providerKeyRejectedDecision(refusal, outcome.exitCode);
 }
@@ -333,6 +336,17 @@ export const providerKeyRejectedDecision = (refusal: ProviderAuthRefusal, exitCo
     reason: providerKeyRejectedReason(refusal),
     exitCode,
     providerKeyRejected: { message: refusal.message },
+});
+
+/**
+ * The hand-back of a run the provider refused for spend (docs/jobs.md): released outside the interruption budget,
+ * the board marks the connection out of budget and holds the task queued until the key is replaced or checked.
+ */
+export const providerBudgetExhaustedDecision = (refusal: { message: string }, exitCode: number | null): EndDecision => ({
+    kind: 'interrupt',
+    reason: 'Provider out of budget: the provider refused the run for spend',
+    exitCode,
+    providerBudgetExhausted: { message: refusal.message },
 });
 
 /**
