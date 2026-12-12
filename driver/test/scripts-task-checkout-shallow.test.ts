@@ -74,4 +74,52 @@ describe.skipIf(!hasGit())('the task checkout script (a shallow clone)', () => {
         expect(result.kind).toBeUndefined();
         expect(existsSync(fx.checkout())).toBe(false);
     });
+
+    /** An origin whose task branch forked 120 commits before main's tip, past the clone depth. */
+    const forkPastTheDepth = (): string => {
+        grow(400);
+        const fork = git(fx.work(), 'rev-parse', 'main');
+        git(fx.work(), 'switch', '-c', fx.branch());
+        fx.commitIn(fx.work(), 'TASK.md', 'task work\n', 'the task commit');
+        git(fx.work(), 'push', 'origin', fx.branch());
+        git(fx.work(), 'switch', 'main');
+        grow(120);
+        return fork;
+    };
+
+    it('deepens until a resumed task branch meets its base', () => {
+        const fork = forkPastTheDepth();
+        expect(fx.sync()).toMatchObject({ ok: true });
+        expect(git(fx.checkout(), 'merge-base', 'HEAD', 'origin/main')).toBe(fork);
+        expect(git(fx.checkout(), 'rev-parse', '--is-shallow-repository')).toBe('true');
+    });
+
+    it('rebases a shallow tree onto a base that moved past the clone depth', () => {
+        grow(120);
+        expect(fx.sync()).toMatchObject({ ok: true });
+        expect(git(fx.checkout(), 'rev-parse', '--is-shallow-repository')).toBe('true');
+        fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
+        grow(120);
+        expect(fx.sync()).toMatchObject({ ok: true, reason: null });
+        expect(git(fx.checkout(), 'log', '--format=%s')).toContain('the task commit');
+        expect(git(fx.checkout(), 'merge-base', 'HEAD', 'origin/main')).toBe(git(fx.work(), 'rev-parse', 'main'));
+    });
+
+    it('keeps the deepened history on a re-claim', () => {
+        forkPastTheDepth();
+        expect(fx.sync()).toMatchObject({ ok: true });
+        const deepened = git(fx.checkout(), 'rev-list', '--count', 'origin/main');
+        expect(fx.sync()).toMatchObject({ ok: true, reason: null });
+        expect(git(fx.checkout(), 'rev-list', '--count', 'origin/main')).toBe(deepened);
+    });
+
+    it('unshallows when deepening never finds a merge base', () => {
+        grow(4200);
+        git(fx.work(), 'switch', '--orphan', fx.branch());
+        fx.commitIn(fx.work(), 'TASK.md', 'task work\n', 'the orphan task commit');
+        git(fx.work(), 'push', 'origin', fx.branch());
+        git(fx.work(), 'switch', '-f', 'main');
+        expect(fx.sync()).toMatchObject({ ok: true });
+        expect(git(fx.checkout(), 'rev-parse', '--is-shallow-repository')).toBe('false');
+    });
 });

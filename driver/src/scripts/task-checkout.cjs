@@ -551,6 +551,39 @@ const fetchTracked = (freshClone) => {
     git(...withCredentials('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec)));
 };
 
+/** Whether HEAD and origin/<base> share a fetched commit; only git's exit 1 is "no". */
+/** @param {string} base */
+const meetsBase = (base) => {
+    try {
+        git('merge-base', 'HEAD', 'origin/' + base);
+        return true;
+    } catch (e) {
+        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
+        throw e;
+    }
+};
+
+const isShallow = () => git('rev-parse', '--is-shallow-repository') === 'true';
+
+/**
+ * A shallow tree whose HEAD and base meet nowhere in the fetched history (the base moved past the
+ * clone depth, or a resumed branch forked further back) is deepened DEEPEN_FIRST, then twice as much,
+ * DEEPEN_ROUNDS times, then unshallowed: the rebase, the merge-conflict probe, the PR summary and the
+ * git probe all need their merge base. The agent holds no token and cannot deepen it later.
+ */
+/** @param {string} base */
+const ensureMergeBase = (base) => {
+    const specs = [...new Set([base, branch])].filter((n) => hasRemoteRef(n)).map(trackingSpec);
+    let step = DEEPEN_FIRST;
+    for (let round = 0; round < DEEPEN_ROUNDS; round += 1, step *= 2) {
+        if (!isShallow() || meetsBase(base)) return;
+        git(...withCredentials('fetch', '--no-tags', '--deepen=' + step, 'origin', ...specs));
+    }
+    if (isShallow() && !meetsBase(base)) {
+        git(...withCredentials('fetch', '--no-tags', '--unshallow', 'origin', ...specs));
+    }
+};
+
 /** Rebases an existing tree onto the base, on the named branch it stands on (the task branch from its base or a detached HEAD); a conflicted tree is handed over. */
 /**
  * @param {string} base
@@ -572,6 +605,7 @@ const rebaseExisting = (base, hasBase) => {
             inwFetching('checkout', '-b', branch, hasRemoteRef(branch) ? 'origin/' + branch : 'origin/' + base);
         }
     }
+    ensureMergeBase(base);
     startedRebase = true;
     try {
         inwFetching('rebase', '--autostash', 'origin/' + base);
@@ -625,6 +659,7 @@ const createTree = () => {
     if (hasRemoteRef(branch)) inwFetching('checkout', '-b', branch, 'origin/' + branch);
     else if (hasBase) inwFetching('checkout', '-b', branch, 'origin/' + base);
     else startUnborn();
+    if (hasBase) ensureMergeBase(base);
     repo = final;
     wt = final;
     fs.renameSync(build, final);
