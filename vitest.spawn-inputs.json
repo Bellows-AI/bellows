@@ -542,6 +542,10 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts"
     ],
+    "driver/test/scripts-task-checkout-shallow.test.ts": [
+        "driver/src/scripts/task-checkout.cjs",
+        "driver/test/fixtures/git-worktree-support.ts"
+    ],
     "driver/test/scripts-task-checkout-unreadable.test.ts": [
         "driver/src/scripts/git-probe.cjs",
         "driver/src/scripts/task-checkout.cjs",
