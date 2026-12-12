@@ -47,7 +47,7 @@ describe('enrich.mjs reads the pull request through gh', () => {
                 'view',
                 'https://example.com/example-org/example-repo/pull/7',
                 '--json',
-                'state,mergedAt,mergedBy,commits,reviews',
+                'state,mergedAt,closedAt,mergedBy,commits,reviews',
             ],
             ['api', 'repos/example-org/example-repo/pulls/7/comments', '--paginate'],
         ]);
@@ -77,6 +77,15 @@ describe('enrich.mjs reads the pull request through gh', () => {
     it('a PR closed without merging is closed, not merged', () => {
         const out = lib.enrich(investigate(), runner(canned('view-closed.json')).run);
         expect(out.enrichment.pr).toMatchObject({ state: 'closed', mergedAt: null, mergedBy: null });
+    });
+
+    it('a closed PR carries its close time; a merged or open one has none', () => {
+        expect(lib.enrich(investigate(), runner(canned('view-closed.json')).run).enrichment.pr.closedAt).toBe(
+            '2030-01-01T15:00:00.000Z'
+        );
+        for (const f of ['view-merged-human.json', 'view-open.json']) {
+            expect(lib.enrich(investigate(), runner(canned(f)).run).enrichment.pr.closedAt).toBeNull();
+        }
     });
 
     it('commits carry the sha and the committed date, in time order', () => {

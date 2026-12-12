@@ -61,7 +61,7 @@ and 16 of 18 for input readiness).
 
 **Inputs per task:** every file in the bundle, `manifest.json` first. Read `../causes/README.md` (judge
 protocol), `../causes/taxonomy.v1.json`, `../causes/label.schema.v1.json`, `../dimensions/README.md`
-and `../dimensions/spec.v2.json` (discipline, inputReadiness, and the protocols acceptance-criteria,
+and `../dimensions/spec.v3.json` (discipline, inputReadiness, and the protocols acceptance-criteria,
 verification-quality, scope-adherence, test-first, spec-clarity, complexity-stratum, dimension-band).
 
 **Output 1, `t<N>.causes.json`:** a label document valid against `causes/label.schema.v1.json`; one
@@ -72,7 +72,7 @@ rejected as evidence pointers, so put quotes in the label's note.
 
 **Output 2, `t<N>.dims.json`:** the judgments document `node ../dimensions/score.mjs <evidence.json>
 <t<N>.dims.json>` reads, valid against `dims.schema.v1.json`; the values are the protocols' in
-`../dimensions/spec.v2.json#/protocols`:
+`../dimensions/spec.v3.json#/protocols`:
 
 ```
 { outcome:        { acceptanceMet: met | partly | not_met },
@@ -83,7 +83,7 @@ rejected as evidence pointers, so put quotes in the label's note.
 ```
 
 Any answer may be `"unmeasured"` with a reason under `reasons`; never `0` and never a guess. The
-scorer derives the discipline band from the three answers; `override` replaces it only with a band 1-4
+scorer derives goal met from `acceptanceMet` and the delivery state (met+merged is met; met but not merged is partly; closed unmerged is not_met) and the discipline band from the three answers; `override` replaces it only with a band 1-4
 and a rationale. `rationale` is at most 40 words. `checkDims(dims, spec, evidence)` verifies the
 reasons, the spec rule below and that `score()` accepts every answer.
 

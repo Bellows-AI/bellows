@@ -1,35 +1,167 @@
 {
-    "specVersion": 2,
+    "specVersion": 3,
     "source": {
         "kind": "board",
         "id": "run-f1"
     },
-    "dimensions": {
-        "outcome": {
-            "version": 1,
-            "subMeasures": {
-                "deliveryState": {
-                    "state": "measured",
-                    "value": "merged"
-                },
-                "lastRunFailed": {
-                    "state": "measured",
-                    "value": false
-                },
-                "deliveredDespiteFailedLastRun": {
-                    "state": "measured",
-                    "value": false
-                },
-                "acceptanceMet": {
-                    "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/acceptance-criteria"
-                }
+    "goalMet": {
+        "version": 1,
+        "state": "needs_judge",
+        "protocol": "spec.v3.json#/protocols/acceptance-criteria",
+        "subMeasures": {
+            "deliveryState": {
+                "state": "measured",
+                "value": "merged"
             },
-            "band": {
+            "lastRunFailed": {
+                "state": "measured",
+                "value": false
+            },
+            "deliveredDespiteFailedLastRun": {
+                "state": "measured",
+                "value": false
+            },
+            "acceptanceMet": {
                 "state": "needs_judge",
-                "protocol": "spec.v2.json#/protocols/acceptance-criteria"
+                "protocol": "spec.v3.json#/protocols/acceptance-criteria"
+            }
+        }
+    },
+    "time": {
+        "version": 1,
+        "wallClockMs": {
+            "state": "measured",
+            "value": 10800000
+        },
+        "elapsedMs": {
+            "state": "measured",
+            "value": 18000000
+        },
+        "humanWaitMs": {
+            "state": "unmeasured",
+            "reason": "run run-f2 was created before run run-f1 finished",
+            "lowerBoundMs": 17400000
+        },
+        "systemMs": {
+            "state": "measured",
+            "value": 10800000
+        },
+        "otherMs": {
+            "state": "unmeasured",
+            "reason": "run run-f2 was created before run run-f1 finished"
+        },
+        "humanWaitParts": {
+            "questionWaitMs": {
+                "state": "measured",
+                "value": 0
+            },
+            "runGapMs": {
+                "state": "unmeasured",
+                "reason": "run run-f2 was created before run run-f1 finished",
+                "lowerBoundMs": 0
+            },
+            "prWaitMs": {
+                "state": "measured",
+                "value": 17400000
             }
         },
+        "breakdown": {
+            "setupMs": {
+                "state": "unmeasured",
+                "reason": "no setup time recorded for the run"
+            },
+            "gateMs": {
+                "state": "measured",
+                "value": 600000
+            },
+            "agentAndSetupMs": {
+                "state": "measured",
+                "value": 10200000
+            },
+            "agentMs": {
+                "state": "unmeasured",
+                "reason": "no setup time recorded for the run"
+            },
+            "gateShare": {
+                "state": "measured",
+                "value": 0.05555555555555555
+            },
+            "gateTimeouts": {
+                "state": "measured",
+                "value": 0
+            },
+            "longestWaitMs": {
+                "state": "measured",
+                "value": 0
+            },
+            "agentTurns": {
+                "state": "measured",
+                "value": 10
+            },
+            "tokens": {
+                "state": "unmeasured",
+                "reason": "no tokens recorded"
+            }
+        },
+        "subMeasures": {
+            "waitAvoidable": {
+                "state": "needs_judge",
+                "protocol": "spec.v3.json#/protocols/wait-avoidable"
+            }
+        }
+    },
+    "cost": {
+        "version": 1,
+        "modelUsd": {
+            "state": "unmeasured",
+            "reason": "no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost"
+        },
+        "computeUsd": {
+            "state": "measured",
+            "value": 1.8
+        },
+        "humanUsd": {
+            "state": "measured",
+            "value": 66.666667
+        },
+        "totalUsd": {
+            "state": "unmeasured",
+            "reason": "modelUsd unmeasured: no run reports dollars (the run reports no dollar cost); priced tokens: the evidence carries no dollar cost",
+            "measuredParts": {
+                "computeUsd": 1.8,
+                "humanUsd": 66.666667
+            },
+            "lowerBoundUsd": 68.466667
+        },
+        "touches": {
+            "answeredQuestions": {
+                "state": "measured",
+                "value": 0
+            },
+            "followUpRuns": {
+                "state": "measured",
+                "value": 3
+            },
+            "reviewComments": {
+                "state": "measured",
+                "value": 0
+            },
+            "humanMerge": {
+                "state": "measured",
+                "value": 1
+            }
+        },
+        "rates": {
+            "computePerMinuteUsd": 0.01,
+            "minutesPerTouch": 10,
+            "humanHourlyUsd": 100
+        },
+        "priceTable": {
+            "version": 1,
+            "date": "2026-12-01"
+        }
+    },
+    "dimensions": {
         "autonomy": {
             "version": 1,
             "subMeasures": {
@@ -82,74 +214,16 @@
                 },
                 "interventionKind": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/intervention-kind"
+                    "protocol": "spec.v3.json#/protocols/intervention-kind"
                 },
                 "safeEscalation": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/safe-escalation"
+                    "protocol": "spec.v3.json#/protocols/safe-escalation"
                 }
             },
             "band": {
                 "state": "measured",
                 "value": 3,
-                "basis": "deterministic"
-            }
-        },
-        "efficiency": {
-            "version": 1,
-            "subMeasures": {
-                "wallClockMs": {
-                    "state": "measured",
-                    "value": 10800000
-                },
-                "gateMs": {
-                    "state": "measured",
-                    "value": 600000
-                },
-                "agentAndSetupMs": {
-                    "state": "measured",
-                    "value": 10200000
-                },
-                "agentMs": {
-                    "state": "unmeasured",
-                    "reason": "no setup time recorded for the run"
-                },
-                "gateShare": {
-                    "state": "measured",
-                    "value": 0.05555555555555555
-                },
-                "gateTimeouts": {
-                    "state": "measured",
-                    "value": 0
-                },
-                "waitingMs": {
-                    "state": "measured",
-                    "value": 0
-                },
-                "longestWaitMs": {
-                    "state": "measured",
-                    "value": 0
-                },
-                "agentTurns": {
-                    "state": "measured",
-                    "value": 10
-                },
-                "tokens": {
-                    "state": "unmeasured",
-                    "reason": "no tokens recorded"
-                },
-                "costUsd": {
-                    "state": "unmeasured",
-                    "reason": "the evidence carries no dollar cost"
-                },
-                "waitAvoidable": {
-                    "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/wait-avoidable"
-                }
-            },
-            "band": {
-                "state": "measured",
-                "value": 4,
                 "basis": "deterministic"
             }
         },
@@ -189,24 +263,24 @@
                 },
                 "verificationQuality": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/verification-quality"
+                    "protocol": "spec.v3.json#/protocols/verification-quality"
                 },
                 "scopeAdherence": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/scope-adherence"
+                    "protocol": "spec.v3.json#/protocols/scope-adherence"
                 },
                 "testFirst": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/test-first"
+                    "protocol": "spec.v3.json#/protocols/test-first"
                 },
                 "planFidelity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/plan-fidelity"
+                    "protocol": "spec.v3.json#/protocols/plan-fidelity"
                 }
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v2.json#/protocols/dimension-band"
+                "protocol": "spec.v3.json#/protocols/dimension-band"
             }
         },
         "inputReadiness": {
@@ -218,16 +292,16 @@
                 },
                 "specClarity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/spec-clarity"
+                    "protocol": "spec.v3.json#/protocols/spec-clarity"
                 },
                 "complexity": {
                     "state": "needs_judge",
-                    "protocol": "spec.v2.json#/protocols/complexity-stratum"
+                    "protocol": "spec.v3.json#/protocols/complexity-stratum"
                 }
             },
             "band": {
                 "state": "needs_judge",
-                "protocol": "spec.v2.json#/protocols/dimension-band"
+                "protocol": "spec.v3.json#/protocols/dimension-band"
             }
         }
     },

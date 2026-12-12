@@ -18,13 +18,13 @@ directory → `report.mjs`. Deterministic: no clock, no network, stable order. E
 | Wilson interval, seeded bootstrap | `report.mjs` `wilson`, `bootstrap` | same |
 | Cohort accounting, exclusions, strata, small n | `report.mjs` `buildReport` | same |
 | Autonomy horizon per human-time bucket | `report.mjs` `autonomyHorizon` | same |
-| Variants: delivery rate, USD per delivered, Pareto | `report.mjs` `variantRows`; `../cost/prices.v1.json` | same |
+| Variants per complexity stratum: goal-met rate, median and p90 system time and total USD, Pareto | `report.mjs` `variantStrata`, `variantRows`; `../dimensions/primary.mjs`; `../cost/prices.v1.json` | same |
 | Expected report, fixtures | `core/test/fixtures/cohort/` | same |
 
 ## Manifest
 
 `{window:{by:"finish"|"start",from,to}, strata:["complexity"], minN, rubricVersion, tasks:{<id>:{complexity,
-executor, kind, humanTime, archived, notDeliveredByDesign, rubricVersion}}}`. `<id>` is `source.id`, or the file name
+acceptanceMet, executor, kind, humanTime, archived, notDeliveredByDesign, rubricVersion}}}`. `acceptanceMet` (`met`, `partly`, `not_met`, `unmeasured`) is the judge's answer; without it a task's goal met is `needs_judge`. `<id>` is `source.id`, or the file name
 without `.json` when null (local). The evidence document carries none of these, so the manifest does.
 
 ## Invariants
@@ -40,5 +40,5 @@ without `.json` when null (local). The evidence document carries none of these, 
 - Intervals: Wilson (z 1.96) for rates; percentile bootstrap, seed and resamples fixed in `metrics.v1.json`, for means, medians, ratios.
 - An estimate with n below the minimum (default 5) is withheld (`n_below_min`) and its stratum flagged `smallN`.
 - Autonomy horizon: the largest `humanTime` bucket (`<15m`, `15-60m`, `1-4h`, `>4h`, the `complexity-stratum` answer, in the manifest) whose autonomous delivery rate is at least 50%. A bucket with n below the minimum has no rate and is reported "cohort too small"; a task with no bucket is counted, never placed. No sized bucket reaching 50% gives no horizon.
-- `--by` groups in-scope tasks by `variant.<key>` of the evidence; a missing field is the variant `unknown`, not dropped. Per variant: delivery rate, USD per delivered task (unmeasured with a labelled `usdLowerBoundPerDelivered` when any in-scope task is unpriced, whatever its delivery), Pareto membership (no other variant is at least as good on both and better on one). Variants are never ranked or summed; one that is withheld or has any unpriced task gets no verdict. The report states the price table version and date, and the versions its documents were priced with.
+- `--by` groups in-scope tasks by `variant.<key>` of the evidence; a missing field is the variant `unknown`, not dropped. Variants are compared only within one complexity stratum (`manifest.tasks[].complexity`, else `unassigned`): each stratum has its own rows and front. Per variant: the goal-met rate (`met` over the tasks with a goal-met value, `partly` and `not_met` counted apart; `needs_judge` and unmeasured left out and counted), median and nearest-rank p90 of `systemMs` and `totalUsd` (`../dimensions/primary.mjs`, the same as `score.mjs`), and Pareto membership on the medians of `systemMs` and `totalUsd` over its goal-met tasks that have both (no other variant is at least as low on both and lower on one). An unmeasured value is left out of a median and counted in `unmeasured`, never 0; a task with no `totalUsd` because a part is unmeasured stays out of the dollar median. An estimate below the minimum n is withheld. Variants are never ranked or summed; one with fewer than the minimum goal-met tasks gets no Pareto verdict. The report states the price table version and date, the rates (a baseline) and the versions its documents were priced with.
 - The report names no person, author or task.

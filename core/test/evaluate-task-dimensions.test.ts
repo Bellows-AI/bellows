@@ -5,9 +5,10 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 
 /**
- * The evaluate-task dimensions: one evidence document in, a vector of five (outcome, autonomy,
- * efficiency, discipline, input readiness) out, never a total. Deterministic sub-measures are
- * computed; semantic ones are `needs_judge`; an unmeasured input is `unmeasured`, never 0.
+ * The evaluate-task measures: one evidence document in, three primary measures (goal met, system
+ * time, cost in dollars) and three diagnostics (autonomy, discipline, input readiness) out, never a
+ * total of the diagnostics. Deterministic sub-measures are computed; semantic ones are
+ * `needs_judge`; an unmeasured input is `unmeasured`, never 0.
  */
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
@@ -22,6 +23,9 @@ type Dimension = { version: number; subMeasures: Record<string, Measure>; band: 
 type Scored = {
     specVersion: number;
     source: { kind: string; id: string };
+    goalMet: Measure & { subMeasures: Record<string, Measure> };
+    time: Record<string, any>;
+    cost: Record<string, any>;
     dimensions: Record<string, Dimension>;
     v1: Record<string, Measure>;
 };
@@ -29,11 +33,12 @@ type Report = Record<string, Record<string, unknown>>;
 
 type Cli = { code: number; stdout: string; stderr: string };
 const { score, main: scoreMain } = (await import(new URL('score.mjs', `file://${DIR}/`).href)) as {
-    score: (doc: unknown, judgments?: unknown) => Scored;
+    score: (doc: unknown, judgments?: unknown, prices?: unknown) => Scored;
     main: (argv: string[]) => Cli;
 };
-const { main: extractMain } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
+const { main: extractMain, extractBoard } = (await import(new URL('extract.mjs', `file://${EVIDENCE_DIR}/`).href)) as {
     main: (argv: string[]) => Cli;
+    extractBoard: (input: any) => { delivery: Record<string, unknown>; runs: unknown[] };
 };
 const { validate, main: validateMain } = (await import(new URL('validate.mjs', `file://${DIR}/`).href)) as {
     validate: (
@@ -59,16 +64,27 @@ const labels = () =>
     readdirSync(join(FIXTURES, 'labels'))
         .sort()
         .map((f) => json(join(FIXTURES, 'labels', f)));
-const DIMENSIONS = ['outcome', 'autonomy', 'efficiency', 'discipline', 'inputReadiness'];
+const DIMENSIONS = ['autonomy', 'discipline', 'inputReadiness'];
+const PRIMARY = ['goalMet', 'time', 'cost'];
 const MIN = 60000;
 /** inputReadiness changed its complexity scale (S/M/L/XL to human-time buckets), so it and the spec are v2. */
 const SCALE_CHANGED_VERSION = 2;
+/** The primary measures replaced the outcome and efficiency bands, so the spec is v3. */
+const SPEC_VERSION = 3;
 
 describe('evaluate-task dimensions: spec', () => {
-    const spec = json(join(DIR, 'spec.v2.json'));
+    const spec = json(join(DIR, 'spec.v3.json'));
 
-    it('defines exactly the five dimensions, each versioned, with a missingness rule and no total', () => {
-        expect(spec.version).toBe(2);
+    it('defines the three primary measures, each with a missingness rule, and three diagnostic dimensions', () => {
+        expect(Object.keys(spec.primary)).toEqual(PRIMARY);
+        for (const p of Object.values<{ version: number; missingness: string; summary: string }>(spec.primary)) {
+            expect(p.version).toBe(1);
+            expect(p.missingness).toMatch(/never 0/);
+            expect(p.summary).not.toBe('');
+        }
+        expect(spec.dimensions.autonomy.summary).toBeDefined();
+        expect(spec.diagnostics).toMatch(/explain time and cost/);
+        expect(spec.version).toBe(SPEC_VERSION);
         expect(Object.keys(spec.dimensions)).toEqual(DIMENSIONS);
         for (const d of Object.values<{
             name: string;
@@ -104,7 +120,7 @@ describe('evaluate-task dimensions: spec', () => {
     });
 
     it('ships only the current spec version: the retired v1 file is gone', () => {
-        expect(readdirSync(DIR).filter((f) => f.startsWith('spec.'))).toEqual(['spec.v2.json']);
+        expect(readdirSync(DIR).filter((f) => f.startsWith('spec.'))).toEqual(['spec.v3.json']);
     });
 
     it('the complexity protocol answers with an estimated human-time bucket', () => {
@@ -114,7 +130,9 @@ describe('evaluate-task dimensions: spec', () => {
     });
 
     it('maps the dimensions to the v1 rubric terms', () => {
-        const terms = DIMENSIONS.flatMap((n) => spec.dimensions[n].v1).join(' ');
+        const terms = [...DIMENSIONS.map((n) => spec.dimensions[n]), ...PRIMARY.map((n) => spec.primary[n])]
+            .flatMap((d: { v1: string[] }) => d.v1)
+            .join(' ');
         for (const t of ['B1', 'B2', 'B3', 'B4', 'result gate']) expect(terms).toContain(t);
     });
 });
@@ -132,13 +150,14 @@ describe('evaluate-task dimensions: score', () => {
         expect(scored(name)).toEqual(json(join(FIXTURES, `${name}.expected.json`)));
     });
 
-    it('prints a vector of five with no total, score or rank', () => {
+    it('prints goal met, time and cost first, then three diagnostics with no total, score or rank', () => {
         for (const n of NAMES) {
             const out = scored(n);
+            expect(Object.keys(out).slice(0, 5)).toEqual(['specVersion', 'source', ...PRIMARY]);
             expect(Object.keys(out.dimensions)).toEqual(DIMENSIONS);
             const text = JSON.stringify(out);
             expect(text).not.toMatch(/"(total|composite|rank|overall)"/i);
-            expect(out.specVersion).toBe(2);
+            expect(out.specVersion).toBe(SPEC_VERSION);
             for (const d of DIMENSIONS)
                 expect(out.dimensions[d]?.version).toBe(d === 'inputReadiness' ? SCALE_CHANGED_VERSION : 1);
         }
@@ -149,19 +168,19 @@ describe('evaluate-task dimensions: score', () => {
     });
 
     it('a merged PR after a failed last run is delivered despite the failure', () => {
-        const o = scored('merged-despite-failed-last-run').dimensions.outcome;
+        const o = scored('merged-despite-failed-last-run').goalMet;
         expect(o?.subMeasures.deliveryState).toEqual({ state: 'measured', value: 'merged' });
         expect(o?.subMeasures.lastRunFailed).toEqual({ state: 'measured', value: true });
         expect(o?.subMeasures.deliveredDespiteFailedLastRun).toEqual({ state: 'measured', value: true });
-        expect(o?.band).toMatchObject({ state: 'needs_judge' });
+        expect(o).toMatchObject({ state: 'needs_judge' });
     });
 
-    it('gate time is not charged to agent efficiency', () => {
-        const e = scored('gate-heavy-infra-rerun').dimensions.efficiency;
-        expect(e?.subMeasures.gateMs).toEqual({ state: 'measured', value: 175 * MIN });
-        expect(e?.subMeasures.agentAndSetupMs).toEqual({ state: 'measured', value: 25 * MIN });
-        expect(e?.subMeasures.gateShare?.value).toBeCloseTo(175 / 200, 5);
-        expect(e?.band).toMatchObject({ state: 'measured', value: 1 });
+    it('gate time is not charged to the agent in the time breakdown', () => {
+        const t = scored('gate-heavy-infra-rerun').time;
+        expect(t.breakdown.gateMs).toEqual({ state: 'measured', value: 175 * MIN });
+        expect(t.breakdown.agentAndSetupMs).toEqual({ state: 'measured', value: 25 * MIN });
+        expect(t.breakdown.gateShare?.value).toBeCloseTo(175 / 200, 5);
+        expect(t).not.toHaveProperty('band');
     });
 
     it('a gate retry with no new commit is not autonomy rework, and neither is an infrastructure rerun', () => {
@@ -198,13 +217,12 @@ describe('evaluate-task dimensions: score', () => {
         expect(a?.subMeasures.humanTouchMs?.state).toBe('unmeasured');
     });
 
-    it('a long wait on an optional question shows up in efficiency as waiting, not as agent time', () => {
-        const e = scored('long-optional-wait').dimensions.efficiency;
-        expect(e?.subMeasures.waitingMs).toEqual({ state: 'measured', value: 745 * MIN });
-        expect(e?.subMeasures.longestWaitMs).toEqual({ state: 'measured', value: 745 * MIN });
-        expect(e?.subMeasures.agentAndSetupMs).toEqual({ state: 'measured', value: 34 * MIN });
-        expect(e?.subMeasures.waitAvoidable).toMatchObject({ state: 'needs_judge' });
-        expect(e?.band).toMatchObject({ value: 2 });
+    it('a long wait on an optional question is human wait, not agent time', () => {
+        const t = scored('long-optional-wait').time;
+        expect(t.humanWaitParts.questionWaitMs).toEqual({ state: 'measured', value: 745 * MIN });
+        expect(t.breakdown.longestWaitMs).toEqual({ state: 'measured', value: 745 * MIN });
+        expect(t.breakdown.agentAndSetupMs).toEqual({ state: 'measured', value: 34 * MIN });
+        expect(t.subMeasures.waitAvoidable).toMatchObject({ state: 'needs_judge' });
     });
 
     it('a pending question leaves waiting unmeasured with its measured part as a lower bound', () => {
@@ -219,34 +237,33 @@ describe('evaluate-task dimensions: score', () => {
             waitMs: { state: 'unmeasured', reason: 'pending' },
             evidence: ['run:run-d1/question:q-2#1'],
         });
-        const w = score(doc).dimensions.efficiency?.subMeasures.waitingMs;
+        const w = score(doc).time.humanWaitParts.questionWaitMs;
         expect(w?.state).toBe('unmeasured');
         expect(w?.lowerBoundMs).toBe(745 * MIN);
     });
 
-    it('a local session with gate time unmeasured leaves gate, agent time and the efficiency band unmeasured', () => {
-        const e = scored('local-session-gate-unmeasured').dimensions.efficiency;
-        expect(e?.subMeasures.gateMs?.state).toBe('unmeasured');
-        expect(e?.subMeasures.agentAndSetupMs?.state).toBe('unmeasured');
-        expect(e?.subMeasures.gateShare?.state).toBe('unmeasured');
-        expect(e?.band.state).toBe('unmeasured');
-        expect(e?.subMeasures.tokens).toMatchObject({ state: 'measured', value: { allTokens: 6050 } });
-        expect(e?.subMeasures.costUsd?.state).toBe('unmeasured');
+    it('a local session with gate time unmeasured leaves gate and agent time unmeasured, and never blocks system time', () => {
+        const t = scored('local-session-gate-unmeasured').time;
+        expect(t.breakdown.gateMs?.state).toBe('unmeasured');
+        expect(t.breakdown.agentAndSetupMs?.state).toBe('unmeasured');
+        expect(t.breakdown.gateShare?.state).toBe('unmeasured');
+        expect(t.breakdown.tokens).toMatchObject({ state: 'measured', value: { allTokens: 6050 } });
+        expect(scored('local-session-gate-unmeasured').cost.modelUsd.state).toBe('unmeasured');
         expect(scored('local-session-gate-unmeasured').dimensions.discipline?.subMeasures.gatesRan?.state).toBe(
             'unmeasured'
         );
     });
 
     it('a gate that timed out with no stamps keeps a lower bound and never a made-up duration', () => {
-        const e = scored('gate-retry-no-commit').dimensions.efficiency;
-        expect(e?.subMeasures.gateMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 1800000 + 40 * MIN });
-        expect(e?.subMeasures.gateTimeouts).toEqual({ state: 'measured', value: 1 });
+        const e = scored('gate-retry-no-commit').time.breakdown;
+        expect(e.gateMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 1800000 + 40 * MIN });
+        expect(e.gateTimeouts).toEqual({ state: 'measured', value: 1 });
     });
 
-    it('delivery with no pull request state leaves the outcome unmeasured, never not-delivered', () => {
-        const o = scored('unmerged-no-pr-state').dimensions.outcome;
-        expect(o?.subMeasures.deliveryState?.state).toBe('unmeasured');
-        expect(o?.band.state).toBe('unmeasured');
+    it('delivery with no pull request state leaves goal met unmeasured, never not_met', () => {
+        const o = scored('unmerged-no-pr-state').goalMet;
+        expect(o.subMeasures.deliveryState?.state).toBe('unmeasured');
+        expect(o.state).toBe('unmeasured');
     });
 
     it('discipline, input readiness and their semantic parts wait for a judge with a protocol', () => {
@@ -259,7 +276,7 @@ describe('evaluate-task dimensions: score', () => {
             ['inputReadiness', 'complexity'],
         ] as const) {
             expect(out[d]?.subMeasures[m]).toMatchObject({ state: 'needs_judge' });
-            expect(out[d]?.subMeasures[m]?.protocol).toMatch(/^spec\.v2\.json#\/protocols\//);
+            expect(out[d]?.subMeasures[m]?.protocol).toMatch(/^spec\.v3\.json#\/protocols\//);
         }
         expect(out.inputReadiness?.subMeasures.planningMs?.state).toBe('unmeasured');
         expect(out.discipline?.band).toMatchObject({ state: 'needs_judge' });
@@ -321,7 +338,7 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
     });
 
     it('lists the eight signals in the spec, each with evidence fields, as context that moves no band', () => {
-        const spec = json(join(DIR, 'spec.v2.json'));
+        const spec = json(join(DIR, 'spec.v3.json'));
         const signals = {
             autonomy: ['interruptRate', 'stopReasons', 'longestUnattendedMs'],
             discipline: [
@@ -461,7 +478,7 @@ describe('evaluate-task dimensions: autonomy and discipline signals', () => {
     it('planFidelity waits for the plan-fidelity judge', () => {
         expect(sub(base(), 'discipline', 'planFidelity')).toEqual({
             state: 'needs_judge',
-            protocol: 'spec.v2.json#/protocols/plan-fidelity',
+            protocol: 'spec.v3.json#/protocols/plan-fidelity',
         });
     });
 
@@ -634,26 +651,13 @@ describe('evaluate-task dimensions: validate against labels', () => {
         const report = validate(outputs(), labels());
         expect(report.unmatchedOutputs).toEqual([]);
         expect(report.unmatchedLabels).toEqual([]);
-        expect(report.dimensions.outcome).toMatchObject({
-            tasks: 8,
-            compared: 0,
-            outputNeedsJudge: 6,
-            outputUnmeasured: 2,
-        });
+        expect(Object.keys(report.dimensions)).toEqual(DIMENSIONS);
         expect(report.dimensions.autonomy).toMatchObject({
             compared: 8,
             exact: 6,
             adjacent: 8,
             exactRate: 0.75,
             adjacentRate: 1,
-        });
-        expect(report.dimensions.efficiency).toMatchObject({
-            compared: 5,
-            exact: 4,
-            adjacent: 5,
-            outputUnmeasured: 3,
-            labelUnmeasured: 2,
-            bothUnmeasured: 2,
         });
     });
 
@@ -707,7 +711,7 @@ describe('evaluate-task dimensions: CLI', () => {
     });
 });
 
-describe('evaluate-task dimensions: outcome scores acceptance', () => {
+describe('evaluate-task goal met: a gate from acceptance and delivery', () => {
     const base = evidence('healthy-clarification');
     const withDelivery = (prState: string, lastStatus = 'succeeded') => {
         const doc = structuredClone(base);
@@ -715,70 +719,82 @@ describe('evaluate-task dimensions: outcome scores acceptance', () => {
         doc.runs[doc.runs.length - 1].status = lastStatus;
         return doc;
     };
-    const outcomeOf = (doc: unknown, acceptanceMet?: string) =>
-        score(doc, acceptanceMet === undefined ? {} : { outcome: { acceptanceMet } }).dimensions.outcome as Dimension;
+    const goalOf = (doc: unknown, acceptanceMet?: string) =>
+        score(doc, acceptanceMet === undefined ? {} : { outcome: { acceptanceMet } }).goalMet;
 
     it.each([
-        ['met', 'merged', 1],
-        ['met', 'open', 2],
-        ['partly', 'merged', 2],
-        ['partly', 'open', 3],
-        ['not_met', 'merged', 3],
-        ['not_met', 'open', 4],
-        ['met', 'closed', 4],
-        ['partly', 'closed', 4],
-        ['not_met', 'closed', 4],
-        ['met', 'none', 2],
-        ['not_met', 'none', 4],
-    ])('acceptance %s with delivery %s is band %i', (acceptance, delivery, band) => {
-        expect(outcomeOf(withDelivery(delivery), acceptance).band).toEqual({
+        ['met', 'merged', 'met'],
+        ['met', 'open', 'partly'],
+        ['met', 'none', 'partly'],
+        ['partly', 'merged', 'partly'],
+        ['partly', 'open', 'partly'],
+        ['not_met', 'merged', 'not_met'],
+        ['not_met', 'open', 'not_met'],
+        ['met', 'closed', 'not_met'],
+        ['partly', 'closed', 'not_met'],
+        ['not_met', 'closed', 'not_met'],
+    ])('acceptance %s with delivery %s is goal %s', (acceptance, delivery, goal) => {
+        expect(goalOf(withDelivery(delivery), acceptance)).toMatchObject({
             state: 'measured',
-            value: band,
+            value: goal,
             basis: 'deterministic',
         });
     });
 
     it('writes the table in the spec, matching what the scorer computes', () => {
-        const spec = json(join(DIR, 'spec.v2.json'));
-        expect(spec.dimensions.outcome.bandTable).toEqual({
-            met: { merged: 1, open: 2, closed: 4 },
-            partly: { merged: 2, open: 3, closed: 4 },
-            not_met: { merged: 3, open: 4, closed: 4 },
+        const spec = json(join(DIR, 'spec.v3.json'));
+        expect(spec.primary.goalMet.table).toEqual({
+            met: { merged: 'met', open: 'partly', closed: 'not_met' },
+            partly: { merged: 'partly', open: 'partly', closed: 'not_met' },
+            not_met: { merged: 'not_met', open: 'not_met', closed: 'not_met' },
         });
+        expect(spec.primary.goalMet.values).toEqual(['met', 'partly', 'not_met']);
     });
 
-    it('without a judged acceptanceMet the band is needs_judge, whatever the merge state', () => {
+    it('has no 1-4 band: goal met is a gate value', () => {
+        const out = goalOf(withDelivery('merged'), 'met');
+        expect(out).not.toHaveProperty('band');
+        expect(scored('healthy-clarification').dimensions).not.toHaveProperty('outcome');
+    });
+
+    it('without a judged acceptanceMet goal met is needs_judge, whatever the merge state', () => {
         for (const state of ['merged', 'open', 'closed']) {
-            const o = outcomeOf(withDelivery(state));
-            expect(o.band).toEqual({ state: 'needs_judge', protocol: 'spec.v2.json#/protocols/acceptance-criteria' });
+            const o = goalOf(withDelivery(state));
+            expect(o).toMatchObject({ state: 'needs_judge', protocol: 'spec.v3.json#/protocols/acceptance-criteria' });
             expect(o.subMeasures.acceptanceMet?.state).toBe('needs_judge');
         }
     });
 
-    it('an unmeasured acceptanceMet leaves the band unmeasured, never a guess from merge state', () => {
+    it('an unmeasured acceptanceMet leaves goal met unmeasured, never a guess from merge state', () => {
         for (const answer of ['unmeasured', 'unmet']) {
-            const o = outcomeOf(withDelivery('merged'), answer);
+            const o = goalOf(withDelivery('merged'), answer);
             expect(o.subMeasures.acceptanceMet?.state).toBe('unmeasured');
-            expect(o.band.state).toBe('unmeasured');
+            expect(o.state).toBe('unmeasured');
         }
     });
 
-    it('unmeasured delivery leaves the band unmeasured even with a judged acceptanceMet', () => {
-        expect(outcomeOf(evidence('unmerged-no-pr-state'), 'met').band.state).toBe('unmeasured');
+    it('unmeasured delivery leaves goal met unmeasured even with a judged acceptanceMet', () => {
+        expect(goalOf(evidence('unmerged-no-pr-state'), 'met').state).toBe('unmeasured');
     });
 
-    it('a failed last run no longer lowers the band; it stays a sub-measure', () => {
-        const ok = outcomeOf(withDelivery('merged'), 'met');
-        const failed = outcomeOf(withDelivery('merged', 'failed'), 'met');
-        expect(failed.band).toEqual(ok.band);
-        expect(failed.band).toMatchObject({ value: 1 });
+    it('a published PR with no recorded state is unmeasured', () => {
+        const doc = structuredClone(base);
+        doc.delivery.prState = { state: 'unmeasured', reason: 'no state' };
+        expect(goalOf(doc, 'met').state).toBe('unmeasured');
+    });
+
+    it('a failed last run does not move goal met; it stays a sub-measure', () => {
+        const ok = goalOf(withDelivery('merged'), 'met');
+        const failed = goalOf(withDelivery('merged', 'failed'), 'met');
+        expect(failed).toMatchObject({ state: 'measured', value: 'met' });
+        expect(failed.value).toBe(ok.value);
         expect(failed.subMeasures.lastRunFailed).toEqual({ state: 'measured', value: true });
         expect(failed.subMeasures.deliveredDespiteFailedLastRun).toEqual({ state: 'measured', value: true });
         expect(failed.subMeasures.deliveryState).toEqual({ state: 'measured', value: 'merged' });
     });
 
     it('records the judged acceptanceMet as a judge-basis sub-measure', () => {
-        expect(outcomeOf(withDelivery('merged'), 'partly').subMeasures.acceptanceMet).toEqual({
+        expect(goalOf(withDelivery('merged'), 'partly').subMeasures.acceptanceMet).toEqual({
             state: 'measured',
             value: 'partly',
             basis: 'judge',
@@ -896,18 +912,18 @@ describe('evaluate-task dimensions: validator rules', () => {
         expect(violations(out)).toEqual([]);
     });
 
-    it('rejects an outcome band that is not the acceptanceMet and delivery band, or has no judged acceptanceMet', () => {
+    it('rejects a goal met that is not the acceptanceMet and delivery value, or has no judged acceptanceMet', () => {
         const out = judged({ outcome: { acceptanceMet: 'met' } });
-        out.dimensions.outcome!.band = { state: 'measured', value: 2, basis: 'deterministic' } as Measure;
+        out.goalMet.value = 'partly';
         expect(violations(out)).toEqual([
-            { task: doc.source.id, dimension: 'outcome', reason: expect.stringMatching(/not the acceptanceMet met/) },
+            { task: doc.source.id, dimension: 'goalMet', reason: expect.stringMatching(/not the acceptanceMet met/) },
         ]);
         const guess = judged({});
-        guess.dimensions.outcome!.band = { state: 'measured', value: 1, basis: 'deterministic' } as Measure;
+        Object.assign(guess.goalMet, { state: 'measured', value: 'met' });
         expect(violations(guess)).toEqual([
             {
                 task: doc.source.id,
-                dimension: 'outcome',
+                dimension: 'goalMet',
                 reason: expect.stringMatching(/without a judged acceptanceMet/),
             },
         ]);
@@ -920,14 +936,14 @@ describe('evaluate-task dimensions: validator rules', () => {
         ]);
         expect(run.code).toBe(0);
         const out = JSON.parse(run.stdout) as Scored;
-        expect(out.dimensions.outcome?.band).toMatchObject({ state: 'measured', value: 2 });
+        expect(out.goalMet).toMatchObject({ state: 'measured', value: 'partly' });
         expect(out.dimensions.discipline?.band).toMatchObject({ state: 'measured', value: 2, suggestedBand: 2 });
         expect(scoreMain(['a', 'b', 'c'])).toMatchObject({ code: 2, stderr: expect.stringContaining('usage') });
     });
 });
 
 describe('evaluate-task dimensions: a spec the judge cannot see', () => {
-    const spec = json(join(DIR, 'spec.v2.json'));
+    const spec = json(join(DIR, 'spec.v3.json'));
 
     it('makes spec clarity and the input-readiness band unmeasured, never vague', () => {
         const clarity: string = spec.protocols['spec-clarity'].answer;
@@ -945,5 +961,543 @@ describe('evaluate-task dimensions: a spec the judge cannot see', () => {
     it('does the same for acceptance, which is unmeasured and never not_met', () => {
         expect(spec.protocols['acceptance-criteria'].answer).toMatch(/unmeasured when the judge cannot see the spec/);
         expect(spec.protocols['acceptance-criteria'].answer).toMatch(/never not_met/);
+    });
+});
+
+describe('evaluate-task evidence: a run carries the dollars it reports', () => {
+    const board = () => json(join(EVIDENCE_FIXTURES, 'board-delivered-after-failed-run.json'));
+
+    it('runs[].costUsd is measured from runtime.costUsd when a number, unmeasured when null or absent', () => {
+        const input = board();
+        const thread = (input.data ?? input).thread;
+        thread[0].runtime = { costUsd: 1.5 };
+        thread[1].runtime = { costUsd: null };
+        const costOf = (id: string) =>
+            (extractBoard(input).runs as { id: string; costUsd: unknown }[]).find((r) => r.id === id)?.costUsd;
+        expect(costOf(thread[0].id)).toEqual({ state: 'measured', value: 1.5 });
+        expect(costOf(thread[1].id)).toMatchObject({ state: 'unmeasured', reason: expect.any(String) });
+        delete thread[1].runtime;
+        expect(costOf(thread[1].id)).toMatchObject({ state: 'unmeasured' });
+    });
+});
+
+describe('evaluate-task evidence: a closed pull request carries its close time', () => {
+    const board = () => json(join(EVIDENCE_FIXTURES, 'board-delivered-after-failed-run.json'));
+
+    it('delivery.closedAt is measured from enrichment.pr.closedAt, and absent without one', () => {
+        const withClose = {
+            ...board(),
+            enrichment: {
+                pr: {
+                    state: 'closed',
+                    mergedAt: null,
+                    closedAt: '2030-01-02T00:00:00.000Z',
+                    mergedBy: null,
+                    reviewComments: [],
+                },
+            },
+        };
+        expect(extractBoard(withClose).delivery.closedAt).toEqual({
+            state: 'measured',
+            value: '2030-01-02T00:00:00.000Z',
+        });
+        const without = {
+            ...board(),
+            enrichment: { pr: { state: 'closed', mergedAt: null, mergedBy: null, reviewComments: [] } },
+        };
+        expect(extractBoard(without).delivery).not.toHaveProperty('closedAt');
+    });
+});
+
+describe('evaluate-task time: system time is the banked run time; human wait and elapsed time sit beside it', () => {
+    type Doc = ReturnType<typeof evidence>;
+    const m = (value: unknown) => ({ state: 'measured', value });
+    const u = (reason = 'not recorded') => ({ state: 'unmeasured', reason });
+    const at = (hh: number, mm = 0) =>
+        `2030-05-01T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00.000Z`;
+    const prices = json(join(DIR, '..', 'cost', 'prices.v1.json'));
+
+    /** One 60 minute run, no question, a PR merged by automation the minute the run ends: nothing waited on a person. */
+    const plain = (): Doc => {
+        const doc = structuredClone(evidence('healthy-clarification'));
+        const run = {
+            ...doc.runs[0],
+            createdAt: m(at(8)),
+            startedAt: m(at(8)),
+            finishedAt: m(at(9)),
+            wallClockMs: m(60 * MIN),
+            setupMs: m(5 * MIN),
+        };
+        doc.runs = [run];
+        doc.questions = [];
+        doc.events = [];
+        doc.cost.wallClockMs = m(60 * MIN);
+        doc.cost.setupMs = m(5 * MIN);
+        doc.cost.gateMs = m(4 * MIN);
+        doc.delivery.prState = m('merged');
+        doc.delivery.mergedAt = m(at(9));
+        doc.delivery.mergedBy = m('automation');
+        return doc;
+    };
+    const secondRun = (doc: Doc, kind = 'follow_up', actor = 'human', createdAt = at(9, 30)) => {
+        doc.runs.push({
+            ...doc.runs[0],
+            id: 'run-2',
+            index: 1,
+            kind,
+            actor,
+            createdAt: m(createdAt),
+            startedAt: m(createdAt),
+            finishedAt: m(at(10, 30)),
+        });
+        doc.cost.wallClockMs = m(120 * MIN);
+        doc.delivery.mergedAt = m(at(10, 30));
+    };
+    const question = (doc: Doc, waitMs: unknown, answeredBy: unknown = m('human')) =>
+        doc.questions.push({
+            id: 'q-x',
+            run: doc.runs[0].id,
+            askedAt: at(8, 10),
+            answeredAt: m(at(8, 20)),
+            answeredBy,
+            answeredByBasis: 'recorded',
+            waitMs,
+            evidence: ['run:x/question:q-x#0'],
+        });
+    const t = (doc: Doc) => score(doc).time;
+
+    const withRuns = (doc: Doc, runs: { from: [number, number]; to: [number, number]; wallMin: number }[]) => {
+        const base = doc.runs[0];
+        doc.runs = runs.map((r, i) => ({
+            ...base,
+            id: `run-${i + 1}`,
+            index: i,
+            kind: i === 0 ? 'first' : 'follow_up',
+            actor: i === 0 ? 'automation' : 'human',
+            createdAt: m(at(...r.from)),
+            startedAt: m(at(...r.from)),
+            finishedAt: m(at(...r.to)),
+            wallClockMs: m(r.wallMin * MIN),
+        }));
+        doc.cost.wallClockMs = m(runs.reduce((t, r) => t + r.wallMin, 0) * MIN);
+    };
+
+    it('with nothing waited on a person, system time is the wall clock and elapsed time is the same', () => {
+        expect(t(plain())).toMatchObject({
+            wallClockMs: m(60 * MIN),
+            humanWaitMs: m(0),
+            systemMs: m(60 * MIN),
+            elapsedMs: m(60 * MIN),
+            otherMs: m(0),
+        });
+    });
+
+    it('system time is the banked wall clock: a question wait is outside it, so it is shown as human wait and not subtracted', () => {
+        const doc = plain();
+        // the run stayed open 60 minutes, 10 of them waiting for an answer, which the banked clock leaves out
+        doc.cost.wallClockMs = m(50 * MIN);
+        doc.runs[0].wallClockMs = m(50 * MIN);
+        question(doc, m(10 * MIN));
+        expect(t(doc)).toMatchObject({
+            humanWaitMs: m(10 * MIN),
+            systemMs: m(50 * MIN),
+            elapsedMs: m(60 * MIN),
+            otherMs: m(0),
+        });
+        expect(t(doc).humanWaitParts.questionWaitMs).toEqual(m(10 * MIN));
+    });
+
+    it('a real shape: one run with a banked wall clock and a PR merged 44 minutes after it finished', () => {
+        const doc = plain();
+        withRuns(doc, [{ from: [8, 0], to: [8, 52], wallMin: 52 }]);
+        doc.delivery.mergedAt = m(at(9, 36));
+        expect(t(doc)).toMatchObject({
+            systemMs: m(52 * MIN),
+            humanWaitMs: m(44 * MIN),
+            elapsedMs: m(96 * MIN),
+            otherMs: m(0),
+        });
+        expect(t(doc).humanWaitParts.prWaitMs).toEqual(m(44 * MIN));
+    });
+
+    it('a real shape: two runs with a gap between them, system time is both runs and the gap is human wait', () => {
+        const doc = plain();
+        withRuns(doc, [
+            { from: [8, 0], to: [8, 40], wallMin: 40 },
+            { from: [9, 10], to: [9, 40], wallMin: 30 },
+        ]);
+        doc.delivery.mergedAt = m(at(9, 40));
+        const out = t(doc);
+        expect(out.humanWaitParts.runGapMs).toEqual(m(30 * MIN));
+        expect(out).toMatchObject({
+            systemMs: m(70 * MIN),
+            humanWaitMs: m(30 * MIN),
+            elapsedMs: m(100 * MIN),
+            otherMs: m(0),
+        });
+    });
+
+    it('systemMs + humanWaitMs + otherMs is elapsedMs; the remainder is time before a run started, measured', () => {
+        const doc = plain();
+        withRuns(doc, [
+            { from: [8, 0], to: [8, 50], wallMin: 40 },
+            { from: [9, 20], to: [10, 0], wallMin: 35 },
+        ]);
+        question(doc, m(10 * MIN));
+        doc.delivery.mergedAt = m(at(10, 30));
+        const out = t(doc);
+        expect(out.humanWaitMs).toEqual(m((10 + 30 + 30) * MIN));
+        expect(out.systemMs).toEqual(m(75 * MIN));
+        expect(out.elapsedMs).toEqual(m(150 * MIN));
+        expect(out.otherMs).toEqual(m(5 * MIN));
+        expect(out.systemMs.value + out.humanWaitMs.value + out.otherMs.value).toBe(out.elapsedMs.value);
+    });
+
+    it('a negative remainder is a defect: otherMs is unmeasured with the reason, never clamped to 0', () => {
+        const doc = plain();
+        // 80 minutes of banked time inside a 60 minute window
+        doc.cost.wallClockMs = m(80 * MIN);
+        const out = t(doc);
+        expect(out.systemMs).toEqual(m(80 * MIN));
+        expect(out.otherMs).toMatchObject({ state: 'unmeasured', reason: expect.stringMatching(/exceed/) });
+        expect(out.otherMs).not.toHaveProperty('value');
+    });
+
+    it('a PR that ended before the last run finished is a defect: its wait is unmeasured, never 0', () => {
+        const doc = plain();
+        doc.delivery.mergedAt = m(at(8, 30));
+        const out = t(doc);
+        expect(out.humanWaitParts.prWaitMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/before/),
+        });
+        expect(out.humanWaitMs.state).toBe('unmeasured');
+        expect(out.elapsedMs).toEqual(m(60 * MIN));
+    });
+
+    it('a run that started before the previous one finished is a defect: the gap is unmeasured, never 0', () => {
+        const doc = plain();
+        withRuns(doc, [
+            { from: [8, 0], to: [9, 0], wallMin: 60 },
+            { from: [8, 50], to: [9, 30], wallMin: 40 },
+        ]);
+        doc.delivery.mergedAt = m(at(9, 30));
+        expect(t(doc).humanWaitParts.runGapMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/before/),
+        });
+    });
+
+    it('a PR closed unmerged ends its wait, and the elapsed time, at the close time', () => {
+        const doc = plain();
+        doc.delivery.prState = m('closed');
+        doc.delivery.mergedAt = u('the pull request is not merged');
+        doc.delivery.closedAt = m(at(9, 20));
+        expect(t(doc).humanWaitParts.prWaitMs).toEqual(m(20 * MIN));
+        expect(t(doc).elapsedMs).toEqual(m(80 * MIN));
+        delete doc.delivery.closedAt;
+        expect(t(doc).humanWaitParts.prWaitMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/close time/),
+        });
+    });
+
+    it('an open PR has no wait to measure: human wait is unmeasured with a lower bound, system time and elapsed time are not', () => {
+        const doc = plain();
+        doc.delivery.prState = m('open');
+        doc.delivery.mergedAt = u('the pull request is not merged');
+        const out = t(doc);
+        expect(out.humanWaitParts.prWaitMs).toMatchObject({
+            state: 'unmeasured',
+            reason: expect.stringMatching(/still open/),
+        });
+        expect(out.humanWaitMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 0 });
+        // elapsed time stops at the last run, so the open PR adds nothing to it
+        expect(out).toMatchObject({ systemMs: m(60 * MIN), elapsedMs: m(60 * MIN), otherMs: m(0) });
+    });
+
+    it.each([
+        ['a pending question', (d: Doc) => question(d, u('pending'))],
+        [
+            'a run with no finish time before a follow-up',
+            (d: Doc) => {
+                secondRun(d);
+                d.runs[0].finishedAt = u('the run has not finished');
+            },
+        ],
+        [
+            'a PR with no state',
+            (d: Doc) => {
+                d.delivery.prState = u('no state');
+                d.delivery.mergedAt = u('no state');
+            },
+        ],
+    ])('%s leaves human wait unmeasured and never blocks system time', (_name, edit) => {
+        const doc = plain();
+        edit(doc);
+        const out = t(doc);
+        expect(out.humanWaitMs.state).toBe('unmeasured');
+        expect(out.otherMs.state).toBe('unmeasured');
+        expect(out.systemMs.state).toBe('measured');
+        expect(out.humanWaitMs.lowerBoundMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it('an unmeasured wall clock leaves system time unmeasured', () => {
+        const doc = plain();
+        doc.cost.wallClockMs = u('no wall clock');
+        const out = t(doc);
+        expect(out.systemMs).toMatchObject({ state: 'unmeasured', reason: 'no wall clock' });
+        expect(out.otherMs.state).toBe('unmeasured');
+    });
+
+    it('a first run with no creation time leaves elapsed time unmeasured', () => {
+        const doc = plain();
+        doc.runs[0].createdAt = u('no stamp');
+        expect(t(doc).elapsedMs).toMatchObject({ state: 'unmeasured' });
+    });
+
+    it('gate time unmeasured keeps its lower bound in the breakdown and never blocks system time', () => {
+        const doc = plain();
+        doc.cost.gateMs = u('no gate stamps');
+        doc.cost.gateMsLowerBound = m({ ms: 7 * MIN, uncovered: 0, unlistedRuns: 0 });
+        const out = t(doc);
+        expect(out.breakdown.gateMs).toMatchObject({ state: 'unmeasured', lowerBoundMs: 7 * MIN });
+        expect(out.systemMs).toEqual(m(60 * MIN));
+    });
+
+    it('splits the breakdown into setup, agent and gates', () => {
+        const b = t(plain()).breakdown;
+        expect(b.setupMs).toEqual(m(5 * MIN));
+        expect(b.gateMs).toEqual(m(4 * MIN));
+        expect(b.agentAndSetupMs).toEqual(m(56 * MIN));
+        expect(b.agentMs).toEqual(m(51 * MIN));
+    });
+
+    describe('cost in dollars: model, compute and human', () => {
+        const rates = prices.rates;
+        const usd = (value: number) => ({ ...m(value), priceTable: { version: prices.version, date: prices.date } });
+        const priced = (): Doc => {
+            const doc = plain();
+            doc.cost.usd = usd(2.5);
+            return doc;
+        };
+        const c = (doc: Doc, p?: unknown) => (p === undefined ? score(doc) : score(doc, {}, p)).cost;
+
+        it('reads every rate from prices.v1.json, named, with a baseline note', () => {
+            expect(Object.keys(rates).sort()).toEqual(['computePerMinuteUsd', 'humanHourlyUsd', 'minutesPerTouch']);
+            expect(prices.ratesNote).toMatch(/baseline/);
+            expect(c(priced()).rates).toEqual(rates);
+        });
+
+        it('modelUsd is the priced token cost the evidence carries, with the basis priced', () => {
+            expect(c(priced()).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+        });
+
+        describe('modelUsd prefers the dollars the runs report', () => {
+            const reported = (doc: Doc, ...values: unknown[]) =>
+                values.forEach((v, i) => {
+                    doc.runs[i].costUsd = typeof v === 'number' ? m(v) : u('the run reports no dollar cost');
+                });
+
+            it('is the sum of the runs reported dollars when every run has one, basis reported, over priced tokens', () => {
+                const doc = priced();
+                secondRun(doc);
+                reported(doc, 1.25, 0.75);
+                expect(c(doc).modelUsd).toEqual({ ...m(2), basis: 'reported' });
+            });
+
+            it('falls back to priced tokens when a run reports none, and says priced', () => {
+                const doc = priced();
+                secondRun(doc);
+                reported(doc, 1.25, null);
+                expect(c(doc).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+            });
+
+            it('is unmeasured, with both reasons, when nothing reports and tokens are unpriced', () => {
+                const doc = plain();
+                doc.cost.usd = u('no tokens recorded');
+                reported(doc, null);
+                const out = c(doc).modelUsd;
+                expect(out).toMatchObject({ state: 'unmeasured', reason: expect.stringMatching(/no tokens recorded/) });
+                expect(out).not.toHaveProperty('value');
+            });
+
+            it('a run without a costUsd field at all (an older document) reports nothing', () => {
+                const doc = priced();
+                delete doc.runs[0].costUsd;
+                expect(c(doc).modelUsd.basis).toBe('priced');
+            });
+
+            it('a reported 0 after real work is unmeasured, never a free run', () => {
+                const doc = priced();
+                reported(doc, 0);
+                doc.runs[0].agentTurns = m(12);
+                expect(c(doc).modelUsd).toEqual({ ...m(2.5), basis: 'priced' });
+                doc.runs[0].agentTurns = u('no turns counted');
+                expect(c(doc).modelUsd.basis).toBe('priced');
+            });
+
+            it('a reported 0 from a run that had no agent turns is a real 0', () => {
+                const doc = priced();
+                reported(doc, 0);
+                doc.runs[0].agentTurns = m(0);
+                expect(c(doc).modelUsd).toEqual({ ...m(0), basis: 'reported' });
+            });
+        });
+
+        it('computeUsd is runner minutes times the per-minute rate, and the human wait is not runner time', () => {
+            const doc = priced();
+            question(doc, m(10 * MIN));
+            expect(c(doc).computeUsd.value).toBeCloseTo(60 * rates.computePerMinuteUsd, 5);
+        });
+
+        it('humanUsd is touches times minutes per touch times the hourly rate', () => {
+            const doc = priced();
+            doc.delivery.mergedBy = m('human');
+            const per = (rates.minutesPerTouch * rates.humanHourlyUsd) / 60;
+            expect(c(doc).humanUsd.value).toBeCloseTo(per, 5);
+            expect(c(doc).touches.humanMerge).toEqual(m(1));
+        });
+
+        it('totalUsd is the sum of the three', () => {
+            const doc = priced();
+            doc.delivery.mergedBy = m('human');
+            const out = c(doc);
+            expect(out.totalUsd.value).toBeCloseTo(out.modelUsd.value + out.computeUsd.value + out.humanUsd.value, 5);
+            expect(out.totalUsd.state).toBe('measured');
+        });
+
+        it('a rate changed in the price file reaches the result', () => {
+            const doc = priced();
+            doc.delivery.mergedBy = m('human');
+            const custom = { ...prices, rates: { computePerMinuteUsd: 1, minutesPerTouch: 60, humanHourlyUsd: 120 } };
+            const out = c(doc, custom);
+            expect(out.computeUsd).toEqual(m(60));
+            expect(out.humanUsd).toEqual(m(120));
+            expect(out.totalUsd).toMatchObject(m(182.5));
+            expect(out.rates).toEqual(custom.rates);
+        });
+
+        it('counts each touch kind raw: answered questions, follow-up and retry runs, human review comments, a human merge', () => {
+            const doc = priced();
+            question(doc, m(MIN));
+            question(doc, m(MIN), m('automation'));
+            secondRun(doc, 'follow_up', 'human');
+            doc.runs.push({ ...doc.runs[1], id: 'run-3', index: 2, kind: 'retry', actor: 'human' });
+            doc.runs.push({ ...doc.runs[1], id: 'run-4', index: 3, kind: 'rerun', actor: 'system' });
+            doc.runs[2].failure = { class: 'none', kind: null, cause: null, gate: null };
+            doc.runs[3].failure = { class: 'none', kind: null, cause: null, gate: null };
+            doc.runs[2].status = 'failed';
+            doc.events = ['human', 'human', 'automation'].map((actor, i) => ({
+                at: at(9, 40 + i),
+                type: 'review_comment',
+                actor,
+                detail: {},
+                evidence: [`enrichment:pr/reviewComment#${i}`],
+            }));
+            doc.delivery.mergedBy = m('human');
+            const touches = c(doc).touches;
+            expect(touches).toEqual({
+                answeredQuestions: m(1),
+                followUpRuns: m(2),
+                reviewComments: m(2),
+                humanMerge: m(1),
+            });
+            const n = 1 + 2 + 2 + 1;
+            expect(c(doc).humanUsd.value).toBeCloseTo((n * rates.minutesPerTouch * rates.humanHourlyUsd) / 60, 5);
+        });
+
+        it('an infrastructure rerun and a bot merge are no touch', () => {
+            const doc = priced();
+            doc.runs[0].failure = { class: 'infrastructure', kind: 'node', cause: 'preempted', gate: null };
+            secondRun(doc, 'rerun', 'system');
+            expect(c(doc).touches).toMatchObject({ followUpRuns: m(0), humanMerge: m(0) });
+        });
+
+        it('a touch whose actor is unknown is unmeasured with a lower bound, and so is humanUsd and totalUsd', () => {
+            const doc = priced();
+            question(doc, m(MIN), u('no answerer recorded'));
+            const out = c(doc);
+            expect(out.touches.answeredQuestions).toMatchObject({ state: 'unmeasured', lowerBound: 0 });
+            expect(out.humanUsd).toMatchObject({ state: 'unmeasured', lowerBoundUsd: 0 });
+            expect(out.totalUsd.state).toBe('unmeasured');
+        });
+
+        it('unmeasured tokens leave totalUsd unmeasured and list the measured parts, never 0', () => {
+            const doc = plain();
+            doc.cost.usd = u('no tokens recorded');
+            const out = c(doc);
+            expect(out.modelUsd).toMatchObject({
+                state: 'unmeasured',
+                reason: expect.stringMatching(/no tokens recorded/),
+            });
+            expect(out.totalUsd).toMatchObject({
+                state: 'unmeasured',
+                reason: expect.stringMatching(/modelUsd/),
+                measuredParts: { computeUsd: out.computeUsd.value, humanUsd: out.humanUsd.value },
+                lowerBoundUsd: out.computeUsd.value + out.humanUsd.value,
+            });
+            expect(out.totalUsd).not.toHaveProperty('value');
+        });
+
+        it('a document with no usd field at all is an unmeasured model cost', () => {
+            const doc = plain();
+            delete doc.cost.usd;
+            expect(c(doc).modelUsd.state).toBe('unmeasured');
+        });
+
+        it('an unmeasured wall clock leaves computeUsd unmeasured', () => {
+            const doc = priced();
+            doc.cost.wallClockMs = u('no wall clock');
+            expect(c(doc).computeUsd.state).toBe('unmeasured');
+            expect(c(doc).totalUsd.state).toBe('unmeasured');
+        });
+    });
+});
+
+describe('evaluate-task validator: the goal-met table and the never-0 rule', () => {
+    const doc = evidence('healthy-clarification');
+    const out = () => score(doc, { outcome: { acceptanceMet: 'met' } });
+    const violations = (o: Scored) => validate([o], []).ruleViolations;
+
+    it('accepts scorer output', () => {
+        expect(violations(out())).toEqual([]);
+    });
+
+    it('rejects an unmeasured systemMs or totalUsd that carries a value, or reads 0', () => {
+        const o = out();
+        o.time.systemMs = { state: 'unmeasured', reason: 'x', value: 0 };
+        o.cost.totalUsd = { state: 'unmeasured', reason: 'x', value: 0 };
+        expect(violations(o).map((v) => [v.dimension, v.reason])).toEqual([
+            ['time', expect.stringMatching(/systemMs.*unmeasured.*value/)],
+            ['cost', expect.stringMatching(/totalUsd.*unmeasured.*value/)],
+        ]);
+    });
+
+    it('rejects a measured total that is not the sum of its measured parts, and a measured total with an unmeasured part', () => {
+        const o = out();
+        o.cost.modelUsd = { state: 'unmeasured', reason: 'x' };
+        o.cost.totalUsd = { state: 'measured', value: 3 };
+        expect(violations(o).map((v) => v.reason)).toEqual([expect.stringMatching(/totalUsd is measured.*modelUsd/)]);
+        const p = out();
+        p.cost.modelUsd = { state: 'measured', value: 1 };
+        p.cost.computeUsd = { state: 'measured', value: 1 };
+        p.cost.humanUsd = { state: 'measured', value: 1 };
+        p.cost.totalUsd = { state: 'measured', value: 4 };
+        expect(violations(p).map((v) => v.reason)).toEqual([expect.stringMatching(/not the sum/)]);
+    });
+
+    it('rejects a negative time, and a remainder that does not close the elapsed time', () => {
+        const o = out();
+        o.time.systemMs = { state: 'measured', value: -5 };
+        expect(violations(o).map((v) => v.reason)).toEqual([expect.stringMatching(/systemMs is negative/)]);
+        const p = out();
+        p.time.systemMs = { state: 'measured', value: 10 };
+        p.time.humanWaitMs = { state: 'measured', value: 5 };
+        p.time.otherMs = { state: 'measured', value: 1 };
+        p.time.elapsedMs = { state: 'measured', value: 20 };
+        expect(violations(p).map((v) => v.reason)).toEqual([expect.stringMatching(/not elapsedMs/)]);
+        p.time.otherMs = { state: 'measured', value: 5 };
+        expect(violations(p)).toEqual([]);
     });
 });

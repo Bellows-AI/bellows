@@ -70,5 +70,6 @@
             "submittedAt": "2030-01-01T13:30:00Z",
             "state": "APPROVED"
         }
-    ]
+    ],
+    "closedAt": "2030-01-01T15:00:00Z"
 }

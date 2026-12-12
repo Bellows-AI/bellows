@@ -1,22 +1,36 @@
 #!/usr/bin/env node
-// Score one evidence document (../evidence/schema.v1.json) on five independent dimensions.
+// Score one evidence document (../evidence/schema.v1.json): three primary measures (goal met, system time,
+// cost in dollars; primary.mjs) and three diagnostic dimensions that explain them.
 //
 //   node score.mjs <evidence.json> [judgments.json]
 //
-// Prints { specVersion, source, dimensions, v1 }: a vector of five, never a total. Deterministic
+// Prints { specVersion, source, goalMet, time, cost, dimensions, v1 }: never a total of the diagnostics. Deterministic
 // sub-measures are computed; semantic ones are { state: 'needs_judge', protocol } for a model judge
-// (spec.v2.json#/protocols); a judge's answers go in as the optional second argument (judgments.json:
+// (spec.v3.json#/protocols); a judge's answers go in as the optional second argument (judgments.json:
 // { outcome: { acceptanceMet }, discipline: { verificationQuality, scopeAdherence, testFirst, override } })
-// and turn the outcome and discipline bands from needs_judge into measured. An input the evidence marks unmeasured leaves the sub-measure
+// and turn goal met and the discipline band from needs_judge into measured. An input the evidence marks unmeasured leaves the sub-measure
 // unmeasured, never 0. No clock, no network, stable order. Exit 0 printed, 2 usage or unreadable input.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import {
+    cost,
+    countBy,
+    firstUnknown,
+    goalMet,
+    goalMetValue,
+    isKnown,
+    judge,
+    judgedAnswer,
+    known,
+    MEASURED,
+    PRICES,
+    SPEC,
+    time,
+    UNMEASURED,
+    unknown,
+} from './primary.mjs';
 
-const SPEC = JSON.parse(readFileSync(new URL('spec.v2.json', import.meta.url), 'utf8'));
-const MEASURED = 'measured';
-const UNMEASURED = 'unmeasured';
-const NEEDS_JUDGE = 'needs_judge';
-const ENDED_BAD = new Set(['failed', 'dead', 'stopped']);
+export { goalMetValue };
 const CLASS_GATE = 'gate';
 const CLASS_INFRA = 'infrastructure';
 const CLASS_UNMEASURED = 'unmeasured';
@@ -35,18 +49,10 @@ const FILE_DOC = 'doc';
 const FILE_TEST = 'test';
 const OUTCOME_FAILED = 'failed';
 const OUTCOME_UNKNOWN = 'unknown';
-const ACCEPTANCE = ['met', 'partly', 'not_met'];
 const TEST_FIRST = ['yes', 'no', 'not-applicable'];
-const DELIVERY_MERGED = 'merged';
-const DELIVERY_CLOSED = 'closed';
-const DELIVERY_PUBLISHED = 'published';
-const B4_THRESHOLD_MS = SPEC.dimensions.efficiency.bandThresholdsMs[2];
+/** The v1 rubric's B4 working-time threshold: 120 minutes. */
+const B4_THRESHOLD_MS = 7200000;
 
-const known = (value) => ({ state: MEASURED, value });
-const unknown = (reason, extra = {}) => ({ state: UNMEASURED, reason, ...extra });
-const judge = (name) => ({ state: NEEDS_JUDGE, protocol: `spec.v2.json#/protocols/${name}` });
-const isKnown = (m) => m?.state === MEASURED;
-const firstUnknown = (list) => list.find((m) => !isKnown(m));
 /** The documented semantic sub-measures of a dimension, as needs_judge. */
 const judged = (dimension) =>
     Object.fromEntries(
@@ -59,24 +65,7 @@ const bandOf = (value) => ({ ...known(value), basis: 'deterministic' });
 const judgeBand = () => judge('dimension-band');
 const lowerBand = (value, thresholds) => 1 + thresholds.filter((t) => value > t).length;
 
-/** Count items by a tri-state predicate (true, false, null = unknown); any unknown leaves the count unmeasured with its lower bound. */
-function countBy(items, test, reason) {
-    const results = items.map(test);
-    const known_ = results.filter((r) => r !== null);
-    const lower = known_.filter(Boolean).length;
-    if (known_.length !== results.length) return unknown(reason, { lowerBound: lower });
-    return known(lower);
-}
-
 const isBand = (v) => Number.isInteger(v) && v >= 1 && v <= 4;
-
-/** The outcome band from a judged acceptanceMet and the delivery state; the table is spec.v2.json#/dimensions/outcome/bandTable. Anything not merged or closed counts as open. */
-export function outcomeBand(acceptance, delivery) {
-    const row = SPEC.dimensions.outcome.bandTable[acceptance];
-    if (!row) return undefined;
-    if (delivery === DELIVERY_MERGED) return row.merged;
-    return delivery === DELIVERY_CLOSED ? row.closed : row.open;
-}
 
 /** The discipline band the three judged sub-measures call for; undefined unless each is valid. */
 export function suggestedDisciplineBand(verificationQuality, scopeAdherence, testFirst) {
@@ -86,34 +75,6 @@ export function suggestedDisciplineBand(verificationQuality, scopeAdherence, tes
     if (worst >= 4) return 4;
     if (worst >= 3 || steps >= 2) return 3;
     return steps === 1 ? 2 : 1;
-}
-
-/** A judged sub-measure from a judgment: absent stays needs_judge, 'unmeasured' (or an invalid answer) is unmeasured. */
-function judgedAnswer(answer, allowed, protocol) {
-    if (answer === undefined) return judge(protocol);
-    if (allowed(answer)) return { ...known(answer), basis: 'judge' };
-    return unknown(answer === UNMEASURED ? 'the judge could not measure it' : `the judge answered ${JSON.stringify(answer)}, which the protocol does not allow`);
-}
-
-function outcome(doc, judgment = {}) {
-    const { prState, prUrl } = doc.delivery;
-    let deliveryState = unknown(prState.reason ?? 'no pull request state');
-    if (isKnown(prState)) deliveryState = known(prState.value);
-    else if (isKnown(prUrl)) deliveryState = unknown('a pull request exists but its state is not recorded', { published: true });
-    const last = doc.runs[doc.runs.length - 1];
-    const lastRunFailed =
-        !last || last.status === 'unknown' ? unknown('the last run has no known status') : known(ENDED_BAD.has(last.status));
-    let despite = firstUnknown([deliveryState, lastRunFailed]) ?? known(deliveryState.value === 'merged' && lastRunFailed.value);
-    if (isKnown(deliveryState) && deliveryState.value !== 'merged') despite = known(false);
-    const acceptanceMet = judgedAnswer(judgment.acceptanceMet, (a) => ACCEPTANCE.includes(a), 'acceptance-criteria');
-    let band = unknown('delivery state is unmeasured');
-    if (isKnown(deliveryState) && deliveryState.value === DELIVERY_PUBLISHED) band = unknown(deliveryState.reason);
-    else if (isKnown(deliveryState)) {
-        if (isKnown(acceptanceMet)) band = bandOf(outcomeBand(acceptanceMet.value, deliveryState.value));
-        else if (acceptanceMet.state === NEEDS_JUDGE) band = judge('acceptance-criteria');
-        else band = unknown(`acceptanceMet is unmeasured: ${acceptanceMet.reason}`);
-    }
-    return dimension('outcome', { deliveryState, lastRunFailed, deliveredDespiteFailedLastRun: despite, acceptanceMet }, band);
 }
 
 /** A run after the first is rework unless it recovers from infrastructure loss or retries a gate with no new commit. */
@@ -199,64 +160,6 @@ function autonomy(doc) {
             stopReasons: stopReasons(doc),
             longestUnattendedMs: longestUnattendedMs(doc),
             ...judged('autonomy'),
-        },
-        band
-    );
-}
-
-function sumMeasured(measures, reason) {
-    const bad = firstUnknown(measures);
-    if (bad) {
-        const part = measures.filter(isKnown).reduce((t, m) => t + m.value, 0);
-        return unknown(bad.reason ?? reason, { lowerBoundMs: part });
-    }
-    return known(measures.reduce((t, m) => t + m.value, 0));
-}
-
-function efficiency(doc) {
-    const { cost } = doc;
-    const bound = isKnown(cost.gateMsLowerBound) ? cost.gateMsLowerBound.value.ms : null;
-    const gateMs = isKnown(cost.gateMs)
-        ? cost.gateMs
-        : unknown(cost.gateMs.reason, bound === null ? {} : { lowerBoundMs: bound });
-    const diff = (a, b, reason) => {
-        const bad = firstUnknown([a, b]);
-        return bad ? unknown(bad.reason ?? reason) : known(Math.max(0, a.value - b.value));
-    };
-    const agentAndSetupMs = diff(cost.wallClockMs, gateMs, 'gate time or wall clock is unmeasured');
-    const agentMs = isKnown(agentAndSetupMs) && isKnown(cost.setupMs)
-        ? known(Math.max(0, agentAndSetupMs.value - cost.setupMs.value))
-        : unknown(isKnown(agentAndSetupMs) ? cost.setupMs.reason : agentAndSetupMs.reason);
-    const gateShare =
-        isKnown(gateMs) && isKnown(cost.wallClockMs) && cost.wallClockMs.value > 0
-            ? known(gateMs.value / cost.wallClockMs.value)
-            : unknown(isKnown(gateMs) ? 'wall clock is unmeasured or zero' : gateMs.reason);
-    const gates = isKnown(doc.gates) ? doc.gates.value : null;
-    const gateTimeouts = gates
-        ? countBy(gates.filter((g) => !g.reused && !GATE_NOT_RUN.has(g.status)), (g) => (isKnown(g.timedOut) ? g.timedOut.value : null), 'a gate has no recorded timeout fact')
-        : unknown(doc.gates.reason);
-    const waitingMs = sumMeasured(doc.questions.map((q) => q.waitMs), 'a question has no recorded wait');
-    const waits = doc.questions.map((q) => q.waitMs).filter(isKnown);
-    const longestWaitMs = known(waits.reduce((t, m) => Math.max(t, m.value), 0));
-    const tokens = isKnown(cost.tokens)
-        ? known({ ...cost.tokens.value, allTokens: Object.values(cost.tokens.value).reduce((t, n) => t + n, 0) })
-        : unknown(cost.tokens.reason);
-    const band = isKnown(agentAndSetupMs) ? bandOf(lowerBand(agentAndSetupMs.value, SPEC.dimensions.efficiency.bandThresholdsMs)) : unknown(agentAndSetupMs.reason);
-    return dimension(
-        'efficiency',
-        {
-            wallClockMs: cost.wallClockMs,
-            gateMs,
-            agentAndSetupMs,
-            agentMs,
-            gateShare,
-            gateTimeouts,
-            waitingMs,
-            longestWaitMs,
-            agentTurns: cost.agentTurns,
-            tokens,
-            costUsd: unknown('the evidence carries no dollar cost'),
-            ...judged('efficiency'),
         },
         band
     );
@@ -413,14 +316,15 @@ function v1Counts(doc) {
     return { B1: b1, B2: b2, B3: b3, B4Ms: b4, B4Exceeded: isKnown(b4) ? known(b4.value > B4_THRESHOLD_MS) : unknown(b4.reason) };
 }
 
-export function score(doc, judgments = {}) {
+export function score(doc, judgments = {}, prices = PRICES) {
     return {
         specVersion: SPEC.version,
         source: doc.source,
+        goalMet: goalMet(doc, judgments.outcome),
+        time: time(doc),
+        cost: cost(doc, prices),
         dimensions: {
-            outcome: outcome(doc, judgments.outcome),
             autonomy: autonomy(doc),
-            efficiency: efficiency(doc),
             discipline: discipline(doc, judgments.discipline),
             inputReadiness: inputReadiness(),
         },

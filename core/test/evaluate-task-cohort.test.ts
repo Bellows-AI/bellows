@@ -194,28 +194,47 @@ type Spec = {
     usd?: number | null;
     model?: string;
     /** Wall clock and tokens: a number is measured, absent is unmeasured. */
-    wall?: number;
+    wall?: number | undefined;
     tokens?: number;
     /** The pull request state is unmeasured, so whether it delivered is unknown. */
     unknownDelivery?: boolean;
+    /** The pull request is still open: delivered nowhere, and its wait has no end. */
+    open?: boolean;
+    /** The complexity stratum and the judged acceptance the manifest carries. */
+    complexity?: string | undefined;
+    accept?: string | undefined;
 };
+const T_START = '2030-01-02T00:00:00.000Z';
+/** Every run ends here, the next starts here and the pull request is settled here: nothing waited on a person. */
+const T_END = '2030-01-02T01:00:00.000Z';
+const prStateOf = (s: Spec) =>
+    s.unknownDelivery ? unm : meas(s.open ? 'open' : s.merged === false ? 'closed' : 'merged');
+const synthRun = (s: Spec, index: number, kind: string, actor: string) => ({
+    id: `${s.id}-r${index}`,
+    index,
+    kind,
+    actor,
+    status: 'succeeded',
+    createdAt: meas(index === 0 ? T_START : T_END),
+    finishedAt: meas(T_END),
+    failure: { class: 'none' },
+    newCommit: unm,
+});
 const synth = (s: Spec) => ({
     schemaVersion: 1,
     source: { kind: 'board', id: s.id },
-    task: { startedAt: meas('2030-01-02T00:00:00.000Z'), endedAt: meas('2030-01-03T00:00:00.000Z'), evidence: [] },
-    delivery: { prState: s.unknownDelivery ? unm : meas(s.merged === false ? 'closed' : 'merged'), mergedAt: unm },
+    task: { startedAt: meas(T_START), endedAt: meas('2030-01-03T00:00:00.000Z'), evidence: [] },
+    delivery: {
+        prState: prStateOf(s),
+        mergedAt: !s.unknownDelivery && !s.open && s.merged !== false ? meas(T_END) : unm,
+        mergedBy: !s.unknownDelivery && !s.open && s.merged !== false ? meas('automation') : unm,
+        ...(!s.unknownDelivery && s.merged === false ? { closedAt: meas(T_END) } : {}),
+    },
     runs: [
-        {
-            index: 0,
-            kind: 'first',
-            actor: s.human ? 'human' : 'automation',
-            failure: { class: 'none' },
-            newCommit: unm,
-        },
-        ...(s.human
-            ? [{ index: 1, kind: 'follow_up', actor: 'human', failure: { class: 'none' }, newCommit: unm }]
-            : []),
+        synthRun(s, 0, 'first', s.human ? 'human' : 'automation'),
+        ...(s.human ? [synthRun(s, 1, 'follow_up', 'human')] : []),
     ],
+    gates: unm,
     events: [],
     questions: [],
     variant: s.model
@@ -223,6 +242,10 @@ const synth = (s: Spec) => ({
         : { executor: unm, model: unm, skillVersion: unm },
     cost: {
         wallClockMs: s.wall === undefined ? unm : meas(s.wall),
+        setupMs: unm,
+        gateMs: unm,
+        gateMsLowerBound: unm,
+        agentTurns: unm,
         tokens: s.tokens === undefined ? unm : meas({ input: s.tokens, output: 0, cacheRead: 0, cacheCreation: 0 }),
         usd:
             s.usd === null || s.usd === undefined
@@ -300,92 +323,195 @@ describe('cost aggregates: completeness is decided over every in-scope task', ()
     );
 });
 
-describe('variants', () => {
-    const specs: Spec[] = [
-        ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1 })),
-        ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
-        ...Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, model: 'poor', usd: 5, merged: i === 0 })),
-    ];
+describe('variants: goal met, system time and cost per complexity stratum', () => {
+    const prices = json(join(ROOT, 'plugins', 'dev-toolkit', 'skills', 'evaluate-task', 'cost', 'prices.v1.json'));
+    const MIN = 60000;
+    /** A task of `minutes` runner time, `usd` of model cost, goal met when `accept` is met and the PR merged. */
+    const task = (
+        id: string,
+        model: string,
+        spend: { minutes: number | null; usd: number | null },
+        extra: Partial<Spec> = {}
+    ): Spec => ({
+        id,
+        model,
+        complexity: 'small',
+        accept: 'met',
+        wall: spend.minutes === null ? undefined : spend.minutes * MIN,
+        usd: spend.usd,
+        ...extra,
+    });
+    const group = (model: string, minutes: number[], usd: number[], extra: Partial<Spec> = {}) =>
+        minutes.map((m, i) => task(`${model}${i}`, model, { minutes: m, usd: usd[i] ?? null }, extra));
     const by = (specsIn: Spec[], key = 'model', minN = 3) =>
         lib.buildReport({
-            docs: specsIn.map((s) => ({ file: `${s.id}.json`, doc: synth(s) })),
-            manifest: {},
+            docs: specsIn.map((x) => ({ file: `${x.id}.json`, doc: synth(x) })),
+            manifest: {
+                tasks: Object.fromEntries(
+                    specsIn.map((x) => [x.id, { complexity: x.complexity, acceptanceMet: x.accept }])
+                ),
+            },
             minN,
             by: key,
         }) as Report;
-    const v = (r: Report, key: string) => r.variants.rows.find((x: Estimate) => x.key === key) as Estimate;
+    const stratum = (r: Report, key = 'small') => r.variants.strata.find((x: Estimate) => x.key === key) as Estimate;
+    const v = (r: Report, key: string, st = 'small') =>
+        (stratum(r, st).rows as Estimate[]).find((x: Estimate) => x.key === key) as Estimate;
+    // The model cost is as given; compute is runner minutes at the file's rate; no human touch (a bot merged it).
+    const total = (minutes: number, usd: number) => usd + minutes * prices.rates.computePerMinuteUsd;
 
-    it('reports delivery rate and cost per delivered task, and marks only Pareto membership', () => {
-        const r = by(specs);
-        expect(r.variants.by).toBe('model');
-        expect(v(r, 'cheap')).toMatchObject({ n: 4, delivered: 4, deliveryRate: 1, usdPerDelivered: 1, pareto: true });
-        expect(v(r, 'strong')).toMatchObject({ usdPerDelivered: 4, pareto: false });
-        expect(v(r, 'poor')).toMatchObject({ deliveryRate: 0.25, usdPerDelivered: 20, pareto: false });
-        expect(JSON.stringify(r.variants)).not.toMatch(/rank|score|total/i);
+    it('reports the goal-met rate: met over the tasks with a goal-met value, partly and not_met counted apart', () => {
+        const r = by([
+            ...group('m', [10, 10, 10], [1, 1, 1]),
+            task('p1', 'm', { minutes: 10, usd: 1 }, { accept: 'partly' }),
+            task('n1', 'm', { minutes: 10, usd: 1 }, { accept: 'not_met' }),
+            task('c1', 'm', { minutes: 10, usd: 1 }, { merged: false }),
+            task('o1', 'm', { minutes: 10, usd: 1 }, { open: true }),
+        ]);
+        expect(v(r, 'm').goalMet).toMatchObject({ met: 3, partly: 2, not_met: 2, unmeasured: 0, n: 7, rate: 0.4286 });
     });
 
-    it('keeps a better-but-dearer variant on the front', () => {
+    it('a task with no judged acceptance in the manifest is needs_judge, left out of the rate and counted', () => {
         const r = by([
-            ...Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, model: 'cheap', usd: 1, merged: i < 2 })),
-            ...Array.from({ length: 4 }, (_, i) => ({ id: `b${i}`, model: 'strong', usd: 4 })),
+            ...group('m', [10, 10, 10], [1, 1, 1]),
+            task('j1', 'm', { minutes: 10, usd: 1 }, { accept: undefined }),
         ]);
-        expect(v(r, 'cheap').pareto).toBe(true);
-        expect(v(r, 'strong').pareto).toBe(true);
+        expect(v(r, 'm').goalMet).toMatchObject({ met: 3, n: 3, unmeasured: 1, rate: 1 });
     });
 
-    it('a model missing from the price table gives unmeasured cost, never zero, and no Pareto verdict', () => {
+    it('an unmeasured PR state leaves goal met unmeasured, never not_met', () => {
         const r = by([
-            ...specs,
-            ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, model: 'unpriced', usd: null })),
+            ...group('m', [10, 10, 10], [1, 1, 1]),
+            task('u1', 'm', { minutes: 10, usd: 1 }, { unknownDelivery: true }),
         ]);
-        expect(v(r, 'unpriced')).toMatchObject({ n: 4, usdPerDelivered: null, usdStatus: 'unmeasured', pareto: null });
-        expect(v(r, 'cheap').pareto).toBe(true);
+        expect(v(r, 'm').goalMet).toMatchObject({ met: 3, not_met: 0, unmeasured: 1, n: 3 });
     });
 
-    it('a variant with some unpriced tasks has no cost per delivery and no Pareto verdict, only a labelled lower bound', () => {
-        const r = by([
-            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'partial', usd: 1 })),
-            ...Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, model: 'partial', usd: null, merged: false })),
-            ...Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, model: 'full', usd: 2 })),
-        ]);
-        expect(v(r, 'partial')).toMatchObject({
-            usdStatus: 'unmeasured',
-            usdPerDelivered: null,
-            usdLowerBoundPerDelivered: 1,
-            usdUnmeasured: 5,
-            pareto: null,
+    it('reports median and p90 of system time and total dollars per variant', () => {
+        const r = by(group('m', [10, 20, 30, 40, 50], [1, 2, 3, 4, 5]));
+        expect(v(r, 'm').systemMs).toMatchObject({
+            status: 'ok',
+            n: 5,
+            unmeasured: 0,
+            median: 30 * MIN,
+            p90: 50 * MIN,
         });
-        // the fully priced variant is the only comparable one, and the partial one does not dominate it
-        expect(v(r, 'full')).toMatchObject({ usdPerDelivered: 2, usdLowerBoundPerDelivered: null, pareto: true });
-        expect(lib.renderMarkdown(r)).toMatch(/lower bound/);
+        const dollars = [10, 20, 30, 40, 50].map((m, i) => total(m, i + 1));
+        expect(v(r, 'm').totalUsd.median).toBeCloseTo(dollars[2] as number, 5);
+        expect(v(r, 'm').totalUsd.p90).toBeCloseTo(dollars[4] as number, 5);
     });
 
-    it('an unpriced task of unknown delivery still makes the variant cost unmeasured, with no Pareto verdict', () => {
+    it('p90 is the nearest rank: the 9th of 10', () => {
+        const r = by(group('m', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], new Array(10).fill(1)));
+        expect(v(r, 'm').systemMs).toMatchObject({ median: 5.5 * MIN, p90: 9 * MIN });
+    });
+
+    it('excludes an unmeasured value from the medians and shows how many, never counting it as 0', () => {
         const r = by([
-            ...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, model: 'm', usd: 1 })),
-            { id: 'u1', model: 'm', usd: null, unknownDelivery: true },
+            ...group('m', [10, 20, 30, 40, 50], [1, 2, 3, 4, 5]),
+            task('x1', 'm', { minutes: null, usd: null }),
+            task('x2', 'm', { minutes: 30, usd: null }),
         ]);
-        expect(v(r, 'm')).toMatchObject({
-            n: 6,
-            usdStatus: 'unmeasured',
-            usdPerDelivered: null,
-            usdUnmeasured: 1,
-            pareto: null,
-        });
-        expect(v(r, 'm').usdLowerBoundPerDelivered).toBe(1);
+        expect(v(r, 'm').systemMs).toMatchObject({ n: 6, unmeasured: 1, median: 30 * MIN });
+        // x1 has no wall clock and x2 no model cost: neither has a total, and neither is a 0 in the median
+        expect(v(r, 'm').totalUsd).toMatchObject({ n: 5, unmeasured: 2 });
+        expect(v(r, 'm').totalUsd.median).toBeCloseTo(total(30, 3), 5);
     });
 
-    it('a missing variant field is the variant unknown, not dropped; a small variant is withheld', () => {
-        const r = by([...specs, { id: 'k1' }, { id: 'k2' }]);
-        expect(v(r, 'unknown')).toMatchObject({ n: 2, status: 'n_below_min', deliveryRate: null, pareto: null });
-        expect(by(specs, 'executor').variants.rows.map((x: Estimate) => x.key)).toEqual(['exec-a']);
-        expect(by(specs, 'skill-version').variants.rows.map((x: Estimate) => x.key)).toEqual(['unknown']);
+    it('withholds a median when too few tasks are measured, and says so', () => {
+        const r = by(group('m', [10, 20], [1, 2]));
+        expect(v(r, 'm').systemMs).toMatchObject({ status: 'n_below_min', n: 2, median: null, p90: null });
+        expect(v(r, 'm').goalMet).toMatchObject({ rate: null });
+        expect(v(r, 'm').pareto).toBeNull();
     });
 
-    it('states the price table version it used', () => {
-        const r = by(specs);
-        expect(r.variants.priceTable).toMatchObject({ version: 1, date: expect.any(String) });
-        expect(lib.renderMarkdown(r)).toMatch(/Price table v1/);
+    it('marks the Pareto front on system time and dollars among goal-met tasks, and only membership', () => {
+        const r = by([
+            ...group('fast', [10, 10, 10], [1, 1, 1]),
+            ...group('slow', [60, 60, 60], [5, 5, 5]),
+            ...group('thrifty', [30, 30, 30], [0.1, 0.1, 0.1]),
+        ]);
+        expect(v(r, 'fast').pareto).toBe(true);
+        expect(v(r, 'slow').pareto).toBe(false);
+        expect(v(r, 'thrifty').pareto).toBe(true);
+        expect(JSON.stringify(r.variants)).not.toMatch(/rank|score/i);
+    });
+
+    it('draws the front from goal-met tasks only: a cheap fast task that missed the goal does not count', () => {
+        const r = by([
+            ...group('a', [20, 20, 20], [2, 2, 2]),
+            ...group('b', [60, 60, 60], [6, 6, 6]),
+            ...group('b', [1, 1, 1], [0.01, 0.01, 0.01], { accept: 'not_met' }).map((t) => ({ ...t, id: `${t.id}x` })),
+        ]);
+        expect(v(r, 'b').frontPoint).toMatchObject({ n: 3, systemMsMedian: 60 * MIN });
+        expect(v(r, 'a').pareto).toBe(true);
+        expect(v(r, 'b').pareto).toBe(false);
+    });
+
+    it('a variant with no goal-met task has no front point and no Pareto verdict', () => {
+        const r = by([
+            ...group('a', [20, 20, 20], [2, 2, 2]),
+            ...group('z', [5, 5, 5], [0.1, 0.1, 0.1], { accept: 'not_met' }),
+        ]);
+        expect(v(r, 'z').frontPoint).toMatchObject({ n: 0, systemMsMedian: null, totalUsdMedian: null });
+        expect(v(r, 'z').pareto).toBeNull();
+        expect(v(r, 'a').pareto).toBe(true);
+    });
+
+    it('groups by complexity stratum: variants are compared only within one', () => {
+        const r = by([
+            ...group('a', [10, 10, 10], [1, 1, 1]),
+            ...group('b', [20, 20, 20], [2, 2, 2]),
+            ...group('a', [100, 100, 100], [9, 9, 9], { complexity: 'large' }).map((t) => ({ ...t, id: `${t.id}L` })),
+            ...group('b', [50, 50, 50], [3, 3, 3], { complexity: 'large' }).map((t) => ({ ...t, id: `${t.id}L` })),
+        ]);
+        expect(r.variants.strata.map((x: Estimate) => x.key)).toEqual(['large', 'small']);
+        expect(v(r, 'a', 'small').pareto).toBe(true);
+        expect(v(r, 'b', 'small').pareto).toBe(false);
+        // in the large stratum the order flips: b dominates a
+        expect(v(r, 'a', 'large').pareto).toBe(false);
+        expect(v(r, 'b', 'large').pareto).toBe(true);
+        expect(v(r, 'a', 'small').n).toBe(3);
+    });
+
+    it('a task with no complexity in the manifest is in the unassigned stratum, not mixed into another', () => {
+        const r = by([
+            ...group('a', [10, 10, 10], [1, 1, 1]),
+            ...group('a', [90, 90, 90], [1, 1, 1], { complexity: undefined }).map((t) => ({ ...t, id: `${t.id}u` })),
+        ]);
+        expect(r.variants.strata.map((x: Estimate) => x.key)).toEqual(['small', 'unassigned']);
+    });
+
+    it('human touches are priced from the touch minutes and the hourly rate', () => {
+        const r = by(group('h', [10, 10, 10], [1, 1, 1], { human: true }));
+        const per = (prices.rates.minutesPerTouch * prices.rates.humanHourlyUsd) / 60;
+        expect(v(r, 'h').totalUsd.median).toBeCloseTo(total(10, 1) + per, 3);
+    });
+
+    it('a missing variant field is the variant unknown, not dropped', () => {
+        const r = by([
+            ...group('a', [10, 10, 10], [1, 1, 1]),
+            { id: 'k1', complexity: 'small' },
+            { id: 'k2', complexity: 'small' },
+        ]);
+        expect(v(r, 'unknown')).toMatchObject({ n: 2, status: 'n_below_min', pareto: null });
+        expect(
+            by(group('a', [10, 10, 10], [1, 1, 1]), 'executor').variants.strata[0].rows.map((x: Estimate) => x.key)
+        ).toEqual(['exec-a']);
+        expect(
+            by(group('a', [10, 10, 10], [1, 1, 1]), 'skill-version').variants.strata[0].rows.map((x: Estimate) => x.key)
+        ).toEqual(['unknown']);
+    });
+
+    it('states the price table and the rates it used', () => {
+        const r = by(group('a', [10, 10, 10], [1, 1, 1]));
+        expect(r.variants.priceTable).toMatchObject({ version: prices.version, date: prices.date });
+        expect(r.variants.rates).toEqual(prices.rates);
+        const md = lib.renderMarkdown(r);
+        expect(md).toMatch(/Price table v1/);
+        expect(md).toMatch(/baseline/);
+        expect(md).toMatch(/### small/);
+        expect(md).toMatch(/\| Variant \| n \| Goal met \|/);
     });
 
     it('main refuses an unknown --by key', () => {

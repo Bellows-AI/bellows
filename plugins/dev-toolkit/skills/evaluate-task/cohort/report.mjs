@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { cost, goalMet, time } from '../dimensions/primary.mjs';
 
 const DEFS = JSON.parse(readFileSync(new URL('./metrics.v1.json', import.meta.url), 'utf8'));
 const PRICES = JSON.parse(readFileSync(new URL('../cost/prices.v1.json', import.meta.url), 'utf8'));
@@ -11,6 +12,10 @@ const DAY = 86400000;
 const UNKNOWN = 'unknown';
 const VARIANT_KEYS = { executor: 'executor', model: 'model', 'skill-version': 'skillVersion' };
 const OVERALL = 'overall';
+const STRATUM_UNASSIGNED = 'unassigned';
+const GOAL_MET = 'met';
+const GOAL_VALUES = ['met', 'partly', 'not_met'];
+const P90 = 0.9;
 const STRATUM_DEFAULTS = { complexity: 'unassigned', humanTime: 'unassigned', executor: 'unassigned', kind: 'code' };
 const HUMAN_EVENTS = new Set(['stop', 'review_comment']);
 const REQUIRED = ['task', 'delivery', 'runs', 'events', 'questions', 'cost'];
@@ -82,8 +87,20 @@ export const loadDocs = (dir) =>
 const valid = (doc) =>
     doc !== null && typeof doc === 'object' && doc.schemaVersion === 1 && REQUIRED.every((k) => k in doc);
 
-/** One task's facts. Each is true, false or null (unmeasured); counts carry how many are unknown. */
-export const analyse = (doc) => {
+/** A primary measure of the document, or null when it cannot be computed from it: null is unmeasured, never a value. */
+const attempt = (read) => {
+    try {
+        return read();
+    } catch {
+        return null;
+    }
+};
+
+/** One task's facts. Each is true, false or null (unmeasured); counts carry how many are unknown. `acceptanceMet` is the judged answer the manifest carries. */
+export const analyse = (doc, acceptanceMet = undefined) => {
+    const goal = attempt(() => goalMet(doc, { acceptanceMet }));
+    const systemMs = attempt(() => measured(time(doc).systemMs));
+    const totalUsd = attempt(() => measured(cost(doc).totalUsd));
     const state = measured(doc.delivery.prState);
     const delivered = state === null ? null : state === 'merged';
     const runs = [...doc.runs].sort((a, b) => a.index - b.index);
@@ -123,7 +140,9 @@ export const analyse = (doc) => {
         wallClockMs: measured(doc.cost.wallClockMs),
         tokens: tokens === null ? null : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheCreation,
         mergedAt: measured(doc.delivery.mergedAt),
-        usd: measured(doc.cost.usd),
+        goal: goal === null ? 'unmeasured' : goal.state === 'measured' ? goal.value : goal.state,
+        systemMs,
+        totalUsd,
         variant: Object.fromEntries(Object.values(VARIANT_KEYS).map((k) => [k, measured(doc.variant?.[k]) ?? UNKNOWN])),
     };
 };
@@ -320,41 +339,72 @@ const autonomyHorizon = (tasks, minN) => {
     return { status: st, horizon: reaching.length ? reaching[reaching.length - 1].bucket : null, minRate: DEFS.defaults.horizonRate, unbucketed, buckets };
 };
 
-const dominates = (a, b) =>
-    a.deliveryRate >= b.deliveryRate && a.usdPerDelivered <= b.usdPerDelivered && (a.deliveryRate > b.deliveryRate || a.usdPerDelivered < b.usdPerDelivered);
+const percentile = (values, p) => {
+    const sorted = [...values].sort((x, y) => x - y);
+    return sorted[Math.ceil(p * sorted.length) - 1];
+};
 
-/** Delivery rate and dollars per delivered task for each variant; Pareto membership only, never a rank. */
+/** Median and nearest-rank p90 of the measured values; an unmeasured one is left out and counted, never a 0. */
+const spread = (values, unmeasured, minN) => {
+    const st = status(values.length, unmeasured, minN);
+    const ok = st === 'ok';
+    return { status: st, n: values.length, unmeasured, median: ok ? r4(median(values)) : null, p90: ok ? r4(percentile(values, P90)) : null };
+};
+
+const known = (tasks, field) => tasks.map((t) => t.facts[field]).filter((v) => v !== null);
+
+/** Goal-met counts and the rate over the tasks that have a value; needs_judge and unmeasured are left out and counted. */
+const goalMetRow = (mine, minN) => {
+    const counts = Object.fromEntries(GOAL_VALUES.map((g) => [g, mine.filter((t) => t.facts.goal === g).length]));
+    const n = GOAL_VALUES.reduce((t, g) => t + counts[g], 0);
+    const st = status(n, mine.length - n, minN);
+    return { status: st, ...counts, n, unmeasured: mine.length - n, rate: st === 'ok' ? r4(counts[GOAL_MET] / n) : null };
+};
+
+/** The variant's point on the front: medians over its goal-met tasks that have both system time and total dollars. */
+const frontPoint = (mine) => {
+    const points = mine.filter((t) => t.facts.goal === GOAL_MET && t.facts.systemMs !== null && t.facts.totalUsd !== null);
+    return {
+        n: points.length,
+        systemMsMedian: points.length ? r4(median(points.map((t) => t.facts.systemMs))) : null,
+        totalUsdMedian: points.length ? r4(median(points.map((t) => t.facts.totalUsd))) : null,
+    };
+};
+
+const dominates = (a, b) =>
+    a.systemMsMedian <= b.systemMsMedian &&
+    a.totalUsdMedian <= b.totalUsdMedian &&
+    (a.systemMsMedian < b.systemMsMedian || a.totalUsdMedian < b.totalUsdMedian);
+
+/** Goal-met rate, system time and dollars for each variant of one stratum; Pareto membership only, never a rank. */
 const variantRows = (tasks, by, minN) => {
     const field = VARIANT_KEYS[by];
     const keys = [...new Set(tasks.map((t) => t.facts.variant[field]))].sort();
     const rows = keys.map((key) => {
         const mine = tasks.filter((t) => t.facts.variant[field] === key);
-        const known = mine.filter((t) => t.facts.delivered !== null);
-        const delivered = known.filter((t) => t.facts.delivered).length;
-        const st = status(known.length, mine.length - known.length, minN);
-        const usable = known.filter((t) => t.facts.usd !== null);
-        const usableDelivered = usable.filter((t) => t.facts.delivered).length;
-        const complete = mine.every((t) => t.facts.usd !== null);
-        let usdStatus = complete ? status(usable.length, mine.length - usable.length, minN) : 'unmeasured';
-        if (usdStatus === 'ok' && usableDelivered === 0) usdStatus = 'no_delivered';
+        const systemMs = known(mine, 'systemMs');
+        const totalUsd = known(mine, 'totalUsd');
         return {
             key,
             n: mine.length,
-            status: st,
-            delivered,
-            deliveryRate: st === 'ok' ? r4(delivered / known.length) : null,
-            usdStatus,
-            usdMeasured: usable.length,
-            usdUnmeasured: mine.filter((t) => t.facts.usd === null).length,
-            usdPerDelivered: usdStatus === 'ok' ? r4(usable.reduce((a, t) => a + t.facts.usd, 0) / usableDelivered) : null,
-            usdLowerBoundPerDelivered: complete ? null : costFloor(known, 'usd'),
+            status: status(mine.length, 0, minN),
+            goalMet: goalMetRow(mine, minN),
+            systemMs: spread(systemMs, mine.length - systemMs.length, minN),
+            totalUsd: spread(totalUsd, mine.length - totalUsd.length, minN),
+            frontPoint: frontPoint(mine),
             pareto: null,
         };
     });
-    const comparable = rows.filter((r) => r.status === 'ok' && r.usdStatus === 'ok');
-    for (const r of comparable) r.pareto = !comparable.some((o) => o !== r && dominates(o, r));
+    const comparable = rows.filter((r) => r.frontPoint.n >= minN);
+    for (const r of comparable) r.pareto = !comparable.some((o) => o !== r && dominates(o.frontPoint, r.frontPoint));
     return rows;
 };
+
+/** Variants are compared only within one complexity stratum, so each stratum has its own rows and front. */
+const variantStrata = (tasks, by, minN) =>
+    [...new Set(tasks.map((t) => t.complexity))]
+        .sort()
+        .map((key) => ({ key, rows: variantRows(tasks.filter((t) => t.complexity === key), by, minN) }));
 
 export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: variantBy = null }) => {
     const min = minN ?? manifest.minN ?? DEFS.defaults.minN;
@@ -409,7 +459,8 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: var
                 : null;
         const stratum = strataKeys.map((k) => (k === 'kind' ? kind : (m[k] ?? STRATUM_DEFAULTS[k] ?? 'unassigned'))).join(' / ');
         const bucket = DEFS.humanTimeBuckets.includes(m.humanTime) ? m.humanTime : null;
-        tasks.push({ key, stratum, bucket, reason, windowAt: at, facts: analyse(doc) });
+        const complexity = m.complexity ?? STRATUM_UNASSIGNED;
+        tasks.push({ key, stratum, complexity, bucket, reason, windowAt: at, facts: analyse(doc, m.acceptanceMet) });
     }
     c.inCohort = tasks.length;
     c.excluded = sortedObject(tasks.reduce((o, t) => (t.reason ? (bump(o, t.reason), o) : o), {}));
@@ -455,8 +506,9 @@ export const buildReport = ({ docs, manifest = {}, defects = null, minN, by: var
                   variants: {
                       by: variantBy,
                       priceTable: { version: PRICES.version, date: PRICES.date },
+                      rates: PRICES.rates,
                       documentPriceTables: sortedObject(priceSeen),
-                      rows: variantRows(scoped, variantBy, min),
+                      strata: variantStrata(scoped, variantBy, min),
                   },
               }),
     };
@@ -506,13 +558,21 @@ export const renderMarkdown = (r) => {
         const v = r.variants;
         out.push(`## Variants by ${v.by}`, '');
         out.push(`Price table v${v.priceTable.version}, dated ${v.priceTable.date}; documents priced with: ${Object.entries(v.documentPriceTables).map(([k, n]) => `v${k} (${n})`).join(', ') || 'none'}. A model missing from the table is unmeasured, never zero.`);
-        out.push('Pareto: yes when no other variant has a delivery rate at least as high and a cost per delivered task at least as low; – when not comparable. Variants are not ranked.', '');
-        out.push('| Variant | n | Delivered | Delivery rate | USD per delivered | Priced tasks | Pareto |', '| --- | --- | --- | --- | --- | --- | --- |');
-        for (const x of v.rows) {
-            const pareto = x.pareto === null ? '–' : x.pareto ? 'yes' : 'no';
-            out.push(`| ${x.key} | ${x.n} | ${x.delivered} | ${fmt(x.deliveryRate)}${x.status === 'n_below_min' ? ' (n below minimum)' : ''} | ${x.usdPerDelivered === null && x.usdLowerBoundPerDelivered !== null ? `≥ ${x.usdLowerBoundPerDelivered} (lower bound)` : fmt(x.usdPerDelivered)}${x.usdStatus === 'ok' ? '' : ` (${x.usdStatus})`} | ${x.usdMeasured} | ${pareto} |`);
+        out.push(`Rates (a baseline, expected to change): compute USD ${v.rates.computePerMinuteUsd} per runner minute, a human touch ${v.rates.minutesPerTouch} min at USD ${v.rates.humanHourlyUsd} per hour.`);
+        out.push('Goal met is met over the tasks with a value (needs_judge and unmeasured are counted apart). System time is the banked wall clock of the runs; time a person held the task is not part of it. An unmeasured value is left out of the median and p90 and counted, never a 0.');
+        out.push('Pareto: yes when no other variant of the stratum has medians at least as low on system time and total dollars over goal-met tasks; – when not comparable. Variants are not ranked, and only compared within a complexity stratum.', '');
+        for (const st of v.strata) {
+            out.push(`### ${st.key}`, '');
+            out.push('| Variant | n | Goal met | System time median / p90 | Total USD median / p90 | Pareto |', '| --- | --- | --- | --- | --- | --- |');
+            for (const x of st.rows) {
+                const pareto = x.pareto === null ? '–' : x.pareto ? 'yes' : 'no';
+                const g = x.goalMet;
+                const goal = `${fmt(g.rate)} (${g.met} met, ${g.partly} partly, ${g.not_met} not met${g.unmeasured ? `, ${g.unmeasured} unmeasured` : ''})${g.status === 'n_below_min' ? ' (n below minimum)' : ''}`;
+                const sp = (m, unit) => `${fmt(m.median)} / ${fmt(m.p90)}${unit}${m.unmeasured ? ` (${m.unmeasured} unmeasured)` : ''}${m.status === 'n_below_min' ? ' (n below minimum)' : ''}`;
+                out.push(`| ${x.key} | ${x.n} | ${goal} | ${sp(x.systemMs, ' ms')} | ${sp(x.totalUsd, '')} | ${pareto} |`);
+            }
+            out.push('');
         }
-        out.push('');
     }
     return `${out.join('\n').trimEnd()}\n`;
 };

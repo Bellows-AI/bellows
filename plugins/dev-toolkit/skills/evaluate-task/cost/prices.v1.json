@@ -3,6 +3,8 @@
     "date": "2026-12-01",
     "unit": "usd per million tokens",
     "note": "List prices as of the date; check them against the vendor price page before acting on a cost comparison. A model id absent here prices as unmeasured, never zero.",
+    "rates": { "computePerMinuteUsd": 0.01, "minutesPerTouch": 10, "humanHourlyUsd": 100 },
+    "ratesNote": "A baseline, expected to change: computePerMinuteUsd is a flat runner rate per minute, minutesPerTouch the person's minutes per touch, humanHourlyUsd the person's hourly rate. They are defaults to compare tasks on one scale, not measured costs.",
     "models": {
         "claude-opus-5-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheCreation": 6.25 },
         "claude-sonnet-5-5": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheCreation": 3.75 },
