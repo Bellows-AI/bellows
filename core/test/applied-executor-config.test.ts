@@ -64,6 +64,58 @@ describe('appliedExecutorConfig', () => {
         }
     });
 
+    describe('a LiteLLM connection under OpenCode', () => {
+        const LITELLM = {
+            type: 'opencode',
+            provider: 'litellm',
+            connectionName: 'Proxy',
+            baseUrl: 'http://proxy:4000',
+            model: 'anthropic/proxy-model-a',
+        } as const;
+        const modelsOf = (applied: unknown) =>
+            (applied as { provider: { anthropic: { models?: Record<string, unknown> } } }).provider.anthropic.models;
+
+        it('declares the model without the anthropic/ prefix, with the default limit', () => {
+            const models = modelsOf(appliedExecutorConfig({ ...LITELLM, own: {} }));
+            expect(Object.keys(models ?? {})).toEqual(['proxy-model-a']);
+            expect(models?.['proxy-model-a']).toEqual({
+                name: 'proxy-model-a',
+                limit: { context: 200000, output: 32000 },
+            });
+        });
+
+        it('keeps every own field of the model entry through a save, for LiteLLM and OpenAI-compatible alike', () => {
+            const entry = { options: { reasoning: true }, modalities: { input: ['text'] }, limit: { output: 8192 } };
+            const cases = [
+                { fields: LITELLM, id: 'anthropic', name: 'proxy-model-a' },
+                { fields: CUSTOM, id: 'custom', name: 'local-a' },
+            ] as const;
+            for (const { fields, id, name } of cases) {
+                const own = { provider: { [id]: { models: { [name]: entry } } } };
+                const applied = appliedExecutorConfig({ ...fields, own });
+                const saved = ownExecutorKeys(applied, fields);
+                expect(saved).toEqual(own);
+                expect(appliedExecutorConfig({ ...fields, own: saved })).toEqual(applied);
+            }
+        });
+
+        it('keeps a hand-declared model entry, its own name included, unchanged through a save', () => {
+            const own = {
+                provider: { anthropic: { models: { 'proxy-model-a': { name: 'Proxy A', options: { x: 1 } } } } },
+            };
+            const applied = appliedExecutorConfig({ ...LITELLM, own });
+            expect(ownExecutorKeys(applied, LITELLM)).toEqual(own);
+        });
+
+        it('lets the profile’s own limit win and round-trips through ownExecutorKeys', () => {
+            const own = { provider: { anthropic: { models: { 'proxy-model-a': { limit: { output: 8192 } } } } } };
+            const applied = appliedExecutorConfig({ ...LITELLM, own });
+            expect(modelsOf(applied)?.['proxy-model-a']).toMatchObject({ limit: { context: 200000, output: 8192 } });
+            expect(ownExecutorKeys(applied, LITELLM)).toEqual(own);
+            expect(ownExecutorKeys(appliedExecutorConfig({ ...LITELLM, own: {} }), LITELLM)).toEqual({});
+        });
+    });
+
     it('gives Claude Code the model and the key by reference, over the executor’s own keys', () => {
         const own = { permissions: { allow: ['Bash(ls)'] }, env: { FOO: '{env:FOO_SECRET}' } };
         expect(appliedExecutorConfig({ ...CLAUDE, own })).toEqual({
