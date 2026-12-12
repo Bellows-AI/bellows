@@ -156,6 +156,21 @@ function ownModelLimit(block: Config, name: string): Config {
     return Object.fromEntries(Object.entries(limit).filter(([key, value]) => defaults[key] !== value));
 }
 
+/** The model entry the connection generates, whose every field a save strips again from the member's own. */
+const generatedModelEntry = (provider: ModelProvider | null, name: string): Config =>
+    provider === 'litellm' ? { name, limit: customModelEntry.limit } : { ...customModelEntry, name };
+
+/** A model entry without the fields the connection generates (the name, a default `limit` value); every other key is the member's. */
+function ownModelEntry(entry: Config, provider: ModelProvider | null, name: string): Config {
+    const generated = generatedModelEntry(provider, name);
+    const own: Config = Object.fromEntries(
+        Object.entries(entry).filter(([key, value]) => key !== 'limit' && generated[key] !== value)
+    );
+    if (!('limit' in entry)) return own;
+    if (!isRecord(entry.limit)) return { ...own, limit: entry.limit };
+    return withPruned(own, 'limit', ownModelLimit({ models: { [name]: entry } }, name));
+}
+
 /** The generated part of an applied config's `env` or `provider`, laid over the executor's own. */
 function generatedOver(own: Config, fields: AppliedFields): Config {
     if (fields.type === CLAUDE_CODE) {
@@ -168,10 +183,11 @@ function generatedOver(own: Config, fields: AppliedFields): Config {
     const ownProvider = asRecord(providers[generated.id]);
     const block = mergeOver(ownProvider, generated.block);
     const name = declaredModelName(fields.provider, fields.model);
-    const limit = name ? ownModelLimit(ownProvider, name) : {};
-    const withLimit =
-        name && Object.keys(limit).length > 0 ? mergeOver(block, { models: { [name]: { limit } } }) : block;
-    return { provider: { ...providers, [generated.id]: withLimit } };
+    // The generated model entry is a default: whatever the member wrote on it wins.
+    const ownEntry = name ? asRecord(asRecord(ownProvider.models)[name]) : {};
+    const withEntry =
+        name && Object.keys(ownEntry).length > 0 ? mergeOver(block, { models: { [name]: ownEntry } }) : block;
+    return { provider: { ...providers, [generated.id]: withEntry } };
 }
 
 /** The applied configuration: the generated part laid over the executor's own keys. Never mutates `own`. */
@@ -189,13 +205,9 @@ function ownBlock(block: Config, fields: AppliedFields): Config {
     if (fields.provider === 'openai-compatible') own = withoutKey(withoutKey(own, 'npm'), 'name');
     const name = declaredModelName(fields.provider, fields.model);
     if (!name) return own;
-    const limit = ownModelLimit(own, name);
     const models = asRecord(own.models);
-    return withPruned(
-        own,
-        'models',
-        Object.keys(limit).length > 0 ? { ...models, [name]: { limit } } : withoutKey(models, name)
-    );
+    if (!isRecord(models[name])) return own;
+    return withPruned(own, 'models', withPruned(models, name, ownModelEntry(models[name], fields.provider, name)));
 }
 
 /** A key the member pasted and the secret store holds (a saved row's marker): their own, kept; the generated slot wins at claim. */

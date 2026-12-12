@@ -84,6 +84,29 @@ describe('appliedExecutorConfig', () => {
             });
         });
 
+        it('keeps every own field of the model entry through a save, for LiteLLM and OpenAI-compatible alike', () => {
+            const entry = { options: { reasoning: true }, modalities: { input: ['text'] }, limit: { output: 8192 } };
+            const cases = [
+                { fields: LITELLM, id: 'anthropic', name: 'proxy-model-a' },
+                { fields: CUSTOM, id: 'custom', name: 'local-a' },
+            ] as const;
+            for (const { fields, id, name } of cases) {
+                const own = { provider: { [id]: { models: { [name]: entry } } } };
+                const applied = appliedExecutorConfig({ ...fields, own });
+                const saved = ownExecutorKeys(applied, fields);
+                expect(saved).toEqual(own);
+                expect(appliedExecutorConfig({ ...fields, own: saved })).toEqual(applied);
+            }
+        });
+
+        it('keeps a hand-declared model entry, its own name included, unchanged through a save', () => {
+            const own = {
+                provider: { anthropic: { models: { 'proxy-model-a': { name: 'Proxy A', options: { x: 1 } } } } },
+            };
+            const applied = appliedExecutorConfig({ ...LITELLM, own });
+            expect(ownExecutorKeys(applied, LITELLM)).toEqual(own);
+        });
+
         it('lets the profile’s own limit win and round-trips through ownExecutorKeys', () => {
             const own = { provider: { anthropic: { models: { 'proxy-model-a': { limit: { output: 8192 } } } } } };
             const applied = appliedExecutorConfig({ ...LITELLM, own });
