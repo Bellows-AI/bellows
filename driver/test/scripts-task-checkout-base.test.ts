@@ -31,7 +31,7 @@ describe.skipIf(!hasGit())('the task checkout script (a named base branch)', () 
     it('puts a tree left on the base branch back on the task branch', () => {
         createBase();
         expect(syncOnBase()).toMatchObject({ ok: true });
-        git(fx.checkout(), 'switch', BASE);
+        git(fx.checkout(), 'switch', '-c', BASE, `origin/${BASE}`);
         pushBase('MORE.md', 'sandbox moves on');
 
         expect(syncOnBase()).toMatchObject({ ok: true, reason: null });

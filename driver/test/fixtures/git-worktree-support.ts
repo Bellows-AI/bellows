@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach } from 'vitest';
@@ -105,6 +105,18 @@ export const runScript = (env: Record<string, string>): SyncVerdict => {
     });
     return JSON.parse(out.trim().split('\n').filter(Boolean).pop()!);
 };
+
+/** The env of a `git` on PATH whose `ls-remote` prints nothing and exits 0: an empty read, never proof a branch is absent. */
+export function silentLsRemote(): Record<string, string> {
+    const home = mkdtempSync(join(tmpdir(), 'factory-gitshim-'));
+    const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    writeFileSync(
+        join(home, 'git'),
+        ['#!/bin/sh', 'for a in "$@"; do [ "$a" = ls-remote ] && exit 0; done', `exec '${real}' "$@"`].join('\n')
+    );
+    chmodSync(join(home, 'git'), 0o755);
+    return { PATH: `${home}:${process.env.PATH ?? ''}` };
+}
 
 export const USER = '11111111-2222-3333-4444-555555555555';
 export const ROOT = '55555555-5555-4555-8555-555555555555';
