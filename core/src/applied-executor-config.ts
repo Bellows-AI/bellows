@@ -11,7 +11,13 @@ import { credentialsIn, ENV_SUBSTITUTION, PROVIDER_SUBSTITUTION, STORED_CREDENTI
 import { ENV_NAME, isReservedEnvName } from './env.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import type { ProviderCantRunReason } from './provider-connections.js';
-import { type ModelProvider, OPENCODE_PREFIX, PROVIDER_BASE_URL_ENV, PROVIDER_ENV } from './model-providers.js';
+import {
+    executorBaseUrl,
+    type ModelProvider,
+    OPENCODE_PREFIX,
+    PROVIDER_BASE_URL_ENV,
+    PROVIDER_ENV,
+} from './model-providers.js';
 import { CUSTOM_PROVIDER_ID, customModelEntry, OPENAI_COMPATIBLE_NPM } from './openai-compatible.js';
 
 type Config = Record<string, unknown>;
@@ -84,7 +90,7 @@ function openCodeBlock(fields: AppliedFields): { id: string; block: Config } | n
     const id = OPENCODE_PREFIX[provider];
     if (id === null) return null;
     const options: Config = { [OPTIONS_API_KEY]: keySlot(fields) };
-    if (baseUrl !== null) options[OPTIONS_BASE_URL] = baseUrl;
+    if (baseUrl !== null) options[OPTIONS_BASE_URL] = executorBaseUrl(provider, OPENCODE, baseUrl);
     if (provider !== 'openai-compatible') return { id, block: { options } };
     const name = customModelName(model);
     return {
@@ -104,7 +110,7 @@ function claudeEnv(fields: AppliedFields): Record<string, string> {
     if (provider === null || connectionName === null) return {};
     const env: Record<string, string> = { [PROVIDER_ENV[provider]]: keySlot(fields) };
     const baseName = PROVIDER_BASE_URL_ENV[provider];
-    if (baseName !== null && baseUrl !== null) env[baseName] = baseUrl;
+    if (baseName !== null && baseUrl !== null) env[baseName] = executorBaseUrl(provider, CLAUDE_CODE, baseUrl);
     return env;
 }
 

@@ -180,6 +180,18 @@ const ANTHROPIC_CHOICE = ['ANTHROPIC_API_KEY', CLAUDE_CODE_OAUTH_TOKEN, 'ANTHROP
 const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
 /**
+ * The endpoint an agent is given for a connection. Anthropic's API lives at `/v1/messages`; Claude Code appends
+ * `/v1/messages` to its base URL while OpenCode's Anthropic provider appends `/messages`, so for the Anthropic-shaped
+ * providers (`anthropic`, `litellm`) the member's URL is normalised to each agent's form, whichever form was saved.
+ * Every other provider keeps the member's URL.
+ */
+export function executorBaseUrl(provider: ModelProvider, agentType: ExecutorType, baseUrl: string): string {
+    if (provider !== 'anthropic' && provider !== 'litellm') return baseUrl;
+    const root = baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+    return agentType === OPENCODE ? `${root}/v1` : root;
+}
+
+/**
  * Where Claude Code reaches OpenRouter through a selected connection's endpoint: that endpoint with the OpenAI-style
  * `/v1` suffix and trailing slashes dropped, since Claude Code appends `/v1/messages` itself. Null (the public
  * endpoint) when the connection has no custom one.
@@ -280,7 +292,8 @@ export function applyConnectionLayer(
     const kept = Object.fromEntries(Object.entries(env ?? {}).filter(([name]) => !replaced.has(name)));
     const baseName = PROVIDER_BASE_URL_ENV[connection.provider];
     const supplied: Record<string, string> = { [PROVIDER_ENV[connection.provider]]: connection.key };
-    if (baseName !== null && connection.baseUrl !== null) supplied[baseName] = connection.baseUrl;
+    if (baseName !== null && connection.baseUrl !== null)
+        supplied[baseName] = executorBaseUrl(connection.provider, agentType, connection.baseUrl);
     const next = { ...kept, ...supplied };
     return { env: next, blanks: [...replaced].filter((name) => !Object.hasOwn(next, name)) };
 }

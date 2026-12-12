@@ -6,6 +6,7 @@ import {
     claimCredentialEnv,
     claudeCodeCredentialScope,
     currentProvider,
+    executorBaseUrl,
     hasModelKey,
     inferProvider,
     isModelProvider,
@@ -97,6 +98,39 @@ describe('inferProvider', () => {
         expect(inferProvider(['OPENROUTER_API_KEY'])).toBe('openrouter');
         expect(inferProvider(['OPENAI_API_KEY'])).toBe('openai');
         expect(inferProvider(['CLAUDE_CODE_OAUTH_TOKEN'])).toBe('subscription');
+    });
+});
+
+describe('executorBaseUrl', () => {
+    const SAVED_FORMS = ['http://proxy:4000/v1', 'http://proxy:4000/v1/', 'http://proxy:4000/', 'http://proxy:4000'];
+
+    it('gives Claude Code the base URL without a trailing /v1, whichever form was saved', () => {
+        for (const url of SAVED_FORMS) {
+            expect(executorBaseUrl('litellm', CLAUDE_CODE, url)).toBe('http://proxy:4000');
+        }
+    });
+
+    it('gives OpenCode the base URL with exactly one /v1, whichever form was saved', () => {
+        for (const url of SAVED_FORMS) {
+            expect(executorBaseUrl('litellm', OPENCODE, url)).toBe('http://proxy:4000/v1');
+        }
+        expect(executorBaseUrl('anthropic', OPENCODE, 'https://gw.example.test/v1')).toBe('https://gw.example.test/v1');
+    });
+
+    it('keeps a path prefix and leaves the other providers untouched', () => {
+        expect(executorBaseUrl('litellm', CLAUDE_CODE, 'https://gw.example.test/litellm/v1')).toBe(
+            'https://gw.example.test/litellm'
+        );
+        expect(executorBaseUrl('litellm', OPENCODE, 'https://gw.example.test/litellm/v1')).toBe(
+            'https://gw.example.test/litellm/v1'
+        );
+        for (const provider of ['openai-compatible', 'openai', 'openrouter'] as const) {
+            for (const agent of [CLAUDE_CODE, OPENCODE]) {
+                expect(executorBaseUrl(provider, agent, 'https://models.example.test/v1/')).toBe(
+                    'https://models.example.test/v1/'
+                );
+            }
+        }
     });
 });
 
