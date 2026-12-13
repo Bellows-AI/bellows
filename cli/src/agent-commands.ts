@@ -312,10 +312,30 @@ async function runInvocations(args: readonly string[], _io: AgentIo, boardFor: B
 
 type AgentCommand = (args: readonly string[], io: AgentIo, boardFor: BoardFor) => Promise<CommandResult>;
 
+/**
+ * A 5xx (coded or not, e.g. 503 `UNAVAILABLE`) says the board could not confirm the invocation: that is no
+ * verdict, so the command ends `unreachable` (exit 7) with the board's code kept, never `refused`.
+ */
+function unconfirmedAsUnreachable(command: AgentCommand): AgentCommand {
+    return async (args, io, boardFor) => {
+        try {
+            return await command(args, io, boardFor);
+        } catch (error) {
+            if (!(error instanceof BoardError) || error.status < SERVER_ERROR_STATUS || io.signal?.aborted) throw error;
+            const code = error.code ? ` [${error.code}]` : '';
+            return {
+                outcome: OUTCOME.unreachable,
+                error: { message: error.message, code: error.code, status: error.status },
+                stderr: `error: ${error.message}${code}\n`,
+            };
+        }
+    };
+}
+
 const AGENT_HANDLERS: Record<string, AgentCommand> = {
     'agent list': runList,
-    'agent invoke': runInvoke,
-    'agent invocations': runInvocations,
+    'agent invoke': unconfirmedAsUnreachable(runInvoke),
+    'agent invocations': unconfirmedAsUnreachable(runInvocations),
 };
 
 /** The `agent <verb>` handlers keyed by the full command name `run.ts` dispatches on, bound to its client factory. */

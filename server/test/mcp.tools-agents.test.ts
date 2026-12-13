@@ -291,4 +291,15 @@ describe('the agent tools over POST /api/mcp', () => {
         const third = await call(url, 'alice', 'get_agent_invocation', args);
         expect(third.data.outcome).toBe('inconclusive');
     });
+
+    it('answers inconclusive, never refused, to a coded 5xx on every agent tool', async () => {
+        const unavailable = () => ({ status: 503, body: { error: 'unavailable', code: 'UNAVAILABLE' } });
+        const { url } = await boot({ list: unavailable, invoke: unavailable, read: unavailable });
+        const results = [
+            await call(url, 'alice', 'list_agents'),
+            await call(url, 'dave', 'invoke_agent', { agent: 'a' }),
+            await call(url, 'alice', 'get_agent_invocation', { agent: 'a', invocationId: 'i' }),
+        ];
+        for (const result of results) expect(result.data.outcome).toBe('inconclusive');
+    });
 });

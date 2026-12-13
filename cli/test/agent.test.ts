@@ -409,3 +409,32 @@ describe('bellows agent invocations', () => {
         expect(mixed.err).toBe('--limit and --before read a page; give them without an invocation id\n');
     });
 });
+
+describe('a board that cannot confirm the invocation', () => {
+    const unavailable = () => refusal(503, 'UNAVAILABLE', 'the board could not confirm the invocation');
+
+    it('ends 7 as unreachable, keeping the code, on all three invocation reads', async () => {
+        const waited = await runCli(
+            ['agent', 'invoke', 'triage', '--wait', '--json'],
+            (sent) => (sent.method === 'POST' ? json(ACCEPTED, 202) : unavailable()),
+            { now: steppingClock(1000) }
+        );
+        const page = await runCli(['agent', 'invocations', 'triage', '--json'], unavailable);
+        const one = await runCli(['agent', 'invocations', 'triage', 'inv-1', '--json'], unavailable);
+        for (const result of [waited, page, one]) {
+            expect(result.code).toBe(7);
+            const envelope = JSON.parse(result.out);
+            expect(envelope.outcome).toBe('unreachable');
+            expect(envelope.error).toMatchObject({ code: 'UNAVAILABLE', status: 503 });
+        }
+        const plain = await runCli(['agent', 'invocations', 'triage', 'inv-1'], unavailable);
+        expect(plain.code).toBe(7);
+        expect(plain.err).toContain('[UNAVAILABLE]');
+    });
+
+    it('ends 7 when the invoke itself is answered 503 UNAVAILABLE', async () => {
+        const result = await runCli(['agent', 'invoke', 'triage'], unavailable, { now: steppingClock(1000) });
+        expect(result.code).toBe(7);
+        expect(result.err).toContain('[UNAVAILABLE]');
+    });
+});
