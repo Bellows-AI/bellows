@@ -13,6 +13,7 @@ starts from outside events; later slices add its bot identity, `invokeAgent()` a
 | Job columns `agent_id`, `agent_snapshot` | `server/src/db/jobs/job-store-thread-actions.ts`, `server/src/db/jobs/job-store-rows.ts` | `server/test-db/job-store.agent.test.ts` |
 | Shared vocabulary and error codes; each refusal's status is in the route | `core/src/agents.ts`, `core/src/error-codes/agents.ts` | `server/test/routes.agents.test.ts` |
 | Route classes | `server/src/route-class.ts` | `server/test/auth.route-class.test.ts` |
+| Dashboard: Settings → Agents list and create/edit form, client-side preview | `web/src/pages/SettingsAgentPage.tsx`, `web/src/panels/AgentForm.tsx`, `web/src/agents/agent-draft.ts` | `web/test/agents-page.dom.test.tsx`, `e2e/agents.spec.ts` |
 
 ## Invariants
 
