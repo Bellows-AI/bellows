@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.js';
 import { authRoutes } from '../routes/auth.js';
+import { agentTokenRoutes } from '../routes/agent-tokens.js';
 import { tokenRoutes } from '../routes/tokens.js';
 import { webhookRoutes } from '../routes/webhook.js';
 
@@ -28,6 +29,7 @@ export async function registerAuthArea(
     // sections for exactly this reason; the API matches it.
     if (config.auth.mode !== 'none') {
         await app.register(tokenRoutes({ store: auth }));
+        await app.register(agentTokenRoutes({ orgs, store: auth }));
     }
     // The installation webhook exists exactly when its secret does — its credential IS the
     // HMAC signature, so without one there is nothing to verify and no route may answer.

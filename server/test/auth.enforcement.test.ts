@@ -385,6 +385,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/agents/:id', 'user'],
     ['/api/agents/:id/connections', 'user'],
     ['/api/agents/:id/connections/:connectionId', 'user'],
+    ['/api/agents/:id/tokens', 'user'],
+    ['/api/agents/:id/tokens/:tokenId/revoke', 'user'],
     // Access-token management: a person's settings act, so session cookie or personal bearer —
     // never a worker token, and an org token is 403'd by the hook (not on its allowlist).
     ['/api/tokens', 'user'],

@@ -48,6 +48,17 @@ describe('the route classes (what a scoped caller may do)', () => {
         }
     });
 
+    it('agent token routes are admin credential routes', () => {
+        for (const [method, pattern] of [
+            ['GET', '/api/agents/:id/tokens'],
+            ['POST', '/api/agents/:id/tokens'],
+            ['POST', '/api/agents/:id/tokens/:tokenId/revoke'],
+        ] as const) {
+            expect(classOf(method, pattern)).toBe('none');
+            expect(roleOf(method, pattern)).toBe('admin');
+        }
+    });
+
     it('agent connection delegation is an admin write and its list a member read', () => {
         expect(classOf('GET', '/api/agents/:id/connections')).toBe('read');
         expect(roleOf('GET', '/api/agents/:id/connections')).toBe('member');
@@ -82,6 +93,7 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'GET /api/org/members',
                 'GET /api/org/members/invitations',
                 'GET /api/org/members/removed',
+                'GET /api/agents/:id/tokens',
                 'GET /api/tokens/org',
                 'POST /api/org/executors',
                 'POST /api/org/executors/:id/scope',
@@ -90,6 +102,8 @@ describe('the route classes (what a scoped caller may do)', () => {
                 'POST /api/org/notification-subscriptions/:id/test',
                 'POST /api/org/skills',
                 'POST /api/org/skills/:id/versions',
+                'POST /api/agents/:id/tokens',
+                'POST /api/agents/:id/tokens/:tokenId/revoke',
                 'POST /api/tokens/org',
                 'POST /api/tokens/org/:id/revoke',
                 'DELETE /api/env/org/vars/:name',
