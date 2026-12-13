@@ -84,9 +84,15 @@ async function agentThread(link: AgentLinkInput | null, agentId?: string, org = 
 }
 
 async function claimOf(id: string, worker = 'worker-1', jobs = store): Promise<Claim> {
-    const claim = await jobs.claim(worker, LEASE_SECONDS);
-    if (claim === null || claim.id !== id) throw new Error(`claim refused for ${id}`);
-    return claim;
+    // Rows other cases left queued in this organization are settled out of the way.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+        const claim = await jobs.claim(worker, LEASE_SECONDS);
+        if (claim === null) break;
+        if (claim.id === id) return claim;
+        await jobs.session(claim.id, claim.leaseToken, SESSION);
+        await jobs.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'out' });
+    }
+    throw new Error(`claim refused for ${id}`);
 }
 
 const publication = (pr: number) => ({
@@ -258,5 +264,36 @@ describe.skipIf(!enabled)('agent follow-up transaction', () => {
         const after = await counts(root);
         expect(after.jobs).toBe(before.jobs + 1);
         expect(after.invocations).toBe(before.invocations + 1);
+    });
+
+    it('keeps a GitHub-dependent skill on a linked follow-up of an installed org', async () => {
+        const hiddenOf = async (id: string) =>
+            (
+                await db.sql<{ skill_hidden: { name: string }[] }[]>`select skill_hidden from job where id = ${id}`
+            )[0]!.skill_hidden
+                .map((h) => h.name)
+                .sort();
+        const follow = async (githubApp: boolean) => {
+            const withApp = jobStoreOf({ sql: db.sql, orgId: ORG, githubApp });
+            const prior = store;
+            store = withApp;
+            try {
+                const { agentId, root } = await settledThread();
+                const made = await store.followUpAgent(followInput(agentId, `skill-${githubApp}-${root}`));
+                if (made.kind !== 'created') throw new Error('not created');
+                const [row] = await db.sql<{ id: string }[]>`
+                    select id from job where org_id = ${ORG} and root_job_id = ${root} and id <> ${root}
+                `;
+                return { root: await hiddenOf(root), followUp: await hiddenOf(row!.id) };
+            } finally {
+                store = prior;
+            }
+        };
+        const installed = await follow(true);
+        expect(installed.followUp).toEqual(installed.root);
+        const absent = await follow(false);
+        expect(absent.followUp).toEqual(absent.root);
+        expect(installed.root.filter((n) => !absent.root.includes(n))).toEqual([]);
+        expect(absent.root.length).toBeGreaterThan(installed.root.length);
     });
 });

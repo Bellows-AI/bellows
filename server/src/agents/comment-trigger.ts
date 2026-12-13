@@ -137,6 +137,29 @@ export function commentTriggerDepsOf(
     };
 }
 
+/** The command the queue keeps for a comment: what the loop needs to repeat the routing without reading the comment. */
+function commandOf(event: CommentEvent, command: string, rest: string): CommentCommand {
+    return {
+        repo: event.repo,
+        number: event.number,
+        target: event.target,
+        commentId: event.commentId,
+        commentUrl: event.commentUrl,
+        command,
+        rest,
+        author: { login: event.author.login, id: event.author.id },
+        title: event.title,
+        body: event.issueBody,
+        labels: event.labels,
+    };
+}
+
+/** Claims the comment and schedules it for the loop at once; a comment already claimed stays with its claimant. */
+async function claimForRetry(deps: CommentTriggerDeps, command: CommentCommand, reason: string): Promise<void> {
+    const claim = await deps.triggers.enqueue(command, LEASE_MS);
+    if (claim !== null) await finish(deps, claim, retry(reason));
+}
+
 /**
  * The linked-follow-up hook (docs/agent-follow-ups.md). It runs after the bot check and before the command is parsed or a
  * trigger matched: a comment on a thread that already has an open agent link is a follow-up, not a new invocation.
@@ -156,32 +179,28 @@ export async function routeLinkedFollowUp({
     if (deps.threads === null) return { kind: 'not_linked' };
     const parsed = parseAgentFollowUp(event.body);
     if (parsed === null) return { kind: 'not_linked' };
-    const plan = await planFollowUp(deps, deps.threads, {
-        repo: event.repo,
-        number: event.number,
-        target: event.target,
-        word: parsed.word,
-        rest: parsed.rest,
-        text: parsed.text,
-    });
+    let plan: Awaited<ReturnType<typeof planFollowUp>>;
+    try {
+        plan = await planFollowUp(deps, deps.threads, {
+            repo: event.repo,
+            number: event.number,
+            target: event.target,
+            word: parsed.word,
+            rest: parsed.rest,
+            text: parsed.text,
+        });
+    } catch (e) {
+        // An unconfirmed read: keep the comment for the loop, which repeats the routing from the start.
+        logger('agent-triggers').warn({ err: e }, 'follow-up routing unconfirmed');
+        await claimForRetry(deps, commandOf(event, parsed.word ?? '', parsed.rest), 'routing-unconfirmed');
+        return { kind: 'handled' };
+    }
     if (plan.kind === 'none') return { kind: 'not_linked' };
     if (plan.kind === 'silent') return { kind: 'handled' };
     // The same claim, attempt and settle as a new command: the pending row keeps an unconfirmed read for the loop.
     await attemptClaimed(
         deps,
-        {
-            repo: event.repo,
-            number: event.number,
-            target: event.target,
-            commentId: event.commentId,
-            commentUrl: event.commentUrl,
-            command: plan.viaWord ? (parsed.word as string) : '',
-            rest: plan.text,
-            author: { login: event.author.login, id: event.author.id },
-            title: event.title,
-            body: event.issueBody,
-            labels: event.labels,
-        },
+        commandOf(event, plan.viaWord ? (parsed.word as string) : '', plan.text),
         inlineBudgetMs
     );
     return { kind: 'handled' };
@@ -387,25 +406,20 @@ export async function handleCommentEvent({
         if ((await followUp({ deps, event, inlineBudgetMs })).kind === 'handled') return;
         const parsed = parseAgentComment(event.body);
         if (parsed === null) return;
-        const command: CommentCommand = {
-            repo: event.repo,
-            number: event.number,
-            target: event.target,
-            commentId: event.commentId,
-            commentUrl: event.commentUrl,
-            command: parsed.command,
-            rest: parsed.rest,
-            author: { login: event.author.login, id: event.author.id },
-            title: event.title,
-            body: event.issueBody,
-            labels: event.labels,
-        };
-        const matched = await deps.triggers.match({
-            kind: SOURCE,
-            command: command.command,
-            on: command.target,
-            repo: command.repo,
-        });
+        const command = commandOf(event, parsed.command, parsed.rest);
+        let matched: Awaited<ReturnType<typeof deps.triggers.match>>;
+        try {
+            matched = await deps.triggers.match({
+                kind: SOURCE,
+                command: command.command,
+                on: command.target,
+                repo: command.repo,
+            });
+        } catch (e) {
+            logger('agent-triggers').warn({ err: e }, 'trigger match unconfirmed');
+            await claimForRetry(deps, command, 'routing-unconfirmed');
+            return;
+        }
         if (matched === null) return;
         await attemptClaimed(deps, command, inlineBudgetMs);
     } catch (e) {

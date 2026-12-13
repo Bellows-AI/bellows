@@ -296,4 +296,16 @@ describe.skipIf(!enabled)('agent thread links', () => {
             closedRoots: 0,
         });
     });
+
+    it('never links again a pull request of a thread whose link closed', async () => {
+        const { root, claim } = await agentThread(ISSUE);
+        await finish(root, claim, 7);
+        await store.markDone(root, null);
+        expect(await store.reopen(root)).toEqual({ result: 'ok' });
+        const reopened = await store.createFollowUp(root, 'again', null);
+        if (typeof reopened === 'string') throw new Error(`follow-up refused: ${reopened}`);
+        await finish(reopened.id, await claimOf(reopened.id), 7);
+        expect(await openKinds(root)).toEqual([]);
+        expect(await links(root)).toHaveLength(2);
+    });
 });

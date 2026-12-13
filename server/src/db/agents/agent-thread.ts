@@ -88,7 +88,13 @@ export async function followUpAgentInTx(
         limit 1
     `;
     if (!head) return { kind: 'not_linked' };
-    const created = await followUpInTx(tx, { orgId, parentId: head.id, command: input.command, createdBy: null });
+    const created = await followUpInTx(tx, {
+        orgId,
+        parentId: head.id,
+        command: input.command,
+        createdBy: null,
+        githubApp: ctx.githubApp,
+    });
     if (typeof created === 'string') {
         switch (created) {
             case 'not_finished':

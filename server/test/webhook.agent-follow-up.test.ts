@@ -597,4 +597,45 @@ describe('the busy reply', () => {
         expect(w.invokes.invoked).toEqual([]);
         expect(w.comments.created).toHaveLength(1);
     });
+
+    it('keeps a comment for the loop when the link lookup is unconfirmed', async () => {
+        const w = world();
+        w.link('github_pr', PR);
+        let failures = 1;
+        const lookup = w.threads.openAgentLinks;
+        w.threads.openAgentLinks = async (thread) => {
+            if (failures > 0) {
+                failures -= 1;
+                throw new Error('database unavailable');
+            }
+            return lookup(thread);
+        };
+        w.invokes.openAgentLinks = w.threads.openAgentLinks;
+        await build(w);
+        await deliver(PR_COMMENT);
+        expect(w.threads.followUps).toEqual([]);
+        expect(w.triggers.pending).toHaveLength(1);
+        await retryPass(w);
+        expect(w.threads.followUps).toHaveLength(1);
+        expect(w.triggers.pending).toEqual([]);
+    });
+
+    it('keeps a comment for the loop when the trigger match is unconfirmed', async () => {
+        const w = world();
+        let failures = 1;
+        const match = w.triggers.match.bind(w.triggers);
+        w.triggers.match = async (request) => {
+            if (failures > 0) {
+                failures -= 1;
+                throw new Error('database unavailable');
+            }
+            return match(request);
+        };
+        await build(w);
+        await deliver(PR_COMMENT);
+        expect(w.invokes.invoked).toEqual([]);
+        expect(w.triggers.pending).toHaveLength(1);
+        await retryPass(w);
+        expect(w.invokes.invoked).toHaveLength(1);
+    });
 });
