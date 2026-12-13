@@ -1,7 +1,7 @@
 # Agents
 
 An Agent is a saved task configuration (prompt template, optional workflow, repos, executor, skills, model) the board
-starts from outside events; later slices add `invokeAgent()` and the invoke API.
+starts from outside events through `invokeAgent()` and the invoke API.
 
 | Concern | Code | Test |
 | --- | --- | --- |
@@ -10,6 +10,9 @@ starts from outside events; later slices add `invokeAgent()` and the invoke API.
 | Write-body parser, placeholders `{{param.name}}`, parameter declaration `{ name, type: string\|integer\|boolean\|enum, required, untrusted, description?, maxLength?, pattern?, values? }`, parameter map | `server/src/routes/agent-input.ts` | `server/test/agent-input.test.ts` |
 | Input check and prompt renderer with the fenced untrusted section | `core/src/agents.ts` | `core/test/agent-prompt.test.ts` |
 | Routes: `GET /api/agents`, `GET /api/agents/:id` for members; `POST`, `PUT`, `PATCH` (`{ enabled }` only), `DELETE` for admins; `:id` is a uuid or a slug; launch-validation reuse | `server/src/routes/agents.ts` | `server/test/routes.agents.test.ts` |
+| Invoke funnel: lock, replay, checks, one transaction; `invokeDepsOf(rt, checks)` is the entry of every channel | `server/src/agents/invoke-agent.ts`, `server/src/db/agents/agent-invoke.ts` | `server/test-db/agent-invoke.test.ts`, `server/test-db/agent-invoke-flow.test.ts` |
+| Invoke and read routes, token reach | `server/src/routes/agent-invoke.ts`, `server/src/routes/agent-invoke-input.ts`, `server/src/areas/agents.ts` | `server/test/routes.agent-invoke.test.ts`, `server/test/auth.agent-invoke.test.ts`, `server/test/agent-invoke-input.test.ts` |
+| Source link | `server/migrations/184_agent_invoke.sql` | `server/test-db/agent-invoke.test.ts` |
 | Job columns `agent_id`, `agent_snapshot` | `server/src/db/jobs/job-store-thread-actions.ts`, `server/src/db/jobs/job-store-rows.ts` | `server/test-db/job-store.agent.test.ts` |
 | Shared vocabulary and error codes; each refusal's status is in the route | `core/src/agents.ts`, `core/src/error-codes/agents.ts` | `server/test/routes.agents.test.ts` |
 | Route classes | `server/src/route-class.ts` | `server/test/auth.route-class.test.ts` |
@@ -20,12 +23,17 @@ starts from outside events; later slices add `invokeAgent()` and the invoke API.
 ## Invariants
 
 - `agent_invocation` is created here and written by the invoke slice — `server/migrations/180_agents.sql`.
-- `agent_thread_link` is created by the invoke slice and references `agent (org_id, id)` and `job (org_id, id)` — `server/migrations/180_agents.sql`.
+- `agent_thread_link` references `agent (org_id, id)` and `job (org_id, id)`, and one open link exists per agent and thread — `server/migrations/184_agent_invoke.sql`.
 - `bot_user_id` names a bot of the same organization, one agent per bot (`agent_bot_fk`, `agent_bot_uk`) — `server/migrations/181_agent_bot_identity.sql`.
 - `job.agent_id` and `job.agent_snapshot` are null together and copied by follow-up, retry and workflow successor, never by a takeover — `server/test-db/job-store.agent.test.ts`.
 - The snapshot is versioned (`AGENT_SNAPSHOT_VERSION`) — `server/src/db/agents/agent-store.ts`.
 - The workflow of an agent is organization level and the invoke path re-validates it at invoke time — `server/src/routes/agents.ts`.
 - An agent with tasks or invocations is disabled (`PATCH`), not deleted — `server/src/db/agents/agent-store.ts`.
+- An invocation and its task are written in one transaction or not at all — `server/test-db/agent-invoke.test.ts`.
+- The source, actor and author come from the credential, never the body — `server/test/routes.agent-invoke.test.ts`.
+- A repeated `dedupe_key` with the same request returns the stored invocation; a changed request is 409 — `server/test-db/agent-invoke.test.ts`.
+- The HTTP preflight runs as the bot; the route ignores `Idempotency-Key` — `server/test/routes.agent-invoke.test.ts`.
+- `server/src/agents/` imports nothing from `routes/`: the route passes its validators in — `core/test/blast-radius.test.ts`.
 - Several invocations may name one root job — `server/migrations/180_agents.sql`.
 - Untrusted parameters reach the prompt only inside the fenced section, never a workflow parameter — `core/src/agents.ts`, `core/test/agent-prompt.test.ts`.
 - The bot is created, renamed and removed with its agent and holds no credential — `server/src/db/agents/agent-store.ts`, `server/test-db/agent-bot.test.ts`.

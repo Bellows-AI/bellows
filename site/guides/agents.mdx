@@ -4,7 +4,7 @@ description: "Save a reusable agent configuration for your team."
 ---
 
 <Note>
-Agents are a preview. Today you can save and read agent configurations through `GET/POST/PUT/PATCH/DELETE /api/agents`: administrators write, members read. `PATCH` enables or disables an agent, and an agent that tasks reference is disabled instead of deleted.
+Agents are a preview. You can save and read agent configurations through `GET/POST/PUT/PATCH/DELETE /api/agents` (administrators write, members read) and start one through `POST /api/agents/{id}/invoke`. `PATCH` enables or disables an agent, and an agent that tasks reference is disabled instead of deleted.
 </Note>
 
 An agent saves the configuration of a task so your team can start it again without retyping it. An agent has these fields:
@@ -27,7 +27,7 @@ Each agent runs its tasks as its own bot identity. A bot is not a member of your
 
 An administrator can lend an agent one of their own active OAuth connections: `PUT /api/agents/{agent}/connections/{connection}` delegates it, `GET /api/agents/{agent}/connections` lists the delegations and `DELETE /api/agents/{agent}/connections/{connection}` takes it back. Each change appears in the audit log as `agent.connection.delegate` or `agent.connection.revoke`.
 
-Triggers that start an agent (the API, a GitHub Action, comments) arrive in later releases.
+The GitHub Action and comment triggers arrive in later releases; the API starts an agent today (see [Invoke an agent](#invoke-an-agent)).
 
 ## Manage agents in the dashboard
 
@@ -64,3 +64,45 @@ The token is shown once, in the response that issues it. Store it as a secret.
 An administrator may address the agent by its id or its slug. A caller that presents an agent token must use the agent's id in the path: a slug is refused with `403`, so renaming an agent never changes what a token reaches.
 
 Disabling or deleting an agent revokes its tokens. Enabling the agent again does not bring them back: issue new ones. Each issue and revoke appears in the [audit log](/guides/audit-log).
+
+## Invoke an agent
+
+`POST /api/agents/{agent id}/invoke` starts a task from a saved agent. Members and personal tokens may address the agent by id or slug; an agent token must use the id. The task runs as the agent's bot, on the agent's executor, repositories and model.
+
+The JSON body takes six fields, all optional except where noted. Anything else in the body, such as `source` or `executor`, is ignored.
+
+| Field | Meaning |
+| --- | --- |
+| `input` | Object of values for the agent's declared parameters. Undeclared keys are ignored and listed in the answer as `ignored_keys`. |
+| `repo` | A repository of the agent's list (case-insensitive). Defaults to the agent's default repository. |
+| `base_branch` | Overrides the agent's base branch. |
+| `dedupe_key` | Up to 256 printable characters. Required for an agent token; optional for a member, where the board generates one. |
+| `reply` | Where to post the result: `{ "github_pr": "acme/web#7" }` or `{ "github_issue": "acme/web#8" }`, on a repository of the agent's list that the GitHub App can reach. |
+| `source_url` | For an agent token only: the GitHub Actions run URL, `https://github.com/acme/web/actions/runs/42` (optionally `/attempts/2`), on a repository of the agent's list. Stored as `source_ref`; ignored for members. |
+
+The source of the invocation follows the credential: an agent token is `github_action`, a browser session `ui`, any other member credential `api`. The `Idempotency-Key` header is ignored: `dedupe_key` is the only deduplication.
+
+A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `url` is `https://board.example.test/tasks/<task_id>`, or `null` when the board has no public URL. Sending the same `dedupe_key` and the same request again answers `200` with the same ids and `"replayed": true`, even after the agent was disabled or edited. The same key with a different request answers `409 DEDUPE_KEY_REUSED`.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `BAD_AGENT_INPUT` | `input` is not an object, a value has the wrong type, or the rendered prompt is too long. |
+| 400 | `BAD_DEDUPE_KEY` | `dedupe_key` is empty, too long or holds control characters; or missing for an agent token. |
+| 400 | `AGENT_REPO_NOT_ALLOWED` | `repo` is not in the agent's list. |
+| 400 | `BAD_REPLY_TARGET` | `reply` is malformed or names a repository outside the agent's list. |
+| 400 | `BAD_SOURCE_URL` | `source_url` is not a run URL of the agent's repositories. |
+| 400 | `UNKNOWN_REPO` | The task or reply repository is not one the board tracks. |
+| 404 | `UNKNOWN_AGENT` | No such agent. |
+| 409 | `AGENT_DISABLED` | The agent is disabled. |
+| 409 | `AGENT_MISCONFIGURED` | The agent has no bot, or its workflow is gone or no longer fits its parameter map. |
+| 409 | `AGENT_CHANGED` | The agent was edited while the call ran; send it again. |
+| 409 | `DEDUPE_KEY_REUSED` | The key was used for a different request. |
+| 409 | `NO_MODEL` | The agent's bot has no model credential. |
+| 422 | `UNKNOWN_BASE_BRANCH` | The base branch does not exist on the repository. |
+| 503 | `UNAVAILABLE` | The board could not check a repository; retry. |
+
+### Read invocations
+
+`GET /api/agents/{agent id}/invocations/{invocation id}` returns one invocation and `GET /api/agents/{agent id}/invocations` lists them newest first. The list takes `limit` (1 to 50, default 20) and `before` (the last `invocation_id` of the previous page) and answers `{ "invocations": [...], "next_before": "<id>" | null }`.
+
+Each invocation reads `invocation_id`, `agent_id`, `status`, `source`, `source_ref`, `task_id`, `url`, `summary`, `pr_url`, `reply` and `created_at`. `status` is one of `queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`. `source_ref` is the Actions run URL for `github_action` and `null` for `api` and `ui`. `task_id` is the root task of the thread, also for a follow-up invocation. `reply` shows `state` (`pending`, `delivered` or `failed`), `comment_url`, `error`, `version`, `posted_version` and `updated_at`, or `null` when the invocation has no reply target. An agent token reads only its own agent's invocations; another agent's invocation answers `404 UNKNOWN_INVOCATION`.
