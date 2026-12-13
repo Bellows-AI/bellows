@@ -1,12 +1,12 @@
 {
     "packages": {
         "core": {
-            "median": 541,
-            "max": 558
+            "median": 542,
+            "max": 559
         },
         "server": {
             "median": 78,
-            "max": 365
+            "max": 366
         },
         "web": {
             "median": 13,
@@ -17,8 +17,8 @@
             "max": 177
         },
         "cli": {
-            "median": 18,
-            "max": 21
+            "median": 19,
+            "max": 22
         }
     },
     "areaCycles": []
