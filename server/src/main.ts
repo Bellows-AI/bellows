@@ -49,6 +49,7 @@ import type { CoordinatedSecretStore } from './secrets/postgres-secret-store.js'
 import { startOrgPurge } from './db/org-purge.js';
 import { startOrgRetention } from './db/org-retention.js';
 import { startCommerceDelivery } from './commerce/commerce-loop.js';
+import { startAgentReplyDelivery } from './agent-replies/delivery-loop.js';
 import { startNotificationDelivery } from './notifications/delivery-loop.js';
 import { productionConnectors } from './notifications/registry.js';
 import { createSecretStore, loadSecretBackend } from './secrets/secret-backend.js';
@@ -85,6 +86,7 @@ function startDeliveries({
         ready,
         track,
     });
+    startAgentReplyDelivery({ publicUrl: config.integrations.callbackOrigin, orgs, metrics, ready, track });
 }
 
 /**
