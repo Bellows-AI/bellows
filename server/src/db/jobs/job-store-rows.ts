@@ -359,7 +359,7 @@ export interface WorkflowSuccessorInput {
 
 export async function insertWorkflowSuccessor(tx: TransactionSql, input: WorkflowSuccessorInput): Promise<string> {
     const rows = await tx<{ id: string }[]>`
-        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden)
+        insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_id, workflow_name, workflow_node, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
         select ${input.orgId}, ${input.command}, ${input.createdBy}, ${input.repo},
                ${input.executor}, ${input.executorScope}, ${input.agentModel ?? null},
                ${input.parentJobId}, ${input.sessionId}, ${input.rootJobId},
@@ -367,7 +367,10 @@ export async function insertWorkflowSuccessor(tx: TransactionSql, input: Workflo
                -- The predecessor's pin: a successor continues the same run with the same skill versions.
                coalesce((select p.skill_pin from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb),
                -- And its visibility decision, for the same reason.
-               coalesce((select p.skill_hidden from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb)
+               coalesce((select p.skill_hidden from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}), '[]'::jsonb),
+               -- And its agent: the thread keeps the agent and the snapshot it started with.
+               (select p.agent_id from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId}),
+               (select p.agent_snapshot from job p where p.org_id = ${input.orgId} and p.id = ${input.parentJobId})
         returning id
     `;
     return rows[0]!.id;
