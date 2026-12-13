@@ -181,3 +181,5 @@ export {
     untrustedFenceOf,
 } from '../agents.js';
 export type { AgentInputCheck, AgentInputValue, RenderedAgentPrompt } from '../agents.js';
+export { AGENT_DEDUPE_KEY_LIMIT } from '../agents.js';
+export type { AgentInvocationReplyView, AgentInvocationView, AgentInvokeAccepted } from '../agents.js';

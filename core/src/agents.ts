@@ -1,4 +1,6 @@
 /** The saved Agent entity's shared vocabulary (docs/agents.md): limits, parameter declarations, sources, the API view and the write shape. */
+import type { InvocationStatus } from './agent-reply.js';
+
 export const AGENT_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const AGENT_NAME_LIMIT = 100;
 export const AGENT_DESCRIPTION_LIMIT = 500;
@@ -221,4 +223,41 @@ export function renderAgentParamMap(
         });
     }
     return out;
+}
+
+/** Longest `dedupe_key` an invoke call may carry. */
+export const AGENT_DEDUPE_KEY_LIMIT = 256;
+
+/** The reply state of an invocation as the invoke reads show it. */
+export interface AgentInvocationReplyView {
+    state: 'pending' | 'delivered' | 'failed';
+    comment_url: string | null;
+    error: string | null;
+    version: number;
+    posted_version: number;
+    updated_at: string;
+}
+
+/** One invocation as `GET /api/agents/:id/invocations[/:invocationId]` returns it; `task_id` is the thread root task. */
+export interface AgentInvocationView {
+    invocation_id: string;
+    agent_id: string;
+    status: InvocationStatus;
+    source: AgentInvocationSource;
+    source_ref: string | null;
+    task_id: string | null;
+    url: string | null;
+    summary: string | null;
+    pr_url: string | null;
+    reply: AgentInvocationReplyView | null;
+    created_at: string;
+}
+
+/** What `POST /api/agents/:id/invoke` answers: 202 when created, 200 with `replayed` for a repeat. */
+export interface AgentInvokeAccepted {
+    invocation_id: string;
+    task_id: string;
+    url: string | null;
+    replayed?: true;
+    ignored_keys?: string[];
 }

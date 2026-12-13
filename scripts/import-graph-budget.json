@@ -1,12 +1,12 @@
 {
     "packages": {
         "core": {
-            "median": 536,
-            "max": 553
+            "median": 541,
+            "max": 558
         },
         "server": {
             "median": 78,
-            "max": 361
+            "max": 365
         },
         "web": {
             "median": 13,

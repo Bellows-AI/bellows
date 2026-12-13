@@ -226,15 +226,30 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
-│       └── /connections (GET)
+│       ├── /connections (GET)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   /connections (HEAD)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       │   └── /:connectionId (PUT, DELETE)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /invoke (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       └── /invocations (GET)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│           /connections (HEAD)
+│           /invocations (HEAD)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
-│           └── /:connectionId (PUT, DELETE)
+│           └── /:invocationId (GET)
 │               • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │               • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│               /:invocationId (HEAD)
+│               • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│               • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/mcp (POST, GET, DELETE)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

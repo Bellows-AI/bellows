@@ -74,6 +74,7 @@ export const RULES = [
     [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],
     [/^scripts\/mcp-phase-client\.mjs$/, ['mcp'], 'the mcp phase client'],
     // The auth plugin, its worker, session and route-class checks and the auth store judge every request, the claim's included.
+    [/^server\/src\/routes\/agent-invoke\.ts$/, FULL, 'registers the agent-token routes at boot'],
     [/^server\/src\/auth\/(plugin|request-limits|session|store|worker-auth|driver-credentials|access-token|agent-token-routes|agent-token-auth|agent-token-store|membership-guard|membership-store|membership|admin-promotion|member-removal|org-key|setup-store)\.ts$/, FULL, 'authentication every request passes'],
     [/^server\/src\/auth\/github\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
     [/^server\/src\/auth\/driver-credential-(cli|command)\.ts$/, NONE, 'the driver credential command line, not called by any jobs phase'],
@@ -120,7 +121,7 @@ export const RULES = [
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
     [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
-    [/^server\/src\/(db\/agents\/|routes\/agents?(-input|-connections|-tokens)?\.ts$)/, NONE, 'saved agents, their delegated connections and their tokens: no jobs phase creates, invokes, delegates to or mints a token for one; pinned by server/test/routes.agents.test.ts, server/test-db/agent-store.test.ts and server/test-db/agent-bot.test.ts'],
+    [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-invoke-input)?\.ts$)/, NONE, 'saved agents, their delegated connections, their tokens and the invoke funnel: no jobs phase creates, invokes, delegates to or mints a token for one; pinned by server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------

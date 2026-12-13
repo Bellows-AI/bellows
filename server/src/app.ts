@@ -223,7 +223,7 @@ export async function buildApp({
     await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities });
     await registerTasksArea(app, { orgs });
     await registerWorkflowsArea(app, { orgs });
-    await registerAgentsArea(app, { orgs });
+    await registerAgentsArea(app, { config, orgs });
     await registerBatchesArea(app, { config, orgs });
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });

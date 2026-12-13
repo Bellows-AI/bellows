@@ -436,15 +436,30 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│       └── /connections (GET)
+│       ├── /connections (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /connections (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /:connectionId (PUT, DELETE)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /invoke (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /invocations (GET)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
-│           /connections (HEAD)
+│           /invocations (HEAD)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│           └── /:connectionId (PUT, DELETE)
+│           └── /:invocationId (GET)
 │               • (onRequest) ["anonymous()"]
 │               • (onSend) ["anonymous()"]
+│               /:invocationId (HEAD)
+│               • (onRequest) ["anonymous()"]
+│               • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

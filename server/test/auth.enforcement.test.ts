@@ -160,6 +160,9 @@ const BATCH_PATHS: readonly (readonly [string, string])[] = [
 // The person routes outside the job board and the batches: settings, workflows and the task read
 // model. Each falls through to `user` by the safe default rather than being listed anywhere.
 const PERSON_ROUTES: readonly (readonly [string, string])[] = [
+    ['POST', `/api/agents/${JOB_ID}/invoke`],
+    ['GET', `/api/agents/${JOB_ID}/invocations`],
+    ['GET', `/api/agents/${JOB_ID}/invocations/${JOB_ID}`],
     ['GET', '/api/env'],
     ['PUT', '/api/env/workspace'],
     ['PUT', '/api/env/workspace/vars'],
@@ -385,6 +388,9 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/agents/:id', 'user'],
     ['/api/agents/:id/connections', 'user'],
     ['/api/agents/:id/connections/:connectionId', 'user'],
+    ['/api/agents/:id/invoke', 'user'],
+    ['/api/agents/:id/invocations', 'user'],
+    ['/api/agents/:id/invocations/:invocationId', 'user'],
     ['/api/agents/:id/tokens', 'user'],
     ['/api/agents/:id/tokens/:tokenId/revoke', 'user'],
     // Access-token management: a person's settings act, so session cookie or personal bearer —
