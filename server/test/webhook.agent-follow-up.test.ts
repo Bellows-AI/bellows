@@ -319,13 +319,18 @@ const deliver = async (input: CommenterInput, deliveryId: string = randomUUID())
 };
 
 /** The retry loop's pass over the world, after the clock moved past the backoff. */
-async function retryPass(w: World) {
+async function retryPass(w: World, itemTimeoutMs?: number) {
     clock.t += BACKOFF_MS;
     const orgs = { list: async () => [{ id: ORG }], for: (id: string) => w.registry.for(id) } as unknown as Pick<
         OrgRegistry,
         'list' | 'for'
     >;
-    await createAgentTriggerRetry({ orgs, checks: INVOKE_CHECKS, now: () => clock.t })();
+    await createAgentTriggerRetry({
+        orgs,
+        checks: INVOKE_CHECKS,
+        now: () => clock.t,
+        ...(itemTimeoutMs === undefined ? {} : { itemTimeoutMs }),
+    })();
 }
 
 const PR_COMMENT = { target: 'pr', body: '@bellows triage also cover the empty case' } as const;
@@ -572,5 +577,24 @@ describe('the busy reply', () => {
         expect(w.threads.followUps).toEqual([]);
         expect(w.invokes.invoked).toEqual([]);
         expect(w.triggers.pending).toEqual([]);
+    });
+
+    it('keeps the busy reason when the retry loop cuts the reply short', async () => {
+        const w = busyWorld();
+        w.comments.postFailures = 1;
+        await build(w);
+        await deliver(PR_COMMENT);
+        const reason = w.triggers.pending[0]!.lastError;
+        expect(reason).toMatch(/^busy-reply-failed:/);
+        w.comments.findMarked = () => new Promise(() => undefined) as never;
+        await retryPass(w, 20);
+        expect(w.triggers.pending[0]!.lastError).toBe(reason);
+        w.comments.findMarked = async () => null;
+        w.threads.links.length = 0;
+        w.threads.answer = { kind: 'created', invocationId: 'inv-1', taskId: 'root-1' };
+        await retryPass(w);
+        expect(w.threads.followUps).toEqual([]);
+        expect(w.invokes.invoked).toEqual([]);
+        expect(w.comments.created).toHaveLength(1);
     });
 });

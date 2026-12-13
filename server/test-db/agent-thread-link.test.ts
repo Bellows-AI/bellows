@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { agentInvokeMethods, type AgentInvokeInput, type AgentLinkInput } from '../src/db/agents/agent-invoke.js';
+import { agentThreadMethods } from '../src/db/agents/agent-thread.js';
 import { createAgentStore, snapshotOf } from '../src/db/agents/agent-store.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
@@ -30,7 +31,8 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
         threadActionMethods,
         titleMethods,
         workerMethods,
-        agentInvokeMethods
+        agentInvokeMethods,
+        agentThreadMethods
     );
 
 /** The links of an agent thread against a real database: the publication joins them, the thread's close releases them. */
@@ -253,8 +255,9 @@ describe.skipIf(!enabled)('agent thread links', () => {
         await expectOpen();
         await store.stop(retry.id, null);
         await expectOpen();
-        // A restart reads the same rows: the links live in the database, not in the store instance.
-        jobStoreOf({ sql: db.sql, orgId: ORG });
+        // A restart reads the same rows through a new store instance: the links live in the database.
+        const restarted = jobStoreOf({ sql: db.sql, orgId: ORG });
+        expect(await restarted.openAgentLinks(ISSUE)).toContainEqual(expect.objectContaining({ rootJobId: root }));
         await expectOpen();
     });
 

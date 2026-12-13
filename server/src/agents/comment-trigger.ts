@@ -24,7 +24,7 @@ import {
     type CommandOutcome,
     type CommentTriggerDeps,
 } from './comment-outcome.js';
-import { finishBusyReply, planFollowUp, processFollowUp } from './follow-up.js';
+import { BUSY_REPLY_FAILED, finishBusyReply, planFollowUp, processFollowUp } from './follow-up.js';
 import { invokeAgent, invokeDepsOf, type InvokeChecks, type InvokeDeps } from './invoke-agent.js';
 
 /**
@@ -270,7 +270,11 @@ export async function processCommand(
     previous: string | null = null
 ): Promise<CommandOutcome> {
     const attempt = attemptCommand(deps, command, signal, previous);
-    return signal ? withinBudget(attempt, signal) : attempt;
+    const outcome = await (signal ? withinBudget(attempt, signal) : attempt);
+    // A cut-off busy reply stays a busy reply: the next attempt must not re-decide the comment as a follow-up.
+    return previous?.startsWith(BUSY_REPLY_FAILED) && outcome.kind === 'retry' && outcome.reason === BUDGET_EXCEEDED
+        ? retry(previous)
+        : outcome;
 }
 
 /** The reason of an outcome cut short by the signal: the attempt may still finish, the dedupe key makes a repeat converge. */
