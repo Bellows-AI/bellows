@@ -1,7 +1,8 @@
 import { ADMIN_ROLE, type AgentView, MEMBER_ROLE, type Role } from '@factory-ai/core/contract';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { AccessTokenDialog } from '../src/panels/AccessTokenDialog.js';
 import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentTabPage } from '../src/pages/SettingsAgentTabPage.js';
 import { type FetchCall, type FetchHandler, inSettings, inShell, renderPage, stubFetch } from './dom.js';
@@ -689,4 +690,72 @@ describe('the invocations tab', () => {
         await user.click(screen.getByRole('button', { name: 'Refresh' }));
         expect(await screen.findByText('No invocations yet.')).toBeTruthy();
     });
+});
+
+describe('the agent operate pages — roles and malformed answers', () => {
+    it('mounts nothing admin-only before the session is confirmed, then sends a member away', async () => {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const session = boardHandler(settingsBoard({ role: MEMBER_ROLE }));
+        const { calls } = mount('/settings/agents/a1/tokens', (call) =>
+            call.method === 'GET' && call.url === '/api/auth/me'
+                ? held.then(() => session(call))
+                : call.url === '/api/agents/a1/tokens'
+                  ? { tokens: [] }
+                  : undefined
+        );
+        await waitFor(() => expect(sent(calls, 'GET', '/api/agents/a1').length).toBeGreaterThan(0));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(screen.queryByRole('button', { name: 'New token' })).toBeNull();
+        expect(sent(calls, 'GET', '/api/agents/a1/tokens')).toHaveLength(0);
+        release();
+        await waitFor(() =>
+            expect(screen.getByRole('link', { name: 'Configuration' }).getAttribute('aria-current')).toBe('page')
+        );
+        expect(sent(calls, 'GET', '/api/agents/a1/tokens')).toHaveLength(0);
+    });
+
+    it.each([
+        ['tokens', '/api/agents/a1/tokens', { tokens: null }, /No tokens yet/],
+        ['tokens', '/api/agents/a1/tokens', {}, /No tokens yet/],
+        ['tokens', '/api/agents/a1/tokens', { tokens: [{ id: 1 }] }, /No tokens yet/],
+        ['triggers', '/api/agents/a1/triggers', { triggers: null }, /No triggers yet/],
+        ['connections', '/api/agents/a1/connections', {}, /No connections delegated/],
+        ['invocations', '/api/agents/a1/invocations?limit=20', { invocations: null }, /No invocations yet/],
+    ])(
+        'shows a malformed %s answer as an error with Refresh, never as an empty list',
+        async (tab, url, body, empty) => {
+            mount(`/settings/agents/a1/${tab}`, (call) =>
+                call.method === 'GET' && call.url === url ? body : undefined
+            );
+            expect((await screen.findByRole('alert')).textContent).toMatch(/unexpected response/i);
+            expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+            expect(screen.queryByText(empty)).toBeNull();
+        }
+    );
+
+    it.each(['agent', 'org', 'personal'] as const)(
+        'clears the %s token plaintext from the dialog when Done is pressed',
+        async (scope) => {
+            const user = userEvent.setup();
+            // `open` stays true after Done, so only the dialog's own state can have dropped the secret.
+            render(
+                <AccessTokenDialog
+                    open
+                    scope={scope}
+                    purpose=""
+                    onCreate={async () => ({ ok: true, token: 'secret_plaintext' })}
+                    onCancel={() => undefined}
+                    onDone={() => undefined}
+                />
+            );
+            await user.type(screen.getByRole('textbox', { name: 'Label' }), 'ci');
+            await user.click(screen.getByRole('button', { name: 'Create token' }));
+            expect(await screen.findByText('secret_plaintext')).toBeTruthy();
+            await user.click(screen.getByRole('button', { name: 'Done' }));
+            await waitFor(() => expect(screen.queryByText('secret_plaintext')).toBeNull());
+        }
+    );
 });

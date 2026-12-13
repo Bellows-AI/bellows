@@ -79,6 +79,12 @@ export function AccessTokenDialog({
         }
     };
 
+    // The plaintext lives in this state only until Done: the dialog stays mounted when closed, so clear it here.
+    const finish = () => {
+        setMinted(null);
+        setCopied(false);
+        onDone();
+    };
     const dismiss = () => {
         if (minted === null && !busy) onCancel();
     };
@@ -166,7 +172,7 @@ export function AccessTokenDialog({
                                 </button>
                             </div>
                             <div className="picker-actions action-row">
-                                <button type="button" className="primary" onClick={onDone}>
+                                <button type="button" className="primary" onClick={finish}>
                                     Done
                                 </button>
                             </div>

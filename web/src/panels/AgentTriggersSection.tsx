@@ -233,7 +233,14 @@ export function AgentTriggersSection({ agent, canWrite }: { agent: AgentView; ca
                 />
             )}
             {list.status === 'loading' ? <StateNote state="loading">Loading triggers…</StateNote> : null}
-            {list.status === 'error' ? <StateNote state="error">{list.error}</StateNote> : null}
+            {list.status === 'error' ? (
+                <>
+                    <StateNote state="error">{list.error}</StateNote>
+                    <button type="button" className="tertiary" onClick={() => void reload()}>
+                        Refresh
+                    </button>
+                </>
+            ) : null}
             {list.status === 'ok' && list.items.length === 0 ? (
                 <StateNote state="empty">No triggers yet.</StateNote>
             ) : null}

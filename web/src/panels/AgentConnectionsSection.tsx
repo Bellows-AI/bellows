@@ -103,14 +103,25 @@ function DelegationList({
     canWrite,
     busy,
     onRevoke,
+    onRefresh,
 }: {
     list: OpsList<DelegationView>;
+    onRefresh: () => void;
     canWrite: boolean;
     busy: boolean;
     onRevoke: (row: DelegationView) => void;
 }) {
     if (list.status === 'loading') return <StateNote state="loading">Loading connections…</StateNote>;
-    if (list.status === 'error') return <StateNote state="error">{list.error}</StateNote>;
+    if (list.status === 'error') {
+        return (
+            <>
+                <StateNote state="error">{list.error}</StateNote>
+                <button type="button" className="tertiary" onClick={onRefresh}>
+                    Refresh
+                </button>
+            </>
+        );
+    }
     if (list.items.length === 0) return <StateNote state="empty">No connections delegated to this agent.</StateNote>;
     return <DelegationTable rows={list.items} canWrite={canWrite} busy={busy} onRevoke={onRevoke} />;
 }
@@ -166,7 +177,13 @@ export function AgentConnectionsSection({ agent, canWrite }: { agent: AgentView;
                 task this agent starts until it is revoked.
             </p>
             {notice === null ? null : <StateNote state="error">{notice}</StateNote>}
-            <DelegationList list={list} canWrite={canWrite} busy={busy} onRevoke={setPending} />
+            <DelegationList
+                list={list}
+                canWrite={canWrite}
+                busy={busy}
+                onRevoke={setPending}
+                onRefresh={() => void reload()}
+            />
             {canWrite ? (
                 <div className="picker-field">
                     <SearchSelect

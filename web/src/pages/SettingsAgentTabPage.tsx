@@ -13,7 +13,16 @@ import { useSettingsPage } from './SettingsLayout.js';
 /** An agent's `agt_` tokens: the organization-token panel over the agent's routes. A failed read is an error, never "no tokens". */
 function AgentTokensSection({ agentId }: { agentId: string }) {
     const access = useAccessTokens('agent', agentId);
-    if (access.error !== null && access.tokens === null) return <StateNote state="error">{access.error}</StateNote>;
+    if (access.error !== null && access.tokens === null) {
+        return (
+            <>
+                <StateNote state="error">{access.error}</StateNote>
+                <button type="button" className="tertiary" onClick={access.refresh}>
+                    Refresh
+                </button>
+            </>
+        );
+    }
     return (
         <AccessTokensPanel
             scope="agent"
@@ -47,7 +56,8 @@ export function SettingsAgentTabPage() {
     if (!isAgentTab(tab) || (adminOnly && session !== null && !isAdmin)) {
         return <Navigate to={`/settings/agents/${id}`} replace />;
     }
-    const agent = read.status === 'ok' ? read.agent : null;
+    // Nothing below the header mounts until the role is known: an admin-only read or control must never flash for a member.
+    const agent = read.status === 'ok' && session !== null ? read.agent : null;
     return (
         <>
             <AgentDetailHeader
@@ -56,7 +66,9 @@ export function SettingsAgentTabPage() {
                 title={agent === null ? 'Agent' : agent.name}
                 isAdmin={isAdmin}
             />
-            {read.status === 'loading' ? <StateNote state="loading">Loading the agent…</StateNote> : null}
+            {read.status === 'loading' || session === null ? (
+                <StateNote state="loading">Loading the agent…</StateNote>
+            ) : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {agent === null ? null : <AgentTabBody agent={agent} tab={tab} isAdmin={isAdmin} />}
         </>
