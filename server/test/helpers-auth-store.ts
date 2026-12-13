@@ -63,6 +63,17 @@ export interface MemoryAuthStore extends AuthStore {
         hashHex: string;
         revoked: boolean;
     }[];
+    /**
+     * Plants an agent token and returns its plaintext, so a test can present the Bearer header without driving the
+     * issue route.
+     */
+    seedAgentToken(
+        orgId: string,
+        agentId: string,
+        options?: { label?: string; createdBy?: string | null; revoked?: boolean; expiresAt?: Date | null }
+    ): string;
+    /** Every agent token row with its hash, so a test can assert what is stored at rest. */
+    agentTokens(): { orgId: string; id: string; agentId: string; label: string; hashHex: string; revoked: boolean }[];
     /** Every pending sign-in row, in creation order — who it is for and what was reported. */
     pendingSignIns(): { githubUserId: number; installations: string[]; expiresAt: number }[];
     /** Ages every pending row past its expiry, standing in for the TTL a real wait would run. */
@@ -116,6 +127,19 @@ export interface AccessTokenRow {
     revokedAt: string | null;
 }
 
+export interface AgentTokenRow {
+    orgId: string;
+    id: string;
+    agentId: string;
+    label: string;
+    createdBy: string | null;
+    hash: string;
+    createdAt: string;
+    lastUsedAt: string | null;
+    expiresAt: Date | null;
+    revokedAt: string | null;
+}
+
 export interface PendingRow {
     tokenHash: string;
     identity: GitHubIdentity;
@@ -133,6 +157,7 @@ export interface AuthState {
     removals: { orgId: string; userId: string; removedBy: string; removedAt: string }[];
     sessions: Map<string, { userId: string; orgId: string; expiresAt: number }>;
     accessTokenRows: AccessTokenRow[];
+    agentTokenRows: AgentTokenRow[];
     pendingRows: PendingRow[];
     trackedRepoRows: Map<string, string[]>;
     trackedRepoWritesUntilFailure: number | null;
@@ -151,6 +176,7 @@ export function createAuthState(): AuthState {
         removals: [],
         sessions: new Map(),
         accessTokenRows: [],
+        agentTokenRows: [],
         pendingRows: [],
         trackedRepoRows: new Map(),
         trackedRepoWritesUntilFailure: null,

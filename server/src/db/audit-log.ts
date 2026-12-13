@@ -15,6 +15,8 @@ export type AuditAction =
     | 'token.personal.revoke'
     | 'token.org.mint'
     | 'token.org.revoke'
+    | 'token.agent.mint'
+    | 'token.agent.revoke'
     | 'member.role'
     | 'member.remove'
     | 'member.restore'
