@@ -40,7 +40,7 @@ const model = (what: string) => z.string().min(1).max(MAX_MODEL_CHARS).optional(
 const QueuedSchema = z.object({ id: z.string(), status: z.string() });
 
 /** The body of a write: only the fields the caller gave, so an absent one is the board's default, not a null. */
-const bodyOf = (fields: Record<string, unknown>): Record<string, unknown> =>
+export const bodyOf = (fields: Record<string, unknown>): Record<string, unknown> =>
     Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
 const queuedSummary = (verb: string) => (data: z.infer<typeof QueuedSchema>) => `${verb} ${data.id} (${data.status})`;

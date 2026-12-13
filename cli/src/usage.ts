@@ -24,6 +24,10 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows executor list [--json]      executor profiles by scope (--executor-scope)
        bellows skill list [--json]         skills a task may select (--skill)
        bellows connection list [--json]    managed connections you may select (--connection)
+       bellows agent list [--json]         saved agents: slug, state, repo, executor and the inputs each takes (* = required)
+       bellows agent invoke <id|slug> [--input <json>] [--repo owner/name] [--base-branch <branch>] [--dedupe-key <key>]
+                            [--wait [--timeout <seconds>]] [--json]
+       bellows agent invocations <id|slug> [<invocation-id>] [--limit <n>] [--before <invocation-id>] [--json]
        bellows job preflight [--repo owner/name] [--executor name] [--executor-scope user|org]
                              [--skill name]... [--connection <id>]... [--json]
        bellows batch import (--file <path> | --stdin) [--idempotency-key <key>] [--json]
@@ -67,6 +71,13 @@ unattended use (cron, CI): mint a personal token (fat_...) from the board's sett
 it to the job as FACTORY_TOKEN from the scheduler's secret store — never as an argument, never
 committed. It acts as you until revoked or your membership ends; \`bellows auth status\` checks it
 and only reads. An org token (oat_...) only reads and cannot queue a task.
+
+agent invoke starts a task from a saved agent, as you, and prints the invocation and task ids. --input is a
+JSON object of the inputs the agent declares (agent list shows them). Every call carries a --dedupe-key,
+generated unless given: repeat the SAME command with the SAME --dedupe-key to recover an answer that never
+arrived, and the board returns the invocation the first attempt made. --wait then re-reads the invocation
+every 10 s (default budget 300 s) and ends 0 succeeded, 4 failed, 5 canceled, 6 blocked or a question waits
+for a person, 3 when the budget ran out; leaving it never stops the task.
 
 'task list' is one row per task plus its head run; 'job list' is per run. A --cursor fits only its own filters.
 batch plans are JSON documents (the board's plan contract, docs/batches.md): import makes a draft,

@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { ATTACH_OPTION, attachedIds } from './attach.js';
+import { agentCommands } from './agent-commands.js';
 import { batchCommands } from './batch-commands.js';
 import { operatorCommands } from './operator.js';
 import { createBoardClient, HTTP_OK, QUESTION_ANSWERED_CODE } from './board.js';
@@ -13,9 +14,17 @@ import { authStatusCommand, preflightCommand } from './diagnose.js';
 import { type AuthIo, authCommands, credentialFetch } from './login.js';
 import { configSummary } from './diagnostics.js';
 import { executorDiscovery, repoDiscovery } from './discovery.js';
-import { INPUT_OPTIONS, MODEL_OPTION, noArguments, parseOrUsage, resolveCommandInput, UsageError } from './input.js';
+import {
+    INPUT_OPTIONS,
+    MODEL_OPTION,
+    noArguments,
+    parseOrUsage,
+    parseWaitTimeout,
+    resolveCommandInput,
+    UsageError,
+} from './input.js';
 import type { InputIo } from './input.js';
-import { BoardError, MALFORMED_RESPONSE_CODE, isNoVerdict, realClock } from './transport.js';
+import { BoardError, MALFORMED_RESPONSE_CODE, isNoVerdict, realClock, recoverNoVerdict } from './transport.js';
 import type { BoardClock } from './transport.js';
 import { SELECTION_OPTIONS, selectionOf } from './selection.js';
 import { USAGE } from './usage.js';
@@ -57,10 +66,7 @@ const LIST_LIMIT_MIN = 1;
 const LIST_LIMIT_MAX = 200;
 
 /** How long one wait holds for by default, and the longest single hold the board allows. */
-const WAIT_TOTAL_DEFAULT_S = 300;
 const WAIT_POLL_MAX_S = 60;
-/** The pause after a poll that ended with no verdict from the board, before the wait asks again. */
-const WAIT_NO_VERDICT_PAUSE_MS = 2_000;
 const MS_PER_SECOND = 1000;
 
 const JSON_FLAG = '--json';
@@ -88,16 +94,6 @@ function parseLimit(raw: string | undefined): number | undefined {
     const value = Number(raw);
     if (!Number.isInteger(value) || value < LIST_LIMIT_MIN || value > LIST_LIMIT_MAX) {
         throw new UsageError(`--limit must be an integer ${LIST_LIMIT_MIN}..${LIST_LIMIT_MAX}, got "${raw}"`);
-    }
-    return value;
-}
-
-/** The wait's own budget, not the board's: how long to keep re-issuing, in seconds. */
-function parseWaitTimeout(raw: string | undefined): number {
-    if (raw === undefined) return WAIT_TOTAL_DEFAULT_S;
-    const value = Number(raw);
-    if (!Number.isInteger(value) || value < 1) {
-        throw new UsageError(`--timeout must be a positive integer number of seconds, got "${raw}"`);
     }
     return value;
 }
@@ -280,7 +276,10 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
         try {
             last = await client.waitForJob(id, hold);
         } catch (error) {
-            noVerdict = await recoverNoVerdict(error, deadline, now, io);
+            noVerdict = await recoverNoVerdict(error, deadline, now, {
+                sleep: io.sleep ?? realClock.sleep,
+                signal: io.signal,
+            });
             continue;
         }
         noVerdict = null;
@@ -295,20 +294,6 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
             : { result: 'timeout', runId: id, budgetSeconds: total, taskId: null, headRunId: null },
         stderr: `still ${last?.headStatus ?? 'unsettled'} after ${total}s: ${id}\n`,
     };
-}
-
-/**
- * A poll that ended with no verdict from the board: a proxy's page or a dropped connection says
- * nothing about the task, so the wait keeps asking within its budget — pausing `WAIT_NO_VERDICT_PAUSE_MS`
- * (capped by what is left) between such polls. A coded refusal, a malformed answer or an interrupt
- * ends the wait at once; so does an interrupt that lands during the pause.
- */
-async function recoverNoVerdict(error: unknown, deadline: number, now: () => number, io: RunIo): Promise<BoardError> {
-    if (!(error instanceof BoardError) || !isNoVerdict(error) || io.signal?.aborted) throw error;
-    const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());
-    if (pauseMs > 0) await (io.sleep ?? realClock.sleep)(pauseMs, io.signal);
-    if (io.signal?.aborted) throw error;
-    return error;
 }
 
 /** How a settled wait ends the command, or null while the board says the thread is still moving. */
@@ -510,6 +495,7 @@ const COMMANDS: Record<string, (args: readonly string[], io: RunIo) => Promise<C
     'connection list': runConnectionList,
     'auth status': runAuthStatus,
     ...authCommands,
+    ...agentCommands(boardFor),
     ...batchCommands(boardFor),
     ...operatorCommands(boardFor),
     help: async () => ok({ usage: USAGE }, USAGE),

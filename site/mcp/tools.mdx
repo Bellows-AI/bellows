@@ -84,6 +84,16 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
   </Step>
 </Steps>
 
+## Agents
+
+An agent is a saved prompt with its own repositories and executor. `invoke_agent` acts as you and starts a task; wait on that task with `wait_task`.
+
+| Tool | What it does | Key inputs |
+| --- | --- | --- |
+| `list_agents` | Lists the saved agents with their repositories, executor and the `params` each declares. Never the prompt template | `limit`, `cursor` |
+| `get_agent_invocation` | Reads one invocation: `status` (`queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`), the task, summary, pull request and reply state | `agent`, `invocationId` |
+| `invoke_agent` | Starts a task from an agent and returns `invocation_id` and `task_id`. Retry a lost answer with the same `dedupeKey` to get the same invocation (`replayed: true`) | `agent` (uuid or slug) required; `input`, `repo`, `baseBranch`, `dedupeKey` |
+
 ## Example conversations
 
 ### Fix a failing test and wait for the PR
