@@ -287,6 +287,15 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       └── /connections (GET)
+│           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│           /connections (HEAD)
+│           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│           └── /:connectionId (PUT, DELETE)
+│               • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│               • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 ├── /api/tokens (POST, GET)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

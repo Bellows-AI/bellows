@@ -80,9 +80,10 @@ export function blockMembership(
         // Every admin row and the target locked first, as setMemberRole does, so two admins removing
         // each other serialize and the second counts the org the first left behind.
         const locked = await tx<{ user_id: string; role: string }[]>`
-            select user_id::text as user_id, role from org_membership
-            where org_id = ${orgId} and (role = ${ADMIN_ROLE} or user_id = ${userId}::uuid)
-            for update
+            select m.user_id::text as user_id, m.role from org_membership m
+            join app_user u on u.id = m.user_id and u.kind = 'human'
+            where m.org_id = ${orgId} and (m.role = ${ADMIN_ROLE} or m.user_id = ${userId}::uuid)
+            for update of m
         `;
         const target = locked.find((row) => row.user_id === userId);
         if (!target) return 'missing' as const;
@@ -174,7 +175,7 @@ export function buildRemovalMethods(
             // Everyone who signed in, and everyone an admin removed: neither is anyone to invite.
             const ids = await sql<{ github_user_id: string }[]>`
                 select u.github_user_id::text as github_user_id from org_membership m
-                join app_user u on u.id = m.user_id where m.org_id = ${orgId}
+                join app_user u on u.id = m.user_id where m.org_id = ${orgId} and u.kind = 'human'
                 union
                 select u.github_user_id::text from org_membership_removal r
                 join app_user u on u.id = r.user_id where r.org_id = ${orgId}
