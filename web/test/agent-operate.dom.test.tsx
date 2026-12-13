@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentTabPage } from '../src/pages/SettingsAgentTabPage.js';
 import { type FetchCall, type FetchHandler, inSettings, inShell, renderPage, stubFetch } from './dom.js';
-import { boardHandler, settingsBoard } from './settings-board.js';
+import { boardHandler, connection, type SettingsBoard, settingsBoard } from './settings-board.js';
 
 /**
  * The agent operate pages over a stubbed board: tabs, Run now and tokens. The routes' real answers are the server
@@ -42,9 +42,14 @@ const agent = (over: Partial<AgentView> = {}): AgentView => ({
 const TaskStub = () => <p>Task page</p>;
 
 /** The agent read answers by id and slug; `answer` goes first and `undefined` falls through to it. */
-const mount = (path: string, answer: FetchHandler = () => undefined, role: Role = ADMIN_ROLE, stored = agent()) => {
+const mount = (
+    path: string,
+    answer: FetchHandler = () => undefined,
+    role: Role = ADMIN_ROLE,
+    { stored = agent(), board = {} }: { stored?: AgentView; board?: Partial<SettingsBoard> } = {}
+) => {
     const calls = stubFetch(
-        boardHandler(settingsBoard({ role }), (call) => {
+        boardHandler(settingsBoard({ role, ...board }), (call) => {
             const own = answer(call);
             if (own !== undefined) return own;
             return call.method === 'GET' && /^\/api\/agents\/(a1|triage)$/.test(call.url) ? stored : undefined;
@@ -147,12 +152,9 @@ describe('the agent operate pages — Run now and tokens', () => {
             { name: 'dry', type: 'boolean', required: false, untrusted: false },
             { name: 'mode', type: 'enum', required: false, untrusted: false, values: ['fast', 'full'] },
         ];
-        const { calls, user } = mount(
-            '/settings/agents/a1/tokens',
-            answerAll(noTokens, invoke),
-            ADMIN_ROLE,
-            agent({ params })
-        );
+        const { calls, user } = mount('/settings/agents/a1/tokens', answerAll(noTokens, invoke), ADMIN_ROLE, {
+            stored: agent({ params }),
+        });
         await user.click(await screen.findByRole('button', { name: 'Run now' }));
         const dialog = await screen.findByRole('dialog', { name: 'Run Triage now' });
         await user.type(within(dialog).getByRole('textbox', { name: 'count' }), '3');
@@ -169,7 +171,7 @@ describe('the agent operate pages — Run now and tokens', () => {
     });
 
     it('disables Run now for a disabled agent', async () => {
-        mount('/settings/agents/a1/tokens', noTokens, ADMIN_ROLE, agent({ enabled: false }));
+        mount('/settings/agents/a1/tokens', noTokens, ADMIN_ROLE, { stored: agent({ enabled: false }) });
         const button = await screen.findByRole('button', { name: 'Run now' });
         expect((button as HTMLButtonElement).disabled).toBe(true);
         expect(button.getAttribute('title')).toBe('Enable the agent to run it.');
@@ -258,5 +260,433 @@ describe('the agent operate pages — Run now and tokens', () => {
         expect(alert.textContent).toContain('Agents are unavailable');
         expect(screen.queryByText(/No tokens yet/)).toBeNull();
         expect(screen.queryByRole('button', { name: 'New token' })).toBeNull();
+    });
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const pick = async (user: User, field: string, option: string) => {
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${field}: `) }));
+    await user.click(await screen.findByRole('option', { name: option }));
+};
+
+const answers =
+    (routes: Record<string, unknown>): FetchHandler =>
+    (call) =>
+        call.method === 'GET' ? routes[call.url] : undefined;
+
+describe('the agent operate pages — tabs', () => {
+    it('renders the tab strip with the current tab marked', async () => {
+        mount(
+            '/settings/agents/a1/invocations',
+            answers({ '/api/agents/a1/invocations?limit=20': { invocations: [], next_before: null } })
+        );
+        const nav = await screen.findByRole('navigation', { name: 'Agent sections' });
+        const links = within(nav).getAllByRole('link');
+        expect(links.map((link) => link.textContent)).toEqual([
+            'Configuration',
+            'Tokens',
+            'Triggers',
+            'Connections',
+            'Invocations',
+        ]);
+        expect(within(nav).getByRole('link', { name: 'Invocations' }).getAttribute('aria-current')).toBe('page');
+    });
+});
+
+const trigger = (over: Record<string, unknown> = {}) => ({
+    id: 't1',
+    agentId: 'a1',
+    kind: 'github_comment',
+    on: 'both',
+    repos: ['acme/web'],
+    command: 'triage',
+    minPermission: 'write',
+    enabled: true,
+    createdAt: AT,
+    updatedAt: AT,
+    ...over,
+});
+const TRIGGERS = '/api/agents/a1/triggers';
+
+describe('the triggers tab', () => {
+    const list = (...triggers: object[]) => answers({ [TRIGGERS]: { triggers } });
+
+    it('lists the triggers of an agent with their settings', async () => {
+        const { user } = mount(
+            '/settings/agents/a1/triggers',
+            list(
+                trigger(),
+                trigger({
+                    id: 't2',
+                    command: 'review',
+                    on: 'pr',
+                    repos: ['acme/web', 'acme/api'],
+                    minPermission: 'maintain',
+                    enabled: false,
+                })
+            )
+        );
+        const table = await screen.findByRole('table', { name: 'Triggers' });
+        expect(
+            within(table)
+                .getAllByRole('columnheader')
+                .map((th) => th.textContent)
+        ).toEqual(['Command', 'On', 'Repositories', 'Minimum permission', 'Enabled', 'Actions']);
+        const [one, two] = within(table).getAllByRole('row').slice(1);
+        for (const text of ['@bellows triage', 'Pull requests and issues', 'acme/web', 'Write']) {
+            expect(one?.textContent).toContain(text);
+        }
+        for (const text of ['@bellows review', 'Pull requests', 'acme/web, acme/api', 'Maintain']) {
+            expect(two?.textContent).toContain(text);
+        }
+        expect((screen.getByRole('switch', { name: 'Enable @bellows review' }) as HTMLInputElement).checked).toBe(
+            false
+        );
+        expect(screen.getByRole('button', { name: 'Add trigger' })).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /^Edit/ })).toHaveLength(2);
+        expect(user).toBeTruthy();
+    });
+
+    it('adds a trigger with the agent slug as the default command', async () => {
+        const { calls, user } = mount(
+            '/settings/agents/a1/triggers',
+            (call) =>
+                call.method === 'POST' && call.url === TRIGGERS ? { status: 201, body: trigger() } : list()(call),
+            ADMIN_ROLE,
+            { stored: agent({ repos: ['acme/web', 'acme/api'], repo: 'acme/web' }) }
+        );
+        await user.click(await screen.findByRole('button', { name: 'Add trigger' }));
+        expect((screen.getByRole('textbox', { name: 'Command' }) as HTMLInputElement).value).toBe('triage');
+        await user.click(screen.getByRole('checkbox', { name: 'acme/api' }));
+        await pick(user, 'Minimum permission', 'Maintain');
+        await user.click(screen.getByRole('button', { name: 'Save trigger' }));
+        await waitFor(() => expect(sent(calls, 'POST', TRIGGERS)).toHaveLength(1));
+        expect(sent(calls, 'POST', TRIGGERS)[0]?.body).toEqual({
+            kind: 'github_comment',
+            on: 'both',
+            repos: ['acme/web'],
+            command: 'triage',
+            minPermission: 'maintain',
+            enabled: true,
+        });
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'Save trigger' })).toBeNull());
+    });
+
+    it('edits a trigger with a full replacement body', async () => {
+        const { calls, user } = mount('/settings/agents/a1/triggers', (call) =>
+            call.method === 'PUT' && call.url === `${TRIGGERS}/t1` ? trigger({ command: 'fix' }) : list(trigger())(call)
+        );
+        await user.click(await screen.findByRole('button', { name: /^Edit/ }));
+        const command = screen.getByRole('textbox', { name: 'Command' });
+        await user.clear(command);
+        await user.type(command, 'fix');
+        await user.click(screen.getByRole('button', { name: 'Save trigger' }));
+        await waitFor(() => expect(sent(calls, 'PUT', `${TRIGGERS}/t1`)).toHaveLength(1));
+        expect(sent(calls, 'PUT', `${TRIGGERS}/t1`)[0]?.body).toEqual({
+            kind: 'github_comment',
+            on: 'both',
+            repos: ['acme/web'],
+            command: 'fix',
+            minPermission: 'write',
+            enabled: true,
+        });
+    });
+
+    it('toggles a trigger with a full body and shows a refusal inline', async () => {
+        const { calls, user } = mount('/settings/agents/a1/triggers', (call) =>
+            call.method === 'PUT' && call.url === `${TRIGGERS}/t1`
+                ? {
+                      status: 409,
+                      body: { error: 'Another trigger already uses this command', code: 'AGENT_TRIGGER_CONFLICT' },
+                  }
+                : list(trigger())(call)
+        );
+        const toggle = await screen.findByRole('switch', { name: 'Enable @bellows triage' });
+        await user.click(toggle);
+        await waitFor(() => expect(sent(calls, 'PUT', `${TRIGGERS}/t1`)).toHaveLength(1));
+        expect(sent(calls, 'PUT', `${TRIGGERS}/t1`)[0]?.body).toEqual({
+            kind: 'github_comment',
+            on: 'both',
+            repos: ['acme/web'],
+            command: 'triage',
+            minPermission: 'write',
+            enabled: false,
+        });
+        expect((await screen.findByRole('alert')).textContent).toBe(
+            'Could not disable “@bellows triage”: Another trigger already uses this command'
+        );
+        expect((screen.getByRole('switch', { name: 'Enable @bellows triage' }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('deletes a trigger after a confirmation', async () => {
+        const { calls, user } = mount('/settings/agents/a1/triggers', (call) =>
+            call.method === 'DELETE' && call.url === `${TRIGGERS}/t1`
+                ? { id: 't1', removed: true }
+                : list(trigger())(call)
+        );
+        await user.click(await screen.findByRole('button', { name: 'Actions for @bellows triage' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        const reads = sent(calls, 'GET', TRIGGERS).length;
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete trigger' }));
+        await waitFor(() => expect(sent(calls, 'DELETE', `${TRIGGERS}/t1`)).toHaveLength(1));
+        await waitFor(() => expect(sent(calls, 'GET', TRIGGERS).length).toBeGreaterThan(reads));
+    });
+
+    it('checks the trigger draft and shows a refusal under the form', async () => {
+        const { calls, user } = mount('/settings/agents/a1/triggers', (call) =>
+            call.method === 'POST' && call.url === TRIGGERS
+                ? {
+                      status: 400,
+                      body: {
+                          error: 'command must be lower-case letters, digits and hyphens',
+                          code: 'BAD_AGENT_TRIGGER',
+                      },
+                  }
+                : list()(call)
+        );
+        await user.click(await screen.findByRole('button', { name: 'Add trigger' }));
+        const command = screen.getByRole('textbox', { name: 'Command' });
+        await user.clear(command);
+        await user.click(screen.getByRole('button', { name: 'Save trigger' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('Command is required.');
+        await user.type(command, 'x');
+        await user.click(screen.getByRole('checkbox', { name: 'acme/web' }));
+        await user.click(screen.getByRole('button', { name: 'Save trigger' }));
+        await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Pick at least one repository.'));
+        expect(sent(calls, 'POST', TRIGGERS)).toHaveLength(0);
+        await user.click(screen.getByRole('checkbox', { name: 'acme/web' }));
+        await user.click(screen.getByRole('button', { name: 'Save trigger' }));
+        await waitFor(() =>
+            expect(screen.getByRole('alert').textContent).toBe('command must be lower-case letters, digits and hyphens')
+        );
+        expect(sent(calls, 'POST', TRIGGERS)).toHaveLength(1);
+        expect((screen.getByRole('textbox', { name: 'Command' }) as HTMLInputElement).value).toBe('x');
+    });
+
+    it('shows a member the triggers read-only', async () => {
+        const { calls, user } = mount('/settings/agents/a1/triggers', list(trigger()), MEMBER_ROLE);
+        const view = await screen.findByRole('button', { name: /^View/ });
+        expect(screen.queryByRole('button', { name: 'Add trigger' })).toBeNull();
+        expect((screen.getByRole('switch', { name: 'Enable @bellows triage' }) as HTMLInputElement).disabled).toBe(
+            true
+        );
+        expect(screen.queryByRole('button', { name: 'Actions for @bellows triage' })).toBeNull();
+        await user.click(view);
+        expect(screen.queryByRole('button', { name: 'Save trigger' })).toBeNull();
+        const close = screen.getByRole('button', { name: 'Close' });
+        expect((close as HTMLButtonElement).disabled).toBe(false);
+        // A disabled fieldset disables its controls without setting their own `disabled` property.
+        expect(screen.getByRole('textbox', { name: 'Command' }).matches(':disabled')).toBe(true);
+        expect(screen.getByRole('checkbox', { name: 'acme/web' }).matches(':disabled')).toBe(true);
+        expect(screen.getByRole('checkbox', { name: 'Enabled' }).matches(':disabled')).toBe(true);
+        await user.click(close);
+        expect(screen.queryByRole('textbox', { name: 'Command' })).toBeNull();
+        expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0);
+    });
+
+    it('says a failed trigger read as an alert, never as an empty list', async () => {
+        mount('/settings/agents/a1/triggers', (call) =>
+            call.method === 'GET' && call.url === TRIGGERS
+                ? { status: 503, body: { error: 'Triggers are unavailable' } }
+                : undefined
+        );
+        expect((await screen.findByRole('alert')).textContent).toContain('Triggers are unavailable');
+        expect(screen.queryByText(/No triggers yet/)).toBeNull();
+    });
+});
+
+const delegation = {
+    connectionId: 'c1',
+    provider: 'jira',
+    site: 'acme.example.net',
+    status: 'active',
+    ownerLogin: 'alice',
+    delegatedByLogin: 'alice',
+    delegatedAt: AT,
+};
+const CONNECTIONS = '/api/agents/a1/connections';
+
+describe('the connections tab', () => {
+    const list = answers({ [CONNECTIONS]: { connections: [delegation] } });
+
+    it('lists the connections delegated to the agent', async () => {
+        mount('/settings/agents/a1/connections', list);
+        const table = await screen.findByRole('table', { name: 'Delegated connections' });
+        expect(
+            within(table)
+                .getAllByRole('columnheader')
+                .map((th) => th.textContent)
+        ).toEqual(['Provider', 'Site', 'Owner', 'Delegated by', 'Status', 'Actions']);
+        const row = within(table).getAllByRole('row')[1];
+        expect(
+            within(row as HTMLElement)
+                .getAllByRole('cell')
+                .slice(0, 5)
+                .map((cell) => cell.textContent)
+        ).toEqual(['jira', 'acme.example.net', 'alice', 'alice', 'active']);
+        expect(screen.getByRole('button', { name: 'Revoke jira' })).toBeTruthy();
+    });
+
+    it("delegates one of the admin's own active connections that is not yet delegated", async () => {
+        const board = {
+            connections: [
+                connection('acme.example.net', { id: 'c1', provider: 'jira' }),
+                connection('acme.example.net', { id: 'c2', provider: 'jira' }),
+                connection('acme.example.net', { id: 'c3', provider: 'jira', needsReconnect: true }),
+            ],
+        };
+        const refuse = { status: 404, body: { error: 'No such connection', code: 'CONNECTION_NOT_AUTHORIZED' } };
+        let refused = false;
+        const { calls, user } = mount(
+            '/settings/agents/a1/connections',
+            (call) => {
+                if (call.method === 'PUT' && call.url === `${CONNECTIONS}/c2`) {
+                    return refused ? { status: 201, body: { connectionId: 'c2', delegated: true } } : refuse;
+                }
+                return list(call);
+            },
+            ADMIN_ROLE,
+            { board }
+        );
+        await screen.findByRole('table', { name: 'Delegated connections' });
+        await waitFor(() => expect(sent(calls, 'GET', '/api/connections').length).toBeGreaterThan(0));
+        await user.click(await screen.findByRole('button', { name: /^Connection: / }));
+        expect(await screen.findAllByRole('option')).toHaveLength(1);
+        await user.click(screen.getByRole('option'));
+        await user.click(screen.getByRole('button', { name: 'Delegate connection' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('Could not delegate: No such connection');
+        refused = true;
+        const reads = sent(calls, 'GET', CONNECTIONS).length;
+        await user.click(screen.getByRole('button', { name: 'Delegate connection' }));
+        await waitFor(() => expect(sent(calls, 'PUT', `${CONNECTIONS}/c2`)).toHaveLength(2));
+        await waitFor(() => expect(sent(calls, 'GET', CONNECTIONS).length).toBeGreaterThan(reads));
+    });
+
+    it('revokes a delegation after a confirmation', async () => {
+        const { calls, user } = mount('/settings/agents/a1/connections', (call) =>
+            call.method === 'DELETE' && call.url === `${CONNECTIONS}/c1`
+                ? { connectionId: 'c1', revoked: true }
+                : list(call)
+        );
+        await user.click(await screen.findByRole('button', { name: 'Revoke jira' }));
+        const reads = sent(calls, 'GET', CONNECTIONS).length;
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke delegation' }));
+        await waitFor(() => expect(sent(calls, 'DELETE', `${CONNECTIONS}/c1`)).toHaveLength(1));
+        await waitFor(() => expect(sent(calls, 'GET', CONNECTIONS).length).toBeGreaterThan(reads));
+    });
+
+    it('shows a member the delegated connections read-only', async () => {
+        const { calls } = mount('/settings/agents/a1/connections', list, MEMBER_ROLE);
+        await screen.findByRole('table', { name: 'Delegated connections' });
+        expect(screen.getByText('acme.example.net')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Revoke jira' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Connection: / })).toBeNull();
+        expect(sent(calls, 'GET', '/api/connections')).toHaveLength(0);
+    });
+
+    it('says a failed delegation read as an alert, never as an empty list', async () => {
+        mount('/settings/agents/a1/connections', (call) =>
+            call.method === 'GET' && call.url === CONNECTIONS
+                ? { status: 503, body: { error: 'Connections are unavailable' } }
+                : undefined
+        );
+        expect((await screen.findByRole('alert')).textContent).toContain('Connections are unavailable');
+        expect(screen.queryByText(/No connections delegated/)).toBeNull();
+    });
+});
+
+const invocation = (over: Record<string, unknown> = {}) => ({
+    invocation_id: 'i1',
+    agent_id: 'a1',
+    status: 'succeeded',
+    source: 'github_action',
+    source_ref: null,
+    task_id: 't1',
+    url: null,
+    summary: null,
+    pr_url: null,
+    reply: null,
+    created_at: AT,
+    ...over,
+});
+const INVOCATIONS = '/api/agents/a1/invocations?limit=20';
+
+describe('the invocations tab', () => {
+    it('lists invocations with source, status, reply state and a task link', async () => {
+        const reply = {
+            state: 'delivered',
+            comment_url: 'https://github.com/acme/web/pull/7#issuecomment-1',
+            error: null,
+            version: 1,
+            posted_version: 1,
+            updated_at: AT,
+        };
+        mount(
+            '/settings/agents/a1/invocations',
+            answers({
+                [INVOCATIONS]: {
+                    invocations: [
+                        invocation({ reply }),
+                        invocation({ invocation_id: 'i2', status: 'running', source: 'ui', task_id: 't2' }),
+                    ],
+                    next_before: null,
+                },
+            })
+        );
+        const table = await screen.findByRole('table', { name: 'Invocations' });
+        expect(
+            within(table)
+                .getAllByRole('columnheader')
+                .map((th) => th.textContent)
+        ).toEqual(['Started', 'Source', 'Status', 'Reply', 'Task']);
+        const [one, two] = within(table).getAllByRole('row').slice(1) as HTMLElement[];
+        expect(one?.textContent).toContain('GitHub Action');
+        expect(one?.textContent).toContain('Succeeded');
+        expect(within(one!).getByRole('link', { name: 'Reply posted' }).getAttribute('href')).toBe(
+            'https://github.com/acme/web/pull/7#issuecomment-1'
+        );
+        expect(within(one!).getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/t1');
+        expect(two?.textContent).toContain('Dashboard');
+        expect(two?.textContent).toContain('Running');
+        expect(two?.textContent).toContain('—');
+        expect(within(two!).getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/t2');
+    });
+
+    it('loads the next page of invocations with the cursor', async () => {
+        const { calls, user } = mount(
+            '/settings/agents/a1/invocations',
+            answers({
+                [INVOCATIONS]: {
+                    invocations: [invocation(), invocation({ invocation_id: 'i2', task_id: 't2' })],
+                    next_before: 'i2',
+                },
+                [`${INVOCATIONS}&before=i2`]: {
+                    invocations: [invocation({ invocation_id: 'i3', task_id: 't3' })],
+                    next_before: null,
+                },
+            })
+        );
+        await user.click(await screen.findByRole('button', { name: 'Load more' }));
+        await waitFor(() =>
+            expect(within(screen.getByRole('table', { name: 'Invocations' })).getAllByRole('row')).toHaveLength(4)
+        );
+        expect(sent(calls, 'GET', `${INVOCATIONS}&before=i2`)).toHaveLength(1);
+        expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    });
+
+    it('says a failed read as an alert, then an empty history as empty after Refresh', async () => {
+        let reads = 0;
+        const { user } = mount('/settings/agents/a1/invocations', (call) => {
+            if (call.method !== 'GET' || call.url !== INVOCATIONS) return;
+            reads += 1;
+            return reads === 1
+                ? { status: 503, body: { error: 'Invocations are unavailable' } }
+                : { invocations: [], next_before: null };
+        });
+        expect((await screen.findByRole('alert')).textContent).toContain('Invocations are unavailable');
+        expect(screen.queryByText(/No invocations yet/)).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Refresh' }));
+        expect(await screen.findByText('No invocations yet.')).toBeTruthy();
     });
 });

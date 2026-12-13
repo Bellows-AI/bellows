@@ -1,10 +1,13 @@
-import { ADMIN_ROLE } from '@factory-ai/core/contract';
+import { ADMIN_ROLE, type AgentView } from '@factory-ai/core/contract';
 import { Navigate, useParams } from 'react-router-dom';
 import { useAccessTokens } from '../api/useAccessTokens.js';
 import { useAgent } from '../api/useAgents.js';
 import { StateNote } from '../components/StateNote.js';
 import { AccessTokensPanel } from '../panels/AccessTokensPanel.js';
-import { AGENT_TABS, AgentDetailHeader, isAgentTab } from '../panels/AgentDetailHeader.js';
+import { AgentConnectionsSection } from '../panels/AgentConnectionsSection.js';
+import { AGENT_TABS, AgentDetailHeader, type AgentTabPath, isAgentTab } from '../panels/AgentDetailHeader.js';
+import { AgentInvocationsSection } from '../panels/AgentInvocationsSection.js';
+import { AgentTriggersSection } from '../panels/AgentTriggersSection.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
 /** An agent's `agt_` tokens: the organization-token panel over the agent's routes. A failed read is an error, never "no tokens". */
@@ -23,6 +26,14 @@ function AgentTokensSection({ agentId }: { agentId: string }) {
             onRevoke={access.revoke}
         />
     );
+}
+
+/** The body of the tab that is open. */
+function AgentTabBody({ agent, tab, isAdmin }: { agent: AgentView; tab: AgentTabPath; isAdmin: boolean }) {
+    if (tab === 'tokens') return <AgentTokensSection agentId={agent.id} />;
+    if (tab === 'triggers') return <AgentTriggersSection agent={agent} canWrite={isAdmin} />;
+    if (tab === 'connections') return <AgentConnectionsSection agent={agent} canWrite={isAdmin} />;
+    return <AgentInvocationsSection agent={agent} />;
 }
 
 /** One operate tab of an agent: `/settings/agents/:id/:tab`. An unknown tab, or Tokens for a member, goes back to Configuration. */
@@ -47,7 +58,7 @@ export function SettingsAgentTabPage() {
             />
             {read.status === 'loading' ? <StateNote state="loading">Loading the agent…</StateNote> : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
-            {agent !== null && tab === 'tokens' ? <AgentTokensSection agentId={agent.id} /> : null}
+            {agent === null ? null : <AgentTabBody agent={agent} tab={tab} isAdmin={isAdmin} />}
         </>
     );
 }

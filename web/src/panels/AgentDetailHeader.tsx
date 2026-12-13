@@ -5,7 +5,12 @@ import { PageHeader } from '../components/PageHeader.js';
 import { AgentRunDialog } from './AgentRunDialog.js';
 
 /** The operate tabs after Configuration, in display order: the path under `/settings/agents/:id`, the label, whether only an admin sees it. */
-export const AGENT_TABS = [{ path: 'tokens', label: 'Tokens', adminOnly: true }] as const;
+export const AGENT_TABS = [
+    { path: 'tokens', label: 'Tokens', adminOnly: true },
+    { path: 'triggers', label: 'Triggers', adminOnly: false },
+    { path: 'connections', label: 'Connections', adminOnly: false },
+    { path: 'invocations', label: 'Invocations', adminOnly: false },
+] as const;
 
 export type AgentTabPath = (typeof AGENT_TABS)[number]['path'];
 
