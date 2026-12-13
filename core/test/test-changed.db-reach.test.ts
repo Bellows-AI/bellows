@@ -114,15 +114,15 @@ describe('a job store slice change under test:changed --db', () => {
         }
     });
 
-    // Exceed-only ceilings on the measured reach: they only move down. Claim sits at half the DB suites because 91
+    // Exceed-only ceilings on the measured reach: they only move down (the three agent reply suites each run claims). Claim sits at half the DB suites because 94
     // suites run claims (a job is claimed to run) and 22 build the composed store or the org runtime. Run control,
     // conclusions and worker stay high because claim value-imports them, and conclusions imports worker.
     it.each([
-        ['claim', 114],
+        ['claim', 117],
         ['reviews', 41],
-        ['run-control', 125],
-        ['conclusions', 125],
-        ['worker', 125],
+        ['run-control', 128],
+        ['conclusions', 128],
+        ['worker', 128],
     ])('a %s change selects at most %i DB suites', (slice, ceiling) => {
         expect(selected(`server/src/db/jobs/job-store-${slice}.ts`).length).toBeLessThanOrEqual(ceiling);
     });
