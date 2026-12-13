@@ -2,6 +2,7 @@ import { ADMIN_ROLE, type AgentView, MEMBER_ROLE, type Role } from '@factory-ai/
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from '../src/pages/SettingsAgentsPage.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
 import { boardHandler, installationRepo, orgExecutor, settingsBoard } from './settings-board.js';
@@ -39,11 +40,25 @@ const agent = (overrides: Partial<AgentView> = {}): AgentView => ({
     ...overrides,
 });
 
+interface WorkflowRow {
+    id: string;
+    name: string;
+    scope: 'org' | 'user' | 'repo';
+    params: { name: string }[];
+}
+
 interface AgentStore {
     agents: AgentView[];
     listStatus?: number;
     refuse?: { status: number; body: unknown };
+    /** What `GET /api/workflows` lists; `workflowsDown` answers 503 instead. */
+    workflows?: WorkflowRow[];
+    workflowsDown?: boolean;
+    /** The repository skills read answers 503. */
+    skillsDown?: boolean;
 }
+
+const SKILLS_PATH = /^\/api\/repos\/[^/]+\/[^/]+\/skills/;
 
 const AGENT_PATH = /^\/api\/agents\/([^/?]+)$/;
 
@@ -60,13 +75,41 @@ const agentsRoutes =
             }
             return { agents: store.agents };
         }
-        if (method === 'GET' && url.startsWith('/api/workflows')) return { workflows: [] };
+        if (method === 'GET' && url.startsWith('/api/workflows')) {
+            return store.workflowsDown
+                ? { status: 503, body: { error: 'Workflows are unavailable' } }
+                : { workflows: store.workflows ?? [] };
+        }
+        if (method === 'GET' && SKILLS_PATH.test(url)) {
+            return store.skillsDown
+                ? { status: 503, body: { error: 'Skills are unavailable' } }
+                : {
+                      skills: [{ name: 'factory-fix', description: 'Fix an issue', source: 'builtin' }],
+                      repoError: null,
+                      unreadable: [],
+                  };
+        }
+        if (method === 'POST' && url === '/api/agents') {
+            if (store.refuse) return store.refuse;
+            const write = body as Record<string, unknown>;
+            const created = agent({ ...(write as Partial<AgentView>), workflow: null });
+            store.agents.push(created);
+            return { status: 201, body: created };
+        }
         const id = AGENT_PATH.exec(url)?.[1];
         if (id === undefined) return;
         const found = store.agents.find((row) => row.id === id);
+        if (method === 'GET') return found ?? { status: 404, body: { error: 'Unknown agent' } };
         if (method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
             if (store.refuse) return store.refuse;
             if (found === undefined) return { status: 404, body: { error: 'Unknown agent' } };
+        }
+        if (method === 'PUT' && found) {
+            const write = body as { workflowId: string | null } & Partial<AgentView>;
+            Object.assign(found, write, {
+                workflow: write.workflowId === null ? null : { id: write.workflowId, name: null },
+            });
+            return found;
         }
         if (method === 'PATCH' && found) {
             found.enabled = (body as { enabled: boolean }).enabled;
@@ -186,5 +229,249 @@ describe('the agents list', () => {
         await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
         await user.click(await screen.findByRole('button', { name: 'Delete agent' }));
         await waitFor(() => expect(screen.getByRole('table', { name: 'Agents' }).textContent).not.toContain('Review'));
+    });
+});
+
+const mountForm = (role: Role, path: string, store: AgentStore) => {
+    const calls = stubFetch(
+        boardHandler(
+            settingsBoard({
+                role,
+                orgExecutors: [orgExecutor('org-exec')],
+                installationRepos: [installationRepo('acme', 'web'), installationRepo('acme', 'api')],
+            }),
+            agentsRoutes(store)
+        )
+    );
+    renderPage(path, [
+        inShell(
+            inSettings(
+                { path: 'agents/new', element: <SettingsAgentPage /> },
+                { path: 'agents/:id', element: <SettingsAgentPage /> },
+                { path: 'agents', element: <SettingsAgentsPage /> }
+            )
+        ),
+    ]);
+    return calls;
+};
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const pick = async (user: User, field: string, option: string) => {
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${field}: `) }));
+    await user.click(await screen.findByRole('option', { name: option }));
+};
+
+/** Types into a field that holds braces: user-event reads `{` as a key, so the text is pasted. */
+const paste = async (user: User, field: HTMLElement, text: string) => {
+    await user.click(field);
+    await user.paste(text);
+};
+
+/** Fills every required field of the create form. */
+const fillComplete = async (user: User) => {
+    await user.type(await screen.findByLabelText('Name'), 'Triage issues');
+    await user.click(screen.getByRole('button', { name: 'Add parameter' }));
+    await user.type(screen.getByLabelText('Parameter name'), 'issue');
+    await paste(user, screen.getByLabelText('Prompt template'), 'Look at {{param.issue}}');
+    await user.click(await screen.findByRole('checkbox', { name: 'acme/web' }));
+    await pick(user, 'Default repository', 'acme/web');
+    await pick(user, 'Executor', 'org-exec');
+};
+
+describe('the agent form', () => {
+    it('derives the slug from the name until the slug is edited', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        const name = await screen.findByLabelText('Name');
+        const slug = screen.getByLabelText('Slug') as HTMLInputElement;
+        await user.type(name, 'Triage issues');
+        expect(slug.value).toBe('triage-issues');
+        await user.clear(slug);
+        await user.type(slug, 'triage');
+        await user.clear(name);
+        await user.type(name, 'Triage all');
+        expect(slug.value).toBe('triage');
+    });
+
+    it('creates an agent with the composer pickers and returns to the list', async () => {
+        const user = userEvent.setup();
+        const calls = mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await fillComplete(user);
+        await user.click(await screen.findByRole('checkbox', { name: 'factory-fix' }));
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await screen.findByRole('heading', { name: 'Agents' });
+        const post = calls.find((call) => call.method === 'POST' && call.url === '/api/agents');
+        expect(post?.body).toEqual({
+            slug: 'triage-issues',
+            name: 'Triage issues',
+            description: '',
+            promptTemplate: 'Look at {{param.issue}}',
+            params: [{ name: 'issue', type: 'string', required: true, untrusted: false }],
+            workflowId: null,
+            paramMap: null,
+            repos: ['acme/web'],
+            repo: 'acme/web',
+            baseBranch: null,
+            executor: 'org-exec',
+            skills: ['factory-fix'],
+            model: null,
+            enabled: true,
+        });
+        expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+    });
+
+    it('shows client problems under their fields and sends nothing', async () => {
+        const user = userEvent.setup();
+        const calls = mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Save agent' }));
+        const alerts = (await screen.findAllByRole('alert')).map((alert) => alert.textContent ?? '');
+        for (const text of [
+            /^Name must be/,
+            /^Slug must be/,
+            'Write the prompt template.',
+            'Pick at least one repository.',
+            'Pick an organization executor.',
+        ]) {
+            expect(alerts.some((alert) => (typeof text === 'string' ? alert === text : text.test(alert)))).toBe(true);
+        }
+        expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    });
+
+    it('shows a server refusal under its field and keeps the draft', async () => {
+        const user = userEvent.setup();
+        const store: AgentStore = {
+            agents: [],
+            refuse: { status: 409, body: { error: 'That slug is already used', code: 'AGENT_SLUG_TAKEN' } },
+        };
+        mountForm(ADMIN_ROLE, '/settings/agents/new', store);
+        await fillComplete(user);
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        expect((await screen.findByText('That slug is already used')).getAttribute('role')).toBe('alert');
+        expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Triage issues');
+        expect(screen.queryByRole('heading', { name: 'Agents' })).toBeNull();
+
+        store.refuse = { status: 500, body: { error: 'Something broke', code: 'SOMETHING_ELSE' } };
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        expect((await screen.findByText('Something broke')).getAttribute('role')).toBe('alert');
+    });
+
+    it('loads an agent for edit, shows the runtime and replaces it', async () => {
+        const user = userEvent.setup();
+        const stored = agent({ model: 'claude-sonnet-5-5' });
+        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
+        const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+        await waitFor(() => expect(name.value).toBe('Triage'));
+        expect(screen.getByText('Runtime').parentElement?.textContent).toContain('Claude Code');
+        await user.clear(name);
+        await user.type(name, 'Triage v2');
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await screen.findByRole('heading', { name: 'Agents' });
+        const put = calls.find((call) => call.method === 'PUT' && call.url === `/api/agents/${stored.id}`);
+        expect(put?.body).toMatchObject({ name: 'Triage v2' });
+        expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+    });
+
+    it('opens an agent read-only for a member', async () => {
+        const stored = agent();
+        mountForm(MEMBER_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
+        const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+        await waitFor(() => expect(name.value).toBe('Triage'));
+        expect(name.matches(':disabled')).toBe(true);
+        expect((screen.getByLabelText('Prompt template') as HTMLTextAreaElement).matches(':disabled')).toBe(true);
+        expect(screen.queryByRole('button', { name: 'Save agent' })).toBeNull();
+        expect(screen.getByText('Only admins can change agents.')).toBeTruthy();
+    });
+
+    it('sends a member from the create form back to the list', async () => {
+        mountForm(MEMBER_ROLE, '/settings/agents/new', { agents: [] });
+        expect(await screen.findByRole('heading', { name: 'Agents' })).toBeTruthy();
+        expect(screen.queryByLabelText('Prompt template')).toBeNull();
+    });
+
+    it('renders a sample preview with an untrusted context section', async () => {
+        const user = userEvent.setup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await user.click(await screen.findByRole('button', { name: 'Add parameter' }));
+        await user.click(screen.getByRole('button', { name: 'Add parameter' }));
+        const names = screen.getAllByLabelText('Parameter name');
+        await user.type(names[0] as HTMLElement, 'issue');
+        await user.type(names[1] as HTMLElement, 'body');
+        const [, untrusted] = screen.getAllByRole('checkbox', { name: 'Untrusted text' });
+        await user.click(untrusted as HTMLElement);
+        await paste(user, screen.getByLabelText('Prompt template'), 'Triage {{param.issue}} and report');
+        const preview = screen.getByLabelText('Rendered prompt, sample values');
+        expect(preview.textContent).toContain('Triage example-issue and report');
+        expect(preview.textContent).toContain('## Untrusted context');
+        expect(screen.getByRole('heading', { name: 'Untrusted context' })).toBeTruthy();
+        expect(screen.getByText(/Untrusted parameters: body/)).toBeTruthy();
+        expect(screen.getByText(/renders/)).toBeTruthy();
+        await user.click(untrusted as HTMLElement);
+        expect(screen.queryByRole('heading', { name: 'Untrusted context' })).toBeNull();
+        expect(screen.queryByText(/Untrusted parameters:/)).toBeNull();
+        await paste(user, screen.getByLabelText('Prompt template'), ' {{param.nope}}');
+        expect(
+            (await screen.findAllByRole('alert')).some((alert) => alert.textContent?.includes('{{param.nope}}'))
+        ).toBe(true);
+    });
+
+    it('offers only organization workflows and sends the parameter map', async () => {
+        const user = userEvent.setup();
+        const stored = agent();
+        const workflows: WorkflowRow[] = [
+            { id: 'wf-org', name: 'Triage flow', scope: 'org', params: [{ name: 'issue' }] },
+            { id: 'wf-repo', name: 'Repo flow', scope: 'repo', params: [] },
+        ];
+        const calls = mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], workflows });
+        await user.click(await screen.findByRole('button', { name: /^Workflow: / }));
+        expect(screen.queryByRole('option', { name: 'Repo flow' })).toBeNull();
+        await user.click(await screen.findByRole('option', { name: 'Triage flow' }));
+        await paste(user, screen.getByLabelText('Workflow parameter issue'), '{{param.issue}}');
+        expect(screen.getByRole('heading', { name: 'Workflow parameters' }).nextElementSibling?.textContent).toContain(
+            'issue = example-issue'
+        );
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await screen.findByRole('heading', { name: 'Agents' });
+        const put = calls.find((call) => call.method === 'PUT');
+        expect(put?.body).toMatchObject({ workflowId: 'wf-org', paramMap: { issue: '{{param.issue}}' } });
+
+        cleanup();
+        mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [], workflows: [] });
+        await screen.findByLabelText('Name');
+        expect(screen.queryByRole('heading', { name: 'Workflow' })).toBeNull();
+
+        cleanup();
+        const saved = agent({ workflow: { id: 'wf-gone', name: null }, paramMap: {} });
+        mountForm(ADMIN_ROLE, `/settings/agents/${saved.id}`, { agents: [saved], workflowsDown: true });
+        expect(await screen.findByRole('heading', { name: 'Workflow' })).toBeTruthy();
+        expect(await screen.findByText('Workflows are unavailable')).toBeTruthy();
+    });
+
+    it('keeps saved repositories and skills visible when their lists cannot confirm them', async () => {
+        const stored = agent({ repos: ['acme/old'], repo: 'acme/old', skills: ['legacy'] });
+        mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], skillsDown: true });
+        const old = (await screen.findByRole('checkbox', { name: 'acme/old' })) as HTMLInputElement;
+        expect(old.checked).toBe(true);
+        expect(await screen.findByText('Skills are unavailable')).toBeTruthy();
+        expect((screen.getByRole('checkbox', { name: 'legacy' }) as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('asks before discarding a changed form', async () => {
+        const user = userEvent.setup();
+        const stored = agent();
+        mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
+        const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+        await waitFor(() => expect(name.value).toBe('Triage'));
+        await user.type(name, ' more');
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).toBeTruthy();
+        expect(screen.queryByRole('heading', { name: 'Agents' })).toBeNull();
+
+        cleanup();
+        mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
+        const again = (await screen.findByLabelText('Name')) as HTMLInputElement;
+        await waitFor(() => expect(again.value).toBe('Triage'));
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(await screen.findByRole('heading', { name: 'Agents' })).toBeTruthy();
     });
 });
