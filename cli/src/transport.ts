@@ -111,8 +111,7 @@ export async function recoverNoVerdict(
     error: unknown,
     deadline: number,
     now: () => number,
-    sleep: BoardClock['sleep'],
-    signal: AbortSignal | undefined
+    { sleep, signal }: { sleep: BoardClock['sleep']; signal: AbortSignal | undefined }
 ): Promise<BoardError> {
     if (!(error instanceof BoardError) || !isNoVerdict(error) || signal?.aborted) throw error;
     const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());

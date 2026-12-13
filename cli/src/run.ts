@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { ATTACH_OPTION, attachedIds } from './attach.js';
+import { agentCommands } from './agent-commands.js';
 import { batchCommands } from './batch-commands.js';
 import { operatorCommands } from './operator.js';
 import { createBoardClient, HTTP_OK, QUESTION_ANSWERED_CODE } from './board.js';
@@ -13,7 +14,15 @@ import { authStatusCommand, preflightCommand } from './diagnose.js';
 import { type AuthIo, authCommands, credentialFetch } from './login.js';
 import { configSummary } from './diagnostics.js';
 import { executorDiscovery, repoDiscovery } from './discovery.js';
-import { INPUT_OPTIONS, MODEL_OPTION, noArguments, parseOrUsage, parseWaitTimeout, resolveCommandInput, UsageError } from './input.js';
+import {
+    INPUT_OPTIONS,
+    MODEL_OPTION,
+    noArguments,
+    parseOrUsage,
+    parseWaitTimeout,
+    resolveCommandInput,
+    UsageError,
+} from './input.js';
 import type { InputIo } from './input.js';
 import { BoardError, MALFORMED_RESPONSE_CODE, isNoVerdict, realClock, recoverNoVerdict } from './transport.js';
 import type { BoardClock } from './transport.js';
@@ -267,7 +276,10 @@ async function runWait(args: readonly string[], io: RunIo): Promise<CommandResul
         try {
             last = await client.waitForJob(id, hold);
         } catch (error) {
-            noVerdict = await recoverNoVerdict(error, deadline, now, io.sleep ?? realClock.sleep, io.signal);
+            noVerdict = await recoverNoVerdict(error, deadline, now, {
+                sleep: io.sleep ?? realClock.sleep,
+                signal: io.signal,
+            });
             continue;
         }
         noVerdict = null;
@@ -483,6 +495,7 @@ const COMMANDS: Record<string, (args: readonly string[], io: RunIo) => Promise<C
     'connection list': runConnectionList,
     'auth status': runAuthStatus,
     ...authCommands,
+    ...agentCommands(boardFor),
     ...batchCommands(boardFor),
     ...operatorCommands(boardFor),
     help: async () => ok({ usage: USAGE }, USAGE),

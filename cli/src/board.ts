@@ -1,4 +1,6 @@
 import type { GateActivity, PrActivity } from './activity-types.js';
+import { agentRoutes } from './agent.js';
+import type { AgentRoutes } from './agent.js';
 import { batchRoutes } from './batch.js';
 import type { BatchRoutes } from './batch.js';
 import { operatorRoutes } from './operator-routes.js';
@@ -310,7 +312,7 @@ export interface BoardTaskPage {
     nextCursor: string | null;
 }
 
-export interface BoardClient extends BatchRoutes, OperatorRoutes {
+export interface BoardClient extends BatchRoutes, OperatorRoutes, AgentRoutes {
     createJob(input: {
         command: string;
         repo?: string | undefined;
@@ -647,6 +649,7 @@ export function createBoardClient({
 
         ...batchRoutes((path, init, onResponse) => request(at(path), init, onResponse), authHeaders),
         ...operatorRoutes((path, init) => request(at(path), init), authHeaders),
+        ...agentRoutes((path, init) => request(at(path), init), authHeaders),
 
         ...attachRoutes(request, authHeaders),
 
