@@ -15,6 +15,7 @@ import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
 import { workflowStores } from './workflows.js';
 import { createAgentStore } from '../../db/agents/agent-store.js';
+import { createAgentTriggerStore } from '../../db/agents/agent-trigger-store.js';
 
 /** Exactly these keys, each present (possibly undefined): a builder that drops a store fails to compile. */
 type Built<K extends keyof OrgRuntime> = { [Key in K]-?: OrgRuntime[Key] };
@@ -45,6 +46,7 @@ export function buildOrgStores(
     | 'batchMerger'
     | 'workflows'
     | 'agents'
+    | 'agentTriggers'
     | 'commerce'
 > {
     const { envVars } = envStores(ctx);
@@ -70,6 +72,7 @@ export function buildOrgStores(
         ...batchStores(ctx, { jobs, prs }),
         ...workflowStores(ctx),
         agents: createAgentStore(ctx),
+        agentTriggers: createAgentTriggerStore({ sql: ctx.sql, orgId: ctx.orgId, ready: ctx.ready }),
         ...commerceStores(ctx),
     };
 }
