@@ -1,7 +1,8 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { Link } from 'react-router-dom';
 import { useDownwardAnchor } from '../anchor.js';
-import { isTerminal, type Job } from '../api/useJobs.js';
+import { AGENT_SOURCE_LABELS, agentSourceUrlOf } from '../api/agent-ops.js';
+import { isTerminal, type Job, type JobAgent } from '../api/useJobs.js';
 import { PRODUCT_NAME } from '../brand.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -221,6 +222,29 @@ function MoreMenu({
     );
 }
 
+/** `Agent <name> via <source>`: the agent links to its page, the source to where the run came from when that is known. */
+function AgentProvenance({ agent }: { agent: JobAgent }) {
+    const label = agent.source === null ? null : AGENT_SOURCE_LABELS[agent.source];
+    const url = agentSourceUrlOf(agent);
+    return (
+        <span>
+            Agent <Link to={`/settings/agents/${agent.id}`}>{agent.name}</Link>
+            {label === null ? null : (
+                <>
+                    {' via '}
+                    {url === null ? (
+                        label
+                    ) : (
+                        <a href={url} target="_blank" rel="noreferrer">
+                            {label}
+                        </a>
+                    )}
+                </>
+            )}
+        </span>
+    );
+}
+
 /** A task id is a uuid; the head names it by its first block, with the whole id on hover. */
 const SHORT_ID_LENGTH = 8;
 
@@ -255,6 +279,12 @@ export function TaskHeader({
                     <span>
                         Opened <RelativeTime at={rootTask.createdAt} />
                     </span>
+                    {rootTask.agent ? (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <AgentProvenance agent={rootTask.agent} />
+                        </>
+                    ) : null}
                 </span>
             }
         />

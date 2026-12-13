@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { JobAgent } from '../src/api/useJobs.js';
 import { archiveDialogBody, archiveDialogTitle } from '../src/components/TaskArchiveDialog.js';
 import { taskTitleText } from '../src/task-title.js';
 import { job, question, renderHeader } from './tasks-fixtures.js';
@@ -544,5 +545,36 @@ describe('the archive flow', () => {
         const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
         expect(read('../src/pages/TaskDetailPage.tsx')).not.toContain('window.confirm');
         expect(read('../src/panels/TaskHeader.tsx')).not.toContain('window.confirm');
+    });
+});
+
+describe('the task page header — agent provenance', () => {
+    const text = (html: string) => html.replace(/<[^>]+>/g, '');
+    const agent: JobAgent = {
+        id: 'a1',
+        name: 'Triage',
+        invocationId: 'i1',
+        source: 'github_action',
+        sourceRef: null,
+        replyTarget: { github_pr: 'acme/web#7' },
+    };
+
+    it('says which agent started the task and links its source', () => {
+        const html = renderHeader({ jobs: [job({ agent })] });
+        expect(text(html)).toContain('Agent Triage via GitHub Action');
+        expect(html).toContain('href="/settings/agents/a1"');
+        expect(html).toContain('href="https://github.com/acme/web/pull/7"');
+    });
+
+    it('names a dashboard run without a source link', () => {
+        const html = renderHeader({ jobs: [job({ agent: { ...agent, source: 'ui', replyTarget: null } })] });
+        expect(text(html)).toContain('Agent Triage via Dashboard');
+        expect(html).not.toContain('href="https://');
+    });
+
+    it('shows no agent line for a task no agent started', () => {
+        for (const html of [renderHeader({ jobs: [job({ agent: null })] }), renderHeader({ jobs: [job()] })]) {
+            expect(html).not.toContain('/settings/agents/');
+        }
     });
 });
