@@ -255,6 +255,31 @@ export async function processCommand(
     command: CommentCommand,
     signal?: AbortSignal
 ): Promise<CommandOutcome> {
+    const attempt = attemptCommand(deps, command, signal);
+    return signal ? withinBudget(attempt, signal) : attempt;
+}
+
+/** The reason of an outcome cut short by the signal: the attempt may still finish, the dedupe key makes a repeat converge. */
+export const BUDGET_EXCEEDED = 'budget-exceeded';
+
+/** The attempt's outcome, or a retry once `signal` aborts; calls that take no signal (the funnel) cannot outlast it. */
+function withinBudget(attempt: Promise<CommandOutcome>, signal: AbortSignal): Promise<CommandOutcome> {
+    return new Promise((resolve) => {
+        const expire = () => resolve(retry(BUDGET_EXCEEDED));
+        if (signal.aborted) return expire();
+        signal.addEventListener('abort', expire, { once: true });
+        void attempt.then((outcome) => {
+            signal.removeEventListener('abort', expire);
+            resolve(outcome);
+        });
+    });
+}
+
+async function attemptCommand(
+    deps: CommentTriggerDeps,
+    command: CommentCommand,
+    signal: AbortSignal | undefined
+): Promise<CommandOutcome> {
     try {
         const trigger = await deps.triggers.match({
             kind: SOURCE,
@@ -310,11 +335,13 @@ export async function handleCommentEvent({
     payload,
     checks,
     followUp = routeLinkedFollowUp,
+    inlineBudgetMs = INLINE_BUDGET_MS,
 }: {
     orgs: Pick<OrgRegistry, 'for'>;
     payload: CommentPayload;
     checks: InvokeChecks;
     followUp?: typeof routeLinkedFollowUp;
+    inlineBudgetMs?: number;
 }): Promise<void> {
     try {
         const event = parseCommentEvent(payload);
@@ -346,8 +373,9 @@ export async function handleCommentEvent({
         if (matched === null) return;
         const claim = await deps.triggers.enqueue(command, LEASE_MS);
         if (claim === null) return;
-        const outcome = await processCommand(deps, command, AbortSignal.timeout(INLINE_BUDGET_MS));
-        await finish(deps, claim, outcome);
+        const outcome = await processCommand(deps, command, AbortSignal.timeout(inlineBudgetMs));
+        // An exhausted budget leaves the claim unsettled: its lease lapses and the retry loop takes the command.
+        if (!(outcome.kind === 'retry' && outcome.reason === BUDGET_EXCEEDED)) await finish(deps, claim, outcome);
     } catch (e) {
         logger('agent-triggers').warn({ err: e }, 'comment trigger failed');
     }

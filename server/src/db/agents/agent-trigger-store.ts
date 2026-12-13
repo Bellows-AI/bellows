@@ -9,6 +9,7 @@ import {
     type AgentTriggerWrite,
 } from '@factory-ai/core/contract';
 import { backoffAt, MAX_FAILURES } from '../outbox-backoff.js';
+import { waitAdvisoryXactLock } from '../pool.js';
 
 /**
  * One org's comment triggers (185; docs/agent-triggers.md) and its durable queue of commands whose GitHub read
@@ -148,7 +149,7 @@ export function createAgentTriggerStore({
     `;
 
     /** Serialises writers of one organization, so two concurrent creates cannot both pass the overlap test. */
-    const lock = (tx: Sql) => tx`select pg_advisory_xact_lock(hashtext(${`agent_trigger:${orgId}`}))`;
+    const lock = (tx: Sql) => waitAdvisoryXactLock(tx, `agent_trigger:${orgId}`);
 
     return {
         async list(agentId) {

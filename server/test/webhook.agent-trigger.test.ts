@@ -348,6 +348,20 @@ describe('the @bellows comment trigger', () => {
         ]);
     });
 
+    it('answers within the inline budget and keeps the command pending when the invoke hangs', async () => {
+        const w = world();
+        const hanging = { detail: () => new Promise(() => undefined), invalidate: () => undefined };
+        const rt = (await w.registry.for(ORG)) as unknown as Record<string, unknown>;
+        const registry = { for: async () => ({ ...rt, repos: hanging }) } as never;
+        const payload = commentPayload({ target: 'pr', body: '@bellows triage go' }) as CommentPayload;
+        const started = Date.now();
+        await handleCommentEvent({ orgs: registry, payload, checks: INVOKE_CHECKS, inlineBudgetMs: 50 });
+        expect(Date.now() - started).toBeLessThan(2_000);
+        expect(w.jobs.invoked).toEqual([]);
+        expect(w.triggers.settled).toEqual([]);
+        expect(w.triggers.pending.map((p) => p.command.commentId)).toEqual([COMMENT]);
+    });
+
     it('leaves PR-wait folding unchanged for comments that carry no command', async () => {
         const w = world();
         await build(w);
