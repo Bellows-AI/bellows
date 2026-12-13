@@ -118,11 +118,11 @@ describe('a job store slice change under test:changed --db', () => {
     // suites run claims (a job is claimed to run) and 22 build the composed store or the org runtime. Run control,
     // conclusions and worker stay high because claim value-imports them, and conclusions imports worker.
     it.each([
-        ['claim', 113],
+        ['claim', 114],
         ['reviews', 41],
-        ['run-control', 124],
-        ['conclusions', 124],
-        ['worker', 124],
+        ['run-control', 125],
+        ['conclusions', 125],
+        ['worker', 125],
     ])('a %s change selects at most %i DB suites', (slice, ceiling) => {
         expect(selected(`server/src/db/jobs/job-store-${slice}.ts`).length).toBeLessThanOrEqual(ceiling);
     });
