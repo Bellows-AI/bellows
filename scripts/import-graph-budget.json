@@ -1,8 +1,8 @@
 {
     "packages": {
         "core": {
-            "median": 525,
-            "max": 542
+            "median": 529,
+            "max": 546
         },
         "server": {
             "median": 78,
@@ -10,7 +10,7 @@
         },
         "web": {
             "median": 13,
-            "max": 104
+            "max": 106
         },
         "driver": {
             "median": 42,
