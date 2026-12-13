@@ -418,4 +418,15 @@ describe.skipIf(!enabled)('the connections an admin lends an agent', () => {
         }
         expect(await other.store.delegations(other.id)).toHaveLength(1);
     });
+
+    it('does not report a foreign key failing on the bot as in_use', async () => {
+        const agent = await newAgent(sql, ORG_A);
+        await sql`
+            create table if not exists agent_bot_probe (bot uuid not null references app_user (id))
+        `;
+        await sql`insert into agent_bot_probe (bot) values (${agent.botUserId})`;
+        await expect(agent.store.remove(agent.id)).rejects.toMatchObject({ code: '23503' });
+        expect(await agent.store.get(agent.id)).not.toBeNull();
+        await sql`drop table agent_bot_probe`;
+    });
 });

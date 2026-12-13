@@ -225,19 +225,23 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
         /** `in_use` while a task or an invocation references the agent: disable it instead. */
         async remove(id: string): Promise<'removed' | 'not_found' | 'in_use'> {
             await gate();
-            try {
-                return await sql.begin(async (tx) => {
-                    const rows = await tx<{ id: string; bot_user_id: string | null }[]>`
-                        delete from agent where org_id = ${orgId} and id = ${id} returning id, bot_user_id
-                    `;
-                    if (!rows[0]) return 'not_found' as const;
-                    if (rows[0].bot_user_id) await removeBot(tx, rows[0].bot_user_id);
-                    return 'removed' as const;
-                });
-            } catch (e) {
-                if (isInUse(e)) return 'in_use';
-                throw e;
-            }
+            return sql.begin(async (tx) => {
+                // Only the agent's own delete answers `in_use`: a foreign key failing on the bot is a different fault.
+                let rows: { id: string; bot_user_id: string | null }[];
+                try {
+                    rows = await tx.savepoint(
+                        (sp) => sp<{ id: string; bot_user_id: string | null }[]>`
+                            delete from agent where org_id = ${orgId} and id = ${id} returning id, bot_user_id
+                        `
+                    );
+                } catch (e) {
+                    if (isInUse(e)) return 'in_use' as const;
+                    throw e;
+                }
+                if (!rows[0]) return 'not_found' as const;
+                if (rows[0].bot_user_id) await removeBot(tx, rows[0].bot_user_id);
+                return 'removed' as const;
+            });
         },
 
         ...delegationMethods({ sql, orgId, gate }),
