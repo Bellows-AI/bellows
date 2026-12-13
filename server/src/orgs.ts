@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { orgSql } from './db/org-sql.js';
 import type { AgentReplyStore } from './agent-replies/reply-store.js';
 import type { IssueCommentClient } from './github/issue-comment.js';
+import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
@@ -70,6 +71,8 @@ export interface OrgRuntime {
     agents?: AgentStore | undefined;
     /** The comment triggers and their pending commands (185); present with the other stores. */
     agentTriggers?: AgentTriggerStore | undefined;
+    /** The comment trigger's GitHub calls over the org's installation; absent offline or uninstalled. */
+    agentTriggerGitHub?: CommentTriggerGitHub | undefined;
     /** The PR lifecycle (036): the thread's publication identity and its PR waits. */
     prs?: PrLifecycleStore | undefined;
     envVars?: EnvVarStore | undefined;
