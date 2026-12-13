@@ -252,11 +252,13 @@ export function AgentTriggersSection({ agent, canWrite }: { agent: AgentView; ca
                     <tbody>
                         {list.items.map((trigger) => (
                             <tr key={trigger.id}>
-                                <td data-label="Command">
+                                <td data-label="Command" className="cell-wrap">
                                     <span className="mono">@bellows {trigger.command}</span>
                                 </td>
                                 <td data-label="On">{TRIGGER_TARGET_LABELS[trigger.on]}</td>
-                                <td data-label="Repositories">{trigger.repos.join(', ')}</td>
+                                <td data-label="Repositories" className="cell-wrap">
+                                    {trigger.repos.join(', ')}
+                                </td>
                                 <td data-label="Minimum permission">
                                     {TRIGGER_PERMISSION_LABELS[trigger.minPermission]}
                                 </td>
