@@ -142,6 +142,7 @@ export {
     taskTitleFromCommand,
 } from '../task-title.js';
 export type { DisplayTitleOrigin, TaskTitleOrigin } from '../task-title.js';
+export * from '../agent-reply.js';
 export * from '../notifications.js';
 export type * from '../types.js';
 export * from '../attachments.js';
