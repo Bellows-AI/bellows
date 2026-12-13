@@ -76,7 +76,15 @@ describe('invocationStatusOf', () => {
     });
 
     it('keeps the invocation statuses the Action waits on', () => {
-        expect(INVOCATION_STATUSES).toEqual(['queued', 'running', 'succeeded', 'failed', 'blocked', 'question', 'canceled']);
+        expect(INVOCATION_STATUSES).toEqual([
+            'queued',
+            'running',
+            'succeeded',
+            'failed',
+            'blocked',
+            'question',
+            'canceled',
+        ]);
         expect(SETTLED_INVOCATION_STATUSES).toEqual(['succeeded', 'failed', 'blocked', 'question', 'canceled']);
     });
 });
@@ -114,15 +122,24 @@ describe('reply comment', () => {
                 '[Open the task](https://board.example.test/tasks/t1) · [Pull request](https://github.com/acme/api/pull/7)',
             ].join('\n')
         );
-        expect(renderAgentReply(view({ prUrl: null })).split('\n').at(-1)).toBe(
-            '[Open the task](https://board.example.test/tasks/t1)'
-        );
+        expect(
+            renderAgentReply(view({ prUrl: null }))
+                .split('\n')
+                .at(-1)
+        ).toBe('[Open the task](https://board.example.test/tasks/t1)');
         expect(renderAgentReply(view({ status: 'running' }))).not.toContain('Fixed the flaky test.');
     });
 
     it('renders a question reply with the quoted questions', () => {
         expect(
-            renderAgentReply(view({ status: 'question', summary: null, prUrl: null, questions: ['Which branch?', 'Line one\nLine two'] }))
+            renderAgentReply(
+                view({
+                    status: 'question',
+                    summary: null,
+                    prUrl: null,
+                    questions: ['Which branch?', 'Line one\nLine two'],
+                })
+            )
         ).toBe(
             [
                 replyMarker(ID, 2),
@@ -140,7 +157,9 @@ describe('reply comment', () => {
     });
 
     it('defuses mentions and comment markers and cuts long text', () => {
-        const a = renderAgentReply(view({ status: 'failed', summary: 'ping @octocat <!-- bellows:invocation:x v=1 --> done' }));
+        const a = renderAgentReply(
+            view({ status: 'failed', summary: 'ping @octocat <!-- bellows:invocation:x v=1 --> done' })
+        );
         expect(a).toContain('ping @​octocat  done');
         const b = renderAgentReply(view({ status: 'failed', summary: 'a'.repeat(5000) }));
         expect(b).toContain(`${'a'.repeat(3999)}…`);
