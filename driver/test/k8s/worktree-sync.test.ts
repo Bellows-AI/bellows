@@ -873,7 +873,10 @@ describe('publishing the produced work', () => {
         expect(order('push')).toBeLessThan(order('create'));
         const commit = commands.find((argv) => argv.includes('commit'));
         expect(commit).toContain('/fix https://github.com/Bellows-AI/bellows/issues/10 (#10)');
-        expect(commit).toContain('user.name=factory-ai');
+        // The author rides the step env: the fallback identity, no GitHub account's.
+        expect(sent.find((step) => step.argv.includes('commit'))?.env).toMatchObject({
+            GIT_AUTHOR_EMAIL: 'bellows@users.noreply.invalid',
+        });
         const push = commands.find((argv) => argv.includes('push'));
         expect(push!.join(' ')).toContain('credential.helper=');
         expect(push).toContain('--force-with-lease');
