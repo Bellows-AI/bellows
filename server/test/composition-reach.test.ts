@@ -33,6 +33,8 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
     ],
     'main.ts': [
         /^\.\/agent-replies\/delivery-loop\.js$/,
+        /^\.\/agents\/comment-trigger\.js$/,
+        /^\.\/routes\/agent-invoke\.js$/,
         /^\.\/areas\//,
         /^\.\/(app|batch-loops|config|identifiers|log|metrics|orgs|shutdown)\.js$/,
         /^\.\/auth\/(github|oauth-sweep|membership-guard|driver-credentials|org-key)\.js$/,

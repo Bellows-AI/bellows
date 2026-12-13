@@ -1,11 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import { handleCommentEvent } from '../agents/comment-trigger.js';
 import type { AuthStore } from '../auth/store.js';
 import type { JobMergeStore } from '../db/jobs/job-store-merge.js';
 import { INSTALLATION_ACTIONS } from '../db/org-status.js';
 import { describeError } from '../log.js';
 import type { OrgRegistry } from '../orgs.js';
 import { ERROR_CODES, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { INVOKE_CHECKS } from './agent-invoke.js';
 
 /**
  * A payload big enough for any member or PR event and far above what a real delivery can reach.
@@ -45,7 +47,19 @@ interface WebhookPayload {
     check_suite?: { head_sha?: unknown; pull_requests?: { number?: unknown }[] | null } | null;
     sha?: unknown;
     /** An issue # addresses a number here too; the PR clincher is `pull_request` on the issue. */
-    issue?: { number?: unknown; pull_request?: unknown } | null;
+    issue?: {
+        number?: unknown;
+        title?: unknown;
+        body?: unknown;
+        pull_request?: unknown;
+        labels?: { name?: unknown }[] | null;
+    } | null;
+    comment?: {
+        id?: unknown;
+        html_url?: unknown;
+        body?: unknown;
+        user?: { login?: unknown; id?: unknown; type?: unknown } | null;
+    } | null;
 }
 
 /** `'invalid'` rather than throwing: a body GitHub signed that does not parse is a 200, not a fault. */
@@ -148,6 +162,11 @@ async function requestObservationRefresh(
     } catch (e) {
         log.warn(`batch observation refresh failed: ${describeError(e)}`);
     }
+}
+
+/** A `@bellows` command in a comment on a pull request or an issue; never throws. */
+async function startAgentFromComment(orgs: OrgRegistry, event: unknown, payload: WebhookPayload): Promise<void> {
+    if (event === 'issue_comment') await handleCommentEvent({ orgs, payload, checks: INVOKE_CHECKS });
 }
 
 async function handleOrganizationEvent(store: AuthStore, payload: WebhookPayload, reply: FastifyReply): Promise<void> {
@@ -337,6 +356,9 @@ export const webhookRoutes =
             // Any delivery that can move a check or a mergeability asks the observer to re-read,
             // whatever else the delivery does below.
             await requestObservationRefresh(orgs, event, payload, request.log);
+
+            // A `@bellows` command on a pull request or an issue; never changes the answer or the PR-wait folding below.
+            await startAgentFromComment(orgs, event, payload);
 
             // A merged close closes tasks rather than folding waits — decided before the family
             // routing, whose `closed` action would otherwise read as an ordinary cancel.

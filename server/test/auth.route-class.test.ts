@@ -68,6 +68,19 @@ describe('the route classes (what a scoped caller may do)', () => {
         }
     });
 
+    it('agent trigger reads are member reads and writes are admin writes', () => {
+        expect(classOf('GET', '/api/agents/:id/triggers')).toBe('read');
+        expect(roleOf('GET', '/api/agents/:id/triggers')).toBe('member');
+        for (const [method, pattern] of [
+            ['POST', '/api/agents/:id/triggers'],
+            ['PUT', '/api/agents/:id/triggers/:triggerId'],
+            ['DELETE', '/api/agents/:id/triggers/:triggerId'],
+        ] as const) {
+            expect(classOf(method, pattern)).toBe('write');
+            expect(roleOf(method, pattern)).toBe('admin');
+        }
+    });
+
     it('agent connection delegation is an admin write and its list a member read', () => {
         expect(classOf('GET', '/api/agents/:id/connections')).toBe('read');
         expect(roleOf('GET', '/api/agents/:id/connections')).toBe('member');
@@ -87,10 +100,13 @@ describe('the route classes (what a scoped caller may do)', () => {
             [
                 'DELETE /api/agents/:id',
                 'DELETE /api/agents/:id/connections/:connectionId',
+                'DELETE /api/agents/:id/triggers/:triggerId',
                 'PATCH /api/agents/:id',
                 'POST /api/agents',
+                'POST /api/agents/:id/triggers',
                 'PUT /api/agents/:id',
                 'PUT /api/agents/:id/connections/:connectionId',
+                'PUT /api/agents/:id/triggers/:triggerId',
                 'DELETE /api/org/executors/:id',
                 'DELETE /api/org/executors/default',
                 'DELETE /api/org/notification-subscriptions/:id',

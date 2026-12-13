@@ -34,7 +34,7 @@ import { refusedAsUnknownBranch, refusedAsUntracked } from './jobs/job-handlers-
 import { refusedAsUnknownSkill } from './jobs/job-skill-refusal.js';
 
 /** The route-layer validators the funnel runs, handed over so `agents/` imports nothing from `routes/`. */
-const INVOKE_CHECKS: InvokeChecks = {
+export const INVOKE_CHECKS: InvokeChecks = {
     checkParamMap,
     checkReposVisible,
     buildWorkflowSelection,

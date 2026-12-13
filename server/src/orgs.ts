@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { orgSql } from './db/org-sql.js';
 import type { AgentReplyStore } from './agent-replies/reply-store.js';
 import type { IssueCommentClient } from './github/issue-comment.js';
+import type { CommentTriggerGitHub } from './github/trigger-client.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
@@ -33,6 +34,7 @@ import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
 import type { WorkflowStore } from './db/workflows/workflow-store.js';
 import type { AgentStore } from './db/agents/agent-store.js';
+import type { AgentTriggerStore } from './db/agents/agent-trigger-store.js';
 import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
 import { createStatsService, type StatsService } from './stats-service.js';
 import { createPostgresTelemetryClient } from './telemetry/postgres-client.js';
@@ -67,6 +69,10 @@ export interface OrgRuntime {
     workflows?: WorkflowStore | undefined;
     /** The saved agents (180) an outside event starts a task from; present with the other stores. */
     agents?: AgentStore | undefined;
+    /** The comment triggers and their pending commands (185); present with the other stores. */
+    agentTriggers?: AgentTriggerStore | undefined;
+    /** The comment trigger's GitHub calls over the org's installation; absent offline or uninstalled. */
+    agentTriggerGitHub?: CommentTriggerGitHub | undefined;
     /** The PR lifecycle (036): the thread's publication identity and its PR waits. */
     prs?: PrLifecycleStore | undefined;
     envVars?: EnvVarStore | undefined;

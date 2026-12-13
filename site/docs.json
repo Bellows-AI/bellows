@@ -80,6 +80,7 @@
                         "pages": [
                             "guides/executors",
                             "guides/agents",
+                            "guides/comment-trigger",
                             "guides/skills",
                             "guides/env-and-secrets",
                             "guides/connections",

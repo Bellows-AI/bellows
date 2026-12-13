@@ -1,0 +1,48 @@
+---
+title: "Comment trigger"
+description: "Start an agent by commenting @bellows on a pull request or an issue."
+---
+
+<Note>
+Agents are a preview. Comment triggers are managed through the API today.
+</Note>
+
+A comment trigger lets your team start an agent from GitHub: comment `@bellows triage look at the failing test` on a pull request or an issue and the agent `triage` starts a task on that thread.
+
+## Add a trigger
+
+An administrator adds a trigger to an agent with `POST /api/agents/{agent}/triggers`:
+
+- `kind`: `github_comment`.
+- `on`: `pr`, `issue` or `both`, the kind of thread the trigger answers on.
+- `repos`: one or more repositories, each one of the agent's repositories, for example `acme/web`.
+- `command` (optional): the word after `@bellows`. It defaults to the agent's slug.
+- `minPermission` (optional): `read`, `triage`, `write`, `maintain` or `admin`. It defaults to `write`.
+- `enabled` (optional): defaults to `true`.
+
+`GET /api/agents/{agent}/triggers` lists them (members can read), and `PUT` and `DELETE /api/agents/{agent}/triggers/{trigger}` replace and remove one. Two triggers cannot use the same command for the same repository and kind of thread.
+
+An agent that declares `title`, `body`, `labels` or `comment` as a parameter must flag it `untrusted: true`: those values are text written outside your configuration, and the board refuses a trigger otherwise.
+
+## Write the comment
+
+```text
+@bellows triage look at the failing test
+and the log
+```
+
+The mention starts a line. A mention inside a code block, inside a quote, indented as code or in the middle of a sentence does nothing. The first line that matches is the command and the text after it, including the later lines, is the instruction.
+
+## Who can start an agent
+
+The commenter needs the trigger's `minPermission` on the repository. Everyone else gets no reply and no reaction, and so does a command for an unknown or disabled trigger. Comments from bots are ignored, and only new comments count: editing a comment does not start a task.
+
+When the board accepts a command it reacts to your comment with 👀 and starts the task. The reply of the agent is posted on the same pull request or issue.
+
+## What the agent receives
+
+On a pull request the agent receives `pr`, `title`, `body`, `head`, `base`, `comment` and `author`. On an issue it receives `issue`, `title`, `body`, `labels` (comma-separated), `comment` and `author`. All values are strings, and only the parameters the agent declares are used.
+
+## When GitHub is slow
+
+If GitHub cannot confirm the commenter's permission, the board keeps the command and retries it with a growing delay. A command that GitHub still cannot confirm after six hours is dropped.
