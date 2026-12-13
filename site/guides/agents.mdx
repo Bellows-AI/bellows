@@ -28,3 +28,23 @@ Each agent runs its tasks as its own bot identity. A bot is not a member of your
 An administrator can lend an agent one of their own active OAuth connections: `PUT /api/agents/{agent}/connections/{connection}` delegates it, `GET /api/agents/{agent}/connections` lists the delegations and `DELETE /api/agents/{agent}/connections/{connection}` takes it back. Each change appears in the audit log as `agent.connection.delegate` or `agent.connection.revoke`.
 
 Triggers that start an agent (the API, a GitHub Action, comments) arrive in later releases.
+
+## Agent tokens
+
+<Note>
+An agent token (`agt_`) can start one agent and read that agent's runs, and nothing else.
+</Note>
+
+An administrator manages an agent's tokens:
+
+- `POST /api/agents/{id}/tokens` issues a token. The body takes an optional `label` and an optional `expiresAt` (an ISO time in the future, at most 366 days ahead).
+- `GET /api/agents/{id}/tokens` lists the agent's tokens, revoked ones included. The list never shows the token itself.
+- `POST /api/agents/{id}/tokens/{tokenId}/revoke` revokes one token.
+
+<Warning>
+The token is shown once, in the response that issues it. Store it as a secret.
+</Warning>
+
+An administrator may address the agent by its id or its slug. A caller that presents an agent token must use the agent's id in the path: a slug is refused with `403`, so renaming an agent never changes what a token reaches.
+
+Disabling or deleting an agent revokes its tokens. Enabling the agent again does not bring them back: issue new ones. Each issue and revoke appears in the [audit log](/guides/audit-log).
