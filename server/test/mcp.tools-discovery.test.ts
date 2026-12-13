@@ -273,6 +273,7 @@ const WRITE_TOOL_NAMES = [
     'follow_up_task',
     'force_close_task',
     'import_batch',
+    'invoke_agent',
     'mark_task_done',
     'reopen_task',
     'retry_batch_task',

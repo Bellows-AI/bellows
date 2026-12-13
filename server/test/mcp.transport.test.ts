@@ -49,13 +49,16 @@ const TOOL_NAMES = [
     'edit_task',
     'follow_up_task',
     'force_close_task',
+    'get_agent_invocation',
     'get_batch_tasks',
     'get_task',
     'get_task_result',
     'import_batch',
     'inspect_batch',
     'investigate_job',
+    'invoke_agent',
     'job_activity',
+    'list_agents',
     'list_available_integrations',
     'list_batches',
     'list_connections',
@@ -255,8 +258,8 @@ describe('the endpoint, github mode', () => {
             new ModernTransport(board.url, { requestInit: { headers: bearer() }, fetch: fetchRecording })
         );
         expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(TOOL_NAMES);
-        // The registry is 41 tools: archive_task and unarchive_task replaced remove_task, the last addition before (docs/mcp.md).
-        expect(TOOL_NAMES).toHaveLength(41);
+        // The registry is 41 tools: archive_task and unarchive_task replaced remove_task, the last addition before (docs/mcp.md), then list_agents, invoke_agent and get_agent_invocation.
+        expect(TOOL_NAMES).toHaveLength(44);
         expect(client.getServerVersion()?.name).toBe('factory');
         // The request headers of the modern era name the revision on every call, so none went out as 2025-11-25.
         expect(new Set(versions.filter(Boolean))).toEqual(new Set([MODERN]));
