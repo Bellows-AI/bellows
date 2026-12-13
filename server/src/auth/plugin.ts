@@ -5,7 +5,7 @@ import type { AppConfig, AuthConfig } from '../config.js';
 import { LOCAL_ORG_ID, UUID } from '../identifiers.js';
 import { guard } from '../error-handler.js';
 import { AGENT_TOKEN_PREFIX, MCP_ACCESS_PREFIX, ORG_TOKEN_PREFIX, isAccessToken } from './access-token.js';
-import { agentTokenAllowed } from './agent-token-routes.js';
+import { resolveAgentToken } from './agent-token-auth.js';
 import { boundCallerOf } from '../bridge-binding.js';
 import type { DriverCredentialStore } from './driver-credentials.js';
 import { setAuthInfo } from '../mcp/auth-info.js';
@@ -16,7 +16,8 @@ import type { OAuthStore } from './oauth-store.js';
 import { FULL_SCOPE, OPERATOR_ROLE, SCOPE_OF_CLASS, apiResourceOf, bridgeOpen, classOf } from '../route-class.js';
 import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
-import type { AgentTokenIdentity, AuthStore, Caller, OrgTokenIdentity } from './store.js';
+import type { AgentTokenIdentity } from './agent-token-store.js';
+import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
 
 /**
@@ -331,26 +332,6 @@ async function resolveApiToken(request: FastifyRequest, reply: FastifyReply, tok
     return true;
 }
 
-const AGENT_FORBIDDEN = 'Agent tokens can only reach the routes of their own agent';
-
-/** An `agt_`: the token must be live, the route registered, and the path's `:id` the token's agent uuid. */
-async function resolveAgentToken(request: FastifyRequest, reply: FastifyReply, token: string, store: AuthStore) {
-    const found = await store.findAgentToken(hashToken(token));
-    if (!found) {
-        await reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid access token', code: ERROR_CODES.UNAUTHENTICATED });
-        return true;
-    }
-    const pattern = patternOf(request);
-    const id = (request.params as { id?: unknown } | undefined)?.id;
-    const bound = typeof id === 'string' && id.toLowerCase() === found.agentId;
-    if (pattern === undefined || !agentTokenAllowed(request.method, pattern) || !bound) {
-        await reply.code(HTTP_FORBIDDEN).send({ error: AGENT_FORBIDDEN, code: ERROR_CODES.AGENT_TOKEN_FORBIDDEN });
-        return true;
-    }
-    request.auth = { kind: 'agent', token: found };
-    return true;
-}
-
 /**
  * The access token in the Authorization header — the credential for callers that cannot hold a
  * cookie, and the laptop plugin's credential on the branch route. Shared by the person routes'
@@ -371,7 +352,8 @@ export async function resolveBearer(request: FastifyRequest, reply: FastifyReply
     const accessToken = bearer(request);
     if (!accessToken) return false;
     if (accessToken.startsWith(MCP_ACCESS_PREFIX)) return resolveApiToken(request, reply, accessToken, deps);
-    if (accessToken.startsWith(AGENT_TOKEN_PREFIX)) return resolveAgentToken(request, reply, accessToken, store);
+    if (accessToken.startsWith(AGENT_TOKEN_PREFIX))
+        return resolveAgentToken(request, reply, { token: accessToken, store, pattern: patternOf(request) });
     if (!isAccessToken(accessToken)) {
         await reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid access token', code: ERROR_CODES.UNAUTHENTICATED });
         return true;

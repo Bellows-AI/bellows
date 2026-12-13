@@ -1,5 +1,6 @@
 import { hashToken, mintToken } from '../src/auth/session.js';
-import type { AgentTokenView, OrgTokenIdentity, PendingSignIn } from '../src/auth/store.js';
+import type { AgentTokenView } from '../src/auth/agent-token-store.js';
+import type { OrgTokenIdentity, PendingSignIn } from '../src/auth/store.js';
 import {
     createAuthState,
     ensureOrg,
@@ -141,12 +142,7 @@ function agentTokenMethods(
     state: AuthState
 ): Pick<
     MemoryAuthStore,
-    | 'seedAgentToken'
-    | 'agentTokens'
-    | 'createAgentToken'
-    | 'findAgentToken'
-    | 'listAgentTokens'
-    | 'revokeAgentToken'
+    'seedAgentToken' | 'agentTokens' | 'createAgentToken' | 'findAgentToken' | 'listAgentTokens' | 'revokeAgentToken'
 > {
     const viewOf = (t: AgentTokenRow): AgentTokenView => ({
         id: t.id,

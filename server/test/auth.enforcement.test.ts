@@ -1470,7 +1470,6 @@ describe('an agt_ is closed everywhere no registration reaches', () => {
     });
 });
 
-
 describe('an MCP token never reaches a log line', () => {
     // Redaction in this codebase is by value (core/src/integrations/redact.ts), not by pattern, so there is no mat_/mrt_
     // pattern to extend: the guarantee is that nothing logs the Authorization header, the request line or the body.

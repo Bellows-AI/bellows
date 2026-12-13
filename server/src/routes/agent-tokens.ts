@@ -53,6 +53,15 @@ function parseExpiry(raw: unknown, now: number): Parsed<Date | null> {
     return { ok: true, value: new Date(at) };
 }
 
+/** The issue body: the label and the optional expiry, or the first refusal. */
+function parseIssue(fields: Record<string, unknown>, now: number): Parsed<{ label: string; expiresAt: Date | null }> {
+    const label = parseLabel(fields.label);
+    if (!label.ok) return label;
+    const expiresAt = parseExpiry(fields.expiresAt, now);
+    if (!expiresAt.ok) return expiresAt;
+    return { ok: true, value: { label: label.value, expiresAt: expiresAt.value } };
+}
+
 /** The caller, the org's agent and its uuid; null once a refusal is sent. */
 async function agentOf(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const caller = callerOf(request);
@@ -86,20 +95,18 @@ export const agentTokenRoutes =
         app.post('/api/agents/:id/tokens', { bodyLimit: CONTROL_BODY_LIMIT }, async (request, reply) => {
             const route = await agentOf(orgs, request, reply);
             if (!route) return reply;
-            const fields = body(request.body);
-            const label = parseLabel(fields.label);
-            if (!label.ok) return bad(reply, label.code, label.message);
-            const expiresAt = parseExpiry(fields.expiresAt, Date.now());
-            if (!expiresAt.ok) return bad(reply, expiresAt.code, expiresAt.message);
+            const input = parseIssue(body(request.body), Date.now());
+            if (!input.ok) return bad(reply, input.code, input.message);
+            const { label, expiresAt } = input.value;
             const created = await guard(reply, fail(request), async () => {
                 const token = mintAgentToken();
                 const row = await store.createAgentToken({
                     orgId: route.orgId,
                     agentId: route.agentId,
                     createdBy: route.caller.user.id,
-                    label: label.value,
+                    label,
                     tokenHash: hashToken(token),
-                    expiresAt: expiresAt.value,
+                    expiresAt,
                 });
                 return row === 'unknown_agent' ? null : { row, token };
             });
@@ -109,8 +116,8 @@ export const agentTokenRoutes =
                 id: created.value.row.id,
                 token: created.value.token,
                 agentId: route.agentId,
-                label: label.value,
-                expiresAt: expiresAt.value?.toISOString() ?? null,
+                label,
+                expiresAt: expiresAt?.toISOString() ?? null,
                 createdAt: created.value.row.createdAt,
             });
         });
