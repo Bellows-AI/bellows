@@ -1,4 +1,12 @@
-import type { AttachmentMeta, ExecutorScope, GateResult, JobMode, TaskTitleOrigin } from '@factory-ai/core/contract';
+import type {
+    AgentInvocationSource,
+    AttachmentMeta,
+    ExecutorScope,
+    GateResult,
+    JobMode,
+    ReplyTarget,
+    TaskTitleOrigin,
+} from '@factory-ai/core/contract';
 import { usePoll } from './usePoll.js';
 
 /**
@@ -118,6 +126,16 @@ export interface AuthorRef {
     login: string;
     name: string | null;
     avatarUrl: string | null;
+}
+
+/** The agent a task belongs to and how its thread started; the detail reads carry it, null on a task no agent started. */
+export interface JobAgent {
+    id: string;
+    name: string;
+    invocationId: string | null;
+    source: AgentInvocationSource | null;
+    sourceRef: string | null;
+    replyTarget: ReplyTarget | null;
 }
 
 /** One question of an AskUserQuestion call, as the agent asked it. */
@@ -307,6 +325,8 @@ export interface Job {
     executionUser: AuthorRef | null;
     /** The thread owner this row was queued on behalf of: set when an admin acted on another member's task, else null. */
     actingFor: AuthorRef | null;
+    /** The thread root's agent; null on a task no agent started. Absent only on hand-built test fixtures. */
+    agent?: JobAgent | null;
 }
 
 /** One bound connection as the job view shows it: ids and labels only, never a credential. */

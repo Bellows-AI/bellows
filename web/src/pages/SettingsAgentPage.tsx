@@ -6,6 +6,7 @@ import { useAgent } from '../api/useAgents.js';
 import { trackedRepos } from '../api/useRepos.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { StateNote } from '../components/StateNote.js';
+import { AgentDetailHeader } from '../panels/AgentDetailHeader.js';
 import { AgentForm } from '../panels/AgentForm.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
@@ -23,7 +24,16 @@ export function SettingsAgentPage() {
     const title = id === undefined ? 'New agent' : read.status === 'ok' ? read.agent.name : 'Agent';
     return (
         <>
-            <PageHeader eyebrow="Settings · Agents" title={title} />
+            {id === undefined ? (
+                <PageHeader eyebrow="Settings · Agents" title={title} />
+            ) : (
+                <AgentDetailHeader
+                    agentId={id}
+                    agent={read.status === 'ok' ? read.agent : null}
+                    title={title}
+                    isAdmin={isAdmin}
+                />
+            )}
             {read.status === 'loading' ? <StateNote state="loading">Loading the agent…</StateNote> : null}
             {read.status === 'error' ? <StateNote state="error">{read.error}</StateNote> : null}
             {id === undefined ? (

@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
-import type { MintResult } from '../api/useAccessTokens.js';
+import type { MintResult, TokenScope } from '../api/useAccessTokens.js';
 
 /** The printed-once warning, as the panel has always worded it. */
 const SHOWN_ONCE =
     'Shown once — copy it now. Only its hash is stored, and it cannot be read again; a lost token is revoked and reissued.';
+
+const KIND: Record<TokenScope, string> = { personal: 'personal', org: 'organization', agent: 'agent' };
 
 /**
  * Create an access token in two steps inside one dialog: a label, then the printed-once moment.
@@ -23,7 +25,7 @@ export function AccessTokenDialog({
     onDone,
 }: {
     open: boolean;
-    scope: 'personal' | 'org';
+    scope: TokenScope;
     /** The scope's one-sentence purpose, shown under the title. */
     purpose: string;
     onCreate: (label: string) => Promise<MintResult>;
@@ -77,10 +79,16 @@ export function AccessTokenDialog({
         }
     };
 
+    // The plaintext lives in this state only until Done: the dialog stays mounted when closed, so clear it here.
+    const finish = () => {
+        setMinted(null);
+        setCopied(false);
+        onDone();
+    };
     const dismiss = () => {
         if (minted === null && !busy) onCancel();
     };
-    const kind = scope === 'org' ? 'organization' : 'personal';
+    const kind = KIND[scope];
 
     return (
         <Dialog
@@ -164,7 +172,7 @@ export function AccessTokenDialog({
                                 </button>
                             </div>
                             <div className="picker-actions action-row">
-                                <button type="button" className="primary" onClick={onDone}>
+                                <button type="button" className="primary" onClick={finish}>
                                     Done
                                 </button>
                             </div>

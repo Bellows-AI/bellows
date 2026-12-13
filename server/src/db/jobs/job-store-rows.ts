@@ -301,6 +301,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         integrationRequirements: [],
         executionUser: null,
         actingFor: null,
+        agent: null,
     };
 }
 

@@ -107,3 +107,16 @@ A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `ur
 `GET /api/agents/{agent id}/invocations/{invocation id}` returns one invocation and `GET /api/agents/{agent id}/invocations` lists them newest first. The list takes `limit` (1 to 50, default 20) and `before` (the last `invocation_id` of the previous page) and answers `{ "invocations": [...], "next_before": "<id>" | null }`.
 
 Each invocation reads `invocation_id`, `agent_id`, `status`, `source`, `source_ref`, `task_id`, `url`, `summary`, `pr_url`, `reply` and `created_at`. `status` is one of `queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`. `source_ref` is the Actions run URL for `github_action` and `null` for `api` and `ui`. `task_id` is the root task of the thread, also for a follow-up invocation. `reply` shows `state` (`pending`, `delivered` or `failed`), `comment_url`, `error`, `version`, `posted_version` and `updated_at`, or `null` when the invocation has no reply target. An agent token reads only its own agent's invocations; another agent's invocation answers `404 UNKNOWN_INVOCATION`. When the board cannot confirm the status of an invocation, the read answers `503 UNAVAILABLE` instead of a status; retry it.
+
+## Operate an agent in the dashboard
+
+Open **Settings → Agents** and select an agent. Its page has five tabs: **Configuration**, **Tokens**, **Triggers**, **Connections** and **Invocations**. Admins manage tokens, triggers and connections; members can read triggers, connections and invocations.
+
+**Run now** starts the agent from the dashboard. Fill in the agent's declared parameters and select **Run now**: the board starts one task as the agent's bot identity and opens it. The button is off while the agent is disabled.
+
+- **Tokens** issues a token for a CI job. The token is shown once, when you create it; only its hash is stored, so a lost token is revoked and replaced. A token starts this agent and reads its invocations, and reaches nothing else.
+- **Triggers** lists the comment triggers: the command, whether it listens on pull requests, issues or both, the repositories and the minimum permission a commenter needs.
+- **Connections** shows the connections lent to the agent's bot. An admin lends one of their own active connections and can revoke it at any time.
+- **Invocations** lists what the agent ran, newest first, with how it started (dashboard, API, GitHub Action or a comment), its status, the reply it left on GitHub and a link to the task. Select **Load more** for older runs. When the board cannot confirm the history, the tab shows an error instead of an empty list; select **Refresh** to retry.
+
+A task an agent started says so under its title: **Agent** name **via** source, and the source links to the run, comment, pull request or issue when the board knows it. Any member can reply to an agent's finished task from the task page; the follow-up still runs as the agent's bot.

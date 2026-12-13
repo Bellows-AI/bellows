@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AccessTokenView, MintResult } from '../api/useAccessTokens.js';
+import type { AccessTokenView, MintResult, TokenScope } from '../api/useAccessTokens.js';
 import { useAccessTokens } from '../api/useAccessTokens.js';
 import { AccessTokenDialog } from './AccessTokenDialog.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
@@ -39,6 +39,8 @@ function TokenList({
     tokens,
     loading,
     emptyText,
+    failed,
+    ready,
     flash,
     onNew,
     onRevoke,
@@ -46,16 +48,21 @@ function TokenList({
     tokens: readonly AccessTokenView[];
     loading: boolean;
     emptyText: string;
+    /** The latest read failed: an empty list is then unconfirmed, never "none yet". */
+    failed: boolean;
+    /** The first list read has succeeded: until then a token cannot be created. */
+    ready: boolean;
     flash: ReadonlySet<string>;
     onNew: () => void;
     onRevoke: (id: string) => void;
 }) {
     if (loading) return <p className="muted">Loading…</p>;
+    if (tokens.length === 0 && failed) return null;
     if (tokens.length === 0) {
         return (
             <div className="token-empty">
                 <p className="muted">{emptyText}</p>
-                <button type="button" className="primary token-new" onClick={onNew}>
+                <button type="button" className="primary token-new" disabled={!ready} onClick={onNew}>
                     New token
                 </button>
             </div>
@@ -87,8 +94,14 @@ function TokenList({
     );
 }
 
+const EMPTY_TEXT: Record<TokenScope, string> = {
+    personal: 'No tokens yet.',
+    org: 'No organization tokens yet.',
+    agent: 'No tokens yet. A token lets a CI job start this agent.',
+};
+
 export interface AccessTokensPanelProps {
-    scope: 'personal' | 'org';
+    scope: TokenScope;
     title: string;
     /** One sentence on what this scope is for; rendered under the heading and in the create dialog. */
     hint: string;
@@ -97,6 +110,10 @@ export interface AccessTokensPanelProps {
     error: string | null;
     onCreate: (label: string) => Promise<MintResult>;
     onRevoke: (id: string) => Promise<string | null>;
+    /** Read the list again; offered beside a failed read. */
+    onRefresh: () => void;
+    /** The first list read has succeeded. A mint before then could not be reconciled with the list. */
+    ready: boolean;
 }
 
 /** How long a freshly created row wears its `--ok-wash`. */
@@ -119,6 +136,8 @@ export function AccessTokensPanel({
     error,
     onCreate,
     onRevoke,
+    onRefresh,
+    ready,
 }: AccessTokensPanelProps) {
     const [creating, setCreating] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
@@ -203,18 +222,36 @@ export function AccessTokensPanel({
                 <h2 ref={headingRef} tabIndex={-1}>
                     {title}
                 </h2>
-                <button ref={newRef} type="button" className="primary token-new" onClick={() => setCreating(true)}>
-                    New token
-                </button>
+                {ready || error === null ? (
+                    <button
+                        ref={newRef}
+                        type="button"
+                        className="primary token-new"
+                        disabled={!ready}
+                        onClick={() => setCreating(true)}
+                    >
+                        New token
+                    </button>
+                ) : null}
             </div>
             {hint ? <p className="muted">{hint}</p> : null}
-            {error ? <StateNote state="error">{error}</StateNote> : null}
+            {error ? (
+                <>
+                    <StateNote state="error">{error}</StateNote>
+                    {tokens.length > 0 ? <p className="muted">These rows may be out of date.</p> : null}
+                    <button type="button" className="tertiary" onClick={onRefresh}>
+                        Refresh
+                    </button>
+                </>
+            ) : null}
             {failure ? <StateNote state="error">{failure}</StateNote> : null}
 
             <TokenList
                 tokens={tokens}
                 loading={loading}
-                emptyText={scope === 'org' ? 'No organization tokens yet.' : 'No tokens yet.'}
+                emptyText={EMPTY_TEXT[scope]}
+                failed={error !== null}
+                ready={ready}
                 flash={flash}
                 onNew={() => setCreating(true)}
                 onRevoke={(id) => setPending(tokens.find((t) => t.id === id) ?? null)}
@@ -265,6 +302,8 @@ export function AccessTokensSection({ scope }: { scope: 'personal' | 'org' }) {
             error={access.error}
             onCreate={access.create}
             onRevoke={access.revoke}
+            onRefresh={access.refresh}
+            ready={access.tokens !== null}
         />
     );
 }
