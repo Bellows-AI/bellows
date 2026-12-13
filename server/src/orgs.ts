@@ -1,5 +1,7 @@
 import type { Sql } from 'postgres';
 import { orgSql } from './db/org-sql.js';
+import type { AgentReplyStore } from './agent-replies/reply-store.js';
+import type { IssueCommentClient } from './github/issue-comment.js';
 import type { ArtifactStore } from './db/artifact-store.js';
 import type { SkillStore } from './db/skill-store.js';
 import type { OrgExport } from './db/org-export.js';
@@ -109,6 +111,10 @@ export interface OrgRuntime {
     notificationSubscriptions?: NotificationSubscriptionStore | undefined;
     /** The org's notification outbox (104); present with the other stores. */
     notificationOutbox?: NotificationOutboxStore | undefined;
+    /** The org's agent reply queue (183); present with the other stores. */
+    agentReplies?: AgentReplyStore | undefined;
+    /** The issue-comment client over the org's installation; absent offline or uninstalled. */
+    agentReplyComments?: IssueCommentClient | undefined;
     /** The usage outbox and the pushed plan (094); present with the other stores, and only when COMMERCE_ENABLED. */
     commerce?: CommerceStore | undefined;
 }

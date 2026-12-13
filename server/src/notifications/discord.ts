@@ -47,12 +47,16 @@ const TITLES: Record<NotificationKind, string> = {
     'task.blocked': 'Task blocked',
     'task.question': 'Agent asked a question',
     'task.admin_action': 'An admin acted on a task',
+    'task.failed': 'Task failed',
+    'task.canceled': 'Task canceled',
 };
 const COLORS: Record<NotificationKind, number> = {
     'task.ready': 0x2ecc71,
     'task.blocked': 0xe74c3c,
     'task.question': 0xf1c40f,
     'task.admin_action': 0x3498db,
+    'task.failed': 0x992d22,
+    'task.canceled': 0x95a5a6,
 };
 
 export interface DiscordField {
