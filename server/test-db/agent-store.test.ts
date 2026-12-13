@@ -227,7 +227,12 @@ describe.skipIf(!enabled)('the agent store', () => {
 
     it('resolves an organization-level workflow only', async () => {
         const make = async (scope: Parameters<typeof workflows.create>[0]['scope']) => {
-            const result = await workflows.create({ name: `wf-${randomUUID()}`, scope, definition, createdBy: ALICE.id });
+            const result = await workflows.create({
+                name: `wf-${randomUUID()}`,
+                scope,
+                definition,
+                createdBy: ALICE.id,
+            });
             return (result as { id: string }).id;
         };
         const orgLevel = await make({ kind: 'org' });
