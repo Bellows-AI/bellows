@@ -500,7 +500,12 @@ describe('the agent routes', () => {
         expect(off.statusCode).toBe(HTTP_OK);
         expect(off.json()).toMatchObject({ id, enabled: false });
 
-        const on = await app.inject({ method: 'PATCH', url: '/api/agents/triage', payload: { enabled: true }, headers });
+        const on = await app.inject({
+            method: 'PATCH',
+            url: '/api/agents/triage',
+            payload: { enabled: true },
+            headers,
+        });
         expect(on.statusCode).toBe(HTTP_OK);
         expect(on.json()).toMatchObject({ id, enabled: true });
 

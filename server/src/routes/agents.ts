@@ -13,7 +13,8 @@ import { refusedAsUnknownBranch, refusedAsUntracked } from './jobs/job-handlers-
 import { refusedAsUnknownSkill } from './jobs/job-skill-refusal.js';
 
 const BYTES_PER_KIB = 1024;
-const BODY_LIMIT = 64 * BYTES_PER_KIB;
+const BODY_LIMIT_KIB = 64;
+const BODY_LIMIT = BODY_LIMIT_KIB * BYTES_PER_KIB;
 const CONTROL_BODY_LIMIT = 4096;
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -34,8 +35,7 @@ async function storeOf(orgs: OrgRegistry, request: FastifyRequest): Promise<Agen
 
 const noStore = (reply: FastifyReply) =>
     bad(reply, ERROR_CODES.AGENTS_UNAVAILABLE, 'No agent store for this organization', HTTP_UNAVAILABLE);
-const unknownAgent = (reply: FastifyReply) =>
-    bad(reply, ERROR_CODES.UNKNOWN_AGENT, 'No such agent', HTTP_NOT_FOUND);
+const unknownAgent = (reply: FastifyReply) => bad(reply, ERROR_CODES.UNKNOWN_AGENT, 'No such agent', HTTP_NOT_FOUND);
 
 /** The store, the signed-in caller and (for `:id` routes) the uuid-or-slug reference; null once a refusal is sent. */
 async function agentRoute(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply, withRef: boolean) {
@@ -107,9 +107,16 @@ async function checkedWrite(
     });
     if (usable === 'refused') return null;
     const rt = await orgs.for(orgOf(request));
-    const subject = { userId: caller.user.id, repo: write.repo, type: usable.type, config: usable.config, connection: usable.connection };
+    const subject = {
+        userId: caller.user.id,
+        repo: write.repo,
+        type: usable.type,
+        config: usable.config,
+        connection: usable.connection,
+    };
     if (await refusedAsMissingModelKey(request, reply, rt, subject)) return null;
-    if (await refusedAsUnknownBranch(orgs, request, reply, { repo: write.repo, baseBranch: write.baseBranch })) return null;
+    if (await refusedAsUnknownBranch(orgs, request, reply, { repo: write.repo, baseBranch: write.baseBranch }))
+        return null;
     const unknownSkill = await refusedAsUnknownSkill(orgs, request, reply, {
         names: write.skills,
         repo: write.repo,
@@ -193,10 +200,14 @@ export const agentRoutes =
     ({ orgs }: AgentRouteDeps): FastifyPluginAsync =>
     async (app) => {
         app.get('/api/agents', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) => handleList(orgs, request, reply));
-        app.get('/api/agents/:id', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) => handleGet(orgs, request, reply));
+        app.get('/api/agents/:id', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+            handleGet(orgs, request, reply)
+        );
         app.post('/api/agents', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreate(orgs, request, reply));
         app.put('/api/agents/:id', { bodyLimit: BODY_LIMIT }, (request, reply) => handleUpdate(orgs, request, reply));
-        app.patch('/api/agents/:id', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) => handlePatch(orgs, request, reply));
+        app.patch('/api/agents/:id', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+            handlePatch(orgs, request, reply)
+        );
         app.delete('/api/agents/:id', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleDelete(orgs, request, reply)
         );
