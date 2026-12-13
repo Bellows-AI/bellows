@@ -150,6 +150,18 @@ describe('the publish workflow', () => {
         ).toBe(false);
     });
 
+    it('commits as the board’s bot identity when the claim carries one', async () => {
+        const t = transport(DIRTY_ON_MAIN);
+        const gitIdentity = { name: 'app[bot]', email: '1+app[bot]@users.noreply.github.com' };
+
+        await publish(t, undefined, { ...ISSUE_JOB, gitIdentity });
+
+        expect(t.find('git commit').envLiterals).toMatchObject({
+            GIT_AUTHOR_NAME: 'app[bot]',
+            GIT_COMMITTER_EMAIL: '1+app[bot]@users.noreply.github.com',
+        });
+    });
+
     it('branches, commits, pushes and opens the PR — in that order', async () => {
         const t = transport(DIRTY_ON_MAIN);
 
@@ -178,16 +190,14 @@ describe('the publish workflow', () => {
         expect(t.steps.filter((s) => s.env).map((s) => s.label)).toEqual(['git push', 'gh pr view', 'gh pr create']);
         // The plain switch finds no branch; `-c` creates it.
         expect(t.steps.filter((s) => s.label === 'git switch')[1]?.args).toEqual(['switch', '-c', 'fix/10']);
-        // The commit carries the plan title, and the fallback identity only when the probe found none.
-        expect(t.find('git commit').args).toEqual([
-            '-c',
-            'user.name=factory-ai',
-            '-c',
-            'user.email=factory-ai@users.noreply.github.com',
-            'commit',
-            '-m',
-            PLAN_TITLE,
-        ]);
+        // The commit carries the plan title and the author as env: the fallback identity without a board one.
+        expect(t.find('git commit').args).toEqual(['commit', '-m', PLAN_TITLE]);
+        expect(t.find('git commit').envLiterals).toEqual({
+            GIT_AUTHOR_NAME: 'Bellows',
+            GIT_AUTHOR_EMAIL: 'bellows@users.noreply.invalid',
+            GIT_COMMITTER_NAME: 'Bellows',
+            GIT_COMMITTER_EMAIL: 'bellows@users.noreply.invalid',
+        });
         // force-with-lease: the startup sync may have rewritten the task branch's base, and the
         // lease refuses to clobber a remote that moved under us. The helper reads the token from
         // the env; no step's argv carries it.

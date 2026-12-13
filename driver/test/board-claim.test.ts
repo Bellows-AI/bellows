@@ -24,6 +24,13 @@ describe('parseClaim', () => {
         expect('claim' in parsed && parsed.claim.id).toBe('job-1');
     });
 
+    it('keeps the board’s commit identity, and refuses one that is not a name and an email', () => {
+        const gitIdentity = { name: 'app[bot]', email: '1+app[bot]@users.noreply.github.com' };
+        const kept = parseClaim({ ...WIRE, gitIdentity });
+        expect('claim' in kept && kept.claim.gitIdentity).toEqual(gitIdentity);
+        expect(malformedOf({ ...WIRE, gitIdentity: { name: 'x' } })).toEqual(['gitIdentity']);
+    });
+
     it('keeps the run’s first claim time, and refuses one that is not a string', () => {
         const kept = parseClaim({ ...WIRE, runStartedAt: '2026-08-21T12:00:00.000Z' });
         expect('claim' in kept && kept.claim.runStartedAt).toBe('2026-08-21T12:00:00.000Z');

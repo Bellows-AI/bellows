@@ -1,6 +1,7 @@
 import type { BoardJob, FailureCause } from '../board/board.js';
 import type { DriverConfig } from '../config.js';
 import { containerScript as script } from '../container-scripts.js';
+import { FALLBACK_GIT_IDENTITY, type GitIdentity, gitIdentityEnv } from '../git-identity.js';
 import { TASK_MOUNT, UUID } from '../task-volume.js';
 import { parseLastJsonLine } from '../json-parse.js';
 import { stepLost } from '../step-control.js';
@@ -636,7 +637,11 @@ const gitRead = async (step: RunPublishStep, label: string, args: string[]): Pro
  * tree. A `bound` publish still stages hook-free by argument and answers whether the
  * commit still holds exactly the staged tree; an unbound one answers true.
  */
-async function commitDirtyTree(step: RunPublishStep, state: GitState, title: string, bound: boolean): Promise<boolean> {
+async function commitDirtyTree(
+    step: RunPublishStep,
+    commit: { title: string; bound: boolean; identity: GitIdentity }
+): Promise<boolean> {
+    const { title, bound, identity } = commit;
     const hookless = bound ? ['-c', 'core.hooksPath=/dev/null'] : [];
     for (const args of GIT_STAGE_STEPS) {
         await step({
@@ -648,14 +653,13 @@ async function commitDirtyTree(step: RunPublishStep, state: GitState, title: str
         });
     }
     const staged = bound ? await gitRead(step, 'git write-tree', [...hookless, 'write-tree']) : null;
-    const identity = state.hasIdentity
-        ? []
-        : ['-c', 'user.name=factory-ai', '-c', 'user.email=factory-ai@users.noreply.github.com'];
     await step({
         label: 'git commit',
         entrypoint: 'git',
-        args: [...identity, 'commit', '-m', title],
+        args: ['commit', '-m', title],
         env: false,
+        // The same author the agent's own commits carry (the claim env); the images' baked identity is only a fallback.
+        envLiterals: gitIdentityEnv(identity),
         inRepo: true,
     });
     if (staged === null) return true;
@@ -678,7 +682,9 @@ async function branchAndCommit(
         const after = await probeCheckout(runStep, repo, baseBranchOf(job));
         if (after.fingerprint !== revision) return null;
     }
-    if (state.dirty && !(await commitDirtyTree(step, state, plan.title, revision !== undefined))) return null;
+    const identity = job.gitIdentity ?? FALLBACK_GIT_IDENTITY;
+    if (state.dirty && !(await commitDirtyTree(step, { title: plan.title, bound: revision !== undefined, identity })))
+        return null;
     return branch;
 }
 

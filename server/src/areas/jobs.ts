@@ -17,9 +17,16 @@ export async function registerJobsArea(
         metrics,
         attachmentMaxInFlight,
         uploadCapabilities,
-    }: Pick<AppDeps, 'config' | 'orgs' | 'metrics' | 'attachmentMaxInFlight' | 'uploadCapabilities'>
+        gitIdentity,
+    }: Pick<AppDeps, 'config' | 'orgs' | 'metrics' | 'attachmentMaxInFlight' | 'uploadCapabilities' | 'gitIdentity'>
 ): Promise<void> {
-    await app.register(jobRoutes({ orgs, ...(metrics ? { claimPoll: metrics.claimPoll } : {}) }));
+    await app.register(
+        jobRoutes({
+            orgs,
+            ...(metrics ? { claimPoll: metrics.claimPoll } : {}),
+            ...(gitIdentity ? { gitIdentity } : {}),
+        })
+    );
     registerTitleRoute(app, orgs);
     await app.register(preflightRoutes(orgs));
     await app.register(

@@ -137,7 +137,7 @@ describe.skipIf(!hasGit())('the merge-conflict-autofix probe script', () => {
         return JSON.parse(out.trim().split('\n').filter(Boolean).pop()!);
     };
 
-    const FALLBACK_IDENTITY = 'factory-ai <factory-ai@users.noreply.github.com>';
+    const FALLBACK_IDENTITY = 'Bellows <bellows@users.noreply.invalid>';
 
     it('rebases with a fallback committer identity when the runner has none configured', () => {
         expect(fx.sync()).toMatchObject({ ok: true, reason: null });

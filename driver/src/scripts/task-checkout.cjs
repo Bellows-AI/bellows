@@ -222,8 +222,8 @@ const ensureIdentity = () => {
         execFileSync('git', ['var', 'GIT_COMMITTER_IDENT'], { cwd: wt, stdio: 'ignore' });
         return;
     } catch {}
-    inw('config', '--local', 'user.name', 'factory-ai');
-    inw('config', '--local', 'user.email', 'factory-ai@users.noreply.github.com');
+    inw('config', '--local', 'user.name', 'Bellows');
+    inw('config', '--local', 'user.email', 'bellows@users.noreply.invalid');
 };
 /** @param {string[]} [conflicts] */
 const synced = (conflicts) =>

@@ -50,6 +50,7 @@ import { phaseCheckpointRoutes } from './job-handlers-phase-checkpoints.js';
 import { registerRestoreRoutes } from './job-handlers-restore.js';
 import { BODY_LIMIT, CONCLUSION_BODY_LIMIT, CONTROL_BODY_LIMIT, QUESTION_BODY_LIMIT } from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
+import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 
 export interface JobRouteDeps {
@@ -57,6 +58,8 @@ export interface JobRouteDeps {
     orgs: OrgRegistry;
     /** Counts each claim poll by outcome; absent in the route tests. */
     claimPoll?: (outcome: ClaimPollOutcome) => void;
+    /** The author of a claimed task's commits, stamped on every claim; absent in the route tests and offline. */
+    gitIdentity?: () => Promise<GitIdentity>;
 }
 
 /** Archive and its inverse: a person's action on a thread, registered beside stop/done like them. */
@@ -91,8 +94,9 @@ function reclaimRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
  * the repo's line-count ceiling. See docs/jobs.md for the protocol these routes implement.
  */
 export const jobRoutes =
-    ({ orgs, claimPoll }: JobRouteDeps): FastifyPluginAsync =>
+    (deps: JobRouteDeps): FastifyPluginAsync =>
     async (app) => {
+        const { orgs } = deps;
         const firstJobClaim = fairBoardScan();
 
         app.post('/api/jobs', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateJob(orgs, request, reply));
@@ -100,7 +104,7 @@ export const jobRoutes =
         // POST, not GET: claiming mutates. The worker id is required — it is the only thing that
         // says which container is holding a job when one has to be found and killed.
         app.post('/api/jobs/claim', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
-            handleClaimJob({ orgs, firstJobClaim, ...(claimPoll ? { claimPoll } : {}) }, request, reply)
+            handleClaimJob({ ...deps, firstJobClaim }, request, reply)
         );
         // The orphan reaper's batched lease lookup. Static segment, registered
         // beside /claim — it wins over /api/jobs/:id the same way the claim route already does.

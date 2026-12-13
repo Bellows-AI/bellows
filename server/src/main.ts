@@ -1,7 +1,7 @@
 import type { Sql } from 'postgres';
 import type { UploadCapabilityStore } from './attachments/upload-capability-store.js';
 import type { OAuthStore } from './auth/oauth-store.js';
-import { buildApp } from './app.js';
+import { type AppDeps, buildApp } from './app.js';
 import { createAuthStore } from './areas/stores/auth.js';
 import { commercePlanWriter } from './areas/stores/commerce.js';
 import { mcpStores } from './areas/stores/mcp.js';
@@ -23,6 +23,7 @@ import { createProviderKeys } from './provider-keys/verify.js';
 import { LOCAL_ORG_ID } from './identifiers.js';
 import { crossOrgPool, requestPools } from './db/pool.js';
 import { createAppSlugProvider } from './github/app-token.js';
+import { createGitIdentityProvider } from './github/git-identity.js';
 import { startBatchLoops } from './batch-loops.js';
 import { type ArtifactBackend, createArtifactBackend, prepareArtifactBackend } from './artifacts/backend.js';
 import { admissionOccupancy } from './db/jobs/job-store-admission.js';
@@ -264,6 +265,13 @@ const providerKeysFor = ({ deploymentMode, providerCheckAllowedHosts }: AppConfi
 const providerRegistry = ({ callbackOrigin, jira, linear }: AppConfig['integrations']): ProviderRegistry =>
     combineRegistrations([jiraProvider(jira, callbackOrigin), linearProvider(linear, callbackOrigin)]);
 
+/** The App's slug and the commit identity built on it; both absent without an App (offline). */
+function appIdentity(config: AppConfig): Partial<Pick<AppDeps, 'appSlug' | 'gitIdentity'>> {
+    if (config.github.mode !== 'app') return {};
+    const slug = createAppSlugProvider({ github: config.github }).slug;
+    return { appSlug: slug, gitIdentity: createGitIdentityProvider({ slug, apiUrl: config.github.apiUrl }) };
+}
+
 /**
  * The whole wiring, from config to `listen`. Every entry is this function plus one decision about
  * GitHub: `index.ts` reads the environment, which can only ever produce the App; `offline.ts`
@@ -428,7 +436,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         ...runnerCredentialDeps({ sql, ready }, crossOrg, options, registry.apiBaseOf),
         commercePlanWriter: commercePlanWriter({ sql, ready }),
         identity,
-        appSlug: config.github.mode === 'app' ? createAppSlugProvider({ github: config.github }).slug : undefined,
+        ...appIdentity(config),
         providerKeys: providerKeysFor(config),
         metrics,
         loggerInstance: root,
