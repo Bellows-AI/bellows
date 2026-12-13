@@ -6,6 +6,7 @@
 import type { Sql, Fragment } from 'postgres';
 import { bindingsOf, requirementsOf } from '../connection-bindings.js';
 import { attachmentsOfThread, effectiveAttachments, type ClaimAttachment } from './job-store-attachments.js';
+import { agentOfThread } from './job-store-thread-agent.js';
 import type { PinnedSkill } from './job-store-skill-pin.js';
 import {
     type JobRow,
@@ -198,7 +199,10 @@ export async function threadOf(ctx: JobStoreContext, id: string): Promise<Job[] 
     }));
 }
 
-type ThreadIntegrations = Pick<Job, 'connections' | 'bindingRevision' | 'integrationRequirements' | 'executionUser'> & {
+type ThreadIntegrations = Pick<
+    Job,
+    'connections' | 'bindingRevision' | 'integrationRequirements' | 'executionUser' | 'agent'
+> & {
     ownerId: string | null;
 };
 
@@ -254,6 +258,7 @@ async function integrationsOf(ctx: JobStoreContext, rootJobId: string): Promise<
         bindingRevision: root?.binding_revision ?? 0,
         integrationRequirements: open,
         executionUser: root ? userRef(root.exec_id, root.exec_login, root.exec_name, root.exec_avatar_url) : null,
+        agent: await agentOfThread(sql, orgId, rootJobId),
         ownerId: root?.owner_id ?? null,
     };
 }

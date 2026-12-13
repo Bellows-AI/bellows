@@ -1,11 +1,13 @@
 /** The job record and the vocabulary around it: status, outcome, failure kinds, gate reports, vitals, and the lease/settle results. Types only. */
 
 import type {
+    AgentInvocationSource,
     AttachmentMeta,
     ExecutorScope,
     GateResult,
     JobMode,
     ProviderHold,
+    ReplyTarget,
     TaskTitleOrigin,
     UserRef,
 } from '@factory-ai/core/contract';
@@ -462,6 +464,20 @@ export interface Job {
      * null when the owner queued it. `get()`/`thread()` only, else null.
      */
     actingFor: UserRef | null;
+    /** The thread root's agent (`agent_id` rides every row of an agent thread). `get()`/`thread()` only, else null. */
+    agent: JobAgent | null;
+}
+
+/** The agent a task belongs to and how its thread started; the detail reads attach it from the thread root. */
+export interface JobAgent {
+    id: string;
+    name: string;
+    /** The invocation that started the thread; null when the thread has none. */
+    invocationId: string | null;
+    source: AgentInvocationSource | null;
+    sourceRef: string | null;
+    /** The GitHub thread the invocation answers; null when it names none or the stored value does not parse. */
+    replyTarget: ReplyTarget | null;
 }
 
 /** One open requirement as the job view shows it. */
