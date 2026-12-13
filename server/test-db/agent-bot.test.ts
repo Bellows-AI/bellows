@@ -131,7 +131,9 @@ describe.skipIf(!enabled)('the agent bot identity', () => {
         await expect(grant(bot)).rejects.toMatchObject(credentialCk);
 
         const human = await store.signIn(newIdentity(), ORG_A, [{ id: ORG_A, name: ORG_A }]);
-        await expect(store.createSession(hashToken(randomUUID()), human.user.id, expires, ORG_A)).resolves.toBeUndefined();
+        await expect(
+            store.createSession(hashToken(randomUUID()), human.user.id, expires, ORG_A)
+        ).resolves.toBeUndefined();
         await expect(grant(human.user.id)).resolves.toBeDefined();
     });
 
@@ -175,7 +177,9 @@ describe.skipIf(!enabled)('the agent bot identity', () => {
         if ('refused' in created) throw new Error('create refused');
         const view = await agents.get(created.id);
         const bot = view!.botUserId!;
-        const [row] = await sql<{ kind: string; bot_org_id: string; display_name: string; github_user_id: string | null }[]>`
+        const [row] = await sql<
+            { kind: string; bot_org_id: string; display_name: string; github_user_id: string | null }[]
+        >`
             select kind, bot_org_id, display_name, github_user_id from app_user where id = ${bot}
         `;
         expect(row).toEqual({ kind: 'agent', bot_org_id: ORG_A, display_name: 'Triage', github_user_id: null });
@@ -227,7 +231,6 @@ describe.skipIf(!enabled)('the agent bot identity', () => {
         `;
         expect(counts).toEqual({ agents: 0, bots: 0, memberships: 0 });
     });
-
 });
 
 describe.skipIf(!enabled)('the connections an admin lends an agent', () => {
@@ -370,7 +373,9 @@ describe.skipIf(!enabled)('the connections an admin lends an agent', () => {
         await agent.store.delegateConnection(agent.id, kept.id, ALICE.id);
         await agent.store.delegateConnection(agent.id, dropped.id, ALICE.id);
         await createConnectionStore({ sql, orgId: ORG_C }).disconnect(dropped.id, { userId: ALICE.id });
-        const [status] = await sql<{ status: string }[]>`select status from connector_connection where id = ${dropped.id}`;
+        const [status] = await sql<
+            { status: string }[]
+        >`select status from connector_connection where id = ${dropped.id}`;
         expect(status!.status).toBe('disconnected');
         const [active] = await sql<{ n: number }[]>`
             select count(*)::int as n from agent_connection_delegation d

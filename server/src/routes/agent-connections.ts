@@ -70,7 +70,12 @@ export const agentConnectionRoutes =
                     return bad(reply, ERROR_CODES.UNKNOWN_AGENT, 'No such agent', HTTP_NOT_FOUND);
                 }
                 if (result === 'unknown_connection') {
-                    return bad(reply, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, 'No such connection of yours', HTTP_NOT_FOUND);
+                    return bad(
+                        reply,
+                        ERROR_CODES.CONNECTION_NOT_AUTHORIZED,
+                        'No such connection of yours',
+                        HTTP_NOT_FOUND
+                    );
                 }
                 return reply
                     .code(result === 'delegated' ? HTTP_CREATED : HTTP_OK)

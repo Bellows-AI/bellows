@@ -61,7 +61,11 @@ const finish = async (claim: Claim): Promise<void> => {
 const agentTask = async (starter: string | null) => {
     const agent = await newAgent(sql, ORG);
     const { id } = await mustCreate(
-        store.create('agent work', starter, { repo: null, executor: null, agent: { id: agent.id, snapshot: agent.snapshot } })
+        store.create('agent work', starter, {
+            repo: null,
+            executor: null,
+            agent: { id: agent.id, snapshot: agent.snapshot },
+        })
     );
     return { id, agent };
 };
@@ -100,12 +104,16 @@ describe.skipIf(!enabled)('an agent task runs as its bot', () => {
         const agent = await newAgent(sql, ORG);
         const target = { repo: null, executor: null, agent: { id: agent.id, snapshot: agent.snapshot } };
         const made = await sql.begin((tx) =>
-            insertJobInTx(tx, { sql, orgId: ORG }, {
-                command: 'x',
-                createdBy: null,
-                executionUserId: agent.botUserId,
-                target,
-            })
+            insertJobInTx(
+                tx,
+                { sql, orgId: ORG },
+                {
+                    command: 'x',
+                    createdBy: null,
+                    executionUserId: agent.botUserId,
+                    target,
+                }
+            )
         );
         const id = (made as { id: string }).id;
         expect(await rowOf(id)).toEqual({ created_by: null, execution_user_id: agent.botUserId });

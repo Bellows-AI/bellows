@@ -107,7 +107,11 @@ export function delegationMethods({ sql, orgId, gate }: { sql: Sql; orgId: strin
             });
         },
 
-        async revokeConnection(agentId: string, connectionId: string, actorId: string): Promise<'revoked' | 'not_found'> {
+        async revokeConnection(
+            agentId: string,
+            connectionId: string,
+            actorId: string
+        ): Promise<'revoked' | 'not_found'> {
             await gate();
             return sql.begin(async (tx) => {
                 const rows = await tx<{ connection_id: string }[]>`
