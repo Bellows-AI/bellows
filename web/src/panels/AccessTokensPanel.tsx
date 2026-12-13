@@ -39,6 +39,7 @@ function TokenList({
     tokens,
     loading,
     emptyText,
+    failed,
     flash,
     onNew,
     onRevoke,
@@ -46,11 +47,14 @@ function TokenList({
     tokens: readonly AccessTokenView[];
     loading: boolean;
     emptyText: string;
+    /** The latest read failed: an empty list is then unconfirmed, never "none yet". */
+    failed: boolean;
     flash: ReadonlySet<string>;
     onNew: () => void;
     onRevoke: (id: string) => void;
 }) {
     if (loading) return <p className="muted">Loading…</p>;
+    if (tokens.length === 0 && failed) return null;
     if (tokens.length === 0) {
         return (
             <div className="token-empty">
@@ -103,6 +107,8 @@ export interface AccessTokensPanelProps {
     error: string | null;
     onCreate: (label: string) => Promise<MintResult>;
     onRevoke: (id: string) => Promise<string | null>;
+    /** Read the list again; offered beside a failed read. */
+    onRefresh: () => void;
 }
 
 /** How long a freshly created row wears its `--ok-wash`. */
@@ -125,6 +131,7 @@ export function AccessTokensPanel({
     error,
     onCreate,
     onRevoke,
+    onRefresh,
 }: AccessTokensPanelProps) {
     const [creating, setCreating] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
@@ -214,13 +221,22 @@ export function AccessTokensPanel({
                 </button>
             </div>
             {hint ? <p className="muted">{hint}</p> : null}
-            {error ? <StateNote state="error">{error}</StateNote> : null}
+            {error ? (
+                <>
+                    <StateNote state="error">{error}</StateNote>
+                    {tokens.length > 0 ? <p className="muted">These rows may be out of date.</p> : null}
+                    <button type="button" className="tertiary" onClick={onRefresh}>
+                        Refresh
+                    </button>
+                </>
+            ) : null}
             {failure ? <StateNote state="error">{failure}</StateNote> : null}
 
             <TokenList
                 tokens={tokens}
                 loading={loading}
                 emptyText={EMPTY_TEXT[scope]}
+                failed={error !== null}
                 flash={flash}
                 onNew={() => setCreating(true)}
                 onRevoke={(id) => setPending(tokens.find((t) => t.id === id) ?? null)}
@@ -271,6 +287,7 @@ export function AccessTokensSection({ scope }: { scope: 'personal' | 'org' }) {
             error={access.error}
             onCreate={access.create}
             onRevoke={access.revoke}
+            onRefresh={access.refresh}
         />
     );
 }

@@ -758,4 +758,51 @@ describe('the agent operate pages — roles and malformed answers', () => {
             await waitFor(() => expect(screen.queryByText('secret_plaintext')).toBeNull());
         }
     );
+
+    it('never turns a failed refresh after a create into "No tokens yet"', async () => {
+        let reads = 0;
+        const { user } = mount('/settings/agents/a1/tokens', (call) => {
+            if (call.url !== '/api/agents/a1/tokens') return;
+            if (call.method === 'GET') {
+                reads += 1;
+                return reads === 1 ? { tokens: [] } : { status: 503, body: { error: 'Agents are unavailable' } };
+            }
+            return {
+                status: 201,
+                body: { id: 'k2', token: 'agt_secret', agentId: 'a1', label: 'deploy', expiresAt: null, createdAt: AT },
+            };
+        });
+        await screen.findByText(/No tokens yet/);
+        await user.click(screen.getAllByRole('button', { name: 'New token' })[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'New agent access token' });
+        await user.type(within(dialog).getByRole('textbox', { name: 'Label' }), 'deploy');
+        await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+        await within(dialog).findByText('Token created: deploy');
+        await waitFor(() => expect(reads).toBeGreaterThan(1));
+        // The dialog stays mounted, plaintext and all, until Done.
+        expect(within(dialog).getByText('agt_secret')).toBeTruthy();
+        await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+        await waitFor(() => expect(screen.queryByText('agt_secret')).toBeNull());
+        expect((await screen.findByRole('alert')).textContent).toContain('Agents are unavailable');
+        expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+        expect(screen.queryByText(/No tokens yet/)).toBeNull();
+    });
+
+    it('shows a failed trigger refresh after a delete as an error with Refresh, never "No triggers yet"', async () => {
+        let deleted = false;
+        const { user } = mount('/settings/agents/a1/triggers', (call) => {
+            if (call.method === 'DELETE') {
+                deleted = true;
+                return { id: 't1', removed: true };
+            }
+            if (call.method !== 'GET' || call.url !== '/api/agents/a1/triggers') return;
+            return deleted ? { status: 503, body: { error: 'Triggers are unavailable' } } : { triggers: [trigger()] };
+        });
+        await user.click(await screen.findByRole('button', { name: 'Actions for @bellows triage' }));
+        await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete trigger' }));
+        expect((await screen.findByRole('alert')).textContent).toContain('Triggers are unavailable');
+        expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+        expect(screen.queryByText(/No triggers yet/)).toBeNull();
+    });
 });

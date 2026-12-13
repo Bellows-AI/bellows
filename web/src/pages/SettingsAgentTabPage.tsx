@@ -33,6 +33,7 @@ function AgentTokensSection({ agentId }: { agentId: string }) {
             error={access.error}
             onCreate={access.create}
             onRevoke={access.revoke}
+            onRefresh={access.refresh}
         />
     );
 }
