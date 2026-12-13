@@ -623,6 +623,14 @@ function stubStore(
             boom();
             return [];
         },
+        async openAgentLinks() {
+            boom();
+            return [];
+        },
+        async followUpAgent() {
+            boom();
+            return { kind: 'not_linked' };
+        },
     };
     return stub;
 }
