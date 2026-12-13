@@ -32,6 +32,7 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^\.\/workspace\/(bellows-plan|local-origin-plan)\.js$/,
     ],
     'main.ts': [
+        /^\.\/agent-replies\/delivery-loop\.js$/,
         /^\.\/areas\//,
         /^\.\/(app|batch-loops|config|identifiers|log|metrics|orgs|shutdown)\.js$/,
         /^\.\/auth\/(github|oauth-sweep|membership-guard|driver-credentials|org-key)\.js$/,
