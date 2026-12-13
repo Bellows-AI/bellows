@@ -24,6 +24,19 @@ export function parseOrUsage<T>(parse: () => T): T {
     }
 }
 
+/** How long a wait runs by default, in seconds. */
+export const WAIT_TOTAL_DEFAULT_S = 300;
+
+/** The wait's own budget, not the board's: how long to keep re-issuing, in seconds. */
+export function parseWaitTimeout(raw: string | undefined): number {
+    if (raw === undefined) return WAIT_TOTAL_DEFAULT_S;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 1) {
+        throw new UsageError(`--timeout must be a positive integer number of seconds, got "${raw}"`);
+    }
+    return value;
+}
+
 /** A command that takes no arguments beyond `--json`: a discovery list, `auth status`, `operator list`. */
 export function noArguments(args: readonly string[], verb: string): void {
     const options = { json: { type: 'boolean', default: false } } as const;

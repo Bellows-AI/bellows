@@ -149,6 +149,18 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | `bellows skill list` | Skills a task can select with `--skill`. |
 | `bellows connection list` | Managed connections you can select with `--connection`. |
 
+## Agents
+
+An agent is a saved prompt with its own repositories and executor. These commands start one and read what it did; an administrator creates agents in the dashboard.
+
+| Command | What it does |
+| --- | --- |
+| `bellows agent list` | The saved agents: slug, whether it is enabled, default repository, executor and the inputs it declares (`*` marks a required one). |
+| `bellows agent invoke <id\|slug> [--input <json>] [--repo owner/name] [--base-branch <branch>] [--dedupe-key <key>] [--wait [--timeout <seconds>]]` | Start a task from the agent and print the invocation and task ids. `--input` is a JSON object of the declared inputs. Every call carries a dedupe key (generated unless you give `--dedupe-key`): repeat the same command with the same key to recover an answer that never arrived. |
+| `bellows agent invocations <id\|slug> [<invocation-id>] [--limit <n>] [--before <invocation-id>]` | One invocation with its status, task, summary, pull request and reply, or a newest-first page (1 to 50) with the cursor of the next. |
+
+With `--wait` the CLI reads the invocation every 10 seconds (default budget 300 seconds). It exits `0` when the agent succeeded, `4` when it failed, `5` when it was canceled, `6` when it is blocked or asked a question only a person can answer, and `3` when the budget ran out. A poll the board answers with a server error, no answer or an unreadable body is asked again until the budget ends (then `7` when the board never answered, `1` for an unreadable body); a refusal that carries a board code, such as an unknown invocation or a forbidden token, ends the wait at once with `1`. Leaving a wait never stops the task.
+
 ## Organizations (operator)
 
 Bellows Cloud only. These commands work for the board operator, the GitHub accounts the deployment lists in `OPERATOR_GITHUB_IDS`. Anyone else, an organization admin included, gets `403 FORBIDDEN`. Each change is written to the organization's audit log with actor `operator`.

@@ -7,6 +7,7 @@ import { abortableSleep } from '../abortable-sleep.js';
 import { mapResult, refusal, inconclusive, type Tagged, type ToolOutcome } from './result.js';
 import { secondsSince } from '../timing.js';
 import type { Tool, ToolContext } from './tool.js';
+import { getAgentInvocation, invokeAgent, listAgents } from './tools/agents.js';
 import { getBatchTasks } from './tools/batch-tasks.js';
 import { waitBatch } from './tools/batch-wait.js';
 import { BATCH_TOOLS } from './tools/batches.js';
@@ -47,6 +48,9 @@ export const TOOLS: readonly Tool[] = [
     listQuestions,
     ...TASK_WRITE_TOOLS,
     createAttachmentUpload,
+    listAgents,
+    invokeAgent,
+    getAgentInvocation,
     ...ALL_BATCH_TOOLS,
 ].sort((a, b) => a.name.localeCompare(b.name));
 
