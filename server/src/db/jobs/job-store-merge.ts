@@ -116,6 +116,13 @@ async function closeMergedPrOnce(
         `;
         if (!recorded) return { outcome: 'duplicate', closedRoots: 0 };
 
+        // The pull request conversation ends at the merge: its agent links close with the ledger row, in one transaction.
+        await tx`
+            update agent_thread_link set closed_at = now()
+            where org_id = ${orgId} and kind = 'github_pr' and repo = ${repo.toLowerCase()}
+              and number = ${prNumber} and closed_at is null
+        `;
+
         // The merge-specific cancel: every open wait addressed to this PR ends here, so parked rounds become
         // permanently unwakeable and a continuation woken before this commit is settled at claim by the existing
         // cancellation fence.

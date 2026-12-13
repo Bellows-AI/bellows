@@ -55,6 +55,16 @@ const candidates = (tx: TransactionSql, orgId: string) => tx`
       and not exists (select 1 from batch_task t where t.org_id = p.org_id and t.root_job_id = p.root_job_id)
       and not exists (select 1 from job d
                       where d.org_id = p.org_id and d.root_job_id = p.root_job_id and d.done_at is not null)
+    union
+    select coalesce(
+               (select p.repo from job_pr p
+                where p.org_id = l.org_id and lower(p.repo) = l.repo and p.pr_number = l.number limit 1),
+               l.repo
+           ) as repo, l.number as pr_number
+    from agent_thread_link l
+    where l.org_id = ${orgId} and l.kind = 'github_pr' and l.closed_at is null
+      and not exists (select 1 from pr_merge m
+                      where m.org_id = l.org_id and lower(m.repo) = l.repo and m.pr_number = l.number)
 `;
 
 interface DueRow {
