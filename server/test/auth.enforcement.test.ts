@@ -161,6 +161,10 @@ const BATCH_PATHS: readonly (readonly [string, string])[] = [
 // model. Each falls through to `user` by the safe default rather than being listed anywhere.
 const PERSON_ROUTES: readonly (readonly [string, string])[] = [
     ['POST', `/api/agents/${JOB_ID}/invoke`],
+    ['GET', `/api/agents/${JOB_ID}/triggers`],
+    ['POST', `/api/agents/${JOB_ID}/triggers`],
+    ['PUT', `/api/agents/${JOB_ID}/triggers/${JOB_ID}`],
+    ['DELETE', `/api/agents/${JOB_ID}/triggers/${JOB_ID}`],
     ['GET', `/api/agents/${JOB_ID}/invocations`],
     ['GET', `/api/agents/${JOB_ID}/invocations/${JOB_ID}`],
     ['GET', '/api/env'],
@@ -393,6 +397,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/agents/:id/invocations/:invocationId', 'user'],
     ['/api/agents/:id/tokens', 'user'],
     ['/api/agents/:id/tokens/:tokenId/revoke', 'user'],
+    ['/api/agents/:id/triggers', 'user'],
+    ['/api/agents/:id/triggers/:triggerId', 'user'],
     // Access-token management: a person's settings act, so session cookie or personal bearer —
     // never a worker token, and an org token is 403'd by the hook (not on its allowlist).
     ['/api/tokens', 'user'],

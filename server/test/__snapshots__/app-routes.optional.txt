@@ -262,6 +262,15 @@
 │       │   └── /:tokenId/revoke (POST)
 │       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /triggers (GET, POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       │   /triggers (HEAD)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       │   └── /:triggerId (PUT, DELETE)
+│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /connections (GET)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

@@ -448,18 +448,27 @@
 │       ├── /invoke (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
-│       └── /invocations (GET)
+│       ├── /invocations (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /invocations (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /:invocationId (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       /:invocationId (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /triggers (GET, POST)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
-│           /invocations (HEAD)
+│           /triggers (HEAD)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│           └── /:invocationId (GET)
+│           └── /:triggerId (PUT, DELETE)
 │               • (onRequest) ["anonymous()"]
 │               • (onSend) ["anonymous()"]
-│               /:invocationId (HEAD)
-│               • (onRequest) ["anonymous()"]
-│               • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
