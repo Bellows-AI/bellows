@@ -83,7 +83,7 @@ export function createMembershipStore({ sql, ready }: { sql: Sql; ready?: Promis
             // The stand-in account of AUTH_MODE=none (github id 0) is nobody GitHub knows.
             const rows = await sql<CheckRow[]>`
                 ${select()}
-                where (m.checked_at is null or m.checked_at < ${before}) and u.github_user_id <> 0
+                where (m.checked_at is null or m.checked_at < ${before}) and u.github_user_id <> 0 and u.kind = 'human'
                 order by m.checked_at nulls first
                 limit ${limit}
             `;

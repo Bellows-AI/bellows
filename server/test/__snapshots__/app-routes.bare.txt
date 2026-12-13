@@ -412,6 +412,15 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /connections (GET)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+│           /connections (HEAD)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│           └── /:connectionId (PUT, DELETE)
+│               • (onRequest) ["anonymous()"]
+│               • (onSend) ["anonymous()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

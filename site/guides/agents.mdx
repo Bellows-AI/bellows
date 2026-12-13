@@ -21,6 +21,12 @@ An agent saves the configuration of a task so your team can start it again witho
 - **Model**.
 - **Enabled**: whether the agent can be started.
 
+## Bot identity and connections
+
+Each agent runs its tasks as its own bot identity. A bot is not a member of your organization, never signs in and holds no token. Any member can follow up an agent's task.
+
+An administrator can lend an agent one of their own active OAuth connections: `PUT /api/agents/{agent}/connections/{connection}` delegates it, `GET /api/agents/{agent}/connections` lists the delegations and `DELETE /api/agents/{agent}/connections/{connection}` takes it back. Each change appears in the audit log as `agent.connection.delegate` or `agent.connection.revoke`.
+
 Triggers that start an agent (the API, a GitHub Action, comments) arrive in later releases.
 
 ## Manage agents in the dashboard

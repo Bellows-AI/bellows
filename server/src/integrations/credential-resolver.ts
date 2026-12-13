@@ -53,6 +53,7 @@ interface BindingRow {
     c_credential: string | null;
     c_principal: string | null;
     c_grant_id: string | null;
+    delegated: boolean;
     g_id: string | null;
     g_principal: string | null;
     g_provider: string | null;
@@ -93,10 +94,12 @@ type Settings = Required<Pick<CredentialResolverDeps, 'skewMs' | 'readDeadlineMs
 
 /** The binding, its connection and its grant, validated field by field. */
 async function check(deps: Settings, ctx: TrustedIntegrationContext, request: ResolveRequest): Promise<Checked> {
+    const executionUser = ctx.principal.kind === 'user' ? ctx.principal.userId : null;
     const rows = await deps.sql<BindingRow[]>`
         select b.provider, b.resource as b_resource, b.grant_id as b_grant_id, b.authority as b_authority,
                c.status as c_status, c.credential as c_credential, c.principal_user_id as c_principal,
                c.grant_id as c_grant_id,
+               exists (select 1 from agent_connection_delegation d join agent a on a.org_id = d.org_id and a.id = d.agent_id where d.org_id = c.org_id and d.connection_id = c.id and a.bot_user_id = ${executionUser}::uuid) as delegated,
                g.id as g_id, g.principal_user_id as g_principal, g.provider as g_provider, g.status as g_status,
                g.version as g_version, g.authority as g_authority, g.secret_ref as g_secret_ref,
                g.secret_version as g_secret_version
@@ -117,7 +120,10 @@ function refusal(row: BindingRow, ctx: TrustedIntegrationContext): Refusal | nul
     const provider = row.provider;
     if (grantless(row)) return required('missing', provider);
     if (ctx.principal.kind !== 'user') return forbidden('service-principal-unsupported');
-    if (row.c_principal !== ctx.principal.userId || row.g_principal !== ctx.principal.userId) {
+    // 181: an agent's bot also holds a connection its admin delegated; the grant (and its secret) stays the owner's.
+    const own = row.c_principal === ctx.principal.userId && row.g_principal === ctx.principal.userId;
+    const lent = row.delegated && row.c_principal !== null && row.c_principal === row.g_principal;
+    if (!own && !lent) {
         return forbidden('principal-mismatch');
     }
     const standing = grantStanding(row);

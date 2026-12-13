@@ -208,7 +208,7 @@ async function describeOrganization(sql: Sql, orgId: string): Promise<OperatorOr
         })[]
     >`
         select o.id, o.name, o.status,
-               (select count(*)::int from org_membership m where m.org_id = o.id) as members,
+               (select count(*)::int from org_membership m join app_user u on u.id = m.user_id where m.org_id = o.id and u.kind = 'human') as members,
                (select count(*)::int from job j where j.org_id = o.id and j.id = j.root_job_id) as threads,
                (select count(*)::int from artifact_manifest a where a.org_id = o.id) as objects,
                p.step as purge_step, p.attempts, p.last_error, p.requested_at

@@ -36,7 +36,7 @@ export type BindConnectionResult =
 
 /**
  * The create's connections, in the create transaction: a refusal or a failed read rolls the row
- * back, so a task and its requirements commit together. A task with no author cannot bind or default:
+ * back, so a task and its requirements commit together. A task with no execution user cannot bind or default:
  * naming a connection is refused and a required provider stays a requirement.
  */
 export async function bindOnCreate(
@@ -44,25 +44,25 @@ export async function bindOnCreate(
     {
         orgId,
         rootJobId,
-        createdBy,
+        executionUser,
         target,
     }: {
         orgId: string;
         rootJobId: string;
-        createdBy: string | null;
+        executionUser: string | null;
         target: { skills?: readonly string[]; connectionIds?: readonly string[] };
     }
 ): Promise<void> {
     const required = requiredProviders(skillCatalog(), target.skills ?? []);
     const explicit = [...(target.connectionIds ?? [])];
-    if (createdBy === null) {
+    if (executionUser === null) {
         if (explicit.length > 0) throw new ConnectionRefusedError('not-authorized');
         await recordMissingInTx(tx, { orgId, rootJobId, providers: required });
         return;
     }
     const resolution = await resolveBindingsInTx(tx, {
         orgId,
-        executionUser: createdBy,
+        executionUser,
         explicit,
         providers: [...BINDABLE_PROVIDERS],
         required,
@@ -70,7 +70,7 @@ export async function bindOnCreate(
     if (!resolution.ok) {
         throw new ConnectionRefusedError(resolution.reason === 'duplicate' ? 'duplicate' : 'not-authorized');
     }
-    await applyResolutionInTx(tx, { orgId, rootJobId, addedBy: createdBy, resolution });
+    await applyResolutionInTx(tx, { orgId, rootJobId, addedBy: executionUser, resolution });
 }
 
 /**

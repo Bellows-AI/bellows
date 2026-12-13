@@ -48,6 +48,15 @@ describe('the route classes (what a scoped caller may do)', () => {
         }
     });
 
+    it('agent connection delegation is an admin write and its list a member read', () => {
+        expect(classOf('GET', '/api/agents/:id/connections')).toBe('read');
+        expect(roleOf('GET', '/api/agents/:id/connections')).toBe('member');
+        for (const method of ['PUT', 'DELETE'] as const) {
+            expect(classOf(method, '/api/agents/:id/connections/:connectionId')).toBe('write');
+            expect(roleOf(method, '/api/agents/:id/connections/:connectionId')).toBe('admin');
+        }
+    });
+
     // The whole admin surface, pinned: a state-changing org route reachable by a plain member is the class this
     // guards against, so a new org-wide write must be added here on purpose, never by default.
     it('admin is exactly the org-wide administration: tokens, org env, members, executors, skills, subscriptions', () => {
@@ -57,9 +66,11 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(admin.sort()).toEqual(
             [
                 'DELETE /api/agents/:id',
+                'DELETE /api/agents/:id/connections/:connectionId',
                 'PATCH /api/agents/:id',
                 'POST /api/agents',
                 'PUT /api/agents/:id',
+                'PUT /api/agents/:id/connections/:connectionId',
                 'DELETE /api/org/executors/:id',
                 'DELETE /api/org/executors/default',
                 'DELETE /api/org/notification-subscriptions/:id',
