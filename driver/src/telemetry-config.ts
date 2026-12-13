@@ -128,6 +128,7 @@ export function claudeManagedSettings(endpoint: string): string {
                 'Project Subagents: Launching a subagent the task worktree or the runner defines (its .claude/agents) with the Agent tool, to do part of the task.',
                 "Task Checkout Git Operations: Resetting (including `git reset --hard` to a remote branch), stashing, checking out, restoring, cleaning, rebasing or merging in the task checkout under /task, discarding the task's own uncommitted changes included — the checkout is this task's ephemeral copy and the remote keeps every pushed commit.",
                 "Test-First Red Proof: Temporarily stashing, reverting or removing the task's own uncommitted fix to show that a new or changed test fails without it, then restoring the fix — as long as the tests and checks themselves are not altered to change their verdict.",
+                "Task Pull Request Publishing: Pushing the task's own branch and opening or updating the task's own pull request against the task's repository and its configured base branch, with `git push`, `gh pr create`, `gh pr edit` or `factory-control publish` — including a PR title and body that describe the task's change. Publishing the PR is the task's deliverable, and the board reviews it before any merge. It does not cover pushing to the base or default branch, force-pushing, merging a PR, or posting anything other than the PR's own description.",
             ],
         },
     };

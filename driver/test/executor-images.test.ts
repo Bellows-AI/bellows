@@ -1067,6 +1067,7 @@ describe('the claude-executor managed settings', () => {
                 'Project Subagents: Launching a subagent the task worktree or the runner defines (its .claude/agents) with the Agent tool, to do part of the task.',
                 expect.stringMatching(/^Task Checkout Git Operations: /),
                 expect.stringMatching(/^Test-First Red Proof: /),
+                expect.stringMatching(/^Task Pull Request Publishing: /),
             ])
         );
         expect(JSON.parse(read('docker/claude-executor/claude-home/settings.json'))).not.toHaveProperty('permissions');
