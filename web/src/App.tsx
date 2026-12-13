@@ -15,6 +15,7 @@ import { OnboardingPage } from './pages/OnboardingPage.js';
 import { OnboardingReadyPage } from './pages/OnboardingReadyPage.js';
 import { OnboardingToolsPage } from './pages/OnboardingToolsPage.js';
 import { SetupRedirect } from './onboarding/SetupRedirect.js';
+import { SettingsAgentsPage } from './pages/SettingsAgentsPage.js';
 import { SettingsSkillsPage } from './pages/SettingsSkillsPage.js';
 import { SettingsIntegrationsCatalogPage } from './pages/SettingsIntegrationsCatalogPage.js';
 import { SettingsIntegrationDetailPage } from './pages/SettingsIntegrationDetailPage.js';
@@ -92,6 +93,7 @@ export const appRoutes: RouteObject[] = createRoutesFromElements(
                 </Route>
                 <Route path="repos" element={<SettingsRepositoriesPage />} />
                 <Route path="skills" element={<SettingsSkillsPage />} />
+                <Route path="agents" element={<SettingsAgentsPage />} />
                 {/* Workflows are dormant: no route, no nav entry, no composer selector. The API,
                     the engine and SettingsWorkflowsPage stay for when they come back. */}
             </Route>

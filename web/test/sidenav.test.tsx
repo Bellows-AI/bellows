@@ -126,10 +126,12 @@ describe('SideNav', () => {
         expect(inside).toContain('href="/settings/workspace"');
         expect(inside).toContain('href="/settings/repos"');
         expect(inside).toContain('href="/settings/skills"');
+        expect(inside).toContain('href="/settings/agents"');
         expect(inside).toContain('href="/settings/providers"');
         expect(inside).toContain('Organization');
         expect(inside).toContain('Repositories');
         expect(inside).toContain('Skills');
+        expect(inside).toContain('Agents');
         expect(inside).toContain('Providers and executors');
         // Off the settings area the tree is not polled, has no data and is not navigation for
         // anything in view — it renders nothing, the same reading that gates the task preview.
