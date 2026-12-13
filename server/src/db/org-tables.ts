@@ -8,6 +8,7 @@ export const ORG_TABLES = [
     'access_token',
     'agent',
     'agent_invocation',
+    'agent_reply',
     'artifact_chunk',
     'artifact_manifest',
     'attachment_upload',

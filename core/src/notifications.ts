@@ -1,6 +1,13 @@
 import { taskTitleFromCommand } from './task-title.js';
 
-export const NOTIFICATION_KINDS = ['task.ready', 'task.blocked', 'task.question', 'task.admin_action'] as const;
+export const NOTIFICATION_KINDS = [
+    'task.ready',
+    'task.blocked',
+    'task.question',
+    'task.admin_action',
+    'task.failed',
+    'task.canceled',
+] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export const ADMIN_ACTIONS = ['follow-up', 'retry', 'wait-poke', 'wait-cancel'] as const;

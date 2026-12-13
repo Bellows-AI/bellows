@@ -102,12 +102,16 @@ describe('notificationEventOf', () => {
 });
 
 describe('NOTIFICATION_KINDS', () => {
-    it('lists the four kinds, and the latest migration check admits exactly them', () => {
-        expect([...NOTIFICATION_KINDS]).toEqual(['task.ready', 'task.blocked', 'task.question', 'task.admin_action']);
-        const sql = readFileSync(
-            new URL('../../server/migrations/112_notification_admin_action.sql', import.meta.url),
-            'utf8'
-        );
+    it('lists the six kinds, and the latest migration check admits exactly them', () => {
+        expect([...NOTIFICATION_KINDS]).toEqual([
+            'task.ready',
+            'task.blocked',
+            'task.question',
+            'task.admin_action',
+            'task.failed',
+            'task.canceled',
+        ]);
+        const sql = readFileSync(new URL('../../server/migrations/183_agent_reply.sql', import.meta.url), 'utf8');
         const check = /check \(kind in \(([^)]*)\)/.exec(sql);
         expect(check).not.toBeNull();
         expect([...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...NOTIFICATION_KINDS]);
