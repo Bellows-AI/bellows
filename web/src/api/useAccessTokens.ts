@@ -24,15 +24,23 @@ export interface UseAccessTokens {
 
 const selectTokens = (body: { tokens: AccessTokenView[] }) => body.tokens;
 
+/** Which routes a token list talks to: the caller's own, the organization's, or one agent's. */
+export type TokenScope = 'personal' | 'org' | 'agent';
+
 /**
- * One scope of access tokens — the caller's personal list, or the organization's.
+ * One scope of access tokens — the caller's personal list, the organization's, or one agent's.
  *
  * No polling, like `useEnv`: the list only changes when the page holding it mints or revokes, and
  * each success refetches so the table shows exactly what is stored.
  */
-export function useAccessTokens(scope: 'personal' | 'org'): UseAccessTokens {
-    // The org scope is the same routes under one prefix; the admin gate lives on the server.
-    const base = scope === 'org' ? '/api/tokens/org' : '/api/tokens';
+export function useAccessTokens(scope: TokenScope, agentId?: string): UseAccessTokens {
+    // The org scope is the same routes under one prefix; an agent's are under the agent. The admin gate lives on the server.
+    const base =
+        scope === 'agent'
+            ? `/api/agents/${encodeURIComponent(agentId ?? '')}/tokens`
+            : scope === 'org'
+              ? '/api/tokens/org'
+              : '/api/tokens';
     const { data: tokens, loading, error, refresh } = useResource(base, selectTokens);
 
     const create = useCallback(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTerminal, type Job, type RuntimeVitals } from '../src/api/useJobs.js';
+import { isTerminal, type Job, type JobAgent, type RuntimeVitals } from '../src/api/useJobs.js';
 import { runDuration, taskTime, wallClock } from '../src/format.js';
 import {
     inClosePhase,
@@ -612,5 +612,31 @@ describe('followUpEligibility', () => {
     it('answers pending while the session is loading, even on your own task', () => {
         expect(followUpEligibility(job({ author: me }), viewer(null, true))).toBe('pending');
         expect(followUpEligibility(job({ author: me, status: 'running' }), viewer(me.id, true))).toBe('pending');
+    });
+
+    const agent: JobAgent = {
+        id: 'a1',
+        name: 'Triage',
+        invocationId: 'i1',
+        source: 'ui',
+        sourceRef: null,
+        replyTarget: null,
+    };
+
+    it('offers a member the follow-up on an agent thread', () => {
+        expect(followUpEligibility(job({ author: other, executionUser: other, agent }), viewer(me.id))).toBe(
+            'eligible'
+        );
+        expect(followUpEligibility(job({ author: other, executionUser: other }), viewer(me.id))).toBe('not-author');
+    });
+
+    it('keeps closed, loading and running ahead of the agent rule', () => {
+        const done = '2026-12-01T00:00:00.000Z';
+        expect(followUpEligibility(job({ doneAt: done, agent }), viewer(me.id))).toBe('closed');
+        expect(followUpEligibility(job({ archivedAt: done, agent }), viewer(me.id))).toBe('closed');
+        expect(followUpEligibility(job({ agent }), viewer(me.id, true))).toBe('pending');
+        expect(followUpEligibility(job({ status: 'running', finishedAt: null, agent }), viewer(me.id))).toBe(
+            'not-finished'
+        );
     });
 });
