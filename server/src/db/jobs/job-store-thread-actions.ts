@@ -82,6 +82,24 @@ async function refuseAtQueuedCap(tx: TransactionSql, orgId: string, cap: number 
 }
 
 /**
+ * The user a new root runs as (181): the bot an agent snapshot names, else an explicit value, else the caller.
+ * `created_by` stays the actor, so the invoker and the bot are both on the row. An explicit value that disagrees with the
+ * snapshot's bot is a caller bug.
+ */
+export function executionUserOf(
+    createdBy: string | null,
+    target: CreateTarget,
+    explicit?: string | null | undefined
+): string | null {
+    const bot = target.agent?.snapshot.botUserId ?? null;
+    if (explicit !== undefined && bot !== null && explicit !== bot) {
+        throw new Error('execution user does not match the agent bot');
+    }
+    if (explicit !== undefined) return explicit;
+    return bot ?? createdBy;
+}
+
+/**
  * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: the batch scheduler creates
  * a task's root in the same transaction that records the decision to. `queuedCap` is the org plan's queued limit
  * the member's create is refused at, `tokenAllowance` its tokens per period (`plan-allowances.ts`), and
@@ -93,13 +111,17 @@ export async function insertJobInTx(
     {
         command,
         createdBy,
+        executionUserId,
         target,
         queuedCap,
         tokenAllowance,
         deploymentMode,
     }: {
         command: string;
+        /** The actor: who asked. */
         createdBy: string | null;
+        /** Who the task runs as; omitted, `executionUserOf` decides. */
+        executionUserId?: string | null | undefined;
         target: CreateTarget;
         queuedCap?: number | undefined;
         tokenAllowance?: number | undefined;
@@ -107,6 +129,8 @@ export async function insertJobInTx(
     }
 ): Promise<CreatedRef> {
     const { sql, orgId } = ctx;
+    // 181: the actor (createdBy) keeps idempotency, attachments and the title event.
+    const executionUser = executionUserOf(createdBy, target, executionUserId);
     const idem = target.idempotency;
     // A repeat of a recorded request answers the row it made, before anything else is decided.
     const replayed = await replayOf(tx, orgId, createdBy, idem);
@@ -137,21 +161,21 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.workflow?.snapshot)},
                    ${jsonOrNull(sql, target.workflow?.params)},
                    ${mode},
-                   ${createdBy},
+                   ${executionUser},
                    ${sql.array([...(target.skills ?? [])])}::text[],
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy, target })},
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
             from (select gen_random_uuid() as x) s
             returning id
         `;
-    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, createdBy, target });
+    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
-    await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy, target, githubApp: ctx.githubApp });
+    await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
     await bindAttachmentsInTx(tx, { orgId, jobId, rootJobId: jobId, createdBy, ids: target.attachmentIds ?? [] });
     await stampKey(tx, orgId, rows[0]!.id, idem);
     return { id: rows[0]!.id };
@@ -670,8 +694,8 @@ export async function removeLockedThreadInTx(
     // The thread's ROOT row carries the labels the reclaim is addressed by — the repo
     // the worktree was checked out from and the author whose checkout root it lives
     // under.
-    const [root] = await tx<{ id: string; repo: string | null; created_by: string | null }[]>`
-        select id, repo, created_by from job
+    const [root] = await tx<{ id: string; repo: string | null; owner: string | null }[]>`
+        select id, repo, coalesce(execution_user_id, created_by) as owner from job
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
@@ -727,7 +751,7 @@ export async function removeLockedThreadInTx(
     // otherwise — and takes the tree down, acking the row when it has. Same relative
     // path the claim derives, empty labels included: a tree keyed only on the root id
     // still gets reclaimed, pointing at nothing additional is fine.
-    const workspacePath = workspacePathFor(orgId, root.created_by);
+    const workspacePath = workspacePathFor(orgId, root.owner);
     // One per tree: the thread's own, and each review's (its worktree is keyed by its own id).
     for (const tree of [rootJobId, ...reviews.map((review) => review.id)]) {
         await tx`

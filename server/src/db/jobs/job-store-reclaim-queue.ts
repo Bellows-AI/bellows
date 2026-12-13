@@ -40,19 +40,19 @@ export async function queueReclaimIfThreadDone(tx: TransactionSql, orgId: string
     `;
 }
 
-/** The labels a thread's reclaim row is addressed by, read off its ROOT row. */
+/** The labels a thread's reclaim row is addressed by, read off its ROOT row; the workspace is the root's execution user's (181). */
 async function reclaimTarget(
     tx: TransactionSql,
     orgId: string,
     rootJobId: string
 ): Promise<{ repo: string | null; workspacePath: string | null }> {
-    const [root] = await tx<{ repo: string | null; created_by: string | null }[]>`
-        select repo, created_by from job
+    const [root] = await tx<{ repo: string | null; owner: string | null }[]>`
+        select repo, coalesce(execution_user_id, created_by) as owner from job
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     return {
         repo: root?.repo ?? null,
-        workspacePath: workspacePathFor(orgId, root?.created_by ?? null),
+        workspacePath: workspacePathFor(orgId, root?.owner ?? null),
     };
 }
 
