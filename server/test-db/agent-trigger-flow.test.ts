@@ -96,7 +96,11 @@ async function arena(org: string, permissions: PermissionRead[] = []) {
             untrusted: ['title', 'body', 'labels', 'comment'].includes(name),
         })),
     });
-    const jobs = stubInvokeJobs();
+    const jobs = {
+        ...stubInvokeJobs(),
+        openAgentLinks: async () => [],
+        followUpAgent: async () => ({ kind: 'not_linked' as const }),
+    };
     const queue = [...permissions];
     const github = {
         permissionCalls: 0,
@@ -116,7 +120,7 @@ async function arena(org: string, permissions: PermissionRead[] = []) {
         },
     } satisfies CommentTriggerGitHub & Record<string, unknown>;
     const runtimeOf = (triggers: AgentTriggerStore) => ({
-        agents: { get: async () => agent },
+        agents: { get: async () => agent, getBySlug: async () => null },
         agentTriggers: triggers,
         agentTriggerGitHub: github,
         jobs,

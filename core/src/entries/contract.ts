@@ -186,6 +186,8 @@ export type { AgentInvocationReplyView, AgentInvocationView, AgentInvokeAccepted
 export {
     AGENT_COMMENT_EXTERNAL_KEYS,
     AGENT_COMMENT_MENTION,
+    AGENT_FOLLOW_UP_DEFAULT_PERMISSION,
+    AGENT_FOLLOW_UP_TEXT_LIMIT,
     AGENT_TRIGGER_ACTIVE_KINDS,
     AGENT_TRIGGER_COMMAND,
     AGENT_TRIGGER_KINDS,
@@ -194,11 +196,13 @@ export {
     AGENT_TRIGGER_TARGETS,
     isBotAuthor,
     parseAgentComment,
+    parseAgentFollowUp,
     permissionRank,
     untrustedInputGaps,
 } from '../agent-trigger.js';
 export type {
     AgentComment,
+    AgentFollowUpComment,
     AgentTriggerKind,
     AgentTriggerPermission,
     AgentTriggerTarget,

@@ -39,6 +39,14 @@ The commenter needs the trigger's `minPermission` on the repository. Everyone el
 
 When the board accepts a command it reacts to your comment with 👀 and starts the task. The reply of the agent is posted on the same pull request or issue.
 
+## Follow-ups on the same task
+
+Once an agent has started a task from an issue or a pull request, the pull request the task opens is linked to it. Comment `@bellows <agent> <text>` on either one to steer the same task, where `<agent>` is the agent's slug or a trigger command. When only one agent is on the thread, `@bellows <text>` is enough. A comment that names an agent without a task on that thread starts a new task as before.
+
+While the task is running, a follow-up gets a reply that the agent is busy. Nothing is queued: comment again once the task has settled. The commenter needs the same repository permission as for starting the agent.
+
+The link ends when the task is marked done, when its pull request is merged, or when it is archived. After that, the next `@bellows <agent>` comment starts a new task.
+
 ## What the agent receives
 
 On a pull request the agent receives `pr`, `title`, `body`, `head`, `base`, `comment` and `author`. On an issue it receives `issue`, `title`, `body`, `labels` (comma-separated), `comment` and `author`. All values are strings, and only the parameters the agent declares are used.
