@@ -123,7 +123,7 @@ describe.skipIf(!enabled)('the agent store', () => {
             repos: w.repos,
             repo: w.repo,
             enabled: true,
-            botUserId: null,
+            botUserId: expect.any(String),
             workflow: null,
             createdBy: ALICE.id,
         });

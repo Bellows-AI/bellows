@@ -2,6 +2,7 @@ import type { Fragment, Sql } from 'postgres';
 import type { AgentParam, AgentView, AgentWrite } from '@factory-ai/core/contract';
 import { AGENT_SLUG, ERROR_CODES } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
+import { insertBot, removeBot, renameBot } from './agent-bot.js';
 import type { WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { WorkflowRecord } from '../workflows/workflow-store.js';
 
@@ -143,18 +144,21 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
         async create(w: AgentWrite, createdBy: string | null): Promise<{ id: string } | AgentRefusal> {
             await gate();
             try {
-                const [row] = await sql<{ id: string }[]>`
-                    insert into agent (
-                        org_id, slug, name, description, prompt_template, params, workflow_id, param_map,
-                        repos, repo, base_branch, executor, skills, model, enabled, created_by
-                    ) values (
-                        ${orgId}, ${w.slug}, ${w.name}, ${w.description}, ${w.promptTemplate},
-                        ${sql.json(w.params as never)}, ${w.workflowId}, ${paramMapOf(w)},
-                        ${sql.array(w.repos)}, ${w.repo}, ${w.baseBranch}, ${w.executor},
-                        ${sql.array(w.skills)}, ${w.model}, ${w.enabled ?? true}, ${createdBy}
-                    ) returning id
-                `;
-                return { id: row!.id };
+                return await sql.begin(async (tx) => {
+                    const botUserId = await insertBot(tx, orgId, w.name);
+                    const [row] = await tx<{ id: string }[]>`
+                        insert into agent (
+                            org_id, slug, name, description, prompt_template, params, workflow_id, param_map,
+                            repos, repo, base_branch, executor, skills, model, bot_user_id, enabled, created_by
+                        ) values (
+                            ${orgId}, ${w.slug}, ${w.name}, ${w.description}, ${w.promptTemplate},
+                            ${tx.json(w.params as never)}, ${w.workflowId}, ${paramMapOf(w)},
+                            ${tx.array(w.repos)}, ${w.repo}, ${w.baseBranch}, ${w.executor},
+                            ${tx.array(w.skills)}, ${w.model}, ${botUserId}, ${w.enabled ?? true}, ${createdBy}
+                        ) returning id
+                    `;
+                    return { id: row!.id };
+                });
             } catch (e) {
                 if (isSlugViolation(e)) return slugTaken(w.slug);
                 throw e;
@@ -165,18 +169,21 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
         async update(id: string, w: AgentWrite): Promise<{ id: string } | { notFound: true } | AgentRefusal> {
             await gate();
             try {
-                const rows = await sql<{ id: string }[]>`
-                    update agent set
-                        slug = ${w.slug}, name = ${w.name}, description = ${w.description},
-                        prompt_template = ${w.promptTemplate}, params = ${sql.json(w.params as never)},
-                        workflow_id = ${w.workflowId}, param_map = ${paramMapOf(w)},
-                        repos = ${sql.array(w.repos)}, repo = ${w.repo}, base_branch = ${w.baseBranch},
-                        executor = ${w.executor}, skills = ${sql.array(w.skills)}, model = ${w.model},
-                        enabled = coalesce(${w.enabled ?? null}::boolean, enabled), updated_at = now()
-                    where org_id = ${orgId} and id = ${id}
-                    returning id
-                `;
-                return rows[0] ? { id: rows[0].id } : { notFound: true };
+                return await sql.begin(async (tx) => {
+                    const rows = await tx<{ id: string; bot_user_id: string | null }[]>`
+                        update agent set
+                            slug = ${w.slug}, name = ${w.name}, description = ${w.description},
+                            prompt_template = ${w.promptTemplate}, params = ${tx.json(w.params as never)},
+                            workflow_id = ${w.workflowId}, param_map = ${paramMapOf(w)},
+                            repos = ${tx.array(w.repos)}, repo = ${w.repo}, base_branch = ${w.baseBranch},
+                            executor = ${w.executor}, skills = ${tx.array(w.skills)}, model = ${w.model},
+                            enabled = coalesce(${w.enabled ?? null}::boolean, enabled), updated_at = now()
+                        where org_id = ${orgId} and id = ${id}
+                        returning id, bot_user_id
+                    `;
+                    if (rows[0]?.bot_user_id) await renameBot(tx, rows[0].bot_user_id, w.name);
+                    return rows[0] ? { id: rows[0].id } : { notFound: true as const };
+                });
             } catch (e) {
                 if (isSlugViolation(e)) return slugTaken(w.slug);
                 throw e;
@@ -219,10 +226,14 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
         async remove(id: string): Promise<'removed' | 'not_found' | 'in_use'> {
             await gate();
             try {
-                const rows = await sql<{ id: string }[]>`
-                    delete from agent where org_id = ${orgId} and id = ${id} returning id
-                `;
-                return rows.length > 0 ? 'removed' : 'not_found';
+                return await sql.begin(async (tx) => {
+                    const rows = await tx<{ id: string; bot_user_id: string | null }[]>`
+                        delete from agent where org_id = ${orgId} and id = ${id} returning id, bot_user_id
+                    `;
+                    if (!rows[0]) return 'not_found' as const;
+                    if (rows[0].bot_user_id) await removeBot(tx, rows[0].bot_user_id);
+                    return 'removed' as const;
+                });
             } catch (e) {
                 if (isInUse(e)) return 'in_use';
                 throw e;

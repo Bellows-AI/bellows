@@ -5,7 +5,9 @@ import { createMembershipStore } from '../src/auth/membership-store.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore, type AuthStore } from '../src/auth/store.js';
 import { insertBot } from '../src/db/agents/agent-bot.js';
+import { createAgentStore } from '../src/db/agents/agent-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { agentWrite, newAgent } from './fixtures-agents.js';
 import { useTestDb } from './harness.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -155,5 +157,64 @@ describe.skipIf(!enabled)('the agent bot identity', () => {
         await expect(store.blockMember(ORG_A, bot, human.user.id)).resolves.toBe('missing');
         const [row] = await sql<{ role: string }[]>`select role from org_membership where user_id = ${bot}`;
         expect(row?.role).toBe('agent');
+    });
+
+    it('creates the bot, its membership and the agent in one transaction', async () => {
+        const agents = createAgentStore({ sql, orgId: ORG_A });
+        const created = await agents.create(agentWrite({ slug: 'triage', name: 'Triage' }), null);
+        if ('refused' in created) throw new Error('create refused');
+        const view = await agents.get(created.id);
+        const bot = view!.botUserId!;
+        const [row] = await sql<{ kind: string; bot_org_id: string; display_name: string; github_user_id: string | null }[]>`
+            select kind, bot_org_id, display_name, github_user_id from app_user where id = ${bot}
+        `;
+        expect(row).toEqual({ kind: 'agent', bot_org_id: ORG_A, display_name: 'Triage', github_user_id: null });
+        const memberships = await sql<{ role: string }[]>`select role from org_membership where user_id = ${bot}`;
+        expect(memberships).toEqual([{ role: 'agent' }]);
+        await expect(agents.create(agentWrite({ slug: 'triage' }), null)).resolves.toMatchObject({
+            refused: true,
+            code: 'AGENT_SLUG_TAKEN',
+        });
+        const [count] = await sql<{ n: number }[]>`select count(*)::int as n from app_user where kind = 'agent'`;
+        expect(count!.n).toBe(1);
+    });
+
+    it('renames the bot with the agent', async () => {
+        const agent = await newAgent(sql, ORG_A, { name: 'Triage' });
+        await agent.store.update(agent.id, agentWrite({ slug: agent.view.slug, name: 'Review' }));
+        const [row] = await sql<{ display_name: string }[]>`
+            select display_name from app_user where id = ${agent.botUserId}
+        `;
+        expect(row!.display_name).toBe('Review');
+        expect((await agent.store.get(agent.id))!.botUserId).toBe(agent.botUserId);
+    });
+
+    it('removes the bot with an unreferenced agent and keeps it while a task references the agent', async () => {
+        const used = await newAgent(sql, ORG_A);
+        const spare = await newAgent(sql, ORG_A);
+        const jobId = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, agent_id, agent_snapshot)
+            values (${ORG_A}, ${jobId}, 'work', ${jobId}, ${used.id}, ${sql.json(used.snapshot as never)})
+        `;
+        await expect(used.store.remove(used.id)).resolves.toBe('in_use');
+        const alive = (bot: string) => sql<{ n: number }[]>`
+            select (select count(*) from app_user where id = ${bot})::int
+                 + (select count(*) from org_membership where user_id = ${bot})::int as n
+        `;
+        expect((await alive(used.botUserId))[0]!.n).toBe(2);
+        await expect(spare.store.remove(spare.id)).resolves.toBe('removed');
+        expect((await alive(spare.botUserId))[0]!.n).toBe(0);
+    });
+
+    it('deletes an organization that holds an agent and its bot', async () => {
+        await newAgent(sql, ORG_B);
+        await expect(sql`delete from organization where id = ${ORG_B}`).resolves.toBeDefined();
+        const [counts] = await sql<{ agents: number; bots: number; memberships: number }[]>`
+            select (select count(*) from agent where org_id = ${ORG_B})::int as agents,
+                   (select count(*) from app_user where bot_org_id = ${ORG_B})::int as bots,
+                   (select count(*) from org_membership where org_id = ${ORG_B})::int as memberships
+        `;
+        expect(counts).toEqual({ agents: 0, bots: 0, memberships: 0 });
     });
 });
