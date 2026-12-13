@@ -218,6 +218,7 @@ export function createWorkflowStore({ sql, orgId, ready }: { sql: Sql; orgId: st
     update(id: string, input: { name: string; definition: unknown }): Promise<UpdateResult>;
     listVisible(target: WorkflowTarget): Promise<WorkflowSummary[]>;
     get(id: string): Promise<WorkflowRecord | null>;
+    getOrgLevel(id: string): Promise<WorkflowRecord | null>;
     remove(id: string): Promise<boolean>;
     findByName(name: string, target: WorkflowTarget): Promise<WorkflowRecord | null>;
 } {
@@ -310,6 +311,16 @@ export function createWorkflowStore({ sql, orgId, ready }: { sql: Sql; orgId: st
             await gate();
             const rows = await sql<WorkflowRow[]>`
                 select * from workflow where org_id = ${orgId} and id = ${id}
+            `;
+            return rows[0] ? toRecord(rows[0]) : null;
+        },
+
+        async getOrgLevel(id) {
+            await gate();
+            // Organization level only (no user, no repo scope): the one scope a bot can always see.
+            const rows = await sql<WorkflowRow[]>`
+                select * from workflow
+                where org_id = ${orgId} and id = ${id} and user_id is null and repo_owner is null
             `;
             return rows[0] ? toRecord(rows[0]) : null;
         },

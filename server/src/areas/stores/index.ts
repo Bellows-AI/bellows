@@ -13,6 +13,7 @@ import { orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
 import { skillStores } from './skills.js';
 import { workflowStores } from './workflows.js';
+import { createAgentStore } from '../../db/agents/agent-store.js';
 
 /** Exactly these keys, each present (possibly undefined): a builder that drops a store fails to compile. */
 type Built<K extends keyof OrgRuntime> = { [Key in K]-?: OrgRuntime[Key] };
@@ -40,6 +41,7 @@ export function buildOrgStores(
     | 'prFollower'
     | 'batchMerger'
     | 'workflows'
+    | 'agents'
     | 'commerce'
 > {
     const { envVars } = envStores(ctx);
@@ -63,6 +65,7 @@ export function buildOrgStores(
         modelRequired,
         ...batchStores(ctx, { jobs, prs }),
         ...workflowStores(ctx),
+        agents: createAgentStore(ctx),
         ...commerceStores(ctx),
     };
 }

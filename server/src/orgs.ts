@@ -30,6 +30,7 @@ import type { RepoSkillReader } from './skill-catalog.js';
 import { trackedRepos } from './db/tracked-repos.js';
 import type { CommerceStore } from './db/commerce-store.js';
 import type { WorkflowStore } from './db/workflows/workflow-store.js';
+import type { AgentStore } from './db/agents/agent-store.js';
 import type { PrLifecycleStore } from './db/pr-lifecycle-store.js';
 import { createStatsService, type StatsService } from './stats-service.js';
 import { createPostgresTelemetryClient } from './telemetry/postgres-client.js';
@@ -62,6 +63,8 @@ export interface OrgRuntime {
     jobs?: JobStore | undefined;
     /** The workflow definitions (027) this org's tasks may walk; present with the other stores. */
     workflows?: WorkflowStore | undefined;
+    /** The saved agents (180) an outside event starts a task from; present with the other stores. */
+    agents?: AgentStore | undefined;
     /** The PR lifecycle (036): the thread's publication identity and its PR waits. */
     prs?: PrLifecycleStore | undefined;
     envVars?: EnvVarStore | undefined;
