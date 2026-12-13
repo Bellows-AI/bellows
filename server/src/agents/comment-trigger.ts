@@ -32,7 +32,7 @@ export const AGENT_TRIGGER_INTERVAL_MS = NOTIFICATION_INTERVAL_MS;
 const ITEM_TIMEOUT_MS = 30_000;
 const BATCH_SIZE = 25;
 const HTTP_UNAVAILABLE = 503;
-const GITHUB_COMMENT = 'github_comment' as const;
+/** The trigger kind and the invocation source share this spelling. */
 const SOURCE = 'github_comment' as const;
 
 /** The fields of an `issue_comment` delivery this path reads. */
@@ -182,7 +182,9 @@ async function refusedAsUnauthorized(
     if (permission.kind === 'absent') return done('denied');
     const rank = permissionRank(permission.permission);
     if (rank === null) return retry('malformed');
-    return rank < (permissionRank(minPermission) as number) ? done('denied') : null;
+    const minimum = permissionRank(minPermission);
+    if (minimum === null) return retry('malformed');
+    return rank < minimum ? done('denied') : null;
 }
 
 /** A pull request's head and base, or the outcome of a read that did not confirm them; an issue has neither. */
@@ -255,7 +257,7 @@ export async function processCommand(
 ): Promise<CommandOutcome> {
     try {
         const trigger = await deps.triggers.match({
-            kind: GITHUB_COMMENT,
+            kind: SOURCE,
             command: command.command,
             on: command.target,
             repo: command.repo,
@@ -336,7 +338,7 @@ export async function handleCommentEvent({
             labels: event.labels,
         };
         const matched = await deps.triggers.match({
-            kind: GITHUB_COMMENT,
+            kind: SOURCE,
             command: command.command,
             on: command.target,
             repo: command.repo,
