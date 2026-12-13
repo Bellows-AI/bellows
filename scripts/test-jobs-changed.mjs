@@ -75,6 +75,7 @@ export const RULES = [
     [/^scripts\/mcp-phase-client\.mjs$/, ['mcp'], 'the mcp phase client'],
     // The auth plugin, its worker, session and route-class checks and the auth store judge every request, the claim's included.
     [/^server\/src\/routes\/agent-invoke\.ts$/, FULL, 'registers the agent-token routes at boot'],
+    [/^server\/src\/agents\/comment-trigger\.ts$/, FULL, 'starts the agent-trigger-retry loop at boot'],
     [/^server\/src\/auth\/(plugin|request-limits|session|store|worker-auth|driver-credentials|access-token|agent-token-routes|agent-token-auth|agent-token-store|membership-guard|membership-store|membership|admin-promotion|member-removal|org-key|setup-store)\.ts$/, FULL, 'authentication every request passes'],
     [/^server\/src\/auth\/github\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
     [/^server\/src\/auth\/driver-credential-(cli|command)\.ts$/, NONE, 'the driver credential command line, not called by any jobs phase'],

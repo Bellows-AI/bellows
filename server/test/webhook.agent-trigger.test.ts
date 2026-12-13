@@ -9,6 +9,7 @@ import { staticRepoSource } from '../src/github/repo-source.js';
 import type { CommentTriggerGitHub, PermissionRead, PullRead } from '../src/github/trigger-client.js';
 import { NOTIFICATION_INTERVAL_MS } from '../src/notifications/delivery-loop.js';
 import type { OrgRegistry } from '../src/orgs.js';
+import type { Track } from '../src/shutdown.js';
 import { INVOKE_CHECKS } from '../src/routes/agent-invoke.js';
 import { agentViewOf, stubInvokeAgents, stubInvokeJobs } from './helpers-agent-invoke.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -200,7 +201,7 @@ async function build(w: ReturnType<typeof world>) {
     app = await buildAuthApp({ config: w.config, orgs: w.registry, auth: memoryAuthStore() });
 }
 
-const deliver = async (body: string, deliveryId = randomUUID()) => {
+const deliver = async (body: string, deliveryId: string = randomUUID()) => {
     const response = await app!.inject({
         method: 'POST',
         url: '/api/github/webhook',
@@ -435,7 +436,7 @@ describe('the @bellows comment trigger', () => {
             migrated = resolve;
         });
         const metrics = { timedPass: async <T>(_loop: string, fn: () => Promise<T>) => fn() };
-        const track = vi.fn((start: () => () => Promise<void>) => void start());
+        const track = vi.fn<Track>((start) => void start());
         startAgentTriggerRetry({
             orgs: w.registry as unknown as OrgRegistry,
             checks: INVOKE_CHECKS,

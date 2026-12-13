@@ -194,7 +194,7 @@ describe.skipIf(!enabled)('the comment trigger flow', () => {
         await sql`
             update agent_trigger_pending
             set created_at = now() - interval '6 hours 1 second', next_attempt_at = null
-            where org_id = ${ORGS[2]} and comment_id = ${id}
+            where org_id = ${ORGS[2] as string} and comment_id = ${id}
         `;
         clock.t = Date.now();
         await a.passOf()();
