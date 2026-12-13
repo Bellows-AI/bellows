@@ -98,6 +98,29 @@ export function isNoVerdict(error: BoardError): boolean {
     return RETRYABLE_STATUSES.includes(error.status) || error.status >= HTTP_SERVER_ERROR;
 }
 
+/** The pause after a poll that ended with no verdict from the board, before the wait asks again. */
+export const WAIT_NO_VERDICT_PAUSE_MS = 2_000;
+
+/**
+ * A poll that ended with no verdict from the board: a proxy's page or a dropped connection says
+ * nothing about the task, so the wait keeps asking within its budget — pausing `WAIT_NO_VERDICT_PAUSE_MS`
+ * (capped by what is left) between such polls. A coded refusal, a malformed answer or an interrupt
+ * ends the wait at once; so does an interrupt that lands during the pause.
+ */
+export async function recoverNoVerdict(
+    error: unknown,
+    deadline: number,
+    now: () => number,
+    sleep: BoardClock['sleep'],
+    signal: AbortSignal | undefined
+): Promise<BoardError> {
+    if (!(error instanceof BoardError) || !isNoVerdict(error) || signal?.aborted) throw error;
+    const pauseMs = Math.min(WAIT_NO_VERDICT_PAUSE_MS, deadline - now());
+    if (pauseMs > 0) await sleep(pauseMs, signal);
+    if (signal?.aborted) throw error;
+    return error;
+}
+
 /** The statuses whose `Retry-After` hint is honored. */
 const HINTED_STATUSES: readonly number[] = [HTTP_TOO_MANY_REQUESTS, HTTP_SERVICE_UNAVAILABLE];
 
