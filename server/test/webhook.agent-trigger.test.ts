@@ -2,7 +2,13 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { AgentTriggerView } from '@factory-ai/core/contract';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { handleCommentEvent, routeLinkedFollowUp, type CommentPayload } from '../src/agents/comment-trigger.js';
+import {
+    commentTriggerDepsOf,
+    handleCommentEvent,
+    parseCommentEvent,
+    routeLinkedFollowUp,
+    type CommentPayload,
+} from '../src/agents/comment-trigger.js';
 import type { AgentInvokeResult } from '../src/db/agents/agent-invoke.js';
 import type { AgentTriggerStore, CommentCommand, CommandSettle } from '../src/db/agents/agent-trigger-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
@@ -72,6 +78,12 @@ const commentPayload = ({
 });
 const commentDelivery = (input: CommenterInput) => JSON.stringify(commentPayload(input));
 
+/** No agent link on any thread: every comment is the new-invocation path's. */
+const noThreads = {
+    openAgentLinks: async () => [],
+    followUpAgent: async () => ({ kind: 'not_linked' as const }),
+};
+
 const param = (name: string, untrusted: boolean) => ({ name, type: 'string' as const, required: false, untrusted });
 const EXTERNAL = ['title', 'body', 'labels', 'comment'];
 const PLAIN = ['pr', 'issue', 'head', 'base', 'author'];
@@ -138,6 +150,9 @@ function memoryTriggers(agentId: string, over: Partial<AgentTriggerView> = {}) {
             if (result.kind === 'done') stub.pending = stub.pending.filter((p) => p.id !== id);
             return true;
         },
+        async list() {
+            return [];
+        },
         async lease() {
             return null;
         },
@@ -181,7 +196,7 @@ function world(parts: Parts = {}) {
     const agent = parts.agent ?? agentOf();
     const triggers = memoryTriggers(agent.id, parts.trigger);
     const github = githubDouble();
-    const jobs = parts.jobs ?? stubInvokeJobs();
+    const jobs = parts.jobs ?? { ...stubInvokeJobs(), ...noThreads };
     const prs = memoryPrLifecycleStore();
     const config = testConfig({ auth: githubAuth(), webhookSecret: SECRET });
     const registry = staticRegistry({
@@ -394,7 +409,11 @@ describe('the @bellows comment trigger', () => {
             { kind: 'refused', status: 409, code: 'AGENT_DISABLED', message: 'disabled' },
             { kind: 'created', invocationId: randomUUID(), taskId: randomUUID() },
         ];
-        const jobs = { ...stubInvokeJobs(), invokeAgent: async () => answers.shift() as AgentInvokeResult };
+        const jobs = {
+            ...stubInvokeJobs(),
+            ...noThreads,
+            invokeAgent: async () => answers.shift() as AgentInvokeResult,
+        };
         const w = world({ jobs: jobs as unknown as ReturnType<typeof stubInvokeJobs> });
         await build(w);
         for (const commentId of [1, 2, 3]) {
@@ -428,14 +447,13 @@ describe('the @bellows comment trigger', () => {
         expect(w.jobs.invoked).toHaveLength(1);
     });
 
-    it('the shipped linked follow-up hook declines every comment', async () => {
+    it('the linked follow-up hook declines a comment on a thread with no open link', async () => {
         const w = world();
-        const request = {
-            deps: {} as never,
-            event: { installation: ORG, repo: 'acme/web', number: PR } as never,
-        };
-        expect(w.agent.slug).toBe('triage');
-        expect(await routeLinkedFollowUp(request)).toEqual({ kind: 'not_linked' });
+        const deps = commentTriggerDepsOf(await w.registry.for(ORG), INVOKE_CHECKS);
+        const event = parseCommentEvent(commentPayload({ target: 'pr', body: '@bellows triage go' }) as CommentPayload);
+        expect(deps).not.toBeNull();
+        expect(event).not.toBeNull();
+        expect(await routeLinkedFollowUp({ deps: deps!, event: event! })).toEqual({ kind: 'not_linked' });
     });
 
     it('starts the retry loop only after the migrations', async () => {

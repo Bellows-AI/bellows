@@ -1,21 +1,30 @@
 import {
     isBotAuthor,
     parseAgentComment,
-    permissionRank,
+    parseAgentFollowUp,
     untrustedInputGaps,
     type AgentView,
 } from '@factory-ai/core/contract';
-import type { AgentStore } from '../db/agents/agent-store.js';
-import type { AgentTriggerStore, CommentCommand, PendingCommand } from '../db/agents/agent-trigger-store.js';
+import type { CommentCommand, PendingCommand } from '../db/agents/agent-trigger-store.js';
 import { PlanLimitError } from '../db/plan-limits.js';
 import { OrgInactiveError } from '../db/org-status.js';
-import type { CommentTriggerGitHub } from '../github/trigger-client.js';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';
 import { LEASE_MS, NOTIFICATION_INTERVAL_MS, PASS_BUDGET_MS } from '../notifications/delivery-loop.js';
 import type { OrgRegistry, OrgRuntime } from '../orgs.js';
 import type { ServerMetrics } from '../metrics.js';
 import type { Track } from '../shutdown.js';
+import {
+    PENDING_MAX_AGE_MS,
+    SOURCE,
+    done,
+    refusedAsUnauthorized,
+    retry,
+    warnRefused,
+    type CommandOutcome,
+    type CommentTriggerDeps,
+} from './comment-outcome.js';
+import { finishBusyReply, planFollowUp, processFollowUp } from './follow-up.js';
 import { invokeAgent, invokeDepsOf, type InvokeChecks, type InvokeDeps } from './invoke-agent.js';
 
 /**
@@ -24,16 +33,12 @@ import { invokeAgent, invokeDepsOf, type InvokeChecks, type InvokeDeps } from '.
  * GitHub cannot confirm stays in `agent_trigger_pending` and the loop `agent-trigger-retry` finishes it.
  */
 
-/** A command older than this is dropped instead of run: a task must not start on yesterday's comment. */
-export const PENDING_MAX_AGE_MS = 21_600_000;
 /** The webhook's own attempt; GitHub's delivery timeout is 10 s. */
 export const INLINE_BUDGET_MS = 8_000;
 export const AGENT_TRIGGER_INTERVAL_MS = NOTIFICATION_INTERVAL_MS;
 const ITEM_TIMEOUT_MS = 30_000;
 const BATCH_SIZE = 25;
 const HTTP_UNAVAILABLE = 503;
-/** The trigger kind and the invocation source share this spelling. */
-const SOURCE = 'github_comment' as const;
 
 /** The fields of an `issue_comment` delivery this path reads. */
 export interface CommentPayload {
@@ -109,50 +114,78 @@ export function parseCommentEvent(payload: CommentPayload): CommentEvent | null 
     };
 }
 
-export interface CommentTriggerDeps {
-    triggers: AgentTriggerStore;
-    agents: Pick<AgentStore, 'get'>;
-    github: CommentTriggerGitHub;
-    invoke: InvokeDeps | null;
-}
-
 /** The deps of an org's runtime; null when the board lacks the agents, triggers, GitHub client or job store. */
 export function commentTriggerDepsOf(
     rt:
-        | Pick<OrgRuntime, 'agents' | 'agentTriggers' | 'agentTriggerGitHub' | 'jobs' | 'workflows' | 'repos'>
+        | Pick<
+              OrgRuntime,
+              'agents' | 'agentTriggers' | 'agentTriggerGitHub' | 'agentReplyComments' | 'jobs' | 'workflows' | 'repos'
+          >
         | null
         | undefined,
     checks: InvokeChecks
 ): CommentTriggerDeps | null {
     const invoke = invokeDepsOf(rt ?? null, checks);
     if (!rt?.agents || !rt.agentTriggers || !rt.agentTriggerGitHub || invoke === null) return null;
-    return { triggers: rt.agentTriggers, agents: rt.agents, github: rt.agentTriggerGitHub, invoke };
+    return {
+        triggers: rt.agentTriggers,
+        agents: rt.agents,
+        github: rt.agentTriggerGitHub,
+        invoke,
+        threads: rt.jobs ?? null,
+        comments: rt.agentReplyComments ?? null,
+    };
 }
 
 /**
- * The linked-follow-up slice REPLACES THE BODY OF THIS FUNCTION. It runs after the bot check and before the command is parsed or a
+ * The linked-follow-up hook (docs/agent-follow-ups.md). It runs after the bot check and before the command is parsed or a
  * trigger matched: a comment on a thread that already has an open agent link is a follow-up, not a new invocation.
- * `handled` stops the comment here. The shipped body declines every comment.
+ * `handled` stops the comment here; `not_linked` leaves it to the new-invocation path.
  */
 export interface LinkedFollowUpRequest {
     deps: CommentTriggerDeps;
     event: CommentEvent;
+    inlineBudgetMs?: number;
 }
 export type LinkedFollowUpOutcome = { kind: 'not_linked' } | { kind: 'handled' };
-export async function routeLinkedFollowUp(_request: LinkedFollowUpRequest): Promise<LinkedFollowUpOutcome> {
-    return { kind: 'not_linked' };
+export async function routeLinkedFollowUp({
+    deps,
+    event,
+    inlineBudgetMs = INLINE_BUDGET_MS,
+}: LinkedFollowUpRequest): Promise<LinkedFollowUpOutcome> {
+    if (deps.threads === null) return { kind: 'not_linked' };
+    const parsed = parseAgentFollowUp(event.body);
+    if (parsed === null) return { kind: 'not_linked' };
+    const plan = await planFollowUp(deps, deps.threads, {
+        repo: event.repo,
+        number: event.number,
+        target: event.target,
+        word: parsed.word,
+        rest: parsed.rest,
+        text: parsed.text,
+    });
+    if (plan.kind === 'none') return { kind: 'not_linked' };
+    if (plan.kind === 'silent') return { kind: 'handled' };
+    // The same claim, attempt and settle as a new command: the pending row keeps an unconfirmed read for the loop.
+    await attemptClaimed(
+        deps,
+        {
+            repo: event.repo,
+            number: event.number,
+            target: event.target,
+            commentId: event.commentId,
+            commentUrl: event.commentUrl,
+            command: plan.viaWord ? (parsed.word as string) : '',
+            rest: plan.text,
+            author: { login: event.author.login, id: event.author.id },
+            title: event.title,
+            body: event.issueBody,
+            labels: event.labels,
+        },
+        inlineBudgetMs
+    );
+    return { kind: 'handled' };
 }
-
-export type CommandOutcome =
-    | { kind: 'done'; reason: string }
-    | { kind: 'retry'; reason: string; retryAfterMs: number | null };
-
-const done = (reason: string): CommandOutcome => ({ kind: 'done', reason });
-const retry = (reason: string, retryAfterMs: number | null = null): CommandOutcome => ({
-    kind: 'retry',
-    reason,
-    retryAfterMs,
-});
 
 /** The input of R7/R8: strings only, keys per target kind. */
 export function commentInput(
@@ -165,27 +198,7 @@ export function commentInput(
         : { issue: String(command.number), ...common, labels: command.labels.join(',') };
 }
 
-const warnRefused = (agent: AgentView, code: string) =>
-    logger('agent-triggers').warn({ agentId: agent.id, code }, 'agent command refused');
-
 type Pull = { head: string; base: string };
-
-/** Null when the commenter may start the agent; otherwise the outcome that ends or reschedules the command. */
-async function refusedAsUnauthorized(
-    deps: CommentTriggerDeps,
-    minPermission: string,
-    command: CommentCommand,
-    signal: AbortSignal | undefined
-): Promise<CommandOutcome | null> {
-    const permission = await deps.github.permissionOf(command.repo, command.author.login, signal);
-    if (permission.kind === 'unconfirmed') return retry(permission.reason, permission.retryAfterMs);
-    if (permission.kind === 'absent') return done('denied');
-    const rank = permissionRank(permission.permission);
-    if (rank === null) return retry('malformed');
-    const minimum = permissionRank(minPermission);
-    if (minimum === null) return retry('malformed');
-    return rank < minimum ? done('denied') : null;
-}
 
 /** A pull request's head and base, or the outcome of a read that did not confirm them; an issue has neither. */
 async function pullOf(
@@ -253,9 +266,10 @@ async function start({
 export async function processCommand(
     deps: CommentTriggerDeps,
     command: CommentCommand,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    previous: string | null = null
 ): Promise<CommandOutcome> {
-    const attempt = attemptCommand(deps, command, signal);
+    const attempt = attemptCommand(deps, command, signal, previous);
     return signal ? withinBudget(attempt, signal) : attempt;
 }
 
@@ -278,9 +292,14 @@ function withinBudget(attempt: Promise<CommandOutcome>, signal: AbortSignal): Pr
 async function attemptCommand(
     deps: CommentTriggerDeps,
     command: CommentCommand,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    previous: string | null
 ): Promise<CommandOutcome> {
     try {
+        const finished = await finishBusyReply(deps, command, previous, signal);
+        if (finished !== null) return finished;
+        const followed = await processFollowUp(deps, command, signal);
+        if (followed !== null) return followed;
         const trigger = await deps.triggers.match({
             kind: SOURCE,
             command: command.command,
@@ -326,6 +345,19 @@ async function finish(
     );
 }
 
+/** Claims the comment id, makes one bounded attempt and settles it; a comment already claimed is left to its claimant. */
+async function attemptClaimed(
+    deps: CommentTriggerDeps,
+    command: CommentCommand,
+    inlineBudgetMs: number
+): Promise<void> {
+    const claim = await deps.triggers.enqueue(command, LEASE_MS);
+    if (claim === null) return;
+    const outcome = await processCommand(deps, command, AbortSignal.timeout(inlineBudgetMs));
+    // An exhausted budget leaves the claim unsettled: its lease lapses and the retry loop takes the command.
+    if (!(outcome.kind === 'retry' && outcome.reason === BUDGET_EXCEEDED)) await finish(deps, claim, outcome);
+}
+
 /**
  * The webhook entry: bots out, the linked-follow-up hook, the grammar, a matching trigger, the claim of the comment
  * id and one bounded attempt. Never throws; the caller's answer and the PR-wait folding do not depend on it.
@@ -348,7 +380,7 @@ export async function handleCommentEvent({
         if (event === null || isBotAuthor(event.author.login, event.author.type)) return;
         const deps = commentTriggerDepsOf(await orgs.for(event.installation), checks);
         if (deps === null) return;
-        if ((await followUp({ deps, event })).kind === 'handled') return;
+        if ((await followUp({ deps, event, inlineBudgetMs })).kind === 'handled') return;
         const parsed = parseAgentComment(event.body);
         if (parsed === null) return;
         const command: CommentCommand = {
@@ -371,11 +403,7 @@ export async function handleCommentEvent({
             repo: command.repo,
         });
         if (matched === null) return;
-        const claim = await deps.triggers.enqueue(command, LEASE_MS);
-        if (claim === null) return;
-        const outcome = await processCommand(deps, command, AbortSignal.timeout(inlineBudgetMs));
-        // An exhausted budget leaves the claim unsettled: its lease lapses and the retry loop takes the command.
-        if (!(outcome.kind === 'retry' && outcome.reason === BUDGET_EXCEEDED)) await finish(deps, claim, outcome);
+        await attemptClaimed(deps, command, inlineBudgetMs);
     } catch (e) {
         logger('agent-triggers').warn({ err: e }, 'comment trigger failed');
     }
@@ -399,7 +427,7 @@ async function runItem(deps: CommentTriggerDeps, token: string, item: PendingCom
         return;
     }
     const signal = AbortSignal.timeout(Math.max(1, Math.min(clock.itemTimeoutMs, clock.deadlineAt - clock.now())));
-    await finish(deps, claim, await processCommand(deps, item.command, signal));
+    await finish(deps, claim, await processCommand(deps, item.command, signal, item.lastError));
 }
 
 /** Leases and runs one organization's due commands until none is due or the pass budget is spent. */
