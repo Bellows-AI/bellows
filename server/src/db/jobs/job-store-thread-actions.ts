@@ -127,7 +127,8 @@ export async function insertJobInTx(
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
-                execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds
+                execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
+                agent_id, agent_snapshot
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -141,7 +142,9 @@ export async function insertJobInTx(
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy, target })}
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy, target })},
+                   ${target.agent?.id ?? null}::uuid,
+                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
             from (select gen_random_uuid() as x) s
             returning id
         `;
@@ -324,7 +327,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode
+                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -358,12 +361,13 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
                    coalesce(primary_session.session_id, parent.session_id),
-                   parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb
+                   parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
+                   parent.agent_id, parent.agent_snapshot
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -462,7 +466,7 @@ export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promi
                 for update
             ),
             head as (
-                select command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode,
+                select command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
                        skill_pin, skill_hidden
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
@@ -470,10 +474,10 @@ export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promi
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
-                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden
+                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id

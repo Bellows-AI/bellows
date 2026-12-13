@@ -152,3 +152,31 @@ export type {
     GateSelection,
 } from '../gate-result.js';
 export { describeGateResult, parseGateResult } from '../gate-result.js';
+export {
+    AGENT_DESCRIPTION_LIMIT,
+    AGENT_ENUM_MAX_VALUES,
+    AGENT_ENUM_VALUE_LIMIT,
+    AGENT_INVOCATION_SOURCES,
+    AGENT_MAX_PARAMS,
+    AGENT_MAX_REPOS,
+    AGENT_NAME_LIMIT,
+    AGENT_PARAM_DEFAULT_LENGTH,
+    AGENT_PARAM_DESCRIPTION_LIMIT,
+    AGENT_PARAM_MAP_VALUE_LIMIT,
+    AGENT_PARAM_MAX_LENGTH,
+    AGENT_PARAM_NAME,
+    AGENT_PARAM_PATTERN_LIMIT,
+    AGENT_PARAM_TYPES,
+    AGENT_PROMPT_LIMIT,
+    AGENT_SLUG,
+} from '../agents.js';
+export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
+export {
+    AGENT_INPUT_MAX_KEYS,
+    AGENT_TRUNCATION_MARKER,
+    checkAgentInput,
+    renderAgentParamMap,
+    renderAgentPrompt,
+    untrustedFenceOf,
+} from '../agents.js';
+export type { AgentInputCheck, AgentInputValue, RenderedAgentPrompt } from '../agents.js';

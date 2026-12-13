@@ -424,6 +424,18 @@
 │           /content (HEAD)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()","sandbox()","headRouteOnSendHandler()"]
+├── /api/agents (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/agents (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET, PUT, PATCH, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

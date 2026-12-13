@@ -10,6 +10,7 @@ import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { ExecutorScope } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
+import type { AgentSnapshot } from '../agents/agent-store.js';
 
 /** The job and thread transitions the board writes: create, follow up, retry, edit, done, stop, remove, waits, reopen, and the worker-initiated suspend and interrupt. */
 export interface JobActionStore {
@@ -38,6 +39,8 @@ export interface JobActionStore {
              * refuses anything outside the pair, and the store stamps the resolved value.
              */
             executorScope?: ExecutorScope;
+            /** The saved agent this task runs as (180): written with its frozen snapshot on the root, copied by follow-up, retry and workflow successor. */
+            agent?: { id: string; snapshot: AgentSnapshot } | undefined;
             /** The model chosen for the task, over the profile's `config.model`. Absent is none. */
             agentModel?: string | null;
             /**

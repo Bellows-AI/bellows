@@ -32,6 +32,22 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(roleOf('GET', '/api/no-such-route')).toBeUndefined();
     });
 
+    it('agent reads are member reads and agent writes are admin writes', () => {
+        for (const pattern of ['/api/agents', '/api/agents/:id']) {
+            expect(classOf('GET', pattern)).toBe('read');
+            expect(roleOf('GET', pattern)).toBe('member');
+        }
+        for (const [method, pattern] of [
+            ['POST', '/api/agents'],
+            ['PUT', '/api/agents/:id'],
+            ['PATCH', '/api/agents/:id'],
+            ['DELETE', '/api/agents/:id'],
+        ] as const) {
+            expect(classOf(method, pattern)).toBe('write');
+            expect(roleOf(method, pattern)).toBe('admin');
+        }
+    });
+
     // The whole admin surface, pinned: a state-changing org route reachable by a plain member is the class this
     // guards against, so a new org-wide write must be added here on purpose, never by default.
     it('admin is exactly the org-wide administration: tokens, org env, members, executors, skills, subscriptions', () => {
@@ -40,6 +56,10 @@ describe('the route classes (what a scoped caller may do)', () => {
         );
         expect(admin.sort()).toEqual(
             [
+                'DELETE /api/agents/:id',
+                'PATCH /api/agents/:id',
+                'POST /api/agents',
+                'PUT /api/agents/:id',
                 'DELETE /api/org/executors/:id',
                 'DELETE /api/org/executors/default',
                 'DELETE /api/org/notification-subscriptions/:id',

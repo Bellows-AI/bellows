@@ -1,0 +1,24 @@
+---
+title: "Agents"
+description: "Save a reusable agent configuration for your team."
+---
+
+<Note>
+Agents are a preview. Today you can save and read agent configurations through `GET/POST/PUT/PATCH/DELETE /api/agents`: administrators write, members read. `PATCH` enables or disables an agent, and an agent that tasks reference is disabled instead of deleted.
+</Note>
+
+An agent saves the configuration of a task so your team can start it again without retyping it. An agent has these fields:
+
+- **Slug**: the short, unique identifier of the agent in your organization.
+- **Name** and **description**.
+- **Prompt template**: the task prompt, with `{{param.name}}` placeholders filled from the agent's parameters.
+- **Parameters**: the values a caller supplies. Flag a parameter `untrusted` when it carries external text, such as an issue body or a comment.
+- **Workflow** (optional): an organization workflow, with a parameter map that fills its parameters.
+- **Repositories** and the **default repository**.
+- **Base branch**.
+- **Executor**.
+- **Skills**.
+- **Model**.
+- **Enabled**: whether the agent can be started.
+
+Triggers that start an agent (the API, a GitHub Action, comments) arrive in later releases.
