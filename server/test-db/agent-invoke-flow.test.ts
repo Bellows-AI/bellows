@@ -9,6 +9,9 @@ import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js'
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js';
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
+import { checkParamMap } from '../src/routes/agent-input.js';
+import { checkReposVisible } from '../src/routes/helpers.js';
+import { buildWorkflowSelection } from '../src/routes/jobs/job-field-validation.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { agentWrite } from './fixtures-agents.js';
 import { useTestDb } from './harness.js';
@@ -27,6 +30,7 @@ let tracked = [WEB, API];
 let readError: string | null = null;
 
 const deps = () => ({
+    checks: { checkParamMap, checkReposVisible, buildWorkflowSelection },
     jobs: jobStoreOf({ sql: db.sql, orgId: ORG }),
     workflows: createWorkflowStore({ sql: db.sql, orgId: ORG }),
     repos: { detail: async () => ({ repos: tracked, error: readError }), invalidate: () => undefined } as never,

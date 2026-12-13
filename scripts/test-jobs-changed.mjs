@@ -120,7 +120,7 @@ export const RULES = [
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
     [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
-    [/^server\/src\/(db\/agents\/|routes\/agents?(-input|-connections|-tokens)?\.ts$)/, NONE, 'saved agents, their delegated connections and their tokens: no jobs phase creates, invokes, delegates to or mints a token for one; pinned by server/test/routes.agents.test.ts, server/test-db/agent-store.test.ts and server/test-db/agent-bot.test.ts'],
+    [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-invoke|-invoke-input)?\.ts$)/, NONE, 'saved agents, their delegated connections, their tokens and the invoke funnel: no jobs phase creates, invokes, delegates to or mints a token for one; pinned by server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------

@@ -7,6 +7,7 @@ import {
     renderAgentParamMap,
     renderAgentPrompt,
     type AgentInputValue,
+    type AgentParam,
     type AgentInvocationSource,
     type AgentView,
 } from '@factory-ai/core/contract';
@@ -18,13 +19,36 @@ import type {
     AgentLinkInput,
 } from '../db/agents/agent-invoke.js';
 import { snapshotOf } from '../db/agents/agent-store.js';
+import type { WorkflowDefinition } from '../db/workflows/workflow-schema.js';
 import type { WorkflowStore } from '../db/workflows/workflow-store.js';
 import type { OrgRuntime } from '../orgs.js';
-import { checkParamMap } from '../routes/agent-input.js';
-import { checkReposVisible } from '../routes/helpers.js';
-import { buildWorkflowSelection } from '../routes/jobs/job-field-validation.js';
+
+/**
+ * The validators the HTTP layer owns (`routes/`), passed in so this module imports nothing from it: the route and any
+ * internal caller hand over the same three functions.
+ */
+export interface InvokeChecks {
+    checkParamMap(
+        raw: unknown,
+        workflowParams: readonly string[] | null,
+        params: readonly AgentParam[]
+    ): { ok: true; value: Record<string, string> | null } | { ok: false };
+    checkReposVisible(
+        repos: NonNullable<OrgRuntime['repos']>,
+        selection: readonly { owner: string; name: string }[],
+        opts: { subject: string }
+    ): Promise<{ ok: true } | { ok: false; status?: number; code: string; message: string }>;
+    buildWorkflowSelection(
+        found: { id: string; name: string; definition: WorkflowDefinition },
+        workflowParams: unknown,
+        command: string
+    ):
+        | { ok: true; value: NonNullable<AgentInvokeInput['workflow']>; command: string }
+        | { ok: false; code: string; message: string };
+}
 
 export interface InvokeDeps {
+    checks: InvokeChecks;
     jobs: AgentInvokeStore;
     workflows: Pick<WorkflowStore, 'getOrgLevel'> | null;
     /** The org's tracked repositories (the installation's list); null skips the reply reachability check. */
@@ -56,8 +80,11 @@ export type Prepared =
     | { kind: 'done'; result: AgentInvokeResult };
 
 /** The deps of an org's runtime; null when the board has no job store. */
-export function invokeDepsOf(rt: Pick<OrgRuntime, 'jobs' | 'workflows' | 'repos'> | null): InvokeDeps | null {
-    return rt?.jobs ? { jobs: rt.jobs, workflows: rt.workflows ?? null, repos: rt.repos ?? null } : null;
+export function invokeDepsOf(
+    rt: Pick<OrgRuntime, 'jobs' | 'workflows' | 'repos'> | null,
+    checks: InvokeChecks
+): InvokeDeps | null {
+    return rt?.jobs ? { jobs: rt.jobs, workflows: rt.workflows ?? null, repos: rt.repos ?? null, checks } : null;
 }
 
 export function canonicalJson(value: unknown): string {
@@ -150,7 +177,8 @@ async function replyTargetOf(
     }
     if (deps.repos) {
         const [owner, name] = allowed.split('/') as [string, string];
-        const check = () => checkReposVisible(deps.repos!, [{ owner, name }], { subject: 'the reply repository' });
+        const check = () =>
+            deps.checks.checkReposVisible(deps.repos!, [{ owner, name }], { subject: 'the reply repository' });
         let visible = await check();
         // A read that failed is retried once on a fresh list; only a confirmed absence is a verdict.
         if (!visible.ok && visible.status === undefined) {
@@ -190,7 +218,7 @@ async function workflowOf(
             'The agent workflow no longer exists at organization level'
         );
     }
-    const map = checkParamMap(
+    const map = deps.checks.checkParamMap(
         agent.paramMap,
         record.definition.params.map((p) => p.name),
         agent.params
@@ -202,7 +230,7 @@ async function workflowOf(
             'The agent parameter map no longer fits its workflow'
         );
     }
-    const selection = buildWorkflowSelection(
+    const selection = deps.checks.buildWorkflowSelection(
         record,
         renderAgentParamMap(map.value, agent.params, rendered.values),
         rendered.prompt

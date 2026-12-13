@@ -48,6 +48,15 @@ describe('the route classes (what a scoped caller may do)', () => {
         }
     });
 
+    it('agent invoke is a member write and invocation reads are member reads', () => {
+        expect(classOf('POST', '/api/agents/:id/invoke')).toBe('write');
+        expect(roleOf('POST', '/api/agents/:id/invoke')).toBe('member');
+        for (const pattern of ['/api/agents/:id/invocations', '/api/agents/:id/invocations/:invocationId']) {
+            expect(classOf('GET', pattern)).toBe('read');
+            expect(roleOf('GET', pattern)).toBe('member');
+        }
+    });
+
     it('agent token routes are admin credential routes', () => {
         for (const [method, pattern] of [
             ['GET', '/api/agents/:id/tokens'],
