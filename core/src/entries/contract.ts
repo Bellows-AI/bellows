@@ -183,3 +183,25 @@ export {
 export type { AgentInputCheck, AgentInputValue, RenderedAgentPrompt } from '../agents.js';
 export { AGENT_DEDUPE_KEY_LIMIT } from '../agents.js';
 export type { AgentInvocationReplyView, AgentInvocationView, AgentInvokeAccepted } from '../agents.js';
+export {
+    AGENT_COMMENT_EXTERNAL_KEYS,
+    AGENT_COMMENT_MENTION,
+    AGENT_TRIGGER_ACTIVE_KINDS,
+    AGENT_TRIGGER_COMMAND,
+    AGENT_TRIGGER_KINDS,
+    AGENT_TRIGGER_MAX_REPOS,
+    AGENT_TRIGGER_PERMISSIONS,
+    AGENT_TRIGGER_TARGETS,
+    isBotAuthor,
+    parseAgentComment,
+    permissionRank,
+    untrustedInputGaps,
+} from '../agent-trigger.js';
+export type {
+    AgentComment,
+    AgentTriggerKind,
+    AgentTriggerPermission,
+    AgentTriggerTarget,
+    AgentTriggerView,
+    AgentTriggerWrite,
+} from '../agent-trigger.js';
