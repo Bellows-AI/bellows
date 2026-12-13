@@ -29,6 +29,7 @@ import { admissionOccupancy } from './db/jobs/job-store-admission.js';
 import { createServerMetrics, type ServerMetrics } from './metrics.js';
 import { createOrgRegistry, type OrgRegistry } from './orgs.js';
 import type { GithubMint, GithubRevoke } from './routes/github-credential.js';
+import { INVOKE_CHECKS } from './routes/agent-invoke.js';
 import { migrate } from './db/migrate.js';
 import { recheckAccounts, startAccountRecheck } from './integrations/account-recheck.js';
 import {
@@ -50,6 +51,7 @@ import { startOrgPurge } from './db/org-purge.js';
 import { startOrgRetention } from './db/org-retention.js';
 import { startCommerceDelivery } from './commerce/commerce-loop.js';
 import { startAgentReplyDelivery } from './agent-replies/delivery-loop.js';
+import { startAgentTriggerRetry } from './agents/comment-trigger.js';
 import { startNotificationDelivery } from './notifications/delivery-loop.js';
 import { productionConnectors } from './notifications/registry.js';
 import { createSecretStore, loadSecretBackend } from './secrets/secret-backend.js';
@@ -87,6 +89,7 @@ function startDeliveries({
         track,
     });
     startAgentReplyDelivery({ publicUrl: config.integrations.callbackOrigin, orgs, metrics, ready, track });
+    startAgentTriggerRetry({ orgs, checks: INVOKE_CHECKS, metrics, ready, track });
 }
 
 /**
