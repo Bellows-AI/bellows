@@ -40,7 +40,7 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^\.\/commerce\/commerce-loop\.js$/,
         /^\.\/db\/(pool|migrate|org-purge|org-retention|executor-provider-migration)\.js$/,
         /^\.\/db\/jobs\/job-store-admission\.js$/,
-        /^\.\/github\/app-token\.js$/,
+        /^\.\/github\/(app-token|git-identity)\.js$/,
         /^\.\/integrations\//,
         /^\.\/notifications\/(delivery-loop|registry)\.js$/,
         /^\.\/provider-keys\/verify\.js$/,
