@@ -50,7 +50,7 @@ interface WorkflowRow {
 interface AgentStore {
     agents: AgentView[];
     listStatus?: number;
-    refuse?: { status: number; body: unknown };
+    refuse?: { status: number; body: unknown } | undefined;
     /** What `GET /api/workflows` lists; `workflowsDown` answers 503 instead. */
     workflows?: WorkflowRow[];
     workflowsDown?: boolean;
