@@ -75,6 +75,7 @@ commit message needs a force-push to fix.
 | `driver/src/gates/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
 | `core/src/batch-plan.ts`, `059_batches.sql`, `db/batches/*`, `routes/batches/*` | [docs/batches.md](docs/batches.md) |
 | `workflow`, `027_workflows.sql`, `db/workflows/*`, `routes/workflows.ts` | [docs/workflows.md](docs/workflows.md) |
+| `agent`, `agent_invocation`, `180_agents.sql`, `server/src/db/agents/*`, `routes/agents.ts`, `core/src/agents.ts` | [docs/agents.md](docs/agents.md) |
 | `env_var`, `routes/env.ts`, the claim's `env`, driver env forwarding | [docs/env.md](docs/env.md) |
 | `parseRange`, `filterTelemetryInput()`, the range selector | [docs/date-range.md](docs/date-range.md) |
 | `web/src/styles/`, any component, panel or page under `web/src` | [docs/design-system.md](docs/design-system.md) + [lanes](docs/design-system/) |
