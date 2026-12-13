@@ -52,6 +52,7 @@ export function staticRegistry(
         jobs?: OrgRuntime['jobs'];
         artifacts?: OrgRuntime['artifacts'];
         workflows?: OrgRuntime['workflows'];
+        agents?: OrgRuntime['agents'];
         prs?: OrgRuntime['prs'];
         envVars?: OrgRuntime['envVars'];
         batches?: OrgRuntime['batches'];
@@ -88,6 +89,7 @@ export function staticRegistry(
         jobs: parts.jobs,
         artifacts: parts.artifacts,
         workflows: parts.workflows,
+        agents: parts.agents,
         prs: parts.prs,
         envVars: parts.envVars,
         modelRequired: modelKeyRequired(config.deploymentMode),

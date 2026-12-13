@@ -69,7 +69,7 @@ import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
  * (`checkReposVisible`). Follow-up and retry are not re-checked: they inherit the root's repo.
  * True when a refusal (or a failed read) has already landed on `reply`.
  */
-async function refusedAsUntracked(
+export async function refusedAsUntracked(
     request: FastifyRequest,
     reply: FastifyReply,
     opts: { repos: Awaited<ReturnType<typeof reposFor>>; repo: string | null }
@@ -110,7 +110,7 @@ const BASE_BRANCH_CHECK_DEADLINE_MS = 5000;
  * the deadline or a board that cannot read GitHub is inconclusive and accepts — the claim-time
  * `missing_base_branch` is the backstop. True once the refusal has landed on `reply`.
  */
-async function refusedAsUnknownBranch(
+export async function refusedAsUnknownBranch(
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply,
