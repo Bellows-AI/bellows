@@ -12,7 +12,7 @@ import type { JobQuestionStore } from './job-store-questions.js';
 import type { JobReadStore } from './job-store-reads.js';
 import type { JobReclaimStore } from './job-store-reclaims.js';
 import type { JobReviewStore } from './job-store-reviews.js';
-import type { AgentInvokeStore } from '../agents/agent-invoke.js';
+import type { AgentInvokeStore } from './job-store-agent-invoke.js';
 import type { JobTitleStore } from './job-store-title.js';
 import type { JobWorkerStore } from './job-store-worker.js';
 import type { PhaseCheckpointStore } from './job-store-phase-checkpoints.js';
