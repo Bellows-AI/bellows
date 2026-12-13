@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isBotAuthor, parseAgentComment, permissionRank, untrustedInputGaps } from '../src/agent-trigger.js';
+import {
+    isBotAuthor,
+    parseAgentComment,
+    parseAgentFollowUp,
+    permissionRank,
+    untrustedInputGaps,
+} from '../src/agent-trigger.js';
 
 describe('agent comment grammar', () => {
     it('parses the command and the rest after the mention', () => {
@@ -44,6 +50,43 @@ describe('agent comment grammar', () => {
             '',
         ];
         for (const body of bodies) expect(parseAgentComment(body), body).toBeNull();
+    });
+});
+
+describe('agent follow-up grammar', () => {
+    it('splits a follow-up comment into an optional word, the rest and the whole text', () => {
+        const cases: [string, { word: string | null; rest: string; text: string }][] = [
+            [
+                '@bellows triage look at it\nand more',
+                { word: 'triage', rest: 'look at it\nand more', text: 'triage look at it\nand more' },
+            ],
+            ['@bellows please fix the test!', { word: 'please', rest: 'fix the test!', text: 'please fix the test!' }],
+            ['@bellows ? what now', { word: null, rest: '? what now', text: '? what now' }],
+            ['@bellows\nplease continue', { word: 'please', rest: 'continue', text: 'please continue' }],
+            ['@bellows triage', { word: 'triage', rest: '', text: 'triage' }],
+        ];
+        for (const [body, expected] of cases) expect(parseAgentFollowUp(body), body).toEqual(expected);
+    });
+
+    it('finds no follow-up text in code, quotes, bare mentions or an empty comment', () => {
+        const none = [
+            '```\n@bellows triage\n```',
+            '> @bellows triage',
+            '    @bellows triage',
+            'thanks @bellows triage',
+            '@bellowsbot go',
+            '@bellows',
+            '@bellows   \n  \n',
+            '',
+        ];
+        for (const body of none) expect(parseAgentFollowUp(body), body).toBeNull();
+        expect(parseAgentFollowUp('```\n@bellows x\n```\n@bellows triage fix it')).toEqual({
+            word: 'triage',
+            rest: 'fix it',
+            text: 'triage fix it',
+        });
+        expect(parseAgentComment('@bellows triage_x go')).toBeNull();
+        expect(parseAgentComment('@bellows')).toBeNull();
     });
 });
 

@@ -16,6 +16,10 @@ export const AGENT_TRIGGER_COMMAND = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const AGENT_TRIGGER_MAX_REPOS = 20;
 /** Input keys that carry text written outside the agent's configuration. */
 export const AGENT_COMMENT_EXTERNAL_KEYS = ['title', 'body', 'labels', 'comment'] as const;
+/** A follow-up comment is cut here before it reaches the prompt. */
+export const AGENT_FOLLOW_UP_TEXT_LIMIT = 8000;
+/** Permission a follow-up needs when the agent has no trigger that says otherwise. */
+export const AGENT_FOLLOW_UP_DEFAULT_PERMISSION: AgentTriggerPermission = 'write';
 
 export interface AgentTriggerWrite {
     kind: AgentTriggerKind;
@@ -41,16 +45,12 @@ export interface AgentComment {
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const QUOTE = /^ {0,3}>/;
-const MENTION = new RegExp(
-    `^ {0,3}@${AGENT_COMMENT_MENTION}[ \\t]+([a-z0-9][a-z0-9-]{0,62})(?=[ \\t]|$)[ \\t]*(.*)$`,
-    'i'
-);
+const MENTION_LINE = new RegExp(`^ {0,3}@${AGENT_COMMENT_MENTION}(?=[ \\t]|$)[ \\t]*(.*)$`, 'i');
+const COMMAND = /^([a-z0-9][a-z0-9-]{0,62})(?=[ \t]|$)[ \t]*(.*)$/i;
+const WORD = /^([a-z0-9][a-z0-9-]{0,62})(?=\s|$)/i;
 
-/**
- * `@bellows <command> <rest>`: the first line outside a fenced block and a quote that starts with the mention.
- * The command is lower-case; `rest` is that line's remainder plus every later line, trimmed. Null when no line matches.
- */
-export function parseAgentComment(body: string): AgentComment | null {
+/** Every line outside a fenced block and a quote that starts with the mention: the text after it and the lines after the line. */
+function* mentionLines(body: string): Generator<{ after: string; later: string[] }> {
     const lines = body.split(/\r\n|\r|\n/);
     let fence: { char: string; length: number } | null = null;
     for (let index = 0; index < lines.length; index += 1) {
@@ -72,10 +72,44 @@ export function parseAgentComment(body: string): AgentComment | null {
             continue;
         }
         if (QUOTE.test(line)) continue;
-        const found = MENTION.exec(line);
+        const found = MENTION_LINE.exec(line);
         if (found === null) continue;
-        const rest = [found[2] as string, ...lines.slice(index + 1)].join('\n').trim();
-        return { command: (found[1] as string).toLowerCase(), rest };
+        yield { after: found[1] as string, later: lines.slice(index + 1) };
+    }
+}
+
+/**
+ * `@bellows <command> <rest>`: the first mention line outside a fenced block and a quote that carries a command token.
+ * The command is lower-case; `rest` is that line's remainder plus every later line, trimmed. Null when no line matches.
+ */
+export function parseAgentComment(body: string): AgentComment | null {
+    for (const { after, later } of mentionLines(body)) {
+        const found = COMMAND.exec(after);
+        if (found === null) continue;
+        return { command: (found[1] as string).toLowerCase(), rest: [found[2] as string, ...later].join('\n').trim() };
+    }
+    return null;
+}
+
+/** The follow-up reading of a comment on a thread that has an agent link (docs/agent-follow-ups.md). */
+export interface AgentFollowUpComment {
+    /** The first token when it has the shape of a command, lower-case; it may or may not name an agent. */
+    word: string | null;
+    /** The text after the word (the whole text when there is no word). */
+    rest: string;
+    /** Everything after the mention, trimmed. */
+    text: string;
+}
+
+/** The first mention line outside code and quotes whose text is not empty; null when there is none. */
+export function parseAgentFollowUp(body: string): AgentFollowUpComment | null {
+    for (const { after, later } of mentionLines(body)) {
+        const text = [after, ...later].join('\n').trim();
+        if (text === '') continue;
+        const found = WORD.exec(text);
+        if (found === null) return { word: null, rest: text, text };
+        const word = found[1] as string;
+        return { word: word.toLowerCase(), rest: text.slice(word.length).trim(), text };
     }
     return null;
 }
