@@ -88,7 +88,12 @@ function checkParamHead(raw: unknown, at: string): Parsed<AgentParam> {
     const type = o.type as AgentParamType;
     const flags = checkParamFlags(o, at, type);
     if (flags !== null) return flags;
-    return ok({ name: o.name, type, required: o.required ?? true, untrusted: o.untrusted ?? false });
+    return ok({
+        name: o.name,
+        type,
+        required: (o.required as boolean | undefined) ?? true,
+        untrusted: (o.untrusted as boolean | undefined) ?? false,
+    });
 }
 
 function checkParamDescription(o: Record<string, unknown>, at: string, param: AgentParam): Parsed<AgentParam> {
