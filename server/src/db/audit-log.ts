@@ -23,6 +23,8 @@ export type AuditAction =
     | 'connection.disconnect'
     | 'connection.revoke'
     | 'connection.access'
+    | 'agent.connection.delegate'
+    | 'agent.connection.revoke'
     | 'task.admin_action'
     | 'org.suspend'
     | 'org.refuse'

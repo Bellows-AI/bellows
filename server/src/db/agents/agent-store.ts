@@ -2,7 +2,7 @@ import type { Fragment, Sql } from 'postgres';
 import type { AgentParam, AgentView, AgentWrite } from '@factory-ai/core/contract';
 import { AGENT_SLUG, ERROR_CODES } from '@factory-ai/core/contract';
 import { UUID } from '../../identifiers.js';
-import { insertBot, removeBot, renameBot } from './agent-bot.js';
+import { delegationMethods, insertBot, removeBot, renameBot } from './agent-bot.js';
 import type { WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { WorkflowRecord } from '../workflows/workflow-store.js';
 
@@ -239,6 +239,8 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
                 throw e;
             }
         },
+
+        ...delegationMethods({ sql, orgId, gate }),
     };
 }
 
