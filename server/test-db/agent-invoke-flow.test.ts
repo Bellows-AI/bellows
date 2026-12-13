@@ -11,7 +11,11 @@ import type { WorkflowDefinition } from '../src/db/workflows/workflow-schema.js'
 import { createWorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { checkParamMap } from '../src/routes/agent-input.js';
 import { checkReposVisible } from '../src/routes/helpers.js';
-import { buildWorkflowSelection } from '../src/routes/jobs/job-field-validation.js';
+import {
+    buildWorkflowSelection,
+    validateBaseBranchField,
+    validateCommandField,
+} from '../src/routes/jobs/job-field-validation.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { agentWrite } from './fixtures-agents.js';
 import { useTestDb } from './harness.js';
@@ -30,7 +34,7 @@ let tracked = [WEB, API];
 let readError: string | null = null;
 
 const deps = () => ({
-    checks: { checkParamMap, checkReposVisible, buildWorkflowSelection },
+    checks: { checkParamMap, checkReposVisible, buildWorkflowSelection, validateCommandField, validateBaseBranchField },
     jobs: jobStoreOf({ sql: db.sql, orgId: ORG }),
     workflows: createWorkflowStore({ sql: db.sql, orgId: ORG }),
     repos: { detail: async () => ({ repos: tracked, error: readError }), invalidate: () => undefined } as never,
@@ -225,5 +229,27 @@ describe.skipIf(!enabled)('agent invoke funnel', () => {
         const api = await invokeAgent(deps(), req(agent, { source: 'api', sourceRef: null }));
         if (api.kind !== 'created') throw new Error('expected created');
         expect((await invocationOf(api.invocationId)).source_ref).toBeNull();
+    });
+
+    it('refuses a prompt that renders empty and a malformed base branch like ordinary creation', async () => {
+        const agent = await newAgent({
+            promptTemplate: '{{param.issue}}',
+            params: [{ name: 'issue', type: 'string', required: false, untrusted: false }],
+        });
+        for (const issue of ['', '   ']) {
+            expect(await invokeAgent(deps(), req(agent, { input: { issue } }))).toMatchObject({
+                kind: 'refused',
+                status: 400,
+                code: 'BAD_AGENT_INPUT',
+            });
+        }
+        expect(
+            await invokeAgent(deps(), req(agent, { input: { issue: 'x' }, baseBranch: 'bad..branch' }))
+        ).toMatchObject({
+            kind: 'refused',
+            status: 400,
+            code: 'BAD_BASE_BRANCH',
+        });
+        expect(await invocationCount(agent.id)).toBe(0);
     });
 });

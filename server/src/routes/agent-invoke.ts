@@ -26,7 +26,7 @@ import type { OrgRegistry } from '../orgs.js';
 import { parseInvokeBody } from './agent-invoke-input.js';
 import { checkParamMap } from './agent-input.js';
 import { bad, body, checkReposVisible } from './helpers.js';
-import { buildWorkflowSelection } from './jobs/job-field-validation.js';
+import { buildWorkflowSelection, validateBaseBranchField, validateCommandField } from './jobs/job-field-validation.js';
 import { executorsFor, reposFor } from './jobs/job-context.js';
 import { refusedAsMissingModelKey, refusedAsUnusable } from './jobs/executor-usable.js';
 import { guardKeyed } from './jobs/job-idempotency.js';
@@ -34,7 +34,13 @@ import { refusedAsUnknownBranch, refusedAsUntracked } from './jobs/job-handlers-
 import { refusedAsUnknownSkill } from './jobs/job-skill-refusal.js';
 
 /** The route-layer validators the funnel runs, handed over so `agents/` imports nothing from `routes/`. */
-const INVOKE_CHECKS: InvokeChecks = { checkParamMap, checkReposVisible, buildWorkflowSelection };
+const INVOKE_CHECKS: InvokeChecks = {
+    checkParamMap,
+    checkReposVisible,
+    buildWorkflowSelection,
+    validateCommandField,
+    validateBaseBranchField,
+};
 
 const BYTES_PER_KIB = 1024;
 const INVOKE_BODY_KIB = 256;
@@ -87,6 +93,10 @@ const taskUrlOf = (publicUrl: string | null, taskId: string | null): string | nu
 
 const noStore = (reply: FastifyReply) =>
     bad(reply, ERROR_CODES.AGENTS_UNAVAILABLE, 'No agent store for this organization', HTTP_UNAVAILABLE);
+
+/** The thread's facts could not be confirmed for an invocation that exists: retry, never a 404 or a gap. */
+const unconfirmed = (reply: FastifyReply) =>
+    bad(reply, ERROR_CODES.UNAVAILABLE, 'The invocation status could not be read; retry', HTTP_UNAVAILABLE);
 
 /** The agent a route addresses; undefined once a refusal is sent, null when it does not exist. */
 async function agentOf(agents: AgentStore, request: FastifyRequest, reply: FastifyReply, who: Invoker) {
@@ -195,16 +205,17 @@ async function handleInvoke(deps: AgentInvokeRouteDeps, request: FastifyRequest,
 }
 
 /**
- * The invocation rows as the wire view: status from the thread's facts, reply from the reply row. A row whose facts
- * read answers null no longer exists, and an absent answer never becomes a status: it is left out.
+ * The invocation rows as the wire view: status from the thread's facts, reply from the reply row. A facts read that
+ * answers null for a row that exists is inconclusive, never a status or a verdict: the whole answer is null and the
+ * caller answers a retryable 503.
  */
 async function viewsOf(
     rt: NonNullable<Awaited<ReturnType<OrgRegistry['for']>>>,
     deps: AgentInvokeRouteDeps,
     rows: readonly AgentInvocationRow[]
-): Promise<AgentInvocationView[]> {
+): Promise<AgentInvocationView[] | null> {
     const replies = rt.agentReplies;
-    if (!replies) return [];
+    if (!replies) return null;
     const states = await replies.states(rows.map((r) => r.id));
     const views = await Promise.all(
         rows.map(async (row): Promise<AgentInvocationView | null> => {
@@ -233,7 +244,7 @@ async function viewsOf(
             };
         })
     );
-    return views.filter((view) => view !== null);
+    return views.every((view) => view !== null) ? views : null;
 }
 
 async function readRoute(deps: AgentInvokeRouteDeps, request: FastifyRequest, reply: FastifyReply) {
@@ -254,9 +265,8 @@ async function handleReadOne(deps: AgentInvokeRouteDeps, request: FastifyRequest
     const row = UUID.test(invocationId) ? await route.jobs.invocationOf(route.agent.id, invocationId) : null;
     if (!row) return bad(reply, ERROR_CODES.UNKNOWN_INVOCATION, 'No such invocation', HTTP_NOT_FOUND);
     const views = await viewsOf(route.rt, deps, [row]);
-    const [view] = views;
-    if (!view) return bad(reply, ERROR_CODES.UNKNOWN_INVOCATION, 'No such invocation', HTTP_NOT_FOUND);
-    return reply.code(HTTP_OK).send(view);
+    if (!views?.[0]) return unconfirmed(reply);
+    return reply.code(HTTP_OK).send(views[0]);
 }
 
 async function handleList(deps: AgentInvokeRouteDeps, request: FastifyRequest, reply: FastifyReply) {
@@ -272,6 +282,7 @@ async function handleList(deps: AgentInvokeRouteDeps, request: FastifyRequest, r
     }
     const rows = await route.jobs.invocationsOf(route.agent.id, { limit, before: query.before ?? null });
     const views = await viewsOf(route.rt, deps, rows);
+    if (!views) return unconfirmed(reply);
     return reply.code(HTTP_OK).send({
         invocations: views,
         next_before: rows.length === limit ? (rows[rows.length - 1] as AgentInvocationRow).id : null,

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-    COMMAND_LIMIT,
     ERROR_CODES,
     githubThreadOf,
     parseReplyTarget,
@@ -28,6 +27,9 @@ import type { OrgRuntime } from '../orgs.js';
  * internal caller hand over the same three functions.
  */
 export interface InvokeChecks {
+    /** The command check of ordinary task creation: a non-empty string within `COMMAND_LIMIT`. */
+    validateCommandField(raw: unknown): { ok: true; value: string } | { ok: false; message: string };
+    validateBaseBranchField(raw: unknown): { ok: true; value: string | null } | { ok: false; message: string };
     checkParamMap(
         raw: unknown,
         workflowParams: readonly string[] | null,
@@ -267,13 +269,10 @@ export async function prepareInvocation(deps: InvokeDeps, req: InvokeRequest): P
     if ('kind' in reply) return reply;
     const rendered = renderAgentPrompt(agent, req.input);
     if (!rendered.ok) return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_AGENT_INPUT, rendered.message);
-    if (rendered.prompt.length > COMMAND_LIMIT) {
-        return refused(
-            HTTP_BAD_REQUEST,
-            ERROR_CODES.BAD_AGENT_INPUT,
-            `the rendered prompt exceeds ${COMMAND_LIMIT} characters`
-        );
-    }
+    const command = deps.checks.validateCommandField(rendered.prompt);
+    if (!command.ok) return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_AGENT_INPUT, command.message);
+    const branch = deps.checks.validateBaseBranchField(req.baseBranch);
+    if (!branch.ok) return refused(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
     const flow = await workflowOf(deps, agent, rendered);
     if ('kind' in flow) return flow;
     return {

@@ -16,6 +16,7 @@ import {
     HTTP_CONFLICT,
     HTTP_NOT_FOUND,
     HTTP_OK,
+    HTTP_SERVICE_UNAVAILABLE,
     HTTP_UNPROCESSABLE,
     trackApps,
 } from './helpers-http.js';
@@ -361,13 +362,13 @@ describe('the invocation reads', () => {
         ]);
     });
 
-    it('does not read an invocation whose facts answer null', async () => {
+    it('answers 503 instead of a verdict when the facts of an existing invocation are unconfirmed', async () => {
         const replies = { ...stubInvokeReplies(), facts: async () => null } as unknown as OrgRuntime['agentReplies'];
         const { app, agent, jobs, cookie } = await boot({ agentReplies: replies });
         const row = jobs.seed(agent.id);
         const one = await get(app, `/api/agents/${agent.id}/invocations/${row.id}`, cookie);
-        expect([one.statusCode, one.json().code]).toEqual([HTTP_NOT_FOUND, 'UNKNOWN_INVOCATION']);
+        expect([one.statusCode, one.json().code]).toEqual([HTTP_SERVICE_UNAVAILABLE, 'UNAVAILABLE']);
         const list = await get(app, `/api/agents/${agent.id}/invocations`, cookie);
-        expect(list.json().invocations).toEqual([]);
+        expect([list.statusCode, list.json().code]).toEqual([HTTP_SERVICE_UNAVAILABLE, 'UNAVAILABLE']);
     });
 });

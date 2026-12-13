@@ -86,8 +86,9 @@ A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `ur
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `BAD_AGENT_INPUT` | `input` is not an object, a value has the wrong type, or the rendered prompt is too long. |
+| 400 | `BAD_AGENT_INPUT` | `input` is not an object, a value has the wrong type, or the rendered prompt is empty or too long. |
 | 400 | `BAD_DEDUPE_KEY` | `dedupe_key` is empty, too long or holds control characters; or missing for an agent token. |
+| 400 | `BAD_BASE_BRANCH` | `base_branch` is not a valid branch name. |
 | 400 | `AGENT_REPO_NOT_ALLOWED` | `repo` is not in the agent's list. |
 | 400 | `BAD_REPLY_TARGET` | `reply` is malformed or names a repository outside the agent's list. |
 | 400 | `BAD_SOURCE_URL` | `source_url` is not a run URL of the agent's repositories. |
@@ -105,4 +106,4 @@ A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `ur
 
 `GET /api/agents/{agent id}/invocations/{invocation id}` returns one invocation and `GET /api/agents/{agent id}/invocations` lists them newest first. The list takes `limit` (1 to 50, default 20) and `before` (the last `invocation_id` of the previous page) and answers `{ "invocations": [...], "next_before": "<id>" | null }`.
 
-Each invocation reads `invocation_id`, `agent_id`, `status`, `source`, `source_ref`, `task_id`, `url`, `summary`, `pr_url`, `reply` and `created_at`. `status` is one of `queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`. `source_ref` is the Actions run URL for `github_action` and `null` for `api` and `ui`. `task_id` is the root task of the thread, also for a follow-up invocation. `reply` shows `state` (`pending`, `delivered` or `failed`), `comment_url`, `error`, `version`, `posted_version` and `updated_at`, or `null` when the invocation has no reply target. An agent token reads only its own agent's invocations; another agent's invocation answers `404 UNKNOWN_INVOCATION`.
+Each invocation reads `invocation_id`, `agent_id`, `status`, `source`, `source_ref`, `task_id`, `url`, `summary`, `pr_url`, `reply` and `created_at`. `status` is one of `queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`. `source_ref` is the Actions run URL for `github_action` and `null` for `api` and `ui`. `task_id` is the root task of the thread, also for a follow-up invocation. `reply` shows `state` (`pending`, `delivered` or `failed`), `comment_url`, `error`, `version`, `posted_version` and `updated_at`, or `null` when the invocation has no reply target. An agent token reads only its own agent's invocations; another agent's invocation answers `404 UNKNOWN_INVOCATION`. When the board cannot confirm the status of an invocation, the read answers `503 UNAVAILABLE` instead of a status; retry it.
