@@ -5,7 +5,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SettingsAgentPage } from '../src/pages/SettingsAgentPage.js';
 import { SettingsAgentsPage } from '../src/pages/SettingsAgentsPage.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
-import { boardHandler, installationRepo, orgExecutor, settingsBoard } from './settings-board.js';
+import {
+    boardHandler,
+    installationRepo,
+    listedModels,
+    orgExecutor,
+    providerConnection,
+    settingsBoard,
+} from './settings-board.js';
 
 /**
  * The Agents settings page over a stubbed board: the list, its switch and its delete. The routes' real
@@ -473,5 +480,42 @@ describe('the agent form', () => {
         await waitFor(() => expect(again.value).toBe('Triage'));
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(await screen.findByRole('heading', { name: 'Agents' })).toBeTruthy();
+    });
+
+    it('keeps a saved custom model when the workspace read resolves after the agent read', async () => {
+        const user = userEvent.setup();
+        const connection = providerConnection('org-anthropic');
+        const stored = agent({ model: 'custom-model-x' });
+        const board = settingsBoard({
+            role: ADMIN_ROLE,
+            orgExecutors: [{ ...orgExecutor('org-exec'), providerConnectionId: connection.id }],
+            providerConnections: [connection],
+            connectionModels: { [connection.id]: listedModels('listed-model-a') },
+            installationRepos: [installationRepo('acme', 'web')],
+        });
+        const inner = boardHandler(board, agentsRoutes({ agents: [stored] }));
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let first = true;
+        const calls = stubFetch((call) => {
+            if (call.method === 'GET' && call.url === '/api/workspace' && first) {
+                first = false;
+                return held.then(() => inner(call));
+            }
+            return inner(call);
+        });
+        renderPage(`/settings/agents/${stored.id}`, [
+            inShell(inSettings({ path: 'agents/:id', element: <SettingsAgentPage /> })),
+        ]);
+        const name = (await screen.findByLabelText('Name')) as HTMLInputElement;
+        await waitFor(() => expect(name.value).toBe('Triage'));
+        release();
+        await screen.findByRole('button', { name: /^Model: custom-model-x/ });
+        await user.type(name, ' v2');
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+        expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ model: 'custom-model-x' });
     });
 });

@@ -261,7 +261,10 @@ function RunsSection({ draft, problems, update }: { draft: AgentDraft; problems:
     const executors = composerExecutorOptions([], workspace.data?.orgExecutors ?? []);
     const profile = executors.find((option) => option.name === draft.executor) ?? null;
     const modelChoices = useModelChoices(profile?.type ?? null, profile?.connection ?? null);
-    useStaleModelReset(modelChoices, draft.model, () => update({ model: '' }));
+    // A saved model is only judged after the user moves this form to another executor: the connection resolving for
+    // the loaded draft (the workspace read lands after the agent read) is hydration, never a fresh pick.
+    const [executorPicked, setExecutorPicked] = useState(false);
+    useStaleModelReset(modelChoices, executorPicked ? draft.model : '', () => update({ model: '' }));
     const tracked = trackedRepos(repos);
     const repoNames = [...new Set([...(tracked.repos ?? []).map((r) => `${r.owner}/${r.name}`), ...draft.repos])];
     const skillsRead = useRepoSkills(
@@ -326,7 +329,10 @@ function RunsSection({ draft, problems, update }: { draft: AgentDraft; problems:
                     disabled={executors.length === 0}
                     missing={draft.executor === ''}
                     help="An organization executor. Its type decides the runtime."
-                    onChange={(executor) => update({ executor })}
+                    onChange={(executor) => {
+                        setExecutorPicked(true);
+                        update({ executor });
+                    }}
                 />
                 <Problem text={problems.executor} />
             </div>
