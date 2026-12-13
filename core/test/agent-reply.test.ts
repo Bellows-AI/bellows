@@ -42,7 +42,7 @@ describe('parseReplyTarget', () => {
         const one = 'reply must name exactly one of github_pr or github_issue';
         expect(bad({})).toBe(one);
         expect(bad({ github_pr: 'a/b#1', github_issue: 'a/b#2' })).toBe(one);
-        expect(bad({ linear_issue: 'BEL-1' })).toBe(one);
+        expect(bad({ linear_issue: 'ISSUE-1' })).toBe(one);
         const form = 'reply.github_pr must be owner/name#number';
         expect(bad({ github_pr: 'a/b' })).toBe(form);
         expect(bad({ github_pr: 'a/b#0' })).toBe(form);

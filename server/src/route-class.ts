@@ -64,6 +64,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     // organization (org tokens, org-wide env, the roster, org executors, skills and subscriptions), `member` for the
     // caller's own surfaces and the board, where a row-dependent rule (author or admin) stays in the handler.
     ['DELETE', '/api/agents/:id', 'write', ADMIN_ROLE],
+    ['DELETE', '/api/agents/:id/connections/:connectionId', 'write', ADMIN_ROLE],
     ['DELETE', '/api/attachments/:id', 'write', MEMBER_ROLE],
     ['DELETE', '/api/connections/:id', 'none', MEMBER_ROLE],
     ['DELETE', '/api/env/org/vars/:name', 'none', ADMIN_ROLE],
@@ -83,6 +84,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['DELETE', '/api/workspace/notification-subscriptions/:id', 'none', MEMBER_ROLE],
     ['GET', '/api/agents', 'read', MEMBER_ROLE],
     ['GET', '/api/agents/:id', 'read', MEMBER_ROLE],
+    ['GET', '/api/agents/:id/connections', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/:id', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/:id/content', 'read', MEMBER_ROLE],
     ['GET', '/api/attachments/limits', 'read', MEMBER_ROLE],
@@ -208,6 +210,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/workspace/notification-subscriptions', 'none', MEMBER_ROLE],
     ['POST', '/api/workspace/notification-subscriptions/:id/test', 'none', MEMBER_ROLE],
     ['PUT', '/api/agents/:id', 'write', ADMIN_ROLE],
+    ['PUT', '/api/agents/:id/connections/:connectionId', 'write', ADMIN_ROLE],
     ['PUT', '/api/batches/:id', 'write', MEMBER_ROLE],
     ['PUT', '/api/env/org', 'none', ADMIN_ROLE],
     ['PUT', '/api/env/org/vars', 'none', ADMIN_ROLE],

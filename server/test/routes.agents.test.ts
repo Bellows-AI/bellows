@@ -3,11 +3,13 @@ import { AGENT_SLUG, type AgentView, type AgentWrite, ERROR_CODES } from '@facto
 import { describe, expect, it } from 'vitest';
 import { createBaseApp } from '../src/app-base.js';
 import type { AppConfig } from '../src/config.js';
+import type { AgentDelegation } from '../src/db/agents/agent-bot.js';
 import type { AgentRefusal, AgentStore } from '../src/db/agents/agent-store.js';
 import type { WorkflowRecord, WorkflowStore } from '../src/db/workflows/workflow-store.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { UUID } from '../src/identifiers.js';
 import type { OrgRuntime } from '../src/orgs.js';
+import { agentConnectionRoutes } from '../src/routes/agent-connections.js';
 import { agentRoutes } from '../src/routes/agents.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
@@ -80,12 +82,37 @@ const viewOf = (id: string, w: AgentWrite, enabled: boolean, createdBy: string |
 };
 
 /** The in-memory agent store: the route tests are about the HTTP contract, not the SQL. */
-function stubAgents(options: { createRefusal?: AgentRefusal; removeResult?: 'removed' | 'not_found' | 'in_use' } = {}) {
+function stubAgents(
+    options: {
+        createRefusal?: AgentRefusal;
+        removeResult?: 'removed' | 'not_found' | 'in_use';
+        delegationList?: AgentDelegation[];
+        delegateResults?: ('delegated' | 'already' | 'unknown_agent' | 'unknown_connection')[];
+        revokeResults?: ('revoked' | 'not_found')[];
+    } = {}
+) {
+    const delegateResults = [...(options.delegateResults ?? [])];
+    const revokeResults = [...(options.revokeResults ?? [])];
     const rows = new Map<string, AgentView>();
     const stub = {
         created: [] as { write: AgentWrite; createdBy: string | null }[],
         updated: [] as { id: string; write: AgentWrite }[],
         enabledSet: [] as { id: string; enabled: boolean }[],
+        delegated: [] as { agentId: string; connectionId: string; actorId: string }[],
+        revoked: [] as { agentId: string; connectionId: string; actorId: string }[],
+        listed: [] as string[],
+        async delegations(agentId: string) {
+            stub.listed.push(agentId);
+            return options.delegationList ?? [];
+        },
+        async delegateConnection(agentId: string, connectionId: string, actorId: string) {
+            stub.delegated.push({ agentId, connectionId, actorId });
+            return delegateResults.shift() ?? 'delegated';
+        },
+        async revokeConnection(agentId: string, connectionId: string, actorId: string) {
+            stub.revoked.push({ agentId, connectionId, actorId });
+            return revokeResults.shift() ?? 'revoked';
+        },
         async create(write: AgentWrite, createdBy: string | null): Promise<{ id: string } | AgentRefusal> {
             stub.created.push({ write, createdBy });
             if (options.createRefusal) return options.createRefusal;
@@ -203,6 +230,7 @@ async function boot(
     });
     const app = await createBaseApp({ config, auth });
     await app.register(agentRoutes({ orgs: registry }));
+    await app.register(agentConnectionRoutes({ orgs: registry }));
     track(app);
     return {
         app,
@@ -544,5 +572,94 @@ describe('the agent routes', () => {
         const response = await app.inject({ method: 'GET', url: '/api/agents', headers: { cookie: memberCookie } });
         expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
         expect(response.json().code).toBe('AGENTS_UNAVAILABLE');
+    });
+
+    const delegation = (connectionId: string): AgentDelegation => ({
+        connectionId,
+        provider: 'jira',
+        site: 'example.atlassian.net',
+        status: 'active',
+        ownerLogin: 'admin-cat',
+        delegatedByLogin: 'admin-cat',
+        delegatedAt: NOW,
+    });
+
+    it('lists the delegated connections of an agent for a member', async () => {
+        const delegationList = [delegation(randomUUID()), delegation(randomUUID())];
+        const agents = stubAgents({ delegationList });
+        const made = (await agents.create(storedWrite, null)) as { id: string };
+        const { app, memberCookie } = await boot({ agents });
+        const response = await app.inject({
+            method: 'GET',
+            url: '/api/agents/triage/connections',
+            headers: { cookie: memberCookie },
+        });
+        expect(response.statusCode).toBe(HTTP_OK);
+        expect(response.json().connections).toHaveLength(2);
+        expect(agents.listed).toEqual([made.id]);
+    });
+
+    it('delegates a connection with 201 and answers a repeat with 200', async () => {
+        const agents = stubAgents({ delegateResults: ['delegated', 'already'] });
+        await agents.create(storedWrite, null);
+        const { app, admin, adminCookie } = await boot({ agents });
+        const connectionId = randomUUID();
+        const call = () =>
+            app.inject({
+                method: 'PUT',
+                url: `/api/agents/triage/connections/${connectionId}`,
+                headers: { cookie: adminCookie },
+            });
+        const first = await call();
+        expect(first.statusCode).toBe(HTTP_CREATED);
+        expect(first.json()).toEqual({ connectionId, delegated: true });
+        const second = await call();
+        expect(second.statusCode).toBe(HTTP_OK);
+        expect(second.json()).toEqual({ connectionId, delegated: true });
+        expect(agents.delegated[0]!.actorId).toBe(admin.user.id);
+    });
+
+    it('refuses an unknown connection, an unknown agent, a malformed id and a member write', async () => {
+        const agents = stubAgents({ delegateResults: ['unknown_connection'] });
+        await agents.create(storedWrite, null);
+        const { app, adminCookie, memberCookie } = await boot({ agents });
+        const put = (url: string, cookie: string) => app.inject({ method: 'PUT', url, headers: { cookie } });
+
+        const unknownConnection = await put(`/api/agents/triage/connections/${randomUUID()}`, adminCookie);
+        expect(unknownConnection.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(unknownConnection.json().code).toBe(ERROR_CODES.CONNECTION_NOT_AUTHORIZED);
+        const unknownAgent = await put(`/api/agents/nobody/connections/${randomUUID()}`, adminCookie);
+        expect(unknownAgent.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(unknownAgent.json().code).toBe(ERROR_CODES.UNKNOWN_AGENT);
+        const malformed = await put('/api/agents/triage/connections/not-a-uuid', adminCookie);
+        expect(malformed.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(malformed.json().code).toBe(ERROR_CODES.BAD_ID);
+
+        agents.delegated.length = 0;
+        const url = `/api/agents/triage/connections/${randomUUID()}`;
+        expect((await put(url, memberCookie)).statusCode).toBe(HTTP_FORBIDDEN);
+        const del = await app.inject({ method: 'DELETE', url, headers: { cookie: memberCookie } });
+        expect(del.statusCode).toBe(HTTP_FORBIDDEN);
+        expect(agents.delegated).toEqual([]);
+        expect(agents.revoked).toEqual([]);
+    });
+
+    it('revokes a delegation and answers 404 for a missing one', async () => {
+        const agents = stubAgents({ revokeResults: ['revoked', 'not_found'] });
+        await agents.create(storedWrite, null);
+        const { app, adminCookie } = await boot({ agents });
+        const connectionId = randomUUID();
+        const call = () =>
+            app.inject({
+                method: 'DELETE',
+                url: `/api/agents/triage/connections/${connectionId}`,
+                headers: { cookie: adminCookie },
+            });
+        const first = await call();
+        expect(first.statusCode).toBe(HTTP_OK);
+        expect(first.json()).toEqual({ connectionId, revoked: true });
+        const second = await call();
+        expect(second.statusCode).toBe(HTTP_NOT_FOUND);
+        expect(second.json().code).toBe(ERROR_CODES.NOT_FOUND);
     });
 });

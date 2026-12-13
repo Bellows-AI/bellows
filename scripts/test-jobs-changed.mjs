@@ -120,7 +120,7 @@ export const RULES = [
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
     [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
-    [/^server\/src\/(db\/agents\/|routes\/agents?(-input)?\.ts$)/, NONE, 'saved agents: no jobs phase creates or invokes one; pinned by server/test/routes.agents.test.ts and server/test-db/agent-store.test.ts'],
+    [/^server\/src\/(db\/agents\/|routes\/agents?(-input|-connections)?\.ts$)/, NONE, 'saved agents and their delegated connections: no jobs phase creates, invokes or delegates to one; pinned by server/test/routes.agents.test.ts, server/test-db/agent-store.test.ts and server/test-db/agent-bot.test.ts'],
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------
