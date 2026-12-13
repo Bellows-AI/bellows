@@ -805,4 +805,52 @@ describe('the agent operate pages — roles and malformed answers', () => {
         expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
         expect(screen.queryByText(/No triggers yet/)).toBeNull();
     });
+
+    it('keeps New token off until the first list read succeeds, and keeps the plaintext through a failed refresh', async () => {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        let reads = 0;
+        const { user } = mount('/settings/agents/a1/tokens', (call) => {
+            if (call.url !== '/api/agents/a1/tokens') return;
+            if (call.method === 'GET') {
+                reads += 1;
+                return reads === 1
+                    ? held.then(() => ({ tokens: [] }))
+                    : { status: 503, body: { error: 'Agents are unavailable' } };
+            }
+            return {
+                status: 201,
+                body: { id: 'k2', token: 'agt_secret', agentId: 'a1', label: 'deploy', expiresAt: null, createdAt: AT },
+            };
+        });
+        const newToken = await screen.findByRole('button', { name: 'New token' });
+        expect((newToken as HTMLButtonElement).disabled).toBe(true);
+        release();
+        await screen.findByText(/No tokens yet/);
+        await waitFor(() =>
+            expect((screen.getAllByRole('button', { name: 'New token' })[0] as HTMLButtonElement).disabled).toBe(false)
+        );
+        await user.click(screen.getAllByRole('button', { name: 'New token' })[0]!);
+        const dialog = await screen.findByRole('dialog', { name: 'New agent access token' });
+        await user.type(within(dialog).getByRole('textbox', { name: 'Label' }), 'deploy');
+        await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+        await within(dialog).findByText('Token created: deploy');
+        await waitFor(() => expect(reads).toBeGreaterThan(1));
+        expect(within(dialog).getByText('agt_secret')).toBeTruthy();
+        await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+        await waitFor(() => expect(screen.queryByText('agt_secret')).toBeNull());
+    });
+
+    it('offers no New token when the first list read failed, and the panel stays for Refresh', async () => {
+        mount('/settings/agents/a1/tokens', (call) =>
+            call.method === 'GET' && call.url === '/api/agents/a1/tokens'
+                ? { status: 503, body: { error: 'Agents are unavailable' } }
+                : undefined
+        );
+        expect((await screen.findByRole('alert')).textContent).toContain('Agents are unavailable');
+        expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'New token' })).toBeNull();
+    });
 });

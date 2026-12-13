@@ -115,6 +115,7 @@ describe('AccessTokensPanel', () => {
                 onCreate={noopMint}
                 onRevoke={noopRevoke}
                 onRefresh={() => undefined}
+                ready
             />
         );
         expect(html).toContain('ci');
@@ -138,6 +139,7 @@ describe('AccessTokensPanel', () => {
                 onCreate={noopMint}
                 onRevoke={noopRevoke}
                 onRefresh={() => undefined}
+                ready
             />
         );
         expect(html).toContain('—');
@@ -159,6 +161,7 @@ describe('AccessTokensPanel', () => {
                 onCreate={noopMint}
                 onRevoke={noopRevoke}
                 onRefresh={() => undefined}
+                ready
             />
         );
         expect(html).toContain('No organization tokens yet.');

@@ -40,6 +40,7 @@ function TokenList({
     loading,
     emptyText,
     failed,
+    ready,
     flash,
     onNew,
     onRevoke,
@@ -49,6 +50,8 @@ function TokenList({
     emptyText: string;
     /** The latest read failed: an empty list is then unconfirmed, never "none yet". */
     failed: boolean;
+    /** The first list read has succeeded: until then a token cannot be created. */
+    ready: boolean;
     flash: ReadonlySet<string>;
     onNew: () => void;
     onRevoke: (id: string) => void;
@@ -59,7 +62,7 @@ function TokenList({
         return (
             <div className="token-empty">
                 <p className="muted">{emptyText}</p>
-                <button type="button" className="primary token-new" onClick={onNew}>
+                <button type="button" className="primary token-new" disabled={!ready} onClick={onNew}>
                     New token
                 </button>
             </div>
@@ -109,6 +112,8 @@ export interface AccessTokensPanelProps {
     onRevoke: (id: string) => Promise<string | null>;
     /** Read the list again; offered beside a failed read. */
     onRefresh: () => void;
+    /** The first list read has succeeded. A mint before then could not be reconciled with the list. */
+    ready: boolean;
 }
 
 /** How long a freshly created row wears its `--ok-wash`. */
@@ -132,6 +137,7 @@ export function AccessTokensPanel({
     onCreate,
     onRevoke,
     onRefresh,
+    ready,
 }: AccessTokensPanelProps) {
     const [creating, setCreating] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
@@ -216,9 +222,17 @@ export function AccessTokensPanel({
                 <h2 ref={headingRef} tabIndex={-1}>
                     {title}
                 </h2>
-                <button ref={newRef} type="button" className="primary token-new" onClick={() => setCreating(true)}>
-                    New token
-                </button>
+                {ready || error === null ? (
+                    <button
+                        ref={newRef}
+                        type="button"
+                        className="primary token-new"
+                        disabled={!ready}
+                        onClick={() => setCreating(true)}
+                    >
+                        New token
+                    </button>
+                ) : null}
             </div>
             {hint ? <p className="muted">{hint}</p> : null}
             {error ? (
@@ -237,6 +251,7 @@ export function AccessTokensPanel({
                 loading={loading}
                 emptyText={EMPTY_TEXT[scope]}
                 failed={error !== null}
+                ready={ready}
                 flash={flash}
                 onNew={() => setCreating(true)}
                 onRevoke={(id) => setPending(tokens.find((t) => t.id === id) ?? null)}
@@ -288,6 +303,7 @@ export function AccessTokensSection({ scope }: { scope: 'personal' | 'org' }) {
             onCreate={access.create}
             onRevoke={access.revoke}
             onRefresh={access.refresh}
+            ready={access.tokens !== null}
         />
     );
 }

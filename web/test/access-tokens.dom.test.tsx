@@ -33,6 +33,7 @@ function setup() {
             onCreate={async () => ({ ok: false, error: 'unused' })}
             onRevoke={onRevoke}
             onRefresh={() => undefined}
+            ready
         />
     );
     return { onRevoke, user: userEvent.setup() };
@@ -97,6 +98,7 @@ describe('AccessTokensPanel focus after a confirmed revoke', () => {
                         return null;
                     }}
                     onRefresh={() => undefined}
+                    ready
                 />
             );
         }
@@ -132,6 +134,7 @@ describe('AccessTokensPanel create dialog', () => {
                 }}
                 onRevoke={async () => null}
                 onRefresh={() => undefined}
+                ready
             />
         );
     }

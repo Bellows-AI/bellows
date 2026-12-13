@@ -10,19 +10,9 @@ import { AgentInvocationsSection } from '../panels/AgentInvocationsSection.js';
 import { AgentTriggersSection } from '../panels/AgentTriggersSection.js';
 import { useSettingsPage } from './SettingsLayout.js';
 
-/** An agent's `agt_` tokens: the organization-token panel over the agent's routes. A failed read is an error, never "no tokens". */
+/** An agent's `agt_` tokens: the organization-token panel over the agent's routes. The panel and its dialog stay mounted through any read failure, so a token shown once survives until Done. */
 function AgentTokensSection({ agentId }: { agentId: string }) {
     const access = useAccessTokens('agent', agentId);
-    if (access.error !== null && access.tokens === null) {
-        return (
-            <>
-                <StateNote state="error">{access.error}</StateNote>
-                <button type="button" className="tertiary" onClick={access.refresh}>
-                    Refresh
-                </button>
-            </>
-        );
-    }
     return (
         <AccessTokensPanel
             scope="agent"
@@ -34,6 +24,7 @@ function AgentTokensSection({ agentId }: { agentId: string }) {
             onCreate={access.create}
             onRevoke={access.revoke}
             onRefresh={access.refresh}
+            ready={access.tokens !== null}
         />
     );
 }
