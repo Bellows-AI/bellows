@@ -29,6 +29,9 @@ export function rateKeysOf(
 ): { credential: string; org: string } | null {
     if (!COUNTED.has(requirement) || bridged || !principal) return null;
     if (principal.kind === 'org') return { credential: `org-token:${principal.token.id}`, org: principal.token.orgId };
+    if (principal.kind === 'agent') {
+        return { credential: `agent-token:${principal.token.id}`, org: principal.token.orgId };
+    }
     if (principal.kind !== 'user') return null;
     const { caller } = principal;
     const credential = caller.sessionHash
