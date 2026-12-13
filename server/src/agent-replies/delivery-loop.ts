@@ -1,4 +1,10 @@
-import { invocationStatusOf, parseReplyTarget, renderAgentReply, type ReplyResult } from '@factory-ai/core/contract';
+import {
+    invocationStatusOf,
+    parseReplyTarget,
+    renderAgentReply,
+    SETTLED_INVOCATION_STATUSES,
+    type ReplyResult,
+} from '@factory-ai/core/contract';
 import { startIntervalLoop } from '../interval-loop.js';
 import { logger } from '../log.js';
 import type { ServerMetrics } from '../metrics.js';
@@ -30,7 +36,10 @@ export interface AgentReplyDelivererDeps {
     itemTimeoutMs?: number | undefined;
 }
 
+const DEFER = Symbol('defer');
+
 interface ItemContext {
+    orgId: string;
     store: AgentReplyStore;
     sinks: ReturnType<typeof replySinks>;
     publicUrl: string;
@@ -40,17 +49,20 @@ async function deliverItem(
     { store, sinks, publicUrl }: ItemContext,
     item: AgentReplyItem,
     io: { signal: AbortSignal; canWrite: () => Promise<boolean> }
-): Promise<ReplyResult | null> {
+): Promise<ReplyResult | typeof DEFER | null> {
     const target = parseReplyTarget(item.replyTarget);
     if (!target.ok) return { status: 'permanent', reason: 'target-invalid' };
     const facts = await store.facts(item.invocationId);
     // The invocation was removed with its task: its reply row is gone with it.
     if (facts === null) return null;
+    // A thread resumed after its settle event (an answered question, a follow-up) shows nothing until it settles again.
+    const status = invocationStatusOf(facts);
+    if (!(SETTLED_INVOCATION_STATUSES as readonly string[]).includes(status)) return DEFER;
     const body = renderAgentReply({
         invocationId: item.invocationId,
         version: item.version,
         agentName: facts.agentName,
-        status: invocationStatusOf(facts),
+        status,
         summary: facts.summary,
         questions: facts.questions,
         prUrl: facts.prUrl,
@@ -80,6 +92,22 @@ async function settleItem(
     }
 }
 
+/** One leased item: delivered, deferred while the thread is unsettled, or settled with what the attempt came to. */
+async function processItem(ctx: ItemContext, token: string, item: AgentReplyItem, signal: AbortSignal): Promise<void> {
+    let result: ReplyResult | typeof DEFER | null;
+    try {
+        result = await deliverItem(ctx, item, {
+            signal,
+            canWrite: () => ctx.store.holds(token, item.invocationId, WRITE_MARGIN_MS),
+        });
+    } catch {
+        // An unconfirmed read of the thread settles nothing final: the row is retried.
+        result = { status: 'retryable', reason: 'transport' };
+    }
+    if (result === DEFER) await ctx.store.defer(token, item, AGENT_REPLY_INTERVAL_MS);
+    else if (result !== null) await settleItem({ orgId: ctx.orgId, store: ctx.store }, token, item, result);
+}
+
 interface OrgDelivery {
     orgId: string;
     store: AgentReplyStore;
@@ -91,7 +119,7 @@ async function deliverOrg(
     { publicUrl, now, itemTimeoutMs }: { publicUrl: string; now: () => number; itemTimeoutMs: number },
     deadlineAt: number
 ): Promise<void> {
-    const ctx: ItemContext = { store, sinks: replySinks(comments), publicUrl };
+    const ctx: ItemContext = { orgId, store, sinks: replySinks(comments), publicUrl };
     while (now() < deadlineAt) {
         const lease = await store.lease(BATCH_SIZE, LEASE_MS);
         if (!lease) return;
@@ -99,17 +127,7 @@ async function deliverOrg(
             for (const item of lease.items) {
                 if (now() >= deadlineAt) break;
                 const signal = AbortSignal.timeout(Math.max(1, Math.min(itemTimeoutMs, deadlineAt - now())));
-                let result: ReplyResult | null;
-                try {
-                    result = await deliverItem(ctx, item, {
-                        signal,
-                        canWrite: () => store.holds(lease.token, item.invocationId, WRITE_MARGIN_MS),
-                    });
-                } catch {
-                    // An unconfirmed read of the thread settles nothing final: the row is retried.
-                    result = { status: 'retryable', reason: 'transport' };
-                }
-                if (result !== null) await settleItem({ orgId, store }, lease.token, item, result);
+                await processItem(ctx, lease.token, item, signal);
             }
         } finally {
             await store.release(lease.token);

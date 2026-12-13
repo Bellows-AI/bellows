@@ -1,5 +1,6 @@
 import { replyMarker } from '@factory-ai/core/contract';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
 import { createAgentReplyDeliverer, startAgentReplyDelivery } from '../src/agent-replies/delivery-loop.js';
 import { createAgentReplyStore, type AgentReplyStore } from '../src/agent-replies/reply-store.js';
@@ -319,6 +320,28 @@ describe.skipIf(!enabled)('agent reply delivery — database', () => {
 
         expect(bodyOf().startsWith(replyMarker(inv, 3))).toBe(true);
         expect((await store.states([inv])).get(inv)?.state).toBe('delivered');
+    });
+
+    it('does not post while the thread was resumed after its settle event, and delivers once it settles', async () => {
+        const inv = await enqueued();
+        const [owner] = await sql<{ root_job_id: string }[]>`
+            select root_job_id from agent_invocation where org_id = ${ORG} and id = ${inv}`;
+        const root = owner!.root_job_id;
+        // A follow-up starts before the loop delivers: the newest job of the thread is running again.
+        const follow = randomUUID();
+        await sql`insert into job (org_id, id, command, status, parent_job_id, root_job_id)
+            values (${ORG}, ${follow}, 'follow up', 'running', ${root}, ${root})`;
+        await deliverer()();
+
+        expect(fake.requests).toHaveLength(0);
+        expect(await rowOf(inv)).toMatchObject({ posted_version: '0', failed_at: null, last_error: null });
+
+        clock.t += HOUR_MS;
+        await sql`update job set status = 'succeeded', finished_at = now() where org_id = ${ORG} and id = ${follow}`;
+        await deliverer()();
+        expect(fake.comments(REPO, THREAD)).toHaveLength(1);
+        const row = await rowOf(inv);
+        expect(row.posted_version).toBe(row.version);
     });
 
     it('sends no write when the lease is within the write margin', async () => {

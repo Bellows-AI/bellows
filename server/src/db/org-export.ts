@@ -23,6 +23,7 @@ export const EXPORT_PAGE_ROWS = 500;
 
 export const EXPORT_OMITTED_COLUMNS: Readonly<Partial<Record<string, readonly string[]>>> = {
     access_token: ['token_hash'],
+    agent_reply: ['claim_token'],
     attachment_upload: ['session_hash', 'capability_hash'],
     connector_connection: ['api_token'],
     integration_authorization: ['state_hash', 'pkce_verifier'],

@@ -44,6 +44,8 @@ export interface AgentReplyStore {
     facts(invocationId: string): Promise<AgentReplyFacts | null>;
     /** Records one delivery; applies only while `token` still holds the row, and answers whether it did. */
     settle(token: string, item: AgentReplyItem, result: ReplyResult): Promise<boolean>;
+    /** Puts a not-yet-settled reply back for `delayMs`, only while its version is the one leased; no attempt is counted. */
+    defer(token: string, item: AgentReplyItem, delayMs: number): Promise<void>;
     /** Whether `token` still holds the row with at least `marginMs` of lease left: asked right before an external write. */
     holds(token: string, invocationId: string, marginMs: number): Promise<boolean>;
     /** Bumps the version and makes the reply due, so a fresh delivery re-checks what GitHub shows. */
@@ -232,6 +234,18 @@ export function createAgentReplyStore({
                 `;
             }
             return applied.length > 0;
+        },
+
+        async defer(token, item, delayMs) {
+            await gate();
+            const at = now();
+            await sql`
+                update agent_reply
+                set next_attempt_at = ${new Date(at.getTime() + delayMs)}::timestamptz,
+                    claim_token = null, claimed_until = null
+                where org_id = ${orgId} and invocation_id = ${item.invocationId} and claim_token = ${token}::uuid
+                  and version = ${item.version}::bigint
+            `;
         },
 
         async holds(token, invocationId, marginMs) {
