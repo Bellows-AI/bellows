@@ -171,5 +171,12 @@ export {
     AGENT_SLUG,
 } from '../agents.js';
 export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
-export { AGENT_INPUT_MAX_KEYS, AGENT_TRUNCATION_MARKER, checkAgentInput, renderAgentParamMap, renderAgentPrompt, untrustedFenceOf } from '../agents.js';
+export {
+    AGENT_INPUT_MAX_KEYS,
+    AGENT_TRUNCATION_MARKER,
+    checkAgentInput,
+    renderAgentParamMap,
+    renderAgentPrompt,
+    untrustedFenceOf,
+} from '../agents.js';
 export type { AgentInputCheck, AgentInputValue, RenderedAgentPrompt } from '../agents.js';

@@ -63,6 +63,8 @@ export interface AgentView extends Omit<AgentWrite, 'workflowId' | 'enabled'> {
 
 /** Most keys one invoke `input` object may hold, declared or not. */
 export const AGENT_INPUT_MAX_KEYS = 100;
+/** Shortest tilde fence of the untrusted section. */
+const AGENT_FENCE_MIN = 4;
 /** Appended to an `untrusted` string cut to its `maxLength`; counted inside the limit. */
 export const AGENT_TRUNCATION_MARKER = '\n[truncated]';
 
@@ -87,49 +89,58 @@ const UNTRUSTED_NOTICE =
 type Valued = { ok: true; value: AgentInputValue } | { ok: false; message: string };
 const no = (message: string): { ok: false; message: string } => ({ ok: false, message });
 
+function checkStringValue(p: AgentParam, v: unknown): Valued {
+    if (typeof v !== 'string') return no('must be a string');
+    if (v.includes(NUL)) return no('must not contain a NUL character');
+    if (LONE_SURROGATE.test(v)) return no('must be well-formed Unicode text');
+    const max = p.maxLength ?? AGENT_PARAM_DEFAULT_LENGTH;
+    let value = v;
+    if (value.length > max) {
+        if (!p.untrusted) return no(`must be at most ${max} characters`);
+        const room = max - AGENT_TRUNCATION_MARKER.length;
+        value =
+            room > 0
+                ? value.slice(0, room).replace(TRAILING_HIGH_SURROGATE, '') + AGENT_TRUNCATION_MARKER
+                : value.slice(0, max).replace(TRAILING_HIGH_SURROGATE, '');
+    }
+    if (p.pattern !== undefined && !new RegExp(`^(?:${p.pattern})$`).test(value)) {
+        return no(`must match ${p.pattern}`);
+    }
+    return { ok: true, value };
+}
+
+function checkIntegerValue(v: unknown): Valued {
+    const n = typeof v === 'string' && INTEGER_TEXT.test(v) ? Number(v) : v;
+    return typeof n === 'number' && Number.isSafeInteger(n) ? { ok: true, value: n } : no('must be an integer');
+}
+
+function checkBooleanValue(v: unknown): Valued {
+    if (typeof v === 'boolean') return { ok: true, value: v };
+    return v === 'true' || v === 'false' ? { ok: true, value: v === 'true' } : no('must be true or false');
+}
+
+function checkEnumValue(p: AgentParam, v: unknown): Valued {
+    const values = p.values ?? [];
+    return typeof v === 'string' && values.includes(v)
+        ? { ok: true, value: v }
+        : no(`must be one of: ${values.join(', ')}`);
+}
+
 function checkValue(p: AgentParam, v: unknown): Valued {
     switch (p.type) {
-        case 'string': {
-            if (typeof v !== 'string') return no('must be a string');
-            if (v.includes(NUL)) return no('must not contain a NUL character');
-            if (LONE_SURROGATE.test(v)) return no('must be well-formed Unicode text');
-            const max = p.maxLength ?? AGENT_PARAM_DEFAULT_LENGTH;
-            let value = v;
-            if (value.length > max) {
-                if (!p.untrusted) return no(`must be at most ${max} characters`);
-                const room = max - AGENT_TRUNCATION_MARKER.length;
-                value =
-                    room > 0
-                        ? value.slice(0, room).replace(TRAILING_HIGH_SURROGATE, '') + AGENT_TRUNCATION_MARKER
-                        : value.slice(0, max).replace(TRAILING_HIGH_SURROGATE, '');
-            }
-            if (p.pattern !== undefined && !new RegExp(`^(?:${p.pattern})$`).test(value)) {
-                return no(`must match ${p.pattern}`);
-            }
-            return { ok: true, value };
-        }
-        case 'integer': {
-            const n = typeof v === 'string' && INTEGER_TEXT.test(v) ? Number(v) : v;
-            return typeof n === 'number' && Number.isSafeInteger(n) ? { ok: true, value: n } : no('must be an integer');
-        }
-        case 'boolean': {
-            if (typeof v === 'boolean') return { ok: true, value: v };
-            return v === 'true' || v === 'false' ? { ok: true, value: v === 'true' } : no('must be true or false');
-        }
-        case 'enum': {
-            const values = p.values ?? [];
-            return typeof v === 'string' && values.includes(v) ? { ok: true, value: v } : no(`must be one of: ${values.join(', ')}`);
-        }
+        case 'string':
+            return checkStringValue(p, v);
+        case 'integer':
+            return checkIntegerValue(v);
+        case 'boolean':
+            return checkBooleanValue(v);
+        case 'enum':
+            return checkEnumValue(p, v);
     }
 }
 
-/** The declared values of an invoke `input`, typed and bounded; undeclared keys are listed, never kept. */
-export function checkAgentInput(params: readonly AgentParam[], raw: unknown): AgentInputCheck {
-    const given = raw === undefined || raw === null ? {} : raw;
-    if (typeof given !== 'object' || Array.isArray(given)) return no('input must be an object');
-    const object = given as Record<string, unknown>;
-    const keys = Object.keys(object);
-    if (keys.length > AGENT_INPUT_MAX_KEYS) return no(`input has more than ${AGENT_INPUT_MAX_KEYS} keys`);
+/** The declared parameters' values of `object`, typed; the first bad or missing one answers its message. */
+function checkDeclared(params: readonly AgentParam[], object: Record<string, unknown>): AgentInputCheck {
     const values: Record<string, AgentInputValue> = {};
     for (const p of params) {
         const v = Object.hasOwn(object, p.name) ? object[p.name] : undefined;
@@ -141,15 +152,27 @@ export function checkAgentInput(params: readonly AgentParam[], raw: unknown): Ag
         if (!one.ok) return no(`input.${p.name} ${one.message}`);
         values[p.name] = one.value;
     }
+    return { ok: true, values, ignored: [] };
+}
+
+/** The declared values of an invoke `input`, typed and bounded; undeclared keys are listed, never kept. */
+export function checkAgentInput(params: readonly AgentParam[], raw: unknown): AgentInputCheck {
+    const given = raw === undefined || raw === null ? {} : raw;
+    if (typeof given !== 'object' || Array.isArray(given)) return no('input must be an object');
+    const object = given as Record<string, unknown>;
+    const keys = Object.keys(object);
+    if (keys.length > AGENT_INPUT_MAX_KEYS) return no(`input has more than ${AGENT_INPUT_MAX_KEYS} keys`);
+    const checked = checkDeclared(params, object);
+    if (!checked.ok) return checked;
     const declared = new Set(params.map((p) => p.name));
-    return { ok: true, values, ignored: keys.filter((k) => !declared.has(k)).sort() };
+    return { ok: true, values: checked.values, ignored: keys.filter((k) => !declared.has(k)).sort() };
 }
 
 /** The tilde fence for the untrusted section: one longer than the longest tilde run in any value, at least four. */
 export function untrustedFenceOf(values: readonly string[]): string {
     let longest = 0;
     for (const value of values) for (const run of value.match(/~+/g) ?? []) longest = Math.max(longest, run.length);
-    return '~'.repeat(Math.max(4, longest + 1));
+    return '~'.repeat(Math.max(AGENT_FENCE_MIN, longest + 1));
 }
 
 /**

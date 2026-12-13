@@ -56,7 +56,23 @@ function placeholdersOf(text: string): { names: string[] } | { bad: string } {
     return { names };
 }
 
-function checkAgentParam(raw: unknown, at: string): Parsed<AgentParam> {
+/** The `required` and `untrusted` flags: booleans, the latter on string parameters only. */
+function checkParamFlags(o: Record<string, unknown>, at: string, type: AgentParamType): Parsed<never> | null {
+    const code = ERROR_CODES.BAD_AGENT_PARAMS;
+    if (o.required !== undefined && typeof o.required !== 'boolean') {
+        return fail(code, `${at}.required must be a boolean`);
+    }
+    if (o.untrusted !== undefined && typeof o.untrusted !== 'boolean') {
+        return fail(code, `${at}.untrusted must be a boolean`);
+    }
+    if (type !== 'string' && o.untrusted === true) {
+        return fail(code, `${at}.untrusted applies to string parameters only`);
+    }
+    return null;
+}
+
+/** The object, key, name, type, required and untrusted checks; the base declaration every parameter shares. */
+function checkParamHead(raw: unknown, at: string): Parsed<AgentParam> {
     const code = ERROR_CODES.BAD_AGENT_PARAMS;
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return fail(code, `${at} must be an object`);
     const o = raw as Record<string, unknown>;
@@ -70,59 +86,73 @@ function checkAgentParam(raw: unknown, at: string): Parsed<AgentParam> {
         return fail(code, `${at}.type must be one of: ${AGENT_PARAM_TYPES.join(', ')}`);
     }
     const type = o.type as AgentParamType;
-    if (o.required !== undefined && typeof o.required !== 'boolean') {
-        return fail(code, `${at}.required must be a boolean`);
+    const flags = checkParamFlags(o, at, type);
+    if (flags !== null) return flags;
+    return ok({ name: o.name, type, required: o.required ?? true, untrusted: o.untrusted ?? false });
+}
+
+function checkParamDescription(o: Record<string, unknown>, at: string, param: AgentParam): Parsed<AgentParam> {
+    if (o.description === undefined) return ok(param);
+    const text = typeof o.description === 'string' ? o.description.trim() : '';
+    if (!text || text.length > AGENT_PARAM_DESCRIPTION_LIMIT) {
+        return fail(
+            ERROR_CODES.BAD_AGENT_PARAMS,
+            `${at}.description must be 1 to ${AGENT_PARAM_DESCRIPTION_LIMIT} characters`
+        );
     }
-    if (o.untrusted !== undefined && typeof o.untrusted !== 'boolean') {
-        return fail(code, `${at}.untrusted must be a boolean`);
+    param.description = text;
+    return ok(param);
+}
+
+function checkStringParam(o: Record<string, unknown>, at: string, param: AgentParam): Parsed<AgentParam> {
+    const code = ERROR_CODES.BAD_AGENT_PARAMS;
+    const max = o.maxLength ?? AGENT_PARAM_DEFAULT_LENGTH;
+    if (!Number.isInteger(max) || (max as number) < 1 || (max as number) > AGENT_PARAM_MAX_LENGTH) {
+        return fail(code, `${at}.maxLength must be an integer 1..${AGENT_PARAM_MAX_LENGTH}`);
     }
-    if (type !== 'string' && o.untrusted === true) {
-        return fail(code, `${at}.untrusted applies to string parameters only`);
+    param.maxLength = max as number;
+    if (o.pattern === undefined) return ok(param);
+    if (typeof o.pattern !== 'string' || !o.pattern || o.pattern.length > AGENT_PARAM_PATTERN_LIMIT) {
+        return fail(code, `${at}.pattern must be a string of at most ${AGENT_PARAM_PATTERN_LIMIT} characters`);
     }
-    const param: AgentParam = { name: o.name, type, required: o.required ?? true, untrusted: o.untrusted ?? false };
-    if (o.description !== undefined) {
-        const text = typeof o.description === 'string' ? o.description.trim() : '';
-        if (!text || text.length > AGENT_PARAM_DESCRIPTION_LIMIT) {
-            return fail(code, `${at}.description must be 1 to ${AGENT_PARAM_DESCRIPTION_LIMIT} characters`);
-        }
-        param.description = text;
+    if (!isSafePattern(o.pattern)) return fail(code, `${at}.pattern is outside the safe regular expression subset`);
+    param.pattern = o.pattern;
+    return ok(param);
+}
+
+function checkEnumParam(o: Record<string, unknown>, at: string, param: AgentParam): Parsed<AgentParam> {
+    const values = o.values;
+    const valid =
+        Array.isArray(values) &&
+        values.length >= 1 &&
+        values.length <= AGENT_ENUM_MAX_VALUES &&
+        values.every((v) => typeof v === 'string' && v.length >= 1 && v.length <= AGENT_ENUM_VALUE_LIMIT) &&
+        new Set(values).size === values.length;
+    if (!valid) {
+        return fail(
+            ERROR_CODES.BAD_AGENT_PARAMS,
+            `${at}.values must be 1..${AGENT_ENUM_MAX_VALUES} distinct strings of at most ${AGENT_ENUM_VALUE_LIMIT} characters`
+        );
     }
+    param.values = values as string[];
+    return ok(param);
+}
+
+function checkAgentParam(raw: unknown, at: string): Parsed<AgentParam> {
+    const code = ERROR_CODES.BAD_AGENT_PARAMS;
+    const head = checkParamHead(raw, at);
+    if (!head.ok) return head;
+    const o = raw as Record<string, unknown>;
+    const described = checkParamDescription(o, at, head.value);
+    if (!described.ok) return described;
+    const type = head.value.type;
     if (type !== 'string' && (o.maxLength !== undefined || o.pattern !== undefined)) {
         return fail(code, `${at}.maxLength and ${at}.pattern apply to string parameters only`);
     }
     if (type !== 'enum' && o.values !== undefined) return fail(code, `${at}.values applies to enum parameters only`);
-    if (type === 'string') {
-        const max = o.maxLength ?? AGENT_PARAM_DEFAULT_LENGTH;
-        if (!Number.isInteger(max) || (max as number) < 1 || (max as number) > AGENT_PARAM_MAX_LENGTH) {
-            return fail(code, `${at}.maxLength must be an integer 1..${AGENT_PARAM_MAX_LENGTH}`);
-        }
-        param.maxLength = max as number;
-        if (o.pattern !== undefined) {
-            if (typeof o.pattern !== 'string' || !o.pattern || o.pattern.length > AGENT_PARAM_PATTERN_LIMIT) {
-                return fail(code, `${at}.pattern must be a string of at most ${AGENT_PARAM_PATTERN_LIMIT} characters`);
-            }
-            if (!isSafePattern(o.pattern))
-                return fail(code, `${at}.pattern is outside the safe regular expression subset`);
-            param.pattern = o.pattern;
-        }
-    }
-    if (type === 'enum') {
-        const values = o.values;
-        const valid =
-            Array.isArray(values) &&
-            values.length >= 1 &&
-            values.length <= AGENT_ENUM_MAX_VALUES &&
-            values.every((v) => typeof v === 'string' && v.length >= 1 && v.length <= AGENT_ENUM_VALUE_LIMIT) &&
-            new Set(values).size === values.length;
-        if (!valid) {
-            return fail(
-                code,
-                `${at}.values must be 1..${AGENT_ENUM_MAX_VALUES} distinct strings of at most ${AGENT_ENUM_VALUE_LIMIT} characters`
-            );
-        }
-        param.values = values as string[];
-    }
-    return ok(param);
+    if (type === 'string') return checkStringParam(o, at, head.value);
+    if (type === 'enum') return checkEnumParam(o, at, head.value);
+    return ok(head.value);
 }
 
 /** The `params` field: absent or null is none; otherwise at most 16 closed declarations with distinct names. */
@@ -158,6 +188,22 @@ export function checkPromptTemplate(raw: unknown, params: readonly AgentParam[])
     return ok(raw);
 }
 
+/** The refusal message of one `paramMap` entry, or null when its value is a legal string over declared trusted parameters. */
+function paramMapEntryReason(key: string, value: unknown, params: readonly AgentParam[]): string | null {
+    if (typeof value !== 'string' || !value.trim() || value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
+        return `paramMap.${key} must be a non-empty string of at most ${AGENT_PARAM_MAP_VALUE_LIMIT} characters`;
+    }
+    const found = placeholdersOf(value);
+    if ('bad' in found) return `paramMap.${key}: ${found.bad} is not a placeholder: write {{param.name}}`;
+    const unknown = found.names.find((n) => !params.some((p) => p.name === n));
+    if (unknown !== undefined) return `paramMap.${key}: {{param.${unknown}}} is not a declared parameter`;
+    const untrusted = found.names.find((n) => params.find((p) => p.name === n)?.untrusted === true);
+    if (untrusted !== undefined) {
+        return `paramMap.${key}: {{param.${untrusted}}} is untrusted text and cannot fill a workflow parameter`;
+    }
+    return null;
+}
+
 /**
  * `workflowParams` is the workflow's declared parameter names, null when the agent has no workflow. Coverage is
  * exact; each value is a non-empty string of at most 512 characters whose placeholders are declared agent parameters.
@@ -173,29 +219,12 @@ export function checkParamMap(
     }
     const map = raw === undefined || raw === null ? {} : raw;
     if (typeof map !== 'object' || Array.isArray(map)) return fail(code, 'paramMap must be an object of strings');
-    const entries = Object.entries(map as Record<string, unknown>);
-    for (const [key, value] of entries) {
-        if (!workflowParams.includes(key))
+    for (const [key, value] of Object.entries(map as Record<string, unknown>)) {
+        if (!workflowParams.includes(key)) {
             return fail(code, `paramMap names "${key}", which the workflow does not declare`);
-        if (typeof value !== 'string' || !value.trim() || value.length > AGENT_PARAM_MAP_VALUE_LIMIT) {
-            return fail(
-                code,
-                `paramMap.${key} must be a non-empty string of at most ${AGENT_PARAM_MAP_VALUE_LIMIT} characters`
-            );
         }
-        const found = placeholdersOf(value);
-        if ('bad' in found)
-            return fail(code, `paramMap.${key}: ${found.bad} is not a placeholder: write {{param.name}}`);
-        const unknown = found.names.find((n) => !params.some((p) => p.name === n));
-        if (unknown !== undefined)
-            return fail(code, `paramMap.${key}: {{param.${unknown}}} is not a declared parameter`);
-        const untrusted = found.names.find((n) => params.find((p) => p.name === n)?.untrusted === true);
-        if (untrusted !== undefined) {
-            return fail(
-                code,
-                `paramMap.${key}: {{param.${untrusted}}} is untrusted text and cannot fill a workflow parameter`
-            );
-        }
+        const reason = paramMapEntryReason(key, value, params);
+        if (reason !== null) return fail(code, reason);
     }
     const missing = workflowParams.find((name) => !Object.hasOwn(map, name));
     if (missing !== undefined) return fail(code, `paramMap must cover the workflow parameter "${missing}"`);
@@ -215,8 +244,9 @@ function checkRepos(raw: unknown): Parsed<string[]> {
     return ok(raw as string[]);
 }
 
-/** Shape-checks a create or replacement body with the launch validators; the store-dependent checks follow in the route. */
-export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDraft> {
+type Identity = { slug: string; name: string; description: string };
+
+function checkIdentity(fields: Record<string, unknown>): Parsed<Identity> {
     const { slug } = fields;
     if (typeof slug !== 'string' || !AGENT_SLUG.test(slug) || UUID.test(slug)) {
         return fail(
@@ -236,14 +266,10 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
             `description must be a string of at most ${AGENT_DESCRIPTION_LIMIT} characters`
         );
     }
-    const params = checkAgentParams(fields.params);
-    if (!params.ok) return params;
-    const promptTemplate = checkPromptTemplate(fields.promptTemplate, params.value);
-    if (!promptTemplate.ok) return promptTemplate;
-    const rawWorkflow = fields.workflowId ?? null;
-    if (rawWorkflow !== null && (typeof rawWorkflow !== 'string' || !UUID.test(rawWorkflow))) {
-        return fail(ERROR_CODES.BAD_WORKFLOW, 'workflowId must be a workflow id');
-    }
+    return ok({ slug, name, description });
+}
+
+function checkRepoTarget(fields: Record<string, unknown>): Parsed<{ repos: string[]; repo: string }> {
     const repos = checkRepos(fields.repos);
     if (!repos.ok) return repos;
     const repo = validateRepoField(fields.repo);
@@ -251,12 +277,20 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
     if (repo.value === null || !repos.value.includes(repo.value)) {
         return fail(ERROR_CODES.BAD_REPO, 'repo must be one of repos');
     }
+    return ok({ repos: repos.value, repo: repo.value });
+}
+
+type Launch = Pick<AgentWrite, 'baseBranch' | 'executor' | 'skills' | 'model' | 'enabled'>;
+
+/** The launch fields, each through the validator `POST /api/jobs` uses. */
+function checkLaunchFields(fields: Record<string, unknown>): Parsed<Launch> {
     const baseBranch = validateBaseBranchField(fields.baseBranch);
     if (!baseBranch.ok) return fail(ERROR_CODES.BAD_BASE_BRANCH, baseBranch.message);
     const executor = validateExecutorField(fields.executor);
     if (!executor.ok) return fail(ERROR_CODES.BAD_EXECUTOR, executor.message);
-    if (executor.value === null)
+    if (executor.value === null) {
         return fail(ERROR_CODES.BAD_EXECUTOR, 'executor is required: name an organization executor');
+    }
     const skills = validateSkillsField(fields.skills);
     if (!skills.ok) return fail(ERROR_CODES.BAD_SKILLS, skills.message);
     const model = validateModelField(fields.model);
@@ -265,20 +299,38 @@ export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDra
         return fail(ERROR_CODES.BAD_BODY, 'enabled must be a boolean');
     }
     return ok({
-        slug,
-        name,
-        description,
-        promptTemplate: promptTemplate.value,
-        params: params.value,
-        workflowId: rawWorkflow,
-        rawParamMap: fields.paramMap,
-        repos: repos.value,
-        repo: repo.value,
         baseBranch: baseBranch.value,
         executor: executor.value,
         skills: skills.value,
         model: model.value,
         enabled: fields.enabled,
+    });
+}
+
+/** Shape-checks a create or replacement body with the launch validators; the store-dependent checks follow in the route. */
+export function parseAgentBody(fields: Record<string, unknown>): Parsed<AgentDraft> {
+    const identity = checkIdentity(fields);
+    if (!identity.ok) return identity;
+    const params = checkAgentParams(fields.params);
+    if (!params.ok) return params;
+    const promptTemplate = checkPromptTemplate(fields.promptTemplate, params.value);
+    if (!promptTemplate.ok) return promptTemplate;
+    const rawWorkflow = fields.workflowId ?? null;
+    if (rawWorkflow !== null && (typeof rawWorkflow !== 'string' || !UUID.test(rawWorkflow))) {
+        return fail(ERROR_CODES.BAD_WORKFLOW, 'workflowId must be a workflow id');
+    }
+    const target = checkRepoTarget(fields);
+    if (!target.ok) return target;
+    const launch = checkLaunchFields(fields);
+    if (!launch.ok) return launch;
+    return ok({
+        ...identity.value,
+        promptTemplate: promptTemplate.value,
+        params: params.value,
+        workflowId: rawWorkflow,
+        rawParamMap: fields.paramMap,
+        ...target.value,
+        ...launch.value,
     });
 }
 
