@@ -1,4 +1,5 @@
 import { hashToken, mintToken } from '../src/auth/session.js';
+import type { AgentTokenView } from '../src/auth/agent-token-store.js';
 import type { OrgTokenIdentity, PendingSignIn } from '../src/auth/store.js';
 import {
     createAuthState,
@@ -8,6 +9,7 @@ import {
     memberOf,
     membershipMethods,
     type AccessTokenRow,
+    type AgentTokenRow,
     type AuthState,
     type MemoryAuthStore,
     nowIso,
@@ -128,6 +130,93 @@ function accessTokenMethods(
         async revokeOrgToken(orgId, id) {
             const row = state.accessTokenRows.find(
                 (t) => t.orgId === orgId && t.id === id && t.kind === 'org' && t.revokedAt === null
+            );
+            if (!row) return 'missing';
+            row.revokedAt = nowIso();
+            return 'revoked';
+        },
+    };
+}
+
+function agentTokenMethods(
+    state: AuthState
+): Pick<
+    MemoryAuthStore,
+    'seedAgentToken' | 'agentTokens' | 'createAgentToken' | 'findAgentToken' | 'listAgentTokens' | 'revokeAgentToken'
+> {
+    const viewOf = (t: AgentTokenRow): AgentTokenView => ({
+        id: t.id,
+        agentId: t.agentId,
+        label: t.label,
+        createdBy: t.createdBy,
+        createdAt: t.createdAt,
+        lastUsedAt: t.lastUsedAt,
+        expiresAt: t.expiresAt?.toISOString() ?? null,
+        revokedAt: t.revokedAt,
+    });
+    const nextId = () => tokenIdOf(state.agentTokenRows.length + 1);
+    return {
+        seedAgentToken(orgId, agentId, options = {}) {
+            const token = `agt_seed-${state.agentTokenRows.length + 1}`;
+            state.agentTokenRows.push({
+                orgId,
+                id: nextId(),
+                agentId,
+                label: options.label ?? 'agent token',
+                createdBy: options.createdBy ?? null,
+                hash: keyOf(hashToken(token)),
+                createdAt: STAMP,
+                lastUsedAt: null,
+                expiresAt: options.expiresAt ?? null,
+                revokedAt: options.revoked ? STAMP : null,
+            });
+            return token;
+        },
+
+        agentTokens: () =>
+            state.agentTokenRows.map((t) => ({
+                orgId: t.orgId,
+                id: t.id,
+                agentId: t.agentId,
+                label: t.label,
+                hashHex: t.hash,
+                revoked: t.revokedAt !== null,
+            })),
+
+        async createAgentToken(input) {
+            const row: AgentTokenRow = {
+                orgId: input.orgId,
+                id: nextId(),
+                agentId: input.agentId,
+                label: input.label,
+                createdBy: input.createdBy,
+                hash: keyOf(input.tokenHash),
+                createdAt: nowIso(),
+                lastUsedAt: null,
+                expiresAt: input.expiresAt,
+                revokedAt: null,
+            };
+            state.agentTokenRows.push(row);
+            return { id: row.id, createdAt: row.createdAt };
+        },
+
+        async findAgentToken(tokenHash) {
+            const row = state.agentTokenRows.find(
+                (t) =>
+                    t.hash === keyOf(tokenHash) &&
+                    t.revokedAt === null &&
+                    (t.expiresAt === null || t.expiresAt.getTime() > Date.now())
+            );
+            return row ? { orgId: row.orgId, id: row.id, agentId: row.agentId, label: row.label } : null;
+        },
+
+        async listAgentTokens(orgId, agentId) {
+            return state.agentTokenRows.filter((t) => t.orgId === orgId && t.agentId === agentId).map(viewOf);
+        },
+
+        async revokeAgentToken(orgId, agentId, id) {
+            const row = state.agentTokenRows.find(
+                (t) => t.orgId === orgId && t.agentId === agentId && t.id === id && t.revokedAt === null
             );
             if (!row) return 'missing';
             row.revokedAt = nowIso();
@@ -326,6 +415,7 @@ export function memoryAuthStore(): MemoryAuthStore {
         ...removalMethods(state),
         ...sessionMethods(state),
         ...accessTokenMethods(state),
+        ...agentTokenMethods(state),
         ...pendingSignInMethods(state),
         ...trackedRepoMethods(state),
         ...signInMethod(state),

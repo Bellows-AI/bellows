@@ -4,7 +4,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig, AuthConfig } from '../config.js';
 import { LOCAL_ORG_ID, UUID } from '../identifiers.js';
 import { guard } from '../error-handler.js';
-import { MCP_ACCESS_PREFIX, ORG_TOKEN_PREFIX, isAccessToken } from './access-token.js';
+import { AGENT_TOKEN_PREFIX, MCP_ACCESS_PREFIX, ORG_TOKEN_PREFIX, isAccessToken } from './access-token.js';
+import { resolveAgentToken } from './agent-token-auth.js';
 import { boundCallerOf } from '../bridge-binding.js';
 import type { DriverCredentialStore } from './driver-credentials.js';
 import { setAuthInfo } from '../mcp/auth-info.js';
@@ -15,6 +16,7 @@ import type { OAuthStore } from './oauth-store.js';
 import { FULL_SCOPE, OPERATOR_ROLE, SCOPE_OF_CLASS, apiResourceOf, bridgeOpen, classOf } from '../route-class.js';
 import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
+import type { AgentTokenIdentity } from './agent-token-store.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
 
@@ -37,12 +39,17 @@ import { enforceWorker, secretsMatch } from './worker-auth.js';
  * presents. It names no person and holds no token row — the org is looked up from the live
  * attempt itself — which is what keeps a branch write scoped to the org whose job produced it,
  * never to whatever repo the report happens to carry.
+ *
+ * The fifth kind is an agent token (`agt_`): it names the org and one agent, never a person, and reaches only the
+ * routes registered through `allowAgentTokenRoute` for its own agent.
  */
 export type Principal =
     | { kind: 'user'; caller: Caller }
     /** `orgs` is the driver credential's reach: null for the pool, else the only organizations it serves. */
     | { kind: 'worker'; orgId: string | null; orgs: readonly string[] | null }
     | { kind: 'org'; token: OrgTokenIdentity }
+    /** An agent token (agt_): names an org and one agent, never a person; reaches only registered routes. */
+    | { kind: 'agent'; token: AgentTokenIdentity }
     | { kind: 'job'; orgId: string; jobId: string };
 
 declare module 'fastify' {
@@ -332,6 +339,7 @@ async function resolveApiToken(request: FastifyRequest, reply: FastifyReply, tok
  * its member, an API-audience `mat_` holding `factory:full` (the CLI's OAuth sign-in) acts as its
  * member exactly as a personal token does, and an `oat_` is a read-only allowlist credential that a
  * write route refuses with 403 (it did authenticate — the route just needs a human or a lease behind it).
+ * An `agt_` resolves to the agent principal on a registered route for its own agent and is a 403 anywhere else.
  * Any other `mat_` (an MCP grant, or MCP off) is a 401; a lookup that throws reaches `guard` as a 503.
  *
  * Answers true when the request is settled — `request.auth` set, or a refusal already sent — and
@@ -344,6 +352,8 @@ export async function resolveBearer(request: FastifyRequest, reply: FastifyReply
     const accessToken = bearer(request);
     if (!accessToken) return false;
     if (accessToken.startsWith(MCP_ACCESS_PREFIX)) return resolveApiToken(request, reply, accessToken, deps);
+    if (accessToken.startsWith(AGENT_TOKEN_PREFIX))
+        return resolveAgentToken(request, reply, { token: accessToken, store, pattern: patternOf(request) });
     if (!isAccessToken(accessToken)) {
         await reply.code(HTTP_UNAUTHORIZED).send({ error: 'Invalid access token', code: ERROR_CODES.UNAUTHENTICATED });
         return true;

@@ -10,6 +10,7 @@ import { type AuditEventView, type AuditRange, readAuditEvents, recordAudit, use
 import { buildOrgStatusMethods, type OrgStatusStore } from '../db/org-status.js';
 import type { MembershipSetup, MembershipSetupStore, SetupRow } from './setup-store.js';
 import { buildSetupMethods, toSetup } from './setup-store.js';
+import { buildAgentTokenMethods, type AgentTokenStore, type Gate } from './agent-token-store.js';
 import { replaceTrackedRepos as replaceTrackedRepoRows, trackedRepos as trackedRepoRows } from '../db/tracked-repos.js';
 
 export interface AuthUser {
@@ -128,7 +129,7 @@ export interface OrgTokenIdentity {
     label: string;
 }
 
-export interface AuthStore extends OrgStatusStore, MembershipSetupStore {
+export interface AuthStore extends OrgStatusStore, MembershipSetupStore, AgentTokenStore {
     /**
      * Binds a GitHub identity to an account and materializes the SELECTION: every
      * installation the caller passes becomes an organization row (id = the installation id, name
@@ -333,8 +334,6 @@ export const toCaller = (row: CallerRow): Caller => ({
     role: row.role,
     ...(row.checked_at !== undefined ? { membershipCheckedAt: row.checked_at } : {}),
 });
-
-type Gate = () => Promise<void>;
 
 /** Upserts one organization per installation: the name re-derived, the account kind and id kept when unreported. */
 async function upsertOrganizations(sql: Sql, installations: readonly InstallationRef[]): Promise<void> {
@@ -966,6 +965,7 @@ export function createAuthStore({ sql, ready }: { sql: Sql; ready?: Promise<unkn
         ...buildMemberMethods(sql, gate),
         ...buildRemovalMethods(sql, gate),
         ...buildTokenMethods(sql, gate),
+        ...buildAgentTokenMethods(sql, gate),
         ...buildOrgStatusMethods(sql, gate),
         ...buildSetupMethods(sql, gate),
         async *auditEvents(orgId, range) {
