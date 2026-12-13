@@ -13,7 +13,7 @@ import {
 } from '../agents/agent-draft.js';
 import { createAgent, replaceAgent } from '../api/agents.js';
 import { useRepoSkills } from '../api/useRepoSkills.js';
-import { trackedRepos } from '../api/useRepos.js';
+import type { trackedRepos } from '../api/useRepos.js';
 import { useWorkflows, type WorkflowChoice } from '../api/useWorkflows.js';
 import { BranchCombobox } from '../components/BranchCombobox.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';
@@ -21,7 +21,6 @@ import { ScrollRegion } from '../components/ScrollRegion.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { StateNote } from '../components/StateNote.js';
 import { useGuardedDraft } from '../components/UnsavedChangesDialog.js';
-import { useSettingsPage } from '../pages/SettingsLayout.js';
 import { composerExecutorOptions, executorTypeLabel } from '../workspace/executors.js';
 import { AgentParamsEditor } from './AgentParamsEditor.js';
 import { AgentPreview } from './AgentPreview.js';
@@ -172,6 +171,10 @@ function WorkflowSection({
 
 type Update = (patch: Partial<AgentDraft>) => void;
 
+/** What the settings page read for the form: the organization's executors and the tracked repositories. */
+export type OrgExecutorRows = Parameters<typeof composerExecutorOptions>[1];
+export type TrackedRepos = ReturnType<typeof trackedRepos>;
+
 /** Name, slug, description, the prompt template and its declared parameters. */
 function BasicsSection({
     draft,
@@ -256,16 +259,26 @@ function BasicsSection({
 }
 
 /** Repositories, default repository and branch, executor, runtime, model and skills. */
-function RunsSection({ draft, problems, update }: { draft: AgentDraft; problems: Problems; update: Update }) {
-    const { workspace, repos } = useSettingsPage();
-    const executors = composerExecutorOptions([], workspace.data?.orgExecutors ?? []);
+function RunsSection({
+    draft,
+    problems,
+    orgExecutors,
+    tracked,
+    update,
+}: {
+    draft: AgentDraft;
+    problems: Problems;
+    orgExecutors: OrgExecutorRows;
+    tracked: TrackedRepos;
+    update: Update;
+}) {
+    const executors = composerExecutorOptions([], orgExecutors);
     const profile = executors.find((option) => option.name === draft.executor) ?? null;
     const modelChoices = useModelChoices(profile?.type ?? null, profile?.connection ?? null);
     // A saved model is only judged after the user moves this form to another executor: the connection resolving for
     // the loaded draft (the workspace read lands after the agent read) is hydration, never a fresh pick.
     const [executorPicked, setExecutorPicked] = useState(false);
     useStaleModelReset(modelChoices, executorPicked ? draft.model : '', () => update({ model: '' }));
-    const tracked = trackedRepos(repos);
     const repoNames = [...new Set([...(tracked.repos ?? []).map((r) => `${r.owner}/${r.name}`), ...draft.repos])];
     const skillsRead = useRepoSkills(
         draft.repo,
@@ -375,10 +388,14 @@ export function AgentForm({
     agentId,
     initial,
     readOnly,
+    orgExecutors,
+    tracked,
 }: {
     agentId: string | null;
     initial: AgentDraft;
     readOnly: boolean;
+    orgExecutors: OrgExecutorRows;
+    tracked: TrackedRepos;
 }) {
     const navigate = useNavigate();
     const [draft, setDraft] = useState(initial);
@@ -445,7 +462,13 @@ export function AgentForm({
                 {formError === null ? null : <StateNote state="error">{formError}</StateNote>}
                 {readOnly ? <p className="muted">Only admins can change agents.</p> : null}
                 <BasicsSection draft={draft} problems={problems} disabled={readOnly || busy} update={update} />
-                <RunsSection draft={draft} problems={problems} update={update} />
+                <RunsSection
+                    draft={draft}
+                    problems={problems}
+                    orgExecutors={orgExecutors}
+                    tracked={tracked}
+                    update={update}
+                />
                 {showWorkflow ? (
                     <WorkflowSection
                         draft={draft}

@@ -16,7 +16,7 @@ import {
 
 /**
  * The Agents settings page over a stubbed board: the list, its switch and its delete. The routes' real
- * answers are BEL-766's server suites; the browser half is e2e/agents.spec.ts.
+ * answers are the server suites'; the browser half is e2e/agents.spec.ts.
  */
 
 afterEach(cleanup);
