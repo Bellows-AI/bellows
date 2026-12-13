@@ -801,6 +801,48 @@
         }
     }
 
+    /* The agent form: sections stack, a declared parameter is one bordered group, long checklists and the preview scroll. */
+    .agent-form {
+        border: none;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+        margin: 0;
+        min-width: 0;
+        padding: 0;
+    }
+
+    .agent-param {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        margin: var(--space-3) 0;
+        min-width: 0;
+        padding: var(--space-3);
+    }
+
+    .agent-checklist {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        max-height: 240px;
+        overflow: auto;
+        padding: var(--space-2) var(--space-3);
+    }
+
+    .agent-preview {
+        background: var(--surface-sunken);
+        font-size: var(--text-sm);
+        margin: 0;
+        max-height: 320px;
+        overflow: auto;
+        overflow-wrap: anywhere;
+        padding: var(--space-3);
+        white-space: pre-wrap;
+    }
+
+    .agent-untrusted {
+        border: 1px dashed var(--line-strong);
+    }
+
     /* The inline skill editor: a card in the row's place, tabs for a new skill, the save bar below. */
     .skill-editor {
         background: var(--surface-raised);

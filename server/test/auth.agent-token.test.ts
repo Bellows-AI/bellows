@@ -16,7 +16,7 @@ const ORG = 'test-org';
 const FORBIDDEN = 'AGENT_TOKEN_FORBIDDEN';
 const POST_PROBE = '/api/agents/:id/probe';
 
-/** A test-only route under the agent id: what BEL-768's plugin does for the real ones. */
+/** A test-only route under the agent id: what a route plugin does for each route it allows. */
 const probeArea = async (app: FastifyInstance) => {
     app.post(POST_PROBE, async (request) => ({ auth: request.auth }));
     app.get(POST_PROBE, async () => ({}));

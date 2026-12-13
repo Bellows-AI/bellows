@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useBranches } from '../api/useBranches.js';
-import { type SearchNote, type SearchRow, SearchSelect } from './SearchSelect.js';
+import { type SearchNote, type SearchRow, SearchSelect, type SearchVariant } from './SearchSelect.js';
 
 /** An action row's value; it runs and is never a branch the picker commits. */
 const LOAD_MORE = '\u0000load-more';
@@ -48,10 +48,13 @@ function useBranchRows(repo: string, query: string, open: boolean) {
 export function BranchCombobox({
     repo,
     value,
+    variant,
     onChange,
 }: {
     repo: string;
     value: string;
+    /** The chip's skin; the composer passes none and keeps the chip, a form passes `form`. */
+    variant?: SearchVariant;
     onChange: (branch: string) => void;
 }) {
     const [open, setOpen] = useState(false);
@@ -69,6 +72,7 @@ export function BranchCombobox({
             filter={false}
             help={BRANCH_HELP}
             disabled={repo === ''}
+            variant={variant ?? 'chip'}
             onChange={onChange}
             onOpenChange={setOpen}
             onQueryChange={setQuery}

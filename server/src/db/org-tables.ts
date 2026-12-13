@@ -9,6 +9,7 @@ export const ORG_TABLES = [
     'agent',
     'agent_connection_delegation',
     'agent_invocation',
+    'agent_reply',
     'agent_token',
     'artifact_chunk',
     'artifact_manifest',

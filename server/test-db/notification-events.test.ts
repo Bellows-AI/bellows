@@ -76,7 +76,8 @@ interface EventRow {
 const events = (id: string, org = ORG) =>
     sql<EventRow[]>`
         select id, kind, org_id, job_id, root_job_id, repo, workflow, command, reason, pr_url, occurred_at
-        from notification_event where org_id = ${org} and job_id = ${id} order by kind
+        from notification_event where org_id = ${org} and job_id = ${id}
+          and kind not in ('task.failed', 'task.canceled') order by kind
     `;
 
 const expectedId = async (id: string, kind: string): Promise<string> => {
@@ -210,7 +211,7 @@ describe.skipIf(!enabled)('notification events — database', () => {
         expect(await events(id)).toHaveLength(0);
     });
 
-    it('stop emits nothing: queued→stopped and running→stopped', async () => {
+    it('stop emits no ready or blocked event: queued→stopped and running→stopped', async () => {
         const queued = await queue();
         expect(await store.stop(queued, null)).toBeDefined();
         expect(await store.get(queued)).toMatchObject({ status: 'stopped' });

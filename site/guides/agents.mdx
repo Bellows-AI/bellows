@@ -29,6 +29,22 @@ An administrator can lend an agent one of their own active OAuth connections: `P
 
 Triggers that start an agent (the API, a GitHub Action, comments) arrive in later releases.
 
+## Manage agents in the dashboard
+
+Open **Settings → Agents** to see the agents your organization saved. Members can read them; admins create, edit, enable, disable and delete them.
+
+Select **New agent** and fill in the form:
+
+- **Name** and **Slug**. The slug is the agent's short address and follows the name until you edit it.
+- **Prompt template**. Write `{{param.name}}` where a declared parameter goes. Declare each parameter under **Parameters** with a type (string, integer, boolean or enum).
+- **Repositories**. The agent may use only the repositories you check; pick one as the default and, optionally, a base branch.
+- **Executor**, **Model** and **Skills**. The executor is an organization executor; its type decides the runtime, which the form shows read-only. Skills come from the built-ins and the default repository.
+- **Workflow** (optional). Appears when your organization has a workflow. Give each workflow parameter a value or a `{{param.name}}` placeholder.
+
+The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions, and it cannot fill a workflow parameter.
+
+The form shows each refusal from the board next to the field it belongs to. An agent that already started tasks cannot be deleted: disable it instead.
+
 ## Agent tokens
 
 <Note>

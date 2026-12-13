@@ -6,7 +6,7 @@ The durable event a delivery stage reads when a task becomes ready or blocked, i
 | --- | --- | --- |
 | Event model and builder (`notificationEventOf`, kinds) | `core/src/notifications.ts` | `core/test/notifications.test.ts` |
 | Task title fallback (first non-blank line of the command, whitespace-collapsed, capped at 80 code points) | `core/src/task-title.ts` | `core/test/task-title.test.ts` |
-| Emission: table, function and deferred trigger on `job.status` | `server/migrations/102_notification_event.sql` | `server/test-db/notification-events.test.ts` |
+| Emission: table, function and deferred trigger on `job.status` | `server/migrations/102_notification_event.sql`, `server/migrations/183_agent_reply.sql` (task.failed, task.canceled) | `server/test-db/notification-events.test.ts` |
 | Task-question emission: per-question id, text snapshot, insert trigger on `job_question` (107) | `server/migrations/107_notification_task_question.sql` | `server/test-db/notification-question.test.ts` |
 | Admin-action emission: columns, kind checks (112), in-transaction helper | `server/migrations/112_notification_admin_action.sql`, `server/src/db/jobs/job-store-admin-event.ts` | `server/test-db/notification-admin-action.test.ts` |
 | Delivery result (`SendResult`, reason lists, `isSendResult`) | `core/src/notifications.ts` | `core/test/notifications.test.ts` |
@@ -35,7 +35,7 @@ The durable event a delivery stage reads when a task becomes ready or blocked, i
 
 ## Invariants
 
-- The event is written in the status write's transaction, judged on the status the transaction commits: `server/migrations/102_notification_event.sql`, `server/test-db/notification-events.test.ts`.
+- The event is written in the status write's transaction, judged on the status the transaction commits: `server/migrations/102_notification_event.sql`, `server/test-db/notification-events.test.ts`. task.failed and task.canceled follow the task.blocked head rule, and task.blocked is unchanged: `server/migrations/183_agent_reply.sql`.
 - One event per (job, kind): the id is `md5(job_id || '/' || kind)::uuid` (`task.question` is one per (job, question): `md5(job_id || '/' || question_id || '/task.question')::uuid`) (a batch event's job is the thread head), so a policy refusal (`succeeded` then `failed` in one transaction) yields `task.blocked` only: `server/test-db/notification-events.test.ts`.
 - `task.question` is emitted once when a question is inserted pending and answerable at commit (running job, same lease, no stop requested), snapshotting its texts; answering, closing or expiring it never emits: `server/migrations/107_notification_task_question.sql`, `server/test-db/notification-question.test.ts`.
 - `task.admin_action` is written in the admin action's transaction, only when the actor is not the thread's `execution_user_id`, one per created job (one per cancelling transaction for a wait cancel); its recipients are the org's subscriptions to the kind, never a person, and it names the author: `server/src/db/jobs/job-store-admin-event.ts`, `server/test-db/notification-admin-action.test.ts`.
