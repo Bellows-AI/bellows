@@ -830,7 +830,6 @@
 
     .agent-preview {
         background: var(--surface-sunken);
-        font-family: var(--font-mono);
         font-size: var(--text-sm);
         margin: 0;
         max-height: 320px;
