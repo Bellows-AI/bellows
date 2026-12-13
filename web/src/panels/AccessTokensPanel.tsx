@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AccessTokenView, MintResult } from '../api/useAccessTokens.js';
+import type { AccessTokenView, MintResult, TokenScope } from '../api/useAccessTokens.js';
 import { useAccessTokens } from '../api/useAccessTokens.js';
 import { AccessTokenDialog } from './AccessTokenDialog.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
@@ -87,8 +87,14 @@ function TokenList({
     );
 }
 
+const EMPTY_TEXT: Record<TokenScope, string> = {
+    personal: 'No tokens yet.',
+    org: 'No organization tokens yet.',
+    agent: 'No tokens yet. A token lets a CI job start this agent.',
+};
+
 export interface AccessTokensPanelProps {
-    scope: 'personal' | 'org';
+    scope: TokenScope;
     title: string;
     /** One sentence on what this scope is for; rendered under the heading and in the create dialog. */
     hint: string;
@@ -214,7 +220,7 @@ export function AccessTokensPanel({
             <TokenList
                 tokens={tokens}
                 loading={loading}
-                emptyText={scope === 'org' ? 'No organization tokens yet.' : 'No tokens yet.'}
+                emptyText={EMPTY_TEXT[scope]}
                 flash={flash}
                 onNew={() => setCreating(true)}
                 onRevoke={(id) => setPending(tokens.find((t) => t.id === id) ?? null)}
