@@ -57,7 +57,7 @@ else
     [ -n "${org_admin_token:-}" ] || agent_setup_failure='the lane minted no org admin token'
     if [ -z "$agent_setup_failure" ]; then
         agent_conn="$(AUTH_HEADER="Bearer $org_admin_token" lane_connection_id "http://host.docker.internal:9" org 2>&1)"
-        printf '%s' "$agent_conn" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' || agent_setup_failure="org connection: ${agent_conn:0:200}"
+        lane_is_uuid "$agent_conn" || agent_setup_failure="org connection: ${agent_conn:0:200}"
     fi
     if [ -z "$agent_setup_failure" ]; then
         # The agent resolves an ORGANIZATION executor: saved through the org route, not the member's workspace list.
@@ -71,7 +71,7 @@ else
         created="$(AUTH_HEADER="Bearer $org_admin_token" api POST /api/agents "{\"slug\":\"lane-agent-$AGENT_RUN_ID\",\"name\":\"Lane agent\",\"promptTemplate\":\"printf done\",\"repos\":[\"$SMOKE_REPO\"],\"repo\":\"$SMOKE_REPO\",\"executor\":\"claude\"}")"
         AGENT_ID="$(field "${created#*$'\t'}" id)"
         case "${created%%$'\t'*}" in
-        2??) printf '%s' "$AGENT_ID" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' || agent_setup_failure="agent: the id is not a uuid" ;;
+        2??) lane_is_uuid "$AGENT_ID" || agent_setup_failure="agent: the id is not a uuid" ;;
         *) agent_setup_failure="agent: status ${created%%$'\t'*} $(field "${created#*$'\t'}" error)" ;;
         esac
     fi
