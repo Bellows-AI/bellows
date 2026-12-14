@@ -363,6 +363,7 @@ skills_ws="$(node "$REPO/scripts/lane-skills.mjs" "$BASE" "$FACTORY_TOKEN" /api/
 skills_org_sha="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).sha256))' "$skills_org")"
 skills_ws_sha="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).sha256))' "$skills_ws")"
 skills_ws_id="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).id))' "$skills_ws")"
+skills_org_id="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).id))' "$skills_org")"
 case "$skills_org$skills_ws" in
 *'"status":201'*'"status":201'*) ok 'the org skill and the workspace skill are published' ;;
 *) bad 'the org skill and the workspace skill are published' "org: $skills_org workspace: $skills_ws" ;;
@@ -443,6 +444,21 @@ expect_contains 'the control: a task with no Jira connection has its stored hidd
 expect_contains 'a task with no Jira connection hides factory-jira' "$skills_nojira_hidden" 'factory-jira'
 
 skills_switch true >/dev/null
+# The lane board keeps skill content on its pod's /tmp: a later phase's rollout drops it while the rows stay, and
+# every later task in this org would pin a skill the board can no longer serve. Delete both skills now.
+skills_delete() { # skills_delete <token> <url> -> "<status> <body head>"
+    FACTORY_TOKEN="$1" node -e "$JS_HEADERS"'
+fetch(process.argv[1], { method: "DELETE", headers, body: "{}" })
+    .then(async (r) => process.stdout.write(r.status + " " + (await r.text()).slice(0, 160)))
+    .catch((e) => process.stdout.write("000 " + e.message));
+' "$2"
+}
+skills_del_org="$(skills_delete "$skills_admin_token" "$BASE/api/org/skills/$skills_org_id")"
+skills_del_ws="$(skills_delete "$FACTORY_TOKEN" "$BASE/api/workspace/skills/$skills_ws_id")"
+case "$skills_del_org|$skills_del_ws" in
+2*'|'2*) ok 'the phase deletes its org and workspace skills' ;;
+*) bad 'the phase deletes its org and workspace skills' "org: $skills_del_org workspace: $skills_del_ws" ;;
+esac
 for job in $hard $drained $evicted $lost $final $unpullable $skills_job $skills_nojira_job; do
     kubectl delete jobs -l "factory.job=$job,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" \
         --ignore-not-found --wait=false >/dev/null 2>&1
