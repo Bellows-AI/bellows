@@ -143,6 +143,44 @@ describe('site/docs.json', () => {
     });
 });
 
+describe('site/guides/github-action.mdx', () => {
+    const page = read('guides/github-action.mdx');
+    const inputs = [
+        'board-url',
+        'agent',
+        'token',
+        'input',
+        'repo',
+        'base-branch',
+        'reply',
+        'wait',
+        'timeout',
+        'dedupe-key',
+        'fail-on',
+        'matrix',
+    ];
+    const outputs = ['invocation-id', 'task-id', 'task-url', 'status', 'summary'];
+
+    it('documents every input and output of the Action', () => {
+        const missing = [...inputs, ...outputs].filter((name) => !page.includes(`\`${name}\``));
+        expect(missing).toEqual([]);
+    });
+
+    it('never shows pull_request_target together with a checkout of the pull request head', () => {
+        const fenced = page.split(/^```/m).filter((_, i) => i % 2 === 1);
+        const unsafe = fenced.filter(
+            (block) => block.includes('pull_request_target') && block.includes('github.event.pull_request.head')
+        );
+        expect(unsafe).toEqual([]);
+    });
+
+    it('pins the Action to a full commit sha', () => {
+        const refs = [...page.matchAll(/uses: Bellows-AI\/agent-action@(\S+)/g)];
+        expect(refs.length).toBeGreaterThan(0);
+        for (const ref of refs) expect(ref[1]).toMatch(/^[0-9a-f]{40}$/);
+    });
+});
+
 describe('site/self-host/monitoring.mdx', () => {
     // An absent page reads as '' so the failure lists every missing name instead of throwing ENOENT.
     const page = existsSync(join(site, 'self-host/monitoring.mdx')) ? read('self-host/monitoring.mdx') : '';
