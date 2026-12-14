@@ -13,7 +13,9 @@ echo '# agent-action (board + driver + the pinned Action, stub runner)'
 AGENT_BASE="http://127.0.0.1:$AGENT_PORT"
 AGENT_DRV="drv_$(openssl rand -hex 32)"
 ACTION_DIR="${AGENT_ACTION_DIR:-$work/agent-action}"
-AGENT_KEY_PREFIX="$SMOKE_REPO/lane/agent/$RUN_ID/"
+# GitHub run ids are numeric, and the board only accepts a numeric run in source_url.
+AGENT_RUN_ID="${RUN_ID//-/}"
+AGENT_KEY_PREFIX="$SMOKE_REPO/lane/agent/$AGENT_RUN_ID/"
 AGENT_ORG="$((900000 + RANDOM))"
 
 kill "$server_pid" 2>/dev/null
@@ -38,7 +40,7 @@ agent_action_run() { # agent_action_run <attempt> <outputs-file> <log-file> [NAM
     shift 3
     : >"$out"
     env -i PATH="$PATH" HOME="$work" GITHUB_REPOSITORY="$SMOKE_REPO" GITHUB_WORKFLOW=lane GITHUB_JOB=agent \
-        GITHUB_RUN_ID="$RUN_ID" GITHUB_RUN_ATTEMPT="$attempt" GITHUB_EVENT_NAME=workflow_dispatch \
+        GITHUB_RUN_ID="$AGENT_RUN_ID" GITHUB_RUN_ATTEMPT="$attempt" GITHUB_EVENT_NAME=workflow_dispatch \
         GITHUB_EVENT_PATH="$work/agent-action-event.json" GITHUB_ACTOR=lane GITHUB_OUTPUT="$out" \
         "INPUT_BOARD-URL=$AGENT_BASE" INPUT_AGENT="$AGENT_ID" INPUT_TOKEN="$AGENT_TOKEN" INPUT_WAIT=true \
         INPUT_TIMEOUT=240 INPUT_REPLY=none "$@" node "$ACTION_DIR/dist/index.js" >"$log" 2>&1

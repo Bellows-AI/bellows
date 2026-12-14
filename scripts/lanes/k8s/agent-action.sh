@@ -8,7 +8,8 @@ begin_phase agent-action
 echo
 echo '# agent-action'
 
-AGENT_RUN_ID="$(date +%s)-$$"
+# GitHub run ids are numeric, and the board only accepts a numeric run in source_url.
+AGENT_RUN_ID="$(date +%s)$$"
 ACTION_DIR="${AGENT_ACTION_DIR:-$work/agent-action}"
 agent_out() { # agent_out <outputs-file> <name> -> the first line of one output
     awk -v n="$2" 'index($0, n "<<") == 1 { getline v; print v; exit }' "$1"
