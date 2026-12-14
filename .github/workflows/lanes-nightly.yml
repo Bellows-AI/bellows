@@ -23,7 +23,7 @@ jobs:
             fail-fast: false
             matrix:
                 # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more.
-                phase: [smoke, admission, workspace, recovery, services, takeover, control, acceptance, capacity, mcp, observability, drain, replicas]
+                phase: [smoke, admission, workspace, recovery, services, takeover, control, acceptance, capacity, mcp, agent-action, observability, drain, replicas]
         steps:
             - uses: actions/checkout@v4
             - name: install helm by checksum
@@ -37,8 +37,9 @@ jobs:
                   tar -xzf /tmp/helm.tar.gz -C /tmp linux-amd64/helm
                   install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
                   helm version --short
-            # The mcp phase's client (scripts/mcp-kind-client.mjs) resolves its SDK from node_modules.
-            - if: matrix.phase == 'mcp'
+            # The mcp phase's client (scripts/mcp-kind-client.mjs) resolves its SDK from node_modules; the
+            # agent-action phase runs the pinned Action's node24 bundle.
+            - if: matrix.phase == 'mcp' || matrix.phase == 'agent-action'
               uses: actions/setup-node@v4
               with:
                   node-version: '24'
@@ -82,7 +83,7 @@ jobs:
             - name: npm run test:jobs
               run: >-
                   npm run test:jobs -- --phase
-                  board,driver,github-credential,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,workflows,acceptance,auth,cooperative-stop,tool-isolation,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,mcp
+                  board,driver,github-credential,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,workflows,acceptance,auth,cooperative-stop,tool-isolation,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,mcp,agent-action
             - if: failure()
               uses: actions/upload-artifact@v4
               with:
