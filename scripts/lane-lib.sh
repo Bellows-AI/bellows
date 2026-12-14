@@ -180,6 +180,16 @@ lane_api_stop() {
     LANE_API_DIR=''
 }
 
+lane_is_uuid() { # lane_is_uuid <value> -> 0 when it is a uuid; no pipeline, so no reader quits before EOF under pipefail
+    [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
+}
+
+lane_scrub_secret() { # lane_scrub_secret <file> <secret> -> the file with every occurrence of the secret replaced by ***
+    [ -n "$2" ] || return 0
+    LANE_SCRUB="$2" awk '{ while ((i = index($0, ENVIRON["LANE_SCRUB"])) > 0) $0 = substr($0, 1, i - 1) "***" substr($0, i + length(ENVIRON["LANE_SCRUB"])); print }' "$1" >"$1.scrub" &&
+        mv "$1.scrub" "$1"
+}
+
 lane_call() { # lane_call <op> <arg...> -> the helper's answer, "000<TAB>helper ..." when it is not running or does not answer
     local req
     if [ -z "${LANE_API_DIR:-}" ] || ! kill -0 "$LANE_API_PID" 2>/dev/null; then

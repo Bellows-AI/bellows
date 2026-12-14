@@ -82,6 +82,7 @@
                             "guides/agents",
                             "guides/comment-trigger",
                             "guides/skills",
+                            "guides/github-action",
                             "guides/env-and-secrets",
                             "guides/connections",
                             "guides/members",

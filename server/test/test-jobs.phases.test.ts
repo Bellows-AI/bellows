@@ -47,6 +47,7 @@ const JOBS_PHASES = [
     'driver-kill',
     'capacity',
     'mcp',
+    'agent-action',
 ];
 // What `scripts/test-k8s.sh --help` lists after `smoke`; smoke is the lane's own prerequisites, not a file.
 const K8S_PHASES = [
@@ -59,6 +60,7 @@ const K8S_PHASES = [
     'acceptance',
     'capacity',
     'mcp',
+    'agent-action',
     'observability',
     'drain',
     'replicas',

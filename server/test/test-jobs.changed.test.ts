@@ -255,6 +255,15 @@ describe('test-jobs --changed path-to-phase map', () => {
         expect(classify(['server/src/offline-mint.ts']).selected).toEqual(['github-credential']);
     });
 
+    it('maps an agent route or the pinned Action ref to the agent-action phase', () => {
+        expect(classify(['server/src/routes/agents.ts']).selected).toEqual(['agent-action']);
+        expect(classify(['scripts/agent-action.ref']).selected).toEqual(['agent-action']);
+        expect(classify(['server/src/routes/agent-title.ts']).selected).toEqual([
+            'tool-isolation',
+            'question-round-trip',
+        ]);
+    });
+
     it('falls back to the full lane on a path it does not know, and says so', () => {
         const verdict = classify(['driver/src/brand-new-module.ts']);
         expect(verdict.selected).toBe('full');

@@ -28,7 +28,11 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).not.toContain('127.0.0.1::9418');
         expect(SCRIPT).toContain('docker port "$ORIGIN_NAME" 9418/tcp');
         expect(origin).toBeLessThan(SCRIPT.indexOf('\nstart_open_board\n'));
-        expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(6);
+        expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(7);
+        // The agent-action board (the seventh) is a second AUTH_MODE=github board on its own port, on the same origin.
+        const agentBoard = readLaneScript('scripts/lanes/jobs/agent-action.sh');
+        expect(agentBoard).toContain('PORT="$AGENT_PORT"');
+        expect(agentBoard).toContain('REPO_CLONE_BASE="$PLAN_BASE"');
         expect(SCRIPT).not.toContain('ORG_WORKSPACE_ROOT');
         expect(SCRIPT).not.toContain('.origins');
     });
