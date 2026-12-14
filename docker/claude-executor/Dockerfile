@@ -19,7 +19,7 @@
 # behind a TLS-intercepting proxy. That reason did not survive contact: the two layers below
 # already curl binaries from acli.atlassian.com and github.com over TLS, so the build has required
 # working egress and a trusted chain all along. apt adds one more host, not a new class of failure.
-FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 # What -slim drops and the rest of this file needs: git (Claude Code shells out to it for status,
 # diffs and blame), curl (the two downloads below) and the CA bundle both verify against. Also
