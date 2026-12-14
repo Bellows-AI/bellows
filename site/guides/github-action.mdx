@@ -45,7 +45,7 @@ The Action sends the pull request number, title, body, branches and the run URL 
 | `input` | `{}` | A JSON object merged over the event defaults. |
 | `repo` | agent default | Target repository, `owner/name`, from the agent's allowed list. |
 | `base-branch` | agent default | Base branch for the task. |
-| `reply` | `auto` | `auto` replies to the issue thread on `issues` and `issue_comment` events, `pr` and `issue` name the thread, `none` sends no reply. |
+| `reply` | `auto` | `auto` replies to the issue thread on `issues` events and on `issue_comment` events on a plain issue (a comment on a pull request gets no automatic reply), `pr` and `issue` name the thread, `none` sends no reply. |
 | `wait` | `false` | `true` keeps the step open until the task settles. |
 | `timeout` | `3600` | Seconds to wait, 1 to 21600. |
 | `dedupe-key` | generated | Overrides `repository/workflow/job/run_id/run_attempt`. At most 256 characters, no control characters. |

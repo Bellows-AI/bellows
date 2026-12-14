@@ -33,15 +33,18 @@ agent_board_up() { # starts the board on AGENT_PORT and waits for /api/ready; re
     done
     return 1
 }
-agent_action_run() { # agent_action_run <attempt> <outputs-file> [NAME=value ...] -> the Action's exit code
-    local attempt="$1" out="$2"
-    shift 2
+agent_action_run() { # agent_action_run <attempt> <outputs-file> <log-file> [NAME=value ...] -> the Action's exit code
+    local attempt="$1" out="$2" log="$3" rc
+    shift 3
     : >"$out"
     env -i PATH="$PATH" HOME="$work" GITHUB_REPOSITORY="$SMOKE_REPO" GITHUB_WORKFLOW=lane GITHUB_JOB=agent \
         GITHUB_RUN_ID="$RUN_ID" GITHUB_RUN_ATTEMPT="$attempt" GITHUB_EVENT_NAME=workflow_dispatch \
         GITHUB_EVENT_PATH="$work/agent-action-event.json" GITHUB_ACTOR=lane GITHUB_OUTPUT="$out" \
         "INPUT_BOARD-URL=$AGENT_BASE" INPUT_AGENT="$AGENT_ID" INPUT_TOKEN="$AGENT_TOKEN" INPUT_WAIT=true \
-        INPUT_TIMEOUT=240 INPUT_REPLY=none "$@" node "$ACTION_DIR/dist/index.js"
+        INPUT_TIMEOUT=240 INPUT_REPLY=none "$@" node "$ACTION_DIR/dist/index.js" >"$log" 2>&1
+    rc=$?
+    lane_scrub_secret "$log" "$AGENT_TOKEN"
+    return "$rc"
 }
 agent_out() { # agent_out <outputs-file> <name> -> the first line of one output
     awk -v n="$2" 'index($0, n "<<") == 1 { getline v; print v; exit }' "$1"
@@ -87,32 +90,54 @@ elif ! agent_board_up; then
 else
     ok 'agent-action: the board came up'
     AGENT_ADMIN="$(agent_admin_token)"
-    AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" lane_store_executors org "http://host.docker.internal:9" >/dev/null 2>&1
-    created="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" api POST /api/agents "{\"slug\":\"lane-agent\",\"name\":\"Lane agent\",\"promptTemplate\":\"printf done\",\"repos\":[\"$SMOKE_REPO\"],\"repo\":\"$SMOKE_REPO\",\"executor\":\"claude\"}")"
-    AGENT_ID="$(field "${created#*$'\t'}" id)"
-    minted="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" api POST "/api/agents/$AGENT_ID/tokens" '{"label":"lane"}')"
-    AGENT_TOKEN="$(field "${minted#*$'\t'}" token)"
-    if [ -z "$AGENT_ID" ] || [ -z "$AGENT_TOKEN" ]; then
-        bad 'agent-action: an agent and its token were created' "agent: $created; token: status ${minted%%$'\t'*} $(field "${minted#*$'\t'}" error)"
+    agent_setup_failure=''
+    agent_conn="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" lane_connection_id "http://host.docker.internal:9" org 2>&1)"
+    printf '%s' "$agent_conn" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' || agent_setup_failure="org connection: ${agent_conn:0:200}"
+    if [ -z "$agent_setup_failure" ]; then
+        # The agent resolves an ORGANIZATION executor: saved through the org route, not the member's workspace list.
+        agent_exec="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" api POST /api/org/executors "{\"name\":\"claude\",\"type\":\"claude-code\",\"config\":{},\"providerConnectionId\":\"$agent_conn\"}")"
+        case "${agent_exec%%$'\t'*}" in
+        2??) ;;
+        *) agent_setup_failure="org executor: status ${agent_exec%%$'\t'*} $(field "${agent_exec#*$'\t'}" error)" ;;
+        esac
+    fi
+    if [ -z "$agent_setup_failure" ]; then
+        created="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" api POST /api/agents "{\"slug\":\"lane-agent\",\"name\":\"Lane agent\",\"promptTemplate\":\"printf done\",\"repos\":[\"$SMOKE_REPO\"],\"repo\":\"$SMOKE_REPO\",\"executor\":\"claude\"}")"
+        AGENT_ID="$(field "${created#*$'\t'}" id)"
+        case "${created%%$'\t'*}" in
+        2??) printf '%s' "$AGENT_ID" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' || agent_setup_failure="agent: the id is not a uuid" ;;
+        *) agent_setup_failure="agent: status ${created%%$'\t'*} $(field "${created#*$'\t'}" error)" ;;
+        esac
+    fi
+    if [ -z "$agent_setup_failure" ]; then
+        minted="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" api POST "/api/agents/$AGENT_ID/tokens" '{"label":"lane"}')"
+        AGENT_TOKEN="$(field "${minted#*$'\t'}" token)"
+        case "${minted%%$'\t'*}" in
+        2??) case "$AGENT_TOKEN" in agt_?*) ;; *) AGENT_TOKEN='' agent_setup_failure="token: the answer holds no agt_ token" ;; esac ;;
+        *) AGENT_TOKEN='' agent_setup_failure="token: status ${minted%%$'\t'*} $(field "${minted#*$'\t'}" error)" ;;
+        esac
+    fi
+    if [ -n "$agent_setup_failure" ]; then
+        bad 'agent-action: an agent and its token were created' "$agent_setup_failure"
     else
         disruption_driver JOB_BOARD_URL="$AGENT_BASE" DRIVER_CREDENTIAL="$AGENT_DRV"
 
         out1="$work/agent-out-1"
-        agent_action_run 1 "$out1" >"$work/agent-run-1.log" 2>&1
+        agent_action_run 1 "$out1" "$work/agent-run-1.log"
         [ "$?" -eq 0 ] && [ "$(agent_out "$out1" status)" = 'succeeded' ] && [ -n "$(agent_out "$out1" task-id)" ] &&
             ok 'agent-action: wait settles the task succeeded' ||
             bad 'agent-action: wait settles the task succeeded' "$(tail -5 "$work/agent-run-1.log")"
         printf '%s\n' "$(agent_out "$out1" task-id)" >>"$work/created-jobs"
 
         out1b="$work/agent-out-1b"
-        agent_action_run 1 "$out1b" INPUT_WAIT=false >"$work/agent-run-1b.log" 2>&1
+        agent_action_run 1 "$out1b" "$work/agent-run-1b.log" INPUT_WAIT=false
         [ -n "$(agent_out "$out1" invocation-id)" ] && [ "$(agent_out "$out1b" invocation-id)" = "$(agent_out "$out1" invocation-id)" ] &&
             [ "$(agent_out "$out1b" task-id)" = "$(agent_out "$out1" task-id)" ] && [ "$(agent_rows)" = '1' ] &&
             ok 'agent-action: the same dedupe key returns the same invocation' ||
             bad 'agent-action: the same dedupe key returns the same invocation' "rows=$(agent_rows) $(tail -3 "$work/agent-run-1b.log")"
 
         out2="$work/agent-out-2"
-        agent_action_run 2 "$out2" INPUT_WAIT=false >"$work/agent-run-2.log" 2>&1
+        agent_action_run 2 "$out2" "$work/agent-run-2.log" INPUT_WAIT=false
         [ -n "$(agent_out "$out2" task-id)" ] && [ "$(agent_out "$out2" task-id)" != "$(agent_out "$out1" task-id)" ] &&
             ok 'agent-action: a new run attempt starts a second task' ||
             bad 'agent-action: a new run attempt starts a second task' "$(tail -3 "$work/agent-run-2.log")"
@@ -121,7 +146,7 @@ else
         # The driver is stopped so the third task stays queued: the Action is certainly waiting when the board dies.
         stop_driver
         out3="$work/agent-out-3"
-        agent_action_run 3 "$out3" >"$work/agent-run-3.log" 2>&1 &
+        agent_action_run 3 "$out3" "$work/agent-run-3.log" &
         action_pid=$!
         for _ in $(seq 1 30); do grep -q 'invoked ' "$work/agent-run-3.log" && break; sleep 1; done
         kill "$server_pid" 2>/dev/null
