@@ -29,6 +29,7 @@ const PHASE_SECONDS = {
     auth: 4,
     'cooperative-stop': 79,
     'tool-isolation': 84,
+    'credential-canary': 120,
     'image-checks': 60,
     'ask-user-question': 35,
     'question-round-trip': 67,
@@ -44,7 +45,7 @@ const GROUP_OVERHEAD_SECONDS = 10;
 export const GROUPS = [
     { name: 'disruption', phases: ['node-disruption', 'driver-kill'] },
     { name: 'engine', phases: ['workflows', 'compose-driver', 'acceptance'] },
-    { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'image-checks', 'repo-skills'] },
+    { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills'] },
     { name: 'core', phases: ['board', 'driver', 'github-credential', 'services', 'orphan-reaper', 'auth', 'mcp', 'agent-action'] },
     { name: 'guards', phases: ['run-deadline', 'capacity', 'review'] },
     { name: 'cli-ask', phases: ['ask-user-question', 'question-round-trip', 'finish-gate', 'pinned-skills'] },

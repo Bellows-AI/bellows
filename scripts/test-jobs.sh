@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action) return 0 ;;
+    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action) return 0 ;;
     esac
     return 1
 }
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
         echo 'Phases: all (default), board, driver, github-credential, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, workflows, acceptance, compose-driver, auth, cooperative-stop,'
-        echo '        tool-isolation, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action'
+        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
         echo '        (uncommitted and untracked files included), prints why, and falls back to the full lane for'
@@ -128,7 +128,7 @@ lane_host_bind() {
 needs_board() {
     [ "$PHASE" = all ] && return 0
     for phase in ${PHASE//,/ }; do
-        case "$phase" in cooperative-stop|tool-isolation|image-checks|ask-user-question|repo-skills) ;; *) return 0 ;; esac
+        case "$phase" in cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|repo-skills) ;; *) return 0 ;; esac
     done
     return 1
 }
@@ -238,7 +238,7 @@ for tool in docker node timeout; do
 done
 docker info >/dev/null 2>&1 || { echo 'test-jobs: docker daemon is unavailable'; exit 1; }
 images=''
-if selected_phase cooperative-stop || selected_phase tool-isolation || selected_phase image-checks || selected_phase repo-skills; then
+if selected_phase cooperative-stop || selected_phase tool-isolation || selected_phase credential-canary || selected_phase image-checks || selected_phase repo-skills; then
     images='claude-executor opencode-executor'
 elif selected_phase question-round-trip || selected_phase finish-gate || selected_phase pinned-skills; then
     images='claude-executor opencode-executor'
@@ -1220,6 +1220,8 @@ fi
 . "$REPO/scripts/lanes/jobs/cooperative-stop.sh"
 
 . "$REPO/scripts/lanes/jobs/tool-isolation.sh"
+
+. "$REPO/scripts/lanes/jobs/credential-canary.sh"
 
 . "$REPO/scripts/lanes/jobs/image-checks.sh"
 

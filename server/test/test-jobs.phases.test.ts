@@ -38,6 +38,7 @@ const JOBS_PHASES = [
     'auth',
     'cooperative-stop',
     'tool-isolation',
+    'credential-canary',
     'image-checks',
     'ask-user-question',
     'question-round-trip',

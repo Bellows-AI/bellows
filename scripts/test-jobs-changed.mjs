@@ -32,6 +32,7 @@ export const PHASES = [
     'auth',
     'cooperative-stop',
     'tool-isolation',
+    'credential-canary',
     'image-checks',
     'repo-skills',
     'ask-user-question',
@@ -47,7 +48,7 @@ export const FULL = 'full';
 export const NONE = 'none';
 
 // The phases that boot a real agent CLI image (make runners) against the scripted model endpoint.
-const REAL = ['cooperative-stop', 'tool-isolation', 'ask-user-question', 'question-round-trip', 'finish-gate', 'repo-skills', 'pinned-skills'];
+const REAL = ['cooperative-stop', 'tool-isolation', 'credential-canary', 'ask-user-question', 'question-round-trip', 'finish-gate', 'repo-skills', 'pinned-skills'];
 const RECOVERY = ['node-disruption', 'driver-kill'];
 
 // [pattern, phases | FULL | NONE, reason]. First match wins, so a specific file precedes its directory.
@@ -159,11 +160,11 @@ export const RULES = [
     [/^driver\/src\/scripts\/dockerd-start\.sh$/, NONE, 'the dockerd sidecar start script, kubernetes only'],
 
     // --- runner images ------------------------------------------------------------------------------
-    [/^docker\/executor-common\/(github-credential|credential-broker)\.cjs$/, ['github-credential', 'cooperative-stop', 'tool-isolation', 'image-checks'], 'GitHub credential, built into both images'],
+    [/^docker\/executor-common\/(github-credential|credential-broker)\.cjs$/, ['github-credential', 'cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'GitHub credential, built into both images'],
     [/^docker\/(claude-executor|opencode-executor)\/(stop-hook\.cjs|stop-plugin\/.*)$/, ['cooperative-stop'], 'cooperative stop'],
     [/^docker\/(claude|opencode)-executor\/test\.sh$/, ['image-checks'], 'executor image checks'],
     [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|repo-skills\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks'], 'claude-executor image'],
-    [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|auth-refusal-tail\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
+    [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|auth-refusal-tail\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
@@ -180,6 +181,7 @@ export const RULES = [
     // --- scripts --------------------------------------------------------------------------------
     [/^scripts\/fake-model-endpoint\.mjs$/, REAL, 'scripted model endpoint'],
     [/^scripts\/tool-seam-lane\.mjs$/, ['tool-isolation'], 'tool isolation seam verdicts'],
+    [/^scripts\/credential-canary\.(mjs|ratchet)$/, ['credential-canary'], 'the credential canary and its ratchet'],
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
     [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
