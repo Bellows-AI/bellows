@@ -37,7 +37,7 @@ function render(
         <TaskConnectView
             requirement={requirement()}
             owner="Local"
-            canAct
+            actor="owner"
             candidates={NONE}
             picked={null}
             busy={null}
@@ -113,7 +113,7 @@ describe('TaskConnect: the block', () => {
     });
 
     it('is read-only for another member and names who must act', () => {
-        const html = render({ canAct: false, owner: 'Octo Owner' });
+        const html = render({ actor: null, owner: 'Octo Owner' });
         expect(html).toContain('Octo Owner');
         expect(html).not.toContain('<button');
         expect(html).not.toContain('Connect Jira');

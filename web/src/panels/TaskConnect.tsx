@@ -6,20 +6,30 @@ import {
     listConnections,
     startAuthorization,
 } from '../api/connections.js';
+import { listDelegations } from '../api/agent-ops.js';
 import type { Job, JobIntegrationRequirement } from '../api/useJobs.js';
 import type { FollowUpViewer } from '../task-outcome.js';
 
-/** The caller's connections for one provider, as the block's picker reads them. */
+/** What the picker needs of a connection: the caller's own, or one delegated to the task's bot. */
+export type PickableConnection = Pick<ConnectionView, 'id' | 'provider' | 'site' | 'account' | 'status'>;
+
+/** The connections one provider's picker reads: the caller's own, or, for an admin on a bot's task, the bot's. */
 export type Candidates =
     | { state: 'loading' }
     | { state: 'error'; error: string }
-    | { state: 'ready'; connections: ConnectionView[] };
+    | { state: 'ready'; connections: PickableConnection[] };
+
+/** Who is acting on a requirement: the execution user, or an admin answering for an agent's bot. */
+export type ConnectActor = 'owner' | 'admin-for-bot';
 
 export type ConnectBusy = 'connect' | 'use' | 'dismiss';
 
-const leadOf = (requirement: JobIntegrationRequirement): string => {
+const leadOf = (requirement: JobIntegrationRequirement, actor: ConnectActor | null): string => {
     const { label, reason, source } = requirement;
     const where = source === 'create' ? 'This task has not started' : 'The run is paused';
+    if (actor === 'admin-for-bot') {
+        return `${where}: it needs a ${label} connection. Use one lent to the agent, or continue without it.`;
+    }
     if (reason === 'reconnect') return `${where}: its ${label} connection needs to be reconnected.`;
     if (reason === 'ambiguous') {
         return `${where}: you have more than one ${label} connection. Pick the one this task uses, or connect another.`;
@@ -28,12 +38,17 @@ const leadOf = (requirement: JobIntegrationRequirement): string => {
 };
 
 /** What the picker area says while the caller's connections are not (yet) a list. */
-function CandidatesNote({ label, candidates }: { label: string; candidates: Candidates }) {
-    if (candidates.state === 'loading') return <p className="question-status">Loading your {label} connections…</p>;
+function CandidatesNote({ label, candidates, whose }: { label: string; candidates: Candidates; whose: string }) {
+    if (candidates.state === 'loading')
+        return (
+            <p className="question-status">
+                Loading {whose} {label} connections…
+            </p>
+        );
     if (candidates.state === 'error') {
         return (
             <p className="question-error">
-                Your {label} connections could not be loaded: {candidates.error}
+                {whose[0]!.toUpperCase() + whose.slice(1)} {label} connections could not be loaded: {candidates.error}
             </p>
         );
     }
@@ -42,15 +57,15 @@ function CandidatesNote({ label, candidates }: { label: string; candidates: Cand
 
 /** The caller's existing connections of the provider, one radio each, and the button that binds the picked one. */
 function ConnectionPicker({
-    label,
+    legend,
     connections,
     picked,
     busy,
     onPick,
     onUse,
 }: {
-    label: string;
-    connections: ConnectionView[];
+    legend: string;
+    connections: PickableConnection[];
     picked: string | null;
     busy: ConnectBusy | null;
     onPick: (connectionId: string) => void;
@@ -59,7 +74,7 @@ function ConnectionPicker({
     const group = useId();
     return (
         <fieldset className="question-set" disabled={busy !== null}>
-            <legend>Use one of your {label} connections</legend>
+            <legend>{legend}</legend>
             {connections.map((connection) => (
                 <label key={connection.id} className="question-option">
                     <input
@@ -93,27 +108,32 @@ function ConnectionPicker({
 function ConnectActions({
     label,
     reconnect,
+    connectable,
     busy,
     onConnect,
     onDismiss,
 }: {
     label: string;
     reconnect: boolean;
+    /** Only the owner can authorize; an admin answering for a bot picks a lent connection or dismisses. */
+    connectable: boolean;
     busy: ConnectBusy | null;
     onConnect: () => void;
     onDismiss: () => void;
 }) {
     return (
         <div className="connect-actions">
-            <button
-                type="button"
-                className="primary"
-                disabled={busy !== null}
-                aria-busy={busy === 'connect' || undefined}
-                onClick={onConnect}
-            >
-                {reconnect ? `Reconnect ${label}` : `Connect ${label}`}
-            </button>
+            {connectable ? (
+                <button
+                    type="button"
+                    className="primary"
+                    disabled={busy !== null}
+                    aria-busy={busy === 'connect' || undefined}
+                    onClick={onConnect}
+                >
+                    {reconnect ? `Reconnect ${label}` : `Connect ${label}`}
+                </button>
+            ) : null}
             <button
                 type="button"
                 disabled={busy !== null}
@@ -126,20 +146,26 @@ function ConnectActions({
     );
 }
 
-const waitingLine = (canAct: boolean, source: JobIntegrationRequirement['source'], who: string, label: string) => {
-    if (!canAct) return `Waiting for ${who} to connect their ${label} account`;
+const waitingLine = (
+    actor: ConnectActor | null,
+    source: JobIntegrationRequirement['source'],
+    who: string,
+    label: string
+) => {
+    if (actor === null) return `Waiting for ${who} to connect their ${label} account`;
+    if (actor === 'admin-for-bot') return `Waiting for an admin to decide for ${who}`;
     return source === 'create' ? 'Waiting to start until you decide' : 'Waiting for you to decide';
 };
 
 /**
  * One open connection requirement in its run's exchange, where a decision sits. Props in, markup
  * out: the provider's name arrives in the requirement, so nothing here knows a provider. Only the
- * task's execution user is offered the actions; anyone else reads who has to act.
+ * task's execution user, or an admin when that user is an agent's bot, is offered the actions; anyone else reads who has to act.
  */
 export function TaskConnectView({
     requirement,
     owner,
-    canAct,
+    actor,
     candidates,
     picked,
     busy,
@@ -152,7 +178,7 @@ export function TaskConnectView({
     requirement: JobIntegrationRequirement;
     /** Who the requirement waits on: the execution user's name, else null. */
     owner: string | null;
-    canAct: boolean;
+    actor: ConnectActor | null;
     candidates: Candidates;
     picked: string | null;
     busy: ConnectBusy | null;
@@ -164,6 +190,7 @@ export function TaskConnectView({
 }) {
     const errorId = useId();
     const { label, reason, source } = requirement;
+    const canAct = actor !== null;
     const picking = canAct && reason !== 'reconnect';
     const offered = candidates.state === 'ready' ? candidates.connections : [];
     return (
@@ -173,15 +200,25 @@ export function TaskConnectView({
             aria-describedby={error !== null ? errorId : undefined}
         >
             <p>
-                <span className="pill question-chip">{label}</span> {leadOf(requirement)}
+                <span className="pill question-chip">{label}</span> {leadOf(requirement, actor)}
             </p>
             {requirement.target !== null ? (
                 <p className="question-status">The task needs: {requirement.target}</p>
             ) : null}
-            {picking ? <CandidatesNote label={label} candidates={candidates} /> : null}
+            {picking ? (
+                <CandidatesNote
+                    label={label}
+                    candidates={candidates}
+                    whose={actor === 'admin-for-bot' ? 'the agent’s' : 'your'}
+                />
+            ) : null}
             {picking && offered.length > 0 ? (
                 <ConnectionPicker
-                    label={label}
+                    legend={
+                        actor === 'admin-for-bot'
+                            ? `Use a ${label} connection lent to the agent`
+                            : `Use one of your ${label} connections`
+                    }
                     connections={offered}
                     picked={picked}
                     busy={busy}
@@ -193,6 +230,7 @@ export function TaskConnectView({
                 <ConnectActions
                     label={label}
                     reconnect={reason === 'reconnect'}
+                    connectable={actor === 'owner'}
                     busy={busy}
                     onConnect={onConnect}
                     onDismiss={onDismiss}
@@ -204,7 +242,7 @@ export function TaskConnectView({
                 </p>
             ) : null}
             <p className="question-status" aria-live="polite">
-                {waitingLine(canAct, source, owner ?? 'the task owner', label)}
+                {waitingLine(actor, source, owner ?? 'the task owner', label)}
             </p>
         </section>
     );
@@ -215,14 +253,14 @@ function TaskConnectBlock({
     job,
     requirement,
     owner,
-    canAct,
+    actor,
     candidates,
     onChanged,
 }: {
     job: Job;
     requirement: JobIntegrationRequirement;
     owner: string | null;
-    canAct: boolean;
+    actor: ConnectActor | null;
     candidates: Candidates;
     onChanged: () => void;
 }) {
@@ -259,7 +297,7 @@ function TaskConnectBlock({
         <TaskConnectView
             requirement={requirement}
             owner={owner}
-            canAct={canAct}
+            actor={actor}
             candidates={candidates}
             picked={picked}
             busy={busy}
@@ -290,9 +328,9 @@ const servesTarget = (target: string | null, site: string): boolean =>
 /** The active connections the person may pick for `requirement`: its provider, its target, not already bound. */
 export const candidatesFor = (
     requirement: JobIntegrationRequirement,
-    connections: readonly ConnectionView[],
+    connections: readonly PickableConnection[],
     bound: ReadonlySet<string | null>
-): ConnectionView[] =>
+): PickableConnection[] =>
     connections.filter(
         (c) =>
             c.provider === requirement.provider &&
@@ -301,27 +339,56 @@ export const candidatesFor = (
             servesTarget(requirement.target, c.site)
     );
 
+/**
+ * Who may answer the task's requirements: its execution user; or an org admin when that user is an agent's bot,
+ * which cannot sign in (an agent task carries `agent`). The server applies the same rule.
+ */
+export const actorOf = (job: Job, viewer: FollowUpViewer): ConnectActor | null => {
+    if (viewer.loading || viewer.id === null || !job.executionUser) return null;
+    if (job.executionUser.id === viewer.id) return 'owner';
+    return viewer.admin && job.agent ? 'admin-for-bot' : null;
+};
+
 export function TaskConnect({ job, viewer, onChanged }: { job: Job; viewer: FollowUpViewer; onChanged: () => void }) {
     const requirements = job.integrationRequirements;
-    const canAct = !viewer.loading && viewer.id !== null && job.executionUser?.id === viewer.id;
+    const agentId = job.agent?.id ?? null;
+    const actor = actorOf(job, viewer);
     const [read, setRead] = useState<Candidates>({ state: 'loading' });
-    const wanted = canAct && requirements.length > 0;
+    const wanted = actor !== null && requirements.length > 0;
 
     useEffect(() => {
         if (!wanted) return;
         let live = true;
-        void listConnections().then((result) => {
-            if (live)
-                setRead(
-                    result.ok
-                        ? { state: 'ready', connections: result.connections }
-                        : { state: 'error', error: result.error }
-                );
+        const reading: Promise<Candidates> =
+            actor === 'admin-for-bot' && agentId !== null
+                ? listDelegations(agentId).then((result) =>
+                      result.ok
+                          ? {
+                                state: 'ready',
+                                connections: result.items
+                                    .filter((d) => d.status === 'active')
+                                    .map((d) => ({
+                                        id: d.connectionId,
+                                        provider: d.provider,
+                                        site: d.site ?? '',
+                                        account: d.ownerLogin,
+                                        status: 'active' as const,
+                                    })),
+                            }
+                          : { state: 'error', error: result.error }
+                  )
+                : listConnections().then((result) =>
+                      result.ok
+                          ? { state: 'ready', connections: result.connections }
+                          : { state: 'error', error: result.error }
+                  );
+        void reading.then((next) => {
+            if (live) setRead(next);
         });
         return () => {
             live = false;
         };
-    }, [wanted]);
+    }, [wanted, actor, agentId]);
 
     if (requirements.length === 0) return null;
     const bound = new Set(job.connections.filter((c) => c.live).map((c) => c.connectionId));
@@ -334,7 +401,7 @@ export function TaskConnect({ job, viewer, onChanged }: { job: Job; viewer: Foll
                     job={job}
                     requirement={requirement}
                     owner={owner}
-                    canAct={canAct}
+                    actor={actor}
                     candidates={
                         read.state === 'ready'
                             ? {
