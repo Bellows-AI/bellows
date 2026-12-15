@@ -134,7 +134,9 @@ export interface JobActionStore {
     bindConnection(
         id: string,
         input: { connectionId: string; bindingRevision: number },
-        userId: string
+        userId: string,
+        /** The caller is an organization admin: may answer for a thread run as an agent's bot. */
+        admin?: boolean
     ): Promise<BindConnectionResult>;
 
     /**
@@ -142,7 +144,12 @@ export interface JobActionStore {
      * current binding revision, the claim launches the task without it, and a later ask at that revision answers
      * `unavailable`. `missing` for an unknown job or anyone but the execution user; `none-open` when nothing is open.
      */
-    dismissRequirement(id: string, provider: string, userId: string): Promise<DismissRequirementResult>;
+    dismissRequirement(
+        id: string,
+        provider: string,
+        userId: string,
+        admin?: boolean
+    ): Promise<DismissRequirementResult>;
 
     /**
      * Queues a fresh attempt of the thread head's command: a new job in the SAME

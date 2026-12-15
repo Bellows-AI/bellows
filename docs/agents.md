@@ -41,3 +41,4 @@ starts from outside events through `invokeAgent()` and the invoke API.
 - An agent task runs as its bot while `created_by` is the actor — `server/test-db/job-store.agent-bot.test.ts`.
 - A disabled agent keeps its bot, so its running threads recover — `server/test-db/job-store.agent-bot.test.ts`.
 - A delegation lends only the admin's own active OAuth connection and is gone the moment it is revoked — `server/src/db/agents/agent-bot.ts`, `server/test-db/agent-bot.test.ts`.
+- A revoked delegation is not a live binding: `bindingsOf`, `unboundProvidersInTx` and the runtime ask read the same check, so the task pauses for a connection. A bot cannot sign in, so an admin binds or dismisses its requirement, and a new delegation satisfies a waiting one — `server/src/db/connection-bindings.ts`, `web/src/panels/TaskConnect.tsx` (`actorOf`), `server/test-db/agent-bot.test.ts`, `web/test/agent-operate.dom.test.tsx`.

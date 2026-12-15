@@ -285,7 +285,7 @@ describe('POST /api/jobs/:id/requirements/:provider/dismiss', () => {
         });
         const res = await dismiss(instance, cookie);
         expect(res.statusCode).toBe(HTTP_OK);
-        expect(dismissed).toMatchObject([[ID, 'jira', expect.any(String)]]);
+        expect(dismissed).toMatchObject([[ID, 'jira', expect.any(String), expect.any(Boolean)]]);
     });
 
     it('refuses an unknown provider before the store is asked', async () => {

@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core/contract';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import { emptyBlock } from '@factory-ai/core/usage';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
@@ -61,7 +61,8 @@ export async function handleBindConnection(orgs: OrgRegistry, request: FastifyRe
     const bound = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job connection bind failed'),
-        () => store.bindConnection(id, { connectionId, bindingRevision }, userId)
+        () =>
+            store.bindConnection(id, { connectionId, bindingRevision }, userId, callerOf(request)?.role === ADMIN_ROLE)
     );
     if (!bound.ok) return reply;
     if (bound.value.ok) return reply.code(HTTP_OK).send({ bindingRevision: bound.value.revision });

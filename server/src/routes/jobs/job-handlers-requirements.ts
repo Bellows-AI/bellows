@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core/contract';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf } from '../../auth/plugin.js';
 import { BINDABLE_PROVIDERS } from '../../db/connection-bindings.js';
@@ -56,7 +56,7 @@ export async function handleDismissRequirement(orgs: OrgRegistry, request: Fasti
     const dismissed = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job requirement dismiss failed'),
-        () => store.dismissRequirement(id, provider, userId)
+        () => store.dismissRequirement(id, provider, userId, callerOf(request)?.role === ADMIN_ROLE)
     );
     if (!dismissed.ok) return reply;
     if (dismissed.value.ok) return reply.code(HTTP_OK).send({});

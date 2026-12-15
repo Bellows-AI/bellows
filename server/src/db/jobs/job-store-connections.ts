@@ -102,9 +102,9 @@ export async function addFollowUpBindings(
 /** bindConnection's body: one owner answer to a requirement, CAS on the root's `binding_revision`. */
 export async function bindConnectionRow(
     sql: Sql,
-    args: { orgId: string; id: string; connectionId: string; bindingRevision: number; userId: string }
+    args: { orgId: string; id: string; connectionId: string; bindingRevision: number; userId: string; admin?: boolean }
 ): Promise<BindConnectionResult> {
-    const { orgId, id, connectionId, bindingRevision, userId } = args;
+    const { orgId, id, connectionId, bindingRevision, userId, admin } = args;
     return sql.begin(async (tx) => {
         const [job] = await tx<
             { root_job_id: string }[]
@@ -115,7 +115,7 @@ export async function bindConnectionRow(
             rootJobId: job.root_job_id,
             expectedRevision: bindingRevision,
             connectionIds: [connectionId],
-            actor: { userId },
+            actor: { userId, admin: admin ?? false },
             source: 'requirement',
         });
         if (added.ok) return added;
@@ -301,15 +301,21 @@ export type DismissRequirementResult = { ok: true } | { ok: false; reason: 'miss
 /** dismissRequirement's body: the owner declines a provider for the thread `id` belongs to. */
 export async function dismissRequirementRow(
     sql: Sql,
-    args: { orgId: string; id: string; provider: string; userId: string }
+    args: { orgId: string; id: string; provider: string; userId: string; admin?: boolean }
 ): Promise<DismissRequirementResult> {
-    const { orgId, id, provider, userId } = args;
+    const { orgId, id, provider, userId, admin } = args;
     return sql.begin(async (tx) => {
         const [job] = await tx<
             { root_job_id: string }[]
         >`select root_job_id from job where org_id = ${orgId} and id = ${id}`;
         if (!job) return { ok: false, reason: 'missing' } as const;
-        const closed = await dismissRequirementInTx(tx, { orgId, rootJobId: job.root_job_id, provider, userId });
+        const closed = await dismissRequirementInTx(tx, {
+            orgId,
+            rootJobId: job.root_job_id,
+            provider,
+            userId,
+            admin: admin ?? false,
+        });
         return closed === 'ok' ? ({ ok: true } as const) : ({ ok: false, reason: closed } as const);
     });
 }
@@ -350,12 +356,12 @@ export async function claimConnectionsInTx(
 /** The connection-binding slice of the store: a task's binding and dismissal of a connection requirement. */
 export function connectionMethods(ctx: JobStoreContext): Pick<JobActionStore, 'bindConnection' | 'dismissRequirement'> {
     return {
-        async bindConnection(id, input, userId) {
-            return bindConnectionRow(ctx.sql, { orgId: ctx.orgId, id, userId, ...input });
+        async bindConnection(id, input, userId, admin) {
+            return bindConnectionRow(ctx.sql, { orgId: ctx.orgId, id, userId, admin: admin ?? false, ...input });
         },
 
-        async dismissRequirement(id, provider, userId) {
-            return dismissRequirementRow(ctx.sql, { orgId: ctx.orgId, id, provider, userId });
+        async dismissRequirement(id, provider, userId, admin) {
+            return dismissRequirementRow(ctx.sql, { orgId: ctx.orgId, id, provider, userId, admin: admin ?? false });
         },
     };
 }
