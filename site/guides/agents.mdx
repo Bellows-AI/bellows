@@ -1,0 +1,122 @@
+---
+title: "Agents"
+description: "Save a reusable agent configuration for your team."
+---
+
+<Note>
+Agents are a preview. You can save and read agent configurations through `GET/POST/PUT/PATCH/DELETE /api/agents` (administrators write, members read) and start one through `POST /api/agents/{id}/invoke`. `PATCH` enables or disables an agent, and an agent that tasks reference is disabled instead of deleted.
+</Note>
+
+An agent saves the configuration of a task so your team can start it again without retyping it. An agent has these fields:
+
+- **Slug**: the short, unique identifier of the agent in your organization.
+- **Name** and **description**.
+- **Prompt template**: the task prompt, with `{{param.name}}` placeholders filled from the agent's parameters.
+- **Parameters**: the values a caller supplies. Flag a parameter `untrusted` when it carries external text, such as an issue body or a comment.
+- **Workflow** (optional): an organization workflow, with a parameter map that fills its parameters.
+- **Repositories** and the **default repository**.
+- **Base branch**.
+- **Executor**.
+- **Skills**.
+- **Model**.
+- **Enabled**: whether the agent can be started.
+
+## Bot identity and connections
+
+Each agent runs its tasks as its own bot identity. A bot is not a member of your organization, never signs in and holds no token. Any member can follow up an agent's task.
+
+An administrator can lend an agent one of their own active OAuth connections: `PUT /api/agents/{agent}/connections/{connection}` delegates it, `GET /api/agents/{agent}/connections` lists the delegations and `DELETE /api/agents/{agent}/connections/{connection}` takes it back. Each change appears in the audit log as `agent.connection.delegate` or `agent.connection.revoke`.
+
+The [GitHub Action](/guides/github-action) starts an agent from a workflow. The API also starts an agent (see [Invoke an agent](#invoke-an-agent)), and so does a comment (see [Comment trigger](/guides/comment-trigger)).
+
+## Manage agents in the dashboard
+
+Open **Settings → Agents** to see the agents your organization saved. Members can read them; admins create, edit, enable, disable and delete them.
+
+Select **New agent** and fill in the form:
+
+- **Name** and **Slug**. The slug is the agent's short address and follows the name until you edit it.
+- **Prompt template**. Write `{{param.name}}` where a declared parameter goes. Declare each parameter under **Parameters** with a type (string, integer, boolean or enum).
+- **Repositories**. The agent may use only the repositories you check; pick one as the default and, optionally, a base branch.
+- **Executor**, **Model** and **Skills**. The executor is an organization executor; its type decides the runtime, which the form shows read-only. Skills come from the built-ins and the default repository.
+- **Workflow** (optional). Appears when your organization has a workflow. Give each workflow parameter a value or a `{{param.name}}` placeholder.
+
+The **Preview** renders your template with sample values using the same renderer the board uses when an agent starts. Tick **Untrusted text** on a string parameter that carries text written outside the configuration, such as a pull request body: the prompt holds it in a fenced **Untrusted context** section as data, never as instructions, and it cannot fill a workflow parameter.
+
+The form shows each refusal from the board next to the field it belongs to. An agent that already started tasks cannot be deleted: disable it instead.
+
+## Agent tokens
+
+<Note>
+An agent token (`agt_`) can start one agent and read that agent's runs, and nothing else.
+</Note>
+
+An administrator manages an agent's tokens:
+
+- `POST /api/agents/{id}/tokens` issues a token. The body takes an optional `label` and an optional `expiresAt` (an ISO time in the future, at most 366 days ahead).
+- `GET /api/agents/{id}/tokens` lists the agent's tokens, revoked ones included. The list never shows the token itself.
+- `POST /api/agents/{id}/tokens/{tokenId}/revoke` revokes one token.
+
+<Warning>
+The token is shown once, in the response that issues it. Store it as a secret.
+</Warning>
+
+An administrator may address the agent by its id or its slug. A caller that presents an agent token must use the agent's id in the path: a slug is refused with `403`, so renaming an agent never changes what a token reaches.
+
+Disabling or deleting an agent revokes its tokens. Enabling the agent again does not bring them back: issue new ones. Each issue and revoke appears in the [audit log](/guides/audit-log).
+
+## Invoke an agent
+
+`POST /api/agents/{agent id}/invoke` starts a task from a saved agent. Members and personal tokens may address the agent by id or slug; an agent token must use the id. The task runs as the agent's bot, on the agent's executor, repositories and model.
+
+The JSON body takes six fields, all optional except where noted. Anything else in the body, such as `source` or `executor`, is ignored.
+
+| Field | Meaning |
+| --- | --- |
+| `input` | Object of values for the agent's declared parameters. Undeclared keys are ignored and listed in the answer as `ignored_keys`. |
+| `repo` | A repository of the agent's list (case-insensitive). Defaults to the agent's default repository. |
+| `base_branch` | Overrides the agent's base branch. |
+| `dedupe_key` | Up to 256 printable characters. Required for an agent token; optional for a member, where the board generates one. |
+| `reply` | Where to post the result: `{ "github_pr": "acme/web#7" }` or `{ "github_issue": "acme/web#8" }`, on a repository of the agent's list that the GitHub App can reach. |
+| `source_url` | For an agent token only: the GitHub Actions run URL, `https://github.com/acme/web/actions/runs/42` (optionally `/attempts/2`), on a repository of the agent's list. Stored as `source_ref`; ignored for members. |
+
+The source of the invocation follows the credential: an agent token is `github_action`, a browser session `ui`, any other member credential `api`. The `Idempotency-Key` header is ignored: `dedupe_key` is the only deduplication.
+
+A new invocation answers `202` with `{ "invocation_id", "task_id", "url" }`; `url` is `https://board.example.test/tasks/<task_id>`, or `null` when the board has no public URL. Sending the same `dedupe_key` and the same request again answers `200` with the same ids and `"replayed": true`, even after the agent was disabled or edited. The same key with a different request answers `409 DEDUPE_KEY_REUSED`.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `BAD_AGENT_INPUT` | `input` is not an object, a value has the wrong type, or the rendered prompt is empty or too long. |
+| 400 | `BAD_DEDUPE_KEY` | `dedupe_key` is empty, too long or holds control characters; or missing for an agent token. |
+| 400 | `BAD_BASE_BRANCH` | `base_branch` is not a valid branch name. |
+| 400 | `AGENT_REPO_NOT_ALLOWED` | `repo` is not in the agent's list. |
+| 400 | `BAD_REPLY_TARGET` | `reply` is malformed or names a repository outside the agent's list. |
+| 400 | `BAD_SOURCE_URL` | `source_url` is not a run URL of the agent's repositories. |
+| 400 | `UNKNOWN_REPO` | The task or reply repository is not one the board tracks. |
+| 404 | `UNKNOWN_AGENT` | No such agent. |
+| 409 | `AGENT_DISABLED` | The agent is disabled. |
+| 409 | `AGENT_MISCONFIGURED` | The agent has no bot, or its workflow is gone or no longer fits its parameter map. |
+| 409 | `AGENT_CHANGED` | The agent was edited while the call ran; send it again. |
+| 409 | `DEDUPE_KEY_REUSED` | The key was used for a different request. |
+| 409 | `NO_MODEL` | The agent's bot has no model credential. |
+| 422 | `UNKNOWN_BASE_BRANCH` | The base branch does not exist on the repository. |
+| 503 | `UNAVAILABLE` | The board could not check a repository; retry. |
+
+### Read invocations
+
+`GET /api/agents/{agent id}/invocations/{invocation id}` returns one invocation and `GET /api/agents/{agent id}/invocations` lists them newest first. The list takes `limit` (1 to 50, default 20) and `before` (the last `invocation_id` of the previous page) and answers `{ "invocations": [...], "next_before": "<id>" | null }`.
+
+Each invocation reads `invocation_id`, `agent_id`, `status`, `source`, `source_ref`, `task_id`, `url`, `summary`, `pr_url`, `reply` and `created_at`. `status` is one of `queued`, `running`, `succeeded`, `failed`, `blocked`, `question` or `canceled`. `source_ref` is the Actions run URL for `github_action` and `null` for `api` and `ui`. `task_id` is the root task of the thread, also for a follow-up invocation. `reply` shows `state` (`pending`, `delivered` or `failed`), `comment_url`, `error`, `version`, `posted_version` and `updated_at`, or `null` when the invocation has no reply target. An agent token reads only its own agent's invocations; another agent's invocation answers `404 UNKNOWN_INVOCATION`. When the board cannot confirm the status of an invocation, the read answers `503 UNAVAILABLE` instead of a status; retry it.
+
+## Operate an agent in the dashboard
+
+Open **Settings → Agents** and select an agent. Its page has five tabs: **Configuration**, **Tokens**, **Triggers**, **Connections** and **Invocations**. Admins manage tokens, triggers and connections; members can read triggers, connections and invocations.
+
+**Run now** starts the agent from the dashboard. Fill in the agent's declared parameters and select **Run now**: the board starts one task as the agent's bot identity and opens it. The button is off while the agent is disabled.
+
+- **Tokens** issues a token for a CI job. The token is shown once, when you create it; only its hash is stored, so a lost token is revoked and replaced. A token starts this agent and reads its invocations, and reaches nothing else.
+- **Triggers** lists the comment triggers: the command, whether it listens on pull requests, issues or both, the repositories and the minimum permission a commenter needs.
+- **Connections** shows the connections lent to the agent's bot. An admin lends one of their own active connections and can revoke it at any time.
+- **Invocations** lists what the agent ran, newest first, with how it started (dashboard, API, GitHub Action or a comment), its status, the reply it left on GitHub and a link to the task. Select **Load more** for older runs. When the board cannot confirm the history, the tab shows an error instead of an empty list; select **Refresh** to retry.
+
+A task an agent started says so under its title: **Agent** name **via** source, and the source links to the run, comment, pull request or issue when the board knows it. Any member can reply to an agent's finished task from the task page; the follow-up still runs as the agent's bot.

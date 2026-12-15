@@ -286,6 +286,8 @@ export function followUpEligibility(latest: Job, viewer: FollowUpViewer): Follow
     if (!isTerminal(latest.status)) return 'not-finished';
     // Archiving stamps every row of the thread, and the board refuses a follow-up on it (`task_archived`).
     if (latest.doneAt !== null || latest.archivedAt !== null) return 'closed';
+    // An agent's thread is owned by its bot, and the board lets any member continue it; the turn still runs as the bot.
+    if ((latest.agent ?? null) !== null) return 'eligible';
     if (viewer.admin && viewer.id !== null) return 'eligible';
     if ((threadOwnerOf(latest)?.id ?? null) !== viewer.id) return 'not-author';
     return 'eligible';

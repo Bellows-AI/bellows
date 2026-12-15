@@ -12,6 +12,8 @@ import type { JobQuestionStore } from './job-store-questions.js';
 import type { JobReadStore } from './job-store-reads.js';
 import type { JobReclaimStore } from './job-store-reclaims.js';
 import type { JobReviewStore } from './job-store-reviews.js';
+import type { AgentInvokeStore } from './job-store-agent-invoke.js';
+import type { AgentThreadStore } from './job-store-agent-thread.js';
 import type { JobTitleStore } from './job-store-title.js';
 import type { JobWorkerStore } from './job-store-worker.js';
 import type { PhaseCheckpointStore } from './job-store-phase-checkpoints.js';
@@ -20,7 +22,9 @@ import type { PrOperationStore } from './job-store-pr-operations.js';
 import type { TranscriptToolStore } from './job-store-transcript-tools.js';
 
 /** Every board and worker operation: one interface per concern, each beside the file that implements it. */
-export type JobStore = JobActionStore &
+export type JobStore = AgentInvokeStore &
+    AgentThreadStore &
+    JobActionStore &
     JobAdmissionStore &
     JobClaimStore &
     JobConclusionStore &

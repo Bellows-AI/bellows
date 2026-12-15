@@ -39,6 +39,7 @@ export const PHASES = [
     'finish-gate',
     'pinned-skills',
     'mcp',
+    'agent-action',
 ];
 
 export const FULL = 'full';
@@ -73,8 +74,11 @@ export const RULES = [
     [/^server\/src\/(route-class|bridge-binding)\.ts$/, FULL, 'authentication every request passes: the route class and the bridged-caller binding'],
     [/^server\/src\/(mcp\/|auth\/oauth|routes\/oauth)/, ['mcp'], 'MCP server and its OAuth authorization server'],
     [/^scripts\/mcp-phase-client\.mjs$/, ['mcp'], 'the mcp phase client'],
+    [/^scripts\/agent-action\.ref$/, ['agent-action'], 'the pinned Action the agent-action phase runs'],
     // The auth plugin, its worker, session and route-class checks and the auth store judge every request, the claim's included.
-    [/^server\/src\/auth\/(plugin|request-limits|session|store|worker-auth|driver-credentials|access-token|membership-guard|membership-store|membership|admin-promotion|member-removal|org-key|setup-store)\.ts$/, FULL, 'authentication every request passes'],
+    [/^server\/src\/routes\/agent-invoke\.ts$/, FULL, 'registers the agent-token routes at boot'],
+    [/^server\/src\/agents\/comment-trigger\.ts$/, FULL, 'starts the agent-trigger-retry loop at boot'],
+    [/^server\/src\/auth\/(plugin|request-limits|session|store|worker-auth|driver-credentials|access-token|agent-token-routes|agent-token-auth|agent-token-store|membership-guard|membership-store|membership|admin-promotion|member-removal|org-key|setup-store)\.ts$/, FULL, 'authentication every request passes'],
     [/^server\/src\/auth\/github\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
     [/^server\/src\/auth\/driver-credential-(cli|command)\.ts$/, NONE, 'the driver credential command line, not called by any jobs phase'],
     // Asked before every sync, publish and gate (driver/src/board/board.ts), and installed in every task.
@@ -91,7 +95,7 @@ export const RULES = [
     [/^server\/src\/areas\//, FULL, 'the app composition: each area registers its routes for buildApp'],
     [/^server\/src\/connection-ids\.ts$/, FULL, 'the connection ids a task create and its preflight parse, on every phase'],
     [/^server\/src\/(routes\/jobs|db\/jobs|db\/workflows)\//, FULL, 'the job, claim and workflow path every phase runs'],
-    [/^server\/src\/(workspace|github|artifacts|telemetry|notifications)\//, FULL, 'plan reads, GitHub reads, artifacts, runner telemetry and the notification outbox every board runs'],
+    [/^server\/src\/(workspace|github|artifacts|telemetry|notifications|agent-replies)\//, FULL, 'plan reads, GitHub reads, artifacts, runner telemetry and the notification outbox and the agent reply delivery loop every board runs'],
     [/^server\/src\/secrets\/rotate-(cli|args)\.ts$/, NONE, 'the rotation command line, not called by any jobs phase'],
     [/^server\/src\/secrets\//, FULL, 'the secret store every board opens'],
     [/^server\/src\/(pr-follower|batch-loops|batch-pr-observer|stats-service|skills|skill-catalog)\.ts$/, FULL, 'the PR follower and stats warm-up every board runs, and the skill catalog every create reads'],
@@ -120,6 +124,7 @@ export const RULES = [
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
     [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
+    [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-triggers|-invoke-input)?\.ts$)/, ['agent-action'], 'saved agents, their tokens and the invoke funnel: the agent-action phase creates an agent, mints its token and invokes it; delegated connections and comment triggers are not run by any phase; pinned by server/test/routes.agent-triggers.test.ts, server/test-db/agent-trigger-store.test.ts, server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------

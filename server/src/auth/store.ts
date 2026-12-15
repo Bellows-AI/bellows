@@ -10,6 +10,7 @@ import { type AuditEventView, type AuditRange, readAuditEvents, recordAudit, use
 import { buildOrgStatusMethods, type OrgStatusStore } from '../db/org-status.js';
 import type { MembershipSetup, MembershipSetupStore, SetupRow } from './setup-store.js';
 import { buildSetupMethods, toSetup } from './setup-store.js';
+import { buildAgentTokenMethods, type AgentTokenStore, type Gate } from './agent-token-store.js';
 import { replaceTrackedRepos as replaceTrackedRepoRows, trackedRepos as trackedRepoRows } from '../db/tracked-repos.js';
 
 export interface AuthUser {
@@ -128,7 +129,7 @@ export interface OrgTokenIdentity {
     label: string;
 }
 
-export interface AuthStore extends OrgStatusStore, MembershipSetupStore {
+export interface AuthStore extends OrgStatusStore, MembershipSetupStore, AgentTokenStore {
     /**
      * Binds a GitHub identity to an account and materializes the SELECTION: every
      * installation the caller passes becomes an organization row (id = the installation id, name
@@ -333,8 +334,6 @@ export const toCaller = (row: CallerRow): Caller => ({
     role: row.role,
     ...(row.checked_at !== undefined ? { membershipCheckedAt: row.checked_at } : {}),
 });
-
-type Gate = () => Promise<void>;
 
 /** Upserts one organization per installation: the name re-derived, the account kind and id kept when unreported. */
 async function upsertOrganizations(sql: Sql, installations: readonly InstallationRef[]): Promise<void> {
@@ -722,7 +721,7 @@ function buildMemberMethods(sql: Sql, gate: Gate): Pick<AuthStore, 'listMembers'
             >`
                 select m.github_login, m.user_id, m.role, m.invited_at, m.claimed_at, u.last_login_at
                 from org_membership m join app_user u on u.id = m.user_id
-                where m.org_id = ${orgId}
+                where m.org_id = ${orgId} and u.kind = 'human'
                 order by m.github_login
             `;
             return rows.map((row) => ({
@@ -747,13 +746,15 @@ function buildMemberMethods(sql: Sql, gate: Gate): Pick<AuthStore, 'listMembers'
             return sql.begin(async (tx) => {
                 const rows = await tx<{ target: boolean; changed: boolean; previous: Role | null }[]>`
                 with locked as (
-                    select user_id, role from org_membership
-                    where org_id = ${orgId} and (role = ${ADMIN_ROLE} or user_id = ${userId}::uuid)
-                    for update
+                    select m.user_id, m.role from org_membership m
+                    join app_user u on u.id = m.user_id and u.kind = 'human'
+                    where m.org_id = ${orgId} and (m.role = ${ADMIN_ROLE} or m.user_id = ${userId}::uuid)
+                    for update of m
                 ),
                 demoted as (
                     update org_membership m set role = ${role}
                     where m.org_id = ${orgId} and m.user_id = ${userId}::uuid
+                      and exists (select 1 from locked where user_id = m.user_id)
                       and (${role} <> ${MEMBER_ROLE}
                            or m.role <> ${ADMIN_ROLE}
                            or (select count(*) from locked where role = ${ADMIN_ROLE}) > 1)
@@ -964,6 +965,7 @@ export function createAuthStore({ sql, ready }: { sql: Sql; ready?: Promise<unkn
         ...buildMemberMethods(sql, gate),
         ...buildRemovalMethods(sql, gate),
         ...buildTokenMethods(sql, gate),
+        ...buildAgentTokenMethods(sql, gate),
         ...buildOrgStatusMethods(sql, gate),
         ...buildSetupMethods(sql, gate),
         async *auditEvents(orgId, range) {

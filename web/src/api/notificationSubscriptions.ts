@@ -44,6 +44,8 @@ export const EVENT_KIND_LABELS: Record<NotificationKind, string> = {
     'task.blocked': 'Task blocked',
     'task.question': 'Task has a question',
     'task.admin_action': 'Admin action on a task',
+    'task.failed': 'Task failed',
+    'task.canceled': 'Task canceled',
 };
 
 const CHANNEL_LABELS: Record<string, string> = { discord: 'Discord' };

@@ -424,6 +424,51 @@
 │           /content (HEAD)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()","sandbox()","headRouteOnSendHandler()"]
+├── /api/agents (GET, POST)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/agents (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET, PUT, PATCH, DELETE)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /connections (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /connections (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /:connectionId (PUT, DELETE)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       ├── /invoke (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /invocations (GET)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       │   /invocations (HEAD)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       │   └── /:invocationId (GET)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()"]
+│       │       /:invocationId (HEAD)
+│       │       • (onRequest) ["anonymous()"]
+│       │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       └── /triggers (GET, POST)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+│           /triggers (HEAD)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│           └── /:triggerId (PUT, DELETE)
+│               • (onRequest) ["anonymous()"]
+│               • (onSend) ["anonymous()"]
 ├── /api/tasks (GET)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

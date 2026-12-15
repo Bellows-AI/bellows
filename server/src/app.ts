@@ -2,6 +2,7 @@ import type { IntegrationProvider } from '@factory-ai/core/integrations';
 import type { FastifyBaseLogger, FastifyInstance, FastifyServerOptions } from 'fastify';
 import { createBaseApp } from './app-base.js';
 import { registerAuthArea } from './areas/auth.js';
+import { registerAgentsArea } from './areas/agents.js';
 import { registerBatchesArea } from './areas/batches.js';
 import { registerCommerceArea } from './areas/commerce.js';
 import { registerConnectionsArea } from './areas/connections.js';
@@ -222,6 +223,7 @@ export async function buildApp({
     await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities });
     await registerTasksArea(app, { orgs });
     await registerWorkflowsArea(app, { orgs });
+    await registerAgentsArea(app, { config, orgs });
     await registerBatchesArea(app, { config, orgs });
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });

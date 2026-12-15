@@ -607,8 +607,8 @@ describe('test-jobs board launches boot config-valid', () => {
     const preamble = [
         'SECRET_STORE_ENV=(LANE_CONFIG_CHECK=1) # never empty: bash 3.2 reads an empty array as unbound under -u',
         'DATABASE_URL=postgres://factory:factory@127.0.0.1:5432/factory_jobs_test',
-        'PORT=8129 CAP_LIGHT_PORT=8130 MINT_PORT=8131 AUTH_PORT=8132 MCP_PORT=8133 MCP_IDP_PORT=8134',
-        `PLAN_BASE=git://127.0.0.1:9418 CAP_TOKEN=${token} MCP_TOKEN=${token} PS_TOKEN=${token}`,
+        'PORT=8129 CAP_LIGHT_PORT=8130 MINT_PORT=8131 AUTH_PORT=8132 MCP_PORT=8133 MCP_IDP_PORT=8134 AGENT_PORT=8135',
+        `PLAN_BASE=git://127.0.0.1:9418 CAP_TOKEN=${token} MCP_TOKEN=${token} PS_TOKEN=${token} AGENT_DRV=${token}`,
         'set -- 8130 /dev/null',
         ...derived.map((l) => l.trim()),
     ].join('\n');

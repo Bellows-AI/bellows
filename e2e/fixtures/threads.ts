@@ -13,7 +13,14 @@
  *
  * Append-only after #278: lanes add fixtures, they never change an existing one.
  */
-import { type AttachmentMeta, OBJECTIVE_MODE, WORKFLOW_MODE, type JobMode } from '@factory-ai/core/contract';
+import {
+    type AgentInvocationSource,
+    type AttachmentMeta,
+    OBJECTIVE_MODE,
+    type ReplyTarget,
+    WORKFLOW_MODE,
+    type JobMode,
+} from '@factory-ai/core/contract';
 import { emptyBlock, type Tokens, type UsageBlock, type UsageRow } from '@factory-ai/core/usage';
 import type { Page } from '@playwright/test';
 
@@ -157,6 +164,18 @@ export interface ThreadJob {
     executionUser: ThreadUser | null;
     /** The owner when an admin queued this row on their behalf; null on every fixture the owner queued. */
     actingFor: ThreadUser | null;
+    /** The agent of the thread root's task; null on every fixture no agent started. */
+    agent: ThreadAgent | null;
+}
+
+/** The agent a task belongs to as the job view shows it; copied from the server's job read. */
+export interface ThreadAgent {
+    id: string;
+    name: string;
+    invocationId: string | null;
+    source: AgentInvocationSource | null;
+    sourceRef: string | null;
+    replyTarget: ReplyTarget | null;
 }
 
 /** One open connection requirement as the job view shows it. */
@@ -283,6 +302,7 @@ function run(fields: RunFields): ThreadJob {
         author,
         executionUser: fields.executionUser === undefined ? author : fields.executionUser,
         actingFor: fields.actingFor === undefined ? null : fields.actingFor,
+        agent: fields.agent === undefined ? null : fields.agent,
         createdBy: author?.id ?? null,
     };
 }

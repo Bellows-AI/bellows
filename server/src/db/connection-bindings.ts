@@ -2,6 +2,7 @@ import { waitAdvisoryXactLock } from './pool.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
 import { bindingStanding, type StandingRow } from './binding-standing.js';
+import { ownedOrDelegated, standsForExecutionUser } from './agents/agent-bot.js';
 
 /**
  * Which connections a task thread uses (094). The bindings belong to the thread ROOT and are append-only: each
@@ -108,7 +109,7 @@ async function bindableByIds(db: Db, orgId: string, userId: string, ids: string[
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
         where c.org_id = ${orgId} and c.id in ${db(ids)} and c.status = 'active'
-          and c.credential = 'oauth_grant' and c.principal_user_id = ${userId}
+          and c.credential = 'oauth_grant' and ${ownedOrDelegated(db, 'c', userId)}
           and (c.grant_id is null or g.status = 'active')
         for share of c
     `;
@@ -131,7 +132,7 @@ async function defaultCandidates(
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
         where c.org_id = ${orgId} and c.provider = ${provider} and c.status = 'active'
-          and c.credential = 'oauth_grant' and c.principal_user_id = ${userId}
+          and c.credential = 'oauth_grant' and ${ownedOrDelegated(db, 'c', userId)}
           and (c.grant_id is null or g.status = 'active')
           and (${target}::text is null or lower(c.site) = lower(${target}::text))
         order by c.created_at desc, c.id
@@ -404,14 +405,19 @@ export interface LiveConnection {
     access: string;
 }
 
-/** The root's bindings whose connection still exists, is active and is an OAuth grant's (never a legacy token). */
+/**
+ * The root's bindings whose connection still exists, is active and is an OAuth grant's (never a legacy token).
+ * For a thread run as an agent's bot, only while the connection is still delegated to that agent (181).
+ */
 export async function liveOAuthConnectionsOf(db: Db, orgId: string, rootJobId: string): Promise<LiveConnection[]> {
     const rows = await db<{ id: string; provider: string; site: string; resource: string; access: string }[]>`
         select c.id, b.provider, c.site, b.resource, coalesce(b.access, c.access) as access
         from job_connection_binding b
         join connector_connection c on c.id = b.connection_id and c.org_id = b.org_id
+        join job r on r.org_id = b.org_id and r.id = b.root_job_id
         where b.org_id = ${orgId} and b.root_job_id = ${rootJobId}
           and c.status = 'active' and c.credential = 'oauth_grant' and b.resource is not null
+          and ${standsForExecutionUser(db, 'c', 'r.execution_user_id')}
         order by b.revision, b.added_at, b.id
     `;
     return rows;

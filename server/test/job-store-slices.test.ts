@@ -12,6 +12,8 @@ import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
+import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
+import type { AgentThreadStore } from '../src/db/agents/agent-thread.js';
 import type { JobTitleStore } from '../src/db/jobs/job-store-title.js';
 import type { JobStore } from '../src/db/jobs/job-store-types.js';
 import type { JobWorkerStore } from '../src/db/jobs/job-store-worker.js';
@@ -33,6 +35,8 @@ type Slices =
     | JobReclaimStore
     | JobReviewStore
     | JobTitleStore
+    | AgentInvokeStore
+    | AgentThreadStore
     | JobWorkerStore
     | PhaseCheckpointStore
     | GateRunStore
@@ -51,6 +55,8 @@ type EveryMethodHasAConcern = Expect<Equal<keyof JobStore, SliceKeys>>;
 type Alone<S> = Equal<keyof S & KeysOfEach<Exclude<Slices, S>>, never>;
 type Disjoint = [
     Expect<Alone<JobActionStore>>,
+    Expect<Alone<AgentInvokeStore>>,
+    Expect<Alone<AgentThreadStore>>,
     Expect<Alone<JobAdmissionStore>>,
     Expect<Alone<JobClaimStore>>,
     Expect<Alone<JobConclusionStore>>,

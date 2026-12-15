@@ -106,6 +106,7 @@ export const SETTINGS_SHOTS: readonly Shot[] = [
     onOpenBoard('settings-providers', '/settings/providers', 'Providers and executors'),
     onOpenBoard('settings-integrations', '/settings/integrations', 'Integrations'),
     onOpenBoard('settings-skills', '/settings/skills', 'Skills'),
+    onOpenBoard('settings-agents', '/settings/agents', 'Agents'),
     onOpenBoard('settings-integrations-available', '/settings/integrations/available', 'Browse integrations'),
 ];
 

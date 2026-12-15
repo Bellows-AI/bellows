@@ -62,6 +62,7 @@ describe('nav model', () => {
             ['/settings/integrations', 'Integrations', false],
             ['/settings/repos', 'Repositories', false],
             ['/settings/skills', 'Skills', false],
+            ['/settings/agents', 'Agents', false],
         ]);
     });
 

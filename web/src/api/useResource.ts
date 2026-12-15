@@ -5,9 +5,10 @@ import { request } from './request.js';
  * The fetch-once-and-refetch-on-demand read shared by the settings hooks (`useEnv`,
  * `useAccessTokens`, `useWorkflowsManagement`): no polling, `refresh()` after each write, a newer
  * refresh aborts the one in flight. `select` takes the response body to the held value and must be
- * a module-level function (it is a dependency of the load).
+ * a module-level function (it is a dependency of the load). An optional module-level `guard` refuses a
+ * success body of the wrong shape as an error, so a malformed answer never reads as an empty list.
  */
-export function useResource<Body, T>(url: string, select: (body: Body) => T) {
+export function useResource<Body, T>(url: string, select: (body: Body) => T, guard?: (body: unknown) => body is Body) {
     const [data, setData] = useState<T | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -15,7 +16,10 @@ export function useResource<Body, T>(url: string, select: (body: Body) => T) {
 
     const load = useCallback(
         async (signal: AbortSignal) => {
-            const result = await request<Body>(url, { signal });
+            const result = await request<Body>(
+                url,
+                guard === undefined ? { signal } : { signal, guard, malformed: `Unexpected response from ${url}` }
+            );
             // A read that was superseded (a newer refresh, or a write that adopted its own rows) must
             // never land, nor touch loading or error: its answer is older than what the page holds.
             if (signal.aborted) return;
@@ -29,7 +33,7 @@ export function useResource<Body, T>(url: string, select: (body: Body) => T) {
             }
             setLoading(false);
         },
-        [url, select]
+        [url, select, guard]
     );
 
     const refresh = useCallback(() => {

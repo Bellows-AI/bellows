@@ -12,6 +12,7 @@ import { GitHubReadError } from '../src/github/pr-read.js';
 import { createPrFollower, type PrFollower } from '../src/pr-follower.js';
 import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { newAgent } from './fixtures-agents.js';
 import { mustCreate } from './fixtures-jobs.js';
 import {
     batchPlan,
@@ -456,6 +457,53 @@ describe.skipIf(!enabled)('PR follower — what it reads', () => {
 
         expect(await followRow(number)).toBeUndefined();
         expect(github.reads).toEqual([number]);
+    });
+
+    /** An agent thread whose pull request link `number` is open (or closed) with no publication behind it. */
+    async function linkOnly(closed = false): Promise<{ root: string; number: number }> {
+        const { root } = await plainThread();
+        nextPr += 1;
+        const number = nextPr;
+        const agent = await newAgent(sql, ORG);
+        await sql`delete from job_pr where org_id = ${ORG} and root_job_id = ${root}`;
+        await sql`
+            insert into agent_thread_link (org_id, agent_id, kind, repo, number, root_job_id, closed_at)
+            values (${ORG}, ${agent.id}, 'github_pr', ${REPO}, ${number}, ${root}, ${closed ? new Date() : null})
+        `;
+        return { root, number };
+    }
+
+    it('reads the pull request of an open agent link that no thread published', async () => {
+        const open = await linkOnly();
+        const closed = await linkOnly(true);
+        github.replies.set(open.number, openPr(open.number, -MINUTE));
+        github.replies.set(closed.number, openPr(closed.number, -MINUTE));
+
+        await follower.observeDue();
+
+        expect(github.reads).toContain(open.number);
+        expect(github.reads).not.toContain(closed.number);
+    });
+
+    it('closes the link when the follower reads the merge and leaves it after a failed read', async () => {
+        const { number } = await linkOnly();
+        const closedAt = () =>
+            sql<{ closed_at: Date | null }[]>`
+                select closed_at from agent_thread_link where org_id = ${ORG} and number = ${number}
+            `.then((rows) => rows[0]!.closed_at);
+        github.replies.set(number, new GitHubReadError('boom', 'transport'));
+
+        await follower.observeDue();
+
+        expect(await closedAt()).toBeNull();
+        expect(await followRow(number)).toMatchObject({ failures: 1, error_code: 'transport' });
+
+        github.replies.set(number, mergedPr(number));
+        await makeDue();
+        await follower.observeDue();
+
+        expect(await mergeRows(number)).toHaveLength(1);
+        expect(await closedAt()).not.toBeNull();
     });
 });
 

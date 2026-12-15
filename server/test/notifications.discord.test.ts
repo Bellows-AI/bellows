@@ -126,6 +126,8 @@ describe('discord embed', () => {
             ['task.blocked', 'Task blocked', 0xe74c3c],
             ['task.question', 'Agent asked a question', 0xf1c40f],
             ['task.admin_action', 'An admin acted on a task', 0x3498db],
+            ['task.failed', 'Task failed', 0x992d22],
+            ['task.canceled', 'Task canceled', 0x95a5a6],
         ];
         for (const [kind, title, color] of expected) {
             const event = eventOf({ kind });

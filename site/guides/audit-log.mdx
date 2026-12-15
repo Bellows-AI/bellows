@@ -12,6 +12,7 @@ Bellows keeps an audit log for each organization. Every row says when something 
 | A member signs in | `auth.sign_in` | The member |
 | A personal access token is created or revoked | `token.personal.mint`, `token.personal.revoke` | The token's id |
 | An organization access token is created or revoked | `token.org.mint`, `token.org.revoke` | The token's id |
+| An agent token is created or revoked | `token.agent.mint`, `token.agent.revoke` | The token's id |
 | An admin changes a member's role | `member.role` | The member. The row names the old and the new role |
 | An admin removes or restores a member, or GitHub membership ends and Bellows removes the member | `member.remove`, `member.restore` | The member. The row names the cause when the system removed them |
 | Variables or secrets are saved for the organization, a workspace or a repository | `env.write` | `org`, `workspace/<member>` or `repo/<owner>/<name>`. The row lists the variable names |

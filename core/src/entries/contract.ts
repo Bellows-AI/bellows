@@ -142,6 +142,7 @@ export {
     taskTitleFromCommand,
 } from '../task-title.js';
 export type { DisplayTitleOrigin, TaskTitleOrigin } from '../task-title.js';
+export * from '../agent-reply.js';
 export * from '../notifications.js';
 export type * from '../types.js';
 export * from '../attachments.js';
@@ -152,3 +153,59 @@ export type {
     GateSelection,
 } from '../gate-result.js';
 export { describeGateResult, parseGateResult } from '../gate-result.js';
+export {
+    AGENT_DESCRIPTION_LIMIT,
+    AGENT_ENUM_MAX_VALUES,
+    AGENT_ENUM_VALUE_LIMIT,
+    AGENT_INVOCATION_SOURCES,
+    AGENT_MAX_PARAMS,
+    AGENT_MAX_REPOS,
+    AGENT_NAME_LIMIT,
+    AGENT_PARAM_DEFAULT_LENGTH,
+    AGENT_PARAM_DESCRIPTION_LIMIT,
+    AGENT_PARAM_MAP_VALUE_LIMIT,
+    AGENT_PARAM_MAX_LENGTH,
+    AGENT_PARAM_NAME,
+    AGENT_PARAM_PATTERN_LIMIT,
+    AGENT_PARAM_TYPES,
+    AGENT_PROMPT_LIMIT,
+    AGENT_SLUG,
+} from '../agents.js';
+export type { AgentInvocationSource, AgentParam, AgentParamType, AgentView, AgentWrite } from '../agents.js';
+export {
+    AGENT_INPUT_MAX_KEYS,
+    AGENT_TRUNCATION_MARKER,
+    checkAgentInput,
+    renderAgentParamMap,
+    renderAgentPrompt,
+    untrustedFenceOf,
+} from '../agents.js';
+export type { AgentInputCheck, AgentInputValue, RenderedAgentPrompt } from '../agents.js';
+export { AGENT_DEDUPE_KEY_LIMIT } from '../agents.js';
+export type { AgentInvocationReplyView, AgentInvocationView, AgentInvokeAccepted } from '../agents.js';
+export {
+    AGENT_COMMENT_EXTERNAL_KEYS,
+    AGENT_COMMENT_MENTION,
+    AGENT_FOLLOW_UP_DEFAULT_PERMISSION,
+    AGENT_FOLLOW_UP_TEXT_LIMIT,
+    AGENT_TRIGGER_ACTIVE_KINDS,
+    AGENT_TRIGGER_COMMAND,
+    AGENT_TRIGGER_KINDS,
+    AGENT_TRIGGER_MAX_REPOS,
+    AGENT_TRIGGER_PERMISSIONS,
+    AGENT_TRIGGER_TARGETS,
+    isBotAuthor,
+    parseAgentComment,
+    parseAgentFollowUp,
+    permissionRank,
+    untrustedInputGaps,
+} from '../agent-trigger.js';
+export type {
+    AgentComment,
+    AgentFollowUpComment,
+    AgentTriggerKind,
+    AgentTriggerPermission,
+    AgentTriggerTarget,
+    AgentTriggerView,
+    AgentTriggerWrite,
+} from '../agent-trigger.js';

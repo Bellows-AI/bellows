@@ -1,0 +1,73 @@
+---
+title: "GitHub Action"
+description: "Start a Bellows agent from a GitHub Actions workflow and wait for its task."
+---
+
+The Bellows agent Action starts one of your agents from a workflow. The agent runs as an ordinary Bellows task, so you follow it, steer it and review its pull request on the board.
+
+## Before you start
+
+- An agent on your board. Copy its **id**, the UUID, not the slug.
+- An agent token (`agt_…`) for that agent, stored as the repository secret `BELLOWS_AGENT_TOKEN`.
+- The board URL, served over https.
+
+## Use it
+
+```yaml
+name: Review with Bellows
+on:
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.event.label.name == 'bellows'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Bellows-AI/agent-action@734581266e34d128d2a339227c3fcecbe2e1f2db
+        with:
+          board-url: https://bellows.example.com
+          agent: ${{ vars.BELLOWS_AGENT_ID }}
+          token: ${{ secrets.BELLOWS_AGENT_TOKEN }}
+          wait: true
+```
+
+The Action sends the pull request number, title, body, branches and the run URL as the agent's input, under hyphenated keys such as `pr-number`, `pr-title` and `pr-body`. Declare the parameters you want on the agent: the board ignores keys the agent does not declare. Pull request and issue text is cut at 4096 characters. Add your own values with `input`; they win over the defaults.
+
+## Inputs
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| `board-url` | required | Your board's origin. `http` is accepted only for `localhost`. |
+| `agent` | required | The agent's id (its UUID), not its slug. |
+| `token` | required | The agent token. |
+| `input` | `{}` | A JSON object merged over the event defaults. |
+| `repo` | agent default | Target repository, `owner/name`, from the agent's allowed list. |
+| `base-branch` | agent default | Base branch for the task. |
+| `reply` | `auto` | `auto` replies to the issue thread on `issues` events and on `issue_comment` events on a plain issue (a comment on a pull request gets no automatic reply), `pr` and `issue` name the thread, `none` sends no reply. |
+| `wait` | `false` | `true` keeps the step open until the task settles. |
+| `timeout` | `3600` | Seconds to wait, 1 to 21600. |
+| `dedupe-key` | generated | Overrides `repository/workflow/job/run_id/run_attempt`. At most 256 characters, no control characters. |
+| `fail-on` | `failed,blocked,question,canceled` | Statuses that fail the step. A timeout always fails it. |
+| `matrix` | empty | Pass `${{ toJSON(matrix) }}` in a matrix job so each leg starts its own task. |
+
+## Outputs
+
+| Output | Value |
+| --- | --- |
+| `invocation-id` | The invocation id. |
+| `task-id` | The task id. |
+| `task-url` | The task's address on the board. |
+| `status` | `invoked` without `wait`, otherwise the last status: `succeeded`, `failed`, `blocked`, `question`, `canceled`, `timeout` or `interrupted`. |
+| `summary` | The agent's summary once the task settled. |
+
+## Re-runs
+
+A re-run of the workflow is a new run attempt and starts a new task. A retried request inside one attempt returns the task it already started. Matrix legs and separate jobs each get their own task.
+
+## Security
+
+- Pull requests from forks receive no secrets, so the step fails with an empty-token message. That is intended.
+- Do not run the Action in a `pull_request_target` job that checks out or runs code from the pull request head. `pull_request_target` runs with your secrets.
+- The token is masked in logs and never printed.

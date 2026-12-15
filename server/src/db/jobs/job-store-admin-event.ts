@@ -9,6 +9,7 @@ import type { JobStorePrs } from './job-store-context.js';
  * `execution_user_id`), so an owner's own action and a replay that reaches no insert emit nothing. `subject` is the
  * dedupe key: the created job id, or the root plus the transaction id for a wait cancel. The same transaction writes
  * the organization's audit row (`task.admin_action`) for exactly the events it emits.
+ * A thread that runs as an agent's bot (its root has an agent_id) emits nothing: the owner is a bot.
  */
 export async function insertAdminActionEvent(
     tx: TransactionSql,
@@ -39,6 +40,7 @@ export async function insertAdminActionEvent(
         join job r on r.org_id = j.org_id and r.id = j.root_job_id
         where j.org_id = ${orgId} and j.id = ${jobId}
           and r.execution_user_id is distinct from ${actorId}::uuid
+          and r.agent_id is null
         on conflict (org_id, id) do nothing
         returning org_id, id, author_user_id
     `;

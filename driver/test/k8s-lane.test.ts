@@ -68,7 +68,7 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
         expect(result.stdout).toContain(
-            '|recovery|services|takeover|control|acceptance|capacity|mcp|observability|drain|replicas|bench]'
+            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|drain|replicas|bench]'
         );
     });
 
@@ -525,7 +525,7 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
         expect(script).not.toMatch(/selected_phase drain/);
         expect(script).toMatch(
-            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|observability\|drain\|replicas\|bench\)/
+            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|drain\|replicas\|bench\)/
         );
     });
 
@@ -881,13 +881,16 @@ describe('kind lane observability phase', () => {
 
     it('is a valid --phase, sourced between mcp and bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
-        expect(result.stdout).toContain('|mcp|observability|drain|replicas|bench]');
-        expect(raw).toMatch(/all\|[a-z|]*\|observability\|[a-z|]*\)/);
+        expect(result.stdout).toContain('|mcp|agent-action|observability|drain|replicas|bench]');
+        expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|]*\)/);
         const mcp = raw.indexOf('. "$REPO/scripts/lanes/k8s/mcp.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
         const bench = raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"');
+        const agentAction = raw.indexOf('. "$REPO/scripts/lanes/k8s/agent-action.sh"');
         expect(mcp).toBeGreaterThan(-1);
-        expect(observability).toBeGreaterThan(mcp);
+        // agent-action follows the mcp block directly; observability still comes after both and before bench.
+        expect(agentAction).toBeGreaterThan(mcp);
+        expect(observability).toBeGreaterThan(agentAction);
         expect(bench).toBeGreaterThan(observability);
     });
 

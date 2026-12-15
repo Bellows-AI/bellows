@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { buildApp } from '../src/app.js';
 import { bridgedRequestClass } from '../src/bridge-binding.js';
+import { agentTokenAllowed } from '../src/auth/agent-token-routes.js';
 import { requirementFor } from '../src/auth/plugin.js';
 import { ROUTE_CLASSES, classOf } from '../src/route-class.js';
 import { SESSION_COOKIE, hashToken } from '../src/auth/session.js';
@@ -158,6 +160,13 @@ const BATCH_PATHS: readonly (readonly [string, string])[] = [
 // The person routes outside the job board and the batches: settings, workflows and the task read
 // model. Each falls through to `user` by the safe default rather than being listed anywhere.
 const PERSON_ROUTES: readonly (readonly [string, string])[] = [
+    ['POST', `/api/agents/${JOB_ID}/invoke`],
+    ['GET', `/api/agents/${JOB_ID}/triggers`],
+    ['POST', `/api/agents/${JOB_ID}/triggers`],
+    ['PUT', `/api/agents/${JOB_ID}/triggers/${JOB_ID}`],
+    ['DELETE', `/api/agents/${JOB_ID}/triggers/${JOB_ID}`],
+    ['GET', `/api/agents/${JOB_ID}/invocations`],
+    ['GET', `/api/agents/${JOB_ID}/invocations/${JOB_ID}`],
     ['GET', '/api/env'],
     ['PUT', '/api/env/workspace'],
     ['PUT', '/api/env/workspace/vars'],
@@ -379,6 +388,17 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/repos/:owner/:name/skills', 'user'],
     ['/api/skills', 'user'],
     ['/api/skills/builtin/:name', 'user'],
+    ['/api/agents', 'user'],
+    ['/api/agents/:id', 'user'],
+    ['/api/agents/:id/connections', 'user'],
+    ['/api/agents/:id/connections/:connectionId', 'user'],
+    ['/api/agents/:id/invoke', 'user'],
+    ['/api/agents/:id/invocations', 'user'],
+    ['/api/agents/:id/invocations/:invocationId', 'user'],
+    ['/api/agents/:id/tokens', 'user'],
+    ['/api/agents/:id/tokens/:tokenId/revoke', 'user'],
+    ['/api/agents/:id/triggers', 'user'],
+    ['/api/agents/:id/triggers/:triggerId', 'user'],
     // Access-token management: a person's settings act, so session cookie or personal bearer —
     // never a worker token, and an org token is 403'd by the hook (not on its allowlist).
     ['/api/tokens', 'user'],
@@ -1435,6 +1455,30 @@ describe('a mat_ reaches by its audience: the API one as a fat_, the MCP one /ap
         });
         expect(response.statusCode).toBe(HTTP_FORBIDDEN);
         expect(response.json().error).toBe('insufficient_scope');
+    });
+});
+
+describe('an agt_ is closed everywhere no registration reaches', () => {
+    it('closes every route to an agt_ that no registration reaches', async () => {
+        const store = memoryAuthStore();
+        const token = store.seedAgentToken(ORG, randomUUID());
+        const server = await build(githubAuth(), store);
+        const headers = { authorization: `Bearer ${token}` };
+        for (const r of USER_ROUTES) {
+            // Routes a later slice registered through allowAgentTokenRoute are exempt: they answer for their own agent.
+            if (agentTokenAllowed(r.method, r.pattern)) continue;
+            const response = await inject(server, r.method, r.url, { headers });
+            expect(response.statusCode, `${r.method} ${r.pattern}`).toBe(HTTP_FORBIDDEN);
+            expect(response.json().code, `${r.method} ${r.pattern}`).toBe('AGENT_TOKEN_FORBIDDEN');
+        }
+        // Open routes read no bearer, so an agt_ gains nothing there; the rest refuse it.
+        const closed = ROUTE_TABLE.filter(([, requirement]) =>
+            ['worker', 'connector', 'branch', 'ingest'].includes(requirement)
+        );
+        for (const [pattern, requirement] of closed) {
+            const response = await inject(server, 'POST', concrete(pattern), { headers });
+            expect([HTTP_UNAUTHORIZED, HTTP_FORBIDDEN], `${requirement} ${pattern}`).toContain(response.statusCode);
+        }
     });
 });
 

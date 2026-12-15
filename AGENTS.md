@@ -75,6 +75,7 @@ commit message needs a force-push to fix.
 | `driver/src/gates/gate-excerpt.ts`, the gate log stream, `--last --full`, `routes/jobs/job-handlers-gate-log.ts` | [docs/gate-output.md](docs/gate-output.md) |
 | `core/src/batch-plan.ts`, `059_batches.sql`, `db/batches/*`, `routes/batches/*` | [docs/batches.md](docs/batches.md) |
 | `workflow`, `027_workflows.sql`, `db/workflows/*`, `routes/workflows.ts` | [docs/workflows.md](docs/workflows.md) |
+| `agent`, `agent_invocation`, `180_agents.sql`, `server/src/db/agents/*`, `routes/agents.ts`, `core/src/agents.ts` | [docs/agents.md](docs/agents.md) |
 | `env_var`, `routes/env.ts`, the claim's `env`, driver env forwarding | [docs/env.md](docs/env.md) |
 | `parseRange`, `filterTelemetryInput()`, the range selector | [docs/date-range.md](docs/date-range.md) |
 | `web/src/styles/`, any component, panel or page under `web/src` | [docs/design-system.md](docs/design-system.md) + [lanes](docs/design-system/) |
@@ -88,6 +89,9 @@ commit message needs a force-push to fix.
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
+| `agent_reply`, `183_agent_reply.sql`, `core/src/agent-reply.ts`, `server/src/agent-replies/*`, `server/src/github/issue-comment.ts` | [docs/agent-replies.md](docs/agent-replies.md) |
+| `agent_trigger`, `185_agent_trigger.sql`, `core/src/agent-trigger.ts`, `server/src/agents/comment-trigger.ts`, `server/src/github/trigger-client.ts` | [docs/agent-triggers.md](docs/agent-triggers.md) |
+| `server/src/agents/comment-trigger.ts`, `server/src/agents/follow-up.ts`, `server/src/db/agents/agent-thread*.ts`, `agent_thread_link`, `186_agent_thread_follow_up.sql` | [docs/agent-follow-ups.md](docs/agent-follow-ups.md) |
 | Bind addresses, container hardening, PAT scopes, `OTEL_LOG_*` | [docs/security.md](docs/security.md) |
 | `site/` — the public user docs (Mintlify): CLI commands, MCP tools, `.bellows.yaml` examples, navigation | [site/README.md](site/README.md) |
 | Reporting a number as measured | [docs/limits.md](docs/limits.md) |

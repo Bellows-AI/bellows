@@ -35,6 +35,7 @@ import type { JobStoreContext, JobStorePrs } from './job-store-context.js';
 import { type CompletedRun, nextTransition, primarySessionId } from '../workflows/workflow-engine.js';
 import { enterRuntimeBoundary } from '../workflows/workflow-blocks/runtime.js';
 import { entersBlockHelperNode, settleBlockWaits } from '../workflows/workflow-blocks/runtime-settle.js';
+import { linkPublishedPrInTx } from '../agents/agent-thread-link.js';
 import { applyMergeClosureIfMerged, mergeClosureMarkerSet, prLockKey, settleIfMergeClosed } from './job-store-merge.js';
 import type { WorkflowDefinition, ParamValues } from '../workflows/workflow-schema.js';
 import type { RecordedEvidence } from '../evidence-policy.js';
@@ -675,6 +676,7 @@ async function maybeRecordPublicationAndClose(
     if (!(publication && ctx.prs && publication.repo === jobRepo)) return;
     await waitAdvisoryXactLock(tx, prLockKey(ctx.orgId, publication.repo, publication.prNumber));
     await maybeRecordPublication(tx, ctx.prs, verdict);
+    await linkPublishedPrInTx(tx, ctx.orgId, { rootJobId, repo: publication.repo, prNumber: publication.prNumber });
     await applyMergeClosureIfMerged(tx, ctx, publication, rootJobId);
 }
 

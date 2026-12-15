@@ -36,6 +36,8 @@ import { prOperationMethods } from './job-store-pr-operations.js';
 import { transcriptToolMethods } from './job-store-transcript-tools.js';
 import { reclaimMethods } from './job-store-reclaims.js';
 import { mergeMethods } from './job-store-merge.js';
+import { agentInvokeMethods } from '../agents/agent-invoke.js';
+import { agentThreadMethods } from '../agents/agent-thread.js';
 import { titleMethods } from './job-store-title.js';
 import { activityMethods } from './job-store-activity-records.js';
 import { readMethods } from './job-store-reads.js';
@@ -85,6 +87,8 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...reclaimMethods(ctx),
         ...mergeMethods(ctx),
         ...titleMethods(ctx),
+        ...agentInvokeMethods(ctx),
+        ...agentThreadMethods(ctx),
         ...activityMethods(ctx),
         ...readMethods(ctx),
         ...runControlMethods(ctx),

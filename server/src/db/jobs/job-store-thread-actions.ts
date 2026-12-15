@@ -82,6 +82,24 @@ async function refuseAtQueuedCap(tx: TransactionSql, orgId: string, cap: number 
 }
 
 /**
+ * The user a new root runs as (181): the bot an agent snapshot names, else an explicit value, else the caller.
+ * `created_by` stays the actor, so the invoker and the bot are both on the row. An explicit value that disagrees with the
+ * snapshot's bot is a caller bug.
+ */
+export function executionUserOf(
+    createdBy: string | null,
+    target: CreateTarget,
+    explicit?: string | null | undefined
+): string | null {
+    const bot = target.agent?.snapshot.botUserId ?? null;
+    if (explicit !== undefined && bot !== null && explicit !== bot) {
+        throw new Error('execution user does not match the agent bot');
+    }
+    if (explicit !== undefined) return explicit;
+    return bot ?? createdBy;
+}
+
+/**
  * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: the batch scheduler creates
  * a task's root in the same transaction that records the decision to. `queuedCap` is the org plan's queued limit
  * the member's create is refused at, `tokenAllowance` its tokens per period (`plan-allowances.ts`), and
@@ -93,13 +111,17 @@ export async function insertJobInTx(
     {
         command,
         createdBy,
+        executionUserId,
         target,
         queuedCap,
         tokenAllowance,
         deploymentMode,
     }: {
         command: string;
+        /** The actor: who asked. */
         createdBy: string | null;
+        /** Who the task runs as; omitted, `executionUserOf` decides. */
+        executionUserId?: string | null | undefined;
         target: CreateTarget;
         queuedCap?: number | undefined;
         tokenAllowance?: number | undefined;
@@ -107,6 +129,8 @@ export async function insertJobInTx(
     }
 ): Promise<CreatedRef> {
     const { sql, orgId } = ctx;
+    // 181: the actor (createdBy) keeps idempotency, attachments and the title event.
+    const executionUser = executionUserOf(createdBy, target, executionUserId);
     const idem = target.idempotency;
     // A repeat of a recorded request answers the row it made, before anything else is decided.
     const replayed = await replayOf(tx, orgId, createdBy, idem);
@@ -127,7 +151,8 @@ export async function insertJobInTx(
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
-                execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds
+                execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
+                agent_id, agent_snapshot
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -136,19 +161,21 @@ export async function insertJobInTx(
                    ${jsonOrNull(sql, target.workflow?.snapshot)},
                    ${jsonOrNull(sql, target.workflow?.params)},
                    ${mode},
-                   ${createdBy},
+                   ${executionUser},
                    ${sql.array([...(target.skills ?? [])])}::text[],
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy, target })}
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
+                   ${target.agent?.id ?? null}::uuid,
+                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
             from (select gen_random_uuid() as x) s
             returning id
         `;
-    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, createdBy, target });
+    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
-    await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy, target, githubApp: ctx.githubApp });
+    await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
     await bindAttachmentsInTx(tx, { orgId, jobId, rootJobId: jobId, createdBy, ids: target.attachmentIds ?? [] });
     await stampKey(tx, orgId, rows[0]!.id, idem);
     return { id: rows[0]!.id };
@@ -324,7 +351,7 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
     const fallback = await defaultOfExecutorlessJob(tx, orgId, { id: parentId }, createdBy);
     const rows = await tx<{ id: string }[]>`
             with parent as (
-                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode
+                select id, repo, executor, executor_scope, agent_model, session_id, root_job_id, workflow_name, mode, agent_id, agent_snapshot
                 from job
                 where org_id = ${orgId} and id = ${parentId}
                   and ${terminalFragment(tx)}
@@ -358,12 +385,13 @@ export async function followUpInTx(tx: TransactionSql, input: FollowUpRowInput):
                     end as session_id
                 from parent, root
             )
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, parent_job_id, session_id, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
             select ${orgId}, ${command}, ${createdBy}, parent.repo, coalesce(parent.executor, ${fallback?.name ?? null}::text),
                    case when parent.executor is null then ${fallback?.scope ?? null}::text else parent.executor_scope end,
                    coalesce(${input.model ?? null}::text, parent.agent_model), parent.id,
                    coalesce(primary_session.session_id, parent.session_id),
-                   parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb
+                   parent.root_job_id, parent.workflow_name, parent.mode, '[]'::jsonb, '[]'::jsonb,
+                   parent.agent_id, parent.agent_snapshot
             from parent, root, primary_session
             -- Eligibility is the THREAD's, as a retry's is: a finished parent whose thread
             -- still holds unfinished work, or carries a done on any member, refuses — so a repeat
@@ -462,7 +490,7 @@ export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promi
                 for update
             ),
             head as (
-                select command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode,
+                select command, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, agent_id, agent_snapshot,
                        skill_pin, skill_hidden
                 from job
                 where org_id = ${orgId} and root_job_id = (select root_job_id from named)
@@ -470,10 +498,10 @@ export async function retryInTx(tx: TransactionSql, input: RetryRowInput): Promi
                 limit 1
             )
             -- The pin is the head's, as the command is: a retry re-runs the head with the versions it was locked to.
-            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden)
+            insert into job (org_id, command, created_by, repo, executor, executor_scope, agent_model, root_job_id, workflow_name, mode, skill_pin, skill_hidden, agent_id, agent_snapshot)
             select ${orgId}, head.command, ${createdBy}, head.repo, coalesce(head.executor, ${fallback?.name ?? null}::text),
                    case when head.executor is null then ${fallback?.scope ?? null}::text else head.executor_scope end,
-                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden
+                   head.agent_model, head.root_job_id, head.workflow_name, head.mode, head.skill_pin, head.skill_hidden, head.agent_id, head.agent_snapshot
             from named, head
             where ${threadIdleFragment(tx, orgId, 'head.root_job_id')}
             returning id
@@ -666,8 +694,8 @@ export async function removeLockedThreadInTx(
     // The thread's ROOT row carries the labels the reclaim is addressed by — the repo
     // the worktree was checked out from and the author whose checkout root it lives
     // under.
-    const [root] = await tx<{ id: string; repo: string | null; created_by: string | null }[]>`
-        select id, repo, created_by from job
+    const [root] = await tx<{ id: string; repo: string | null; owner: string | null }[]>`
+        select id, repo, coalesce(execution_user_id, created_by) as owner from job
         where org_id = ${orgId} and id = ${rootJobId}
     `;
     if (!root) return 'missing';
@@ -723,7 +751,7 @@ export async function removeLockedThreadInTx(
     // otherwise — and takes the tree down, acking the row when it has. Same relative
     // path the claim derives, empty labels included: a tree keyed only on the root id
     // still gets reclaimed, pointing at nothing additional is fine.
-    const workspacePath = workspacePathFor(orgId, root.created_by);
+    const workspacePath = workspacePathFor(orgId, root.owner);
     // One per tree: the thread's own, and each review's (its worktree is keyed by its own id).
     for (const tree of [rootJobId, ...reviews.map((review) => review.id)]) {
         await tx`

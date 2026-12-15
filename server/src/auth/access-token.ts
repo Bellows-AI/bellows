@@ -15,6 +15,8 @@ export const ORG_TOKEN_PREFIX = 'oat_';
  */
 export const MCP_ACCESS_PREFIX = 'mat_';
 export const MCP_REFRESH_PREFIX = 'mrt_';
+/** Invoke-only: bound to one agent (docs/auth.md). Deliberately NOT matched by isAccessToken; resolveBearer in plugin.ts reads it first. */
+export const AGENT_TOKEN_PREFIX = 'agt_';
 
 /** CSPRNG bytes minted into the token body, before base64url encoding. */
 const TOKEN_BYTES = 32;
@@ -28,3 +30,5 @@ export const mintAccessToken = (kind: 'personal' | 'org'): string =>
 
 export const mintMcpToken = (kind: 'access' | 'refresh'): string =>
     `${kind === 'access' ? MCP_ACCESS_PREFIX : MCP_REFRESH_PREFIX}${randomBytes(TOKEN_BYTES).toString('base64url')}`;
+
+export const mintAgentToken = (): string => `${AGENT_TOKEN_PREFIX}${randomBytes(TOKEN_BYTES).toString('base64url')}`;
