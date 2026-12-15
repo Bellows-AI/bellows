@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { REPO_ROOT as ROOT, readRepoFile } from './fixtures/repo-files.js';
+import { REPO_ROOT as ROOT, readLaneScript, readRepoFile } from './fixtures/repo-files.js';
 
 /*
  * The credential canary's `helper-memory` surface: a provider token the Jira and Linear helpers hold in memory while a
@@ -49,6 +49,7 @@ interface Canary {
     verdicts: (outputs: Output[], ratchet: string[]) => string[];
 }
 const canary = (await import(pathToFileURL(join(ROOT, 'scripts/credential-canary.mjs')).href)) as Canary;
+const RATCHET = canary.parseRatchet(readRepoFile(canary.RATCHET_FILE));
 const canaries = canary.plant('memory');
 const JIRA = 'jira-token helper-memory claude/tool';
 const LINEAR = 'linear-token helper-memory claude/tool';
@@ -277,5 +278,26 @@ describe('the stand-in board, against the shipped helpers', () => {
             );
             expect(readRepoFile(repoPath), helper.cls).toContain('connectionCredential');
         }
+    });
+});
+
+describe('the checked-in ratchet', () => {
+    it('lists the Jira and Linear helper-memory exposures of the tool uid, for both executors', () => {
+        expect(RATCHET.filter((line) => line.split(' ')[1] === 'helper-memory')).toEqual([
+            'jira-token helper-memory claude/tool',
+            'jira-token helper-memory opencode/tool',
+            'linear-token helper-memory claude/tool',
+            'linear-token helper-memory opencode/tool',
+        ]);
+    });
+});
+
+describe('the docker lane', () => {
+    it('probes helper memory as the tool uid and judges it with the other two probes', () => {
+        const lane = readLaneScript('scripts/test-jobs.sh');
+        expect(lane).toContain('/probe/credential-canary.mjs memory');
+        expect(lane).toContain(
+            'scripts/credential-canary.mjs verdict "$dir/probe-tool.json" "$dir/probe-agent.json" "$dir/probe-memory.json"'
+        );
     });
 });

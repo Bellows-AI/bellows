@@ -327,6 +327,12 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('runs the credential canary for a Jira or Linear helper change, since it probes their memory', () => {
+        for (const file of ['docker/skills/factory-jira/jira.cjs', 'docker/skills/factory-linear/linear.cjs']) {
+            expect(classify([file]).selected, file).toContain('credential-canary');
+        }
+    });
+
     it('runs the connection round trip for a tracker helper or skill change', () => {
         for (const file of ['docker/skills/factory-linear/linear.cjs', 'docker/skills/factory-jira/SKILL.md']) {
             expect(classify([file]).selected).toContain('question-round-trip');
