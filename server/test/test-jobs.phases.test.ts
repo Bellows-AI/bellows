@@ -63,6 +63,7 @@ const K8S_PHASES = [
     'mcp',
     'agent-action',
     'observability',
+    'credential-canary',
     'drain',
     'replicas',
     'bench',
