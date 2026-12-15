@@ -28,13 +28,9 @@ const viewOf = (id: string, body: AgentBody): AgentView => ({
     updatedAt: '2026-12-01T00:00:00.000Z',
 });
 
-/**
- * Opens a form picker and chooses an option. The trigger is centered first: a list opens downward and is capped to
- * the room below the trigger, so one opened at the foot of a tall form leaves the option under the list's help note.
- */
+/** Opens a form picker from where it sits and chooses an option: a list near the viewport's foot opens upward. */
 async function choose(page: Page, field: RegExp, option: string): Promise<void> {
     const trigger = page.getByRole('button', { name: field });
-    await trigger.evaluate((node) => node.scrollIntoView({ block: 'center' }));
     await trigger.click();
     await page.getByRole('option', { name: option }).click();
 }

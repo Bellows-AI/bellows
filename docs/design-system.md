@@ -55,7 +55,7 @@ never utilities, and every color it renders resolves through a token.
 ## Stated limits
 
 - The specimen sheet is test-only: it is served by `e2e/specimen/vite.config.ts` and never built into `web/dist`. `npm run verify:ui:nightly` writes its shots to `artifacts/ui/` (gitignored); none are committed.
-- A popover never flips above its trigger unless it asked to open `up` — `useDownwardAnchor` omits floating-ui's `flip` deliberately and caps the panel to the space below; `useSideAnchor('up')` opens above and flips below only for want of room.
+- A popover never flips above its trigger unless it asked to open `up` or `auto` (the form variant's default: below, flipping above only when the list does not fit) — `useDownwardAnchor` omits floating-ui's `flip` deliberately and caps the panel to the space below; `useSideAnchor('up')` opens above and flips below only for want of room.
 - `token-once`, `mobile-nav-org` and the per-section hooks panels carry beside `panel` are markup hooks with no stylesheet rule. Do not style one without a row here.
 
 ## Shared classes

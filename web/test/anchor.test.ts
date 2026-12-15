@@ -4,6 +4,7 @@ import {
     VIEWPORT_PADDING_PX,
     capToAvailableHeight,
     downwardMiddleware,
+    autoMiddleware,
     upwardMiddleware,
 } from '../src/anchor.js';
 
@@ -37,6 +38,13 @@ describe('the downward anchor (#224)', () => {
 describe('the upward anchor', () => {
     it('flips below only when the space above cannot hold the panel, then caps it to that side', () => {
         const names = upwardMiddleware().map((middleware) => middleware.name);
+        expect(names).toEqual(['offset', 'flip', 'shift', 'size']);
+    });
+});
+
+describe('the auto anchor', () => {
+    it('starts below and flips above only when the space below cannot hold the panel, then caps it', () => {
+        const names = autoMiddleware().map((middleware) => middleware.name);
         expect(names).toEqual(['offset', 'flip', 'shift', 'size']);
     });
 });
