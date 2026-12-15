@@ -7,7 +7,7 @@ import { THEMES } from './screenshot-matrix.js';
 /**
  * The Connect block on a task an agent's bot runs, as the open board's admin (the local caller): the bot cannot sign
  * in, so the admin picks a connection lent to it or continues without. The agent routes and the thread are faked at
- * the browser boundary; the rules' real answers are server/test-db/agent-bot-requirements.test.ts's.
+ * the browser boundary; the rules' real answers are server/test-db/agent-bot.test.ts's.
  */
 
 const SHOTS = 'artifacts/ui';
