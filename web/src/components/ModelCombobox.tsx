@@ -118,7 +118,7 @@ export function ModelCombobox({
             options={options}
             before={before}
             help={note ? `${MODEL_HELP} ${note}` : MODEL_HELP}
-            side={side ?? 'down'}
+            {...(side ? { side } : {})}
             disabled={disabled ?? false}
             variant={variant ?? 'chip'}
             onChange={onChange}

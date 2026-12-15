@@ -76,8 +76,17 @@ export function useUpwardAnchor(align: 'start' | 'end') {
     return { setReference: refs.setReference, setFloating: refs.setFloating, floatingStyles };
 }
 
-/** Which side of its trigger a panel opens on first: `down` never flips, `up` flips below only for want of room. */
-export type AnchorSide = 'down' | 'up';
+/**
+ * The stack behind `auto`: below the trigger, flipped above only when the space below cannot hold the panel, then
+ * capped to whichever side it took. Shares `upwardMiddleware`'s shape; the starting placement is what differs.
+ */
+export const autoMiddleware = upwardMiddleware;
+
+/**
+ * Which side of its trigger a panel opens on first: `down` never flips, `up` flips below only for want of room,
+ * `auto` opens below and flips above only for want of room (a form's picker near the foot of the page).
+ */
+export type AnchorSide = 'down' | 'up' | 'auto';
 
 /** `useDownwardAnchor` or `useUpwardAnchor` by side, and the placement the panel finally took after any flip. */
 export function useSideAnchor(side: AnchorSide, align: 'start' | 'end') {
@@ -85,7 +94,7 @@ export function useSideAnchor(side: AnchorSide, align: 'start' | 'end') {
         placement: `${side === 'up' ? 'top' : 'bottom'}-${align}`,
         strategy: 'fixed',
         whileElementsMounted: autoUpdate,
-        middleware: side === 'up' ? upwardMiddleware() : downwardMiddleware(),
+        middleware: side === 'down' ? downwardMiddleware() : autoMiddleware(),
     });
     return { setReference: refs.setReference, setFloating: refs.setFloating, floatingStyles, placement };
 }

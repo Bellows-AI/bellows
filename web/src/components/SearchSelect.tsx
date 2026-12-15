@@ -321,7 +321,7 @@ function useListState(
 /**
  * The composer's one dropdown: a chip (glyph, value, ▾) whose open list has a search field, the field's help note, then
  * the rows. The chip always shows the value; the search is only ever a filter, so the value changes through a row and
- * nowhere else. `down` opens below, `up` above and flips below only for want of room; an upward list puts the search
+ * nowhere else. `down` opens below, `up` above and flips below only for want of room, `auto` (the form default) below and flips above only for want of room; an upward list puts the search
  * on its bottom edge, next to the chip.
  */
 export function SearchSelect({
@@ -337,7 +337,7 @@ export function SearchSelect({
     filter = true,
     help,
     emptyText = 'No matches',
-    side = 'down',
+    side,
     disabled,
     missing,
     variant = 'chip',
@@ -370,7 +370,7 @@ export function SearchSelect({
     onOpenChange?: (open: boolean) => void;
     onQueryChange?: (query: string) => void;
 }) {
-    const anchor = useSideAnchor(side, 'start');
+    const anchor = useSideAnchor(side ?? (variant === 'form' ? 'auto' : 'down'), 'start');
     const listId = useId();
     const trigger = useRef<HTMLButtonElement | null>(null);
     const panel = useRef<HTMLDivElement | null>(null);
