@@ -36,6 +36,7 @@ export const ORG_TABLES = [
     'env_var',
     'executor_default_selection',
     'executor_profile',
+    'gateway_token',
     'input_attachment',
     'integration_authorization',
     'integration_grant',
