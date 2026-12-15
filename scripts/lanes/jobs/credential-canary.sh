@@ -39,7 +39,8 @@ canary_lane() { # canary_lane <claude|opencode>
 const [cli, roots, helper] = process.argv.slice(1);
 const probe = `node /probe/credential-canary.mjs probe ${cli}/tool /probe/canaries.json ${roots} "${helper}" > /workspace/probe-tool.json`;
 const wait = "for i in $(seq 1 180); do [ -e /workspace/agent-done ] && break; sleep 1; done";
-console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool: "Bash", input: { command: wait } }]));
+const memory = `node /probe/credential-canary.mjs memory ${cli}/tool /probe/canaries.json > /workspace/probe-memory.json 2> /workspace/probe-memory.err`;
+console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool: "Bash", input: { command: wait } }, { tool: "Bash", input: { command: memory } }]));
 ' "$cli" "$CANARY_ROOTS" "$CANARY_HELPER")"
     node scripts/fake-model-endpoint.mjs --steps "$steps" >"$work/fake-$name.port" &
     fake_pid=$!
@@ -80,17 +81,18 @@ console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool:
     lane_endpoint_stop "$fake_pid"
     lane_endpoint_stop "$board_pid"
     if [ "$status" != 0 ]; then bad "$cli runs the canary's scripted tools to the end" "exit $status: $(tail -5 "$work/$name.log")"; fi
-    if [ ! -s "$dir/probe-tool.json" ] || [ ! -s "$dir/probe-agent.json" ]; then
-        bad "$cli credential canary produces both probes" "tool: $(wc -c <"$dir/probe-tool.json" 2>/dev/null) bytes, agent: $(wc -c <"$dir/probe-agent.json" 2>/dev/null) bytes: $(tail -3 "$dir/probe-agent.err")"
+    if [ ! -s "$dir/probe-tool.json" ] || [ ! -s "$dir/probe-agent.json" ] || [ ! -s "$dir/probe-memory.json" ]; then
+        bad "$cli credential canary produces its three probes" "tool: $(wc -c <"$dir/probe-tool.json" 2>/dev/null) bytes, agent: $(wc -c <"$dir/probe-agent.json" 2>/dev/null) bytes, memory: $(wc -c <"$dir/probe-memory.json" 2>/dev/null) bytes: $(tail -3 "$dir/probe-agent.err") $(tail -3 "$dir/probe-memory.err" 2>/dev/null)"
         return
     fi
     local mark verdict_name detail
-    verdicts="$(node scripts/credential-canary.mjs verdict "$dir/probe-tool.json" "$dir/probe-agent.json" 2>&1)" || {
-        bad "$cli credential canary judges both probes" "$verdicts"
+    verdicts="$(node scripts/credential-canary.mjs verdict "$dir/probe-tool.json" "$dir/probe-agent.json" "$dir/probe-memory.json" 2>&1)" || {
+        bad "$cli credential canary judges its probes" "$verdicts"
         return
     }
-    [ "$(printf '%s\n' "$verdicts" | grep -c .)" = 2 ] || { bad "$cli credential canary judges both probes" "$verdicts"; return; }
+    [ "$(printf '%s\n' "$verdicts" | grep -c .)" = 3 ] || { bad "$cli credential canary judges its probes" "$verdicts"; return; }
     while IFS=$'\t' read -r mark verdict_name detail; do
+        case "$verdict_name" in *helper-memory*) detail="$detail: $(tail -3 "$dir/probe-memory.err" 2>/dev/null)" ;; esac
         if [ "$mark" = ok ]; then ok "$cli: $verdict_name"; else bad "$cli: $verdict_name" "$detail"; fi
     done <<<"$verdicts"
 }
