@@ -505,6 +505,7 @@ const delegation = {
     ownerLogin: 'alice',
     delegatedByLogin: 'alice',
     delegatedAt: AT,
+    bindable: true,
 };
 const CONNECTIONS = '/api/agents/a1/connections';
 

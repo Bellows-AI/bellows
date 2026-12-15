@@ -191,7 +191,8 @@ export function TaskConnectView({
     const errorId = useId();
     const { label, reason, source } = requirement;
     const canAct = actor !== null;
-    const picking = canAct && reason !== 'reconnect';
+    // A person reconnects their own account; a bot cannot, so an admin picks a usable replacement lent to it.
+    const picking = canAct && (reason !== 'reconnect' || actor === 'admin-for-bot');
     const offered = candidates.state === 'ready' ? candidates.connections : [];
     return (
         <section
@@ -366,7 +367,7 @@ export function TaskConnect({ job, viewer, onChanged }: { job: Job; viewer: Foll
                           ? {
                                 state: 'ready',
                                 connections: result.items
-                                    .filter((d) => d.status === 'active')
+                                    .filter((d) => d.bindable)
                                     .map((d) => ({
                                         id: d.connectionId,
                                         provider: d.provider,

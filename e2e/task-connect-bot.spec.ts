@@ -41,6 +41,7 @@ const board = async (page: Page): Promise<{ posted: { url: string; body: unknown
                         ownerLogin: 'admin',
                         delegatedByLogin: 'admin',
                         delegatedAt: AT,
+                        bindable: true,
                     },
                 ],
             },

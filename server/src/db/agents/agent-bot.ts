@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
+import { bindableNow } from '../connection-bindable.js';
 import { recordAudit, userActor } from '../audit-log.js';
 
 /** The membership role of a bot (181). `ROLES` in core stays human-only: the guard trigger allows this one for a bot alone. */
@@ -74,6 +75,8 @@ export interface AgentDelegation {
     ownerLogin: string;
     delegatedByLogin: string;
     delegatedAt: string;
+    /** A task may bind it now (active, with an active grant): the same rule the bind applies. */
+    bindable: boolean;
 }
 
 export type DelegateResult = 'delegated' | 'already' | 'unknown_agent' | 'unknown_connection';
@@ -148,12 +151,15 @@ export function delegationMethods({ sql, orgId, gate }: { sql: Sql; orgId: strin
                     owner_login: string;
                     delegated_by_login: string;
                     delegated_at: Date;
+                    bindable: boolean;
                 }[]
             >`
                 select d.connection_id, c.provider, c.site, c.status, p.github_login as owner_login,
-                       b.github_login as delegated_by_login, d.delegated_at
+                       b.github_login as delegated_by_login, d.delegated_at,
+                       ${bindableNow(sql, 'c', 'g')} as bindable
                 from agent_connection_delegation d
                 join connector_connection c on c.id = d.connection_id
+                left join integration_grant g on g.id = c.grant_id
                 join app_user p on p.id = c.principal_user_id
                 join app_user b on b.id = d.delegated_by
                 where d.org_id = ${orgId} and d.agent_id = ${agentId}
@@ -167,6 +173,7 @@ export function delegationMethods({ sql, orgId, gate }: { sql: Sql; orgId: strin
                 ownerLogin: row.owner_login,
                 delegatedByLogin: row.delegated_by_login,
                 delegatedAt: row.delegated_at.toISOString(),
+                bindable: row.bindable,
             }));
         },
     };

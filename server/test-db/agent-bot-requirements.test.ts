@@ -96,6 +96,26 @@ describe.skipIf(!enabled)('a bot-owned thread and its delegated connections', ()
         expect(await requirementsOf(sql, ORG, rootJobId)).toEqual([]);
     });
 
+    it('reports a delegated connection with a reconnect-required grant as not bindable, as the bind refuses it', async () => {
+        const agent = await newAgent(sql, ORG);
+        const usable = await oauthConnection(sql, ORG, ADMIN.id);
+        const stale = await oauthConnection(sql, ORG, ADMIN.id);
+        await agent.store.delegateConnection(agent.id, usable.id, ADMIN.id);
+        await agent.store.delegateConnection(agent.id, stale.id, ADMIN.id);
+        await sql`update integration_grant set status = 'reconnect_required' where id = ${stale.grantId}`;
+        const rootJobId = await botRoot(agent.botUserId);
+
+        const listed = await agent.store.delegations(agent.id);
+        expect(listed.map((d) => [d.connectionId, d.status, d.bindable]).sort()).toEqual(
+            [
+                [usable.id, 'active', true],
+                [stale.id, 'active', false],
+            ].sort()
+        );
+        expect(await bind(rootJobId, ADMIN.id, true, stale.id)).toEqual({ ok: false, reason: 'not-authorized' });
+        expect((await bind(rootJobId, ADMIN.id, true, usable.id)).ok).toBe(true);
+    });
+
     it('does not let an admin answer for a person’s thread', async () => {
         const connection = await oauthConnection(sql, ORG, MEMBER.id);
         const id = randomUUID();

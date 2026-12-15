@@ -35,7 +35,7 @@ const requirement: JobIntegrationRequirement = {
 const admin: FollowUpViewer = { loading: false, id: 'admin-1', admin: true };
 const member: FollowUpViewer = { loading: false, id: 'member-1', admin: false };
 
-const lent = (connectionId: string, site: string, status = 'active') => ({
+const lent = (connectionId: string, site: string, status = 'active', bindable = status === 'active') => ({
     connectionId,
     provider: 'jira',
     site,
@@ -43,18 +43,29 @@ const lent = (connectionId: string, site: string, status = 'active') => ({
     ownerLogin: 'admin-login',
     delegatedByLogin: 'admin-login',
     delegatedAt: '2026-09-01T00:00:00.000Z',
+    bindable,
 });
 
 const board = (): FetchHandler => (call) => {
     if (call.method === 'GET' && call.url === '/api/agents/agent-1/connections') {
-        return { connections: [lent('c-1', 'one.example.test'), lent('c-2', 'two.example.test', 'disconnected')] };
+        return {
+            connections: [
+                lent('c-1', 'one.example.test'),
+                lent('c-2', 'two.example.test', 'disconnected'),
+                lent('c-3', 'three.example.test', 'active', false),
+            ],
+        };
     }
     if (call.method === 'GET' && call.url === '/api/connections') return { connections: [] };
     if (call.method === 'POST' && call.url === '/api/jobs/t-1/connections') return { bindingRevision: 3 };
     if (call.method === 'POST' && call.url === '/api/jobs/t-1/requirements/jira/dismiss') return {};
 };
 
-const mount = (viewer: FollowUpViewer, owned: { executionUser: AuthorRef; agent: JobAgent | null }) => {
+const mount = (
+    viewer: FollowUpViewer,
+    owned: { executionUser: AuthorRef; agent: JobAgent | null },
+    held: JobIntegrationRequirement = requirement
+) => {
     const calls = stubFetch(board());
     let changed = 0;
     renderAt(
@@ -63,7 +74,7 @@ const mount = (viewer: FollowUpViewer, owned: { executionUser: AuthorRef; agent:
                 id: 't-1',
                 rootJobId: 't-1',
                 bindingRevision: 2,
-                integrationRequirements: [requirement],
+                integrationRequirements: [held],
                 ...owned,
             })}
             viewer={viewer}
@@ -80,6 +91,8 @@ describe('the connection block on a bot-owned task', () => {
         const { calls, changed, user } = mount(admin, { executionUser: BOT, agent: AGENT });
         const lentOne = await screen.findByRole('radio', { name: /one\.example\.test/ });
         expect(screen.queryByRole('radio', { name: /two\.example\.test/ })).toBeNull();
+        // Active, but its grant needs reconnecting: the bind would refuse it, so it is not offered.
+        expect(screen.queryByRole('radio', { name: /three\.example\.test/ })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Connect Jira' })).toBeNull();
         expect(calls.some((c) => c.url === '/api/connections')).toBe(false);
         await user.click(lentOne);
@@ -89,6 +102,19 @@ describe('the connection block on a bot-owned task', () => {
             url: '/api/jobs/t-1/connections',
             body: { connectionId: 'c-1', bindingRevision: 2 },
         });
+    });
+
+    it('lets an admin pick a usable replacement for a reconnect requirement', async () => {
+        const { calls, changed, user } = mount(
+            admin,
+            { executionUser: BOT, agent: AGENT },
+            { ...requirement, reason: 'reconnect', connectionId: 'c-old' }
+        );
+        await user.click(await screen.findByRole('radio', { name: /one\.example\.test/ }));
+        expect(screen.queryByRole('button', { name: /Reconnect Jira/ })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Use selected connection' }));
+        await waitFor(() => expect(changed()).toBe(1));
+        expect(calls.find((c) => c.method === 'POST')).toMatchObject({ body: { connectionId: 'c-1' } });
     });
 
     it('lets an admin continue without it', async () => {
@@ -112,6 +138,16 @@ describe('the connection block on a person’s task', () => {
         expect(await screen.findByText(/Waiting for Octo Owner to connect/)).toBeTruthy();
         expect(screen.queryAllByRole('button')).toHaveLength(0);
         expect(calls).toEqual([]);
+    });
+
+    it('keeps the owner’s reconnect requirement to Reconnect: no picker for a person', async () => {
+        mount(
+            { loading: false, id: HUMAN.id, admin: false },
+            { executionUser: HUMAN, agent: null },
+            { ...requirement, reason: 'reconnect', connectionId: 'c-old' }
+        );
+        expect(await screen.findByRole('button', { name: 'Reconnect Jira' })).toBeTruthy();
+        expect(screen.queryByRole('radio')).toBeNull();
     });
 
     it('still offers the owner their own connections and Connect', async () => {

@@ -153,6 +153,8 @@ export interface DelegationView {
     ownerLogin: string;
     delegatedByLogin: string;
     delegatedAt: string;
+    /** The board would bind it to a task now: active, with an active grant. */
+    bindable: boolean;
 }
 
 const isDelegation = (row: unknown): row is DelegationView =>
@@ -163,7 +165,8 @@ const isDelegation = (row: unknown): row is DelegationView =>
     typeof row.status === 'string' &&
     typeof row.ownerLogin === 'string' &&
     typeof row.delegatedByLogin === 'string' &&
-    typeof row.delegatedAt === 'string';
+    typeof row.delegatedAt === 'string' &&
+    typeof row.bindable === 'boolean';
 
 export const listDelegations = async (agentId: string): Promise<AgentResult<{ items: DelegationView[] }>> => {
     const got = await request<{ connections: DelegationView[] }>(`${base(agentId)}/connections`, {

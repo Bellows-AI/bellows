@@ -413,7 +413,16 @@ describe.skipIf(!enabled)('the connections an admin lends an agent', () => {
                 delegatedByLogin: ALICE.login,
             });
             expect(Object.keys(entry).sort()).toEqual(
-                ['connectionId', 'delegatedAt', 'delegatedByLogin', 'ownerLogin', 'provider', 'site', 'status'].sort()
+                [
+                    'bindable',
+                    'connectionId',
+                    'delegatedAt',
+                    'delegatedByLogin',
+                    'ownerLogin',
+                    'provider',
+                    'site',
+                    'status',
+                ].sort()
             );
         }
         expect(await other.store.delegations(other.id)).toHaveLength(1);

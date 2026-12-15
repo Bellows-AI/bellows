@@ -582,6 +582,7 @@ describe('the agent routes', () => {
         ownerLogin: 'admin-cat',
         delegatedByLogin: 'admin-cat',
         delegatedAt: NOW,
+        bindable: true,
     });
 
     it('lists the delegated connections of an agent for a member', async () => {

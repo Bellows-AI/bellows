@@ -1,6 +1,7 @@
 import { waitAdvisoryXactLock } from './pool.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
+import { bindableNow } from './connection-bindable.js';
 import { bindingStanding, type StandingRow } from './binding-standing.js';
 import { isBot, ownedOrDelegated, standsForExecutionUser } from './agents/agent-bot.js';
 
@@ -108,9 +109,8 @@ async function bindableByIds(db: Db, orgId: string, userId: string, ids: string[
                c.principal_user_id, c.site
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
-        where c.org_id = ${orgId} and c.id in ${db(ids)} and c.status = 'active'
-          and c.credential = 'oauth_grant' and ${ownedOrDelegated(db, 'c', userId)}
-          and (c.grant_id is null or g.status = 'active')
+        where c.org_id = ${orgId} and c.id in ${db(ids)} and ${bindableNow(db, 'c', 'g')}
+          and ${ownedOrDelegated(db, 'c', userId)}
         for share of c
     `;
 }
@@ -131,9 +131,8 @@ async function defaultCandidates(
                c.principal_user_id, c.site
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
-        where c.org_id = ${orgId} and c.provider = ${provider} and c.status = 'active'
-          and c.credential = 'oauth_grant' and ${ownedOrDelegated(db, 'c', userId)}
-          and (c.grant_id is null or g.status = 'active')
+        where c.org_id = ${orgId} and c.provider = ${provider} and ${bindableNow(db, 'c', 'g')}
+          and ${ownedOrDelegated(db, 'c', userId)}
           and (${target}::text is null or lower(c.site) = lower(${target}::text))
         order by c.created_at desc, c.id
         limit 2
