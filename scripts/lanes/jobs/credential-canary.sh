@@ -11,8 +11,7 @@ begin_phase credential-canary
 # every /proc/*/environ, every readable file under the places a planted value could land, `git credential fill`
 # for github.com and the GitHub helper's stdout. The verdict is the ratchet (scripts/credential-canary.ratchet):
 # an exposure it does not list fails, and a listed one that is gone fails until it is removed.
-# The reviewer and gate containers are group members the driver creates; their exposures are judged on both
-# platforms from the driver's own container builders (driver/test/credential-canary.test.ts).
+# The reviewer and gate containers are group members the driver creates; they are not probed here.
 
 echo
 echo '# credential canary (planted credentials, probed from the CLI uid and the tool uid)'
