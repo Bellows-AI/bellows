@@ -330,43 +330,73 @@ async function mayAnswerFor(
     return actor.admin === true && (await isBot(db, executionUser));
 }
 
+interface DelegatedArgs {
+    orgId: string;
+    botUserId: string;
+    connectionId: string;
+    delegatedBy: string;
+}
+
 /**
  * A connection was just delegated to `botUserId`: binds it to every thread run as that bot that is waiting on its
- * provider (and site), satisfying the requirement. Each thread in its own locked step, ascending root ids; a
- * refused one stays waiting for an admin to answer it.
+ * provider (and site), satisfying the requirement. The waiting list is only a hint, read with no lock; each thread
+ * is then settled in its OWN short transaction (`bindDelegatedInTx`), so no transaction holds one root's lock, or
+ * the connection's share lock, while it waits for another root, and one thread's failure undoes no other's. A
+ * thread that fails or is refused stays waiting (an admin answers it, or repeating the delegation retries); the
+ * first failure is rethrown once every thread was tried.
  */
-export async function satisfyWaitingForDelegationInTx(
-    db: Db,
-    args: { orgId: string; botUserId: string; connectionId: string; delegatedBy: string }
-): Promise<void> {
-    const { orgId, botUserId, connectionId, delegatedBy } = args;
-    const [connection] = await db<{ provider: string; site: string | null }[]>`
+export async function satisfyWaitingForDelegation(sql: Sql, args: DelegatedArgs): Promise<void> {
+    const { orgId, connectionId } = args;
+    const [connection] = await sql<{ provider: string; site: string | null }[]>`
         select provider, site from connector_connection where org_id = ${orgId} and id = ${connectionId}
     `;
     if (!connection) return;
-    const waiting = await db<{ root_job_id: string; target: string | null }[]>`
+    const waiting = await sql<{ root_job_id: string; target: string | null }[]>`
         select r.root_job_id, r.target
         from job_integration_requirement r
         join job j on j.org_id = r.org_id and j.id = r.root_job_id
         where r.org_id = ${orgId} and r.satisfied_at is null and r.provider = ${connection.provider}
-          and j.execution_user_id = ${botUserId}
+          and j.execution_user_id = ${args.botUserId}
         order by r.root_job_id
     `;
+    let failure: unknown;
     for (const { root_job_id: rootJobId, target } of waiting) {
         if (!requirementMatches(target, connection.site)) continue;
-        if (!(await lockThreadRootInTx(db, orgId, rootJobId))) continue;
-        const [root] = await db<{ binding_revision: number }[]>`
-            select binding_revision from job where org_id = ${orgId} and id = ${rootJobId}
-        `;
-        await addBindingsInTx(db, {
-            orgId,
-            rootJobId,
-            expectedRevision: root!.binding_revision,
-            connectionIds: [connectionId],
-            actor: { userId: delegatedBy, admin: true },
-            source: 'requirement',
-        });
+        try {
+            await sql.begin((tx) => bindDelegatedInTx(tx, { ...args, rootJobId }));
+        } catch (error) {
+            failure ??= error;
+        }
     }
+    if (failure !== undefined) throw failure;
+}
+
+/**
+ * One waiting thread, in the caller's transaction: after the root lock, the requirement is read AGAIN (it may have
+ * been dismissed or answered while this waited for the lock) and the connection bound only while it is still open
+ * and served by it.
+ */
+async function bindDelegatedInTx(db: Db, args: DelegatedArgs & { rootJobId: string }): Promise<void> {
+    const { orgId, rootJobId, connectionId, delegatedBy } = args;
+    if (!(await lockThreadRootInTx(db, orgId, rootJobId))) return;
+    const [root] = await db<{ binding_revision: number }[]>`
+        select binding_revision from job where org_id = ${orgId} and id = ${rootJobId}
+    `;
+    const open = await db<{ target: string | null; site: string | null }[]>`
+        select r.target, c.site
+        from job_integration_requirement r
+        join connector_connection c on c.org_id = r.org_id and c.id = ${connectionId} and c.provider = r.provider
+        where r.org_id = ${orgId} and r.root_job_id = ${rootJobId} and r.satisfied_at is null
+    `;
+    if (!root || !open.some((r) => requirementMatches(r.target, r.site))) return;
+    await addBindingsInTx(db, {
+        orgId,
+        rootJobId,
+        expectedRevision: root.binding_revision,
+        connectionIds: [connectionId],
+        actor: { userId: delegatedBy, admin: true },
+        source: 'requirement',
+    });
 }
 
 async function satisfyRequirements(

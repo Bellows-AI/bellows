@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { Sql } from 'postgres';
+import type { Sql, TransactionSql } from 'postgres';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
     addBindingsInTx,
     bindingsOf,
     dismissRequirementInTx,
+    lockThreadRootInTx,
     recordMissingInTx,
     requireAtRuntimeInTx,
     requirementsOf,
@@ -20,7 +21,7 @@ const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
 const ADMIN = testUser('bot-req-admin');
 const MEMBER = testUser('bot-req-member');
-const db = useTestDb({ orgs: [ORG], users: [ADMIN, MEMBER] });
+const db = useTestDb({ orgs: [ORG], users: [ADMIN, MEMBER], max: 8 });
 
 let sql: Sql;
 beforeAll(() => {
@@ -128,5 +129,123 @@ describe.skipIf(!enabled)('a bot-owned thread and its delegated connections', ()
         const connection = await oauthConnection(sql, ORG, ADMIN.id);
         await agent.store.delegateConnection(agent.id, connection.id, ADMIN.id);
         expect(await requirementsOf(sql, ORG, rootJobId)).toHaveLength(1);
+    });
+
+    describe('while a delegation binds the threads waiting for it', () => {
+        const LOCK_WAIT_MS = 400;
+        const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        /**
+         * Holds `rootJobId`'s thread lock in a transaction, starts `delegate`, lets it reach (and wait on) that
+         * lock, then runs `whileHeld` in the holding transaction and commits.
+         */
+        const delegatingWhileHeld = async (
+            rootJobId: string,
+            delegate: () => Promise<unknown>,
+            whileHeld: (tx: TransactionSql) => Promise<void>
+        ): Promise<void> => {
+            let release!: () => void;
+            let locked!: () => void;
+            const gate = new Promise<void>((resolve) => (release = resolve));
+            const ready = new Promise<void>((resolve) => (locked = resolve));
+            const holder = sql.begin(async (tx) => {
+                await lockThreadRootInTx(tx, ORG, rootJobId);
+                locked();
+                await gate;
+                await whileHeld(tx);
+            });
+            await ready;
+            const delegating = delegate();
+            await sleep(LOCK_WAIT_MS);
+            release();
+            await Promise.all([holder, delegating]);
+        };
+
+        const revisionOf = async (rootJobId: string) => {
+            const [row] = await sql<
+                { binding_revision: number }[]
+            >`select binding_revision from job where id = ${rootJobId}`;
+            return row!.binding_revision;
+        };
+
+        it('does not deadlock with a disconnect, and one thread never undoes another', async () => {
+            const agent = await newAgent(sql, ORG);
+            const [first, second] = [await botRoot(agent.botUserId), await botRoot(agent.botUserId)].sort() as [
+                string,
+                string,
+            ];
+            for (const rootJobId of [first, second]) {
+                await sql.begin((tx) => recordMissingInTx(tx, { orgId: ORG, rootJobId, providers: ['jira'] }));
+            }
+            const connection = await oauthConnection(sql, ORG, ADMIN.id);
+
+            await delegatingWhileHeld(
+                second,
+                () => agent.store.delegateConnection(agent.id, connection.id, ADMIN.id),
+                async (tx) => {
+                    await tx`update connector_connection set status = 'disconnected' where id = ${connection.id}`;
+                }
+            );
+
+            expect((await bindingsOf(sql, ORG, first)).map((b) => b.connectionId)).toEqual([connection.id]);
+            expect(await requirementsOf(sql, ORG, first)).toEqual([]);
+            expect(await requirementsOf(sql, ORG, second)).toHaveLength(1);
+        });
+
+        it('leaves a requirement dismissed while it waited for the lock dismissed', async () => {
+            const agent = await newAgent(sql, ORG);
+            const rootJobId = await botRoot(agent.botUserId);
+            await sql.begin((tx) => recordMissingInTx(tx, { orgId: ORG, rootJobId, providers: ['jira'] }));
+            const connection = await oauthConnection(sql, ORG, ADMIN.id);
+
+            await delegatingWhileHeld(
+                rootJobId,
+                () => agent.store.delegateConnection(agent.id, connection.id, ADMIN.id),
+                async (tx) => {
+                    const closed = await dismissRequirementInTx(tx, {
+                        orgId: ORG,
+                        rootJobId,
+                        provider: 'jira',
+                        userId: ADMIN.id,
+                        admin: true,
+                    });
+                    expect(closed).toBe('ok');
+                }
+            );
+
+            expect(await bindingsOf(sql, ORG, rootJobId)).toEqual([]);
+            expect(await revisionOf(rootJobId)).toBe(0);
+        });
+
+        it('does not bind again over a requirement an admin resolved while it waited for the lock', async () => {
+            const agent = await newAgent(sql, ORG);
+            const rootJobId = await botRoot(agent.botUserId);
+            const manual = await oauthConnection(sql, ORG, ADMIN.id);
+            await agent.store.delegateConnection(agent.id, manual.id, ADMIN.id);
+            await sql.begin((tx) => recordMissingInTx(tx, { orgId: ORG, rootJobId, providers: ['jira'] }));
+            const lent = await oauthConnection(sql, ORG, ADMIN.id);
+
+            await delegatingWhileHeld(
+                rootJobId,
+                () => agent.store.delegateConnection(agent.id, lent.id, ADMIN.id),
+                async (tx) => {
+                    const [root] = await tx<
+                        { binding_revision: number }[]
+                    >`select binding_revision from job where id = ${rootJobId}`;
+                    const added = await addBindingsInTx(tx, {
+                        orgId: ORG,
+                        rootJobId,
+                        expectedRevision: root!.binding_revision,
+                        connectionIds: [manual.id],
+                        actor: { userId: ADMIN.id, admin: true },
+                        source: 'requirement',
+                    });
+                    expect(added).toEqual({ ok: true, revision: 1 });
+                }
+            );
+
+            expect((await bindingsOf(sql, ORG, rootJobId)).map((b) => b.connectionId)).toEqual([manual.id]);
+            expect(await revisionOf(rootJobId)).toBe(1);
+        });
     });
 });

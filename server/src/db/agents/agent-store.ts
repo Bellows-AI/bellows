@@ -1,7 +1,7 @@
 import type { Fragment, Sql } from 'postgres';
 import type { AgentParam, AgentView, AgentWrite } from '@factory-ai/core/contract';
 import { AGENT_SLUG, ERROR_CODES } from '@factory-ai/core/contract';
-import { satisfyWaitingForDelegationInTx } from '../connection-bindings.js';
+import { satisfyWaitingForDelegation } from '../connection-bindings.js';
 import { UUID } from '../../identifiers.js';
 import { type DelegateResult, delegationMethods, insertBot, removeBot, renameBot } from './agent-bot.js';
 import type { WorkflowDefinition } from '../workflows/workflow-schema.js';
@@ -250,7 +250,7 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
 
         /**
          * Delegates, then binds the connection to every thread run as the agent's bot that waits on its provider.
-         * The second step is its own transaction (bind order: thread root first, then the connection) and runs on
+         * The second step is one short transaction per thread (see `satisfyWaitingForDelegation`) and runs on
          * a repeated delegation too, so a failure there is healed by repeating the call.
          */
         async delegateConnection(agentId: string, connectionId: string, actorId: string): Promise<DelegateResult> {
@@ -261,9 +261,7 @@ export function createAgentStore({ sql, orgId, ready }: { sql: Sql; orgId: strin
             `;
             const botUserId = agent?.bot_user_id ?? null;
             if (botUserId !== null) {
-                await sql.begin((tx) =>
-                    satisfyWaitingForDelegationInTx(tx, { orgId, botUserId, connectionId, delegatedBy: actorId })
-                );
+                await satisfyWaitingForDelegation(sql, { orgId, botUserId, connectionId, delegatedBy: actorId });
             }
             return result;
         },
