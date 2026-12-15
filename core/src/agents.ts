@@ -143,7 +143,7 @@ function checkValue(p: AgentParam, v: unknown): Valued {
 
 /** The declared parameters' values of `object`, typed; the first bad or missing one answers its message. */
 function checkDeclared(params: readonly AgentParam[], object: Record<string, unknown>): AgentInputCheck {
-    const values: Record<string, AgentInputValue> = {};
+    const values: Record<string, AgentInputValue> = Object.create(null);
     for (const p of params) {
         const v = Object.hasOwn(object, p.name) ? object[p.name] : undefined;
         if (v === undefined || v === null) {
@@ -218,7 +218,7 @@ export function renderAgentParamMap(
             const ref = PARAM_REF.exec(inner.trim());
             const p = ref ? byName.get(ref[1] as string) : undefined;
             if (!p) return whole;
-            const value = p.untrusted ? undefined : values[p.name];
+            const value = p.untrusted || !Object.hasOwn(values, p.name) ? undefined : values[p.name];
             return value === undefined ? '' : String(value);
         });
     }

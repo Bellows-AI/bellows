@@ -47,6 +47,10 @@ describe('agent write-body parser', () => {
         });
     });
 
+    it('refuses a pattern that does not compile', () => {
+        expectRefusal(checkAgentParams([{ name: 'issue', type: 'string', pattern: '[z-a]' }]), 'BAD_AGENT_PARAMS');
+    });
+
     it('refuses a prompt template with a placeholder that is not a declared parameter', () => {
         const parsed = checkAgentParams(validBody.params);
         if (!parsed.ok) throw new Error(parsed.message);

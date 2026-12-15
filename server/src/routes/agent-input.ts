@@ -121,6 +121,11 @@ function checkStringParam(o: Record<string, unknown>, at: string, param: AgentPa
         return fail(code, `${at}.pattern must be a string of at most ${AGENT_PARAM_PATTERN_LIMIT} characters`);
     }
     if (!isSafePattern(o.pattern)) return fail(code, `${at}.pattern is outside the safe regular expression subset`);
+    try {
+        new RegExp(`^(?:${o.pattern})$`);
+    } catch {
+        return fail(code, `${at}.pattern is not a valid regular expression`);
+    }
     param.pattern = o.pattern;
     return ok(param);
 }

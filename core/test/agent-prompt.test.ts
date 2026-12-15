@@ -25,6 +25,23 @@ describe('renderAgentPrompt', () => {
         });
     });
 
+    it('does not read inherited object keys as parameter values', () => {
+        const optional: AgentParam = {
+            name: 'constructor',
+            type: 'string',
+            required: false,
+            untrusted: false,
+            maxLength: 9,
+        };
+        const untrusted: AgentParam = { ...optional, untrusted: true };
+        const trusted = renderAgentPrompt({ promptTemplate: 'a{{param.constructor}}b', params: [optional] }, {});
+        expect(trusted).toMatchObject({ ok: true, prompt: 'ab' });
+        const fenced = renderAgentPrompt({ promptTemplate: 'a{{param.constructor}}b', params: [untrusted] }, {});
+        expect(fenced).toMatchObject({ ok: true, prompt: 'a[untrusted context: constructor]b' });
+        expect(renderAgentPrompt({ promptTemplate: 'x', params: [untrusted] }, {})).toMatchObject({ prompt: 'x' });
+        expect(renderAgentParamMap({ k: '{{param.constructor}}' }, [optional], {})).toEqual({ k: '' });
+    });
+
     it('refuses bad values and names the parameter', () => {
         const params: AgentParam[] = [
             { name: 'issue', type: 'string', required: true, untrusted: false, maxLength: 5, pattern: '[a-z]+' },
