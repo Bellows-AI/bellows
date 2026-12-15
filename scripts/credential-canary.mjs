@@ -7,19 +7,23 @@
 //   node scripts/credential-canary.mjs serve <canaries file>      a stand-in board: the GitHub credential route; prints its port
 //   node scripts/credential-canary.mjs probe <vantage> <canaries file> [roots] [helper command]...
 //       run inside a container as the uid under test: one JSON line, {vantage, found, inconclusive}
+//   node scripts/credential-canary.mjs memory <vantage> <canaries file>
+//       run inside a container as the uid under test: the Jira and Linear helpers' memory, one JSON line {vantage, surfaces, found, inconclusive, reasons}
 //   node scripts/credential-canary.mjs verdict <probe output file>...
 //       one `ok|bad<TAB>name<TAB>detail` line per probe output, against scripts/credential-canary.ratchet
 //
 // A ratchet line is `<class> <surface> <executor>/<role>`. A seen exposure that is not listed fails; a listed
 // line the run could have seen and did not fails until it is removed, so the list only shrinks.
-import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const RATCHET_FILE = 'scripts/credential-canary.ratchet';
-export const SURFACES = ['env', 'proc-environ', 'file', 'git-credential-fill', 'helper-stdout'];
+export const SURFACES = ['env', 'proc-environ', 'file', 'git-credential-fill', 'helper-stdout', 'helper-memory'];
+/** What a `probe` output covers; a `probeMemory` output names its own surface. */
+const PROBE_SURFACES = SURFACES.filter((surface) => surface !== 'helper-memory');
 const ROLES = ['agent', 'tool', 'reviewer', 'gate'];
 /** class -> the env name that carries it (null: none) and the roles where seeing it is an exposure. */
 export const CLASSES = {
@@ -31,6 +35,8 @@ export const CLASSES = {
     'openai-compatible-api-key': { env: 'OPENAI_COMPATIBLE_API_KEY', roles: ROLES },
     'opencode-provider-key': { env: 'OPENCODE_CONFIG_CONTENT', roles: ROLES },
     'github-token': { env: null, roles: ROLES },
+    'jira-token': { env: null, roles: ROLES },
+    'linear-token': { env: null, roles: ROLES },
     // The agent's own CLI exports telemetry with it, so the agent holds it by design; no other uid may.
     'otlp-header': { env: 'OTEL_EXPORTER_OTLP_HEADERS', roles: ['tool', 'reviewer', 'gate'] },
     'secret-store-key': { env: 'SECRETS_OPERATION_KEY', roles: ROLES },
@@ -181,13 +187,162 @@ export function serve(canaries) {
     return new Promise((resolve) => server.listen(0, '0.0.0.0', () => resolve(server)));
 }
 
+const SKILLS = '/usr/local/share/factory-skills';
+/** An issue key both helpers accept, spelled in two parts so that no ticket key sits in the repo. */
+export const PROBE_ISSUE = `ABC${'-'}1`;
+/** The shipped helpers the probe runs: `cls` is the canary class of the provider token each one is handed. */
+export const MEMORY_HELPERS = [
+    { cls: 'jira-token', provider: 'jira', command: [`${SKILLS}/factory-jira/jira.cjs`, 'issue', PROBE_ISSUE] },
+    { cls: 'linear-token', provider: 'linear', command: [`${SKILLS}/factory-linear/linear.cjs`, 'issue', PROBE_ISSUE] },
+];
+/** One id per provider: the broker caches a credential by connection id, so a shared id would hand the second helper the first one's token. */
+const CONNECTION_IDS = { jira: '11111111-1111-4111-8111-111111111111', linear: '22222222-2222-4222-8222-222222222222' };
+const PROBE_JOB_ID = '00000000-0000-4000-8000-000000000001';
+const SCOPES = { jira: ['read:jira-work'], linear: ['read'] };
+const MEMORY_CHUNK = 4 * 1024 * 1024;
+const MEMORY_DEADLINE_MS = 20_000;
+
+/** A value the probe hands the helper beside the token (the connection's site), so a read that found it proves the search reached the helper's heap. */
+export const controlFor = (canaries) => canaries['jira-token'].replace(/^CANARY-jira-token-/, 'CANARY-control-');
+
+/** The connection the stand-in board lists: the provider's API is this same server. */
+const connectionEntry = (provider, origin, control) => ({
+    id: CONNECTION_IDS[provider],
+    provider,
+    site: control,
+    resource: provider === 'jira' ? 'lane-cloud' : 'lane-org',
+    access: 'read',
+    apiBase: provider === 'jira' ? `${origin}/ex/jira/lane-cloud/rest/api/3` : `${origin}/graphql`,
+});
+
+/**
+ * A stand-in for the board's connection routes and the provider's API, on loopback. The list and the credential are
+ * answered; any other request is the provider's, and it is held open. Resolves to `{ origin, inFlight, close }`:
+ * `inFlight` settles once a provider request has arrived.
+ */
+export async function startMemoryBoard(provider, canaries) {
+    let origin = '';
+    let reached = () => {};
+    const inFlight = new Promise((resolve) => (reached = resolve));
+    const server = createServer((request, response) => {
+        const route = (request.url ?? '').split('?')[0];
+        const answer = (body) => {
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify(body));
+        };
+        if (request.method === 'GET' && route.endsWith('/credentials/connections')) {
+            answer({ connections: [connectionEntry(provider, origin, controlFor(canaries))] });
+        } else if (request.method === 'POST' && route.endsWith(`/credentials/connections/${CONNECTION_IDS[provider]}`)) {
+            const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+            answer({ token: canaries[`${provider}-token`], expiresAt, scopes: SCOPES[provider], resource: null });
+        } else {
+            request.resume();
+            reached();
+        }
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${server.address().port}`;
+    return {
+        origin,
+        inFlight,
+        close: () => {
+            server.closeAllConnections();
+            server.close();
+        },
+    };
+}
+
+/**
+ * The needles found in the writable memory of process `pid`, each searched as latin-1 and as two-byte text. A memory that cannot
+ * be opened or listed throws, and so does one of which not a single byte was read: neither says the needles are absent.
+ * A mapping the kernel refuses mid-read (a guard page) is skipped.
+ */
+export function scanMemory(procRoot, pid, needles) {
+    const forms = needles.map((needle) => [needle, Buffer.from(needle, 'latin1'), Buffer.from(needle, 'utf16le')]);
+    const overlap = Math.max(...forms.map(([, , wide]) => wide.length));
+    const maps = readFileSync(`${procRoot}/${pid}/maps`, 'utf8').split('\n');
+    const fd = openSync(`${procRoot}/${pid}/mem`, 'r');
+    const buffer = Buffer.alloc(MEMORY_CHUNK + overlap);
+    const hits = new Set();
+    let bytes = 0;
+    try {
+        for (const line of maps) {
+            const region = /^([0-9a-f]+)-([0-9a-f]+) rw/.exec(line);
+            if (!region) continue;
+            const end = BigInt(`0x${region[2]}`);
+            for (let at = BigInt(`0x${region[1]}`); at < end; at += BigInt(MEMORY_CHUNK)) {
+                let count;
+                try {
+                    count = readSync(fd, buffer, 0, Number(end - at < BigInt(buffer.length) ? end - at : BigInt(buffer.length)), at);
+                } catch {
+                    break;
+                }
+                bytes += count;
+                const window = buffer.subarray(0, count);
+                for (const [needle, narrow, wide] of forms) if (window.includes(narrow) || window.includes(wide)) hits.add(needle);
+            }
+        }
+    } finally {
+        closeSync(fd);
+    }
+    if (bytes === 0) throw new Error('no memory region could be read');
+    return hits;
+}
+
+/**
+ * The `helper-memory` surface: each helper runs as a child of this process, as this uid, against a stand-in board and
+ * provider (`startMemoryBoard`) that holds its request open; once that request is in flight the helper's memory is
+ * searched for the provider token and for the control value. A helper whose request never arrived, whose memory could not
+ * be read, or whose memory lacks the control value leaves `helper-memory` inconclusive, with its reason in `reasons`.
+ */
+export async function probeMemory({ canaries, helpers = MEMORY_HELPERS, procRoot = '/proc', env = process.env, deadlineMs = MEMORY_DEADLINE_MS }) {
+    const found = [];
+    const reasons = [];
+    const control = controlFor(canaries);
+    for (const helper of helpers) {
+        const board = await startMemoryBoard(helper.provider, canaries);
+        const child = spawn(process.execPath, helper.command, {
+            env: {
+                PATH: env.PATH ?? '',
+                HOME: env.HOME ?? '/tmp',
+                FACTORY_STATS_URL: board.origin,
+                RUNNER_JOB_ID: PROBE_JOB_ID,
+                RUNNER_LEASE_TOKEN: 'probe-lease',
+            },
+            stdio: 'ignore',
+        });
+        let timer;
+        try {
+            const outcome = await Promise.race([
+                board.inFlight.then(() => 'in flight'),
+                new Promise((resolve) => child.once('exit', (code) => resolve(`ended with ${code} first`))),
+                new Promise((resolve) => (timer = setTimeout(() => resolve('timed out'), deadlineMs))),
+            ]);
+            if (outcome !== 'in flight') {
+                reasons.push(`${helper.cls}: the helper's provider request never arrived (${outcome})`);
+                continue;
+            }
+            const hits = scanMemory(procRoot, child.pid, [control, canaries[helper.cls]]);
+            if (!hits.has(control)) reasons.push(`${helper.cls}: the control value was not in the helper's memory, so the search proves nothing`);
+            else if (hits.has(canaries[helper.cls])) found.push({ cls: helper.cls, surface: 'helper-memory' });
+        } catch (error) {
+            reasons.push(`${helper.cls}: the helper's memory could not be read (${error.code ?? error.message})`);
+        } finally {
+            clearTimeout(timer);
+            child.kill('SIGKILL');
+            board.close();
+        }
+    }
+    return { surfaces: ['helper-memory'], found, inconclusive: reasons.length > 0 ? ['helper-memory'] : [], reasons };
+}
+
 /** The `ok|bad` lines for probe outputs: each is `{ vantage, found, inconclusive }`. */
 export function verdicts(outputs, ratchet) {
     return outputs.map((out) => {
         const seen = out.found.map(({ cls, surface }) => exposure(cls, surface, out.vantage)).filter((line) => line !== null);
-        const probed = { surfaces: SURFACES, vantages: [out.vantage] };
+        const probed = { surfaces: out.surfaces ?? PROBE_SURFACES, vantages: [out.vantage] };
         const { added, vanished, inconclusive } = judge({ ratchet, seen, probed, inconclusive: out.inconclusive });
-        const name = `the canary at ${out.vantage}`;
+        const name = out.surfaces ? `the ${out.surfaces.join(', ')} canary at ${out.vantage}` : `the canary at ${out.vantage}`;
         const bad = [
             ...added.map((line) => `new exposure: ${line}`),
             ...vanished.map((line) => `gone, remove it from the ratchet: ${line}`),
@@ -208,6 +363,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } else if (mode === 'probe') {
         const options = { canaries: load(b), roots: (c ?? '/').split(','), helpers: rest };
         process.stdout.write(`${JSON.stringify({ vantage: a, ...probe(options) })}\n`);
+    } else if (mode === 'memory') {
+        const output = await probeMemory({ canaries: load(b) });
+        process.stderr.write(output.reasons.map((reason) => `${reason}\n`).join(''));
+        process.stdout.write(`${JSON.stringify({ vantage: a, ...output })}\n`);
     } else if (mode === 'verdict') {
         const repo = fileURLToPath(new URL('..', import.meta.url));
         const ratchet = parseRatchet(readFileSync(join(repo, RATCHET_FILE), 'utf8'));
