@@ -8,7 +8,7 @@ import { REPO_ROOT as ROOT, readLaneScript, readRepoFile } from './fixtures/repo
 
 /*
  * The credential canary: the ratchet's semantics, the probe's surfaces and the tool env's telemetry header.
- * The driver's container env builders are not imported here (the reach budget). The docker lane (scripts/lanes/jobs/credential-canary.sh) runs the
+ * The driver container env builders are pinned in driver/test/base-branch-executors.test.ts (the reach budget). The docker lane (scripts/lanes/jobs/credential-canary.sh) runs the
  * same module inside the real runner images; what is pinned here has no docker in it.
  */
 type Canaries = Record<string, string>;
