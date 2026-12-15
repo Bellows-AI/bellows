@@ -27,6 +27,8 @@ Each agent runs its tasks as its own bot identity. A bot is not a member of your
 
 An administrator can lend an agent one of their own active OAuth connections: `PUT /api/agents/{agent}/connections/{connection}` delegates it, `GET /api/agents/{agent}/connections` lists the delegations and `DELETE /api/agents/{agent}/connections/{connection}` takes it back. Each change appears in the audit log as `agent.connection.delegate` or `agent.connection.revoke`.
 
+A task run by an agent that needs a connection pauses until one is delegated. Delegating a matching connection resumes it, and an administrator can also bind or dismiss the waiting requirement from the task. Revoking a delegation makes the task wait for a connection again.
+
 The [GitHub Action](/guides/github-action) starts an agent from a workflow. The API also starts an agent (see [Invoke an agent](#invoke-an-agent)), and so does a comment (see [Comment trigger](/guides/comment-trigger)).
 
 ## Manage agents in the dashboard

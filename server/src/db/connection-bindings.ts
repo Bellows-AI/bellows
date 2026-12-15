@@ -2,7 +2,7 @@ import { waitAdvisoryXactLock } from './pool.js';
 import type { Sql, TransactionSql } from 'postgres';
 import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
 import { bindingStanding, type StandingRow } from './binding-standing.js';
-import { ownedOrDelegated, standsForExecutionUser } from './agents/agent-bot.js';
+import { isBot, ownedOrDelegated, standsForExecutionUser } from './agents/agent-bot.js';
 
 /**
  * Which connections a task thread uses (094). The bindings belong to the thread ROOT and are append-only: each
@@ -254,7 +254,8 @@ export interface AddBindingsInput {
     /** The revision the caller read; a different current revision answers `stale-revision` and writes nothing. */
     expectedRevision: number;
     connectionIds: string[];
-    actor: { userId: string };
+    /** `admin`: an organization admin answering for a bot-owned thread, which cannot sign in to answer itself. */
+    actor: { userId: string; admin?: boolean };
     source: 'follow_up' | 'requirement' | 'default';
 }
 
@@ -277,13 +278,12 @@ export async function addBindingsInTx(db: Db, input: AddBindingsInput): Promise<
         where org_id = ${orgId} and id = ${rootJobId} and root_job_id = id
     `;
     if (!root) return { ok: false, reason: 'not-found' };
-    if (root.execution_user_id === null || root.execution_user_id !== actor.userId) {
-        return { ok: false, reason: 'not-execution-user' };
-    }
+    if (!(await mayAnswerFor(db, root.execution_user_id, actor))) return { ok: false, reason: 'not-execution-user' };
     if (root.binding_revision !== expectedRevision) return { ok: false, reason: 'stale-revision' };
     if (new Set(connectionIds).size !== connectionIds.length) return { ok: false, reason: 'duplicate' };
 
-    const chosen = await bindableByIds(db, orgId, actor.userId, connectionIds);
+    // The connections must be the execution user's to bind (a bot's: the ones delegated to it), whoever answers.
+    const chosen = await bindableByIds(db, orgId, root.execution_user_id!, connectionIds);
     if (chosen.length !== connectionIds.length) return { ok: false, reason: 'not-authorized' };
     const bound = await db<{ connection_id: string }[]>`
         select connection_id from job_connection_binding
@@ -317,6 +317,56 @@ export async function addBindingsInTx(db: Db, input: AddBindingsInput): Promise<
     await db`update job set binding_revision = ${revision} where org_id = ${orgId} and id = ${rootJobId}`;
     await satisfyRequirements(db, { orgId, rootJobId, chosen, revision, actor: actor.userId });
     return { ok: true, revision };
+}
+
+/** The thread's execution user answers for it; so does an admin when that user is a bot (it cannot sign in). */
+async function mayAnswerFor(
+    db: Db,
+    executionUser: string | null,
+    actor: { userId: string; admin?: boolean | undefined }
+): Promise<boolean> {
+    if (executionUser === null) return false;
+    if (executionUser === actor.userId) return true;
+    return actor.admin === true && (await isBot(db, executionUser));
+}
+
+/**
+ * A connection was just delegated to `botUserId`: binds it to every thread run as that bot that is waiting on its
+ * provider (and site), satisfying the requirement. Each thread in its own locked step, ascending root ids; a
+ * refused one stays waiting for an admin to answer it.
+ */
+export async function satisfyWaitingForDelegationInTx(
+    db: Db,
+    args: { orgId: string; botUserId: string; connectionId: string; delegatedBy: string }
+): Promise<void> {
+    const { orgId, botUserId, connectionId, delegatedBy } = args;
+    const [connection] = await db<{ provider: string; site: string | null }[]>`
+        select provider, site from connector_connection where org_id = ${orgId} and id = ${connectionId}
+    `;
+    if (!connection) return;
+    const waiting = await db<{ root_job_id: string; target: string | null }[]>`
+        select r.root_job_id, r.target
+        from job_integration_requirement r
+        join job j on j.org_id = r.org_id and j.id = r.root_job_id
+        where r.org_id = ${orgId} and r.satisfied_at is null and r.provider = ${connection.provider}
+          and j.execution_user_id = ${botUserId}
+        order by r.root_job_id
+    `;
+    for (const { root_job_id: rootJobId, target } of waiting) {
+        if (!requirementMatches(target, connection.site)) continue;
+        if (!(await lockThreadRootInTx(db, orgId, rootJobId))) continue;
+        const [root] = await db<{ binding_revision: number }[]>`
+            select binding_revision from job where org_id = ${orgId} and id = ${rootJobId}
+        `;
+        await addBindingsInTx(db, {
+            orgId,
+            rootJobId,
+            expectedRevision: root!.binding_revision,
+            connectionIds: [connectionId],
+            actor: { userId: delegatedBy, admin: true },
+            source: 'requirement',
+        });
+    }
 }
 
 async function satisfyRequirements(
@@ -357,7 +407,7 @@ export interface BindingRecord {
     site: string | null;
     revision: number;
     source: BindingSource;
-    /** The connection still exists and is active: a deleted or disconnected one stays in the history. */
+    /** The connection still exists, is active and, for a bot's thread, is still delegated: a deleted or disconnected one stays in the history. */
     live: boolean;
 }
 
@@ -376,8 +426,10 @@ export async function bindingsOf(db: Db, orgId: string, rootJobId: string): Prom
         }[]
     >`
         select b.connection_id, b.provider, b.credential, b.external_account_id, b.resource, c.site, b.revision, b.source,
-               (c.id is not null and c.status = 'active') as live
+               (c.id is not null and c.status = 'active'
+                and ${standsForExecutionUser(db, 'c', 'r.execution_user_id')}) as live
         from job_connection_binding b
+        join job r on r.org_id = b.org_id and r.id = b.root_job_id
         left join connector_connection c on c.id = b.connection_id and c.org_id = b.org_id
         where b.org_id = ${orgId} and b.root_job_id = ${rootJobId}
         order by b.revision, b.added_at, b.id
@@ -548,15 +600,19 @@ async function servingStandings(
     args: { orgId: string; rootJobId: string; provider: string; target: string | null }
 ): Promise<ReturnType<typeof bindingStanding>[]> {
     const { orgId, rootJobId, provider, target } = args;
-    const held = await db<(StandingRow & { c_site: string | null })[]>`
+    const held = await db<(StandingRow & { c_site: string | null; stands: boolean })[]>`
         select b.grant_id as b_grant_id, c.status as c_status, c.credential as c_credential,
-               c.grant_id as c_grant_id, g.id as g_id, g.status as g_status, c.site as c_site
+               c.grant_id as c_grant_id, g.id as g_id, g.status as g_status, c.site as c_site,
+               ${standsForExecutionUser(db, 'c', 'r.execution_user_id')} as stands
         from job_connection_binding b
+        join job r on r.org_id = b.org_id and r.id = b.root_job_id
         left join connector_connection c on c.id = b.connection_id and c.org_id = b.org_id
         left join integration_grant g on g.id = c.grant_id and g.org_id = c.org_id
         where b.org_id = ${orgId} and b.root_job_id = ${rootJobId} and b.provider = ${provider}
     `;
-    return held.filter((row) => requirementMatches(target, row.c_site)).map(bindingStanding);
+    return held
+        .filter((row) => requirementMatches(target, row.c_site))
+        .map((row) => (row.stands ? bindingStanding(row) : 'missing'));
 }
 
 /**
@@ -633,14 +689,15 @@ export async function dismissedProvidersInTx(db: Db, orgId: string, rootJobId: s
  */
 export async function dismissRequirementInTx(
     db: Db,
-    args: { orgId: string; rootJobId: string; provider: string; userId: string }
+    args: { orgId: string; rootJobId: string; provider: string; userId: string; admin?: boolean }
 ): Promise<'ok' | 'missing' | 'none-open'> {
     const { orgId, rootJobId, provider, userId } = args;
+    const admin = args.admin ?? false;
     if (!(await lockThreadRootInTx(db, orgId, rootJobId))) return 'missing';
     const [root] = await db<{ execution_user_id: string | null; binding_revision: number }[]>`
         select execution_user_id, binding_revision from job where org_id = ${orgId} and id = ${rootJobId}
     `;
-    if (!root || root.execution_user_id === null || root.execution_user_id !== userId) return 'missing';
+    if (!root || !(await mayAnswerFor(db, root.execution_user_id, { userId, admin }))) return 'missing';
     const closed = await db<{ id: string }[]>`
         update job_integration_requirement
         set satisfied_at = now(), satisfied_revision = ${root.binding_revision}, outcome = 'dismissed',

@@ -36,6 +36,12 @@ export async function removeBot(db: Db, botUserId: string): Promise<void> {
     await db`delete from app_user where id = ${botUserId} and kind = 'agent'`;
 }
 
+/** Whether `userId` is an agent's bot. */
+export async function isBot(db: Db, userId: string): Promise<boolean> {
+    const rows = await db<{ one: number }[]>`select 1 as one from app_user where id = ${userId} and kind = 'agent'`;
+    return rows.length > 0;
+}
+
 /** `bot` (an expression) is the bot of an agent this connection is delegated to. `connection` is a table alias. */
 const delegatedTo = (q: Db, connection: string, bot: Fragment): Fragment => {
     const alias = q.unsafe(connection);
