@@ -1,0 +1,95 @@
+import type { Sql } from 'postgres';
+import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from './gateway-token.js';
+
+/** A live attempt a gateway token resolves to: everything a gateway route may scope an upstream call by. */
+export interface GatewayAttempt {
+    ok: true;
+    orgId: string;
+    jobId: string;
+    rootJobId: string;
+    repo: string | null;
+    rootRepo: string | null;
+    /** The thread root's stable execution principal; null when the row has none. */
+    executionUserId: string | null;
+    claimSeq: number;
+    /** A review row (`review_of`). */
+    review: boolean;
+}
+
+/** A refusal: `pending` is a current claim whose lease lapsed on a running job (retry), else terminal. */
+export type GatewayAttemptCheck = GatewayAttempt | { ok: false; pending: boolean };
+
+export type AttemptOfGatewayToken = (token: string) => Promise<GatewayAttemptCheck>;
+
+interface Row {
+    org_id: string;
+    job_id: string;
+    root_job_id: string;
+    repo: string | null;
+    root_repo: string | null;
+    execution_user_id: string | null;
+    claim_seq: string | number;
+    review: unknown;
+    current: unknown;
+    running: unknown;
+    live: unknown;
+}
+
+/** A flag the query must have answered true or false: anything else is an unconfirmed read, never a verdict. */
+function flag(value: unknown): boolean {
+    if (typeof value !== 'boolean') throw new Error('gateway token check answered a non-boolean flag');
+    return value;
+}
+
+/**
+ * Resolves a presented gateway token to its live attempt (docs/gateway.md). Org-less like `createAttemptOfLease`: the
+ * token names the org, so it runs on the cross-org pool. Validity is derived from the job row on every call: the
+ * token's claim must be the job's current one, the job running and unfinished, not asked to stop, with a live lease.
+ * A refusal is a successful query; a throw, or a row whose flags are not booleans, is the caller's to answer as
+ * unavailable, never as a refusal.
+ */
+export function createAttemptOfGatewayToken({
+    sql,
+    ready,
+}: {
+    sql: Sql;
+    ready?: Promise<unknown> | undefined;
+}): AttemptOfGatewayToken {
+    return async (token) => {
+        if (!GATEWAY_TOKEN_PATTERN.test(token)) return { ok: false, pending: false };
+        if (ready) await ready;
+        const rows = await sql<Row[]>`
+            select t.org_id, t.job_id, t.root_job_id, j.repo, root.repo as root_repo, root.execution_user_id,
+                   j.claim_seq, (j.review_of is not null) as review,
+                   coalesce(j.claim_seq = t.claim_seq, false) as current,
+                   (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null) as running,
+                   coalesce(j.lease_expires_at > now(), false) as live
+            from gateway_token t
+            join job j on j.org_id = t.org_id and j.id = t.job_id
+            join job root on root.org_id = j.org_id and root.id = j.root_job_id
+            where t.token_hash = ${hashGatewayToken(token)}
+        `;
+        const row = rows[0];
+        if (!row) return { ok: false, pending: false };
+        const [review, current, running, live] = [
+            flag(row.review),
+            flag(row.current),
+            flag(row.running),
+            flag(row.live),
+        ];
+        if (current && running && live) {
+            return {
+                ok: true,
+                orgId: row.org_id,
+                jobId: row.job_id,
+                rootJobId: row.root_job_id,
+                repo: row.repo,
+                rootRepo: row.root_repo,
+                executionUserId: row.execution_user_id,
+                claimSeq: Number(row.claim_seq),
+                review,
+            };
+        }
+        return { ok: false, pending: current && running && !live };
+    };
+}

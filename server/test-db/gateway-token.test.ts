@@ -5,6 +5,8 @@ import { testOrg } from './fixtures-accounts.js';
 import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
+import type { AttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
 import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -16,10 +18,12 @@ const LEASE_SECONDS = 300;
 const db = useTestDb({ max: 8, orgs: [ORG] });
 
 let store: ReturnType<typeof jobSlices<[typeof claimMethods, typeof workerMethods]>>;
+let attemptOfGatewayToken: AttemptOfGatewayToken;
 
 beforeAll(() => {
     if (!enabled) return;
     store = jobSlices({ sql: db.sql, orgId: ORG }, claimMethods, workerMethods);
+    attemptOfGatewayToken = createAttemptOfGatewayToken({ sql: db.sql });
 });
 
 /** Writes a job row in the state the case needs, straight SQL (the shape of `job-store.thread-claim.test.ts`). */
@@ -86,5 +90,56 @@ describe.skipIf(!enabled)('gateway token', () => {
         expect([first.claimSeq, second.claimSeq]).toEqual([1, 2]);
         expect(second.gatewayToken).not.toBe(first.gatewayToken);
         expect(await rowsOf(id)).toHaveLength(2);
+    });
+
+    it('resolves the current claim token to its attempt', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({
+            ok: true,
+            orgId: ORG,
+            jobId: id,
+            rootJobId: id,
+            repo: null,
+            rootRepo: null,
+            executionUserId: null,
+            claimSeq: claim.claimSeq,
+            review: false,
+        });
+    });
+
+    it('refuses the superseded token after a takeover and resolves the new one', async () => {
+        const id = await craft({ status: 'running', lease: 'expired' });
+        const first = await store.claim('w1', LEASE_SECONDS);
+        await db.sql`update job set lease_expires_at = now() - interval '1 second' where org_id = ${ORG} and id = ${id}`;
+        const second = await store.claim('w2', LEASE_SECONDS);
+        if (!first || !second) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(first.gatewayToken)).toEqual({ ok: false, pending: false });
+        expect(await attemptOfGatewayToken(second.gatewayToken)).toMatchObject({ ok: true, jobId: id });
+    });
+
+    it('refuses the token once the attempt settles', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        await store.complete(id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({ ok: false, pending: false });
+    });
+
+    it('refuses the token of an attempt asked to stop', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        await db.sql`update job set cancel_requested_at = now() where org_id = ${ORG} and id = ${id}`;
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({ ok: false, pending: false });
+    });
+
+    it('answers pending for the current token while the lease has lapsed', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        await db.sql`update job set lease_expires_at = now() - interval '1 second' where org_id = ${ORG} and id = ${id}`;
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({ ok: false, pending: true });
     });
 });
