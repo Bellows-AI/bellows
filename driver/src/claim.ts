@@ -8,6 +8,7 @@
 import type { DriverConfig } from './config.js';
 import type { BoardJob } from './board/board.js';
 import { OPENCODE } from './executors.js';
+import { gitIdentityEnv } from './git-identity.js';
 import { opencodeConfigContent } from './master-prompt.js';
 import { WORKSPACE_PATH, baseBranchOf, checkoutDir } from './publish/publish.js';
 import { TASK_MOUNT, UUID, taskRootOf } from './task-volume.js';
@@ -359,6 +360,8 @@ export function gateEnv(job: CacheJob | undefined): [string, string][] {
  */
 export function claimEnv(job: BoardJob): Record<string, string> {
     const env: Record<string, string> = Object.create(null);
+    // The bot identity is the default author; a member's own GIT_* variable (below) wins.
+    if (job.gitIdentity) Object.assign(env, gitIdentityEnv(job.gitIdentity));
     for (const [name, value] of Object.entries(job.env ?? {})) {
         if ((RESERVED_ENV_NAMES as readonly string[]).includes(name) || name.startsWith(LOADER_ENV_PREFIX)) continue;
         env[name] = value;

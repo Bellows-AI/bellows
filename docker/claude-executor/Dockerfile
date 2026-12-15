@@ -246,7 +246,7 @@ RUN groupadd -g 1002 factory-agent && usermod -aG factory-agent node \
 # The agent's commit identity (issue #1017), the one the publisher and the checkout sync fall back to
 # (driver/src/publish/publish.ts): /etc/gitconfig is system scope, so both uids read it whatever HOME
 # a run mounts, and a repository's own, a member's global or a GIT_AUTHOR_* env identity still wins.
-RUN printf '[user]\n\tname = factory-ai\n\temail = factory-ai@users.noreply.github.com\n' > /etc/gitconfig
+RUN printf '[user]\n\tname = Bellows\n\temail = bellows@users.noreply.invalid\n' > /etc/gitconfig
 COPY --from=common factory-launch.sh /usr/local/bin/factory-launch
 COPY --from=common factory-tool.cjs /usr/local/lib/factory-tool/factory-tool.cjs
 COPY --from=common tool-bash.sh /usr/local/libexec/factory-tool/bash

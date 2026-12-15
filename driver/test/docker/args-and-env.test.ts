@@ -247,6 +247,17 @@ describe("the board's environment", () => {
         expect(claimEnv(job)).toEqual({});
     });
 
+    it('makes the board’s bot identity the git author and committer, under a member’s own GIT_* variable', () => {
+        const gitIdentity = { name: 'app[bot]', email: '1+app[bot]@users.noreply.github.com' };
+        expect(claimEnv({ ...job, gitIdentity })).toEqual({
+            GIT_AUTHOR_NAME: 'app[bot]',
+            GIT_AUTHOR_EMAIL: '1+app[bot]@users.noreply.github.com',
+            GIT_COMMITTER_NAME: 'app[bot]',
+            GIT_COMMITTER_EMAIL: '1+app[bot]@users.noreply.github.com',
+        });
+        expect(claimEnv({ ...job, gitIdentity, env: { GIT_AUTHOR_NAME: 'Member' } }).GIT_AUTHOR_NAME).toBe('Member');
+    });
+
     it('carries the claim env into the runner by env file, never through this process', () => {
         /*
          * `-e NAME` reads the value from the docker CLI's OWN environment — and claim names are

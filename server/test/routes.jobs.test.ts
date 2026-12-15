@@ -1365,6 +1365,23 @@ describe('POST /api/jobs/claim', () => {
         expect(response.json()).toEqual(claim);
     });
 
+    it('stamps the claim with the board’s commit identity, and sends none without a provider', async () => {
+        const config = testConfig();
+        const gitIdentity = async () => ({ name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' });
+        const withIdentity = track(
+            await buildJobsApp({ config, orgs: staticRegistry({ config, jobs: stubStore({ claim }) }), gitIdentity })
+        );
+        const stamped = await post(withIdentity, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
+        expect(stamped.json()).toEqual({
+            ...claim,
+            gitIdentity: { name: 'acme[bot]', email: '9+acme[bot]@users.noreply.github.com' },
+        });
+
+        const bare = await harnessWith(stubStore({ claim }));
+        const plain = await post(bare, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
+        expect(plain.json()).not.toHaveProperty('gitIdentity');
+    });
+
     // The claim's env is the board's business, resolved in the store, and the route must not
     // reshape it — the driver forwards exactly what it is handed.
     it('passes a resolved environment through verbatim', async () => {

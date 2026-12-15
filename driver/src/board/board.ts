@@ -66,6 +66,7 @@ export interface DeclaredGate {
 
 export interface BoardJob extends ClaimSkills {
     id: string;
+    gitIdentity?: import('../git-identity.js').GitIdentity; // the commits' author, the board's App bot; absent: FALLBACK_GIT_IDENTITY
     attachments?: ClaimAttachment[];
     command: string;
     attempts: number;

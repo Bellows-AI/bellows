@@ -155,7 +155,7 @@ describe('the seam lane’s verdicts', () => {
                 ok('TOOL_ON_CLI_REPO=ok\nCLONE=0\nINIT=0\nTOOL_ON_CTL=ok\nINIT_CTL=0'),
                 ok('Launching skill: factory-jira'),
                 ok('SKILL_READ=ok\nPRIVATE=denied'),
-                ok('COMMIT=0\nAUTHOR=factory-ai factory-ai@users.noreply.github.com'),
+                ok('COMMIT=0\nAUTHOR=Bellows bellows@users.noreply.invalid'),
                 ok('GATE_URL=http://gate.invalid:9\nGATE_TOKEN=set'),
             ],
             skillBases: [base(cli)],

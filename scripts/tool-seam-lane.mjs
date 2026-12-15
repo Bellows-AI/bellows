@@ -58,7 +58,7 @@ const CACHE = [
 ].join('\n');
 
 /** The commit identity: a bare commit as the tool uid, then who it was authored by. */
-export const COMMIT_IDENTITY = 'factory-ai factory-ai@users.noreply.github.com';
+export const COMMIT_IDENTITY = 'Bellows bellows@users.noreply.invalid';
 const IDENTITY = [
     `git init -q ${TRUSTED}/id-repo`,
     `git -C ${TRUSTED}/id-repo commit -q --allow-empty -m seam >/dev/null 2>&1; echo COMMIT=$?`,

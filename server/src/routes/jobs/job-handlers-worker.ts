@@ -2,6 +2,7 @@ import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { refusedAsMissingModelKey, usableSelection } from './executor-usable.js';
 import {
@@ -289,11 +290,16 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
 }
 
 export async function handleClaimJob(
-    claiming: { orgs: OrgRegistry; firstJobClaim: FairBoardScanner; claimPoll?: (outcome: ClaimPollOutcome) => void },
+    claiming: {
+        orgs: OrgRegistry;
+        firstJobClaim: FairBoardScanner;
+        claimPoll?: (outcome: ClaimPollOutcome) => void;
+        gitIdentity?: () => Promise<GitIdentity>;
+    },
     request: FastifyRequest,
     reply: FastifyReply
 ) {
-    const { orgs, firstJobClaim, claimPoll } = claiming;
+    const { orgs, firstJobClaim, claimPoll, gitIdentity } = claiming;
     const claimRoute = await resolveClaimRoute<keyof (JobClaimStore & JobAdmissionStore)>(orgs, request, reply);
     if (!claimRoute) return reply;
     const { boards, worker, lease } = claimRoute;
@@ -315,7 +321,8 @@ export async function handleClaimJob(
     }
     claimPoll?.('claimed');
     markClaimed(claim.value);
-    return reply.code(HTTP_OK).send(claim.value);
+    // The identity never rejects (it answers the fallback on any failure), so a claim is never held for GitHub.
+    return reply.code(HTTP_OK).send(gitIdentity ? { ...claim.value, gitIdentity: await gitIdentity() } : claim.value);
 }
 
 export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

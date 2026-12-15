@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TOOL_UID } from '../src/claim.js';
+import { FALLBACK_GIT_IDENTITY } from '../src/git-identity.js';
 import { withoutGateEnv } from './fixtures/gate-env.js';
 import { trackedFilesContaining } from './fixtures/tracked-files.js';
 import { REPO_ROOT as ROOT, readRepoFile as read } from './fixtures/repo-files.js';
@@ -2448,9 +2449,10 @@ describe('the executor images commit identity', () => {
         const [claude, opencode] = DOCKERFILES.map(gitconfigRun);
         expect(opencode).toBe(claude);
         const publish = read('driver/src/publish/publish.ts');
-        expect(publish).toContain("'user.name=factory-ai', '-c', 'user.email=factory-ai@users.noreply.github.com'");
-        expect(claude).toContain('name = factory-ai');
-        expect(claude).toContain('email = factory-ai@users.noreply.github.com');
+        expect(publish).toContain('FALLBACK_GIT_IDENTITY');
+        expect(claude).toContain(`name = ${FALLBACK_GIT_IDENTITY.name}`);
+        expect(claude).toContain(`email = ${FALLBACK_GIT_IDENTITY.email}`);
+        expect(claude).not.toContain('factory-ai');
     });
 
     it.each(DOCKERFILES)('%s: git forms that author, and a configured identity still wins', (dockerfile) => {
@@ -2470,7 +2472,7 @@ describe('the executor images commit identity', () => {
                         ...env,
                     },
                 });
-            expect(ident()).toMatch(/^factory-ai <factory-ai@users\.noreply\.github\.com> /);
+            expect(ident()).toMatch(/^Bellows <bellows@users\.noreply\.invalid> /);
             expect(ident({ GIT_AUTHOR_NAME: 'Member', GIT_AUTHOR_EMAIL: 'member@example.com' })).toMatch(
                 /^Member <member@example\.com> /
             );

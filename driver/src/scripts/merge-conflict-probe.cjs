@@ -199,8 +199,8 @@ function ensureIdentity() {
     } catch {
         // No identity: `git var` refuses exactly where the rebase would.
     }
-    git('config', '--local', 'user.name', 'factory-ai');
-    git('config', '--local', 'user.email', 'factory-ai@users.noreply.github.com');
+    git('config', '--local', 'user.name', 'Bellows');
+    git('config', '--local', 'user.email', 'bellows@users.noreply.invalid');
 }
 
 const unmergedPaths = () =>

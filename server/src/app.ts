@@ -26,6 +26,7 @@ import type { MembershipReader } from './auth/membership.js';
 import type { AuthStore } from './auth/store.js';
 import type { AppConfig } from './config.js';
 import type { InstallationRepo } from './github/app-client.js';
+import type { GitIdentity } from './github/git-identity.js';
 import type { ServerMetrics } from './metrics.js';
 import type { OrgRegistry } from './orgs.js';
 import type { AgentTitle } from './db/agent-title.js';
@@ -131,6 +132,8 @@ export interface AppDeps {
     identity?: GitHubIdentityClient | undefined;
     /** The App slug provider — the install-page redirect. Absent offline, where it cannot ask. */
     appSlug?: (() => Promise<string>) | undefined;
+    /** The author a claimed task's commits carry (the App's bot). Absent: claims carry none and the driver falls back. */
+    gitIdentity?: (() => Promise<GitIdentity>) | undefined;
     /**
      * Repos one installation can see, for the onboarding screen. Absent means the screen
      * reports repo tracking as unavailable — the offline shape, where there is no App client.
@@ -188,6 +191,7 @@ export async function buildApp({
     uploadCapabilities,
     identity,
     appSlug,
+    gitIdentity,
     installationListing,
     commercePlanWriter,
     oauth,
@@ -220,7 +224,7 @@ export async function buildApp({
     await registerMcpArea(app, { config, auth, oauth, version, metrics });
     await registerSkillsArea(app, { orgs, version });
     await registerStatsArea(app, { config, orgs, auth, store, now });
-    await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities });
+    await registerJobsArea(app, { config, orgs, metrics, attachmentMaxInFlight, uploadCapabilities, gitIdentity });
     await registerTasksArea(app, { orgs });
     await registerWorkflowsArea(app, { orgs });
     await registerAgentsArea(app, { config, orgs });
