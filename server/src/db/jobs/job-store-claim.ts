@@ -560,7 +560,7 @@ async function assembleClaim(
         mode: JobMode;
     },
     prepared: { rootJobId: string; gates: ResolvedClaimGates; connections: ClaimConnections }
-): Promise<Omit<Claim, 'attachments'>> {
+): Promise<Omit<Claim, 'attachments' | 'gatewayToken'>> {
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
     const executor = await recordClaimedExecutor(tx, orgId, row, await resolveClaimExecutor(tx, ctx, row));
@@ -911,7 +911,7 @@ export function buildClaimResult(
             turnContext: string | null;
             skillRefusal: string | null;
         }
-): Omit<Claim, 'attachments' | 'lastGateReports'> {
+): Omit<Claim, 'attachments' | 'lastGateReports' | 'gatewayToken'> {
     const {
         claimEnv,
         executorType,

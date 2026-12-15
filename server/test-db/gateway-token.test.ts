@@ -1,12 +1,44 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
+import { jobSlices } from './job-slices.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
 
 const enabled = Boolean(process.env.DATABASE_URL);
 
 const ORG = testOrg();
+/** A lease long enough that nothing in this suite outlives it by accident. */
+const LEASE_SECONDS = 300;
 
 const db = useTestDb({ max: 8, orgs: [ORG] });
+
+let store: ReturnType<typeof jobSlices<[typeof claimMethods, typeof workerMethods]>>;
+
+beforeAll(() => {
+    if (!enabled) return;
+    store = jobSlices({ sql: db.sql, orgId: ORG }, claimMethods, workerMethods);
+});
+
+/** Writes a job row in the state the case needs, straight SQL (the shape of `job-store.thread-claim.test.ts`). */
+const craft = async (shape: { status?: 'queued' | 'running'; lease?: 'live' | 'expired' } = {}): Promise<string> => {
+    const id = randomUUID();
+    await db.sql`
+        insert into job (org_id, id, command, status, parent_job_id, root_job_id, lease_expires_at)
+        values (
+            ${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id},
+            ${shape.lease === 'live' ? db.sql`now() + interval '5 minutes'` : db.sql`now() - interval '1 second'`}
+        )
+    `;
+    return id;
+};
+
+const rowsOf = (id: string) =>
+    db.sql<
+        Record<string, unknown>[]
+    >`select * from gateway_token where org_id = ${ORG} and job_id = ${id} order by claim_seq`;
 
 describe.skipIf(!enabled)('gateway token', () => {
     it('creates gateway_token keyed to the org with a unique hash', async () => {
@@ -20,5 +52,39 @@ describe.skipIf(!enabled)('gateway token', () => {
             select indexname from pg_indexes where tablename = 'gateway_token' and indexname = 'gateway_token_hash_uk'
         `;
         expect(indexes).toHaveLength(1);
+    });
+
+    it('stores the hash of the minted token and never the token', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        expect(typeof claim?.gatewayToken).toBe('string');
+        if (!claim) throw new Error('no claim');
+        expect(claim.gatewayToken).toMatch(GATEWAY_TOKEN_PATTERN);
+
+        const rows = await rowsOf(id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+            claim_seq: String(claim.claimSeq),
+            root_job_id: claim.rootJobId,
+            token_hash: hashGatewayToken(claim.gatewayToken),
+        });
+        expect(Object.values(rows[0] ?? {})).not.toContain(claim.gatewayToken);
+    });
+
+    it('mints a different token for a takeover claim and keeps one row per claim sequence', async () => {
+        const id = await craft({ status: 'running', lease: 'expired' });
+        const first = await store.claim('w1', LEASE_SECONDS);
+        expect(typeof first?.gatewayToken).toBe('string');
+        if (!first) throw new Error('no claim');
+        expect(first.gatewayToken).toMatch(GATEWAY_TOKEN_PATTERN);
+        await db.sql`update job set lease_expires_at = now() - interval '1 second' where org_id = ${ORG} and id = ${id}`;
+        const second = await store.claim('w2', LEASE_SECONDS);
+        expect(typeof second?.gatewayToken).toBe('string');
+        if (!second) throw new Error('no takeover claim');
+        expect(second.gatewayToken).toMatch(GATEWAY_TOKEN_PATTERN);
+
+        expect([first.claimSeq, second.claimSeq]).toEqual([1, 2]);
+        expect(second.gatewayToken).not.toBe(first.gatewayToken);
+        expect(await rowsOf(id)).toHaveLength(2);
     });
 });

@@ -6,6 +6,7 @@ import type { EvidencePolicy, RecordedEvidence } from '../src/db/evidence-policy
 import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
+import { GATEWAY_TOKEN_PATTERN, hashGatewayToken } from '../src/db/gateway-token.js';
 import { REVIEW_BLOCKERS_MARKER, REVIEW_VERDICT_MARKER } from '../src/db/workflows/workflow-templates.js';
 import { useTestDb } from './harness.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
@@ -289,6 +290,22 @@ describe.runIf(enabled)('named reviewer invocation on the job store', () => {
         expect(review.masterPrompt).toContain('independent reviewer');
         expect(review.masterPrompt).toContain(SECURITY.instructions);
         expect((await rowOf(caller.id)).status).toBe('running');
+    });
+
+    it('mints a gateway token for the review claim, bound to the review row', async () => {
+        const store = storeWith({ reviewers: [SECURITY] });
+        const caller = await claimed(store);
+        const asked = await ask(caller);
+        if (!('review' in asked) || !asked.claim) throw new Error('no review claim');
+
+        const review = asked.claim;
+        expect(review.gatewayToken).toMatch(GATEWAY_TOKEN_PATTERN);
+        expect(review.gatewayToken).not.toBe(caller.gatewayToken);
+        const rows = await sql<{ token_hash: string }[]>`
+            select token_hash from gateway_token where org_id = ${ORG} and job_id = ${asked.review.id}
+        `;
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.token_hash).toBe(hashGatewayToken(review.gatewayToken));
     });
 
     it('refuses a second key while one review runs, and reading the first still works', async () => {
