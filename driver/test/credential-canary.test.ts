@@ -10,7 +10,7 @@ import { loadDriverConfig } from '../src/config.js';
 import { dockerArgs } from '../src/docker/docker.js';
 import { gateCreateArgs, reviewerCreateArgs } from '../src/docker/docker-group.js';
 import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
-import { REPO_ROOT as ROOT, readRepoFile } from './fixtures/repo-files.js';
+import { REPO_ROOT as ROOT, readLaneScript, readRepoFile } from './fixtures/repo-files.js';
 
 /*
  * The credential canary: the ratchet's semantics, the probe's surfaces, and today's exposures as the
@@ -272,5 +272,14 @@ describe('the exposures of today, from the driver container builders', () => {
         });
         expect(Object.keys(tool)).not.toContain('OTEL_EXPORTER_OTLP_HEADERS');
         expect(Object.keys(tool)).toContain('RUNNER_LEASE_TOKEN');
+    });
+});
+
+describe('the docker lane', () => {
+    it('is the credential-canary phase and judges through the module', () => {
+        const lane = readLaneScript('scripts/test-jobs.sh');
+        expect(lane).toContain('begin_phase credential-canary');
+        expect(lane).toContain('scripts/credential-canary.mjs verdict');
+        expect(lane).toContain('/probe/credential-canary.mjs probe');
     });
 });

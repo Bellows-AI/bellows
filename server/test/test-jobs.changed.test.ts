@@ -230,6 +230,16 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('maps the credential canary module, its ratchet and its phase file to the credential-canary phase', () => {
+        for (const file of [
+            'scripts/credential-canary.mjs',
+            'scripts/credential-canary.ratchet',
+            'scripts/lanes/jobs/credential-canary.sh',
+        ]) {
+            expect(classify([file]).selected, file).toEqual(['credential-canary']);
+        }
+    });
+
     it('maps the stored-skill bundle and zip readers to the pinned-skills phase alone', () => {
         expect(classify(['server/src/skills/skill-bundle.ts']).selected).toEqual(['pinned-skills']);
         expect(classify(['server/src/skills/skill-zip.ts']).selected).toEqual(['pinned-skills']);
