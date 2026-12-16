@@ -1,0 +1,35 @@
+{{- if and .Values.gateway.enabled .Values.isolation.networkPolicy }}
+{{/*
+Who may dial the credential gateway (docs/gateway.md): runner pods alone, on the gateway port. The runner
+selector is the one runner-networkpolicy.yaml uses (`factory.job` present, no `app.kubernetes.io/name`), so no
+chart pod reaches the gateway through this policy. Ingress only: kubelet probes are node-originated and not
+blocked by the CNIs the chart documents, and egress control for the gateway is a later slice of the project.
+Inert without an enforcing CNI (scripts/test-k8s.sh --netpol proves it where one runs).
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+    name: {{ include "factory.fullname" . }}-gateway
+    labels:
+        {{- include "factory.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+spec:
+    podSelector:
+        matchLabels:
+            {{- include "factory.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: gateway
+    policyTypes: [Ingress]
+    ingress:
+        - from:
+              - podSelector:
+                    matchLabels:
+                        app.kubernetes.io/instance: {{ .Release.Name }}
+                    matchExpressions:
+                        - key: factory.job
+                          operator: Exists
+                        - key: app.kubernetes.io/name
+                          operator: DoesNotExist
+          ports:
+              - protocol: TCP
+                port: {{ .Values.gateway.port }}
+{{- end }}

@@ -58,6 +58,11 @@ spec:
                       # with nothing but this URL and its namespace.
                       - name: JOB_BOARD_URL
                         value: http://{{ include "factory.fullname" $ }}:{{ $.Values.dashboard.port }}
+                      {{- if $.Values.gateway.enabled }}
+                      # The credential gateway (docs/gateway.md), by its Service name: the driver hands each attempt this URL with its token.
+                      - name: GATEWAY_URL
+                        value: http://{{ include "factory.fullname" $ }}-gateway:{{ $.Values.gateway.port }}
+                      {{- end }}
                       # This driver's own credential, read from the mounted Secret for every board call:
                       # a rotated Secret reaches it through the kubelet's refresh, with no restart, inside
                       # the old credential's overlap window. Never an env value, so no runner spec and

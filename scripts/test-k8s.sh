@@ -378,6 +378,32 @@ expect_not_contains 'the gateway service account inherits the dashboard annotati
     "$(gw_account <<<"$gw_no_account")" 'kind: ServiceAccount'
 expect_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (still named)' \
     "$gw_no_account" "serviceAccountName: $RELEASE-factory-gateway"
+
+# Isolation and addressing (docs/gateway.md): runner pods alone reach the gateway, on its port.
+gw_netpol="$(awk '/^# Source: factory\/templates\/gateway-networkpolicy.yaml/,/^---/' "$work/rendered.yaml")"
+gw_np_ok=1
+for needle in 'component: gateway' 'policyTypes: [Ingress]' "app.kubernetes.io/instance: $RELEASE" 'key: factory.job' 'operator: Exists' \
+    'key: app.kubernetes.io/name' 'operator: DoesNotExist' 'protocol: TCP' 'port: 8081'; do
+    grep -qF -- "$needle" <<<"$gw_netpol" || { gw_np_ok=0; echo "missing from the gateway NetworkPolicy: $needle"; }
+done
+[ "$(grep -c 'port:' <<<"$gw_netpol")" = 1 ] || { gw_np_ok=0; echo 'the gateway NetworkPolicy names more than one port'; }
+[ "$gw_np_ok" = 1 ] && ok 'the gateway NetworkPolicy admits runner pods on the gateway port only' ||
+    bad 'the gateway NetworkPolicy admits runner pods on the gateway port only' 'see the lines above'
+expect_not_contains 'the gateway NetworkPolicy is not rendered without isolation.networkPolicy' \
+    "$(render --set isolation.networkPolicy=false)" 'gateway-networkpolicy.yaml'
+gw_runner_np="$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' "$work/rendered.yaml")"
+expect_contains 'the runner NetworkPolicy allows the gateway pods on their port' "$gw_runner_np" 'app.kubernetes.io/component: gateway'
+expect_contains 'the runner NetworkPolicy allows the gateway pods on their port (port)' \
+    "$(awk '/component: gateway/ { on = 1 } on' <<<"$gw_runner_np" | head -8)" 'port: 8081'
+expect_contains 'the driver learns the gateway by its service name' \
+    "$(awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/' "$work/rendered.yaml")" "value: http://$RELEASE-factory-gateway:8081"
+expect_contains 'the driver learns the gateway by its service name (port 9000)' \
+    "$(render --set gateway.port=9000 | awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/')" "value: http://$RELEASE-factory-gateway:9000"
+gw_off="$(render --set gateway.enabled=false)"
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL' "$gw_off" "$RELEASE-factory-gateway"
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (env)' "$gw_off" 'GATEWAY_URL'
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (runner policy)' \
+    "$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' <<<"$gw_off")" 'component: gateway'
 expect_not_contains 'the secret-store keys are not in a ConfigMap or the collector config' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' "$work/rendered.yaml")" 'SECRETS_'
 
@@ -879,6 +905,11 @@ expect_contains 'the ops policy admits the driver' "$obs_netpol" 'component: dri
 expect_contains 'the ops policy admits 4318 only' "$obs_netpol" 'port: 4318'
 expect_not_contains 'the ops policy does not admit the runners collector' "$obs_netpol" 'component: collector'
 expect_not_contains 'the ops policy does not admit runner pods' "$obs_netpol" 'factory.job'
+expect_contains 'the ops collector policy admits the gateway pods' "$obs_netpol" 'app.kubernetes.io/component: gateway'
+expect_not_contains 'the ops collector policy admits no gateway pods when the gateway is off' \
+    "$(gh_render --set observability.enabled=true --set-string observability.endpoint=https://otlp.example \
+        --set observability.headersSecret.name=ops-headers --set observability.headersSecret.key=headers --set gateway.enabled=false |
+        awk '/^# Source: factory\/templates\/ops-collector-networkpolicy.yaml/,/^---/')" 'component: gateway'
 expect_not_contains 'the runner policy never names the ops collector' "$obs_runner_np" 'ops-collector'
 obs_debug="$(gh_render --set observability.enabled=true --set-string observability.endpoint=https://otlp.example \
     --set observability.debugFile=true --set observability.sampling.tailPercent=100)"
