@@ -2614,6 +2614,86 @@ describe('the supervisor run: the agent and export relay (#829 S3c)', () => {
         });
     });
 
+    describe('GET /gateway, the gateway pair the agent holds now', () => {
+        const gateway = (socket: string, method = 'GET', url = '/gateway') => viaSocket(socket, method, url);
+        const ENV_PAIR = {
+            SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081',
+            SUPERVISOR_GATEWAY_TOKEN: 'gwt-env-token',
+        };
+        const NEXT_PAIR = { gatewayToken: 'gwt-next-token', gatewayUrl: 'http://gateway.test:9090' };
+        const TWO_PAIR = { gatewayToken: 'gwt-two-token', gatewayUrl: 'http://gateway.test:9090' };
+        const holder = (next: Driver, claimSeq: number, pair: Record<string, string>) => ({
+            claimSeq,
+            url: next.url,
+            token: next.token,
+            agentToken: AGENT_TOKEN,
+            exportToken: EXPORT_TOKEN,
+            leaseToken: next.leaseToken,
+            ...pair,
+        });
+
+        it('answers the gateway pair of the holder it follows, from the env and then from a newer binding', async () => {
+            const driver = await startDriver();
+            const { supervised, file, rebound } = bound(driver, ENV_PAIR);
+            const { agent } = await ready(supervised);
+            const before = await gateway(agent);
+            expect(before.status).toBe(200);
+            expect(before.headers['cache-control']).toBe('no-store');
+            expect(JSON.parse(before.body.toString())).toEqual({
+                url: 'http://gateway.test:8081',
+                token: 'gwt-env-token',
+            });
+            const next = await startDriver({ token: 'tok-next', leaseToken: 'lease-next' });
+            writeFileSync(file, bindingBody(holder(next, 2, NEXT_PAIR)));
+            await until('the rebind', rebound);
+            const after = await gateway(agent);
+            expect(after.status).toBe(200);
+            expect(after.headers['cache-control']).toBe('no-store');
+            expect(JSON.parse(after.body.toString())).toEqual({
+                url: 'http://gateway.test:9090',
+                token: 'gwt-next-token',
+            });
+            expect(driver.seen).toEqual([]);
+            expect(next.seen).toEqual([]);
+            const logs = [...supervised.logs].join('\n');
+            expect(logs).not.toContain('gwt-env-token');
+            expect(logs).not.toContain('gwt-next-token');
+            await finish(supervised);
+        });
+
+        it('answers 404 for the gateway route with no pair, on the export relay, by another method, or with a query', async () => {
+            const driver = await startDriver();
+            const supervised = relayed(driver);
+            const { agent, export: exported } = await ready(supervised);
+            expect((await gateway(agent)).status).toBe(404);
+            expect((await gateway(exported)).status).toBe(404);
+            expect((await gateway(agent, 'POST')).status).toBe(404);
+            expect((await gateway(agent, 'GET', '/gateway?x=1')).status).toBe(404);
+            expect(driver.seen).toEqual([]);
+            await finish(supervised);
+        });
+
+        it('does not follow a binding whose gateway token is malformed', async () => {
+            const driver = await startDriver();
+            const { supervised, file, rebound } = bound(driver);
+            const { agent } = await ready(supervised);
+            const second = await startDriver({ token: 'tok-2', leaseToken: 'lease-2' });
+            writeFileSync(file, bindingBody(holder(second, 2, TWO_PAIR)));
+            await until('the first rebind', rebound);
+            const pair = { url: 'http://gateway.test:9090', token: 'gwt-two-token' };
+            expect(JSON.parse((await gateway(agent)).body.toString())).toEqual(pair);
+            const hand = (claimSeq: number, fields: Record<string, unknown>) =>
+                writeFileSync(file, JSON.stringify({ ...holder(second, claimSeq, {}), ...fields }));
+            hand(3, { gatewayToken: 'two words', gatewayUrl: 'http://gateway.test:9090' });
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            expect(JSON.parse((await gateway(agent)).body.toString())).toEqual(pair);
+            hand(4, { gatewayToken: 'gwt-four-token', gatewayUrl: ['http://gateway:8081'] });
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            expect(JSON.parse((await gateway(agent)).body.toString())).toEqual(pair);
+            await finish(supervised);
+        });
+    });
+
     it.each([
         ['POST', '/publish', '{}'],
         ['POST', '/review', '{"profile":"a"}'],
