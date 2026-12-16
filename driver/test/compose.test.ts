@@ -215,7 +215,9 @@ describe('the compose gateway service', () => {
             expect(gateway.volumes, volume).toContain(volume);
         }
         expect(gateway.healthcheck?.test?.join(' ')).toContain('/healthz');
-        expect(service('driver').environment?.GATEWAY_URL).toBe('$' + '{GATEWAY_URL:-http://host.docker.internal:8081}');
+        expect(service('driver').environment?.GATEWAY_URL).toBe(
+            '$' + '{GATEWAY_URL:-http://host.docker.internal:8081}'
+        );
         // A service marker inside either sliced block would give the dashboard or driver assertions the gateway's lines.
         expect(dashboardBlock).not.toContain('\n    gateway:');
         expect(driverBlock).not.toContain('\n    gateway:');
