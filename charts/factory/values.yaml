@@ -127,6 +127,34 @@ dashboard:
             cpu: 100m
             memory: 256Mi
 
+# The credential gateway (docs/gateway.md): the one component that holds upstream credentials and adds them to a
+# request on a task's behalf. The dashboard's image with its own entrypoint, Service and ServiceAccount; runners
+# reach it on `port` and hold only an attempt-scoped token. Off removes the Deployment, Service, account and
+# policy, and the driver's GATEWAY_URL.
+gateway:
+    enabled: true
+    # Stateless apart from the token table, so any number of replicas, each rolled without downtime.
+    replicas: 1
+    port: 8081
+    # The database connections the gateway may hold across every replica: three pools (request, secrets, cross-org)
+    # of dbConnections / (3 x replicas) apiece (DB_POOL_MAX); the render refuses fewer than 2 per pool. It holds
+    # no migration connection. Keep it under the database's max_connections, less what else connects to it.
+    dbConnections: 30
+    # Wall-clock bounds of one upstream call: the first response header, and silence inside a body (docs/gateway.md).
+    upstreamHeadersTimeoutMs: 60000
+    upstreamIdleTimeoutMs: 300000
+    resources:
+        requests:
+            cpu: 100m
+            memory: 128Mi
+    # The gateway's identity. Empty `annotations` inherit `dashboard.serviceAccount.annotations`: the secret
+    # store's cloud identity (an IRSA role, a Workload Identity account) is bound to the account. A Pod Identity
+    # association or a Vault role bound to the dashboard account's name needs this account's name
+    # (`<release>-factory-gateway`) added. `create: false` leaves the account to be managed under that name.
+    serviceAccount:
+        create: true
+        annotations: {}
+
 # The optional public origin: an Ingress fronting the dashboard's ClusterIP service. Off by
 # default, because the port carries the job board and an unauthenticated POST /api/jobs is remote
 # code execution (docs/security.md) — the operator deliberately puts something in front, and

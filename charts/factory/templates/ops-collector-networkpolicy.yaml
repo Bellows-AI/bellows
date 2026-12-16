@@ -1,6 +1,7 @@
 {{- if .Values.observability.enabled }}
 {{/*
-Who may dial the ops collector: this release's dashboard and driver pods, on 4318 only. This
+Who may dial the ops collector: this release's dashboard, driver and credential gateway pods (the gateway exports through
+factory.otelEnv), on 4318 only. This
 ingress policy is the guarantee that runner pods never reach it — the runner egress policy admits
 everything outside isolation.blockedCidrs, and a pod CIDR may lie outside it, so the runner side
 alone cannot promise it. Inert without an enforcing CNI (scripts/test-k8s.sh --netpol proves it
@@ -30,6 +31,12 @@ spec:
                     matchLabels:
                         {{- include "factory.selectorLabels" . | nindent 24 }}
                         app.kubernetes.io/component: driver
+              {{- if .Values.gateway.enabled }}
+              - podSelector:
+                    matchLabels:
+                        {{- include "factory.selectorLabels" . | nindent 24 }}
+                        app.kubernetes.io/component: gateway
+              {{- end }}
           ports:
               - protocol: TCP
                 port: 4318

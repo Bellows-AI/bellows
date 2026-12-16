@@ -331,22 +331,80 @@ for cred in GITHUB_APP_PRIVATE_KEY GITHUB_OAUTH_CLIENT_SECRET SESSION_SECRET DAT
 done
 [ "$credentials_clean" = '1' ] && ok 'every credential env is a secretKeyRef'
 
-# The secret store's keys reach the dashboard container and nothing else (docs/secrets.md): the
-# -secret-store Secret is named only by that container, no SECRETS_ variable is rendered outside the
-# dashboard Deployment, and the wait-db init container, driver, collector and runner specs carry none.
+# The secret store's keys reach the dashboard and gateway containers and nothing else (docs/secrets.md): the
+# -secret-store Secret is named only by those two containers, no SECRETS_ variable is rendered outside the
+# dashboard and gateway Deployments, and the wait-db init container, driver, collector and runner specs carry none.
 secret_store_doc="$(awk '/^# Source:/ { keep = ($0 ~ /templates\/deployment.yaml$/) } keep' "$work/rendered.yaml")"
 dashboard_pod="$(awk '/^ +containers:$/ { on = 1 } on' <<<"$secret_store_doc" | awk '/^ +- name: dashboard$/ { on = 1 } /^ +volumes:$/ { on = 0 } on')"
+gateway_doc="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' "$work/rendered.yaml")"
+gateway_pod="$(awk '/^ +containers:$/ { on = 1 } on' <<<"$gateway_doc" | awk '/^ +- name: gateway$/ { on = 1 } /^ +volumes:$/ { on = 0 } on')"
 init_pod="$(awk '/^ +containers:$/ { exit } { print }' <<<"$secret_store_doc")"
-[ "$(grep -c -- "-secret-store" <<<"$dashboard_pod")" = 3 ] && [ "$(grep -c -- "-secret-store" "$work/rendered.yaml")" = 4 ] &&
-    ok 'the secret-store Secret is referenced by the dashboard container alone' ||
-    bad 'the secret-store Secret is referenced by the dashboard container alone' \
-        "dashboard container: $(grep -c -- "-secret-store" <<<"$dashboard_pod"), whole render: $(grep -c -- "-secret-store" "$work/rendered.yaml")"
-[ "$(grep -c 'SECRETS_' "$work/rendered.yaml")" = 5 ] && [ "$(grep -c 'SECRETS_' <<<"$dashboard_pod")" = 5 ] &&
-    ok 'no SECRETS_ variable is rendered outside the dashboard container' ||
-    bad 'no SECRETS_ variable is rendered outside the dashboard container' \
-        "whole render: $(grep -c 'SECRETS_' "$work/rendered.yaml"), dashboard container: $(grep -c 'SECRETS_' <<<"$dashboard_pod")"
+[ "$(grep -c -- "-secret-store" <<<"$dashboard_pod")" = 3 ] && [ "$(grep -c -- "-secret-store" <<<"$gateway_pod")" = 3 ] &&
+    [ "$(grep -c -- "-secret-store" "$work/rendered.yaml")" = 7 ] &&
+    ok 'the secret-store Secret is referenced by the dashboard and gateway containers alone' ||
+    bad 'the secret-store Secret is referenced by the dashboard and gateway containers alone' \
+        "dashboard container: $(grep -c -- "-secret-store" <<<"$dashboard_pod"), gateway container: $(grep -c -- "-secret-store" <<<"$gateway_pod"), whole render: $(grep -c -- "-secret-store" "$work/rendered.yaml")"
+[ "$(grep -c 'SECRETS_' "$work/rendered.yaml")" = 10 ] && [ "$(grep -c 'SECRETS_' <<<"$dashboard_pod")" = 5 ] &&
+    [ "$(grep -c 'SECRETS_' <<<"$gateway_pod")" = 5 ] &&
+    ok 'no SECRETS_ variable is rendered outside the dashboard and gateway containers' ||
+    bad 'no SECRETS_ variable is rendered outside the dashboard and gateway containers' \
+        "whole render: $(grep -c 'SECRETS_' "$work/rendered.yaml"), dashboard container: $(grep -c 'SECRETS_' <<<"$dashboard_pod"), gateway container: $(grep -c 'SECRETS_' <<<"$gateway_pod")"
 expect_not_contains 'the wait-db init container carries no secret-store key' "$init_pod" 'SECRETS_'
 expect_contains 'the database backend is selected explicitly' "$dashboard_pod" 'value: "database"'
+
+# The credential gateway (docs/gateway.md): the dashboard's image under its own Deployment, Service and account.
+gateway_svc="$(awk '/^# Source: factory\/templates\/gateway-service.yaml/,/^---/' "$work/rendered.yaml")"
+gateway_ready=1
+for needle in "name: $RELEASE-factory-gateway" "- name: gateway" "args: ['node', 'server/dist/gateway/index.js']" 'containerPort: 8081' \
+    'name: http' 'path: /readyz' 'path: /healthz' 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' \
+    'automountServiceAccountToken: false' "serviceAccountName: $RELEASE-factory-gateway" 'app.kubernetes.io/component: gateway'; do
+    grep -qF -- "$needle" <<<"$gateway_doc" || { gateway_ready=0; echo "missing from the gateway Deployment: $needle"; }
+done
+gateway_pool="$(grep -A1 -F -- 'name: DB_POOL_MAX' <<<"$gateway_doc")"
+grep -qF 'value: "10"' <<<"$gateway_pool" || { gateway_ready=0; echo 'DB_POOL_MAX is not 10'; }
+grep -qF 'type: ClusterIP' <<<"$gateway_svc" && grep -qF 'port: 8081' <<<"$gateway_svc" &&
+    grep -qF 'app.kubernetes.io/component: gateway' <<<"$gateway_svc" || { gateway_ready=0; echo 'the gateway Service is wrong'; }
+[ "$gateway_ready" = 1 ] && ok 'the gateway Deployment and Service render' || bad 'the gateway Deployment and Service render' 'see the lines above'
+
+dash_annotated=(--set 'dashboard.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::000000000000:role/store')
+gw_account() { awk '/^# Source: factory\/templates\/gateway-serviceaccount.yaml/,/^---/'; }
+expect_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (inherited)' \
+    "$(render "${dash_annotated[@]}" | gw_account)" 'role/store'
+expect_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (own)' \
+    "$(render "${dash_annotated[@]}" --set 'gateway.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::000000000000:role/gateway' | gw_account)" 'role/gateway'
+expect_not_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (own wins)' \
+    "$(render "${dash_annotated[@]}" --set 'gateway.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::000000000000:role/gateway' | gw_account)" 'role/store'
+gw_no_account="$(render --set gateway.serviceAccount.create=false)"
+expect_not_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (create false)' \
+    "$(gw_account <<<"$gw_no_account")" 'kind: ServiceAccount'
+expect_contains 'the gateway service account inherits the dashboard annotations unless it sets its own (still named)' \
+    "$gw_no_account" "serviceAccountName: $RELEASE-factory-gateway"
+
+# Isolation and addressing (docs/gateway.md): runner pods alone reach the gateway, on its port.
+gw_netpol="$(awk '/^# Source: factory\/templates\/gateway-networkpolicy.yaml/,/^---/' "$work/rendered.yaml")"
+gw_np_ok=1
+for needle in 'component: gateway' 'policyTypes: [Ingress]' "app.kubernetes.io/instance: $RELEASE" 'key: factory.job' 'operator: Exists' \
+    'key: app.kubernetes.io/name' 'operator: DoesNotExist' 'protocol: TCP' 'port: 8081'; do
+    grep -qF -- "$needle" <<<"$gw_netpol" || { gw_np_ok=0; echo "missing from the gateway NetworkPolicy: $needle"; }
+done
+[ "$(grep -c 'port:' <<<"$gw_netpol")" = 1 ] || { gw_np_ok=0; echo 'the gateway NetworkPolicy names more than one port'; }
+[ "$gw_np_ok" = 1 ] && ok 'the gateway NetworkPolicy admits runner pods on the gateway port only' ||
+    bad 'the gateway NetworkPolicy admits runner pods on the gateway port only' 'see the lines above'
+expect_not_contains 'the gateway NetworkPolicy is not rendered without isolation.networkPolicy' \
+    "$(render --set isolation.networkPolicy=false)" 'gateway-networkpolicy.yaml'
+gw_runner_np="$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' "$work/rendered.yaml")"
+expect_contains 'the runner NetworkPolicy allows the gateway pods on their port' "$gw_runner_np" 'app.kubernetes.io/component: gateway'
+gw_runner_rule="$(awk '/component: gateway/ { on = 1; n = 0 } on && n++ < 8' <<<"$gw_runner_np")"
+expect_contains 'the runner NetworkPolicy allows the gateway pods on their port (port)' "$gw_runner_rule" 'port: 8081'
+expect_contains 'the driver learns the gateway by its service name' \
+    "$(awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/' "$work/rendered.yaml")" "value: http://$RELEASE-factory-gateway:8081"
+expect_contains 'the driver learns the gateway by its service name (port 9000)' \
+    "$(render --set gateway.port=9000 | awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/')" "value: http://$RELEASE-factory-gateway:9000"
+gw_off="$(render --set gateway.enabled=false)"
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL' "$gw_off" "$RELEASE-factory-gateway"
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (env)' "$gw_off" 'GATEWAY_URL'
+expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (runner policy)' \
+    "$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' <<<"$gw_off")" 'component: gateway'
 expect_not_contains 'the secret-store keys are not in a ConfigMap or the collector config' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' "$work/rendered.yaml")" 'SECRETS_'
 
@@ -848,6 +906,11 @@ expect_contains 'the ops policy admits the driver' "$obs_netpol" 'component: dri
 expect_contains 'the ops policy admits 4318 only' "$obs_netpol" 'port: 4318'
 expect_not_contains 'the ops policy does not admit the runners collector' "$obs_netpol" 'component: collector'
 expect_not_contains 'the ops policy does not admit runner pods' "$obs_netpol" 'factory.job'
+expect_contains 'the ops collector policy admits the gateway pods' "$obs_netpol" 'app.kubernetes.io/component: gateway'
+expect_not_contains 'the ops collector policy admits no gateway pods when the gateway is off' \
+    "$(gh_render --set observability.enabled=true --set-string observability.endpoint=https://otlp.example \
+        --set observability.headersSecret.name=ops-headers --set observability.headersSecret.key=headers --set gateway.enabled=false |
+        awk '/^# Source: factory\/templates\/ops-collector-networkpolicy.yaml/,/^---/')" 'component: gateway'
 expect_not_contains 'the runner policy never names the ops collector' "$obs_runner_np" 'ops-collector'
 obs_debug="$(gh_render --set observability.enabled=true --set-string observability.endpoint=https://otlp.example \
     --set observability.debugFile=true --set observability.sampling.tailPercent=100)"
@@ -898,6 +961,9 @@ refuses() { # refuses <name> <needle> <helm args...>
     fi
 }
 refuses 'the retired dashboard.otel is refused' 'observability.' "${GH_SETS[@]}" --set-string dashboard.otel.endpoint=http://otel.example:4318
+refuses 'bad gateway values are refused (replicas)' 'gateway.replicas must be a whole number of at least 1' "${GH_SETS[@]}" --set gateway.replicas=0
+refuses 'bad gateway values are refused (dbConnections)' 'gateway.dbConnections must be a whole number of at least 6 per replica' "${GH_SETS[@]}" --set gateway.dbConnections=5
+refuses 'bad gateway values are refused (port)' 'gateway.port must be a whole number from 1 to 65535' "${GH_SETS[@]}" --set gateway.port=0
 refuses 'an enabled collector with no endpoint is refused' 'observability.endpoint' "${GH_SETS[@]}" --set observability.enabled=true
 refuses 'a headers Secret name without a key is refused' 'observability.headersSecret' "${GH_SETS[@]}" \
     --set observability.headersSecret.name=ops-headers
@@ -1074,7 +1140,7 @@ aws_dashboard="$(awk '/^ +containers:$/ { on = 1 } on' <<<"$aws_doc" | awk '/^ +
 expect_contains 'the aws backend is selected explicitly' "$aws_dashboard" 'value: "aws"'
 expect_contains 'the dashboard container gets the aws region' "$aws_dashboard" 'value: "eu-west-1"'
 expect_contains 'the dashboard container gets the aws prefix' "$aws_dashboard" 'value: "factory/test"'
-[ "$(grep -c 'SECRETS_' <<<"$aws_render")" = 5 ] && [ "$(grep -c 'SECRETS_' <<<"$aws_dashboard")" = 5 ] &&
+[ "$(grep -c 'SECRETS_' <<<"$aws_render")" = 10 ] && [ "$(grep -c 'SECRETS_' <<<"$aws_dashboard")" = 5 ] &&
     ok 'every aws-mode SECRETS_ variable is in the dashboard container alone' ||
     bad 'every aws-mode SECRETS_ variable is in the dashboard container alone' \
         "whole render: $(grep -c 'SECRETS_' <<<"$aws_render"), dashboard container: $(grep -c 'SECRETS_' <<<"$aws_dashboard")"
@@ -1097,8 +1163,8 @@ skip_override="$(gh_render "${AWS_SETS[@]}" --set 'podAnnotations.eks\.amazonaws
     bad 'a user pod annotation cannot widen the container exclusion' 'the key is rendered more than once'
 aws_account="$(awk '/^# Source:.*dashboard-serviceaccount.yaml$/ { keep = 1; next } /^# Source:/ { keep = 0 } keep' <<<"$aws_render")"
 expect_contains 'the IRSA role rides the dashboard ServiceAccount' "$aws_account" 'eks.amazonaws.com/role-arn'
-[ "$(grep -c 'eks.amazonaws.com/role-arn' <<<"$aws_render")" = 1 ] && ok 'the IRSA role is on one ServiceAccount only' ||
-    bad 'the IRSA role is on one ServiceAccount only' "found $(grep -c 'eks.amazonaws.com/role-arn' <<<"$aws_render")"
+[ "$(grep -c 'eks.amazonaws.com/role-arn' <<<"$aws_render")" = 2 ] && ok 'the IRSA role is on the dashboard and gateway ServiceAccounts only' ||
+    bad 'the IRSA role is on the dashboard and gateway ServiceAccounts only' "found $(grep -c 'eks.amazonaws.com/role-arn' <<<"$aws_render")"
 refuses 'an aws store without a region is refused' 'secretStore.aws.region is required' \
     "${GH_SETS[@]}" "${AWS_SETS[@]}" --set secretStore.aws.region=
 refuses 'an aws store without a prefix is refused' 'secretStore.aws.prefix is required' \
@@ -1127,7 +1193,7 @@ expect_contains 'the dashboard container gets the vault prefix' "$vault_dashboar
 expect_contains 'the dashboard container logs in with Kubernetes auth' "$vault_dashboard" 'value: kubernetes'
 expect_contains 'the dashboard container gets the vault role' "$vault_dashboard" 'value: "factory"'
 expect_contains 'the dashboard container reads the projected token file' "$vault_dashboard" 'value: /var/run/secrets/vault/token'
-[ "$(grep -c 'SECRETS_' <<<"$vault_render")" = 9 ] && [ "$(grep -c 'SECRETS_' <<<"$vault_dashboard")" = 9 ] &&
+[ "$(grep -c 'SECRETS_' <<<"$vault_render")" = 18 ] && [ "$(grep -c 'SECRETS_' <<<"$vault_dashboard")" = 9 ] &&
     ok 'every vault-mode SECRETS_ variable is in the dashboard container alone' ||
     bad 'every vault-mode SECRETS_ variable is in the dashboard container alone' \
         "whole render: $(grep -c 'SECRETS_' <<<"$vault_render"), dashboard container: $(grep -c 'SECRETS_' <<<"$vault_dashboard")"
@@ -1136,10 +1202,10 @@ expect_not_contains 'a vault store renders no active-key-id variable' "$vault_re
 expect_not_contains 'a vault store references no data-keys entry' "$vault_render" 'data-keys'
 expect_not_contains 'a vault store renders no AWS setting' "$vault_render" 'SECRETS_AWS_'
 expect_contains 'a vault store still holds the operation and fingerprint keys' "$vault_render" 'fingerprint-key:'
-[ "$(grep -c 'serviceAccountToken:' <<<"$vault_render")" = 1 ] && ok 'one projected service-account token in the whole render' ||
+[ "$(grep -c 'serviceAccountToken:' <<<"$vault_render")" = 2 ] && ok 'one projected service-account token in the whole render' ||
     bad 'one projected service-account token in the whole render' "found $(grep -c 'serviceAccountToken:' <<<"$vault_render")"
 expect_contains 'the projected token carries the vault audience' "$vault_doc" 'audience: "vault"'
-[ "$(grep -c 'name: vault-token' <<<"$vault_dashboard")" = 1 ] && [ "$(grep -c 'vault-token' <<<"$vault_render")" = 2 ] &&
+[ "$(grep -c 'name: vault-token' <<<"$vault_dashboard")" = 1 ] && [ "$(grep -c 'vault-token' <<<"$vault_render")" = 4 ] &&
     ok 'the Vault token volume is mounted in the dashboard container alone' ||
     bad 'the Vault token volume is mounted in the dashboard container alone' \
         "dashboard container: $(grep -c 'name: vault-token' <<<"$vault_dashboard"), whole render: $(grep -c 'vault-token' <<<"$vault_render")"
@@ -1187,7 +1253,7 @@ expect_contains 'the dashboard container gets the gcp project' "$gcp_dashboard" 
 expect_contains 'the dashboard container gets the gcp prefix' "$gcp_dashboard" 'value: "acme-"'
 expect_contains 'the dashboard container gets the gcp location' "$gcp_dashboard" 'value: "us-east1"'
 expect_contains 'the dashboard container gets the gcp key' "$gcp_dashboard" 'cryptoKeys/key'
-[ "$(grep -c 'SECRETS_' <<<"$gcp_render")" = 7 ] && [ "$(grep -c 'SECRETS_' <<<"$gcp_dashboard")" = 7 ] &&
+[ "$(grep -c 'SECRETS_' <<<"$gcp_render")" = 14 ] && [ "$(grep -c 'SECRETS_' <<<"$gcp_dashboard")" = 7 ] &&
     ok 'every gcp-mode SECRETS_ variable is in the dashboard container alone' ||
     bad 'every gcp-mode SECRETS_ variable is in the dashboard container alone' \
         "whole render: $(grep -c 'SECRETS_' <<<"$gcp_render"), dashboard container: $(grep -c 'SECRETS_' <<<"$gcp_dashboard")"
@@ -2001,6 +2067,8 @@ EOF
     netpol_pod attempt-a "{\"factory.job\":\"aaaa\",\"factory.lease\":\"la\",\"app.kubernetes.io/instance\":\"$RELEASE\"}"
     netpol_pod attempt-b "{\"factory.job\":\"bbbb\",\"factory.lease\":\"lb\",\"app.kubernetes.io/instance\":\"$RELEASE\"}" "$LISTEN"
     netpol_pod unrelated '{"role":"unrelated"}' "$LISTEN"
+    GATEWAY_LISTEN='while :; do nc -l -p 8081 >/dev/null 2>&1; done & while :; do nc -l -p 9999 >/dev/null 2>&1; done & sleep 3600'
+    netpol_pod gateway "{\"app.kubernetes.io/name\":\"factory\",\"app.kubernetes.io/instance\":\"$RELEASE\",\"app.kubernetes.io/component\":\"gateway\"}" "$GATEWAY_LISTEN"
     netpol_pod dashboard \
         "{\"app.kubernetes.io/name\":\"factory\",\"app.kubernetes.io/instance\":\"$RELEASE\",\"app.kubernetes.io/component\":\"dashboard\"}" \
         "$LISTEN"
@@ -2015,7 +2083,7 @@ EOF
         --overrides="{\"spec\":{\"hostNetwork\":true,\"automountServiceAccountToken\":false,\"containers\":[{\"name\":\"node-listener\",\"image\":\"alpine:3\",\"command\":[\"sh\",\"-c\",\"while :; do nc -l -p 31999 >/dev/null 2>&1; done\"]}]}}" \
         --command -- sh >/dev/null 2>&1
 
-    for p in attempt-a attempt-b unrelated dashboard node-listener; do
+    for p in attempt-a attempt-b unrelated dashboard gateway node-listener; do
         kn wait --for=condition=Ready "pod/$p" -n "$NETPOL_NS" --timeout=180s >/dev/null 2>&1 || {
             echo "test-k8s: probe pod $p never became Ready"
             exit 1
@@ -2025,6 +2093,7 @@ EOF
     IP_B="$(ip_of attempt-b)"
     IP_UNRELATED="$(ip_of unrelated)"
     IP_DASH="$(ip_of dashboard)"
+    IP_GW="$(ip_of gateway)"
     NODE_IP="$(kn get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
     API_IP="$(kn get service kubernetes -n default -o jsonpath='{.spec.clusterIP}')"
 
@@ -2059,6 +2128,7 @@ the kubernetes API|$API_IP|443
 the kubelet on its node|$NODE_IP|10250
 the node itself|$NODE_IP|31999
 another port on the dashboard|$IP_DASH|9999
+another port on the gateway|$IP_GW|9999
 another attempt's runner pod|$IP_B|8080"
 
     # Ready means ANSWERING, not Running: the kubelet calls a pod Ready as soon as its process
@@ -2097,9 +2167,17 @@ EOF
 $DENIALS
 EOF
 
+    expect_contains 'before the gateway policy, an unrelated pod reaches the gateway (so the probe is honest)' \
+        "$(reaches unrelated "$IP_GW" 8081)" 'reachable'
+
     awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' "$work/rendered.yaml" |
         grep -v '^---$' | kn apply -n "$NETPOL_NS" -f - >/dev/null 2>&1 || {
         echo 'test-k8s: the rendered runner NetworkPolicy would not apply'
+        exit 1
+    }
+    awk '/^# Source: factory\/templates\/gateway-networkpolicy.yaml/,/^---/' "$work/rendered.yaml" |
+        grep -v '^---$' | kn apply -n "$NETPOL_NS" -f - >/dev/null 2>&1 || {
+        echo 'test-k8s: the rendered gateway NetworkPolicy would not apply'
         exit 1
     }
     sleep 5
@@ -2128,6 +2206,10 @@ EOF
     # would report `denied` if the dashboard's second listener had simply failed to bind, which is
     # the vacuous pass every other denial is already protected from.
     expect_contains 'a runner reaches the dashboard on its serving port' "$(reaches attempt-a "$IP_DASH" 8080)" 'reachable'
+    expect_contains 'a runner reaches the gateway on its serving port' "$(reaches attempt-a "$IP_GW" 8081)" 'reachable'
+    expect_contains 'an unrelated pod does not reach the gateway' "$(reaches unrelated "$IP_GW" 8081)" 'denied'
+    expect_contains 'a runner reaches the gateway on its serving port and an unrelated pod does not' \
+        "$(reaches attempt-a "$IP_GW" 8081)/$(reaches unrelated "$IP_GW" 8081)" 'reachable/denied'
 
     # The positive probes: a run that cannot resolve a name or reach its own fleet is a run that
     # does not work, and an isolation change that breaks them has not hardened anything.
@@ -2560,18 +2642,21 @@ installed=1
 # status rather than being folded into the condition wait with the three Deployments.
 kubectl wait --for=condition=available \
     "deployment/$RELEASE-factory" "deployment/$RELEASE-factory-driver" \
-    "deployment/$RELEASE-factory-collector" \
+    "deployment/$RELEASE-factory-gateway" "deployment/$RELEASE-factory-collector" \
     -n "$NAMESPACE" --timeout=600s >/dev/null 2>&1 &&
     kubectl rollout status "statefulset/$STATE_RELEASE-postgres" \
         -n "$NAMESPACE" --timeout=600s >/dev/null 2>&1 &&
-    ok 'the dashboard, driver, database and collector come up' || \
-    bad 'the dashboard, driver, database and collector come up' \
+    ok 'the dashboard, driver, gateway, database and collector come up' || \
+    bad 'the dashboard, driver, gateway, database and collector come up' \
         "$(kubectl get pods -n "$NAMESPACE" | tail -5)"
 # Key isolation, live (docs/secrets.md): the dashboard container holds all five secret-store variables (the
 # backend and four keys) and no container of the driver pod holds one.
 dash_vars="$(kubectl exec "deploy/$RELEASE-factory" -c dashboard -n "$NAMESPACE" --request-timeout=20s -- env 2>/dev/null | grep -c '^SECRETS_')"
 [ "$dash_vars" = 5 ] && ok 'the dashboard pod has the five secret-store variables' ||
     bad 'the dashboard pod has the five secret-store variables' "found $dash_vars"
+gw_vars="$(kubectl exec "deploy/$RELEASE-factory-gateway" -c gateway -n "$NAMESPACE" --request-timeout=20s -- env 2>/dev/null | grep -c '^SECRETS_')"
+[ "$gw_vars" = 5 ] && ok 'the gateway pod has the five secret-store variables' ||
+    bad 'the gateway pod has the five secret-store variables' "found $gw_vars"
 driver_vars=0
 for container in $(kubectl get "deploy/$RELEASE-factory-driver" -n "$NAMESPACE" -o jsonpath='{.spec.template.spec.containers[*].name}'); do
     driver_vars=$((driver_vars + $(kubectl exec "deploy/$RELEASE-factory-driver" -c "$container" -n "$NAMESPACE" --request-timeout=20s -- env 2>/dev/null | grep -c '^SECRETS_')))
@@ -3284,6 +3369,42 @@ lane_psql() { # lane_psql <sql> -> the answer, unaligned; non-zero when the read
     bounded 15 kubectl exec -n "$NAMESPACE" --request-timeout=10s "statefulset/$STATE_RELEASE-postgres" -- \
         env PGOPTIONS='-c statement_timeout=5000 -c lock_timeout=5000' psql -qtA -v ON_ERROR_STOP=1 postgres://factory:factory@127.0.0.1:5432/factory_dev -c "$1" 2>&1
 }
+
+# The gateway with a live attempt's token (docs/gateway.md): a running attempt is written into the board's database the
+# way server/test-db crafts one, its token derived the way the claim derives it, and a runner-labelled pod presents it.
+gateway_probe() { # gateway_probe -> what the probe pod printed
+    kubectl delete pod gateway-probe -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
+    kubectl run gateway-probe -n "$NAMESPACE" --image="$DASH_REPO:$RELEASE" --image-pull-policy=IfNotPresent \
+        --restart=Never --labels="factory.job=probe,app.kubernetes.io/instance=$RELEASE" \
+        --env="GATEWAY_PROBE_TOKEN=$gw_token" --command -- node -e "$GATEWAY_PROBE_JS" \
+        "http://$RELEASE-factory-gateway:8081" >/dev/null 2>&1 &&
+        kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/gateway-probe -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
+    kubectl logs gateway-probe -n "$NAMESPACE" 2>&1
+    kubectl delete pod gateway-probe -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
+}
+GATEWAY_PROBE_JS='
+const base = process.argv[1];
+const status = async (path, token) =>
+    (await fetch(base + path, { headers: { "x-factory-gateway-token": token }, signal: AbortSignal.timeout(10000) })).status;
+const unknown = "gwt_" + "A".repeat(43);
+Promise.all([status("/readyz", unknown), status("/anthropic/x", unknown), status("/anthropic/x", process.env.GATEWAY_PROBE_TOKEN)])
+    .then(([ready, refused, live]) => console.log("ready-" + ready + " unknown-" + refused + " live-" + live))
+    .catch((e) => { console.log("probe failed: " + e.name); process.exit(1); });'
+if selected_phase smoke; then
+    gw_org="$(lane_psql "select id from organization limit 1")"
+    gw_job="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+    gw_lease="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+    gw_token="$(node -e 'const c = require("node:crypto"); const [lease, org, job] = process.argv.slice(1); process.stdout.write("gwt_" + c.createHmac("sha256", lease).update(`gateway:${org}:${job}:1`).digest("base64url"))' "$gw_lease" "$gw_org" "$gw_job")"
+    gw_hash="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$gw_token")"
+    if lane_psql "insert into job (org_id, id, command, status, root_job_id, lease_token, lease_expires_at, claim_seq) values ('$gw_org', '$gw_job', 'gateway probe', 'running', '$gw_job', '$gw_lease', now() + interval '10 minutes', 1)" >/dev/null &&
+        lane_psql "insert into gateway_token (org_id, job_id, root_job_id, claim_seq, token_hash) values ('$gw_org', '$gw_job', '$gw_job', 1, '$gw_hash')" >/dev/null; then
+        expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (live)" "$(gateway_probe)" 'ready-200 unknown-401 live-404'
+        lane_psql "delete from job where org_id = '$gw_org' and id = '$gw_job'" >/dev/null
+        expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (gone)" "$(gateway_probe)" 'ready-200 unknown-401 live-401'
+    else
+        bad "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (setup)" 'the probe attempt could not be written'
+    fi
+fi
 
 start_port_forward() { # start_port_forward [target] -> the dashboard Service (or the named pod/svc) on $PORT again; the pid in pf_pid
     kubectl port-forward "${1:-svc/$RELEASE-factory}" "$PORT:8080" -n "$NAMESPACE" >>"$PF_LOG" 2>&1 &

@@ -12,7 +12,8 @@ they reach only what a run needs:
     other address, so a private host listening on 53 stays behind blockedCidrs. A cluster whose
     DNS carries other labels must list its resolver in dnsCidrs, or runners lose DNS;
   - this release's dashboard, on its serving port only (the branch reporter posts to
-    FACTORY_STATS_URL), and its collector, on 4317/4318 only (OTLP). The driver is reachable on
+    FACTORY_STATS_URL), its collector, on 4317/4318 only (OTLP), and its credential gateway,
+    on its serving port only (docs/gateway.md). The driver is reachable on
     ANY port it listens on — the gate endpoint rides an ephemeral one, so there is no number to
     name — which is this policy's stated residual (#382);
   - the internet: anything outside isolation.blockedCidrs, plus isolation.allowedCidrs.
@@ -69,7 +70,8 @@ spec:
         meant a runner reached every port on the dashboard, the collector and the driver —
         including anything a future sidecar, a debug endpoint or a metrics listener added to them.
         The ports here are CONTAINER ports, not Service ports: the peers are selected by
-        podSelector, so a NetworkPolicy port is matched against what the pod listens on.
+        podSelector, so a NetworkPolicy port is matched against what the pod listens on. The gateway
+        rule below follows the same container-port convention.
         */}}
         - to:
               - podSelector:
@@ -89,6 +91,16 @@ spec:
                 port: 4317
               - protocol: TCP
                 port: 4318
+        {{- if .Values.gateway.enabled }}
+        - to:
+              - podSelector:
+                    matchLabels:
+                        {{- include "factory.selectorLabels" . | nindent 24 }}
+                        app.kubernetes.io/component: gateway
+          ports:
+              - protocol: TCP
+                port: {{ .Values.gateway.port }}
+        {{- end }}
         {{- /*
         The driver is the one component that stays PORTLESS, and it is a stated residual rather
         than an oversight: the gate endpoint is advertised at the driver pod's own IP on an
