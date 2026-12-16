@@ -82,6 +82,7 @@ commit message needs a force-push to fix.
 | `server/src/db/*`, `stats-service.ts`, migrations | [docs/persistence.md](docs/persistence.md) |
 | `org_id` policies, `app.org_id`, the cross-org role and pool, `security_invoker` views | [docs/row-level-security.md](docs/row-level-security.md) |
 | `server/src/secrets/*`, secret storage, `AppDeps.secrets` | [docs/secrets.md](docs/secrets.md) |
+| `server/src/db/gateway-token.ts`, `attempt-of-gateway-token.ts`, `187_gateway_token.sql`, the claim's `gatewayToken` | [docs/gateway.md](docs/gateway.md) |
 | Plan retention, `retentionDays`, `ARTIFACTS_RETENTION_DAYS`, expiring threads, objects and telemetry | [docs/retention.md](docs/retention.md) |
 | Routes, status codes, query parameters | [docs/api.md](docs/api.md) |
 | `core/src/skills.ts`, `server/src/skills/*`, `server/src/db/skill-store.ts`, `128_skills.sql`, `routes/skills*.ts`, `server/src/skill-catalog.ts`, `docker/skills/`, `plugins/dev-toolkit/` | [docs/skills.md](docs/skills.md) |

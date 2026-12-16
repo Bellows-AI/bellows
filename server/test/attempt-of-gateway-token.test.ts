@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import type { Sql } from 'postgres';
+import { createAttemptOfGatewayToken } from '../src/db/attempt-of-gateway-token.js';
+
+const TOKEN = `gwt_${'A'.repeat(43)}`;
+
+const stubOf = (rows: unknown[]) => {
+    const counter = { calls: 0 };
+    const sql = ((..._args: unknown[]) => {
+        counter.calls += 1;
+        return Promise.resolve(rows);
+    }) as unknown as Sql;
+    return { sql, counter };
+};
+
+describe('attempt of gateway token', () => {
+    it('refuses a malformed token without querying', async () => {
+        const { sql, counter } = stubOf([]);
+        const attemptOf = createAttemptOfGatewayToken({ sql });
+        for (const bad of ['nope', '', 'A'.repeat(47)]) {
+            expect(await attemptOf(bad)).toEqual({ ok: false, pending: false });
+        }
+        expect(counter.calls).toBe(0);
+        expect(await attemptOf(TOKEN)).toEqual({ ok: false, pending: false });
+        expect(counter.calls).toBe(1);
+    });
+
+    it('rejects when the lookup fails or answers a non-boolean flag', async () => {
+        const failing = (() => Promise.reject(new Error('down'))) as unknown as Sql;
+        await expect(createAttemptOfGatewayToken({ sql: failing })(TOKEN)).rejects.toThrow('down');
+        const row = {
+            org_id: 'o',
+            job_id: 'j',
+            root_job_id: 'j',
+            repo: null,
+            root_repo: null,
+            execution_user_id: null,
+            claim_seq: '1',
+            review: false,
+            current: 't',
+            running: true,
+            live: true,
+        };
+        const { sql } = stubOf([row]);
+        await expect(createAttemptOfGatewayToken({ sql })(TOKEN)).rejects.toThrow('non-boolean');
+    });
+});

@@ -4,6 +4,7 @@ import { effectiveAttachments } from './job-store-attachments.js';
 import type { HiddenSkill, PinnedSkill } from './job-store-skill-pin.js';
 import type { Claim } from './job-store-claim-types.js';
 import { firstClaimAt } from './job-store-provenance.js';
+import { mintGatewayToken } from '../gateway-token.js';
 
 /** The claimed row as the acquisition's RETURNING reads it (`job-store-claim.ts`): what `buildClaimResult` turns into a `Claim`. */
 export interface ClaimCandidateRow {
@@ -63,13 +64,15 @@ export async function rootRowFree(tx: TransactionSql, orgId: string, id: string,
 
 /**
  * The claim with the files its run carries, read inside the claim transaction. A read that throws fails the claim (it is
- * retried): a claim never goes out with a manifest that is silently empty.
+ * retried): a claim never goes out with a manifest that is silently empty. Every claim, a review claim included,
+ * passes through here, so this is the one place a claim's token is minted.
  */
 export async function withClaimAttachments(
     tx: TransactionSql,
     orgId: string,
-    claim: Omit<Claim, 'attachments'>
+    claim: Omit<Claim, 'attachments' | 'gatewayToken'>
 ): Promise<Claim> {
     const runStartedAt = await firstClaimAt(tx, orgId, claim.id);
-    return { ...claim, runStartedAt, attachments: await effectiveAttachments(tx, orgId, claim.id) };
+    const gatewayToken = await mintGatewayToken(tx, orgId, claim.id);
+    return { ...claim, runStartedAt, gatewayToken, attachments: await effectiveAttachments(tx, orgId, claim.id) };
 }
