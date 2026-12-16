@@ -445,6 +445,8 @@ export const SUPERVISOR_ENV = {
     controlToken: 'SUPERVISOR_CONTROL_TOKEN',
     agentToken: 'SUPERVISOR_AGENT_TOKEN',
     exportToken: 'SUPERVISOR_EXPORT_TOKEN',
+    gatewayToken: 'SUPERVISOR_GATEWAY_TOKEN',
+    gatewayUrl: 'SUPERVISOR_GATEWAY_URL',
     controlMs: 'SUPERVISOR_CONTROL_MS',
     deadlineMs: 'SUPERVISOR_DEADLINE_MS',
     drainMs: 'SUPERVISOR_DRAIN_MS',
@@ -484,6 +486,9 @@ export interface SupervisorBinding {
     exportToken: string;
     /** The claim's lease token: the agent's helpers read it from the supervisor, never from an env fixed at creation. */
     leaseToken: string;
+    /** The gateway pair of this claim: the agent's helpers read it from the supervisor, never from an env fixed at creation. Both or neither. */
+    gatewayToken?: string;
+    gatewayUrl?: string;
 }
 
 /** The names that carry the run-control credentials: only the supervisor container receives one. */
@@ -492,6 +497,7 @@ export const SUPERVISOR_CREDENTIAL_NAMES: readonly string[] = [
     SUPERVISOR_ENV.controlToken,
     SUPERVISOR_ENV.agentToken,
     SUPERVISOR_ENV.exportToken,
+    SUPERVISOR_ENV.gatewayToken,
 ];
 
 /** The container names of a run's pod, and the docker group's name suffixes. */

@@ -236,6 +236,10 @@
         "driver/src/supervisor-contract.ts",
         "scripts/"
     ],
+    "driver/test/gateway-client.test.ts": [
+        "docker/executor-common/*",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/git-harden.test.ts": [
         "driver/src/scripts/*",
         "driver/test/fixtures/git-worktree-support.ts"
@@ -351,6 +355,7 @@
         "docker/executor-common/control-proxy.cjs",
         "docker/executor-common/factory-finish.cjs",
         "docker/executor-common/factory-tool.cjs",
+        "docker/executor-common/gateway-client.cjs",
         "docker/executor-common/tool-bash.sh"
     ],
     "driver/test/review-collect-script.test.ts": [

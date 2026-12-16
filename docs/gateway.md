@@ -6,6 +6,10 @@ Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gatewa
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The claim's `gatewayToken` and the driver's `GATEWAY_URL`, read once | `driver/src/board/board-claim.ts`, `driver/src/config.ts` | `driver/test/gateway-delivery.test.ts` |
+| The supervisor env, the holder binding and the takeover rebind of the pair | `driver/src/loop/loop-run-control.ts`, `driver/src/loop/loop-adopt.ts`, `driver/src/supervisor/supervisor-plan.ts` | `driver/test/gateway-delivery.test.ts`, `driver/test/loop-adopt.test.ts` |
+| The supervisor's `GET /gateway` and the agent proxy route | `driver/src/scripts/supervisor.cjs`, `docker/executor-common/control-proxy.cjs` | `driver/test/supervisor.test.ts`, `driver/test/control-proxy.test.ts` |
+| The runner helper that prints the relayed token or URL | `docker/executor-common/gateway-client.cjs` | `driver/test/gateway-client.test.ts` |
 | The process and its entry: own config, probes, schema wait, graceful close | `server/src/gateway/index.ts`, `server/src/gateway/gateway-main.ts`, `server/src/gateway/gateway-config.ts`, `server/src/gateway/gateway-ready.ts` | `server/test/gateway.config.test.ts`, `server/test-db/gateway.lifecycle.test.ts` |
 | The route interface, the reserved ids and prefixes, and the registry later route issues add to | `server/src/gateway/gateway-route.ts`, `server/src/gateway/gateway-routes.ts` | `server/test/gateway.credentials.test.ts` |
 | The token carriers and credential scrubbing | `server/src/gateway/gateway-credentials.ts` | `server/test/gateway.credentials.test.ts` |
@@ -18,6 +22,8 @@ Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gatewa
 
 ## Invariants
 
+- The gateway token is never in a claim env, an argv, an env file of an aux container or a runner process environment; the supervisor is the only holder and the helper asks it on every call — `driver/src/supervisor/supervisor-plan.ts`, guarded by `driver/test/gateway-client.test.ts`.
+- The kubelet refresh delay of a rebind (`docs/kubernetes-limits.md`) applies to the gateway token: a client whose old token is refused asks the helper again — `driver/src/loop/loop-adopt.ts`, guarded by `driver/test/loop-adopt.test.ts`.
 - A refused request calls no upstream; a failed token or route lookup is a 503, never a 401 — `server/src/gateway/gateway-app.ts`, guarded by `server/test/gateway.pipeline.test.ts`.
 - No redirect is followed, and a credential never reaches a client, a log or an error body — `server/src/gateway/gateway-proxy.ts`, guarded by `server/test/gateway.pipeline.test.ts`.
 - The upstream URL is built from the route's base and never from the request's host — `server/src/gateway/gateway-route.ts`, guarded by `server/test/gateway.credentials.test.ts`.

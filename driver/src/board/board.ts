@@ -25,29 +25,10 @@ import { logger } from '../log.js';
 import type { ClaimPollOutcome } from '../driver-metrics.js';
 import { markIdlePoll, markUnconfirmedPoll } from '../lifecycle-span.js';
 import { isThreadFacts, type BoardThreadFacts } from './board-thread-facts.js';
+import type { ServiceStatus } from './board-service-status.js';
 
 export type { BoardThreadFacts };
-
-/**
- * One declared service of the attempt's `.bellows.yaml`, as the platform reports it right now:
- * the declared name (the DNS name inside the job), the image, and a lowercase state word —
- * docker's container State, or the pod phase under kubernetes. Platform-native on purpose:
- * `restarting` and `pending` carry real, platform-specific meaning the panel renders verbatim.
- */
-export interface ServiceStatus {
-    name: string;
-    image: string;
-    state: string;
-    /**
-     * Why a dead service died, read once when the sampler first sees it dead: the
-     * exit code, the platform's word for the ending, its last log lines, and the fix a known
-     * signature points at. Absent while the service lives.
-     */
-    exitCode?: number | null;
-    reason?: string | null;
-    logTail?: string;
-    hint?: string;
-}
+export type { ServiceStatus };
 
 /**
  * One gate a checkout's `.bellows.yaml` declares; `timeoutMinutes` is its own budget, else GATE_TIMEOUT_MS.
@@ -94,6 +75,7 @@ export interface BoardJob extends ClaimSkills {
      * config (telemetry-config.ts). No claim rotates it, so an adopted runner's file stays valid.
      */
     ingestToken: string;
+    /** The attempt's gateway token (docs/gateway.md): delivered to the task supervisor only, never in the claim env; absent from a claim of a board that predates it. */ gatewayToken?: string;
     leaseExpiresAt: string;
     /**
      * The board's key for this row's organization, the same on every claim of it whichever driver holds it: it keys

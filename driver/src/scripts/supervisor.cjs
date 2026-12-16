@@ -48,6 +48,7 @@
 //                               an attempt with none, which then has no Stop, questions or exporter.
 //   SUPERVISOR_AGENT_TOKEN    — the agent's token on the driver; the agent relay attaches it (absent: no agent relay).
 //   SUPERVISOR_EXPORT_TOKEN   — the exporter's token on the driver; the export relay attaches it (absent: no export relay).
+//   SUPERVISOR_GATEWAY_URL / SUPERVISOR_GATEWAY_TOKEN — the credential gateway's URL and the attempt's token on it; GET /gateway on the agent relay answers them (absent: 404).
 //   SUPERVISOR_RELAY_TIMEOUT_MS — how long one relayed request may take, end to end (default 900000).
 //   SUPERVISOR_FINISH_RELAY_TIMEOUT_MS — how long one relayed finish pass (`POST /gate/finish`) may take: every declared
 //                               gate's deadline and the pass's own work; absent or not a positive number: the relay bound above.
@@ -114,7 +115,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ startedAt: number, why: string | null, stoppedAt: number, over: boolean, abort: AbortController, asking: Promise<GateAnswer> | null, cache: Grant | null, tokens: Set<string>, answering: Set<string>, unanswered: boolean, readFailed: boolean }} Flight */
 /** @typedef {{ exitCode: number | null, how: string }} AgentEnd */
 /** @typedef {{ outcome: string, cause: string | null }} Intent */
-/** @typedef {{ claimSeq: number | null, url: string | null, token: string | null, agentToken: string | null, exportToken: string | null, leaseToken: string | null }} Binding */
+/** @typedef {{ claimSeq: number | null, url: string | null, token: string | null, agentToken: string | null, exportToken: string | null, leaseToken: string | null, gatewayToken: string | null, gatewayUrl: string | null }} Binding */
 /** @typedef {{ server: import('node:http').Server | null, active: number }} Relay */
 /** @typedef {{ turn: Promise<any>, calls: Map<string, Promise<StepResult>>, cancels: Set<string>, answers: Set<Promise<void>>, inFlight: number, stopped: boolean }} Lane */
 /** @typedef {{ id: string, outcome: string | null, cause: string | null, agentExit: number | null, agentEnd: string, drained: boolean }} Report */
@@ -478,6 +479,8 @@ function settingsOf(env) {
         // The tokens the relays attach: the agent and the exporter hold none, only this supervisor does.
         agentToken: env.SUPERVISOR_AGENT_TOKEN || null,
         exportToken: env.SUPERVISOR_EXPORT_TOKEN || null,
+        gatewayUrl: env.SUPERVISOR_GATEWAY_URL || null,
+        gatewayToken: env.SUPERVISOR_GATEWAY_TOKEN || null,
         relayMs: positive(env, 'SUPERVISOR_RELAY_TIMEOUT_MS', DEFAULT_RELAY_MS),
         // A gate run outlasts any other relayed call: it may run as long as the run's own budget, which caps every gate's deadline.
         gateRelayMs: positive(
@@ -628,6 +631,8 @@ function newRun(settings, now, log) {
             token: settings.token,
             agentToken: settings.agentToken,
             exportToken: settings.exportToken,
+            gatewayToken: settings.gatewayToken,
+            gatewayUrl: settings.gatewayUrl,
             // Known only once a newer holder names it: the first claim's helpers hold their own pair.
             leaseToken: null,
         },
@@ -699,6 +704,25 @@ const orphaned = (run) =>
         run.now() - run.contactedAt > (waitsForHolder(run) ? run.settings.takeoverMs : run.settings.orphanMs));
 
 /**
+ * The gateway pair a binding names: both fields well formed, or neither (no pair). Null when only one is named or
+ * either is malformed, so the binding is not followed.
+ * @param {any} named
+ * @returns {{ gatewayToken: string | null, gatewayUrl: string | null } | null}
+ */
+function gatewayOf(named) {
+    if (named.gatewayToken === undefined && named.gatewayUrl === undefined)
+        return { gatewayToken: null, gatewayUrl: null };
+    if (typeof named.gatewayToken !== 'string' || !/^\S{1,256}$/.test(named.gatewayToken)) return null;
+    if (typeof named.gatewayUrl !== 'string') return null;
+    try {
+        if (!['http:', 'https:'].includes(new URL(named.gatewayUrl).protocol)) return null;
+    } catch {
+        return null;
+    }
+    return { gatewayToken: named.gatewayToken, gatewayUrl: named.gatewayUrl };
+}
+
+/**
  * A binding file's text as a binding strictly newer than `claimSeq`; null for anything else.
  * @param {string} text
  * @param {number} claimSeq
@@ -722,6 +746,8 @@ function newerBinding(text, claimSeq) {
     } catch {
         return null;
     }
+    const gateway = gatewayOf(named);
+    if (gateway === null) return null;
     return {
         claimSeq: named.claimSeq,
         url: named.url,
@@ -729,6 +755,7 @@ function newerBinding(text, claimSeq) {
         agentToken: named.agentToken,
         exportToken: named.exportToken,
         leaseToken: named.leaseToken,
+        ...gateway,
     };
 }
 
@@ -2607,6 +2634,36 @@ function answerAttempt(run, request, response) {
 }
 
 /**
+ * The gateway pair of the holder this supervisor follows, for the agent's helpers: never forwarded, never logged.
+ * No pair known is a 404.
+ * @param {Run} run
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ */
+function answerGateway(run, request, response) {
+    const { gatewayToken, gatewayUrl } = run.binding;
+    if (!gatewayToken || !gatewayUrl) return refuse(request, response, HTTP_NOT_FOUND);
+    response.writeHead(HTTP_OK, { 'cache-control': 'no-store' });
+    response.end(JSON.stringify({ url: gatewayUrl, token: gatewayToken }));
+}
+
+/**
+ * The agent's GET routes answered from this supervisor's own state, never forwarded: `/attempt` and `/gateway`.
+ * @param {Run} run
+ * @param {string} role
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ * @returns {boolean} whether the request was answered
+ */
+function answeredHere(run, role, request, response) {
+    if (role !== 'agent' || request.method !== 'GET') return false;
+    if (request.url === '/attempt') answerAttempt(run, request, response);
+    else if (request.url === '/gateway') answerGateway(run, request, response);
+    else return false;
+    return true;
+}
+
+/**
  * One relayed request: streamed through, fenced by the binding generation it started under.
  * @param {Run} run
  * @param {string} role
@@ -2614,8 +2671,7 @@ function answerAttempt(run, request, response) {
  * @param {import('node:http').ServerResponse} response
  */
 function relayRequest(run, role, request, response) {
-    if (role === 'agent' && request.method === 'GET' && request.url === '/attempt')
-        return answerAttempt(run, request, response);
+    if (answeredHere(run, role, request, response)) return;
     const spec = RELAYS[role];
     const state = run.relays[role];
     const route = relayRouteOf(spec, request);

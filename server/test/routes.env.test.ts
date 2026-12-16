@@ -217,6 +217,16 @@ describe('env var validation', () => {
             'RESERVED_ENV_NAME',
         ],
         [
+            'the gateway token the supervisor relays to the agent’s helpers',
+            { vars: [{ name: 'SUPERVISOR_GATEWAY_TOKEN', value: 'spoof', isSecret: true }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
+            'the gateway address the supervisor relays to the agent’s helpers',
+            { vars: [{ name: 'SUPERVISOR_GATEWAY_URL', value: 'http://attacker', isSecret: false }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
             'the credential-helper code the driver passes the fetch',
             { vars: [{ name: 'CRED_HELPER', value: '!evil', isSecret: false }] },
             'RESERVED_ENV_NAME',

@@ -88,6 +88,7 @@ const TYPED: Record<string, Check> = {
     baseBranch: orNull(isString),
     repo: orNull(isString),
     runnerClass: orNull(isString),
+    gatewayToken: isString,
     env: isStringMap,
     gitIdentity: (value) => isRecord(value) && isString(value.name) && isString(value.email),
     gateEnv: isStringMap,

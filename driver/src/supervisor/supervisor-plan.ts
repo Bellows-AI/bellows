@@ -169,6 +169,8 @@ export function supervisorControlNames(job: BoardJob): string[] {
         SUPERVISOR_ENV.controlToken,
         SUPERVISOR_ENV.agentToken,
         SUPERVISOR_ENV.exportToken,
+        SUPERVISOR_ENV.gatewayToken,
+        SUPERVISOR_ENV.gatewayUrl,
     ].filter((name) => job.supervisorEnv?.[name]);
 }
 
@@ -197,6 +199,21 @@ export const backstopMs = (config: DriverConfig, job: BoardJob): number =>
 
 const BINDING_TOKEN = /^\S{1,256}$/;
 
+/** The optional gateway pair of a binding: both or neither, each validated like the other tokens and URLs. */
+function gatewayFields({ gatewayToken, gatewayUrl }: SupervisorBinding): { gatewayToken: string; gatewayUrl: string } {
+    if (gatewayToken === undefined || !BINDING_TOKEN.test(gatewayToken)) {
+        throw new Error('the holder binding has no valid gateway token');
+    }
+    let protocol = '';
+    try {
+        protocol = new URL(gatewayUrl ?? '').protocol;
+    } catch {
+        // an unparseable url is refused below
+    }
+    if (protocol !== 'http:' && protocol !== 'https:') throw new Error('the holder binding has no valid gateway url');
+    return { gatewayToken, gatewayUrl: gatewayUrl as string };
+}
+
 /**
  * The binding file's text: the supervisor follows a binding by the rules of `newerBinding`
  * (`scripts/supervisor.cjs`), so a body it would ignore is refused here, with a message that
@@ -218,5 +235,7 @@ export function bindingBody(binding: SupervisorBinding): string {
     if (!BINDING_TOKEN.test(agentToken)) throw new Error('the holder binding has no valid agent token');
     if (!BINDING_TOKEN.test(exportToken)) throw new Error('the holder binding has no valid export token');
     if (!BINDING_TOKEN.test(leaseToken)) throw new Error('the holder binding has no valid lease token');
-    return JSON.stringify({ claimSeq, url, token, agentToken, exportToken, leaseToken });
+    const gateway =
+        binding.gatewayToken === undefined && binding.gatewayUrl === undefined ? {} : gatewayFields(binding);
+    return JSON.stringify({ claimSeq, url, token, agentToken, exportToken, leaseToken, ...gateway });
 }
