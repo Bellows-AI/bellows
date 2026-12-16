@@ -327,67 +327,7 @@ spec:
                       - name: DRIVER_CREDENTIAL_SHA256
                         value: {{ . | quote }}
                       {{- end }}
-                      # The secret store (docs/secrets.md): this container only, none optional — a
-                      # dashboard that cannot decrypt must not come up. The backend, the active key id
-                      # and the provider settings are not secret. Required on `dashboard.offline` too.
-                      # The data keys exist in database mode alone; an external backend has none.
-                      - name: SECRETS_BACKEND
-                        value: {{ .Values.secretStore.backend | quote }}
-                      {{- if eq .Values.secretStore.backend "database" }}
-                      - name: SECRETS_DATA_KEYS
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretStoreSecretName" . }}
-                                key: data-keys
-                      - name: SECRETS_ACTIVE_KEY_ID
-                        value: {{ .Values.secretStore.activeKeyId | quote }}
-                      {{- end }}
-                      - name: SECRETS_OPERATION_KEY
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretStoreSecretName" . }}
-                                key: operation-key
-                      - name: SECRETS_FINGERPRINT_KEY
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretStoreSecretName" . }}
-                                key: fingerprint-key
-                      {{- if eq .Values.secretStore.backend "aws" }}
-                      - name: SECRETS_AWS_REGION
-                        value: {{ .Values.secretStore.aws.region | quote }}
-                      - name: SECRETS_AWS_PREFIX
-                        value: {{ .Values.secretStore.aws.prefix | quote }}
-                      {{- end }}
-                      {{- if eq .Values.secretStore.backend "vault" }}
-                      - name: SECRETS_VAULT_ADDR
-                        value: {{ .Values.secretStore.vault.addr | quote }}
-                      - name: SECRETS_VAULT_MOUNT
-                        value: {{ .Values.secretStore.vault.mount | quote }}
-                      - name: SECRETS_VAULT_PREFIX
-                        value: {{ .Values.secretStore.vault.prefix | quote }}
-                      - name: SECRETS_VAULT_AUTH
-                        value: kubernetes
-                      - name: SECRETS_VAULT_ROLE
-                        value: {{ .Values.secretStore.vault.role | quote }}
-                      - name: SECRETS_VAULT_TOKEN_FILE
-                        value: /var/run/secrets/vault/token
-                      {{- end }}
-                      {{- if eq .Values.secretStore.backend "gcp" }}
-                      - name: SECRETS_GCP_PROJECT
-                        value: {{ .Values.secretStore.gcp.project | quote }}
-                      {{- with .Values.secretStore.gcp.prefix }}
-                      - name: SECRETS_GCP_PREFIX
-                        value: {{ . | quote }}
-                      {{- end }}
-                      {{- with .Values.secretStore.gcp.location }}
-                      - name: SECRETS_GCP_LOCATION
-                        value: {{ . | quote }}
-                      {{- end }}
-                      {{- with .Values.secretStore.gcp.kmsKey }}
-                      - name: SECRETS_GCP_KMS_KEY
-                        value: {{ . | quote }}
-                      {{- end }}
-                      {{- end }}
+                      {{- include "factory.secretStoreEnv" . | nindent 22 }}
                   {{- with .Values.dashboard.resources }}
                   resources:
                       {{- toYaml . | nindent 22 }}
@@ -425,25 +365,8 @@ spec:
                   volumeMounts:
                       - name: tmp
                         mountPath: /tmp
-                      {{- if eq .Values.secretStore.backend "vault" }}
-                      # The Vault login token: this container only, never `wait-for-database`.
-                      - name: vault-token
-                        mountPath: /var/run/secrets/vault
-                        readOnly: true
-                      {{- end }}
+                      {{- include "factory.secretStoreVolumeMounts" . | nindent 22 }}
             volumes:
                 - name: tmp
                   emptyDir: {}
-                {{- if eq .Values.secretStore.backend "vault" }}
-                # A service-account token minted for Vault alone (audience secretStore.vault.audience), rotated by
-                # the kubelet; the server re-reads it on every login. Mode 0444: the container runs as uid 1000
-                # and this pod sets no group ownership, so the default root-only mode would leave it unreadable.
-                - name: vault-token
-                  projected:
-                      defaultMode: 292
-                      sources:
-                          - serviceAccountToken:
-                                audience: {{ .Values.secretStore.vault.audience | quote }}
-                                expirationSeconds: 3600
-                                path: token
-                {{- end }}
+                {{- include "factory.secretStoreVolumes" . | nindent 16 }}
