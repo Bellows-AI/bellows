@@ -2,8 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 /**
- * The fake board the runner's tracker helpers (factory-jira, factory-linear) talk to: the connection list, the
- * credential broker, and the operation receipts as a state machine with the board's transition rules
+ * The fake board the runner's tracker helpers (factory-jira, factory-linear) talk to: the connection list and the
+ * operation receipts as a state machine with the board's transition rules
  * (server/src/routes/operation-receipts.ts), plus scripted faults. A node http server on 127.0.0.1.
  */
 
@@ -45,8 +45,8 @@ const ALLOWED: Record<string, Status[]> = {
     unknown: ['succeeded'],
 };
 
-/** A fake board for one attempt pair; `issue` is the broker's answer for a connection credential. */
-export function fakeBoard(getConnections: () => unknown, pair: { job: string; lease: string; issue: () => Json }) {
+/** A fake board for one attempt pair: the connection list and the operation receipts. */
+export function fakeBoard(getConnections: () => unknown, pair: { job: string; lease: string }) {
     const state = {
         receipts: new Map<string, Receipt>(),
         listFailures: 0,
@@ -56,7 +56,6 @@ export function fakeBoard(getConnections: () => unknown, pair: { job: string; le
         beginAlwaysFails: false,
         conflictOnDispatch: false,
         moves: [] as { from: Status[]; to: Status }[],
-        brokerAsks: 0,
         issued: 0,
     };
     const publicOf = ({ id, status, result, dispatchedAt }: Receipt) => ({ id, status, result, dispatchedAt });
@@ -76,10 +75,6 @@ export function fakeBoard(getConnections: () => unknown, pair: { job: string; le
                 return send(res, 503, { error: 'later' });
             }
             return send(res, 200, { connections: getConnections() });
-        }
-        if (req.method === 'POST' && path.startsWith(`/api/jobs/${job}/credentials/connections/`)) {
-            state.brokerAsks++;
-            return send(res, 200, pair.issue());
         }
         if (req.method === 'POST' && path === `/api/jobs/${job}/operations`) {
             if (state.beginAlwaysFails) return send(res, 503, { error: 'later' });
