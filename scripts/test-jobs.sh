@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action) return 0 ;;
+    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
         echo 'Phases: all (default), board, driver, github-credential, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, workflows, acceptance, compose-driver, auth, cooperative-stop,'
-        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action'
+        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
         echo '        (uncommitted and untracked files included), prints why, and falls back to the full lane for'
@@ -144,6 +144,8 @@ AUTH_PORT=$((PORT + 3))
 MCP_PORT=$((PORT + 4))
 MCP_IDP_PORT=$((PORT + 5))
 AGENT_PORT=$((PORT + 7))
+# The credential gateway process every phase's runners may reach (docs/gateway-model.md).
+GATEWAY_PORT=$((PORT + 8))
 # The smoke origin's loopback port (PLAN_BASE). Fixed, not ephemeral: native Linux docker re-allocates an ephemeral
 # published port on every network connect or disconnect, which the compose-driver phase does to the origin.
 ORIGIN_PORT=$((PORT + 6))
@@ -231,6 +233,8 @@ supervisor_log_pid=""
 db_created=""
 lane_worker_pids=''
 lane_extra_pids='' # processes a phase starts beyond the one board and driver, for cleanup() to kill
+gateway_pid='' # the credential gateway beside the board (start_gateway), killed by cleanup()
+GATEWAY_EXTRA_ENV=() # NAME=value entries a phase adds when it restarts the gateway
 lane_worker_name=main
 # Preflight before creating or removing any shared lane resource.
 for tool in docker node timeout; do
@@ -447,6 +451,7 @@ cleanup() {
         kill "$pid" 2>/dev/null
         wait "$pid" 2>/dev/null
     done
+    [ -n "$gateway_pid" ] && kill "$gateway_pid" 2>/dev/null
     for marker in "$work"/*.endpoint "$work"/*.group; do
         [ -f "$marker" ] || continue
         worker="${marker##*/}"
@@ -628,7 +633,7 @@ start_driver() { # start_driver <image> [RUNNER_SERVICES] [DRIVER_CONCURRENCY]
         REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" \
         DRIVER_POLL_MS=500 DRIVER_CONCURRENCY="${3:-2}" DRIVER_LEASE_SECONDS=60 \
         DRIVER_HANDOVER_MS="${LANE_HANDOVER_MS:-5000}" DRIVER_REBIND_GRACE_MS="${LANE_REBIND_GRACE_MS:-20000}" \
-        GATE_LISTEN_HOST="$LANE_HOST" \
+        GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
         node driver/dist/index.js >>"$work/driver.log" 2>&1 &
     driver_pid=$!
 }
@@ -662,7 +667,7 @@ disruption_driver() { # disruption_driver [VAR=value ...] — a services-off dri
         RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" \
         DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=2 DRIVER_LEASE_SECONDS="$LANE_LEASE_S" \
         DRIVER_REBIND_GRACE_MS="${LANE_REBIND_GRACE_MS:-20000}" "$@" \
-        GATE_LISTEN_HOST="$LANE_HOST" \
+        GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
         node driver/dist/index.js >>"$work/driver.log" 2>&1 &
     driver_pid=$!
 }
@@ -1098,6 +1103,27 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
     }
 }
 
+start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready
+    env "${SECRET_STORE_ENV[@]}" DATABASE_URL="$DATABASE_URL" PORT="$GATEWAY_PORT" HOST="$LANE_HOST" \
+        ${GATEWAY_EXTRA_ENV[@]+"${GATEWAY_EXTRA_ENV[@]}"} \
+        node server/dist/gateway/index.js >>"$work/gateway.log" 2>&1 &
+    gateway_pid=$!
+
+    local up=""
+    for _ in $(seq 1 40); do
+        [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://$LANE_HOST:$GATEWAY_PORT/readyz")" = '200' ] && {
+            up=1
+            break
+        }
+        sleep 1
+    done
+    [ -n "$up" ] || {
+        echo 'test-jobs: the gateway never came up'
+        tail -20 "$work/gateway.log"
+        exit 1
+    }
+}
+
 # The origin: the bare repository `<owner>/<name>.git` on the origin volume, one commit on main, and
 # a git daemon on the runners' network that serves it and takes pushes (a publish pushes back to it).
 # The daemon is also published to loopback: the offline board runs on the host and reads each plan
@@ -1130,6 +1156,7 @@ esac
 begin_phase board-fixture
 echo "starting the board on $BASE"
 start_open_board
+start_gateway
 
 # --- The board on its own --------------------------------------------------------------------
 
@@ -1237,6 +1264,7 @@ fi
 
 . "$REPO/scripts/lanes/jobs/mcp.sh"
 . "$REPO/scripts/lanes/jobs/agent-action.sh"
+. "$REPO/scripts/lanes/jobs/claude-gateway.sh"
 
 end_phase
 lane_tree_check "the run leaves the checkout's git status as it found it" "$REPO" "$work/tree.before" "$tree_before_status"

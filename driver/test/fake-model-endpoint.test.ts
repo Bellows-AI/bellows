@@ -45,6 +45,7 @@ async function start(
         probeFiles?: string[];
         finishGate?: boolean;
         openai?: boolean;
+        holdFirstStreamMs?: number;
     } = {}
 ) {
     const { createFakeModelEndpoint } = (await import(pathToFileURL(ENDPOINT).href)) as {
@@ -80,6 +81,42 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(3);
     });
 
+    it('reports the distinct credentials of the requests it received', async () => {
+        const { url } = await start();
+        const send = (headers: Record<string, string>) =>
+            fetch(`${url}/v1/messages`, { method: 'POST', headers, body: JSON.stringify({ messages: [] }) });
+
+        await send({ 'x-api-key': 'k1' });
+        await send({ 'x-api-key': 'k1' });
+        await send({ authorization: 'Bearer b1' });
+
+        const seen = (await (await fetch(`${url}/requests`)).json()) as { authSeen: string[] };
+        expect(seen.authSeen).toEqual(['k1', 'Bearer b1']);
+    });
+
+    it('holds only the first streamed answer after its first event', async () => {
+        const { url } = await start({ holdFirstStreamMs: 300 });
+        const held = async () => ((await (await fetch(`${url}/requests`)).json()) as { streamsHeld: number }).streamsHeld;
+        const startedAt = Date.now();
+
+        const first = await agentRequest(url, true);
+        const reader = first.body!.getReader();
+        const head = await reader.read();
+        expect(new TextDecoder().decode(head.value)).toContain('event: message_start');
+        expect(await held()).toBe(1);
+        let rest = '';
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+            rest += new TextDecoder().decode(chunk.value);
+        }
+        expect(Date.now() - startedAt).toBeGreaterThanOrEqual(280);
+        expect(rest).toContain('message_stop');
+
+        const secondStartedAt = Date.now();
+        await (await agentRequest(url, true)).text();
+        expect(Date.now() - secondStartedAt).toBeLessThan(250);
+        expect(await held()).toBe(1);
+    });
+
     it('streams the same answer as server-sent events', async () => {
         const { url } = await start();
 
@@ -107,7 +144,7 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(0);
         await pending;
         expect(endpoint.agentRequests).toBe(1);
-        await expect((await fetch(`${url}/requests`)).json()).resolves.toEqual({ agentRequests: 1 });
+        await expect((await fetch(`${url}/requests`)).json()).resolves.toEqual({ agentRequests: 1, authSeen: [], streamsHeld: 0 });
     });
 });
 
