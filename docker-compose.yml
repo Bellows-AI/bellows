@@ -339,6 +339,11 @@ services:
             DATABASE_URL: postgres://factory:factory@postgres:5432/factory_dev
             HOST: 0.0.0.0
             PORT: '8081'
+            # The outbound OAuth clients the gateway refreshes provider tokens with (the dashboard's own values).
+            ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+            ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+            LINEAR_CLIENT_ID: ${LINEAR_CLIENT_ID:-}
+            LINEAR_CLIENT_SECRET: ${LINEAR_CLIENT_SECRET:-}
         volumes:
             - .:/app
             - node-modules:/app/node_modules
