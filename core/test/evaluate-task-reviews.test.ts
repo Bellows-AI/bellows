@@ -46,6 +46,8 @@ const localSession = jsonl([
     result(3, 'c3', [{ type: 'text', text: 'No blockers.\n\nNitpicks:\n1. nitpick — style — `a.ts:3`: rename x.' }]),
     use(4, 'c4', 'Read', { file_path: `${S}/codex-code-1-r1.out` }),
     result(4, 'c4', [{ type: 'text', text: 'No blockers.\n\nNitpicks:\n1. nitpick — style — `a.ts:3`: rename x.' }]),
+    use(5, 'w1', 'Bash', { command: `until [ -s ${S}/codex-code-1-r2.out ]; do sleep 5; done` }),
+    result(5, 'w1', 'Command running in background with ID: b2. Output is being written to: /tmp/b2.output'),
     use(5, 'c5', 'Bash', { command: `cat ${S}/codex-code-1-r2.out` }),
     result(5, 'c5', 'No blockers.'),
     use(6, 'c6', 'Bash', { command: `cat ${S}/codex-code-1-r3.out` }),

@@ -24,6 +24,7 @@ const ROUND_TEXT_LIMIT = 12000;
 const CODEX_OUT = /codex-(plan|code)?[^\s/'"]*?(?:-r(\d+))?\.out\b/;
 const REVIEWER_AGENT = /(^|:)reviewer$/;
 const ASYNC_NOTICE = /^Async agent launched/;
+const BACKGROUND_NOTICE = /^Command running in background with ID/;
 const HANDED_BACK = /delivered to you as a message/;
 
 const text = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
@@ -119,12 +120,14 @@ const transcriptRounds = (rows) => {
                 const codex = target.match(CODEX_OUT);
                 // A command that runs codex exec writes the file; only a read of it returns the words.
                 // The same file read twice is one round; two rounds that both say "No blockers." are two.
-                if (codex && said && !/\bcodex\s+exec\b/.test(command) && !seenCodex.has(`${codex[0]}\n${said}`)) {
+                // A background launch answers with a notice, not the file's words: the read comes later.
+                const words = said && !BACKGROUND_NOTICE.test(said) ? said : null;
+                if (codex && words && !/\bcodex\s+exec\b/.test(command) && !seenCodex.has(`${codex[0]}\n${said}`)) {
                     seenCodex.add(`${codex[0]}\n${said}`);
                     rounds.push({ source: 'codex', stage: codex[1] ?? null, round: codex[2] ? Number(codex[2]) : null, name: null, at, text: said, evidence: [pointer(row), pointer(result.row)] });
                 }
-                const words = use.name === 'Bash' && said ? namedText(said) : null;
-                if (words) named.set(command, { source: 'named_reviewer', stage: 'code', round: null, name: command.trim().split(/\s+/).at(-1) ?? null, at, text: words, evidence: [pointer(row), pointer(result.row)] });
+                const answer = use.name === 'Bash' && said ? namedText(said) : null;
+                if (answer) named.set(command, { source: 'named_reviewer', stage: 'code', round: null, name: command.trim().split(/\s+/).at(-1) ?? null, at, text: answer, evidence: [pointer(row), pointer(result.row)] });
             }
             if ((use.name === 'Agent' || use.name === 'Task') && REVIEWER_AGENT.test(String(use.input?.subagent_type ?? ''))) {
                 const agentId = result?.row.entry.toolUseResult?.agentId ?? said?.match(/agentId: (\w+)/)?.[1] ?? null;
