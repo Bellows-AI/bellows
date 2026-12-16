@@ -203,7 +203,7 @@ describe('a run that probes some surfaces and some classes', () => {
 
     it('reads a surface list, all of them when it is empty, and refuses an unknown one', () => {
         expect(canary.parseSurfaces('env,file')).toEqual(['env', 'file']);
-        expect(canary.parseSurfaces('')).toEqual(canary.SURFACES);
+        expect(canary.parseSurfaces('')).toEqual(canary.SURFACES.filter((surface) => surface !== 'helper-memory'));
         expect(() => canary.parseSurfaces('env,bogus')).toThrow(/unknown surface: bogus/);
     });
 

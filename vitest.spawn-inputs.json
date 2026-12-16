@@ -673,6 +673,7 @@
         "docker/opencode-executor/*",
         "plugins/dev-toolkit/",
         "docker/skills/factory-jira/SKILL.md",
+        "docker/skills/factory-jira/jira.cjs",
         "docker/skills/factory-linear/linear.cjs",
         "docs/executor-testing.md",
         "docs/jobs.md",

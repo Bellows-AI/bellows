@@ -168,7 +168,7 @@ export const RULES = [
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
     [/^docker\/skills\/factory-task-title\//, ['tool-isolation', 'question-round-trip'], 'task title helper and skill'],
-    [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip'], 'tracker helpers the connection round trip runs'],
+    [/^docker\/skills\/factory-(jira|linear)\//, ['tool-isolation', 'question-round-trip', 'credential-canary'], 'tracker helpers the connection round trip runs, and the canary probes'],
     [/^docker\/skills\//, ['tool-isolation'], 'skill helper scripts'],
     [/^plugins\/dev-toolkit\//, ['tool-isolation', 'image-checks'], 'the toolkit both runner images bake'],
     [/^docker\/(Dockerfile|driver\.Dockerfile)$/, ['compose-driver'], 'the deployed and compose images'],
