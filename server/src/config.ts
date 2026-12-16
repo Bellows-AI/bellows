@@ -260,7 +260,10 @@ function loadOperatorGithubIds(raw: string | undefined, deploymentMode: Deployme
 const ORG_ID = /^\S+$/;
 
 /** A malformed list refuses a cloud boot without echoing any id; a self-hosted board ignores the list, so never refuses. */
-function loadCloudSubscriptionOrgIds(raw: string | undefined, deploymentMode: DeploymentMode): ReadonlySet<string> {
+export function loadCloudSubscriptionOrgIds(
+    raw: string | undefined,
+    deploymentMode: DeploymentMode
+): ReadonlySet<string> {
     if (raw === undefined || raw.trim() === '') return new Set();
     const ids = raw.split(',').map((part) => part.trim());
     if (ids.every((id) => ORG_ID.test(id))) return new Set(ids);
@@ -283,7 +286,7 @@ function loadProviderCheckAllowedHosts(raw: string | undefined, deploymentMode: 
     );
 }
 
-function loadDeploymentMode(raw: string | undefined): DeploymentMode {
+export function loadDeploymentMode(raw: string | undefined): DeploymentMode {
     if (raw === undefined) return SELF_HOSTED;
     if ((DEPLOYMENT_MODES as readonly string[]).includes(raw)) return raw as DeploymentMode;
     throw new Error(`DEPLOYMENT_MODE must be "self-hosted" or "cloud", got "${raw}"`);

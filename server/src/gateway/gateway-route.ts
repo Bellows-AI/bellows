@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { GatewayAttempt } from '../db/attempt-of-gateway-token.js';
 import type { SecretStore } from '../secrets/secret-store.js';
+import type { GatewayConfig } from './gateway-config.js';
 
 /** The reserved route ids. A route is served under the URL prefix `/` + id. */
 export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear'] as const;
@@ -43,6 +44,7 @@ export interface GatewayRouteDeps {
     sql: Sql;
     secrets: SecretStore;
     log: Logger;
+    config: GatewayConfig;
 }
 
 /**
