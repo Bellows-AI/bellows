@@ -309,7 +309,7 @@ function databaseName(url: string): string | null {
 }
 
 /** Trimmed, empty meaning unset. A second database would put requests where the migrations never ran. */
-function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): string | null {
+export function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): string | null {
     const url = env.DATABASE_REQUEST_URL?.trim() || null;
     if (url !== null && databaseName(url) !== databaseName(databaseUrl)) {
         throw new Error(
@@ -319,7 +319,7 @@ function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): st
     return url;
 }
 
-function int(raw: string | undefined, fallback: number, label: string): number {
+export function int(raw: string | undefined, fallback: number, label: string): number {
     if (raw === undefined || raw === '') return fallback;
     const value = Number(raw);
     if (!Number.isInteger(value) || value <= 0) {

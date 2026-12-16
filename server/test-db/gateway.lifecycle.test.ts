@@ -1,0 +1,92 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { startGateway } from '../src/gateway/gateway-main.js';
+import { startUpstream, testRoute } from '../test/helpers-gateway.js';
+import { testOrg } from './fixtures-accounts.js';
+import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+
+/**
+ * The real gateway process: booted from `startGateway` against the test database, a job claimed through the real
+ * store, and a stubbed upstream as the outermost boundary.
+ */
+const enabled = Boolean(process.env.DATABASE_URL);
+
+const ORG = testOrg();
+const LEASE_SECONDS = 300;
+const HEALTH_OK = 200;
+const REFUSED = 401;
+
+const db = useTestDb({ max: 8, orgs: [ORG] });
+
+let store: ReturnType<typeof jobSlices<[typeof claimMethods, typeof workerMethods]>>;
+
+beforeAll(() => {
+    if (!enabled) return;
+    store = jobSlices({ sql: db.sql, orgId: ORG }, claimMethods, workerMethods);
+});
+
+const freePort = (): Promise<number> =>
+    new Promise((resolve, reject) => {
+        const probe = createServer();
+        probe.once('error', reject);
+        probe.listen(0, '127.0.0.1', () => {
+            const { port } = probe.address() as { port: number };
+            probe.close(() => resolve(port));
+        });
+    });
+
+const key = () => randomBytes(32).toString('base64');
+
+/** Writes a job row in the state the case needs, straight SQL. */
+const craft = async (shape: { status?: 'queued' | 'running' } = {}): Promise<string> => {
+    const id = randomUUID();
+    await db.sql`
+        insert into job (org_id, id, command, status, parent_job_id, root_job_id, lease_expires_at)
+        values (${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id}, ${db.sql`now() - interval '1 second'`})
+    `;
+    return id;
+};
+
+describe.skipIf(!enabled)('gateway process', () => {
+    it('relays a request for a live claim and refuses the token once the attempt settles', async () => {
+        const upstream = await startUpstream((_request, response) => response.end('upstream says hi'));
+        await craft({ status: 'queued' });
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        const port = await freePort();
+        const env = {
+            DATABASE_URL: db.url as string,
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            SECRETS_BACKEND: 'database',
+            SECRETS_DATA_KEYS: `k1:${key()}`,
+            SECRETS_ACTIVE_KEY_ID: 'k1',
+            SECRETS_OPERATION_KEY: key(),
+            SECRETS_FINGERPRINT_KEY: key(),
+        };
+        const { close } = await startGateway({ env, routes: [testRoute('anthropic', upstream.url)] });
+        const base = `http://127.0.0.1:${port}`;
+        const ask = () =>
+            fetch(`${base}/anthropic/v1/ping`, { headers: { 'x-factory-gateway-token': claim.gatewayToken } });
+        try {
+            const live = await ask();
+            expect(live.status).toBe(HEALTH_OK);
+            expect(await live.text()).toBe('upstream says hi');
+            expect(upstream.requests[0]?.headers['x-test-credential']).toBeDefined();
+            expect((await fetch(`${base}/healthz`)).status).toBe(HEALTH_OK);
+            expect((await fetch(`${base}/readyz`)).status).toBe(HEALTH_OK);
+
+            await store.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+            expect((await ask()).status).toBe(REFUSED);
+            expect((await fetch(`${base}/healthz`)).status).toBe(HEALTH_OK);
+            expect((await fetch(`${base}/readyz`)).status).toBe(HEALTH_OK);
+        } finally {
+            await close();
+            await upstream.close();
+        }
+    });
+});
