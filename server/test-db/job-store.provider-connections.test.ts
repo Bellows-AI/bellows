@@ -1,11 +1,18 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { normalizeModelId, OPENROUTER_ANTHROPIC_BASE_URL } from '@factory-ai/core/contract';
+import {
+    MODEL_RELAY_API_KEY,
+    modelRouteBaseUrl,
+    modelRouteSlugMessage,
+    normalizeModelId,
+    OPENROUTER_ANTHROPIC_BASE_URL,
+} from '@factory-ai/core/contract';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { createProviderConnectionStore, type ProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
+import { resolvedForClaim } from './gateway-resolution.js';
 import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, lapseDeferral, mustCreate } from './fixtures-jobs.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
@@ -129,8 +136,38 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
             claims.find((c) => c?.executorType === type && c.env?.[key] !== undefined);
 
         expect(byType('claude-code', 'ANTHROPIC_API_KEY')?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-A');
-        expect(byType('opencode', 'OPENAI_API_KEY')?.env?.OPENAI_API_KEY).toBe('sk-openai-B');
-        expect(byType('opencode', 'ANTHROPIC_API_KEY')?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-A');
+        expect(byType('opencode', 'OPENAI_API_KEY')?.env?.OPENAI_API_KEY).toBe('');
+        expect(byType('opencode', 'ANTHROPIC_API_KEY')?.env?.ANTHROPIC_API_KEY).toBe('');
+        expect(JSON.stringify(claims.filter((c) => c?.executorType === 'opencode').map((c) => c?.env))).not.toMatch(
+            /sk-openai-B|sk-ant-A/
+        );
+    });
+
+    it('two executors use different supported providers, and two share one connection, as the gateway resolves them', async () => {
+        const { executors, connections, jobs } = stores();
+        const anthropic = await connect(connections, { key: 'sk-ant-A' });
+        const openai = await connect(connections, { provider: 'openai', key: 'sk-openai-B' });
+        await executors.replace(ALICE, [
+            { name: 'cc', type: 'claude-code', config: {}, providerConnectionId: anthropic.id },
+            { name: 'cc2', type: 'opencode', config: {}, providerConnectionId: anthropic.id },
+            { name: 'oc', type: 'opencode', config: {}, providerConnectionId: openai.id },
+        ]);
+        for (const name of ['cc', 'cc2', 'oc']) await queue(jobs, name);
+
+        const claims = [
+            await jobs.claim('w1', LEASE_SECONDS),
+            await jobs.claim('w2', LEASE_SECONDS),
+            await jobs.claim('w3', LEASE_SECONDS),
+        ];
+        const opencode = claims.filter((c) => c?.executorType === 'opencode');
+        const resolvedOpenCode = await Promise.all(
+            opencode.map(async (c) => (await resolvedForClaim(sql, testSecretStore(sql), ORG, c)).claimEnv)
+        );
+
+        expect(resolvedOpenCode.find((env) => env?.OPENAI_API_KEY !== undefined)?.OPENAI_API_KEY).toBe('sk-openai-B');
+        expect(resolvedOpenCode.find((env) => env?.ANTHROPIC_API_KEY !== undefined)?.ANTHROPIC_API_KEY).toBe(
+            'sk-ant-A'
+        );
     });
 
     it('shared connection rotation reaches later claims only, and a reclaim resolves the current key', async () => {
@@ -174,8 +211,13 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         await queue(jobs, 'b');
 
         const claims = [await jobs.claim('w1', LEASE_SECONDS), await jobs.claim('w2', LEASE_SECONDS)];
-        expect(claims.map((c) => c?.env?.OPENROUTER_API_KEY).filter(Boolean)).toEqual(['sk-or-OTHER']);
-        expect(claims.map((c) => c?.env?.ANTHROPIC_API_KEY).filter(Boolean)).toEqual(['sk-ant-SHARED']);
+        expect(JSON.stringify(claims.map((c) => c?.env))).not.toMatch(/sk-or-OTHER|sk-ant-SHARED/);
+        // Each executor's own connection reaches the gateway's resolution.
+        const resolved = await Promise.all(
+            claims.map(async (c) => (await resolvedForClaim(sql, testSecretStore(sql), ORG, c)).claimEnv)
+        );
+        expect(resolved.map((e) => e?.OPENROUTER_API_KEY).filter(Boolean)).toEqual(['sk-or-OTHER']);
+        expect(resolved.map((e) => e?.ANTHROPIC_API_KEY).filter(Boolean)).toEqual(['sk-ant-SHARED']);
         expect((await connections.forUser(ALICE, shared.id))?.provider).toBe('anthropic');
     });
 
@@ -271,6 +313,48 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         );
         expect(cc?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
         const options = JSON.parse(oc?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.openai.options;
+        // The connection's endpoint and key are generated over the pasted copy, then routed through the relay.
+        expect(options).toEqual({ baseURL: modelRouteBaseUrl('openai'), apiKey: MODEL_RELAY_API_KEY });
+        expect(JSON.stringify(oc?.env)).not.toMatch(/sk-openai-conn|pasted-literal/);
+    });
+
+    it('pasted config credentials retain precedence, as the gateway resolves it', async () => {
+        const { executors, connections, jobs } = stores();
+        const anthropic = await connect(connections);
+        const openai = await connect(connections, { provider: 'openai', key: 'sk-openai-conn', baseUrl: CONN_URL });
+        await executors.replace(ALICE, [
+            {
+                name: 'cc',
+                type: 'claude-code',
+                config: { env: { ANTHROPIC_BASE_URL: 'https://deliberate.example.test' } },
+                providerConnectionId: anthropic.id,
+            },
+            {
+                name: 'oc',
+                type: 'opencode',
+                config: {
+                    provider: {
+                        openai: { options: { baseURL: 'https://deliberate.example.test', apiKey: 'pasted-literal' } },
+                    },
+                },
+                providerConnectionId: openai.id,
+            },
+        ]);
+        await queue(jobs, 'cc');
+        await queue(jobs, 'oc');
+
+        const claims = [await jobs.claim('w1', LEASE_SECONDS), await jobs.claim('w2', LEASE_SECONDS)];
+        const cc = claims.find((c) => c?.executorType === 'claude-code');
+        const oc = claims.find((c) => c?.executorType === 'opencode');
+
+        // A pasted setting the connection does not generate still wins inside the CLI; the connection supplied the key.
+        expect(JSON.parse(cc?.env?.CLAUDE_CODE_CONFIG_CONTENT ?? '{}').env.ANTHROPIC_BASE_URL).toBe(
+            'https://deliberate.example.test'
+        );
+        expect(cc?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection-key');
+        const options = JSON.parse(
+            (await resolvedForClaim(sql, testSecretStore(sql), ORG, oc)).claimEnv?.OPENCODE_CONFIG_CONTENT ?? '{}'
+        ).provider.openai.options;
         // The connection's own endpoint and key are generated over a pasted copy of either (`appliedExecutorConfig`).
         expect(options).toEqual({ baseURL: CONN_URL, apiKey: 'sk-openai-conn' });
     });
@@ -315,9 +399,33 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         const claim = await jobs.claim('w1', LEASE_SECONDS);
 
         expect(claim?.executorRefusal ?? null).toBeNull();
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.gw.options.apiKey).toBe(
-            'sk-openai-ref'
-        );
+        const options = JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.gw.options;
+        expect(options.apiKey).toBe(MODEL_RELAY_API_KEY);
+        expect(JSON.stringify(claim?.env)).not.toContain('sk-openai-ref');
+    });
+
+    it('OpenCode env references resolve from connection credentials, as the gateway resolves them', async () => {
+        const { executors, connections, jobs } = stores();
+        const conn = await connect(connections, { provider: 'openai', key: 'sk-openai-ref' });
+        await executors.replace(ALICE, [
+            {
+                name: 'oc',
+                type: 'opencode',
+                config: {
+                    provider: {
+                        gw: { options: { baseURL: 'https://gw.example.test', apiKey: '{env:OPENAI_API_KEY}' } },
+                    },
+                },
+                providerConnectionId: conn.id,
+            },
+        ]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorRefusal ?? null).toBeNull();
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+        expect(JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.gw.options.apiKey).toBe('sk-openai-ref');
     });
 
     it('renders an OpenCode endpoint option beneath the pasted config for a custom endpoint', async () => {
@@ -333,11 +441,30 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         expect(claim?.env?.OPENAI_BASE_URL).toBe(CONN_URL);
         expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
             model: 'openai/gpt-x',
+            provider: { openai: { options: { baseURL: modelRouteBaseUrl('openai'), apiKey: MODEL_RELAY_API_KEY } } },
+        });
+        expect(JSON.stringify(claim?.env)).not.toContain('sk-openai-ep');
+    });
+
+    it('renders an OpenCode endpoint option beneath the pasted config for a custom endpoint, as the gateway resolves it', async () => {
+        const { executors, connections, jobs } = stores();
+        const conn = await connect(connections, { provider: 'openai', key: 'sk-openai-ep', baseUrl: CONN_URL });
+        await executors.replace(ALICE, [
+            { name: 'oc', type: 'opencode', config: { model: 'openai/gpt-x' }, providerConnectionId: conn.id },
+        ]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+
+        expect(resolved?.OPENAI_BASE_URL).toBe(CONN_URL);
+        expect(JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
+            model: 'openai/gpt-x',
             provider: { openai: { options: { baseURL: CONN_URL, apiKey: 'sk-openai-ep' } } },
         });
     });
 
-    it('an OpenCode executor on an openai-compatible connection resolves its stored model, and keeps resolving after an endpoint edit', async () => {
+    it('an OpenCode executor on an openai-compatible connection routes its stored model through the relay, and keeps doing so after an endpoint edit', async () => {
         const { executors, connections, jobs } = stores();
         const url = 'https://models.example.test/v1';
         const conn = await connect(connections, { provider: 'openai-compatible', key: 'sk-compat-key', baseUrl: url });
@@ -352,7 +479,42 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
             const claim = await jobs.claim(worker, LEASE_SECONDS);
             expect(claim?.executorRefusal ?? null).toBeNull();
             expect(claim?.env?.OPENCODE_CONFIG_CONTENT).not.toContain('{env:');
+            expect(JSON.stringify(claim?.env)).not.toContain('sk-compat-key');
             return JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}');
+        };
+        const config = await claimed('w1');
+        expect(config.model).toBe('custom/local-a');
+        expect(config.provider.custom.options).toEqual({
+            baseURL: modelRouteBaseUrl('custom'),
+            apiKey: MODEL_RELAY_API_KEY,
+        });
+        expect(Object.keys(config.provider.custom.models)).toEqual(['local-a']);
+
+        const moved = 'https://other.example.test/v1';
+        await connections.update(ALICE, conn.id, { baseUrl: moved });
+        const after = await claimed('w2');
+        expect(after.model).toBe('custom/local-a');
+        expect(after.provider.custom.options.baseURL).toBe(modelRouteBaseUrl('custom'));
+        expect(Object.keys(after.provider.custom.models)).toEqual(['local-a']);
+    });
+
+    it('an OpenCode executor on an openai-compatible connection keeps resolving after an endpoint edit, as the gateway resolves it', async () => {
+        const { executors, connections, jobs } = stores();
+        const url = 'https://models.example.test/v1';
+        const conn = await connect(connections, { provider: 'openai-compatible', key: 'sk-compat-key', baseUrl: url });
+        // The id the endpoint listed, stored through the real normalize path.
+        const model = normalizeModelId('openai-compatible', 'opencode', 'local-a');
+        await executors.replace(ALICE, [
+            { name: 'oc', type: 'opencode', config: { model }, providerConnectionId: conn.id },
+        ]);
+
+        const claimed = async (worker: string) => {
+            await queue(jobs, 'oc');
+            const claim = await jobs.claim(worker, LEASE_SECONDS);
+            expect(claim?.executorRefusal ?? null).toBeNull();
+            const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+            expect(resolved?.OPENCODE_CONFIG_CONTENT).not.toContain('{env:');
+            return JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? '{}');
         };
         const config = await claimed('w1');
         expect(config.model).toBe('custom/local-a');
@@ -365,6 +527,92 @@ describe.skipIf(!enabled)('a profile provider connection at claim', () => {
         expect(after.model).toBe('custom/local-a');
         expect(after.provider.custom.options.baseURL).toBe(moved);
         expect(Object.keys(after.provider.custom.models)).toEqual(['local-a']);
+    });
+
+    it('an OpenCode claim on a connection carries the relay and no key', async () => {
+        const { executors, connections, jobs } = stores();
+        const openai = await connect(connections, { provider: 'openai', key: 'sk-openai-conn' });
+        await executors.replace(ALICE, [{ name: 'oc', type: 'opencode', config: {}, providerConnectionId: openai.id }]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorRefusal ?? null).toBeNull();
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.openai.options).toEqual({
+            apiKey: 'gateway',
+            baseURL: 'http://127.0.0.1:18788/openai/openai',
+        });
+        expect(claim?.env?.OPENAI_API_KEY).toBe('');
+        expect(JSON.stringify(claim?.env)).not.toContain('sk-openai-conn');
+    });
+
+    it('an OpenCode claim with a pasted key and a provider reference carries neither', async () => {
+        const { executors, connections, jobs } = stores();
+        await connect(connections, { name: 'conn-a', key: 'sk-conn-a' });
+        await executors.replace(ALICE, [
+            {
+                name: 'oc',
+                type: 'opencode',
+                config: {
+                    provider: {
+                        gw: { options: { baseURL: 'https://gw.example.test/v1', apiKey: 'pasted-literal-key' } },
+                        p2: { options: { baseURL: 'https://p2.example.test/v1', apiKey: '{provider:conn-a}' } },
+                    },
+                },
+                providerConnectionId: conn,
+            },
+        ]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorRefusal ?? null).toBeNull();
+        const providers = JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider;
+        expect(providers.gw.options).toEqual({ apiKey: 'gateway', baseURL: 'http://127.0.0.1:18788/openai/gw' });
+        expect(providers.p2.options).toEqual({ apiKey: 'gateway', baseURL: 'http://127.0.0.1:18788/openai/p2' });
+        const wire = JSON.stringify(claim?.env);
+        expect(wire).not.toContain('pasted-literal-key');
+        expect(wire).not.toContain('sk-conn-a');
+    });
+
+    it('a self-hosted OpenCode claim routes the provider of its model through the relay', async () => {
+        const { executors, connections, jobs } = stores();
+        // The executor store requires a connection; the openai one keeps `model` valid for it.
+        const openai = await connect(connections, { provider: 'openai', key: 'sk-openai-model' });
+        await executors.replace(ALICE, [
+            { name: 'oc', type: 'opencode', config: { model: 'openai/gpt-5' }, providerConnectionId: openai.id },
+        ]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorRefusal).toBeNull();
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}').provider.openai.options).toEqual({
+            apiKey: 'gateway',
+            baseURL: 'http://127.0.0.1:18788/openai/openai',
+        });
+    });
+
+    it('an OpenCode claim with a provider id the gateway cannot carry is refused', async () => {
+        const { executors, jobs } = stores();
+        await executors.replace(ALICE, [
+            {
+                name: 'oc',
+                type: 'opencode',
+                config: {
+                    provider: {
+                        my_proxy: { options: { baseURL: 'https://p.example.test/v1', apiKey: 'pasted-literal' } },
+                    },
+                },
+                providerConnectionId: conn,
+            },
+        ]);
+        await queue(jobs, 'oc');
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+
+        expect(claim?.executorRefusal).toBe(modelRouteSlugMessage('my_proxy'));
+        expect(claim?.env).toBeUndefined();
     });
 
     it('secret read failure rolls back the claim', async () => {
