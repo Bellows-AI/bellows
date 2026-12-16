@@ -56,6 +56,7 @@ export async function startGateway({
                 ? {
                       github: {
                           gitBaseUrl: config.gitBaseUrl,
+                          apiBaseUrl: config.github.apiUrl,
                           mint: createGatewayGithubMint({
                               github: config.github,
                               installationOf: async (orgId) => {
