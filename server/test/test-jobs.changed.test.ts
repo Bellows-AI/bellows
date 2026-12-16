@@ -193,7 +193,8 @@ describe('test-jobs --changed path-to-phase map', () => {
     // Registration runs at boot; only a handler body runs per request. A route file whose plugin body calls something
     // besides declaring routes is full, unless its plugin is registered only behind a flag one phase sets.
     it('runs the full lane for every route file that does work at registration', () => {
-        const flagged = /^server\/src\/(routes\/oauth[a-z-]*|mcp\/routes)\.ts$/; // registered only with MCP_ENABLED (app.ts)
+        // Registered only with MCP_ENABLED (app.ts); the gateway app is its own process, never on the board's app.
+        const flagged = /^server\/src\/(routes\/oauth[a-z-]*|mcp\/routes|gateway\/gateway-app)\.ts$/;
         const working = registerTimeWork();
         expect(working).toContain('server/src/routes/skills.ts');
         for (const file of working.filter((f) => !flagged.test(f)))
