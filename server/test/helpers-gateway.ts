@@ -137,6 +137,8 @@ export const GATEWAY_TEST_CONFIG: GatewayConfig = {
     deploymentMode: 'self-hosted',
     cloudSubscriptionOrgIds: new Set(),
     platformCredentials: {},
+    github: null,
+    gitBaseUrl: 'https://github.com',
 };
 
 const STUB_DEPS = (log: Logger, config: GatewayConfig): GatewayRouteDeps => ({
