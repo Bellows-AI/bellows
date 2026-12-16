@@ -1,7 +1,15 @@
 import { NO_MODEL_MESSAGE } from '@factory-ai/core/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { isRefusal } from '../src/gateway/gateway-route.js';
-import { type AnthropicInput, anthropicUpstreamOf } from '../src/gateway/routes/anthropic.js';
+import { type AnthropicInput, anthropicUpstreamOf, createAnthropicRoute } from '../src/gateway/routes/anthropic.js';
+import type { ResolvedClaimExecutor } from '../src/db/jobs/job-store-claim-executor.js';
+import {
+    GATEWAY_TEST_TOKEN,
+    type GatewayHarness,
+    startGatewayApp,
+    startUpstream,
+    type TestUpstream,
+} from './helpers-gateway.js';
 
 const input = (overrides: Partial<AnthropicInput> = {}): AnthropicInput => ({
     env: {},
@@ -164,5 +172,133 @@ describe('anthropic upstream', () => {
         });
         expect(result.url.href).toBe('http://proxy.internal:8080/v1/messages');
         expect(result.headers).toEqual({ 'x-api-key': 'sk-platform' });
+    });
+});
+
+const TOKEN_HEADER = { 'x-factory-gateway-token': GATEWAY_TEST_TOKEN };
+const EVENT_GAP_MS = 50;
+const EVENTS = 3;
+
+const opened: { close(): Promise<void> }[] = [];
+const track = <T extends { close(): Promise<void> }>(thing: T): T => {
+    opened.push(thing);
+    return thing;
+};
+afterEach(async () => {
+    await Promise.all(opened.splice(0).map((thing) => thing.close()));
+});
+
+/** A route whose executor env names the member key and the upstream as the endpoint. */
+const routeTo = (upstream: TestUpstream) =>
+    createAnthropicRoute({
+        resolveExecutor: async () =>
+            ({
+                claimEnv: { ANTHROPIC_API_KEY: 'sk-member', ANTHROPIC_BASE_URL: upstream.url },
+                executorRefusal: null,
+            }) as unknown as ResolvedClaimExecutor,
+    });
+const gatewayOf = async (upstream: TestUpstream): Promise<GatewayHarness> =>
+    track(await startGatewayApp({ routes: [routeTo(upstream)] }));
+
+describe('anthropic route pipeline', () => {
+    it('streams the Messages response and passes anthropic headers through', async () => {
+        const upstream = track(
+            await startUpstream((_request, response) => {
+                response.writeHead(200, { 'content-type': 'text/event-stream', 'request-id': 'req_1' });
+                let sent = 0;
+                const timer = setInterval(() => {
+                    response.write(`data: ${sent}\n\n`);
+                    if (++sent === EVENTS) {
+                        clearInterval(timer);
+                        response.end();
+                    }
+                }, EVENT_GAP_MS);
+            })
+        );
+        const harness = await gatewayOf(upstream);
+        const started = performance.now();
+        const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: { ...TOKEN_HEADER, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'tools-2024' },
+            body: '{}',
+        });
+        expect(response.headers.get('request-id')).toBe('req_1');
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        const arrivals: number[] = [];
+        let text = '';
+        for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            arrivals.push(performance.now() - started);
+            text += new TextDecoder().decode(chunk.value);
+        }
+        expect([...text.matchAll(/data: (\d)/g)].map((match) => match[1])).toEqual(['0', '1', '2']);
+        expect(arrivals.length).toBeGreaterThan(1);
+        expect(arrivals[0]).toBeLessThan(arrivals[arrivals.length - 1] as number);
+        const [seen] = upstream.requests;
+        expect(seen?.headers['x-api-key']).toBe('sk-member');
+        expect(seen?.headers['anthropic-version']).toBe('2023-06-01');
+        expect(seen?.headers['anthropic-beta']).toBe('tools-2024');
+        expect(seen?.headers['x-factory-gateway-token']).toBeUndefined();
+    });
+
+    it('forwards count_tokens and scrubs the key from an upstream error', async () => {
+        const upstream = track(
+            await startUpstream((request, response, record) => {
+                if (request.url?.endsWith('/count_tokens')) {
+                    response.writeHead(200, { 'content-type': 'application/json' });
+                    response.end('{"input_tokens":7}');
+                    return;
+                }
+                response.writeHead(401, { 'content-type': 'application/json' });
+                response.end(JSON.stringify({ error: `bad key ${record.headers['x-api-key']}` }));
+            })
+        );
+        const harness = await gatewayOf(upstream);
+        const counted = await fetch(`${harness.url}/anthropic/v1/messages/count_tokens`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        expect(counted.status).toBe(200);
+        expect(await counted.json()).toEqual({ input_tokens: 7 });
+        const failed = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        expect(failed.status).toBe(401);
+        expect(await failed.text()).not.toContain('sk-member');
+        expect(harness.logs.everything()).not.toContain('sk-member');
+    });
+
+    it('serves a retry from a fresh route instance with the same credential', async () => {
+        const upstream = track(
+            await startUpstream((_request, response) => {
+                response.writeHead(200, { 'content-type': 'text/event-stream' });
+                response.write('data: 0\n\n');
+                if (upstream.requests.length > 1) response.end();
+            })
+        );
+        const first = await gatewayOf(upstream);
+        const controller = new AbortController();
+        const response = await fetch(`${first.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+            signal: controller.signal,
+        });
+        await (response.body as ReadableStream<Uint8Array>).getReader().read();
+        controller.abort();
+        await upstream.aborted;
+
+        const second = await gatewayOf(upstream);
+        const retry = await fetch(`${second.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        await retry.text();
+        expect(upstream.requests.map((seen) => seen.headers['x-api-key'])).toEqual(['sk-member', 'sk-member']);
     });
 });
