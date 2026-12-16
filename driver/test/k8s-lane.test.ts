@@ -68,7 +68,7 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
         expect(result.stdout).toContain(
-            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|drain|replicas|bench]'
+            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench]'
         );
     });
 
@@ -525,7 +525,7 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
         expect(script).not.toMatch(/selected_phase drain/);
         expect(script).toMatch(
-            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|drain\|replicas\|bench\)/
+            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|credential-canary\|drain\|replicas\|bench\)/
         );
     });
 
@@ -881,8 +881,8 @@ describe('kind lane observability phase', () => {
 
     it('is a valid --phase, sourced between mcp and bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
-        expect(result.stdout).toContain('|mcp|agent-action|observability|drain|replicas|bench]');
-        expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|]*\)/);
+        expect(result.stdout).toContain('|mcp|agent-action|observability|credential-canary|drain|replicas|bench]');
+        expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|-]*\)/);
         const mcp = raw.indexOf('. "$REPO/scripts/lanes/k8s/mcp.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
         const bench = raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"');
@@ -997,5 +997,43 @@ describe('kind lane observability phase', () => {
         expect(netpol).toMatch(/denied[\s\S]*unrelated[\s\S]*IP_OPS/);
         expect(netpol.slice(apply)).toMatch(/reaches dashboard "\$IP_OPS" 4318/);
         expect(netpol.slice(apply)).toMatch(/reaches unrelated "\$IP_OPS" 4318/);
+    });
+});
+
+describe('kind lane credential-canary phase', () => {
+    const script = readLaneScript('scripts/test-k8s.sh');
+    const raw = readRepoFile('scripts/test-k8s.sh');
+    const phase = script.slice(script.indexOf('if selected_phase credential-canary; then'));
+
+    it('is a valid --phase, listed after observability and sourced once, after bench', async () => {
+        const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
+        expect(result.stdout).toContain('|mcp|agent-action|observability|credential-canary|drain|replicas|bench]');
+        expect(raw.match(/scripts\/lanes\/k8s\/credential-canary\.sh/g)).toHaveLength(1);
+        expect(raw.indexOf('. "$REPO/scripts/lanes/k8s/credential-canary.sh"')).toBeGreaterThan(
+            raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"')
+        );
+    });
+
+    it('plants through the runner Secret, probes the agent, reviewer and gate, and judges through the module', () => {
+        expect(phase).toContain('kubectl patch secret "$CANARY_SECRET"');
+        expect(phase).toContain('CANARY_SURFACES=env,proc-environ,file');
+        for (const target of ['agent 1000 claude/agent', 'reviewer 1002 claude/reviewer', 'gate - claude/gate']) {
+            expect(phase).toContain(target);
+        }
+        expect(phase).toContain('scripts/credential-canary.mjs verdict');
+        expect(phase).toContain('the canary fails a canary planted where the ratchet does not list it');
+        expect(phase).toContain('GitHub App');
+    });
+
+    it('bounds every kubectl call and puts the Secret and the plan back after the run', () => {
+        const calls = phase
+            .replace(/\\\n\s*/g, ' ')
+            .split('\n')
+            .filter((line) => !/^\s*(#|bad |ok )/.test(line))
+            .filter((line) => /\bkubectl (exec|get|patch|delete|create)\b/.test(line));
+        expect(calls.length).toBeGreaterThan(0);
+        for (const line of calls) expect(line, line).toMatch(/bounded|--request-timeout/);
+        expect(phase.indexOf('canary_cleanup\nfi')).toBeGreaterThan(phase.indexOf('\ncanary_run\n'));
+        expect(phase).toContain('-p "{\\"data\\":$canary_saved}"');
     });
 });

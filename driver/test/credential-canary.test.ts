@@ -18,21 +18,35 @@ interface Found {
 }
 interface Canary {
     RATCHET_FILE: string;
+    SURFACES: string[];
     CLASSES: Record<string, { env: string | null; roles: string[] }>;
-    plant: (runId: string) => Canaries;
+    plant: (runId: string, classes?: string[]) => Canaries;
+    canaryValue: (canaries: Canaries, cls: string) => string;
+    parseSurfaces: (text: string) => string[];
     parseRatchet: (text: string) => string[];
     judge: (run: {
         ratchet: string[];
         seen: string[];
-        probed: { surfaces: string[]; vantages: string[] };
+        probed: { surfaces: string[]; vantages: string[]; classes?: string[] };
         inconclusive?: string[];
     }) => { added: string[]; vanished: string[]; inconclusive: string[] };
     exposure: (cls: string, surface: string, vantage: string) => string | null;
-    probe: (options: { canaries: Canaries; roots?: string[]; helpers?: string[]; env?: Record<string, string> }) => {
+    probe: (options: {
+        canaries: Canaries;
+        roots?: string[];
+        helpers?: string[];
+        env?: Record<string, string>;
+        surfaces?: string[];
+    }) => {
         found: Found[];
         inconclusive: string[];
+        surfaces: string[];
+        classes: string[];
     };
-    verdicts: (outputs: { vantage: string; found: Found[]; inconclusive: string[] }[], ratchet: string[]) => string[];
+    verdicts: (
+        outputs: { vantage: string; found: Found[]; inconclusive: string[]; surfaces?: string[]; classes?: string[] }[],
+        ratchet: string[]
+    ) => string[];
 }
 const canary = (await import(pathToFileURL(join(ROOT, 'scripts/credential-canary.mjs')).href)) as Canary;
 const RATCHET = canary.parseRatchet(readRepoFile(canary.RATCHET_FILE));
@@ -157,5 +171,83 @@ describe('the docker lane', () => {
         expect(lane).toContain('begin_phase credential-canary');
         expect(lane).toContain('scripts/credential-canary.mjs verdict');
         expect(lane).toContain('/probe/credential-canary.mjs probe');
+    });
+});
+
+describe('a run that probes some surfaces and some classes', () => {
+    const planted = ['anthropic-api-key', 'claude-oauth-token', 'secret-store-key'];
+    const kind = canary.plant('kind', planted);
+    const value = (cls: string): string => canary.canaryValue(kind, cls);
+    const listed = [
+        'anthropic-api-key env claude/agent',
+        'github-token git-credential-fill claude/agent',
+        'openrouter-api-key env claude/agent',
+    ];
+    const kindRun = {
+        vantage: 'claude/agent',
+        inconclusive: [],
+        surfaces: ['env', 'proc-environ', 'file'],
+        classes: planted,
+    };
+    const seen = [{ cls: 'anthropic-api-key', surface: 'env' }];
+
+    it('plants only the classes it is given and reads one back', () => {
+        expect(Object.keys(kind)).toEqual(planted);
+        expect(value('secret-store-key')).toBe('CANARY-secret-store-key-kind');
+    });
+
+    it('refuses to plant or read a class it does not know', () => {
+        expect(() => canary.plant('kind', ['no-such-class'])).toThrow(/unknown credential class: no-such-class/);
+        expect(() => canary.canaryValue(kind, 'openai-api-key')).toThrow(/no canary for openai-api-key/);
+    });
+
+    it('reads a surface list, all of them when it is empty, and refuses an unknown one', () => {
+        expect(canary.parseSurfaces('env,file')).toEqual(['env', 'file']);
+        expect(canary.parseSurfaces('')).toEqual(canary.SURFACES.filter((surface) => surface !== 'helper-memory'));
+        expect(() => canary.parseSurfaces('env,bogus')).toThrow(/unknown surface: bogus/);
+    });
+
+    it('reads only the surfaces it is told to, and says which', () => {
+        const dir = fixture();
+        writeFileSync(join(dir, 'leak.txt'), value('secret-store-key'));
+        const run = canary.probe({
+            canaries: kind,
+            roots: [dir],
+            helpers: [`echo ${value('anthropic-api-key')}`],
+            env: { PATH: '', ANTHROPIC_API_KEY: value('anthropic-api-key') },
+            surfaces: ['env', 'file'],
+        });
+        expect(run.found).toEqual(
+            expect.arrayContaining([
+                { cls: 'anthropic-api-key', surface: 'env' },
+                { cls: 'secret-store-key', surface: 'file' },
+            ])
+        );
+        expect(run.found.map((found) => found.surface)).not.toContain('helper-stdout');
+        expect(run.inconclusive).toEqual([]);
+        expect([run.surfaces, run.classes]).toEqual([['env', 'file'], planted]);
+    });
+
+    it('does not judge a listed line whose class the run did not plant', () => {
+        const probed = { surfaces: ['env'], vantages: ['claude/agent'] };
+        const some = canary.judge({
+            ratchet: listed,
+            seen: [listed[0] as string],
+            probed: { ...probed, classes: planted },
+        });
+        expect([some.added, some.vanished]).toEqual([[], []]);
+        const every = canary.judge({ ratchet: listed, seen: [listed[0] as string], probed });
+        expect(every.vanished).toEqual(['openrouter-api-key env claude/agent']);
+    });
+
+    it('judges a kind-shaped probe: the planted line passes, a gone line and a leak fail', () => {
+        expect(canary.verdicts([{ ...kindRun, found: seen }], listed)).toEqual(['ok\tthe canary at claude/agent\t']);
+        expect(canary.verdicts([{ ...kindRun, found: [] }], listed)).toEqual([
+            'bad\tthe canary at claude/agent\tgone, remove it from the ratchet: anthropic-api-key env claude/agent',
+        ]);
+        const leak = [...seen, { cls: 'secret-store-key', surface: 'file' }];
+        expect(canary.verdicts([{ ...kindRun, found: leak }], listed)).toEqual([
+            'bad\tthe canary at claude/agent\tnew exposure: secret-store-key file claude/agent',
+        ]);
     });
 });

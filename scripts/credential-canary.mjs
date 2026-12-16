@@ -1,12 +1,15 @@
 // The credential canary: plants a distinct value for every credential class, probes what a
 // task's uids can read, and judges the exposures against the checked-in ratchet.
 //
-//   node scripts/credential-canary.mjs plant <run id> <file>      the canaries, one value per class, as JSON
+//   node scripts/credential-canary.mjs plant <run id> <file> [class,class...]
+//       the canaries, one value per class (or per named class), as JSON
+//   node scripts/credential-canary.mjs value <canaries file> <class>      one canary's value
 //   node scripts/credential-canary.mjs env <claude|opencode> <canaries file>
 //       the NAME=value lines a runner container is started with (the forwarded model names, the OTLP header, a member secret)
 //   node scripts/credential-canary.mjs serve <canaries file>      a stand-in board: the GitHub credential route; prints its port
 //   node scripts/credential-canary.mjs probe <vantage> <canaries file> [roots] [helper command]...
-//       run inside a container as the uid under test: one JSON line, {vantage, found, inconclusive}
+//       run inside a container as the uid under test: one JSON line, {vantage, found, inconclusive, surfaces, classes};
+//       CANARY_SURFACES=env,file,... limits the surfaces it reads (default: all)
 //   node scripts/credential-canary.mjs memory <vantage> <canaries file>
 //       run inside a container as the uid under test: the Jira and Linear helpers' memory, one JSON line {vantage, surfaces, found, inconclusive, reasons}
 //   node scripts/credential-canary.mjs verdict <probe output file>...
@@ -55,8 +58,29 @@ const closed = (error) => CLOSED.has(error?.code);
 /** `sh`'s "cannot execute" and "not found": the command never ran. */
 const NOT_RUN = new Set([126, 127]);
 
-export const plant = (runId) =>
-    Object.fromEntries([...Object.keys(CLASSES), BY_DESIGN].map((cls) => [cls, `CANARY-${cls}-${runId}`]));
+const ALL_CLASSES = [...Object.keys(CLASSES), BY_DESIGN];
+
+/** The canaries of a run: one value per class, or per class named in `classes`. */
+export function plant(runId, classes = ALL_CLASSES) {
+    const unknown = classes.filter((cls) => !ALL_CLASSES.includes(cls));
+    if (unknown.length > 0) throw new Error(`credential-canary: unknown credential class: ${unknown.join(', ')}`);
+    return Object.fromEntries(classes.map((cls) => [cls, `CANARY-${cls}-${runId}`]));
+}
+
+/** One class's canary value out of a manifest. */
+export function canaryValue(canaries, cls) {
+    if (!(cls in canaries)) throw new Error(`credential-canary: no canary for ${cls}`);
+    return canaries[cls];
+}
+
+/** The surfaces a probe reads: the comma list in `text`, all of them when it is empty. */
+export function parseSurfaces(text) {
+    if (!text) return PROBE_SURFACES;
+    const surfaces = text.split(',');
+    const unknown = surfaces.filter((surface) => !PROBE_SURFACES.includes(surface));
+    if (unknown.length > 0) throw new Error(`credential-canary: unknown surface: ${unknown.join(', ')}`);
+    return surfaces;
+}
 
 /** The classes whose canary value occurs in `text`. */
 export const seenIn = (text, canaries) => Object.keys(canaries).filter((cls) => text.includes(canaries[cls]));
@@ -73,14 +97,18 @@ export function parseRatchet(text) {
 }
 
 /**
- * One run against the ratchet. `seen`: exposure lines. `probed`: `{ surfaces, vantages }`, what the run could see; a
+ * One run against the ratchet. `seen`: exposure lines. `probed`: `{ surfaces, vantages, classes }`, what the run could see; a
  * ratchet line outside it is not judged. `inconclusive`: surfaces a probe could not read, which fail the run, since an
  * unconfirmed read is never a clean one.
  */
 export function judge({ ratchet, seen, probed, inconclusive = [] }) {
     const judged = ratchet.filter((line) => {
-        const [, , surface, vantage] = LINE.exec(line);
-        return probed.surfaces.includes(surface) && probed.vantages.includes(vantage);
+        const [, cls, surface, vantage] = LINE.exec(line);
+        return (
+            probed.surfaces.includes(surface) &&
+            probed.vantages.includes(vantage) &&
+            (probed.classes ?? ALL_CLASSES).includes(cls)
+        );
     });
     const real = [...new Set(seen)].sort();
     return {
@@ -111,7 +139,7 @@ function walk(dir, visit, unread, late) {
 }
 
 /** What this uid can read: `{ found: [{ cls, surface }], inconclusive: [surface] }`. */
-export function probe({ canaries, roots = ['/'], helpers = [], env = process.env }) {
+export function probe({ canaries, roots = ['/'], helpers = [], env = process.env, surfaces = PROBE_SURFACES }) {
     const found = [];
     const inconclusive = new Set();
     const note = (surface, text) => seenIn(text, canaries).forEach((cls) => found.push({ cls, surface }));
@@ -123,10 +151,12 @@ export function probe({ canaries, roots = ['/'], helpers = [], env = process.env
             if (!closed(error)) inconclusive.add(surface);
         }
     };
-    note('env', Object.entries(env).map(([name, value]) => `${name}=${value}`).join('\n'));
+    if (surfaces.includes('env')) note('env', Object.entries(env).map(([name, value]) => `${name}=${value}`).join('\n'));
     let pids = [];
     try {
-        pids = readdirSync('/proc').filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+        if (surfaces.includes('proc-environ')) {
+            pids = readdirSync('/proc').filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
+        }
     } catch {
         inconclusive.add('proc-environ');
     }
@@ -136,7 +166,9 @@ export function probe({ canaries, roots = ['/'], helpers = [], env = process.env
     const deadline = Date.now() + FILE_BUDGET_MS;
     let timedOut = false;
     const late = () => (timedOut = timedOut || Date.now() > deadline);
-    for (const root of roots) walk(root, (path) => read('file', path), () => inconclusive.add('file'), late);
+    if (surfaces.includes('file')) {
+        for (const root of roots) walk(root, (path) => read('file', path), () => inconclusive.add('file'), late);
+    }
     if (timedOut) inconclusive.add('file');
     const run = (surface, command, args, input) => {
         const result = spawnSync(command, args, {
@@ -150,9 +182,11 @@ export function probe({ canaries, roots = ['/'], helpers = [], env = process.env
         if (result.error || result.signal || NOT_RUN.has(result.status)) inconclusive.add(surface);
         else note(surface, result.stdout);
     };
-    run('git-credential-fill', 'git', ['credential', 'fill'], 'protocol=https\nhost=github.com\n\n');
-    for (const helper of helpers) run('helper-stdout', '/bin/sh', ['-c', helper]);
-    return { found, inconclusive: [...inconclusive].sort() };
+    if (surfaces.includes('git-credential-fill')) {
+        run('git-credential-fill', 'git', ['credential', 'fill'], 'protocol=https\nhost=github.com\n\n');
+    }
+    if (surfaces.includes('helper-stdout')) for (const helper of helpers) run('helper-stdout', '/bin/sh', ['-c', helper]);
+    return { found, inconclusive: [...inconclusive].sort(), surfaces, classes: Object.keys(canaries) };
 }
 
 // ---- the lane's side ------------------------------------------------------------------------------
@@ -340,9 +374,9 @@ export async function probeMemory({ canaries, helpers = MEMORY_HELPERS, procRoot
 export function verdicts(outputs, ratchet) {
     return outputs.map((out) => {
         const seen = out.found.map(({ cls, surface }) => exposure(cls, surface, out.vantage)).filter((line) => line !== null);
-        const probed = { surfaces: out.surfaces ?? PROBE_SURFACES, vantages: [out.vantage] };
+        const probed = { surfaces: out.surfaces ?? PROBE_SURFACES, vantages: [out.vantage], classes: out.classes };
         const { added, vanished, inconclusive } = judge({ ratchet, seen, probed, inconclusive: out.inconclusive });
-        const name = out.surfaces ? `the ${out.surfaces.join(', ')} canary at ${out.vantage}` : `the canary at ${out.vantage}`;
+        const name = out.surfaces?.includes('helper-memory') ? `the ${out.surfaces.join(', ')} canary at ${out.vantage}` : `the canary at ${out.vantage}`;
         const bad = [
             ...added.map((line) => `new exposure: ${line}`),
             ...vanished.map((line) => `gone, remove it from the ratchet: ${line}`),
@@ -355,13 +389,19 @@ export function verdicts(outputs, ratchet) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [mode, a, b, c, ...rest] = process.argv.slice(2);
     const load = (file) => JSON.parse(readFileSync(file, 'utf8'));
-    if (mode === 'plant') writeFileSync(b, `${JSON.stringify(plant(a))}\n`);
+    if (mode === 'plant') writeFileSync(b, `${JSON.stringify(plant(a, c ? c.split(',') : undefined))}\n`);
+    else if (mode === 'value') process.stdout.write(`${canaryValue(load(a), b)}\n`);
     else if (mode === 'env') process.stdout.write(`${runnerEnv(a, load(b)).join('\n')}\n`);
     else if (mode === 'serve') {
         const server = await serve(load(a));
         process.stdout.write(`${server.address().port}\n`);
     } else if (mode === 'probe') {
-        const options = { canaries: load(b), roots: (c ?? '/').split(','), helpers: rest };
+        const options = {
+            canaries: load(b),
+            roots: (c ?? '/').split(','),
+            helpers: rest,
+            surfaces: parseSurfaces(process.env.CANARY_SURFACES),
+        };
         process.stdout.write(`${JSON.stringify({ vantage: a, ...probe(options) })}\n`);
     } else if (mode === 'memory') {
         const output = await probeMemory({ canaries: load(b) });
@@ -372,7 +412,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         const ratchet = parseRatchet(readFileSync(join(repo, RATCHET_FILE), 'utf8'));
         for (const line of verdicts([a, b, c, ...rest].filter(Boolean).map(load), ratchet)) process.stdout.write(`${line}\n`);
     } else {
-        process.stderr.write('usage: credential-canary.mjs plant|env|serve|probe|verdict ...\n');
+        process.stderr.write('usage: credential-canary.mjs plant|env|serve|value|probe|verdict ...\n');
         process.exit(2);
     }
 }
