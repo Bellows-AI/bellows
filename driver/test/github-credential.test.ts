@@ -328,6 +328,18 @@ describe('the gh wrapper and the helper in both images', () => {
         }
     });
 
+    it('both images install the relay beside the wrapper', () => {
+        for (const dir of IMAGES) {
+            const dockerfile = read(`${dir}/Dockerfile`);
+            expect(
+                dockerfile.match(/^COPY --from=common gh-relay\.cjs \/usr\/local\/bin\/gh-relay\.cjs$/gm),
+                dir
+            ).toHaveLength(1);
+            expect(dockerfile).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/gh-relay\.cjs/);
+        }
+        expect(read('driver/test/tool-broker.test.ts')).toContain("'docker/executor-common/gh-relay.cjs'");
+    });
+
     it.each(IMAGES)('%s installs the real gh in libexec and the wrapper as /usr/local/bin/gh', (dir) => {
         const dockerfile = read(`${dir}/Dockerfile`);
         expect(dockerfile).toMatch(/mv "[^"]*\/bin\/gh" \/usr\/local\/libexec\/gh/);
