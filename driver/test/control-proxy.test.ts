@@ -100,6 +100,7 @@ describe('the run-control proxy', () => {
         ['POST', '/review', '{"key":"security-1","profile":"security"}'],
         ['GET', '/review/security-1', undefined],
         ['GET', '/attempt', undefined],
+        ['GET', '/gateway', undefined],
         ['POST', '/connection', '{"provider":"jira"}'],
         ['GET', '/tools', undefined],
         ['POST', '/tools/call', '{"tool":"gate:verify","input":{"filter":"a-test"}}'],
@@ -155,6 +156,21 @@ describe('the run-control proxy', () => {
         const socket = await startProxy(relay);
         expect((await call(socket, method, path, '{}')).status).toBe(404);
         expect(seen).toEqual([]);
+    });
+
+    it('allows GET /gateway and no other gateway shape', async () => {
+        const { relay, seen } = await board();
+        const socket = await startProxy(relay);
+        expect((await call(socket, 'GET', '/gateway')).status).toBe(201);
+        expect(seen).toHaveLength(1);
+        for (const [method, path] of [
+            ['GET', '/gateway?x=1'],
+            ['GET', '/gateway/'],
+            ['POST', '/gateway'],
+        ] as const) {
+            expect((await call(socket, method, path, '{}')).status).toBe(404);
+        }
+        expect(seen).toHaveLength(1);
     });
 
     it('answers a relay that is missing, or refuses connections, with 502', async () => {
