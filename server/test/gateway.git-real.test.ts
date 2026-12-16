@@ -124,4 +124,22 @@ describe('gateway git route with a stock git client', () => {
         },
         GIT_TEST_TIMEOUT_MS
     );
+
+    it(
+        'refuses a branch delete and a tag push from a stock git client',
+        async () => {
+            const dir = await clone('clone-3');
+            await commitIn(dir, 'c.txt');
+            await git(['push', '--force', 'origin', 'HEAD:refs/heads/factory/abc'], dir);
+            await expect(git(['push', 'origin', ':refs/heads/factory/abc'], dir)).rejects.toMatchObject({
+                stderr: expect.stringMatching(/403/),
+            });
+            await expect(git(['push', 'origin', 'HEAD:refs/tags/v1'], dir)).rejects.toMatchObject({
+                stderr: expect.stringMatching(/403/),
+            });
+            await git(['-C', bare, 'rev-parse', 'refs/heads/factory/abc'], root);
+            expect((await git(['-C', bare, 'tag', '--list'], root)).stdout.trim()).toBe('');
+        },
+        GIT_TEST_TIMEOUT_MS
+    );
 });

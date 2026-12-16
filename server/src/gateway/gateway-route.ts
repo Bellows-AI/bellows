@@ -1,3 +1,4 @@
+import type { Transform } from 'node:stream';
 import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { GatewayAttempt } from '../db/attempt-of-gateway-token.js';
@@ -29,6 +30,13 @@ export interface GatewayRequest {
 export interface GatewayUpstream {
     url: URL;
     headers: Record<string, string>;
+    guardBody?: () => BodyGuard;
+}
+
+/** A check on the request body that can refuse before the upstream is called: the pipeline pipes the body through `stream` and, when the call fails, answers `refusal()` if it is set. */
+export interface BodyGuard {
+    stream: Transform;
+    refusal(): GatewayRefusal | null;
 }
 
 /** A route's own refusal (no connection for this task, a path outside its allowlist). */

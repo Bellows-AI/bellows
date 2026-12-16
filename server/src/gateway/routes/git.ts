@@ -1,4 +1,5 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
+import { pushGuard } from '../git-pkt.js';
 import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
 
 const HTTP_NOT_FOUND = 404;
@@ -64,6 +65,13 @@ export const gitRoute: GatewayRoute = {
                 'This task may use git for its own repository only.'
             );
         }
+        const pushing = call.service === 'git-receive-pack';
+        if (pushing && attempt.review) {
+            return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, 'A review may fetch but not push.');
+        }
+        if (pushing && call.endpoint === 'git-receive-pack' && request.headers['content-encoding']) {
+            return refuse(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'A push body must not be compressed.');
+        }
         const noGithub = refuse(
             HTTP_CONFLICT,
             ERROR_CODES.GITHUB_UNAVAILABLE,
@@ -78,6 +86,10 @@ export const gitRoute: GatewayRoute = {
         });
         if (!url) return refuse(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'The git path is not allowed.');
         const basic = Buffer.from(`x-access-token:${minted.token}`).toString('base64');
-        return { url, headers: { authorization: `Basic ${basic}` } };
+        return {
+            url,
+            headers: { authorization: `Basic ${basic}` },
+            ...(call.endpoint === 'git-receive-pack' ? { guardBody: pushGuard } : {}),
+        };
     },
 };
