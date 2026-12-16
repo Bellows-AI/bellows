@@ -38,6 +38,26 @@ describe('gateway config', () => {
         );
     });
 
+    it('reads the deployment mode, the subscription org list and the platform model credentials', () => {
+        const defaults = resolveGatewayConfig({ DATABASE_URL });
+        expect(defaults.deploymentMode).toBe('self-hosted');
+        expect(defaults.cloudSubscriptionOrgIds).toEqual(new Set());
+        expect(defaults.platformCredentials).toEqual({});
+        const cloud = resolveGatewayConfig({
+            DATABASE_URL,
+            DEPLOYMENT_MODE: 'cloud',
+            CLOUD_SUBSCRIPTION_ORG_IDS: 'org-a, org-b',
+            ANTHROPIC_API_KEY: 'k',
+            CLAUDE_CODE_OAUTH_TOKEN: '',
+        });
+        expect(cloud.deploymentMode).toBe('cloud');
+        expect(cloud.cloudSubscriptionOrgIds).toEqual(new Set(['org-a', 'org-b']));
+        expect(cloud.platformCredentials).toEqual({ ANTHROPIC_API_KEY: 'k' });
+        expect(() => resolveGatewayConfig({ DATABASE_URL, DEPLOYMENT_MODE: 'moon' })).toThrow(
+            'DEPLOYMENT_MODE must be "self-hosted" or "cloud", got "moon"'
+        );
+    });
+
     it('names the OTel service bellows-gateway unless the environment names one', () => {
         expect(gatewayOtelEnv({}).OTEL_SERVICE_NAME).toBe('bellows-gateway');
         expect(gatewayOtelEnv({ OTEL_SERVICE_NAME: 'custom' }).OTEL_SERVICE_NAME).toBe('custom');

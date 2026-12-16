@@ -45,7 +45,7 @@ export async function startGateway({
     const app = await buildGatewayApp({
         routes,
         attemptOfGatewayToken: createAttemptOfGatewayToken(crossOrg),
-        routeDeps: { sql, secrets, log },
+        routeDeps: { sql, secrets, log, config },
         ready: schema.ready,
         relay: {
             headersTimeoutMs: config.upstreamHeadersTimeoutMs,

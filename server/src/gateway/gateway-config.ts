@@ -1,4 +1,5 @@
-import { int, loadDatabaseRequestUrl } from '../config.js';
+import type { DeploymentMode } from '@factory-ai/core/contract';
+import { int, loadCloudSubscriptionOrgIds, loadDatabaseRequestUrl, loadDeploymentMode } from '../config.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -7,6 +8,8 @@ const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_DB_POOL_MAX = 10;
 const DEFAULT_HEADERS_TIMEOUT_MS = 60_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+
+export const PLATFORM_MODEL_CREDENTIAL_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] as const;
 
 export interface GatewayConfig {
     readonly port: number;
@@ -17,6 +20,9 @@ export interface GatewayConfig {
     readonly dbStatementTimeoutMs: number;
     readonly upstreamHeadersTimeoutMs: number;
     readonly upstreamIdleTimeoutMs: number;
+    readonly deploymentMode: DeploymentMode;
+    readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
+    readonly platformCredentials: Readonly<Record<string, string>>;
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -25,6 +31,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
     if (!databaseUrl) {
         throw new Error('DATABASE_URL is required: the gateway resolves tokens and secrets from the board database.');
     }
+    const deploymentMode = loadDeploymentMode(env.DEPLOYMENT_MODE);
     return {
         port: int(env.PORT, DEFAULT_PORT, 'PORT'),
         host: env.HOST ?? DEFAULT_HOST,
@@ -41,6 +48,11 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
             env.GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS,
             DEFAULT_IDLE_TIMEOUT_MS,
             'GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS'
+        ),
+        deploymentMode,
+        cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),
+        platformCredentials: Object.fromEntries(
+            PLATFORM_MODEL_CREDENTIAL_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))
         ),
     };
 }
