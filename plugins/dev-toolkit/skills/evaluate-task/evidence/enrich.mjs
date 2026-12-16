@@ -4,8 +4,9 @@
 //   node enrich.mjs <investigate.json>   prints the same JSON with an `enrichment` block
 //
 // `enrichment` is what extract.mjs reads: `pr` ({state, mergedAt, closedAt, mergedBy, reviewComments[]}) and
-// `commits` ([{sha, at}]). Only counts, times and `human`/`automation` are kept: no login, name,
-// body, email or avatar is ever written. Without a publication the block is `{}`.
+// `commits` ([{sha, at}]). Counts, times, `human`/`automation`, and a review comment's text (capped,
+// email addresses masked) and file path are kept: no login, name, email or avatar is ever written.
+// Without a publication the block is `{}`.
 // A failing, empty or malformed `gh` answer is inconclusive: exit 1 with the reason, print nothing,
 // never a guessed state. The only network access is the injectable `gh` runner.
 // Exit: 0 printed, 1 inconclusive answer, 2 usage or unreadable input.
@@ -19,6 +20,8 @@ const VIEW_FIELDS = 'state,mergedAt,closedAt,mergedBy,commits,reviews';
 const PR_URL_PATTERN = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#].*)?$/;
 const USAGE = 'usage: enrich.mjs <investigate.json>\n';
 const GH_MAX_BUFFER = 64 * 1024 * 1024;
+const COMMENT_TEXT_LIMIT = 4000;
+const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null);
 
@@ -66,6 +69,8 @@ const iso = (value, what) => {
     if (Number.isNaN(t)) throw new Error(`${what} has no usable time`);
     return new Date(t).toISOString();
 };
+/** A review comment's words, for the review-finding lane: capped, email addresses masked. */
+const commentText = (body) => text(body)?.replace(EMAIL_PATTERN, '<email>').slice(0, COMMENT_TEXT_LIMIT) ?? null;
 const byTime = (a, b) => a.at.localeCompare(b.at) || String(a.sha ?? '').localeCompare(String(b.sha ?? ''));
 
 const readJson = (raw, what) => {
@@ -115,7 +120,7 @@ const readPr = (view) => {
     // A submitted review that says something is a review comment; an empty approval is not.
     const reviews = (Array.isArray(view.reviews) ? view.reviews : [])
         .filter((r) => text(r?.body) && text(r?.submittedAt))
-        .map((r) => ({ at: iso(r.submittedAt, 'a review'), actor: actorOf(r.author) }));
+        .map((r) => ({ at: iso(r.submittedAt, 'a review'), actor: actorOf(r.author), text: commentText(r.body), path: null }));
     return { state, mergedAt, closedAt, mergedBy, commits, reviews };
 };
 
@@ -128,7 +133,12 @@ const readLineComments = (raw) => {
         throw new Error(`gh api comments did not answer JSON (${e.message})`);
     }
     if (pages.length === 0 || !pages.every(Array.isArray)) throw new Error('gh api comments did not answer a list');
-    return pages.flat().map((c) => ({ at: iso(c?.created_at, 'a review comment'), actor: actorOf(c?.user) }));
+    return pages.flat().map((c) => ({
+        at: iso(c?.created_at, 'a review comment'),
+        actor: actorOf(c?.user),
+        text: commentText(c?.body),
+        path: text(c?.path),
+    }));
 };
 
 /** The input with its `enrichment` replaced by what GitHub says; `run(args)` is the injectable `gh`. */

@@ -1,0 +1,130 @@
+{
+    "version": 1,
+    "description": "What a review finding is about. Each finding a reviewer raised gets one class, a severity and what the author did with it; the counts over many tasks show which mistakes recur and need a fix upstream (the agent's instructions, a skill, a lint rule, a test helper).",
+    "classes": [
+        {
+            "code": "spec_gap",
+            "definition": "The change misses, misreads or contradicts a requirement of the issue or spec.",
+            "rule": "Pick it when the finding cites what the task asked for. A wrong result on a path the spec did not mention is logic_error.",
+            "address": "planning: the plan step or spec check that should have caught the requirement"
+        },
+        {
+            "code": "logic_error",
+            "definition": "Wrong behaviour on the change's own path: a condition, a value, an order, an off-by-one, a wrong field.",
+            "rule": "Pick it for a concrete input that gives a wrong result and no more specific class fits.",
+            "address": "the agent's test-first step: a failing test for the input the reviewer named"
+        },
+        {
+            "code": "unconfirmed_read",
+            "definition": "A failed, timed-out, empty, null or malformed read is treated as a negative answer: something is deleted, ended or reported gone on it.",
+            "rule": "Pick it whenever the defect is acting on an inconclusive read, even if error handling is also involved.",
+            "address": "the read-fault rule and its lint/tests; name the read primitive that should have been used"
+        },
+        {
+            "code": "error_handling",
+            "definition": "An error is swallowed, mapped to the wrong status or code, or a failure path is missing or wrong.",
+            "rule": "Pick it for failure paths that are not an unconfirmed read.",
+            "address": "shared error helpers and the agent's checklist for failure paths"
+        },
+        {
+            "code": "concurrency",
+            "definition": "A race, a lock-order or lease/claim fencing defect, a non-idempotent retry, a double write.",
+            "rule": "Pick it when two actors or two attempts interleave to break the change.",
+            "address": "a concurrency test harness or a fencing helper the change should have used"
+        },
+        {
+            "code": "recovery",
+            "definition": "Loss of a node, pod, runner, driver or service is not recovered: state is swept, a task ends dead, a session restarts instead of resuming.",
+            "rule": "Pick it when the finding is about surviving infrastructure loss.",
+            "address": "the recovery rule and the supervisor/fake-driver integration tests"
+        },
+        {
+            "code": "executor_parity",
+            "definition": "A behaviour built for one platform, runtime or executor is missing or different on another the project supports.",
+            "rule": "Pick it when the finding names a platform or executor the change did not cover.",
+            "address": "the parity rule and a test that runs every supported platform"
+        },
+        {
+            "code": "security",
+            "definition": "A secret, token or credential leaks or is over-granted; auth, tenancy or row-level security is bypassed; input reaches a shell, query or path unchecked.",
+            "rule": "Pick it whenever the worst outcome is exposure or escalation.",
+            "address": "the security doc and a guard test or lint rule"
+        },
+        {
+            "code": "test_gap",
+            "definition": "A behaviour the change adds or alters has no test, or the test does not pin it (asserts too little, mocks the thing under test, can pass on the old code).",
+            "rule": "Pick it when the defect is in the tests, not the code.",
+            "address": "the test-first step: the test must fail before the fix"
+        },
+        {
+            "code": "test_isolation",
+            "definition": "A test shares state with another, hardcodes database ids, depends on order or time, or cleans up what it should not.",
+            "rule": "Pick it for test hygiene, not missing coverage.",
+            "address": "test helpers and the isolation rules"
+        },
+        {
+            "code": "docs_drift",
+            "definition": "Docs, user docs, skill text or comments are not updated with the change, or say something the code no longer does.",
+            "rule": "Pick it when the fix is a text change outside the code.",
+            "address": "the docs step of the agent's checklist and the doc-pinning tests"
+        },
+        {
+            "code": "convention",
+            "definition": "A repository rule is broken that no class above covers: a compatibility shim, a cross-package import, an inline container script, a lint rule.",
+            "rule": "Pick it when the finding cites a written repository rule.",
+            "address": "a lint rule or Grit plugin that enforces it"
+        },
+        {
+            "code": "duplication",
+            "definition": "Code is copied where a shared helper exists or should exist.",
+            "rule": "Pick it when the fix is to reuse or extract.",
+            "address": "point the agent at the shared helper"
+        },
+        {
+            "code": "scope",
+            "definition": "The change does something nobody asked for, or touches files outside what the task owned.",
+            "rule": "Pick it when the fix is to remove or revert part of the change.",
+            "address": "the surgical-change rule in the agent's instructions"
+        },
+        {
+            "code": "performance",
+            "definition": "A quadratic loop, an unbounded read, a query per row, a blocking call on a hot path.",
+            "rule": "Pick it when the defect is cost or latency, not a wrong result.",
+            "address": "a benchmark or a bound the change should respect"
+        },
+        {
+            "code": "style",
+            "definition": "Naming, readability, comments, formatting: nothing breaks.",
+            "rule": "Pick it only when the finding names no failure at all.",
+            "address": "the formatter or nothing"
+        },
+        {
+            "code": "unknown",
+            "definition": "The finding's words do not say what is wrong well enough to class it.",
+            "rule": "Pick it when no other class fits with confidence of at least 0.4.",
+            "address": "none"
+        }
+    ],
+    "severity": {
+        "values": [
+            { "value": "blocker", "definition": "The reviewer marked it a blocker or the author treated it as one (fixed before shipping)." },
+            { "value": "nit", "definition": "The reviewer marked it a nitpick, suggestion or follow-up." },
+            { "value": "unknown", "definition": "Neither the reviewer nor what followed says." }
+        ]
+    },
+    "outcome": {
+        "values": [
+            { "value": "fixed", "definition": "The author changed the code for it: a later commit, edit or round says so." },
+            { "value": "rejected", "definition": "The author answered that the finding is wrong, with a reason." },
+            { "value": "deferred", "definition": "Left for a follow-up issue or declined as out of scope." },
+            { "value": "unknown", "definition": "The transcripts and evidence given say nothing about what followed." }
+        ]
+    },
+    "confidence": {
+        "scale": [
+            { "value": 0.9, "meaning": "the finding's words name the class directly" },
+            { "value": 0.7, "meaning": "the class is the clear reading of the words and the file" },
+            { "value": 0.5, "meaning": "two classes fit; this one fits better" }
+        ]
+    }
+}

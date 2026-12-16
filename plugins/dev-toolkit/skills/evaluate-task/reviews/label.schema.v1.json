@@ -1,0 +1,54 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Review-finding labels v1",
+    "description": "The judge's split of one task's review rounds (collect.mjs output) into classed findings.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schemaVersion", "task", "clean", "findings"],
+    "properties": {
+        "schemaVersion": { "const": 1 },
+        "task": { "type": "string", "minLength": 1 },
+        "clean": {
+            "description": "Rounds with words that raise no finding (\"No blockers.\" with no nitpicks, a clean verdict).",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^round:\\d+$" }
+        },
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["round", "summary", "class", "severity", "outcome", "confidence"],
+                "properties": {
+                    "round": { "type": "string", "pattern": "^round:\\d+$" },
+                    "summary": { "type": "string", "minLength": 1, "maxLength": 240 },
+                    "path": { "type": "string" },
+                    "class": {
+                        "enum": [
+                            "spec_gap",
+                            "logic_error",
+                            "unconfirmed_read",
+                            "error_handling",
+                            "concurrency",
+                            "recovery",
+                            "executor_parity",
+                            "security",
+                            "test_gap",
+                            "test_isolation",
+                            "docs_drift",
+                            "convention",
+                            "duplication",
+                            "scope",
+                            "performance",
+                            "style",
+                            "unknown"
+                        ]
+                    },
+                    "severity": { "enum": ["blocker", "nit", "unknown"] },
+                    "outcome": { "enum": ["fixed", "rejected", "deferred", "unknown"] },
+                    "confidence": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+                }
+            }
+        }
+    }
+}

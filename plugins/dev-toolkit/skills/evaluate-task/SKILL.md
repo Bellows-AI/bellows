@@ -1,6 +1,6 @@
 ---
 name: evaluate-task
-description: Score one finished coding task against a fixed rubric — did it deliver, how many times a person had to come back to it (follow-ups, failed runs, answered questions) and how long it worked — and print a scorecard whose every penalty names its evidence. Takes a Bellows task (id or URL), a local agent session, or a pull request. Read-only, stores nothing. Use for "/dt:evaluate-task", "evaluate this task", "score this task", "how well did this task go", "score this session" or "rate this pull request".
+description: Score one finished coding task against a fixed rubric — did it deliver, how many times a person had to come back to it (follow-ups, failed runs, answered questions) and how long it worked — and print a scorecard whose every penalty names its evidence. Takes a Bellows task (id or URL), a local agent session, or a pull request. Across many tasks, also classes what review rounds (Codex, reviewer agents, named reviewers, GitHub comments) keep finding. Read-only, stores nothing. Use for "/dt:evaluate-task", "review patterns", "what do reviews keep finding", "evaluate this task", "score this task", "how well did this task go", "score this session" or "rate this pull request".
 metadata:
   requires-tools: jq
 ---
@@ -150,3 +150,13 @@ Flags: planning <external | in-task | none>, infra-loss <n>
 Observed: <one item per observation the record has, or none>
 Unmeasured: <each unmeasured count and the read that failed, or omit the line>
 ```
+
+## 5. Review findings across tasks
+
+When asked what reviews keep finding ("review patterns", "what do reviewers flag", or from a
+recap), follow `${CLAUDE_PLUGIN_ROOT}/skills/evaluate-task/reviews/README.md` over every task in
+scope: `collect.mjs` per task (Codex rounds, `reviewer` subagents, named reviewers, GitHub
+comments), one judge per batch of tasks with the brief in that README, then `aggregate.mjs`. Report
+each pattern with its task count, blockers, where the taxonomy says to address it and its examples;
+then the reviewer noise per source and every `unmeasured` source. A single task's scorecard (section
+4) does not change.
