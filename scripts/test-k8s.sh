@@ -360,7 +360,8 @@ for needle in "name: $RELEASE-factory-gateway" "- name: gateway" "args: ['node',
     'automountServiceAccountToken: false' "serviceAccountName: $RELEASE-factory-gateway" 'app.kubernetes.io/component: gateway'; do
     grep -qF -- "$needle" <<<"$gateway_doc" || { gateway_ready=0; echo "missing from the gateway Deployment: $needle"; }
 done
-grep -A1 -F -- 'name: DB_POOL_MAX' <<<"$gateway_doc" | grep -qF 'value: "10"' || { gateway_ready=0; echo 'DB_POOL_MAX is not 10'; }
+gateway_pool="$(grep -A1 -F -- 'name: DB_POOL_MAX' <<<"$gateway_doc")"
+grep -qF 'value: "10"' <<<"$gateway_pool" || { gateway_ready=0; echo 'DB_POOL_MAX is not 10'; }
 grep -qF 'type: ClusterIP' <<<"$gateway_svc" && grep -qF 'port: 8081' <<<"$gateway_svc" &&
     grep -qF 'app.kubernetes.io/component: gateway' <<<"$gateway_svc" || { gateway_ready=0; echo 'the gateway Service is wrong'; }
 [ "$gateway_ready" = 1 ] && ok 'the gateway Deployment and Service render' || bad 'the gateway Deployment and Service render' 'see the lines above'
@@ -393,8 +394,8 @@ expect_not_contains 'the gateway NetworkPolicy is not rendered without isolation
     "$(render --set isolation.networkPolicy=false)" 'gateway-networkpolicy.yaml'
 gw_runner_np="$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' "$work/rendered.yaml")"
 expect_contains 'the runner NetworkPolicy allows the gateway pods on their port' "$gw_runner_np" 'app.kubernetes.io/component: gateway'
-expect_contains 'the runner NetworkPolicy allows the gateway pods on their port (port)' \
-    "$(awk '/component: gateway/ { on = 1 } on' <<<"$gw_runner_np" | head -8)" 'port: 8081'
+gw_runner_rule="$(awk '/component: gateway/ { on = 1; n = 0 } on && n++ < 8' <<<"$gw_runner_np")"
+expect_contains 'the runner NetworkPolicy allows the gateway pods on their port (port)' "$gw_runner_rule" 'port: 8081'
 expect_contains 'the driver learns the gateway by its service name' \
     "$(awk '/^# Source: factory\/templates\/driver-deployment.yaml/,/^---/' "$work/rendered.yaml")" "value: http://$RELEASE-factory-gateway:8081"
 expect_contains 'the driver learns the gateway by its service name (port 9000)' \
