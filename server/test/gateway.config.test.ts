@@ -1,3 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Sql } from 'postgres';
 import { describe, expect, it } from 'vitest';
 import { gatewayOtelEnv, resolveGatewayConfig } from '../src/gateway/gateway-config.js';
@@ -5,6 +9,10 @@ import { awaitSchema } from '../src/gateway/gateway-ready.js';
 
 const DATABASE_URL = 'postgres://u:p@127.0.0.1:5432/db';
 const SLOW_MS = 20;
+const PEM = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+    type: 'pkcs8',
+    format: 'pem',
+}) as string;
 
 /** A tagged-template stub that rejects `failures` times, then resolves; `calls()` counts every probe. */
 const probeStub = (failures: number) => {
@@ -80,5 +88,42 @@ describe('gateway config', () => {
         await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
         waiting.stop();
         expect(await outcome).toBe('the gateway stopped before the schema landed');
+    });
+
+    it('reads the GitHub App settings and the git base', () => {
+        const configured = resolveGatewayConfig({
+            DATABASE_URL,
+            GITHUB_APP_ID: 'Iv23liEXAMPLE',
+            GITHUB_APP_PRIVATE_KEY: PEM,
+            GATEWAY_GIT_BASE_URL: 'http://127.0.0.1:9/',
+        });
+        expect(configured.github?.mode).toBe('app');
+        expect(configured.github?.appId).toBe('Iv23liEXAMPLE');
+        expect(configured.gitBaseUrl).toBe('http://127.0.0.1:9');
+        const bare = resolveGatewayConfig({ DATABASE_URL });
+        expect(bare.github).toBeNull();
+        expect(bare.gitBaseUrl).toBe('https://github.com');
+        expect(() => resolveGatewayConfig({ DATABASE_URL, GITHUB_APP_ID: 'Iv23liEXAMPLE' })).toThrow(
+            /GITHUB_APP_PRIVATE_KEY is not set/
+        );
+    });
+
+    it('reads the private key from a file and refuses an unreadable one', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'gateway-config-'));
+        const file = join(dir, 'app.pem');
+        writeFileSync(file, `${PEM}\n`);
+        const read = resolveGatewayConfig({
+            DATABASE_URL,
+            GITHUB_APP_ID: 'Iv23liEXAMPLE',
+            GITHUB_APP_PRIVATE_KEY_FILE: file,
+        });
+        expect(read.github?.privateKeyPem).toBe(PEM.trim());
+        expect(() =>
+            resolveGatewayConfig({
+                DATABASE_URL,
+                GITHUB_APP_ID: 'Iv23liEXAMPLE',
+                GITHUB_APP_PRIVATE_KEY_FILE: join(dir, 'missing.pem'),
+            })
+        ).toThrow(/could not be read/);
     });
 });

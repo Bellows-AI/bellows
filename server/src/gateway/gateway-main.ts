@@ -1,5 +1,5 @@
 import { boardPool, crossOrgPool } from '../db/pool.js';
-import { REQUEST_ROLE } from '../db/org-sql.js';
+import { orgSql, REQUEST_ROLE } from '../db/org-sql.js';
 import { createAttemptOfGatewayToken } from '../db/attempt-of-gateway-token.js';
 import { logger, root } from '../log.js';
 import { createSecretStore, loadSecretBackend } from '../secrets/secret-backend.js';
@@ -8,6 +8,7 @@ import { buildGatewayApp } from './gateway-app.js';
 import { resolveGatewayConfig } from './gateway-config.js';
 import { awaitSchema } from './gateway-ready.js';
 import type { GatewayRoute } from './gateway-route.js';
+import { createGatewayGithubMint, installationIdOf } from './github-mint.js';
 
 const log = logger('gateway');
 
@@ -45,7 +46,28 @@ export async function startGateway({
     const app = await buildGatewayApp({
         routes,
         attemptOfGatewayToken: createAttemptOfGatewayToken(crossOrg),
-        routeDeps: { sql, secrets, log, config },
+        routeDeps: {
+            sql,
+            secrets,
+            log,
+            config,
+            ...(config.github
+                ? {
+                      github: {
+                          gitBaseUrl: config.gitBaseUrl,
+                          mint: createGatewayGithubMint({
+                              github: config.github,
+                              installationOf: async (orgId) => {
+                                  const rows = await orgSql(sql, orgId)<{ installation_id: string | null }[]>`
+                                      select installation_id::text as installation_id from organization where id = ${orgId}
+                                  `;
+                                  return installationIdOf(rows);
+                              },
+                          }),
+                      },
+                  }
+                : {}),
+        },
         ready: schema.ready,
         relay: {
             headersTimeoutMs: config.upstreamHeadersTimeoutMs,

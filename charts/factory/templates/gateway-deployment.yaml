@@ -80,6 +80,8 @@ spec:
                                 key: database-request-url
                                 optional: true
                       {{- include "factory.secretStoreEnv" . | nindent 22 }}
+                      # The GitHub App the git route mints installation tokens with (same settings as the dashboard).
+                      {{- include "factory.githubAppEnv" . | nindent 22 }}
                   {{- with .Values.gateway.resources }}
                   resources:
                       {{- toYaml . | nindent 22 }}

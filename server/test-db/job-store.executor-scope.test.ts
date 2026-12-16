@@ -10,7 +10,8 @@ import { useTestDb } from './harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { testConnection } from './fixtures-provider-connections.js';
 import { expireLease, mustCreate } from './fixtures-jobs.js';
-import { testSecretDeps } from './env-secrets-harness.js';
+import { resolvedForClaim } from './gateway-resolution.js';
+import { testSecretDeps, testSecretStore } from './env-secrets-harness.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -563,8 +564,35 @@ describe.skipIf(!enabled)('Claude Code on an OpenRouter connection alone', () =>
             jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user', agentModel: 'm' })
         );
         const opencode = await jobs.claim('w1', LEASE_SECONDS);
-        expect(opencode?.env?.OPENROUTER_API_KEY).toBe(OPENROUTER_KEY);
+        expect(opencode?.env?.OPENROUTER_API_KEY).toBe('');
+        expect(JSON.stringify(opencode?.env)).not.toContain(OPENROUTER_KEY);
         for (const name of Object.keys(WIRED)) expect(opencode?.env).not.toHaveProperty(name);
+
+        const anthropic = await testConnection(sql, ORG, { key: 'sk-ant-connection' });
+        await executors.replace(ALICE, [
+            { providerConnectionId: anthropic, name: 'main', type: 'claude-code', config: {} },
+        ]);
+        await mustCreate(
+            jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user', agentModel: 'm' })
+        );
+        const keyed = await jobs.claim('w2', LEASE_SECONDS);
+        expect(keyed?.env?.ANTHROPIC_API_KEY).toBe('sk-ant-connection');
+        expect(keyed?.env?.ANTHROPIC_AUTH_TOKEN).toBe('');
+        expect(keyed?.env?.ANTHROPIC_BASE_URL).toBe('');
+    });
+
+    it('an OpenRouter connection key reaches an OpenCode resolution, as the gateway resolves it', async () => {
+        const { executors, jobs } = withEnv();
+        await executors.replace(ALICE, [
+            { providerConnectionId: await openRouter(), name: 'main', type: 'opencode', config: {} },
+        ]);
+        await mustCreate(
+            jobs.create('echo hi', ALICE, { repo: null, executor: 'main', executorScope: 'user', agentModel: 'm' })
+        );
+        const opencode = await jobs.claim('w1', LEASE_SECONDS);
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, opencode)).claimEnv;
+        expect(resolved?.OPENROUTER_API_KEY).toBe(OPENROUTER_KEY);
+        for (const name of Object.keys(WIRED)) expect(resolved).not.toHaveProperty(name);
 
         const anthropic = await testConnection(sql, ORG, { key: 'sk-ant-connection' });
         await executors.replace(ALICE, [
