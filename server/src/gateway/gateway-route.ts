@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { GatewayAttempt } from '../db/attempt-of-gateway-token.js';
 import type { SecretStore } from '../secrets/secret-store.js';
+import type { GatewayIntegrations } from './gateway-integrations.js';
 import type { GatewayGithub } from './github-mint.js';
 import type { GatewayConfig } from './gateway-config.js';
 
@@ -46,6 +47,8 @@ export interface GatewayRefusal {
     status: number;
     code: string;
     message: string;
+    /** Machine-readable fields merged into the refusal body. */
+    details?: Record<string, unknown>;
 }
 
 /** What a route may use to resolve a credential. `sql` is the request-role pool: read through `orgSql(sql, attempt.orgId)`. */
@@ -56,6 +59,8 @@ export interface GatewayRouteDeps {
     /** Present when the gateway holds a GitHub App; the git route answers 409 without it. */
     github?: GatewayGithub;
     config: GatewayConfig;
+    /** The credential resolver and provider API bases of the outbound OAuth routes. */
+    integrations: GatewayIntegrations;
 }
 
 /**

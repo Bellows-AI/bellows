@@ -4,7 +4,7 @@ import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import type { ResolvedClaimExecutor } from '../src/db/jobs/job-store-claim-executor.js';
 import { resolveAttemptExecutor } from '../src/gateway/model-credential.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { GATEWAY_TEST_CONFIG } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
 
 /** What the gateway resolves for a claimed task's attempt: the claim's own resolution, keys included. */
 export async function resolvedForClaim(
@@ -30,7 +30,13 @@ export async function resolvedForClaim(
         review: false,
     };
     return resolveAttemptExecutor(
-        { sql, secrets, log: pino({ level: 'silent' }), config: GATEWAY_TEST_CONFIG },
+        {
+            sql,
+            secrets,
+            log: pino({ level: 'silent' }),
+            config: GATEWAY_TEST_CONFIG,
+            integrations: GATEWAY_TEST_INTEGRATIONS,
+        },
         attempt
     );
 }

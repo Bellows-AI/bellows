@@ -5,7 +5,7 @@ import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startGateway } from '../src/gateway/gateway-main.js';
 import { startUpstream, testRoute } from '../test/helpers-gateway.js';
-import { testOrg } from './fixtures-accounts.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
@@ -41,12 +41,15 @@ const freePort = (): Promise<number> =>
 
 const key = () => randomBytes(32).toString('base64');
 
-/** Writes a job row in the state the case needs, straight SQL. */
+/** Writes a job row in the state the case needs, straight SQL, run by a member of the org. */
 const craft = async (shape: { status?: 'queued' | 'running' } = {}): Promise<string> => {
     const id = randomUUID();
+    const login = `gw-${randomUUID()}`;
+    const userId = await account(db.sql, randomGithubId(), login);
+    await db.sql`insert into org_membership (org_id, github_login, user_id) values (${ORG}, ${login}, ${userId})`;
     await db.sql`
-        insert into job (org_id, id, command, status, parent_job_id, root_job_id, lease_expires_at)
-        values (${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id}, ${db.sql`now() - interval '1 second'`})
+        insert into job (org_id, id, command, status, parent_job_id, root_job_id, created_by, execution_user_id, lease_expires_at)
+        values (${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id}, ${userId}, ${userId}, ${db.sql`now() - interval '1 second'`})
     `;
     return id;
 };
