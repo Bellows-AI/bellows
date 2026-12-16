@@ -61,6 +61,12 @@ export async function openRunControl(rt: LoopRuntime, job: BoardJob, state: JobS
             [SUPERVISOR_ENV.controlToken]: token,
             [SUPERVISOR_ENV.agentToken]: agentToken,
             [SUPERVISOR_ENV.exportToken]: exporterToken,
+            ...(job.gatewayToken && rt.config.gatewayUrl
+                ? {
+                      [SUPERVISOR_ENV.gatewayToken]: job.gatewayToken,
+                      [SUPERVISOR_ENV.gatewayUrl]: rt.config.gatewayUrl,
+                  }
+                : {}),
         };
         state.control = token;
     } catch (e) {

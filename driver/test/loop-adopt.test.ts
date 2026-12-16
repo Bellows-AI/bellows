@@ -219,6 +219,7 @@ describe('taking over a live run (#829)', () => {
             session?: string | null;
             serving?: () => Promise<Read<boolean>>;
             adopts?: (AdoptedRun | LiveRun | null)[];
+            gateway?: Record<string, string>;
         } = {}
     ) {
         forget.mockClear();
@@ -232,6 +233,7 @@ describe('taking over a live run (#829)', () => {
                 [SUPERVISOR_ENV.controlToken]: 'tok-new',
                 [SUPERVISOR_ENV.agentToken]: 'tok-new-agent',
                 [SUPERVISOR_ENV.exportToken]: 'tok-new-export',
+                ...opts.gateway,
             },
         };
         const adopts = [...(opts.adopts ?? [])];
@@ -275,6 +277,29 @@ describe('taking over a live run (#829)', () => {
         expect(s.state.groupDisposition).toBe('end');
         expect(s.ctx.session).toEqual({ id: 'sess-prior', resume: true });
         expect(s.board.interrupted).toEqual([]);
+    });
+
+    it('rebinds the gateway pair of the new claim to the surviving supervisor', async () => {
+        const s = takeover({
+            gateway: {
+                [SUPERVISOR_ENV.gatewayToken]: 'gwt_new',
+                [SUPERVISOR_ENV.gatewayUrl]: 'http://gateway:8081',
+            },
+        });
+
+        await adoptStep(s.ctx);
+
+        const runner = s.ctx.rt.runner as unknown as { rebound: { binding: unknown }[] };
+        expect(runner.rebound[0]?.binding).toEqual({
+            claimSeq: 5,
+            url: 'http://driver:1/',
+            token: 'tok-new',
+            agentToken: 'tok-new-agent',
+            exportToken: 'tok-new-export',
+            leaseToken: s.ctx.job.leaseToken,
+            gatewayToken: 'gwt_new',
+            gatewayUrl: 'http://gateway:8081',
+        });
     });
 
     it('counts a confirmed takeover as launched, so every exit before the launch retains the group', async () => {

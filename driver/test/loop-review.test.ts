@@ -50,12 +50,35 @@ function opened() {
             },
             advertiseUrl: (port: number) => `http://driver:${port}`,
         },
+        config: config(),
         log: () => {},
     } as unknown as LoopRuntime;
     return { rt, calls, state: newJobState() };
 }
 
 describe('openRunControl', () => {
+    it('puts the gateway token and URL in the supervisor env only when both exist', async () => {
+        const cases: [string | undefined, string | null, boolean][] = [
+            ['gwt_tok', 'http://gateway:8081', true],
+            ['gwt_tok', null, false],
+            [undefined, 'http://gateway:8081', false],
+        ];
+        for (const [gatewayToken, gatewayUrl, both] of cases) {
+            const job = { ...JOB, ...(gatewayToken ? { gatewayToken } : {}) } as BoardJob;
+            const { rt, state } = opened();
+            rt.config = { ...config(), gatewayUrl };
+            await openRunControl(rt, job, state);
+            const env = job.supervisorEnv ?? {};
+            if (both) {
+                expect(env[SUPERVISOR_ENV.gatewayToken]).toBe('gwt_tok');
+                expect(env[SUPERVISOR_ENV.gatewayUrl]).toBe('http://gateway:8081');
+            } else {
+                expect(env).not.toHaveProperty(SUPERVISOR_ENV.gatewayToken);
+                expect(env).not.toHaveProperty(SUPERVISOR_ENV.gatewayUrl);
+            }
+        }
+    });
+
     it('gives an ordinary attempt the question, publish and reviewer relays, and the endpoint in its env', async () => {
         const job = { ...JOB } as BoardJob;
         const { rt, calls, state } = opened();
