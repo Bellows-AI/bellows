@@ -51,6 +51,29 @@ describe('gateway pipeline', () => {
         expect(upstream.requests).toHaveLength(0);
     });
 
+    it('challenges a 401 with a Basic realm so git sends its credential', async () => {
+        const upstream = await upstreamOf((_req, res) => res.end('x'));
+        const harness = await gateway({ routes: [testRoute('git', upstream.url)] });
+        const bare = await fetch(`${harness.url}/git/info`);
+        const unknown = await fetch(`${harness.url}/git/info`, {
+            headers: { 'x-factory-gateway-token': `gwt_${'C'.repeat(43)}` },
+        });
+        for (const response of [bare, unknown]) {
+            expect(response.status).toBe(401);
+            expect(response.headers.get('www-authenticate')).toBe('Basic realm="bellows-gateway"');
+        }
+        const pendingToken = `gwt_${'P'.repeat(43)}`;
+        const pending = await gateway({
+            routes: [testRoute('git', upstream.url)],
+            attemptOfGatewayToken: attemptsFor({ [pendingToken]: { ok: false, pending: true } }),
+        });
+        const waiting = await fetch(`${pending.url}/git/info`, {
+            headers: { 'x-factory-gateway-token': pendingToken },
+        });
+        expect(waiting.status).toBe(503);
+        expect(waiting.headers.get('www-authenticate')).toBeNull();
+    });
+
     it('answers 401 for a refused token and 503 LEASE_PENDING with retry-after for a pending one', async () => {
         const upstream = await upstreamOf((_req, res) => res.end('x'));
         const pendingToken = `gwt_${'P'.repeat(43)}`;

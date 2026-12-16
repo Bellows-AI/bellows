@@ -654,6 +654,15 @@
         "scripts/",
         "server/test/fixtures/gate-script.ts"
     ],
+    "server/test/gateway.git-real.test.ts": [
+        "core/src/",
+        "core/test/fixtures/telemetry-usage.json",
+        "docker/skills/",
+        "server/src/",
+        "server/test/helpers-gateway.ts",
+        "server/test/helpers-git-http.ts",
+        "server/test/helpers-log.ts"
+    ],
     "server/test/lane-capacity-samples.test.ts": [
         "scripts/lane-capacity-samples.mjs"
     ],
