@@ -194,6 +194,10 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 | `DB_POOL_MAX` | | `10` | Maximum Postgres connections in each of the gateway's three pools, per replica. Helm: `gateway.dbConnections` is the total across replicas. |
 | `GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS` | | `60000` | Longest the gateway waits for an upstream's first response header. |
 | `GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS` | | `300000` | Longest the gateway waits through silence inside an upstream response body. |
+| `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. |
+| `GITHUB_APP_ID` | | unset | The GitHub App the gateway mints installation tokens with for git; the same value as the board's. Set none of the three App variables and the gateway serves no git; set only some and it refuses to start. Helm and compose pass the board's settings. |
+| `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
+| `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
 
 ### Executor images and runner environment
 
