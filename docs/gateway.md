@@ -6,6 +6,11 @@ Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gatewa
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The chart workload: Deployment, Service, ServiceAccount (annotations inherited from the dashboard's) | `charts/factory/templates/gateway-deployment.yaml`, `charts/factory/templates/gateway-service.yaml`, `charts/factory/templates/gateway-serviceaccount.yaml` | `scripts/test-k8s.sh` |
+| The isolation: runner pods alone reach the gateway pods, on the gateway port | `charts/factory/templates/gateway-networkpolicy.yaml`, `charts/factory/templates/runner-networkpolicy.yaml` | `scripts/test-k8s.sh` |
+| The secret-store environment and Vault token volume, shared with the dashboard container | `charts/factory/templates/_helpers.tpl` | `scripts/test-k8s.sh` |
+| The driver's `GATEWAY_URL` in the chart | `charts/factory/templates/driver-deployment.yaml` | `scripts/test-k8s.sh` |
+| The compose service and the compose driver's `GATEWAY_URL` | `docker-compose.yml` | `driver/test/compose.test.ts` |
 | The claim's `gatewayToken` and the driver's `GATEWAY_URL`, read once | `driver/src/board/board-claim.ts`, `driver/src/config.ts` | `driver/test/gateway-delivery.test.ts` |
 | The supervisor env, the holder binding and the takeover rebind of the pair | `driver/src/loop/loop-run-control.ts`, `driver/src/loop/loop-adopt.ts`, `driver/src/supervisor/supervisor-plan.ts` | `driver/test/gateway-delivery.test.ts`, `driver/test/loop-adopt.test.ts` |
 | The supervisor's `GET /gateway` and the agent proxy route | `driver/src/scripts/supervisor.cjs`, `docker/executor-common/control-proxy.cjs` | `driver/test/supervisor.test.ts`, `driver/test/control-proxy.test.ts` |
@@ -22,6 +27,9 @@ Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gatewa
 
 ## Invariants
 
+- A gateway pod lost mid-request fails that request and the client retries; the attempt is untouched, and the Deployment rolls with `maxUnavailable: 0` — `charts/factory/templates/gateway-deployment.yaml`, guarded by `scripts/test-k8s.sh`.
+- The gateway ServiceAccount must be bound wherever the dashboard's is: a Pod Identity association or a Vault role bound to the dashboard account's name needs `<release>-factory-gateway` added — `charts/factory/templates/gateway-serviceaccount.yaml`, guarded by `scripts/test-k8s.sh`.
+- Stated limit: the docker runner reaches the gateway at `GATEWAY_URL` (compose default `http://host.docker.internal:8081`); a native Linux daemon needs it set to an address its containers reach — `docker-compose.yml`, guarded by `driver/test/compose.test.ts`.
 - The gateway token is never in a claim env, an argv, an env file of an aux container or a runner process environment; the supervisor is the only holder and the helper asks it on every call — `driver/src/supervisor/supervisor-plan.ts`, guarded by `driver/test/gateway-client.test.ts`.
 - The kubelet refresh delay of a rebind (`docs/kubernetes-limits.md`) applies to the gateway token: a client whose old token is refused asks the helper again — `driver/src/loop/loop-adopt.ts`, guarded by `driver/test/loop-adopt.test.ts`.
 - A refused request calls no upstream; a failed token or route lookup is a 503, never a 401 — `server/src/gateway/gateway-app.ts`, guarded by `server/test/gateway.pipeline.test.ts`.

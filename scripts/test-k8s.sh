@@ -2066,6 +2066,8 @@ EOF
     netpol_pod attempt-a "{\"factory.job\":\"aaaa\",\"factory.lease\":\"la\",\"app.kubernetes.io/instance\":\"$RELEASE\"}"
     netpol_pod attempt-b "{\"factory.job\":\"bbbb\",\"factory.lease\":\"lb\",\"app.kubernetes.io/instance\":\"$RELEASE\"}" "$LISTEN"
     netpol_pod unrelated '{"role":"unrelated"}' "$LISTEN"
+    GATEWAY_LISTEN='while :; do nc -l -p 8081 >/dev/null 2>&1; done & while :; do nc -l -p 9999 >/dev/null 2>&1; done & sleep 3600'
+    netpol_pod gateway "{\"app.kubernetes.io/name\":\"factory\",\"app.kubernetes.io/instance\":\"$RELEASE\",\"app.kubernetes.io/component\":\"gateway\"}" "$GATEWAY_LISTEN"
     netpol_pod dashboard \
         "{\"app.kubernetes.io/name\":\"factory\",\"app.kubernetes.io/instance\":\"$RELEASE\",\"app.kubernetes.io/component\":\"dashboard\"}" \
         "$LISTEN"
@@ -2080,7 +2082,7 @@ EOF
         --overrides="{\"spec\":{\"hostNetwork\":true,\"automountServiceAccountToken\":false,\"containers\":[{\"name\":\"node-listener\",\"image\":\"alpine:3\",\"command\":[\"sh\",\"-c\",\"while :; do nc -l -p 31999 >/dev/null 2>&1; done\"]}]}}" \
         --command -- sh >/dev/null 2>&1
 
-    for p in attempt-a attempt-b unrelated dashboard node-listener; do
+    for p in attempt-a attempt-b unrelated dashboard gateway node-listener; do
         kn wait --for=condition=Ready "pod/$p" -n "$NETPOL_NS" --timeout=180s >/dev/null 2>&1 || {
             echo "test-k8s: probe pod $p never became Ready"
             exit 1
@@ -2090,6 +2092,7 @@ EOF
     IP_B="$(ip_of attempt-b)"
     IP_UNRELATED="$(ip_of unrelated)"
     IP_DASH="$(ip_of dashboard)"
+    IP_GW="$(ip_of gateway)"
     NODE_IP="$(kn get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
     API_IP="$(kn get service kubernetes -n default -o jsonpath='{.spec.clusterIP}')"
 
@@ -2124,6 +2127,7 @@ the kubernetes API|$API_IP|443
 the kubelet on its node|$NODE_IP|10250
 the node itself|$NODE_IP|31999
 another port on the dashboard|$IP_DASH|9999
+another port on the gateway|$IP_GW|9999
 another attempt's runner pod|$IP_B|8080"
 
     # Ready means ANSWERING, not Running: the kubelet calls a pod Ready as soon as its process
@@ -2162,9 +2166,17 @@ EOF
 $DENIALS
 EOF
 
+    expect_contains 'before the gateway policy, an unrelated pod reaches the gateway (so the probe is honest)' \
+        "$(reaches unrelated "$IP_GW" 8081)" 'reachable'
+
     awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' "$work/rendered.yaml" |
         grep -v '^---$' | kn apply -n "$NETPOL_NS" -f - >/dev/null 2>&1 || {
         echo 'test-k8s: the rendered runner NetworkPolicy would not apply'
+        exit 1
+    }
+    awk '/^# Source: factory\/templates\/gateway-networkpolicy.yaml/,/^---/' "$work/rendered.yaml" |
+        grep -v '^---$' | kn apply -n "$NETPOL_NS" -f - >/dev/null 2>&1 || {
+        echo 'test-k8s: the rendered gateway NetworkPolicy would not apply'
         exit 1
     }
     sleep 5
@@ -2193,6 +2205,10 @@ EOF
     # would report `denied` if the dashboard's second listener had simply failed to bind, which is
     # the vacuous pass every other denial is already protected from.
     expect_contains 'a runner reaches the dashboard on its serving port' "$(reaches attempt-a "$IP_DASH" 8080)" 'reachable'
+    expect_contains 'a runner reaches the gateway on its serving port' "$(reaches attempt-a "$IP_GW" 8081)" 'reachable'
+    expect_contains 'an unrelated pod does not reach the gateway' "$(reaches unrelated "$IP_GW" 8081)" 'denied'
+    expect_contains 'a runner reaches the gateway on its serving port and an unrelated pod does not' \
+        "$(reaches attempt-a "$IP_GW" 8081)/$(reaches unrelated "$IP_GW" 8081)" 'reachable/denied'
 
     # The positive probes: a run that cannot resolve a name or reach its own fleet is a run that
     # does not work, and an isolation change that breaks them has not hardened anything.
@@ -2625,12 +2641,12 @@ installed=1
 # status rather than being folded into the condition wait with the three Deployments.
 kubectl wait --for=condition=available \
     "deployment/$RELEASE-factory" "deployment/$RELEASE-factory-driver" \
-    "deployment/$RELEASE-factory-collector" \
+    "deployment/$RELEASE-factory-gateway" "deployment/$RELEASE-factory-collector" \
     -n "$NAMESPACE" --timeout=600s >/dev/null 2>&1 &&
     kubectl rollout status "statefulset/$STATE_RELEASE-postgres" \
         -n "$NAMESPACE" --timeout=600s >/dev/null 2>&1 &&
-    ok 'the dashboard, driver, database and collector come up' || \
-    bad 'the dashboard, driver, database and collector come up' \
+    ok 'the dashboard, driver, gateway, database and collector come up' || \
+    bad 'the dashboard, driver, gateway, database and collector come up' \
         "$(kubectl get pods -n "$NAMESPACE" | tail -5)"
 # Key isolation, live (docs/secrets.md): the dashboard container holds all five secret-store variables (the
 # backend and four keys) and no container of the driver pod holds one.
@@ -3352,6 +3368,42 @@ lane_psql() { # lane_psql <sql> -> the answer, unaligned; non-zero when the read
     bounded 15 kubectl exec -n "$NAMESPACE" --request-timeout=10s "statefulset/$STATE_RELEASE-postgres" -- \
         env PGOPTIONS='-c statement_timeout=5000 -c lock_timeout=5000' psql -qtA -v ON_ERROR_STOP=1 postgres://factory:factory@127.0.0.1:5432/factory_dev -c "$1" 2>&1
 }
+
+# The gateway with a live attempt's token (docs/gateway.md): a running attempt is written into the board's database the
+# way server/test-db crafts one, its token derived the way the claim derives it, and a runner-labelled pod presents it.
+gateway_probe() { # gateway_probe -> what the probe pod printed
+    kubectl delete pod gateway-probe -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
+    kubectl run gateway-probe -n "$NAMESPACE" --image="$DASH_REPO:$RELEASE" --image-pull-policy=IfNotPresent \
+        --restart=Never --labels="factory.job=probe,app.kubernetes.io/instance=$RELEASE" \
+        --env="GATEWAY_PROBE_TOKEN=$gw_token" --command -- node -e "$GATEWAY_PROBE_JS" \
+        "http://$RELEASE-factory-gateway:8081" >/dev/null 2>&1 &&
+        kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/gateway-probe -n "$NAMESPACE" --timeout=120s >/dev/null 2>&1
+    kubectl logs gateway-probe -n "$NAMESPACE" 2>&1
+    kubectl delete pod gateway-probe -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
+}
+GATEWAY_PROBE_JS='
+const base = process.argv[1];
+const status = async (path, token) =>
+    (await fetch(base + path, { headers: { "x-factory-gateway-token": token }, signal: AbortSignal.timeout(10000) })).status;
+const unknown = "gwt_" + "A".repeat(43);
+Promise.all([status("/readyz", unknown), status("/anthropic/x", unknown), status("/anthropic/x", process.env.GATEWAY_PROBE_TOKEN)])
+    .then(([ready, refused, live]) => console.log("ready-" + ready + " unknown-" + refused + " live-" + live))
+    .catch((e) => { console.log("probe failed: " + e.name); process.exit(1); });'
+if selected_phase smoke; then
+    gw_org="$(lane_psql "select id from organization limit 1")"
+    gw_job="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+    gw_lease="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+    gw_token="$(node -e 'const c = require("node:crypto"); const [lease, org, job] = process.argv.slice(1); process.stdout.write("gwt_" + c.createHmac("sha256", lease).update(`gateway:${org}:${job}:1`).digest("base64url"))' "$gw_lease" "$gw_org" "$gw_job")"
+    gw_hash="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$gw_token")"
+    if lane_psql "insert into job (org_id, id, command, status, root_job_id, lease_token, lease_expires_at, claim_seq) values ('$gw_org', '$gw_job', 'gateway probe', 'running', '$gw_job', '$gw_lease', now() + interval '10 minutes', 1)" >/dev/null &&
+        lane_psql "insert into gateway_token (org_id, job_id, root_job_id, claim_seq, token_hash) values ('$gw_org', '$gw_job', '$gw_job', 1, '$gw_hash')" >/dev/null; then
+        expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (live)" "$(gateway_probe)" 'ready-200 unknown-401 live-404'
+        lane_psql "delete from job where org_id = '$gw_org' and id = '$gw_job'" >/dev/null
+        expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (gone)" "$(gateway_probe)" 'ready-200 unknown-401 live-401'
+    else
+        bad "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (setup)" 'the probe attempt could not be written'
+    fi
+fi
 
 start_port_forward() { # start_port_forward [target] -> the dashboard Service (or the named pod/svc) on $PORT again; the pid in pf_pid
     kubectl port-forward "${1:-svc/$RELEASE-factory}" "$PORT:8080" -n "$NAMESPACE" >>"$PF_LOG" 2>&1 &
