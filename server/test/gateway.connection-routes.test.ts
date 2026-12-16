@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import type { GatewayIntegrations } from '../src/gateway/gateway-integrations.js';
 import { GATEWAY_ROUTES } from '../src/gateway/gateway-routes.js';
 import { jiraRoute } from '../src/gateway/routes/jira.js';
@@ -19,7 +20,7 @@ const CONN = '33333333-3333-4333-8333-333333333333';
 const CLOUD = 'cloud-a';
 const USER = '44444444-4444-4444-8444-444444444444';
 const TOKEN = 'provider-access-SECRET';
-const ATTEMPT = { ...GATEWAY_TEST_ATTEMPT, executionUserId: USER };
+const ATTEMPT: GatewayAttempt = { ...GATEWAY_TEST_ATTEMPT, executionUserId: USER };
 const JIRA_ISSUE = `/jira/${CONN}/ex/jira/${CLOUD}/rest/api/3/issue/ABC-1`;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -76,7 +77,7 @@ interface CallOptions {
 
 async function rig(
     answer: () => Promise<ResolveResult>,
-    attempt: typeof ATTEMPT = ATTEMPT,
+    attempt: GatewayAttempt = ATTEMPT,
     answerBody = '{"key":"ABC-1"}'
 ) {
     const upstream = await startUpstream((_request, response) => {
@@ -99,7 +100,7 @@ async function rig(
                 ...(operation ? { 'x-factory-operation': operation } : {}),
                 ...(body === undefined ? {} : { 'content-type': 'application/json' }),
             },
-            body,
+            ...(body === undefined ? {} : { body }),
         });
     return { upstream, harness, asked, call };
 }
@@ -109,6 +110,8 @@ const inTurn = (answers: (() => Promise<ResolveResult>)[]) => {
     let index = 0;
     return () => (answers[index++] as () => Promise<ResolveResult>)();
 };
+
+const jsonOf = async (response: Response) => (await response.json()) as { code?: string; missingScopes?: string[] };
 
 const readJira = (call: Awaited<ReturnType<typeof rig>>['call']) =>
     call(`${JIRA_ISSUE}?fields=summary`, { operation: 'getIssue' });
@@ -144,7 +147,7 @@ describe('the Jira and Linear gateway routes', () => {
         ]) {
             const response = await call(path, { operation: 'getIssue' });
             expect(response.status).toBe(HTTP_BAD_REQUEST);
-            expect((await response.json()).code).toBe('BAD_PATH');
+            expect((await jsonOf(response)).code).toBe('BAD_PATH');
         }
         expect(upstream.requests).toHaveLength(0);
     });
@@ -157,11 +160,11 @@ describe('the Jira and Linear gateway routes', () => {
             operation: 'constructor',
         });
         expect(noConnection.status).toBe(HTTP_BAD_REQUEST);
-        expect((await noConnection.json()).code).toBe('BAD_PATH');
+        expect((await jsonOf(noConnection)).code).toBe('BAD_PATH');
         expect(noOperation.status).toBe(HTTP_BAD_REQUEST);
-        expect((await noOperation.json()).code).toBe('OPERATION_REQUIRED');
+        expect((await jsonOf(noOperation)).code).toBe('OPERATION_REQUIRED');
         expect(unknownOperation.status).toBe(HTTP_BAD_REQUEST);
-        expect((await unknownOperation.json()).code).toBe('OPERATION_REQUIRED');
+        expect((await jsonOf(unknownOperation)).code).toBe('OPERATION_REQUIRED');
         expect(asked).toHaveLength(0);
         expect(upstream.requests).toHaveLength(0);
     });
@@ -194,7 +197,7 @@ describe('the Jira and Linear gateway routes', () => {
         ];
         for (const response of responses) {
             expect(response.status).toBe(HTTP_BAD_REQUEST);
-            expect((await response.json()).code).toBe('BAD_PATH');
+            expect((await jsonOf(response)).code).toBe('BAD_PATH');
         }
         expect(upstream.requests).toHaveLength(0);
     });
@@ -216,10 +219,10 @@ describe('the Jira and Linear gateway routes', () => {
         );
         const first = await readJira(call);
         expect(first.status).toBe(HTTP_CONFLICT);
-        expect((await first.json()).code).toBe('INTEGRATION_REQUIRED');
+        expect((await jsonOf(first)).code).toBe('INTEGRATION_REQUIRED');
         const second = await readJira(call);
         expect(second.status).toBe(HTTP_FORBIDDEN);
-        expect((await second.json()).code).toBe('CONNECTION_NOT_AUTHORIZED');
+        expect((await jsonOf(second)).code).toBe('CONNECTION_NOT_AUTHORIZED');
         expect(upstream.requests).toHaveLength(0);
     });
 
@@ -258,7 +261,7 @@ describe('the Jira and Linear gateway routes', () => {
         for (const { call, upstream, asked } of [reviewer, noUser, noResource]) {
             const response = await readJira(call);
             expect(response.status).toBe(HTTP_FORBIDDEN);
-            expect((await response.json()).code).toBe('CONNECTION_NOT_AUTHORIZED');
+            expect((await jsonOf(response)).code).toBe('CONNECTION_NOT_AUTHORIZED');
             expect(upstream.requests).toHaveLength(0);
             if (call !== noResource.call) expect(asked).toHaveLength(0);
         }
@@ -268,9 +271,9 @@ describe('the Jira and Linear gateway routes', () => {
         const { upstream, call } = await rig(() => Promise.resolve(granted(['read:jira-work'])));
         const response = await call(`${JIRA_ISSUE}/comment`, { method: 'POST', operation: 'addComment', body: '{}' });
         expect(response.status).toBe(HTTP_FORBIDDEN);
-        const body = await response.json();
-        expect(body.code).toBe('INSUFFICIENT_SCOPES');
-        expect(body.missingScopes).toEqual(['write:jira-work']);
+        const refusal = await jsonOf(response);
+        expect(refusal.code).toBe('INSUFFICIENT_SCOPES');
+        expect(refusal.missingScopes).toEqual(['write:jira-work']);
         expect(upstream.requests).toHaveLength(0);
     });
 
@@ -280,9 +283,9 @@ describe('the Jira and Linear gateway routes', () => {
         expect(read.status).toBe(HTTP_OK);
         const write = await call(`/linear/${CONN}/graphql`, { method: 'POST', operation: 'addComment', body: '{}' });
         expect(write.status).toBe(HTTP_FORBIDDEN);
-        const body = await write.json();
-        expect(body.code).toBe('INSUFFICIENT_SCOPES');
-        expect(body.missingScopes).toEqual(['write']);
+        const refusal = await jsonOf(write);
+        expect(refusal.code).toBe('INSUFFICIENT_SCOPES');
+        expect(refusal.missingScopes).toEqual(['write']);
         expect(upstream.requests).toHaveLength(1);
     });
 

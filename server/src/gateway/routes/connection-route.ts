@@ -1,13 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { IntegrationOutcome } from '@factory-ai/core/integrations';
 import { contextOfExecution } from '../../integrations/trusted-context.js';
-import {
-    type GatewayRefusal,
-    type GatewayRequest,
-    type GatewayRoute,
-    type GatewayRouteId,
-    isRefusal,
-} from '../gateway-route.js';
+import type { GatewayRefusal, GatewayRequest, GatewayRoute, GatewayRouteId } from '../gateway-route.js';
 
 /** The request names the operation it performs; the route checks the grant's scopes for it (docs/gateway-connections.md). */
 export const OPERATION_HEADER = 'x-factory-operation';
@@ -96,7 +90,7 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
         id: spec.id,
         async resolve(request, attempt, deps) {
             const named = namedBy(spec, request);
-            if (isRefusal(named)) return named;
+            if ('refused' in named) return named;
             // A reviewer never uses a managed connection (the broker's lease check excluded review rows too).
             if (attempt.review || attempt.executionUserId === null) {
                 return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, ATTEMPT_REFUSED);
