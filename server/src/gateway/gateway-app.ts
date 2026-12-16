@@ -36,6 +36,8 @@ const unavailable = (reply: FastifyReply) =>
         .header('retry-after', '1')
         .send({ error: UNAVAILABLE_MESSAGE, code: ERROR_CODES.UNAVAILABLE });
 
+const CHALLENGE = 'Basic realm="bellows-gateway"';
+
 /** The attempt the request's token names, or null after the refusal has been sent. */
 async function authenticate(
     request: FastifyRequest,
@@ -44,6 +46,7 @@ async function authenticate(
 ): Promise<GatewayAttempt | null> {
     const token = gatewayTokenOf(request.headers);
     if (token === null) {
+        reply.header('www-authenticate', CHALLENGE);
         bad(reply, ERROR_CODES.UNAUTHENTICATED, 'A gateway token is required.', HTTP_UNAUTHORIZED);
         return null;
     }
@@ -51,7 +54,10 @@ async function authenticate(
         const check = await lookup(token);
         if (check.ok) return check;
         if (check.pending) leasePending(reply);
-        else bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Unknown gateway token.', HTTP_UNAUTHORIZED);
+        else {
+            reply.header('www-authenticate', CHALLENGE);
+            bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Unknown gateway token.', HTTP_UNAUTHORIZED);
+        }
     } catch (error) {
         request.log.error({ err: error }, 'the gateway token lookup failed');
         unavailable(reply);

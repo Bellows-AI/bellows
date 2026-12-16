@@ -3,6 +3,7 @@ import { CLOUD, DEPLOYMENT_MODES, SELF_HOSTED } from '../src/deployment-mode.js'
 import { CLAUDE_CODE, OPENCODE } from '../src/executors.js';
 import {
     CLAUDE_CODE_CREDENTIAL_NAMES,
+    CLAUDE_GATEWAY_NAMES,
     claimCredentialEnv,
     claudeCodeCredentialScope,
     currentProvider,
@@ -333,5 +334,23 @@ describe('openai-compatible provider', () => {
     it('prefixes a stored OpenCode model id with the fixed custom provider id, once', () => {
         expect(normalizeModelId('openai-compatible', OPENCODE, 'local-a')).toBe('custom/local-a');
         expect(normalizeModelId('openai-compatible', OPENCODE, 'custom/local-a')).toBe('custom/local-a');
+    });
+
+    it('names the Claude Code model names a gateway route replaces', () => {
+        expect([...CLAUDE_GATEWAY_NAMES].sort()).toEqual(
+            [
+                'ANTHROPIC_API_KEY',
+                'ANTHROPIC_AUTH_TOKEN',
+                'ANTHROPIC_BASE_URL',
+                'CLAUDE_CODE_OAUTH_TOKEN',
+                'OPENROUTER_API_KEY',
+                'OPENROUTER_BASE_URL',
+                'CLAUDE_CODE_USE_BEDROCK',
+                'CLAUDE_CODE_USE_VERTEX',
+                'CLAUDE_CODE_USE_FOUNDRY',
+                'ANTHROPIC_BEDROCK_BASE_URL',
+                'ANTHROPIC_VERTEX_BASE_URL',
+            ].sort()
+        );
     });
 });

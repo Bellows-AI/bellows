@@ -15,7 +15,7 @@ import { jiraRoute } from '../src/gateway/routes/jira.js';
 import type { GrantPayload } from '../src/integrations/grant-credentials.js';
 import { createIntegrationRuntime } from '../src/integrations/integration-recovery.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { startUpstream } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, startUpstream } from '../test/helpers-gateway.js';
 import { captureLogs } from '../test/helpers-log.js';
 import { createFakeOAuth } from '../test/integrations-fake-provider.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -118,6 +118,7 @@ async function rig(options: RigOptions = {}) {
             sql,
             secrets: spy.store,
             log: logCapture.logger,
+            config: GATEWAY_TEST_CONFIG,
             integrations: {
                 resolverOf: runtime.resolverOf,
                 apiBaseOf: (provider, resource) =>

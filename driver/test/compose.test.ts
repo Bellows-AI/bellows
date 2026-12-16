@@ -224,6 +224,15 @@ describe('the compose gateway service', () => {
     });
 });
 
+describe('the compose gateway service GitHub App settings', () => {
+    it('passes the GitHub App settings to the gateway service', () => {
+        const names = Object.keys(service('gateway').environment ?? {});
+        expect(names).toEqual(
+            expect.arrayContaining(['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'])
+        );
+    });
+});
+
 describe('the compose gateway service environment', () => {
     it('passes the outbound OAuth client settings to the gateway', () => {
         const services = (parse(compose) as { services: Record<string, { environment?: Record<string, string> }> })

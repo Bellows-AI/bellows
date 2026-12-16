@@ -6,6 +6,7 @@ import type { Sql } from 'postgres';
 import type { AttemptOfGatewayToken, GatewayAttempt, GatewayAttemptCheck } from '../src/db/attempt-of-gateway-token.js';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
 import type { GatewayIntegrations } from '../src/gateway/gateway-integrations.js';
+import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import {
     type GatewayRoute,
     type GatewayRouteDeps,
@@ -122,13 +123,36 @@ export interface GatewayHarnessOptions {
     headersTimeoutMs?: number;
     idleTimeoutMs?: number;
     integrations?: GatewayIntegrations;
+    routeDeps?: Partial<GatewayRouteDeps>;
+    config?: GatewayConfig;
 }
 
-const STUB_DEPS = (log: Logger, integrations?: GatewayIntegrations): GatewayRouteDeps => ({
+export const GATEWAY_TEST_CONFIG: GatewayConfig = {
+    port: 0,
+    host: '127.0.0.1',
+    databaseUrl: 'postgres://u:p@127.0.0.1:5432/db',
+    databaseRequestUrl: null,
+    dbPoolMax: 1,
+    dbStatementTimeoutMs: 1000,
+    upstreamHeadersTimeoutMs: 2000,
+    upstreamIdleTimeoutMs: 2000,
+    deploymentMode: 'self-hosted',
+    cloudSubscriptionOrgIds: new Set(),
+    platformCredentials: {},
+    github: null,
+    gitBaseUrl: 'https://github.com',
+    integrations: { jira: null, linear: null },
+};
+
+/** Route deps for a route that never resolves a connection credential. */
+export const GATEWAY_TEST_INTEGRATIONS = {} as GatewayIntegrations;
+
+const STUB_DEPS = (log: Logger, config: GatewayConfig, integrations?: GatewayIntegrations): GatewayRouteDeps => ({
     sql: {} as Sql,
     secrets: {} as SecretStore,
     log,
-    integrations: integrations ?? ({} as GatewayIntegrations),
+    config,
+    integrations: integrations ?? GATEWAY_TEST_INTEGRATIONS,
 });
 const DEFAULT_TIMEOUT_MS = 2000;
 
@@ -139,7 +163,10 @@ export async function startGatewayApp(options: GatewayHarnessOptions): Promise<G
         routes: options.routes,
         attemptOfGatewayToken:
             options.attemptOfGatewayToken ?? attemptsFor({ [GATEWAY_TEST_TOKEN]: GATEWAY_TEST_ATTEMPT }),
-        routeDeps: STUB_DEPS(logs.logger, options.integrations),
+        routeDeps: {
+            ...STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG, options.integrations),
+            ...options.routeDeps,
+        },
         ready: options.ready ?? Promise.resolve(),
         relay: {
             headersTimeoutMs: options.headersTimeoutMs ?? DEFAULT_TIMEOUT_MS,

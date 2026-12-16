@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
+import { CLAUDE_GATEWAY_NAMES, MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
     RUNNER_INTERNAL: string[];
@@ -58,6 +58,30 @@ describe('the driver’s per-executor credential key sets', () => {
         );
         expect(claim).toContain(
             "OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'"
+        );
+    });
+
+    it('keeps one list of Claude Code gateway-routed names across core, the driver and the entrypoint', () => {
+        const driverText = readFileSync(new URL('../../driver/src/claim.ts', import.meta.url), 'utf8');
+        const entrypoint = readFileSync(new URL('../../docker/claude-executor/entrypoint.sh', import.meta.url), 'utf8');
+        for (const name of CLAUDE_GATEWAY_NAMES) {
+            expect(driverText).toContain(name);
+            expect(entrypoint).toContain(name);
+        }
+        expect([...CLAUDE_GATEWAY_NAMES].sort()).toEqual(
+            [
+                'ANTHROPIC_API_KEY',
+                'ANTHROPIC_AUTH_TOKEN',
+                'ANTHROPIC_BASE_URL',
+                'CLAUDE_CODE_OAUTH_TOKEN',
+                'OPENROUTER_API_KEY',
+                'OPENROUTER_BASE_URL',
+                'CLAUDE_CODE_USE_BEDROCK',
+                'CLAUDE_CODE_USE_VERTEX',
+                'CLAUDE_CODE_USE_FOUNDRY',
+                'ANTHROPIC_BEDROCK_BASE_URL',
+                'ANTHROPIC_VERTEX_BASE_URL',
+            ].sort()
         );
     });
 });

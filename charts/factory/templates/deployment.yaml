@@ -125,14 +125,7 @@ spec:
                       {{- include "factory.otelEnv" . | nindent 22 }}
                       # The repo-read credential AND the repo list, both from one GitHub App
                       # installation. Required unless offline.
-                      - name: GITHUB_APP_ID
-                        value: {{ .Values.github.appId | quote }}
-                      - name: GITHUB_APP_PRIVATE_KEY
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretName" . }}
-                                key: github-app-private-key
-                                optional: true
+                      {{- include "factory.githubAppEnv" . | nindent 22 }}
                       # The organizations are the App's installations, materialized at sign-in
                       # — there is no org env to set. Install the App on every account this
                       # deployment should serve.

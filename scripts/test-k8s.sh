@@ -474,6 +474,11 @@ offline_bases="$(render "${base_sets[@]}" | grep -c 'name: REPO_CLONE_BASE')"
 github_bases="$(render "${base_sets[@]}" --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem | grep -c 'name: REPO_CLONE_BASE')"
 [ "$github_bases" = 1 ] && ok 'the GitHub-backed dashboard is told no plan origin' ||
     bad 'the GitHub-backed dashboard is told no plan origin' "REPO_CLONE_BASE rendered $github_bases times, want 1"
+github_render="$(render --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem)"
+github_ids="$(printf '%s\n' "$github_render" | grep -c 'name: GITHUB_APP_ID')"
+github_keys="$(printf '%s\n' "$github_render" | grep -c 'key: github-app-private-key')"
+[ "$github_ids" = 2 ] && [ "$github_keys" = 2 ] && ok 'the gateway receives the GitHub App settings' ||
+    bad 'the gateway receives the GitHub App settings' "GITHUB_APP_ID rendered $github_ids times and the key $github_keys times, want 2 and 2"
 expect_not_contains 'the driver is told no workspaces claim' "$(cat "$work/rendered.yaml")" 'name: WORKSPACE_VOLUME'
 expect_contains 'the driver is told the task volume access mode' "$(cat "$work/rendered.yaml")" \
     'name: TASK_VOLUME_ACCESS_MODE'
