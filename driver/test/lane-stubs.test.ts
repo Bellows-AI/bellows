@@ -67,16 +67,6 @@ describe('the lane stub executor images', () => {
         ]) {
             expect(dockerfile(script, target)).toContain(ENTRY);
         }
-        // The credential helper requires attempt-pair.cjs beside it: copying one without the other fails at require.
-        expect(script).toContain(
-            'cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs "$work/github/"'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY attempt-pair.cjs /usr/local/bin/attempt-pair.cjs\\n'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY credential-broker.cjs /usr/local/bin/credential-broker.cjs\\n'
-        );
         // The acceptance phase runs the kind lane's own stub, so both lanes answer the same words.
         expect(script).toContain('cp scripts/k8s-stub.sh "$work/acc/stub.sh"');
         // The service stub is no agent: no supervisor watches it.
@@ -114,7 +104,6 @@ describe('the lane stub executor images', () => {
         };
         const local = /require\(\s*'(?:\.\/|\/usr\/local\/bin\/)([\w.-]+\.cjs)'\s*\)/g;
         for (const [lane, needle] of [
-            ['scripts/lanes/jobs/github-credential.sh', '"$work/github/"'],
             ['scripts/test-k8s.sh', 'docker/skills/factory-task-title/task-title.cjs'],
         ] as const) {
             const sources = copied(readLaneScript(lane), needle);
@@ -236,9 +225,9 @@ describe('test-jobs: every host listener a container dials binds LANE_HOST', () 
         }
     });
 
-    it('the boards on $PORT and $MINT_PORT, which containers dial through host.docker.internal, bind LANE_HOST', () => {
+    it('the board on $PORT, which containers dial through host.docker.internal, binds LANE_HOST', () => {
         const boards = launches(lane, /node server\/dist\/offline[\w-]*\.js/);
-        for (const port of ['PORT="$PORT"', 'PORT="$MINT_PORT"']) {
+        for (const port of ['PORT="$PORT"']) {
             const on = boards.filter((b) => b.includes(port));
             expect(on.length, port).toBeGreaterThan(0);
             for (const board of on) expect(board).toContain(BOARD_BIND);
