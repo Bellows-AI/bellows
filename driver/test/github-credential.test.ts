@@ -354,11 +354,15 @@ describe('the gh wrapper and the helper in both images', () => {
         expect(dockerfile).toMatch(/chmod 0755 \/usr\/local\/bin\/gh \/usr\/local\/bin\/github-credential\.cjs /);
     });
 
-    it('hands gh the helper token only when no token is already set', async () => {
+    it('runs gh direct when a token is set and through the relay otherwise', async () => {
         const wrapper = read('docker/executor-common/gh-wrapper.sh');
-        expect(wrapper).toMatch(/^if \[ -z "\$\{GH_TOKEN:-\}" \] && \[ -z "\$\{GITHUB_TOKEN:-\}" \]; then$/m);
-        expect(wrapper).toContain('GH_TOKEN="$(node /usr/local/bin/github-credential.cjs token)"');
-        expect(wrapper.trimEnd().split('\n').at(-1)).toBe('exec /usr/local/libexec/gh "$@"');
+        expect(wrapper).toMatch(
+            /^if \[ -n "\$\{GH_TOKEN:-\}" \] \|\| \[ -n "\$\{GITHUB_TOKEN:-\}" \]; then\n {4}exec \/usr\/local\/libexec\/gh "\$@"\nfi\n/m
+        );
+        expect(wrapper.trimEnd().split('\n').at(-1)).toBe(
+            'exec node /usr/local/bin/gh-relay.cjs /usr/local/libexec/gh "$@"'
+        );
+        expect(wrapper).not.toContain('github-credential');
         // POSIX sh: the images ship dash.
         await expect(run('sh', ['-n', join(ROOT, 'docker/executor-common/gh-wrapper.sh')])).resolves.toBeDefined();
     });
