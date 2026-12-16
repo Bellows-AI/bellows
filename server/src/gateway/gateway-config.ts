@@ -1,4 +1,13 @@
-import { envWithPrivateKey, int, loadDatabaseRequestUrl, loadGitHub, type GitHubConfig } from '../config.js';
+import type { DeploymentMode } from '@factory-ai/core/contract';
+import {
+    envWithPrivateKey,
+    int,
+    loadCloudSubscriptionOrgIds,
+    loadDatabaseRequestUrl,
+    loadDeploymentMode,
+    loadGitHub,
+    type GitHubConfig,
+} from '../config.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -9,6 +18,8 @@ const DEFAULT_HEADERS_TIMEOUT_MS = 60_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULT_GIT_BASE_URL = 'https://github.com';
 const GITHUB_VARIABLES = ['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'] as const;
+
+export const PLATFORM_MODEL_CREDENTIAL_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] as const;
 
 export interface GatewayConfig {
     readonly port: number;
@@ -21,6 +32,9 @@ export interface GatewayConfig {
     readonly upstreamIdleTimeoutMs: number;
     readonly github: Extract<GitHubConfig, { mode: 'app' }> | null;
     readonly gitBaseUrl: string;
+    readonly deploymentMode: DeploymentMode;
+    readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
+    readonly platformCredentials: Readonly<Record<string, string>>;
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -29,6 +43,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
     if (!databaseUrl) {
         throw new Error('DATABASE_URL is required: the gateway resolves tokens and secrets from the board database.');
     }
+    const deploymentMode = loadDeploymentMode(env.DEPLOYMENT_MODE);
     return {
         port: int(env.PORT, DEFAULT_PORT, 'PORT'),
         host: env.HOST ?? DEFAULT_HOST,
@@ -48,6 +63,11 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
         ),
         github: GITHUB_VARIABLES.some((name) => env[name]?.trim()) ? loadGitHub(envWithPrivateKey(env)) : null,
         gitBaseUrl: (env.GATEWAY_GIT_BASE_URL?.trim() || DEFAULT_GIT_BASE_URL).replace(/\/+$/, ''),
+        deploymentMode,
+        cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),
+        platformCredentials: Object.fromEntries(
+            PLATFORM_MODEL_CREDENTIAL_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))
+        ),
     };
 }
 

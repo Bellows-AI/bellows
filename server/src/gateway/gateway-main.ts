@@ -50,6 +50,7 @@ export async function startGateway({
             sql,
             secrets,
             log,
+            config,
             ...(config.github
                 ? {
                       github: {

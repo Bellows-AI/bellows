@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { AttemptOfGatewayToken, GatewayAttempt, GatewayAttemptCheck } from '../src/db/attempt-of-gateway-token.js';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
+import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import {
     type GatewayRoute,
     type GatewayRouteDeps,
@@ -121,9 +122,29 @@ export interface GatewayHarnessOptions {
     headersTimeoutMs?: number;
     idleTimeoutMs?: number;
     routeDeps?: Partial<GatewayRouteDeps>;
+    config?: GatewayConfig;
 }
 
-const STUB_DEPS = (log: Logger): GatewayRouteDeps => ({ sql: {} as Sql, secrets: {} as SecretStore, log });
+export const GATEWAY_TEST_CONFIG: GatewayConfig = {
+    port: 0,
+    host: '127.0.0.1',
+    databaseUrl: 'postgres://u:p@127.0.0.1:5432/db',
+    databaseRequestUrl: null,
+    dbPoolMax: 1,
+    dbStatementTimeoutMs: 1000,
+    upstreamHeadersTimeoutMs: 2000,
+    upstreamIdleTimeoutMs: 2000,
+    deploymentMode: 'self-hosted',
+    cloudSubscriptionOrgIds: new Set(),
+    platformCredentials: {},
+};
+
+const STUB_DEPS = (log: Logger, config: GatewayConfig): GatewayRouteDeps => ({
+    sql: {} as Sql,
+    secrets: {} as SecretStore,
+    log,
+    config,
+});
 const DEFAULT_TIMEOUT_MS = 2000;
 
 /** The real gateway app on a free local port, with the verifier stubbed at the database boundary. */
@@ -133,7 +154,7 @@ export async function startGatewayApp(options: GatewayHarnessOptions): Promise<G
         routes: options.routes,
         attemptOfGatewayToken:
             options.attemptOfGatewayToken ?? attemptsFor({ [GATEWAY_TEST_TOKEN]: GATEWAY_TEST_ATTEMPT }),
-        routeDeps: { ...STUB_DEPS(logs.logger), ...options.routeDeps },
+        routeDeps: { ...STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG), ...options.routeDeps },
         ready: options.ready ?? Promise.resolve(),
         relay: {
             headersTimeoutMs: options.headersTimeoutMs ?? DEFAULT_TIMEOUT_MS,
