@@ -166,6 +166,8 @@ export interface DriverConfig {
      * gate that hangs, which reads as a broken test rather than as configuration.
      */
     gateAdvertiseUrl: string | null;
+    /** The credential gateway's base URL as a runner reaches it (GATEWAY_URL; docs/gateway.md); null when no gateway is deployed. */
+    gatewayUrl: string | null;
     /**
      * A file the driver touches on a fixed interval (DRIVER_HEARTBEAT_FILE), so a liveness probe
      * can tell a live process from one whose event loop is wedged — the driver serves no HTTP of
@@ -469,6 +471,14 @@ function loadOrphanBound(env: NodeJS.ProcessEnv, leaseSeconds: number): { orphan
     return { orphanMinMs, stepWaitMs };
 }
 
+/** GATEWAY_URL: the credential gateway's base URL as a runner reaches it, trailing slashes removed; null when unset. */
+function gatewayUrlOf(env: NodeJS.ProcessEnv): string | null {
+    const url = (env.GATEWAY_URL ?? '').trim().replace(/\/+$/, '');
+    if (url === '') return null;
+    assertHttpUrl(url, 'GATEWAY_URL');
+    return url;
+}
+
 export function loadDriverConfig(env: NodeJS.ProcessEnv): DriverConfig {
     const boardUrl = text(env.JOB_BOARD_URL, 'JOB_BOARD_URL', DEFAULTS.boardUrl).replace(/\/+$/, '');
     assertHttpUrl(boardUrl, 'JOB_BOARD_URL');
@@ -554,6 +564,7 @@ export function loadDriverConfig(env: NodeJS.ProcessEnv): DriverConfig {
         runnerDoNotDisrupt: flag(env.RUNNER_DO_NOT_DISRUPT),
         gateListenHost: gateHost,
         gateAdvertiseUrl: (env.GATE_ADVERTISE_URL ?? '').trim() || null,
+        gatewayUrl: gatewayUrlOf(env),
         heartbeatFile: optionalText(env.DRIVER_HEARTBEAT_FILE),
         gateTimeoutMs: int(env.GATE_TIMEOUT_MS, 'GATE_TIMEOUT_MS', DEFAULT_GATE_TIMEOUT_MS, {
             min: MIN_GATE_TIMEOUT_MS,
