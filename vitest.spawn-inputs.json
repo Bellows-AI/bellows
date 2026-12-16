@@ -236,6 +236,16 @@
         "driver/src/supervisor-contract.ts",
         "scripts/"
     ],
+    "driver/test/gateway-claude-env.test.ts": [
+        ".claude/skills/",
+        "driver/src/",
+        "driver/test/fixtures/docker-suite.ts",
+        "driver/test/fixtures/k8s-apiserver.ts",
+        "driver/test/fixtures/k8s-suite.ts",
+        "driver/test/fixtures/runner-classes.ts",
+        "driver/test/fixtures/task-volume-daemon.ts",
+        "scripts/"
+    ],
     "driver/test/gateway-client.test.ts": [
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"

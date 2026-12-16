@@ -275,6 +275,18 @@ function connectionNames(provider: ModelProvider, agentType: ExecutorType): stri
 }
 
 /**
+ * Every name a gateway route replaces for a Claude Code agent run: the credentials and the endpoint it reads, the
+ * provider-routing selectors that would send it around the gateway, and the OpenRouter endpoint. The driver
+ * (`driver/src/claim.ts`) and the entrypoint (`docker/claude-executor/entrypoint.sh`) keep copies;
+ * `core/test/tool-broker-credentials.test.ts` pins the three together.
+ */
+export const CLAUDE_GATEWAY_NAMES: readonly string[] = [
+    ...CLAUDE_CODE_CREDENTIAL_NAMES,
+    ...CLAUDE_ROUTING_NAMES,
+    'OPENROUTER_BASE_URL',
+];
+
+/**
  * The selected connection as the highest scope of a claim's env: every name it replaces is dropped from the
  * ambient env — a lower scope's custom endpoint or competing key never rides beside the connection's key — and its
  * key (and endpoint, when it has one) is set. `blanks` are the dropped names the connection does not set: the claim

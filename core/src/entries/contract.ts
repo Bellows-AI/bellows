@@ -56,6 +56,7 @@ export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } f
 export {
     applyConnectionLayer,
     CLAUDE_CODE_CREDENTIAL_NAMES,
+    CLAUDE_GATEWAY_NAMES,
     claimCredentialEnv,
     claudeCodeCredentialScope,
     currentProvider,

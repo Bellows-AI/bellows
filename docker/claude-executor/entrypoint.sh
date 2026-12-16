@@ -7,6 +7,7 @@ set -eu
 
 # The GitHub helper beside this script (/usr/local/bin in the image), resolved before any `cd`.
 GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"
+GATEWAY_CLIENT="$(cd "$(dirname "$0")" && pwd)/gateway-client.cjs"
 # The agent's GitHub token is that helper's alone, renewed ahead of expiry: a value injected into
 # this container would shadow it in gh and git, and outlive its hour.
 unset GITHUB_TOKEN GH_TOKEN
@@ -198,6 +199,24 @@ CLAUDE_JSON="$CLAUDE_CONFIG_DIR/.claude.json" node -e "
 # board's credential broker for the task's managed connection; a JIRA_API the claim env carried is dropped.
 unset JIRA_API
 
+# The model is reached through the credential gateway (docs/gateway-model.md): the supervisor's answer names its URL, and
+# the token is the helper's alone, read again on every call. A name below in the environment or in the member's
+# config would send the run around it, so none survives. A container the driver started (RUNNER_JOB_ID) with no
+# gateway has no model credential at all and ends here; an image run by hand keeps whatever it was given.
+# gateway-wire:begin
+FACTORY_GATEWAY_URL=""
+if GATEWAY_ANSWER="$(node "$GATEWAY_CLIENT" url 2>/dev/null)" && [ -n "$GATEWAY_ANSWER" ]; then
+    FACTORY_GATEWAY_URL="$GATEWAY_ANSWER"
+    unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY \
+        OPENROUTER_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY \
+        ANTHROPIC_BEDROCK_BASE_URL ANTHROPIC_VERTEX_BASE_URL
+elif [ -n "${RUNNER_JOB_ID:-}" ]; then
+    echo "claude-executor: no credential gateway answered: set GATEWAY_URL on the driver and deploy the gateway" >&2
+    exit 78
+fi
+export FACTORY_GATEWAY_URL
+# gateway-wire:end
+
 # The member's own executor config — model, env vars, permission allowlist — synthesized by the
 # board from their `claude-code` executor row (server/src/db/jobs/job-store.ts) and delivered as
 # CLAUDE_CODE_CONFIG_CONTENT, the same shape opencode's OPENCODE_CONFIG_CONTENT takes. Top-level
@@ -230,6 +249,13 @@ if [ -f "$SETTINGS" ]; then
         const { env: memberEnv, ...rest } = member;
         Object.assign(c, rest);
         c.env = { ...bakedEnv, ...(memberEnv && typeof memberEnv === 'object' ? memberEnv : {}) };
+        const gatewayUrl = process.env.FACTORY_GATEWAY_URL;
+        if (gatewayUrl) {
+            for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENROUTER_API_KEY', 'OPENROUTER_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL']) delete c.env[name];
+            c.apiKeyHelper = 'node /usr/local/bin/gateway-client.cjs token';
+            c.env.ANTHROPIC_BASE_URL = gatewayUrl.replace(/\/+$/, '') + '/anthropic';
+            c.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS = '60000';
+        }
         fs.writeFileSync(f, JSON.stringify(c, null, 4) + '\n');
     " || echo "claude-executor: could not merge CLAUDE_CODE_CONFIG_CONTENT into settings.json" >&2
 fi

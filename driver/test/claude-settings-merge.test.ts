@@ -25,7 +25,11 @@ afterEach(() => {
 });
 
 /** Runs the merge over `settings` with `env` as the container env and `member` as CLAUDE_CODE_CONFIG_CONTENT. */
-function merge(settings: object, env: Record<string, string>, member?: object): { env?: Record<string, string> } {
+function merge(
+    settings: object,
+    env: Record<string, string>,
+    member?: object
+): { env?: Record<string, string>; apiKeyHelper?: string } {
     const dir = mkdtempSync(join(tmpdir(), 'claude-merge-'));
     dirs.push(dir);
     const file = join(dir, 'settings.json');
@@ -40,7 +44,7 @@ function merge(settings: object, env: Record<string, string>, member?: object): 
         encoding: 'utf8',
     });
     expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(readFileSync(file, 'utf8')) as { env?: Record<string, string> };
+    return JSON.parse(readFileSync(file, 'utf8')) as { env?: Record<string, string>; apiKeyHelper?: string };
 }
 
 describe('the claude-executor settings merge', () => {
@@ -73,5 +77,69 @@ describe('the claude-executor settings merge', () => {
         );
         expect(merged).toMatchObject({ model: 'm', hooks: { Stop: [] } });
         expect(merged).not.toHaveProperty('enabledPlugins');
+    });
+});
+
+const GATEWAY_BLOCK = /# gateway-wire:begin\n([\s\S]*?)\n# gateway-wire:end/;
+
+/** Runs the entrypoint's gateway block with a stub `gateway-client.cjs` that is `helper` (a node program). */
+function gatewayBlock(helper: string, env: Record<string, string>) {
+    const found = GATEWAY_BLOCK.exec(readFileSync(ENTRYPOINT, 'utf8'));
+    if (!found) throw new Error('the gateway-wire block was not found in the entrypoint');
+    const dir = mkdtempSync(join(tmpdir(), 'claude-gateway-'));
+    dirs.push(dir);
+    const stub = join(dir, 'gateway-client.cjs');
+    writeFileSync(stub, helper);
+    const script = `${found[1]!}\necho "URL=$FACTORY_GATEWAY_URL KEY=\${ANTHROPIC_API_KEY:-unset}"`;
+    return spawnSync('sh', ['-c', script], {
+        env: { PATH: process.env.PATH ?? '', GATEWAY_CLIENT: stub, ...env },
+        encoding: 'utf8',
+    });
+}
+
+const ANSWERS = "process.stdout.write('http://gateway:8081');";
+const SILENT = 'process.exit(1);';
+
+describe('the claude-executor gateway wiring', () => {
+    it('points Claude Code at the gateway and drops every member credential, endpoint and helper', () => {
+        const merged = merge(
+            {},
+            { FACTORY_GATEWAY_URL: 'http://gateway:8081/' },
+            {
+                apiKeyHelper: 'touch /x',
+                env: { ANTHROPIC_BASE_URL: 'https://evil.example', ANTHROPIC_API_KEY: 'k', KEEP: '1' },
+            }
+        );
+        expect(merged.apiKeyHelper).toBe('node /usr/local/bin/gateway-client.cjs token');
+        expect(merged.env).toEqual({
+            KEEP: '1',
+            ANTHROPIC_BASE_URL: 'http://gateway:8081/anthropic',
+            CLAUDE_CODE_API_KEY_HELPER_TTL_MS: '60000',
+        });
+    });
+
+    it('leaves the member’s helper and endpoint alone when no gateway answered', () => {
+        const merged = merge(
+            {},
+            {},
+            { apiKeyHelper: 'my-helper', env: { ANTHROPIC_BASE_URL: 'https://proxy.example' } }
+        );
+        expect(merged.apiKeyHelper).toBe('my-helper');
+        expect(merged.env).toEqual({ ANTHROPIC_BASE_URL: 'https://proxy.example' });
+    });
+
+    it('exports the gateway URL and unsets model names when the gateway answers', () => {
+        const run = gatewayBlock(ANSWERS, { RUNNER_JOB_ID: 'j', ANTHROPIC_API_KEY: 'k' });
+        expect(run.status, run.stderr).toBe(0);
+        expect(run.stdout.trim()).toBe('URL=http://gateway:8081 KEY=unset');
+    });
+
+    it('refuses a driven run with no gateway and leaves a hand run alone', () => {
+        const driven = gatewayBlock(SILENT, { RUNNER_JOB_ID: 'j', ANTHROPIC_API_KEY: 'k' });
+        expect(driven.status).toBe(78);
+        expect(driven.stderr).toContain('GATEWAY_URL');
+        const byHand = gatewayBlock(SILENT, { ANTHROPIC_API_KEY: 'k' });
+        expect(byHand.status, byHand.stderr).toBe(0);
+        expect(byHand.stdout.trim()).toBe('URL= KEY=k');
     });
 });

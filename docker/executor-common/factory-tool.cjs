@@ -78,6 +78,8 @@ const RUNNER_INTERNAL = [
     'FACTORY_WORKSPACE_SKILLS',
     'FACTORY_OTEL_COPY',
     'FACTORY_STATS_TOKEN',
+    // The credential gateway's URL (claude-executor entrypoint): a tool has no model access, so it learns no route to one.
+    'FACTORY_GATEWAY_URL',
     // The session handed to the reporter and the bridge, the finish retry window, the board relay's own pair. The gate
     // pair (BELLOWS_GATE_URL, BELLOWS_GATE_TOKEN) is NOT here: a tool reaches the gate server with it (#1018).
     'BELLOWS_SESSION_ID',
