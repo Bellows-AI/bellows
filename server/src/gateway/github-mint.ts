@@ -15,6 +15,8 @@ export interface GatewayGithub {
     mint: GatewayGithubMint;
     /** `https://github.com` unless `GATEWAY_GIT_BASE_URL` names another host; no trailing slash. */
     gitBaseUrl: string;
+    /** The GitHub API base (GITHUB_API_URL, else https://api.github.com), no trailing slash; absent means the default. */
+    apiBaseUrl?: string;
 }
 
 /**

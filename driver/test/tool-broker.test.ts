@@ -377,6 +377,7 @@ describe('the tool broker', () => {
             'docker/executor-common/board-call.cjs',
             'docker/executor-common/github-credential.cjs',
             'docker/executor-common/credential-broker.cjs',
+            'docker/executor-common/gh-relay.cjs',
             'docker/executor-common/gh-wrapper.sh',
         ];
         const readBy = (file: string): string[] => {
