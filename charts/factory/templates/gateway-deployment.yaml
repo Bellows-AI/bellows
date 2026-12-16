@@ -82,6 +82,21 @@ spec:
                       {{- include "factory.secretStoreEnv" . | nindent 22 }}
                       # The GitHub App the git route mints installation tokens with (same settings as the dashboard).
                       {{- include "factory.githubAppEnv" . | nindent 22 }}
+                      # The platform model credentials, by reference (docs/gateway-model.md).
+                      - name: ANTHROPIC_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: ANTHROPIC_API_KEY
+                      - name: CLAUDE_CODE_OAUTH_TOKEN
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: CLAUDE_CODE_OAUTH_TOKEN
+                      - name: DEPLOYMENT_MODE
+                        value: {{ .Values.deploymentMode | quote }}
+                      - name: CLOUD_SUBSCRIPTION_ORG_IDS
+                        value: {{ .Values.dashboard.cloudSubscriptionOrgIds | quote }}
                   {{- with .Values.gateway.resources }}
                   resources:
                       {{- toYaml . | nindent 22 }}

@@ -405,6 +405,37 @@ expect_not_contains 'a disabled gateway renders nothing and the driver has no GA
 expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (env)' "$gw_off" 'GATEWAY_URL'
 expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (runner policy)' \
     "$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' <<<"$gw_off")" 'component: gateway'
+
+# The platform model credentials (docs/gateway-model.md): the gateway reads them from a Secret of its own by
+# secretKeyRef, and no Deployment carries a value.
+gw_cred_render="$(render --set gateway.credentials.ANTHROPIC_API_KEY=sk-render-probe --set gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN=oat-render-probe)"
+gw_cred_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_cred_render")"
+gw_cred_ok=1
+for cred in ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
+    ref="$(grep -A5 -- "- name: $cred\$" <<<"$gw_cred_pod" | tr -d ' \n')"
+    case "$ref" in
+        "-name:$cred"valueFrom:secretKeyRef:name:"$RELEASE-factory-gateway-credentials"key:"$cred"*) ;;
+        *) gw_cred_ok=0; echo "the gateway does not read $cred by secretKeyRef: $ref" ;;
+    esac
+done
+grep -qF -- '- name: DEPLOYMENT_MODE' <<<"$gw_cred_pod" && grep -qF -- '- name: CLOUD_SUBSCRIPTION_ORG_IDS' <<<"$gw_cred_pod" ||
+    { gw_cred_ok=0; echo 'the gateway carries no DEPLOYMENT_MODE or CLOUD_SUBSCRIPTION_ORG_IDS'; }
+grep -qE -- 'sk-render-probe|oat-render-probe' <<<"$gw_cred_pod" && { gw_cred_ok=0; echo 'a credential value is in the gateway Deployment'; }
+gw_cred_secret="$(awk '/^# Source: factory\/templates\/secret.yaml/,0' <<<"$gw_cred_render" | awk -v n="name: $RELEASE-factory-gateway-credentials" '/^---/ { on = 0 } $0 ~ n { on = 1 } on' )"
+grep -qF -- 'sk-render-probe' <<<"$gw_cred_secret" && grep -qF -- 'oat-render-probe' <<<"$gw_cred_secret" ||
+    { gw_cred_ok=0; echo "the Secret $RELEASE-factory-gateway-credentials does not hold both values"; }
+runner_secret_keys="$(awk '/name: '"$RELEASE"'-factory-runner-credentials$/ { on = 1 } on && /^    [A-Z_]+:/ { print $1 } /^---/ { on = 0 }' <<<"$gw_cred_render" | tr -d ':\n')"
+[ "$runner_secret_keys" = 'CLAUDE_CODE_OAUTH_TOKENANTHROPIC_API_KEY' ] || [ "$runner_secret_keys" = 'ANTHROPIC_API_KEY' ] ||
+    { gw_cred_ok=0; echo "the runner Secret holds: $runner_secret_keys"; }
+[ "$gw_cred_ok" = 1 ] && ok 'the gateway reads the platform model credentials by secretKeyRef' ||
+    bad 'the gateway reads the platform model credentials by secretKeyRef' 'see the lines above'
+gw_existing="$(render --set gateway.credentialsExistingSecret=my-model-keys)"
+gw_existing_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_existing")"
+[ "$(grep -c -- 'name: my-model-keys' <<<"$gw_existing_pod")" = 2 ] &&
+    ! grep -qF -- "$RELEASE-factory-gateway-credentials" <<<"$gw_existing" &&
+    ok 'an existing Secret replaces the gateway credentials Secret' ||
+    bad 'an existing Secret replaces the gateway credentials Secret' \
+        "references: $(grep -c -- 'name: my-model-keys' <<<"$gw_existing_pod"), created Secret rendered: $(grep -c -- "$RELEASE-factory-gateway-credentials" <<<"$gw_existing")"
 expect_not_contains 'the secret-store keys are not in a ConfigMap or the collector config' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' "$work/rendered.yaml")" 'SECRETS_'
 
