@@ -6,6 +6,8 @@ import {
     MAX_PROVIDER_REFERENCES,
     missingProviderKeyMessage,
     missingProviderSecretMessage,
+    MODEL_RELAY_API_KEY,
+    modelRouteBaseUrl,
     resolveConfigReferences,
     routeClaudeSecrets,
     tooManyProviderReferencesMessage,
@@ -20,6 +22,7 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { reviewMethods, type ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { resolvedForClaim } from './gateway-resolution.js';
 import { jobSlices } from './job-slices.js';
 import { reviewRefOf } from '../src/db/jobs/job-store-reviews.js';
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
@@ -280,7 +283,7 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
         expect(carries(refused, '{provider:a}b}')).toBe(false);
     });
 
-    it('OpenCode carries the resolved key in its inline config env, which is the pinned applied config', async () => {
+    it('OpenCode carries the pinned applied config with every key behind the relay', async () => {
         const { executors, env, jobs } = stores(ORG);
         const openai = await testConnection(db.sql, ORG, { name: 'OpenAI', provider: 'openai', key: 'sk-openai-key' });
         const own = {
@@ -307,7 +310,54 @@ describe.skipIf(!enabled)('config references resolve at claim', () => {
             { env: { GW_KEY: 'gw-secret' }, providerKey: () => undefined }
         );
         expect(expected.missing).toEqual([]);
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual(expected.config);
+        const providers = (expected.config as { provider: Record<string, { options: Record<string, unknown> }> })
+            .provider;
+        const relayed = Object.fromEntries(
+            Object.entries(providers).map(([id, block]) => [
+                id,
+                {
+                    ...block,
+                    options: { ...block.options, apiKey: MODEL_RELAY_API_KEY, baseURL: modelRouteBaseUrl(id) },
+                },
+            ])
+        );
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual({
+            ...expected.config,
+            provider: relayed,
+        });
+        expect(claim?.env?.OPENCODE_CONFIG_CONTENT).not.toContain('gw-secret');
+        expect(JSON.stringify(claim?.env)).not.toContain('sk-openai-key');
+    });
+
+    it('OpenCode resolves to the pinned applied config with its keys, as the gateway resolves it', async () => {
+        const { executors, env, jobs } = stores(ORG);
+        const openai = await testConnection(db.sql, ORG, { name: 'OpenAI', provider: 'openai', key: 'sk-openai-key' });
+        const own = {
+            share: 'disabled',
+            provider: { gateway: { options: { apiKey: '{env:GW_KEY}', baseURL: 'https://gw.test/v1' } } },
+        };
+        await executors.replace(ALICE, [
+            { providerConnectionId: openai, name: 'main', type: 'opencode', config: { model: 'openai/gpt-x', ...own } },
+        ]);
+        await env.replaceOrg('env-admin', [{ name: 'GW_KEY', value: 'gw-secret', isSecret: true }]);
+        await task(jobs);
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+        const expected = resolveConfigReferences(
+            appliedExecutorConfig({
+                type: 'opencode',
+                provider: 'openai',
+                connectionName: 'OpenAI',
+                baseUrl: null,
+                model: 'openai/gpt-x',
+                key: 'sk-openai-key',
+                own: { model: 'openai/gpt-x', ...own },
+            }),
+            { env: { GW_KEY: 'gw-secret' }, providerKey: () => undefined }
+        );
+        expect(expected.missing).toEqual([]);
+        expect(JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? 'null')).toEqual(expected.config);
     });
 
     it('the claim’s Claude settings are the applied configuration with its secrets routed to the env', async () => {
