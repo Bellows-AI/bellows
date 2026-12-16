@@ -120,6 +120,7 @@ export interface GatewayHarnessOptions {
     ready?: Promise<unknown>;
     headersTimeoutMs?: number;
     idleTimeoutMs?: number;
+    routeDeps?: Partial<GatewayRouteDeps>;
 }
 
 const STUB_DEPS = (log: Logger): GatewayRouteDeps => ({ sql: {} as Sql, secrets: {} as SecretStore, log });
@@ -132,7 +133,7 @@ export async function startGatewayApp(options: GatewayHarnessOptions): Promise<G
         routes: options.routes,
         attemptOfGatewayToken:
             options.attemptOfGatewayToken ?? attemptsFor({ [GATEWAY_TEST_TOKEN]: GATEWAY_TEST_ATTEMPT }),
-        routeDeps: STUB_DEPS(logs.logger),
+        routeDeps: { ...STUB_DEPS(logs.logger), ...options.routeDeps },
         ready: options.ready ?? Promise.resolve(),
         relay: {
             headersTimeoutMs: options.headersTimeoutMs ?? DEFAULT_TIMEOUT_MS,
