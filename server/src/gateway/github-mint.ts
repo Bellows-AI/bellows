@@ -3,7 +3,8 @@ import { installationTokenProvider, type InstallationTokenProvider, type MintedT
 
 const MS_PER_MINUTE = 60_000;
 /** A cached token this close to its expiry is minted again. */
-const REFRESH_MARGIN_MS = 5 * MS_PER_MINUTE;
+const REFRESH_MARGIN_MINUTES = 5;
+const REFRESH_MARGIN_MS = REFRESH_MARGIN_MINUTES * MS_PER_MINUTE;
 const MAX_CACHED_TOKENS = 500;
 
 /** The token a git request to `repo` (`owner/name`) of the organization is made with, or null when the organization holds no installation. */

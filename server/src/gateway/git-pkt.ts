@@ -36,6 +36,35 @@ function judgeCommand(line: string): GatewayRefusal | 'skip' | 'ok' {
     return 'ok';
 }
 
+interface Packet {
+    /** Bytes the packet takes, header included; 0 for the flush packet. */
+    length: number;
+    line: string;
+}
+
+/** The pkt-line at `offset`: `'incomplete'` when more bytes are needed, a refusal when it is malformed. */
+function packetAt(head: Buffer, offset: number): Packet | GatewayRefusal | 'incomplete' {
+    if (head.length < offset + PKT_HEADER_BYTES) return 'incomplete';
+    const header = head.subarray(offset, offset + PKT_HEADER_BYTES).toString('latin1');
+    if (!PKT_LENGTH.test(header)) return malformed('The push body does not start with a command list.');
+    const length = Number.parseInt(header, HEX);
+    if (length === 0) return { length, line: '' };
+    if (length < PKT_HEADER_BYTES) return malformed('The push command list is malformed.');
+    if (head.length < offset + length) return 'incomplete';
+    const line = head
+        .subarray(offset + PKT_HEADER_BYTES, offset + length)
+        .toString('latin1')
+        .replace(/\n$/, '')
+        .split('\0')[0] as string;
+    return { length, line };
+}
+
+/** The verdict at the flush packet, `offset` bytes into the body, after `commands` commands. */
+function judgeEnd(offset: number, commands: number): GatewayRefusal | null {
+    if (offset + PKT_HEADER_BYTES > MAX_COMMAND_BYTES) return malformed('The push command list is too long.');
+    return commands === 0 ? malformed('The push holds no command.') : null;
+}
+
 /**
  * Judges the head of a receive-pack body: `null` when every command creates or updates a branch, `'incomplete'`
  * when more bytes are needed, else the refusal. Reads pkt-lines up to the first flush packet.
@@ -44,23 +73,11 @@ export function judgePushHead(head: Buffer): GatewayRefusal | 'incomplete' | nul
     let offset = 0;
     let commands = 0;
     for (;;) {
-        if (head.length < offset + PKT_HEADER_BYTES) return 'incomplete';
-        const header = head.subarray(offset, offset + PKT_HEADER_BYTES).toString('latin1');
-        if (!PKT_LENGTH.test(header)) return malformed('The push body does not start with a command list.');
-        const length = Number.parseInt(header, HEX);
-        if (length === 0) {
-            if (offset + PKT_HEADER_BYTES > MAX_COMMAND_BYTES) return malformed('The push command list is too long.');
-            return commands === 0 ? malformed('The push holds no command.') : null;
-        }
-        if (length < PKT_HEADER_BYTES) return malformed('The push command list is malformed.');
-        if (head.length < offset + length) return 'incomplete';
-        const line = head
-            .subarray(offset + PKT_HEADER_BYTES, offset + length)
-            .toString('latin1')
-            .replace(/\n$/, '')
-            .split('\0')[0] as string;
-        offset += length;
-        const judged = judgeCommand(line);
+        const packet = packetAt(head, offset);
+        if (packet === 'incomplete' || 'refused' in packet) return packet;
+        if (packet.length === 0) return judgeEnd(offset, commands);
+        offset += packet.length;
+        const judged = judgeCommand(packet.line);
         if (judged === 'skip') continue;
         if (judged !== 'ok') return judged;
         commands += 1;
