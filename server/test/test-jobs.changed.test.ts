@@ -249,7 +249,10 @@ describe('test-jobs --changed path-to-phase map', () => {
     // question-round-trip.sh and pinned-skills.sh seed a grant and bind it through /api/jobs/:id/connections. The
     // grants and integrations themselves run at boot (integration recovery), so only the connection store stays narrow.
     it('maps the connection store to the phases that seed and bind a connection', () => {
-        expect(classify(['server/src/db/connection-store.ts']).selected).toEqual(['question-round-trip', 'pinned-skills']);
+        expect(classify(['server/src/db/connection-store.ts']).selected).toEqual([
+            'question-round-trip',
+            'pinned-skills',
+        ]);
     });
 
     it('maps a route one phase calls to that phase', () => {
