@@ -335,3 +335,16 @@ Usage: include "factory.secretStoreVolumes" . | nindent 16 */}}
                 path: token
 {{- end }}
 {{- end -}}
+
+{{/* The GitHub App settings of a container that mints or reads with the App.
+Usage: include "factory.githubAppEnv" . | nindent 22 */}}
+{{- define "factory.githubAppEnv" -}}
+- name: GITHUB_APP_ID
+  value: {{ .Values.github.appId | quote }}
+- name: GITHUB_APP_PRIVATE_KEY
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: github-app-private-key
+          optional: true
+{{- end -}}

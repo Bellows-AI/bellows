@@ -121,6 +121,7 @@ export interface GatewayHarnessOptions {
     ready?: Promise<unknown>;
     headersTimeoutMs?: number;
     idleTimeoutMs?: number;
+    routeDeps?: Partial<GatewayRouteDeps>;
     config?: GatewayConfig;
 }
 
@@ -136,6 +137,8 @@ export const GATEWAY_TEST_CONFIG: GatewayConfig = {
     deploymentMode: 'self-hosted',
     cloudSubscriptionOrgIds: new Set(),
     platformCredentials: {},
+    github: null,
+    gitBaseUrl: 'https://github.com',
 };
 
 const STUB_DEPS = (log: Logger, config: GatewayConfig): GatewayRouteDeps => ({
@@ -153,7 +156,7 @@ export async function startGatewayApp(options: GatewayHarnessOptions): Promise<G
         routes: options.routes,
         attemptOfGatewayToken:
             options.attemptOfGatewayToken ?? attemptsFor({ [GATEWAY_TEST_TOKEN]: GATEWAY_TEST_ATTEMPT }),
-        routeDeps: STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG),
+        routeDeps: { ...STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG), ...options.routeDeps },
         ready: options.ready ?? Promise.resolve(),
         relay: {
             headersTimeoutMs: options.headersTimeoutMs ?? DEFAULT_TIMEOUT_MS,

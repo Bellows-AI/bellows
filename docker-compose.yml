@@ -339,6 +339,9 @@ services:
             DATABASE_URL: postgres://factory:factory@postgres:5432/factory_dev
             HOST: 0.0.0.0
             PORT: '8081'
+            GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+            GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+            GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}
         volumes:
             - .:/app
             - node-modules:/app/node_modules
