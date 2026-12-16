@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { GatewayAttempt } from '../db/attempt-of-gateway-token.js';
 import type { SecretStore } from '../secrets/secret-store.js';
+import type { GatewayGithub } from './github-mint.js';
 
 /** The reserved route ids. A route is served under the URL prefix `/` + id. */
 export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear'] as const;
@@ -43,6 +44,8 @@ export interface GatewayRouteDeps {
     sql: Sql;
     secrets: SecretStore;
     log: Logger;
+    /** Present when the gateway holds a GitHub App; the git route answers 409 without it. */
+    github?: GatewayGithub;
 }
 
 /**

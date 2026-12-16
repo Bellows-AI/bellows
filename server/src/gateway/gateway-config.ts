@@ -1,4 +1,4 @@
-import { int, loadDatabaseRequestUrl } from '../config.js';
+import { envWithPrivateKey, int, loadDatabaseRequestUrl, loadGitHub, type GitHubConfig } from '../config.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -7,6 +7,8 @@ const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_DB_POOL_MAX = 10;
 const DEFAULT_HEADERS_TIMEOUT_MS = 60_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+const DEFAULT_GIT_BASE_URL = 'https://github.com';
+const GITHUB_VARIABLES = ['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'] as const;
 
 export interface GatewayConfig {
     readonly port: number;
@@ -17,6 +19,8 @@ export interface GatewayConfig {
     readonly dbStatementTimeoutMs: number;
     readonly upstreamHeadersTimeoutMs: number;
     readonly upstreamIdleTimeoutMs: number;
+    readonly github: Extract<GitHubConfig, { mode: 'app' }> | null;
+    readonly gitBaseUrl: string;
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -42,6 +46,8 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
             DEFAULT_IDLE_TIMEOUT_MS,
             'GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS'
         ),
+        github: GITHUB_VARIABLES.some((name) => env[name]?.trim()) ? loadGitHub(envWithPrivateKey(env)) : null,
+        gitBaseUrl: (env.GATEWAY_GIT_BASE_URL?.trim() || DEFAULT_GIT_BASE_URL).replace(/\/+$/, ''),
     };
 }
 
