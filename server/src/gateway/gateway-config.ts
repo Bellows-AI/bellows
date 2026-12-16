@@ -1,4 +1,10 @@
 import { int, loadDatabaseRequestUrl } from '../config.js';
+import {
+    type JiraOAuthConfig,
+    type LinearOAuthConfig,
+    loadJiraOAuth,
+    loadLinearOAuth,
+} from '../config-integrations.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -17,6 +23,7 @@ export interface GatewayConfig {
     readonly dbStatementTimeoutMs: number;
     readonly upstreamHeadersTimeoutMs: number;
     readonly upstreamIdleTimeoutMs: number;
+    readonly integrations: { readonly jira: JiraOAuthConfig | null; readonly linear: LinearOAuthConfig | null };
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -42,6 +49,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
             DEFAULT_IDLE_TIMEOUT_MS,
             'GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS'
         ),
+        integrations: { jira: loadJiraOAuth(env), linear: loadLinearOAuth(env) },
     };
 }
 

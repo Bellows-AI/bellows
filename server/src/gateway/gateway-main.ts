@@ -6,6 +6,7 @@ import { createSecretStore, loadSecretBackend } from '../secrets/secret-backend.
 import { createClose, createStopRegistry } from '../shutdown.js';
 import { buildGatewayApp } from './gateway-app.js';
 import { resolveGatewayConfig } from './gateway-config.js';
+import { createGatewayIntegrations } from './gateway-integrations.js';
 import { awaitSchema } from './gateway-ready.js';
 import type { GatewayRoute } from './gateway-route.js';
 
@@ -45,7 +46,12 @@ export async function startGateway({
     const app = await buildGatewayApp({
         routes,
         attemptOfGatewayToken: createAttemptOfGatewayToken(crossOrg),
-        routeDeps: { sql, secrets, log },
+        routeDeps: {
+            sql,
+            secrets,
+            log,
+            integrations: createGatewayIntegrations({ sql, crossOrgSql, secrets, config: config.integrations, log }),
+        },
         ready: schema.ready,
         relay: {
             headersTimeoutMs: config.upstreamHeadersTimeoutMs,

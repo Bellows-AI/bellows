@@ -124,7 +124,11 @@ export async function buildGatewayApp({
             request.log.error({ err: error }, 'a gateway route failed to resolve');
             return unavailable(reply);
         }
-        if (isRefusal(resolved)) return bad(reply, resolved.code, resolved.message, resolved.status);
+        if (isRefusal(resolved)) {
+            return reply
+                .code(resolved.status)
+                .send({ error: resolved.message, code: resolved.code, ...resolved.details });
+        }
         return relay(request, reply, resolved, relayOptions);
     };
     app.all('/:route', handle);

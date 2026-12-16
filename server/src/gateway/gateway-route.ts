@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { GatewayAttempt } from '../db/attempt-of-gateway-token.js';
 import type { SecretStore } from '../secrets/secret-store.js';
+import type { GatewayIntegrations } from './gateway-integrations.js';
 
 /** The reserved route ids. A route is served under the URL prefix `/` + id. */
 export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear'] as const;
@@ -36,6 +37,8 @@ export interface GatewayRefusal {
     status: number;
     code: string;
     message: string;
+    /** Machine-readable fields merged into the refusal body. */
+    details?: Record<string, unknown>;
 }
 
 /** What a route may use to resolve a credential. `sql` is the request-role pool: read through `orgSql(sql, attempt.orgId)`. */
@@ -43,6 +46,8 @@ export interface GatewayRouteDeps {
     sql: Sql;
     secrets: SecretStore;
     log: Logger;
+    /** The credential resolver and provider API bases of the outbound OAuth routes. */
+    integrations: GatewayIntegrations;
 }
 
 /**
