@@ -9,8 +9,8 @@ metadata:
 
 Reach Linear with `node /usr/local/share/factory-skills/factory-linear/linear.cjs`, which talks to the
 Linear workspace of the connection this task is bound to. You hold no Linear credential and never see
-one: the helper asks the board for a short-lived token with the lease this attempt holds now, and only
-while this attempt is running. A Linear MCP server is deliberately not configured, and a personal API
+one: the helper sends each request through the credential gateway, which adds the connection's token,
+and only while this attempt is running. A Linear MCP server is deliberately not configured, and a personal API
 key cannot use this connection — do not use either.
 
 Given a URL like `https://linear.app/WORKSPACE/issue/ENG-123/some-title`, extract the key (`ENG-123`)
