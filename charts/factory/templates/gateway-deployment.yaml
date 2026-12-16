@@ -80,6 +80,7 @@ spec:
                                 key: database-request-url
                                 optional: true
                       {{- include "factory.secretStoreEnv" . | nindent 22 }}
+                      {{- include "factory.integrationsEnv" . | nindent 22 }}
                   {{- with .Values.gateway.resources }}
                   resources:
                       {{- toYaml . | nindent 22 }}

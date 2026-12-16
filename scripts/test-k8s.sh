@@ -582,6 +582,11 @@ lin_status=$?
 render | grep 'linear-client-secret: ""' >/dev/null &&
     ok 'the generated Secret renders the Linear key empty by default' ||
     bad 'the generated Secret renders the Linear key empty by default' 'no linear-client-secret key'
+# The gateway refreshes provider tokens, so it holds the dashboard's OAuth client settings.
+gateway_oauth="$(render -s templates/gateway-deployment.yaml --set-string integrations.jira.clientId=atl-client --set-string integrations.linear.clientId=lin-client |
+    grep -E 'name: (ATLASSIAN|LINEAR)_CLIENT_(ID|SECRET)$|value: "(atl|lin)-client"|key: (atlassian|linear)-client-secret' | tr -d ' ' | tr '\n' '|')"
+expect_contains 'the gateway renders the outbound OAuth client settings' "$gateway_oauth" \
+    '-name:ATLASSIAN_CLIENT_ID|value:"atl-client"|-name:ATLASSIAN_CLIENT_SECRET|key:atlassian-client-secret|-name:LINEAR_CLIENT_ID|value:"lin-client"|-name:LINEAR_CLIENT_SECRET|key:linear-client-secret|'
 
 # Runner classes (RUNNER_CLASSES): each class carries its RuntimeClass, scheduling and resources, and
 # reaches the driver as ONE JSON env; the driver validates it whole at boot. Requests by default so

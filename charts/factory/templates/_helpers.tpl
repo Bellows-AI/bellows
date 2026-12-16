@@ -335,3 +335,25 @@ Usage: include "factory.secretStoreVolumes" . | nindent 16 */}}
                 path: token
 {{- end }}
 {{- end -}}
+
+{{/* The outbound OAuth client settings the dashboard and the gateway both read (docs/connections.md). Usage: include "factory.integrationsEnv" . | nindent 22 */}}
+{{- define "factory.integrationsEnv" -}}
+# Jira Cloud OAuth (docs/connections.md); both empty, Jira is unconfigured.
+- name: ATLASSIAN_CLIENT_ID
+  value: {{ .Values.integrations.jira.clientId | quote }}
+- name: ATLASSIAN_CLIENT_SECRET
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: atlassian-client-secret
+          optional: true
+# Linear OAuth (docs/connections.md); both empty, Linear is unconfigured.
+- name: LINEAR_CLIENT_ID
+  value: {{ .Values.integrations.linear.clientId | quote }}
+- name: LINEAR_CLIENT_SECRET
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: linear-client-secret
+          optional: true
+{{- end }}
