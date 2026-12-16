@@ -3,7 +3,14 @@ import { withoutModelRoute } from '../src/routes/jobs/claim-model-route.js';
 import { makeClaim } from './helpers-claim.js';
 
 const claudeClaim = (env?: Record<string, string>, gatewayToken = 'gwt_x') =>
-    makeClaim({ id: 'j1', command: 'run', leaseToken: 'l1', executorType: 'claude-code', gatewayToken, env });
+    makeClaim({
+        id: 'j1',
+        command: 'run',
+        leaseToken: 'l1',
+        executorType: 'claude-code',
+        gatewayToken,
+        ...(env ? { env } : {}),
+    });
 
 describe('withoutModelRoute', () => {
     it('removes every model credential, endpoint, routing name and blank from a Claude Code claim env', () => {
