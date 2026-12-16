@@ -224,7 +224,7 @@ describe('the compose gateway service', () => {
     });
 });
 
-describe('the compose gateway service', () => {
+describe('the compose gateway service environment', () => {
     it('passes the outbound OAuth client settings to the gateway', () => {
         const services = (parse(compose) as { services: Record<string, { environment?: Record<string, string> }> })
             .services;
