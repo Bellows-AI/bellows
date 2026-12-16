@@ -7,10 +7,20 @@ import {
     MEMBER_ROLE,
     NO_MODEL_MESSAGE,
     redirectsPlatformCredential,
+    subscriptionTokenAllowed,
 } from '@factory-ai/core/contract';
+import type { GatewayAttempt } from '../../db/attempt-of-gateway-token.js';
 import { isSpecialUseAddress } from '../../oauth/special-use-address.js';
 import { validBase } from '../../provider-keys/input-rules.js';
-import { type GatewayRefusal, type GatewayRequest, type GatewayUpstream, upstreamUrl } from '../gateway-route.js';
+import {
+    type GatewayRefusal,
+    type GatewayRequest,
+    type GatewayRoute,
+    type GatewayRouteDeps,
+    type GatewayUpstream,
+    upstreamUrl,
+} from '../gateway-route.js';
+import { resolveAttemptExecutor } from '../model-credential.js';
 
 export const ANTHROPIC_DEFAULT_BASE = 'https://api.anthropic.com';
 export const OAUTH_BETA = 'oauth-2025-04-20';
@@ -118,3 +128,55 @@ export function anthropicUpstreamOf(input: AnthropicInput): ModelUpstream | Gate
     const source = memberNamed ? MODEL_SOURCE.member : fromOrg ? MODEL_SOURCE.org : MODEL_SOURCE.platform;
     return { url, headers, source: platformUsed || memberNamed || fromOrg ? source : MODEL_SOURCE.member };
 }
+
+/** Claude Code runs on the claim env with its settings' own `env` over it (`CLAUDE_CODE_CONFIG_CONTENT`): the profile's endpoint wins. */
+export function effectiveClaudeEnv(claimEnv: Readonly<Record<string, string>>): Record<string, string> {
+    let settingsEnv: unknown;
+    try {
+        settingsEnv = (JSON.parse(claimEnv.CLAUDE_CODE_CONFIG_CONTENT ?? '{}') as { env?: unknown }).env;
+    } catch {
+        settingsEnv = undefined;
+    }
+    const own =
+        typeof settingsEnv === 'object' && settingsEnv !== null && !Array.isArray(settingsEnv) ? settingsEnv : {};
+    return {
+        ...claimEnv,
+        ...Object.fromEntries(
+            Object.entries(own).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+        ),
+    };
+}
+
+export type OrgModelKeyReader = (
+    attempt: GatewayAttempt,
+    deps: GatewayRouteDeps
+) => Promise<Readonly<Record<string, string>> | null>;
+
+export interface AnthropicRouteOptions {
+    /** The organization model key issue supplies it; absent, the organization has no key of its own. */
+    orgModelKey?: OrgModelKeyReader;
+    /** Test seam: what resolves the attempt's executor env. */
+    resolveExecutor?: typeof resolveAttemptExecutor;
+}
+
+export function createAnthropicRoute(options: AnthropicRouteOptions = {}): GatewayRoute {
+    const resolveExecutor = options.resolveExecutor ?? resolveAttemptExecutor;
+    return {
+        id: 'anthropic',
+        async resolve(request, attempt, deps) {
+            const executor = await resolveExecutor(deps, attempt);
+            if (executor.executorRefusal !== null) return refuse(MODEL_ERROR.refused, executor.executorRefusal);
+            const org = options.orgModelKey ? await options.orgModelKey(attempt, deps) : null;
+            return anthropicUpstreamOf({
+                env: effectiveClaudeEnv(executor.claimEnv ?? {}),
+                org,
+                platform: deps.config.platformCredentials,
+                mode: deps.config.deploymentMode,
+                subscriptionAllowed: subscriptionTokenAllowed(deps.config, attempt.orgId),
+                request,
+            });
+        },
+    };
+}
+
+export const anthropicRoute = createAnthropicRoute();
