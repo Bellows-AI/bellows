@@ -296,6 +296,20 @@ the exempt namespaces the admission policy reads (templates/sandbox-admission.ya
 {{- if or (not (or (kindIs "int64" $connections) (kindIs "float64" $connections))) (lt (float64 $connections) (mul 7 (int64 $replicas) | float64)) }}
 {{- fail (printf "dashboard.dbConnections must be a whole number of at least 7 per replica: each replica runs three pools of at least 2 and one migration connection (dashboard.dbConnections=%v, dashboard.replicas=%v)" $connections $replicas) }}
 {{- end }}
+{{- if .Values.gateway.enabled }}
+{{- $gwReplicas := .Values.gateway.replicas }}
+{{- if or (not (or (kindIs "int64" $gwReplicas) (kindIs "float64" $gwReplicas))) (lt (float64 $gwReplicas) 1.0) (ne (float64 (int64 $gwReplicas)) (float64 $gwReplicas)) }}
+{{- fail "gateway.replicas must be a whole number of at least 1" }}
+{{- end }}
+{{- $gwConnections := .Values.gateway.dbConnections }}
+{{- if or (not (or (kindIs "int64" $gwConnections) (kindIs "float64" $gwConnections))) (lt (float64 $gwConnections) (mul 6 (int64 $gwReplicas) | float64)) }}
+{{- fail (printf "gateway.dbConnections must be a whole number of at least 6 per replica: three pools of at least 2 apiece (gateway.dbConnections=%v, gateway.replicas=%v)" $gwConnections $gwReplicas) }}
+{{- end }}
+{{- $gwPort := .Values.gateway.port }}
+{{- if or (not (or (kindIs "int64" $gwPort) (kindIs "float64" $gwPort))) (lt (float64 $gwPort) 1.0) (gt (float64 $gwPort) 65535.0) (ne (float64 (int64 $gwPort)) (float64 $gwPort)) }}
+{{- fail "gateway.port must be a whole number from 1 to 65535" }}
+{{- end }}
+{{- end }}
 {{- if and (gt (int64 $replicas) 1) (eq .Values.artifacts.backend "filesystem") }}
 {{- fail (printf "dashboard.replicas above 1 requires artifacts.backend=s3 or gcs: the filesystem backend is one pod's /tmp (dashboard.replicas=%v, artifacts.backend=filesystem)" $replicas) }}
 {{- end }}
