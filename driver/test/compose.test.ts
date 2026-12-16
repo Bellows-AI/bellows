@@ -145,6 +145,9 @@ type ComposeService = {
     ports?: string[];
     volumes?: string[];
     environment?: Record<string, string>;
+    build?: { target?: string };
+    command?: string;
+    healthcheck?: { test?: string[] };
 };
 const services = (parse(compose) as { services: Record<string, ComposeService> }).services;
 const service = (name: string): ComposeService => {
@@ -152,7 +155,7 @@ const service = (name: string): ComposeService => {
     if (found === undefined) throw new Error(`no compose service ${name}`);
     return found;
 };
-const OPS_SERVICES = ['dashboard', 'driver', 'ops-collector', 'lgtm'];
+const OPS_SERVICES = ['dashboard', 'driver', 'gateway', 'ops-collector', 'lgtm'];
 
 describe('the compose ops collector', () => {
     it("mounts the chart's config and joins only the ops network", () => {
@@ -171,7 +174,7 @@ describe('the compose ops collector', () => {
     });
 
     it('lets the board and the driver reach the ops network and keep the default one', () => {
-        for (const name of ['dashboard', 'driver']) {
+        for (const name of ['dashboard', 'driver', 'gateway']) {
             expect(service(name).networks, name).toEqual(['default', 'ops']);
             expect(service(name).environment?.OTEL_EXPORTER_OTLP_ENDPOINT, name).toBe(
                 '$' + '{OTEL_EXPORTER_OTLP_ENDPOINT:-}'
@@ -192,5 +195,29 @@ describe('the compose ops collector', () => {
         expect(lgtm.image).toMatch(/^grafana\/otel-lgtm:(?!latest$)\S+$/);
         expect(lgtm.profiles).toEqual(['observability']);
         expect(lgtm.ports?.every((port) => port.startsWith('127.0.0.1:'))).toBe(true);
+    });
+});
+
+describe('the compose gateway service', () => {
+    it('runs the gateway from the working tree beside the dashboard, and points the driver at it', () => {
+        const gateway = service('gateway');
+        expect(gateway.build?.target).toBe('dev');
+        expect(gateway.command).toContain('dev:gateway');
+        expect(gateway.ports).toEqual(['127.0.0.1:8081:8081']);
+        expect(gateway.networks).toEqual(['default', 'ops']);
+        expect(gateway.environment).toMatchObject({
+            PORT: '8081',
+            HOST: '0.0.0.0',
+            OTEL_SERVICE_NAME: 'bellows-gateway',
+        });
+        const dashboardVolumes = service('dashboard').volumes ?? [];
+        for (const volume of dashboardVolumes.filter((v) => v.startsWith('.:/app') || v.includes('node_modules'))) {
+            expect(gateway.volumes, volume).toContain(volume);
+        }
+        expect(gateway.healthcheck?.test?.join(' ')).toContain('/healthz');
+        expect(service('driver').environment?.GATEWAY_URL).toBe('$' + '{GATEWAY_URL:-http://host.docker.internal:8081}');
+        // A service marker inside either sliced block would give the dashboard or driver assertions the gateway's lines.
+        expect(dashboardBlock).not.toContain('\n    gateway:');
+        expect(driverBlock).not.toContain('\n    gateway:');
     });
 });
