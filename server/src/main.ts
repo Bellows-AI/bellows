@@ -280,8 +280,7 @@ function appIdentity(config: AppConfig): Partial<Pick<AppDeps, 'appSlug' | 'gitI
 /**
  * The whole wiring, from config to `listen`. Every entry is this function plus one decision about
  * GitHub: `index.ts` reads the environment, which can only ever produce the App; `offline.ts`
- * passes the code-only `none` arm for the harnesses that run with no credential and no network, and
- * `offline-mint.ts` adds the lanes' stand-in runner-token mint to it.
+ * passes the code-only `none` arm for the harnesses that run with no credential and no network.
  */
 export async function start(options: StartOptions = {}): Promise<{ close(): Promise<void> }> {
     const stops = createStopRegistry();

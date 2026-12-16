@@ -18,7 +18,6 @@ import { pathToFileURL } from 'node:url';
 export const PHASES = [
     'board',
     'driver',
-    'github-credential',
     'services',
     'orphan-reaper',
     'node-disruption',
@@ -115,12 +114,11 @@ export const RULES = [
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).
     [/^server\/src\/routes\/(skills|skills-store|version|webhook|attachments|notification-subscriptions|operator|org-export|repos|connection-credential|batches\/batches|provider-connections-verify|provider-connections|provider-connections-shared|provider-connections-lifecycle)\.ts$/, FULL, 'registration does work at every boot'],
     // Called by named phases only.
-    [/^server\/src\/db\/connection-store\.ts$/, ['github-credential', 'question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
+    [/^server\/src\/db\/connection-store\.ts$/, ['question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
     [/^server\/src\/(routes|db)\/agent-title\.ts$/, ['tool-isolation', 'question-round-trip'], 'the task title helper'],
     [/^server\/src\/routes\/workflows\.ts$/, ['workflows'], 'workflow definitions'],
     [/^server\/src\/skills\//, ['pinned-skills'], 'stored-skill bundles, read only when a skill is published'],
     [/^server\/src\/(oauth\/|attachments\/upload-capability-store\.ts$)/, ['mcp'], 'the MCP OAuth server and the sweep only an MCP board starts'],
-    [/^server\/src\/offline-mint\.ts$/, ['github-credential'], 'the board with a stand-in mint'],
     // Not called by any jobs phase.
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
@@ -161,7 +159,7 @@ export const RULES = [
     [/^driver\/src\/scripts\/dockerd-start\.sh$/, NONE, 'the dockerd sidecar start script, kubernetes only'],
 
     // --- runner images ------------------------------------------------------------------------------
-    [/^docker\/executor-common\/(github-credential|credential-broker)\.cjs$/, ['github-credential', 'cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'GitHub credential, built into both images'],
+    [/^docker\/executor-common\/credential-broker\.cjs$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'the runner broker client, built into both images'],
     [/^docker\/(claude-executor|opencode-executor)\/(stop-hook\.cjs|stop-plugin\/.*)$/, ['cooperative-stop'], 'cooperative stop'],
     [/^docker\/(claude|opencode)-executor\/test\.sh$/, ['image-checks'], 'executor image checks'],
     [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|repo-skills\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks'], 'claude-executor image'],

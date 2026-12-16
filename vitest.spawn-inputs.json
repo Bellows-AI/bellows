@@ -316,8 +316,7 @@
         "docker/executor-common/ctl-agent.cjs",
         "docker/skills/factory-task-title/task-title.cjs",
         "driver/test/fixtures/repo-files.ts",
-        "scripts/*",
-        "scripts/lanes/jobs/github-credential.sh"
+        "scripts/*"
     ],
     "driver/test/loop-containment.test.ts": [
         "driver/test/fixtures/suspend-outage.ts"
@@ -743,6 +742,7 @@
         "server/test-db/token-reconciliation.test.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
+        ".github/workflows/lanes-nightly.yml",
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",

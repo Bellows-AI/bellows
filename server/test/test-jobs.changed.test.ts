@@ -250,7 +250,6 @@ describe('test-jobs --changed path-to-phase map', () => {
     // grants and integrations themselves run at boot (integration recovery), so only the connection store stays narrow.
     it('maps the connection store to the phases that seed and bind a connection', () => {
         expect(classify(['server/src/db/connection-store.ts']).selected).toEqual([
-            'github-credential',
             'question-round-trip',
             'pinned-skills',
         ]);
@@ -263,7 +262,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'tool-isolation',
             'question-round-trip',
         ]);
-        expect(classify(['server/src/offline-mint.ts']).selected).toEqual(['github-credential']);
     });
 
     it('maps an agent route or the pinned Action ref to the agent-action phase', () => {
@@ -408,10 +406,10 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
-    it('maps the GitHub credential helpers to its phase and to both images’ phases', () => {
-        for (const file of ['github-credential.cjs', 'credential-broker.cjs']) {
+    it('maps the runner broker client to both images’ phases', () => {
+        for (const file of ['credential-broker.cjs']) {
             expect(classify([`docker/executor-common/${file}`]).selected).toEqual(
-                expect.arrayContaining(['github-credential', 'cooperative-stop', 'tool-isolation', 'image-checks'])
+                expect.arrayContaining(['cooperative-stop', 'tool-isolation', 'image-checks'])
             );
         }
     });

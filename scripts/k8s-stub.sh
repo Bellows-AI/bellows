@@ -157,15 +157,6 @@ for arg in "$@"; do
         reach s3 9000 || exit 1
         break
         ;;
-    *factory-stub-github*)
-        github_exit=0
-        node /usr/local/bin/github-credential.cjs token >/dev/null 2>/tmp/github.err || github_exit=$?
-        echo "github exit $github_exit"
-        cat /tmp/github.err
-        grep -q ' /run/factory-credentials tmpfs ' /proc/mounts && echo 'github cache tmpfs'
-        env | grep -q -e '^GITHUB_TOKEN=' -e '^GH_TOKEN=' || echo 'github no env token'
-        break
-        ;;
     *factory-stub-title*)
         # `factory-stub-title`: the agent names its task through the task-title helper on the attempt
         # pair of the pod's env (the supervisor's control socket relays the lease it follows now).
