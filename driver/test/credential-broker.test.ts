@@ -567,14 +567,14 @@ describe('no token on stdout or stderr, in any mode', () => {
         }
     });
 
-    it('offers no connection mode on the command line: the usage lists git, token and clear only', async () => {
+    it('offers no connection mode on the command line: the usage lists token and clear only', async () => {
         const r = rig(() => connectionAnswer(SECRETS[1]!));
         const f = front(r);
         expect(await frontEnd.main(['connection', CONNECTION], f.deps)).toBe(2);
         expect(await frontEnd.main(['connections', CONNECTION], f.deps)).toBe(2);
         expect(r.calls).toEqual([]);
         expect(f.stdout).toEqual([]);
-        expect(r.stderr.join('\n')).toContain('usage: github-credential.cjs git <get|store|erase> | token | clear');
+        expect(r.stderr.join('\n')).toContain('usage: github-credential.cjs token | clear');
         expect(r.stderr.join('\n')).not.toMatch(/connection/i);
     });
 
