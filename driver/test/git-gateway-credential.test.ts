@@ -153,7 +153,7 @@ describe('the runner git credential helper for the gateway', () => {
 
     it('sends github.com through the gateway and holds no GitHub credential', async () => {
         const home = newHome();
-        const seen: { method?: string; url?: string; authorization?: string }[] = [];
+        const seen: { method: string | undefined; url: string | undefined; authorization: string | undefined }[] = [];
         const gateway = createServer((request, response) => {
             seen.push({ method: request.method, url: request.url, authorization: request.headers.authorization });
             if (request.headers.authorization === undefined) {
