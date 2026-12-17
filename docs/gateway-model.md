@@ -4,6 +4,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The OpenCode task through the gateway on kind: the stub starts the relay, the gateway pods and the runner pod are lost | `scripts/lanes/k8s/opencode-gateway.sh`, `scripts/lane-opencode-call.cjs`, `scripts/k8s-stub.sh` | `driver/test/lane-opencode-call.test.ts`, `driver/test/lane-stubs.test.ts` |
 | The OpenCode runner relay: `127.0.0.1:18788/openai/...` forwarded with the current gateway token; the driver forwards no model name to an OpenCode agent | `docker/executor-common/model-relay.cjs`, `docker/opencode-executor/entrypoint.sh`, `driver/src/claim.ts` | `driver/test/model-relay.test.ts`, `driver/test/run-control.test.ts` |
 | The `openai` route: `/openai/<provider id>/<rest>` resolved per request from the attempt's own executor resolution; credential order block key, model env name, organization key, gateway platform key | `server/src/gateway/routes/openai.ts`, `server/src/gateway/model-credential.ts` | `server/test/gateway.openai.test.ts`, `server/test-db/gateway.openai.test.ts` |
 | The organization model key and the resolution order member, organization, platform | `server/src/gateway/model-credential.ts`, `server/src/db/provider-connection-store.ts`, `core/src/provider-connections.ts` (`connectionSelectionRefusal`) | `server/test-db/gateway.org-model-key.test.ts` |
@@ -19,6 +20,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 ## Invariants
 
+- The kind lane runs the stub image, so the OpenCode entrypoint's relay start is pinned by `driver/test/run-control.test.ts` and the docker lane, and the kind phase starts the same relay module itself.
 - The OpenCode agent container gets no model name from `RUNNER_ENV`; the reviewer container keeps them until it moves — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
 - A self-hosted install sets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` on the gateway for the platform credential; a DNS-resolved private upstream is not refused (`server/src/gateway/routes/anthropic.ts` › `cloudEndpointAllowed`, pinned by `server/test/gateway.openai.test.ts`).
 - A Claude Code agent runner never holds the platform Anthropic credentials; the Claude reviewer keeps theirs until its own switch-over — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
