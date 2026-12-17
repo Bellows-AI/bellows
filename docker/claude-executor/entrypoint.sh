@@ -7,6 +7,7 @@ set -eu
 
 # The GitHub helper beside this script (/usr/local/bin in the image), resolved before any `cd`.
 GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"
+GIT_GATEWAY_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/git-gateway-credential.cjs"
 # The agent's GitHub token is that helper's alone, renewed ahead of expiry: a value injected into
 # this container would shadow it in gh and git, and outlive its hour.
 unset GITHUB_TOKEN GH_TOKEN
@@ -160,15 +161,6 @@ fi
 WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
 env -i PATH="$PATH" node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
 
-# GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
-# for github.com, and the helper obtains the attempt's token from the board with the attempt pair,
-# caches it on the memory-backed /run/factory-credentials and renews it ahead of expiry; gh is the
-# wrapper over the same helper. Only the helper's path lands in the git config, never a token.
-if [ -n "${FACTORY_STATS_URL:-}" ] && [ -n "${RUNNER_JOB_ID:-}" ] && [ -n "${RUNNER_LEASE_TOKEN:-}" ]; then
-    git config --global credential.https://github.com.helper "!node '$GITHUB_CREDENTIAL' git" \
-        2>/dev/null || echo "claude-executor: could not configure the git credential helper" >&2
-fi
-
 # The tool uid shares node's group and the tree's umask, and reads this file through its own:
 # readable, never writable, by the commands the agent runs.
 if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
@@ -318,6 +310,15 @@ stop_helper() {
 if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
     node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
     PROXY_PID=$!
+fi
+
+# Git over HTTPS (docs/gateway-github.md): no GitHub token reaches this container. git's github.com is rewritten to the
+# credential gateway and authenticates with the attempt's gateway token, read from the supervisor through the
+# proxy just started; the helper writes that into the global git config. gh keeps the board-issued token until
+# it moves to the gateway too.
+if [ -n "${PROXY_PID:-}" ]; then
+    node "$GIT_GATEWAY_CREDENTIAL" configure || echo "claude-executor: could not configure git for the credential gateway; git runs without a credential" >&2
+    if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
 fi
 
 node --disable-warning=ExperimentalWarning /usr/local/bin/branch-reporter.cjs >/dev/null 2>&1 &
