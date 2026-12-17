@@ -16,6 +16,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 ## Invariants
 
+- A publish try or a helper step asks the board for no GitHub token: the step's `gh` and git carry the gateway pair, and a failed try is retried only on a rejected credential or a GitHub 5xx message. `driver/src/loop/loop-publish-retry.ts`, `driver/src/loop/loop-helpers.ts`, `driver/test/loop-run.test.ts`, `driver/test/loop/block-helper.test.ts`.
 - A step's pair is fixed at spawn; a takeover during one step fails that step's gateway call, never reads a stale token as a credential of its own. `driver/src/scripts/supervisor.cjs`, `driver/test/supervisor-gate-token.test.ts`.
 - **A step or gate holds no GitHub token for git**: the supervisor gives it the gateway token, never to a tokenless exec or a review. `driver/test/supervisor-gate-token.test.ts`
 - **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
