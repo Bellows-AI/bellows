@@ -472,3 +472,19 @@ describe('the runner pod sizing record', () => {
         );
     });
 });
+
+describe('the gateway upstream reachability record', () => {
+    // The gateway fronts the model providers, GitHub, Jira and Linear; no network rule keeps a runner from dialing them.
+    it('states that a runner can still dial the gateway upstream hosts directly', () => {
+        const limits = prose(readFileSync(join(ROOT, 'docs/kubernetes-limits.md'), 'utf8'));
+        expect(limits).toContain('A runner can still dial the gateway upstream hosts directly');
+        expect(limits).toContain('a deny by name is not portable across CNIs');
+        expect(limits).toContain('The docker executor has no egress limit');
+        expect(limits).toContain('driver/test/upstream-hosts.test.ts');
+    });
+
+    it('states the same limit on the self-host security page', () => {
+        const page = prose(readFileSync(join(ROOT, 'site/self-host/security.mdx'), 'utf8'));
+        expect(page).toContain("A runner can still call the gateway's upstream hosts directly");
+    });
+});
