@@ -25,7 +25,7 @@ cg_field() { # cg_field <json> <key> -> the field as JSON text, empty when the j
 }
 
 cg_run() {
-    local conn id held brief until seen claim_before status settled=''
+    local conn id held brief until seen tries claim_before status settled=''
     kubectl run "$CG_MODEL" -n "$NAMESPACE" --image="$STUB_REF" --image-pull-policy=IfNotPresent --restart=Never \
         --labels=lane=fake-model --port=8090 --command -- \
         node /usr/local/bin/fake-model-endpoint.mjs --tool-steps 0 --hold-first-stream-ms 8000 --port 8090 >/dev/null 2>&1 &&
@@ -61,7 +61,8 @@ cg_run() {
         return
     }
     claim_before="$(job_brief "$id" | cut -d'|' -f4)"
-    kubectl delete pod -l app.kubernetes.io/component=gateway -n "$NAMESPACE" --request-timeout=20s --wait=false >/dev/null 2>&1 || {
+    # Force, grace period 0: a graceful delete lets the gateway drain open requests (25 s), so nothing would be interrupted.
+    kubectl delete pod -l app.kubernetes.io/component=gateway -n "$NAMESPACE" --request-timeout=20s --grace-period=0 --force --wait=false >/dev/null 2>&1 || {
         bad "$CG_NAME" 'the gateway pod could not be deleted'
         return
     }
@@ -81,12 +82,15 @@ cg_run() {
         return
     }
     seen="$(cg_field "$(cg_model_requests)" authSeen)"
+    # The stub prints `model-call ok attempts=<n>`: n > 1 proves the stream was interrupted and retried.
+    tries="$(job_output "$id" | sed -n 's/.*model-call ok attempts=\([0-9][0-9]*\).*/\1/p' | sed -n '1p')"
     # job_brief: status|attempts|interruptions|first claimSeq|first reason
     if [ "$status" = succeeded ] && [ "$(printf '%s' "$brief" | cut -d'|' -f2)" = 1 ] &&
-        [ "$(printf '%s' "$brief" | cut -d'|' -f4)" = "$claim_before" ] && [ "$seen" = '["fake-key"]' ]; then
+        [ "$(printf '%s' "$brief" | cut -d'|' -f4)" = "$claim_before" ] && [ "$seen" = '["fake-key"]' ] &&
+        [ "${tries:-0}" -gt 1 ]; then
         ok "$CG_NAME"
     else
-        bad "$CG_NAME" "brief: $brief; claimSeq before: $claim_before; authSeen: ${seen:-unread}"
+        bad "$CG_NAME" "brief: $brief; claimSeq before: $claim_before; authSeen: ${seen:-unread}; model-call attempts: ${tries:-unread} (must be above 1)"
     fi
 }
 

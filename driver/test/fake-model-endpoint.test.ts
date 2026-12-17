@@ -149,6 +149,7 @@ describe('the scripted model endpoint', () => {
             agentRequests: 1,
             authSeen: [],
             streamsHeld: 0,
+            streamsCut: 0,
         });
     });
 });

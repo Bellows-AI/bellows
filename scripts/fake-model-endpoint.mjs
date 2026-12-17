@@ -64,10 +64,11 @@
 // holds the work turn's tool call — the same session continued, not a fresh one; `toolResults` `{list, gate, exec}`
 // holds the text each of the three tool calls came back with, null until it did.
 //
-// `GET /requests` answers `{agentRequests, authSeen, streamsHeld}`: `authSeen` lists the distinct `x-api-key` and
+// `GET /requests` answers `{agentRequests, authSeen, streamsHeld, streamsCut}`: `authSeen` lists the distinct `x-api-key` and
 // `authorization` values (the `Bearer ` prefix kept) of every request received, in first-seen order — what the upstream
 // saw, so a lane can prove which credential reached it. `--hold-first-stream-ms N` pauses the first streamed answer
-// for N ms after its first server-sent event (and counts it in `streamsHeld`): a lane loses a process mid-stream.
+// for N ms after its first server-sent event (and counts it in `streamsHeld`): a lane loses a process mid-stream, and
+// `streamsCut` counts the held streams whose connection closed before the endpoint finished them.
 //
 // In every mode it plays the driver's step channel too (driver/src/step-control.ts), as much as a
 // lane group needs: `GET /step` hands out `go` on the first poll and `finish` once `POST /report`
@@ -198,6 +199,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
     const authSeen = [];
     let streamsHeld = 0;
     let streamsAnswered = 0;
+    let streamsCut = 0;
     /** Each gate-failure message answered with a fix, in order. */
     const finishFailures = [];
     /** The text each finish-gate tool call came back with, by its toolResults key. */
@@ -386,7 +388,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             }
             if (url === REQUESTS_PATH) {
                 reply.setHeader('content-type', 'application/json');
-                return reply.end(JSON.stringify({ agentRequests, authSeen, streamsHeld }));
+                return reply.end(JSON.stringify({ agentRequests, authSeen, streamsHeld, streamsCut }));
             }
             if (url === CONTROL_PATH) {
                 // The driver's control endpoint, played here: a Stop is raised the moment the first
@@ -547,6 +549,9 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
                     const [first, ...rest] = streamOf(answer).split('\n\n');
                     reply.write(`${first}\n\n`);
                     streamsHeld += 1;
+                    reply.once('close', () => {
+                        if (!reply.writableFinished) streamsCut += 1;
+                    });
                     await new Promise((resolve) => setTimeout(resolve, holdFirstStreamMs));
                     return reply.end(rest.join('\n\n'));
                 }

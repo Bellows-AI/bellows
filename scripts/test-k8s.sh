@@ -436,6 +436,29 @@ gw_existing_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/
     ok 'an existing Secret replaces the gateway credentials Secret' ||
     bad 'an existing Secret replaces the gateway credentials Secret' \
         "references: $(grep -c -- 'name: my-model-keys' <<<"$gw_existing_pod"), created Secret rendered: $(grep -c -- "$RELEASE-factory-gateway-credentials" <<<"$gw_existing")"
+# Optional, like every Secret key but database-url: a Secret nothing creates (secret.create=false) or one that lacks a
+# key must not leave the gateway pod in CreateContainerConfigError, taking the git and model routes down.
+gw_optional_ok=1
+for case in default existing external; do
+    case "$case" in
+    default) gw_opt_render="$gw_cred_render" ;;
+    existing) gw_opt_render="$gw_existing" ;;
+    external)
+        gw_opt_render="$(helm template "$RELEASE" charts/factory --set secret.create=false --set secret.existingSecret=mine \
+            --set driver.credential.existingSecret=driver-managed \
+            --set auth.publicUrl=https://f.example --set auth.oauthClientId=c --set github.appId=1 \
+            --set artifacts.s3.bucket=factory-artifacts --set artifacts.s3.region=us-east-1 \
+            --set secretStore.backend=database --set secretStore.existingSecret=managed-keys --set secretStore.activeKeyId=k1 2>&1)"
+        ;;
+    esac
+    gw_opt_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_opt_render")"
+    for cred in ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
+        [ "$(grep -A7 -- "- name: $cred\$" <<<"$gw_opt_pod" | grep -c -- 'optional: true')" = 1 ] ||
+            { gw_optional_ok=0; echo "$cred is not an optional secretKeyRef ($case)"; }
+    done
+done
+[ "$gw_optional_ok" = 1 ] && ok 'the gateway credential references are optional, whichever Secret provides them' ||
+    bad 'the gateway credential references are optional, whichever Secret provides them' 'see the lines above'
 expect_not_contains 'the secret-store keys are not in a ConfigMap or the collector config' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' "$work/rendered.yaml")" 'SECRETS_'
 

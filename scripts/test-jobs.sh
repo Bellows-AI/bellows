@@ -1100,7 +1100,8 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
 }
 
 start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready
-    env "${SECRET_STORE_ENV[@]}" DATABASE_URL="$DATABASE_URL" PORT="$GATEWAY_PORT" HOST="$LANE_HOST" \
+    # The platform credentials are unset first: a real key in the invoking shell must never become the lane gateway's.
+    env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN "${SECRET_STORE_ENV[@]}" DATABASE_URL="$DATABASE_URL" PORT="$GATEWAY_PORT" HOST="$LANE_HOST" \
         ${GATEWAY_EXTRA_ENV[@]+"${GATEWAY_EXTRA_ENV[@]}"} \
         node server/dist/gateway/index.js >>"$work/gateway.log" 2>&1 &
     gateway_pid=$!

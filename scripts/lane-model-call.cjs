@@ -3,13 +3,15 @@
 // One streamed model call through the credential gateway, the way a runner makes it: the pair comes from
 // gateway-client.cjs, the request carries the attempt token, and a failed connection or a 5xx is retried (the kind
 // lane's stand-in for Claude Code's own retry). Prints `model-call ok attempts=<n>` and exits 0, or `model-call failed`
-// and exits 1 after the last try.
+// and exits 1 once the retry budget is spent.
 const { execFileSync } = require('node:child_process');
 const http = require('node:http');
 const https = require('node:https');
 
 const CLIENT = '/usr/local/bin/gateway-client.cjs';
-const MAX_TRIES = 10;
+// A force-deleted gateway pod is replaced by a new one that is Ready only after it schedules, pulls and passes its
+// /readyz probe, which can take well over ten seconds: the budget is a deadline sized to that, not a try count.
+const RETRY_BUDGET_MS = 90_000;
 const RETRY_MS = 1000;
 const SERVER_ERROR = 500;
 const BODY = JSON.stringify({
@@ -33,6 +35,8 @@ const attempt = (url, token) =>
                 response.resume();
                 response.on('end', () => resolve(response.statusCode < SERVER_ERROR && response.complete));
                 response.on('error', () => resolve(false));
+                // A stream cut mid-body closes without 'end'.
+                response.on('close', () => resolve(response.statusCode < SERVER_ERROR && response.complete));
             }
         );
         request.on('error', () => resolve(false));
@@ -40,7 +44,8 @@ const attempt = (url, token) =>
     });
 
 async function main() {
-    for (let tries = 1; tries <= MAX_TRIES; tries++) {
+    const deadline = Date.now() + RETRY_BUDGET_MS;
+    for (let tries = 1; Date.now() < deadline; tries++) {
         // The pair is asked again on every try: a takeover gives the attempt a new token.
         let ok = false;
         try {

@@ -70,7 +70,9 @@ else
         sleep 1
     done
     cg_claim_before="$(cg_db "select claim_seq from job where id = '$cg_id'")"
-    kill "$gateway_pid" 2>/dev/null
+    # SIGKILL, not SIGTERM: the gateway drains open requests on SIGTERM (server/src/shutdown.ts), which would let the
+    # held stream finish and leave nothing to retry.
+    kill -9 "$gateway_pid" 2>/dev/null
     wait "$gateway_pid" 2>/dev/null
     gateway_pid=''
     start_gateway
@@ -80,6 +82,13 @@ else
     expect_field 'claude: the restarted gateway left one attempt' "$cg_body" attempts 1
     expect_field 'claude: the restarted gateway took no new claim sequence' \
         "{\"claimSeq\":\"$(cg_db "select claim_seq from job where id = '$cg_id'")\"}" claimSeq "$cg_claim_before"
+    cg_after="$(cg_requests)"
+    expect_field 'claude: the held stream was cut by the lost gateway' "$cg_after" streamsCut 1
+    if node -e 'process.exit(JSON.parse(process.argv[1]).agentRequests >= 2 ? 0 : 1)' "$cg_after" 2>/dev/null; then
+        ok 'claude: Claude Code retried the model request'
+    else
+        bad 'claude: Claude Code retried the model request' "endpoint: $cg_after"
+    fi
     [ "$cg_held" = 1 ] || bad 'claude: the first streamed answer was held before the gateway restart' "streamsHeld '$cg_held'"
     lane_endpoint_stop "$cg_fake_pid"
     stop_driver
