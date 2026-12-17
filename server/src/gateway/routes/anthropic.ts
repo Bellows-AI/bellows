@@ -52,7 +52,7 @@ const refuse = (code: string, message: string): GatewayRefusal => ({ refused: tr
 const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/g, '');
 
 /** Whether a cloud deployment lets a member's base URL be called from the gateway. */
-function cloudEndpointAllowed(raw: string): boolean {
+export function cloudEndpointAllowed(raw: string): boolean {
     const url = new URL(raw);
     const host = hostOf(url);
     if (url.protocol !== 'https:' || host === 'localhost') return false;
