@@ -913,7 +913,7 @@ function gitShimOf(settings) {
  * @returns {Record<string, string>}
  */
 function gatewayGitEnv(run, env) {
-    const { gatewayToken, gatewayUrl } = run.binding;
+    const { gatewayToken, gatewayUrl } = run.binding ?? {};
     if (!gatewayToken || !gatewayUrl) return {};
     const prefix = `${gatewayUrl.replace(/\/+$/, '')}/git/github.com/`;
     const own = Number(env.GIT_CONFIG_COUNT);
