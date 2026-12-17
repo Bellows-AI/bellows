@@ -14,7 +14,7 @@ const relayModule = createRequire(import.meta.url)(join(ROOT, 'docker/executor-c
     PORT: number;
 };
 
-type Seen = { method?: string; url?: string; headers: IncomingHttpHeaders; body: string };
+type Seen = { method: string | undefined; url: string | undefined; headers: IncomingHttpHeaders; body: string };
 type Stub = { server: Server; origin: string; seen: Seen[]; closedEarly: Promise<void> };
 
 const servers: Server[] = [];
