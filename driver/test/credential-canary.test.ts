@@ -270,8 +270,11 @@ describe('the ratchet after git moved to the gateway', () => {
 
 describe('the ratchet after the Claude Code reviewer moved to the gateway', () => {
     it('lists no model credential line for the Claude Code reviewer', () => {
-        const lines = readFileSync(new URL('../../scripts/credential-canary.ratchet', import.meta.url), 'utf8').split('\n');
-        const model = /^(claude-oauth-token|anthropic-auth-token|anthropic-api-key|openrouter-api-key) \S+ claude\/reviewer$/;
+        const lines = readFileSync(new URL('../../scripts/credential-canary.ratchet', import.meta.url), 'utf8').split(
+            '\n'
+        );
+        const model =
+            /^(claude-oauth-token|anthropic-auth-token|anthropic-api-key|openrouter-api-key) \S+ claude\/reviewer$/;
         expect(lines.filter((line) => model.test(line))).toEqual([]);
     });
 });
