@@ -404,12 +404,11 @@ export interface Runner {
      * one), commit, push, and a PR. The deterministic end of a task — a succeeded verdict may not
      * describe work that exists only in a local checkout. The loop decides WHEN this is called (a
      * succeeded run, gates passed, and nothing else); a publish that cannot happen answers the
-     * refusal in the result. `githubToken` is the board's token minted for this push
-     * (docs/connections.md); both transports lay it into the publish steps' env the same way
-     * (`supervisedStepRunner`), so neither can drift. `draft` opens a NEW pull request as a draft
+     * refusal in the result. The push and the PR carry no credential of their own: the
+     * supervisor gives the publish step the gateway pair. `draft` opens a NEW pull request as a draft
      * (the agent's mid-run publish); an existing PR is reused whatever its state.
      */
-    publishGit(job: BoardJob, githubToken?: string, options?: PublishOptions): Promise<PublishResult>;
+    publishGit(job: BoardJob, options?: PublishOptions): Promise<PublishResult>;
     /**
      * The task tree's fingerprint now (`probeTreeFingerprint`): the probe step over the same
      * transport `publishGit` uses, read only after a declared gate failed. Null is unknown.

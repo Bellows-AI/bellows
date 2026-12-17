@@ -307,15 +307,15 @@ const CREDENTIAL_REJECTED = /Invalid username or token|Authentication failed|cou
 const GITHUB_SERVER_ERROR = /returned error: 5\d\d|HTTP 5\d\d|GraphQL: Something went wrong/;
 
 /**
- * Whether asking for a NEW GitHub token and publishing again can turn this failure into a landing:
- * a missing token (`tokenMissing`, the board's reclaim lease still pending), a token
- * GitHub rejected, or a GitHub 5xx. A refusal, a conflict and a stale revision are never retried.
+ * Whether publishing again can turn this failure into a landing: GitHub or the gateway rejected the credential a
+ * step carried, or GitHub failed on its side (a gateway 401 after a rebind and a 503 while a lease is pending read
+ * as these). A refusal, a conflict and a stale revision are never retried.
  */
-export function publishRetryable(result: PublishResult, tokenMissing: boolean): boolean {
+export function publishRetryable(result: PublishResult): boolean {
     if (result.ok || result.stale || result.cause === 'conflict') return false;
     const reason = result.reason ?? '';
     if (PUBLISH_REFUSAL.test(reason)) return false;
-    return tokenMissing || CREDENTIAL_REJECTED.test(reason) || GITHUB_SERVER_ERROR.test(reason);
+    return CREDENTIAL_REJECTED.test(reason) || GITHUB_SERVER_ERROR.test(reason);
 }
 
 export { UUID };

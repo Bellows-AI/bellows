@@ -114,16 +114,18 @@ const publishStep = (over: Partial<PublishStep> = {}): PublishStep => ({
 });
 
 describe('the publish steps over the supervisor', () => {
-    it("hands the claim env and the board's minted token to the step that reads them, and to no other", async () => {
+    it('hands the claim env to the step that reads it and never a GitHub token', async () => {
         const s = sink();
-        const run = supervisedStepRunner(s.host, job, { kind: 'publish', githubToken: MINTED_TOKEN });
+        const run = supervisedStepRunner(s.host, job, { kind: 'publish' });
 
         await run(publishStep({ label: 'git push', env: true }));
         await run(publishStep({ label: 'git commit', env: false, args: ['commit'] }));
 
         const [push, commit] = s.submitted;
-        // The minted token is the step's; a claim value under the reserved name never rides along.
-        expect(push!.env).toMatchObject({ GITHUB_TOKEN: MINTED_TOKEN, MEMBER_VAR: 'member' });
+        // A claim value under a reserved name never rides along.
+        expect(push!.env).toMatchObject({ MEMBER_VAR: 'member' });
+        expect(push!.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push!.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(s.submitted)).not.toContain(CLAIM_TOKEN);
         expect(commit!.env).toEqual({});
         // Addressed to this attempt's supervisor by its control token, run in the task worktree.
@@ -658,15 +660,16 @@ describe('the agent environment holds no publish token', () => {
     const agent = containers.find((c) => c.name === AGENT_CONTAINER)!;
     const supervisor = containers.find((c) => c.name === SUPERVISOR_CONTAINER)!;
 
-    it('names the publish token nowhere in the pod spec: the token exists only as a step env', async () => {
-        // The token the board mints for a step never reaches a spec builder; the only way it leaves
-        // the driver is the step it rides, addressed to the supervisor. A claim value under the
+    it('names no GitHub token in the pod spec or in a publish step', async () => {
+        // No GitHub token reaches a spec builder or a step request; a claim value under the
         // reserved name reaches neither.
         expect(JSON.stringify(group)).not.toContain(MINTED_TOKEN);
         expect(JSON.stringify(group)).not.toContain(CLAIM_TOKEN);
         const s = sink();
-        await supervisedStepRunner(s.host, job, { kind: 'publish', githubToken: MINTED_TOKEN })(publishStep());
-        expect(JSON.stringify(s.submitted)).toContain(MINTED_TOKEN);
+        await supervisedStepRunner(s.host, job, { kind: 'publish' })(publishStep());
+        expect(JSON.stringify(s.submitted)).not.toContain(MINTED_TOKEN);
+        expect(s.submitted[0]!.env.GITHUB_TOKEN).toBeUndefined();
+        expect(s.submitted[0]!.env.GH_TOKEN).toBeUndefined();
         expect(holds(agent)).not.toContain(MINTED_TOKEN);
     });
 

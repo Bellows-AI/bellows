@@ -6,7 +6,6 @@
 
 import type { BoardJob } from '../board/board.js';
 import { type JobState, raceStep } from './loop-attempt.js';
-import { askGithubToken } from './loop-github.js';
 import { prOperationRecorder } from './loop-pr-operation.js';
 import { type LoopRuntime, STOOD_DOWN } from './loop-types.js';
 import {
@@ -22,23 +21,18 @@ import { stepLost } from '../step-control.js';
  * Pushes the branch and opens the PR. A lost supervisor (`stepLost`) is thrown, never a failed publish:
  * the caller hands the attempt back as an interruption. Deliberately NOT raced against the stand-down and not
  * abortable: a push already in flight is not a thing the driver can take back, and half a push is
- * worse than a fenced one. The caller fences before asking for the token instead.
+ * worse than a fenced one. The caller fences before the try instead.
  */
-export async function publishBranch(
-    rt: LoopRuntime,
-    job: BoardJob,
-    githubToken: string | null,
-    options?: PublishOptions
-): Promise<PublishResult> {
+export async function publishBranch(rt: LoopRuntime, job: BoardJob, options?: PublishOptions): Promise<PublishResult> {
     return rt.runner
-        .publishGit(job, githubToken ?? undefined, { ...options, recordPrOperation: prOperationRecorder(rt, job) })
+        .publishGit(job, { ...options, recordPrOperation: prOperationRecorder(rt, job) })
         .catch((e: Error) => {
             if (stepLost(e)) throw e;
             return publishFailed(`the publish threw: ${e.message}`, 'unknown');
         });
 }
 
-/** How many times one publish asks for a token and pushes. */
+/** How many times one publish pushes. */
 export const PUBLISH_TRIES = 3;
 const PUBLISH_FIRST_BACKOFF_MS = 2000;
 /** The wait before the second and third try. */
@@ -87,9 +81,8 @@ async function bindingOf(
 }
 
 /**
- * `publishBranch` with a NEW token ask per try, retried while `publishRetryable` says a fresh token or a
- * moment's wait may land it. `down` fences before every retry's ask and between each ask and its
- * push, as the single try always did; the backoff is cut short by a stand-down. `stepLost` propagates.
+ * `publishBranch` retried while `publishRetryable` says a moment's wait or a fresh pair may land it. `down` fences
+ * before every try, the first included; the backoff is cut short by a stand-down. `stepLost` propagates.
  */
 export async function publishWithRetry(
     ctx: { rt: LoopRuntime; job: BoardJob; state: JobState },
@@ -100,15 +93,13 @@ export async function publishWithRetry(
     const next = await bindingOf(ctx, publish.options);
     let options = publish.options;
     for (let n = 1; ; n++) {
-        if (n > 1 && (await down())) return STOOD_DOWN;
-        const token = await askGithubToken(rt, job, publish.what);
         if (await down()) return STOOD_DOWN;
         if (n > 1) options = await next();
-        const result = await publishBranch(rt, job, token, options);
-        if (n === PUBLISH_TRIES || !publishRetryable(result, token === null)) return result;
+        const result = await publishBranch(rt, job, options);
+        if (n === PUBLISH_TRIES || !publishRetryable(result)) return result;
         const wait = PUBLISH_BACKOFF_MS[n - 1] ?? 0;
         rt.log(
-            `job ${job.id}: ${publish.what} failed (try ${n} of ${PUBLISH_TRIES}, ${result.cause ?? 'unknown'}) — asking for a new GitHub token and retrying in ${wait} ms`
+            `job ${job.id}: ${publish.what} failed (try ${n} of ${PUBLISH_TRIES}, ${result.cause ?? 'unknown'}) — retrying in ${wait} ms`
         );
         await raceStep(state.signal, rt.sleep(wait));
     }

@@ -888,13 +888,14 @@ describe('publishing the produced work', () => {
         expect(JSON.stringify(commands)).not.toContain('t0k-3n');
     });
 
-    it('hands the claim env and the minted token to the steps that read them, and to no other', async () => {
+    it('hands the claim env to the steps that read it and never a GitHub token', async () => {
         const steps = scripted();
-        await publishing(steps).publishGit(ISSUE_JOB, 'ghs_minted');
+        await publishing(steps).publishGit(ISSUE_JOB);
 
         const sent = publishStepsOf(steps);
         const push = sent.find((step) => step.argv.includes('push'))!;
-        expect(push.env.GITHUB_TOKEN).toBe('ghs_minted');
+        expect(push.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push.env.GH_TOKEN).toBeUndefined();
         const add = sent.find((step) => step.argv.includes('add'))!;
         expect(add.env).not.toHaveProperty('GITHUB_TOKEN');
         expect(add.cwd).toBe(WT);
@@ -904,18 +905,18 @@ describe('publishing the produced work', () => {
         expect(probe.env).toEqual({ REPO: WT });
     });
 
-    // The loop asks the board for a token right before the push (docs/connections.md); the step
-    // must carry THAT credential, and a claim value under the reserved name never. Neither reaches
-    // an object the cluster stores for the step.
-    it("publishes with the board's minted token in the step env, never a claim value", async () => {
+    // The step carries no GitHub token, and a claim value under the reserved name never rides along.
+    // Neither reaches an object the cluster stores for the step.
+    it('publishes with no GitHub token in the step env, never a claim value', async () => {
         const steps = scripted();
         const { request, calls } = fakeRequest();
-        await publishing(steps, request).publishGit(ISSUE_JOB, 'ghs_fresh');
+        await publishing(steps, request).publishGit(ISSUE_JOB);
 
         const push = publishStepsOf(steps).find((step) => step.argv.includes('push'))!;
-        expect(push.env.GITHUB_TOKEN).toBe('ghs_fresh');
+        expect(push.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(publishStepsOf(steps))).not.toContain('t0k-3n');
-        expect(JSON.stringify(calls.map((call) => call.body))).not.toContain('ghs_fresh');
+        expect(JSON.stringify(calls.map((call) => call.body))).not.toContain('t0k-3n');
     });
 
     // The post-gate tree read: the publish's probe step alone, with no claim env.
@@ -1050,7 +1051,7 @@ describe('publishing the produced work', () => {
             },
         });
 
-        const result = await publishing(steps).publishGit(ISSUE_JOB, undefined, { revision: 'h:1' });
+        const result = await publishing(steps).publishGit(ISSUE_JOB, { revision: 'h:1' });
 
         expect(result).toMatchObject(published ? { ok: true, published } : { ok: false, stale: true });
         const argvs = publishStepsOf(steps).map((step) => step.argv);
@@ -1067,6 +1068,6 @@ describe('publishing the produced work', () => {
                 throw new StepChannelClosed('the answer');
             },
         });
-        await expect(publishing(steps).publishGit(ISSUE_JOB, 'ghs_fresh')).rejects.toBeInstanceOf(StepChannelClosed);
+        await expect(publishing(steps).publishGit(ISSUE_JOB)).rejects.toBeInstanceOf(StepChannelClosed);
     });
 });

@@ -223,7 +223,6 @@ export function supervisedStepRunner(
     job: BoardJob,
     options: {
         kind: 'publish' | 'probe' | 'snapshot' | 'helper';
-        githubToken?: string | undefined;
         signal?: AbortSignal | undefined;
     }
 ): RunPublishStep {
@@ -242,7 +241,7 @@ export function supervisedStepRunner(
                 cwd: publish.inRepo ? repo : null,
                 // The literals are paths and code; the claim env only for a step that reads it.
                 env: {
-                    ...(publish.env ? claimStepEnv(job, options.githubToken) : {}),
+                    ...(publish.env ? claimStepEnv(job) : {}),
                     ...(publish.envLiterals ?? {}),
                 },
                 timeoutMs: PUBLISH_STEP_TIMEOUT_MS,
@@ -527,11 +526,11 @@ export function supervisedStepMembers(
     groups: SupervisedGroups
 ): Pick<Runner, 'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'runHelper'> {
     return {
-        publishGit: async (job, githubToken, options) =>
+        publishGit: async (job, options) =>
             publishCheckout(
                 job,
                 options,
-                supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'publish', githubToken })
+                supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'publish' })
             ),
         probeTree: async (job, signal) =>
             probeTreeFingerprint(

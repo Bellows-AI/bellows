@@ -85,8 +85,8 @@ describe('the publish retry predicate', () => {
         'git push: fatal: unable to access https://github.com/acme/app.git/: The requested URL returned error: 502',
         'gh pr create: HTTP 502: Bad Gateway',
         'gh pr create: GraphQL: Something went wrong while executing your query. Please include the request id.',
-    ])('retries %s with a token', (reason) => {
-        expect(publishRetryable(failedOf(reason), false)).toBe(true);
+    ])('retries %s', (reason) => {
+        expect(publishRetryable(failedOf(reason))).toBe(true);
     });
 
     it.each([
@@ -98,29 +98,22 @@ describe('the publish retry predicate', () => {
         'gh pr create: HTTP 429: too many requests',
         'gh pr create: HTTP 403: Resource protected by organization SAML enforcement.',
         'git commit: fatal: something nobody has seen before',
-    ])('does not retry %s with a token', (reason) => {
-        expect(publishRetryable(failedOf(reason), false)).toBe(false);
+    ])('does not retry %s', (reason) => {
+        expect(publishRetryable(failedOf(reason))).toBe(false);
     });
 
-    it('retries any unrecognised failure when the board issued no token', () => {
-        expect(publishRetryable(failedOf('the publish threw: x'), true)).toBe(true);
-        expect(
-            publishRetryable(failedOf("git fetch: fatal: could not read Username for 'https://github.com'"), true)
-        ).toBe(true);
-    });
-
-    it('never retries a refusal, a conflict or a stale revision, token or not', () => {
-        expect(publishRetryable(failedOf('git push: remote: Permission to acme/app.git denied to bot.'), true)).toBe(
-            false
-        );
-        expect(publishRetryable(failedOf('git push: ! [rejected] HEAD (non-fast-forward)'), true)).toBe(false);
+    it('never retries a refusal, a conflict or a stale revision', () => {
+        expect(publishRetryable(failedOf('git push: remote: Permission to acme/app.git denied to bot.'))).toBe(false);
+        expect(publishRetryable(failedOf('git push: ! [rejected] HEAD (non-fast-forward)'))).toBe(false);
         const stale = { ...publishFailed(STALE_REVISION_REASON, null), stale: true as const };
-        expect(publishRetryable(stale, true)).toBe(false);
-        expect(publishRetryable(stale, false)).toBe(false);
+        expect(publishRetryable(stale)).toBe(false);
+    });
+
+    it('never retries a failure whose text names no credential or server error', () => {
+        expect(publishRetryable(failedOf('the publish threw: x'))).toBe(false);
     });
 
     it('never retries a publish that landed or had nothing to do', () => {
-        expect(publishRetryable(publishNothing('nothing unpushed'), true)).toBe(false);
-        expect(publishRetryable(publishNothing('nothing unpushed'), false)).toBe(false);
+        expect(publishRetryable(publishNothing('nothing unpushed'))).toBe(false);
     });
 });
