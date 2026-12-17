@@ -68,6 +68,7 @@ const K8S_PHASES = [
     'replicas',
     'bench',
     'claude-gateway',
+    'opencode-gateway',
 ];
 const GUARD = /^if (selected_phase |\[ "\$PHASE" = )/m;
 

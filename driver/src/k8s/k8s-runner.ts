@@ -514,7 +514,7 @@ async function syncCheckout(
     deps: K8sDeps,
     job: BoardJob,
     session: RunSession | null = null,
-    { githubToken, signal }: { githubToken?: string | undefined; signal?: AbortSignal | undefined } = {}
+    { signal }: { signal?: AbortSignal | undefined } = {}
 ): Promise<SyncResult> {
     const repoJob = checkoutDir(job) !== null;
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
@@ -539,12 +539,11 @@ async function syncCheckout(
         const host = stepHostOf(deps);
         // A volume made by a restore is filled before the sync looks at it; the generation it replaces goes after.
         const restored = await restoreTaskTree(host, job, {
-            githubToken,
             signal,
             removeOlder: (generations) => removeTaskVolumes(signal ? withSignal(deps, signal) : deps, job, generations),
         });
         // The agent is released only after the restore, the sync and the inputs all reported ok.
-        let result = restored && !restored.ok ? restored : await runSyncStep(host, job, githubToken);
+        let result = restored && !restored.ok ? restored : await runSyncStep(host, job);
         if (result.ok) {
             // The checkout result (fingerprint, conflicts) is the sync's to return; delivery only refuses.
             const delivered = await deliverClaimInputs(host, job, { signal });
@@ -627,8 +626,8 @@ export function createKubernetesRunner(
         rebind: (group, binding, signal) => rebindGroup(deps, group, binding, signal),
         supervisorServing: (group, bound) => supervisorServing(deps, group, bound),
         abandon: (job) => ledgerOf(deps).abandon(job),
-        syncCheckout: (job: BoardJob, signal?: AbortSignal, session?: RunSession | null, githubToken?: string) =>
-            syncCheckout(deps, job, session ?? null, { githubToken, signal }),
+        syncCheckout: (job: BoardJob, signal?: AbortSignal, session?: RunSession | null) =>
+            syncCheckout(deps, job, session ?? null, { signal }),
         finish: (job: BoardJob) => finishGroup(deps, job),
         reclaimWorktree,
         // The loop's hand-back of the checkout claim (`loop-fence.ts`) for an attempt that ends

@@ -266,6 +266,8 @@ export interface StepRequest {
     parallel?: true;
     /** A `gate` step only: an agent's exec, whose GitHub token ask the driver refuses (`StepBroker.holdsGate`). */
     tokenless?: true;
+    /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
+    github?: true;
 }
 
 /** What the supervisor answers a step with. `replayed` marks an answer read back from its ledger. */

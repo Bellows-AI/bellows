@@ -15,7 +15,7 @@ const STALE_INFO = /stale info/;
 export async function pushWithLease(
     step: RunPublishStep,
     push: PublishStep,
-    { branch, credentialHelper, sha }: { branch: string; credentialHelper: string; sha: string }
+    { branch, sha }: { branch: string; sha: string }
 ): Promise<void> {
     try {
         await step(push);
@@ -27,7 +27,7 @@ export async function pushWithLease(
     await step({
         label: 'git fetch',
         entrypoint: 'git',
-        args: ['-c', `credential.helper=${credentialHelper}`, 'fetch', 'origin', `+refs/heads/${branch}:${tracking}`],
+        args: ['fetch', 'origin', `+refs/heads/${branch}:${tracking}`],
         env: true,
         inRepo: true,
     });

@@ -295,6 +295,10 @@
         "driver/test/fixtures/k8s-suite.ts",
         "scripts/"
     ],
+    "driver/test/lane-git-origin.test.ts": [
+        "driver/test/fixtures/repo-files.ts",
+        "scripts/lane-git-origin.mjs"
+    ],
     "driver/test/lane-last-attempt.test.ts": [
         "driver/test/fixtures/repo-files.ts",
         "scripts/*"
@@ -459,11 +463,6 @@
         "scripts/"
     ],
     "driver/test/scripts-claude-turns.test.ts": [
-        "driver/src/scripts/",
-        "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/fixtures/scripts-support.ts"
-    ],
-    "driver/test/scripts-credential-helper.test.ts": [
         "driver/src/scripts/",
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts"

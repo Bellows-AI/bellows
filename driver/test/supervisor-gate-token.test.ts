@@ -338,7 +338,6 @@ function startGate(
 const EXPIRED = -1;
 /** The supervisor's per-ask budget in this file; its clock is moved past it, never waited out. */
 const ASK_BUDGET_MS = 300;
-const GITHUB_FILL = "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill";
 
 describe('a gate asks for its GitHub token through its mailbox', () => {
     it('renews every gh call past the token’s expiry', async () => {
@@ -350,19 +349,6 @@ describe('a gate asks for its GitHub token through its mailbox', () => {
         expect(gate.recorded()).toEqual(['ghs_mint_1', 'ghs_mint_2']);
         expect(driver.asks.map((ask) => ask.step)).toEqual(['gate-1', 'gate-1']);
         expect(driver.asks[0]?.authorization).toBe(`Bearer ${CONTROL_TOKEN}`);
-    });
-
-    it('answers git’s credential fill with a fresh token', async () => {
-        const driver = await startDriver({ lifeMs: EXPIRED });
-        const gate = startGate(driver);
-        gate.order('gate-1', `${GITHUB_FILL}; ${GITHUB_FILL}`);
-        const answer = await gate.answerOf('gate-1');
-        expect(answer.exitCode).toBe(0);
-        const passwords = [...answer.stdout.matchAll(/^password=(.*)$/gm)].map((match) => match[1]);
-        // Redacted in the answer, so the order of the fresh tokens is the driver's count of asks.
-        expect(passwords).toEqual(['[redacted]', '[redacted]']);
-        expect(driver.asks).toHaveLength(2);
-        expect(answer.stdout).toContain('username=x-access-token');
     });
 
     it('serves from cache while the token is not near expiry', async () => {
@@ -401,13 +387,218 @@ describe('a gate asks for its GitHub token through its mailbox', () => {
         expect(`${answer.stdout}${answer.stderr}`).toContain('no GitHub token (unanswered)');
         expect(gate.recorded()).toEqual([]);
     });
+});
 
-    it('answers a non-github host nothing', async () => {
+describe('a step and a gate reach git through the gateway', () => {
+    const GATEWAY_TOKEN = `gwt_${'D'.repeat(43)}`;
+    const BASIC = Buffer.from(`x-access-token:${GATEWAY_TOKEN}`).toString('base64');
+    const GATEWAY_ENV = { SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081', SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN };
+    const INSTEAD_OF = 'url.http://gateway.test:8081/git/github.com/.insteadof';
+    const OWN_PAIR = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'the step' };
+
+    /** A stand-in listening on a free port: records every request and answers with `answer`. */
+    async function standIn(answer: (request: IncomingMessage, response: ServerResponse) => void) {
+        const seen: { url: string; authorization: string | undefined }[] = [];
+        const server = createServer((request, response) => {
+            seen.push({ url: request.url ?? '', authorization: request.headers.authorization });
+            answer(request, response);
+        });
+        servers.push(server);
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        return { seen, port: (server.address() as AddressInfo).port };
+    }
+    const gatewayStandIn = () =>
+        standIn((request, response) => {
+            if (request.headers.authorization === undefined) {
+                response.writeHead(401, { 'www-authenticate': 'Basic realm="gw"' });
+                response.end();
+                return;
+            }
+            response.writeHead(404);
+            response.end();
+        });
+
+    it('gives a step the gateway git settings after its own config pairs', async () => {
         const driver = await startDriver({ lifeMs: EXPIRED });
-        const gate = startGate(driver);
-        gate.order('gate-1', "printf 'protocol=https\\nhost=example.com\\n\\n' | git credential fill; exit 0");
-        const answer = await gate.answerOf('gate-1');
-        expect(answer.stdout).not.toContain('password=');
+        const gate = startGate(driver, GATEWAY_ENV);
+        driver.queue.push({
+            id: 'step-1',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', `git config --get user.name; git config --get ${INSTEAD_OF}; echo "$GIT_CONFIG_COUNT"`],
+            cwd: tmpdir(),
+            env: OWN_PAIR,
+            timeoutMs: 20_000,
+        });
+        const answer = await gate.answerOf('step-1');
+        expect(answer.stdout.split('\n')).toEqual(['the step', 'https://github.com/', '3', '']);
+    });
+
+    it('adds no gateway settings without a pair or to a tokenless exec', async () => {
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const bare = startGate(driver);
+        driver.queue.push({
+            id: 'step-1',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', 'echo "$GIT_CONFIG_COUNT"'],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+        });
+        expect((await bare.answerOf('step-1')).stdout).toBe('\n');
+        const other = await startDriver({ lifeMs: EXPIRED });
+        const paired = startGate(other, GATEWAY_ENV);
+        other.queue.push({
+            id: 'exec-1',
+            invocation: 'i-1',
+            kind: 'gate',
+            argv: ['printf "%s\\n" "$GIT_CONFIG_COUNT"'],
+            cwd: WORKTREE,
+            env: {},
+            timeoutMs: 20_000,
+            tokenless: true,
+        });
+        expect((await paired.answerOf('exec-1')).stdout).toBe('\n');
+    });
+
+    it('sends a gate git through the gateway with the gateway token and asks the board for nothing', async () => {
+        const gateway = await gatewayStandIn();
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, {
+            SUPERVISOR_GATEWAY_URL: `http://127.0.0.1:${gateway.port}`,
+            SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+        });
+        gate.order('gate-1', 'git ls-remote https://github.com/octo/repo.git; exit 0');
+        await gate.answerOf('gate-1');
+        expect(gateway.seen).toContainEqual({
+            url: '/git/github.com/octo/repo.git/info/refs?service=git-upload-pack',
+            authorization: `Basic ${BASIC}`,
+        });
         expect(driver.asks).toEqual([]);
+    });
+
+    it('redacts the gateway token and its Basic form from a gate result', async () => {
+        const gateway = await gatewayStandIn();
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, {
+            SUPERVISOR_GATEWAY_URL: `http://127.0.0.1:${gateway.port}`,
+            SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+        });
+        gate.order('gate-1', `printf '%s\\n' "$GIT_CONFIG_VALUE_1"; exit 0`);
+        const answer = await gate.answerOf('gate-1');
+        expect(answer.stdout).toContain('Authorization: Basic [redacted]');
+        expect(answer.stdout).not.toContain(GATEWAY_TOKEN);
+        expect(answer.stdout).not.toContain(BASIC);
+        expect(gate.ledger()).not.toContain(BASIC);
+    });
+
+    it('sends the gateway token to the gateway only, never to another host, and asks the board for nothing', async () => {
+        const gateway = await gatewayStandIn();
+        const other = await standIn((_request, response) => {
+            response.writeHead(404);
+            response.end();
+        });
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, {
+            SUPERVISOR_GATEWAY_URL: `http://127.0.0.1:${gateway.port}`,
+            SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+        });
+        gate.order(
+            'gate-1',
+            `git ls-remote https://github.com/octo/repo.git; git ls-remote http://127.0.0.1:${other.port}/octo/repo.git; exit 0`
+        );
+        await gate.answerOf('gate-1');
+        const asked = gateway.seen.filter(
+            (r) => r.url === '/git/github.com/octo/repo.git/info/refs?service=git-upload-pack'
+        );
+        expect(asked, 'gateway request').toHaveLength(1);
+        expect(asked[0]?.authorization).toBe(`Basic ${BASIC}`);
+        expect(other.seen.length).toBeGreaterThanOrEqual(1);
+        expect(other.seen.filter((r) => r.authorization !== undefined)).toEqual([]);
+        expect(driver.asks).toEqual([]);
+    });
+
+    it('gives a gate the gateway git settings after the request’s own config pairs', async () => {
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, GATEWAY_ENV);
+        driver.queue.push({
+            id: 'gate-2',
+            invocation: 'i-1',
+            kind: 'gate',
+            argv: [`git config --get user.name; git config --get ${INSTEAD_OF}; echo "$GIT_CONFIG_COUNT"`],
+            cwd: WORKTREE,
+            env: { ...OWN_PAIR, GIT_CONFIG_VALUE_0: 'the gate' },
+            timeoutMs: 20_000,
+        });
+        const answer = await gate.answerOf('gate-2');
+        expect(answer.stdout.split('\n')).toEqual(['the gate', 'https://github.com/', '3', '']);
+    });
+});
+
+describe('a github step gets the gateway pair for gh', () => {
+    const GATEWAY_TOKEN = `gwt_${'D'.repeat(43)}`;
+    const GATEWAY_ENV = {
+        SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081/',
+        SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+    };
+    const PRINT_PAIR = `printf '%s|%s\\n' "\${FACTORY_GH_GATEWAY_URL:-}" "\${FACTORY_GH_GATEWAY_TOKEN:-}"`;
+
+    it('gives a github step the gateway pair for gh', async () => {
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, GATEWAY_ENV);
+        const command = `printf '%s\\n' "$FACTORY_GH_GATEWAY_URL"; if [ "$FACTORY_GH_GATEWAY_TOKEN" = "${GATEWAY_TOKEN}" ]; then echo same; else echo different; fi`;
+        driver.queue.push({
+            id: 'step-1',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', command],
+            cwd: tmpdir(),
+            env: { FACTORY_GH_GATEWAY_TOKEN: 'member' },
+            timeoutMs: 20_000,
+            github: true,
+        });
+        const lines = (await gate.answerOf('step-1')).stdout.split('\n').filter(Boolean);
+        expect(lines, 'FACTORY_GH_GATEWAY_URL').toEqual(['http://gateway.test:8081', 'same']);
+    });
+
+    it('gives no gh pair to a plain step, a tokenless step or a supervisor with none', async () => {
+        const paired = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(paired, GATEWAY_ENV);
+        paired.queue.push({
+            id: 'plain',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', PRINT_PAIR],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+        });
+        expect((await gate.answerOf('plain')).stdout).toBe('|\n');
+        paired.queue.push({
+            id: 'tokenless',
+            invocation: 'i-1',
+            kind: 'gate',
+            argv: [PRINT_PAIR],
+            cwd: WORKTREE,
+            env: {},
+            timeoutMs: 20_000,
+            tokenless: true,
+            github: true,
+        });
+        expect((await gate.answerOf('tokenless')).stdout).toBe('|\n');
+        const bareDriver = await startDriver({ lifeMs: EXPIRED });
+        const bare = startGate(bareDriver);
+        bareDriver.queue.push({
+            id: 'bare',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', PRINT_PAIR],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+            github: true,
+        });
+        expect((await bare.answerOf('bare')).stdout).toBe('|\n');
     });
 });

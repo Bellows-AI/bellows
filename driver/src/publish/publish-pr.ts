@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BoardJob } from '../board/board.js';
 import type { PrOperationKind, PrOperationWrite } from '../board/board-pr-operations.js';
-import {
-    baseBranchOf,
-    CREDENTIAL_HELPER,
-    isBranchName,
-    parsePrSummary,
-    prNumberFromUrl,
-    prSummaryScript,
-} from './publish-base.js';
+import { baseBranchOf, isBranchName, parsePrSummary, prNumberFromUrl, prSummaryScript } from './publish-base.js';
 import type { GitState, PublishPlan, PublishResult, RunPublishStep } from './publish.js';
 import { pushWithLease } from './publish-stale.js';
 import {
@@ -239,22 +232,14 @@ export async function pushRecorded(
                 {
                     label: 'git push',
                     entrypoint: 'git',
-                    args: [
-                        '-c',
-                        `credential.helper=${CREDENTIAL_HELPER}`,
-                        'push',
-                        '-u',
-                        '--force-with-lease',
-                        'origin',
-                        'HEAD',
-                    ],
+                    args: ['push', '-u', '--force-with-lease', 'origin', 'HEAD'],
                     env: true,
                     inRepo: true,
                     op,
                 },
-                { branch, credentialHelper: CREDENTIAL_HELPER, sha }
+                { branch, sha }
             ),
-        async () => ((await remoteHeadOf(runStep, branch, CREDENTIAL_HELPER)) === sha ? undefined : null)
+        async () => ((await remoteHeadOf(runStep, branch)) === sha ? undefined : null)
     );
     await recordOperation(step, repo, op, { state: 'pushed' });
 }

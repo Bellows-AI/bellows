@@ -1,6 +1,5 @@
 #!/bin/sh
-# The gate's GitHub helper, installed by the gate loop at `<gate>/bin/gh` and used two ways: as git's
-# credential helper (FACTORY_GATE_MODE=credential, git appends get|store|erase) and as a `gh` shim
+# The gate's GitHub helper, installed by the gate loop at `<gate>/bin/gh` and used as a `gh` shim
 # first on the gate's PATH. A gate holds no GitHub token of its own: each use asks for one through
 # the request's mailbox, `$FACTORY_GATE_RUN/asks/<pid>`, answered by the supervisor in
 # `answers/<pid>` as `token <value>` or `none <reason>`. An ask never printed or kept a token on
@@ -73,25 +72,6 @@ ask() {
 refused() {
     echo "gate-github: no GitHub token ($reason)" >&2
 }
-
-if [ "${FACTORY_GATE_MODE:-}" = credential ]; then
-    [ "$1" = get ] || exit 0
-    protocol=
-    host=
-    while IFS= read -r line && [ -n "$line" ]; do
-        case $line in
-            protocol=*) protocol=${line#protocol=} ;;
-            host=*) host=${line#host=} ;;
-        esac
-    done
-    [ "$protocol" = https ] && [ "$host" = github.com ] || exit 0
-    ask || {
-        refused
-        exit 1
-    }
-    printf 'username=x-access-token\npassword=%s\n' "$token"
-    exit 0
-fi
 
 # The `gh` shim: a fresh token in GH_TOKEN, then the image's own gh, found past this directory on PATH.
 self=${0%/*}

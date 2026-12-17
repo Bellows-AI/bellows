@@ -5,6 +5,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 | Concern | Code | Test |
 | --- | --- | --- |
 | A Claude Code review step carries the review's own gateway pair (one pair per step): the driver names it in the step env, gateway-client.cjs answers it to the entrypoint; the review claim carries no model route | `driver/src/runner-plan/review-gateway.ts`, `driver/src/runner-plan/review-step.ts`, `docker/executor-common/gateway-client.cjs`, `server/src/routes/jobs/job-handlers-reviews.ts` | `driver/test/review-gateway.test.ts`, `driver/test/gateway-client.test.ts`, `server/test/routes.jobs.test.ts` |
+| The OpenCode task through the gateway on kind: the stub starts the relay, the gateway pods and the runner pod are lost | `scripts/lanes/k8s/opencode-gateway.sh`, `scripts/lane-opencode-call.cjs`, `scripts/k8s-stub.sh` | `driver/test/lane-opencode-call.test.ts`, `driver/test/lane-stubs.test.ts` |
 | The OpenCode runner relay: `127.0.0.1:18788/openai/...` forwarded with the current gateway token; the driver forwards no model name to an OpenCode agent | `docker/executor-common/model-relay.cjs`, `docker/opencode-executor/entrypoint.sh`, `driver/src/claim.ts` | `driver/test/model-relay.test.ts`, `driver/test/run-control.test.ts` |
 | The `openai` route: `/openai/<provider id>/<rest>` resolved per request from the attempt's own executor resolution; credential order block key, model env name, organization key, gateway platform key | `server/src/gateway/routes/openai.ts`, `server/src/gateway/model-credential.ts` | `server/test/gateway.openai.test.ts`, `server/test-db/gateway.openai.test.ts` |
 | The organization model key and the resolution order member, organization, platform | `server/src/gateway/model-credential.ts`, `server/src/db/provider-connection-store.ts`, `core/src/provider-connections.ts` (`connectionSelectionRefusal`) | `server/test-db/gateway.org-model-key.test.ts` |
@@ -20,6 +21,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 ## Invariants
 
+- The kind lane runs the stub image, so the OpenCode entrypoint's relay start is pinned by `driver/test/run-control.test.ts` and the docker lane, and the kind phase starts the same relay module itself.
 - A Claude Code review claim carries no model credential; the review's own gateway token, never the caller's, authenticates its model calls.
 - The OpenCode agent container gets no model name from `RUNNER_ENV`; the OpenCode reviewer container keeps them until it moves — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
 - A self-hosted install sets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` on the gateway for the platform credential; a DNS-resolved private upstream is not refused (`server/src/gateway/routes/anthropic.ts` › `cloudEndpointAllowed`, pinned by `server/test/gateway.openai.test.ts`).

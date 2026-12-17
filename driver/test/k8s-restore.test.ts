@@ -60,7 +60,7 @@ const claimsDeleted = (calls: { method: string; path: string }[]) =>
 
 describe('the kubernetes runner restoring a task volume', () => {
     it('creates generation n+1, submits the restore step before the sync step and leaves nothing to delete', async () => {
-        const run = await k8sSyncRun(job(), { checkpoints: board(FOUND), answer: () => OK, githubToken: 'ghs_x' });
+        const run = await k8sSyncRun(job(), { checkpoints: board(FOUND), answer: () => OK });
         expect(run).toMatchObject({ value: { ok: true } });
         expect(claimsCreated(run.calls)).toEqual([taskVolumeName(job(), 2)]);
         expect(run.steps[0]?.id).toMatch(/-restore$/);
@@ -73,7 +73,6 @@ describe('the kubernetes runner restoring a task volume', () => {
         const run = await k8sSyncRun(job({ baseBranch: 'batch-sandbox' }), {
             checkpoints: board(FOUND),
             answer: () => OK,
-            githubToken: 'ghs_x',
         });
         expect(run.steps[0]?.id).toMatch(/-restore$/);
         expect(run.steps[0]?.env).toMatchObject({ BASE_BRANCH: 'batch-sandbox' });

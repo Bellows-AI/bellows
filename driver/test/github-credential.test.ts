@@ -147,10 +147,10 @@ describe('the token cache and the runner env, on both executors', () => {
 });
 
 describe('the stated limit of a gate environment’s token', () => {
-    it('is in docs/connections.md: no GitHub token in a gate env, an ask through the mailbox that is never an empty token', () => {
+    it('is in docs/connections.md: no GitHub token in a gate env, gh through the mailbox, git through the gateway', () => {
         const docs = readFileSync(join(ROOT, 'docs/connections.md'), 'utf8').replace(/\s+/g, ' ');
         expect(docs).toContain(
-            'A gate gets no `GITHUB_TOKEN`/`GH_TOKEN` in its env: git and gh get a token through the gate helper, and a gate script reading `$GITHUB_TOKEN` itself gets nothing.'
+            "A gate gets no `GITHUB_TOKEN`/`GH_TOKEN` in its env: gh gets a token through the gate helper, git goes through the gateway with the attempt's gateway token in the request env (`GIT_CONFIG_*`), and a gate script reading `$GITHUB_TOKEN` itself gets nothing."
         );
         expect(docs).toContain(
             'A gate asks through its mailbox, answered only while its step runs under the live lease; an unanswered ask is no verdict, never an empty token.'

@@ -4,18 +4,23 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| gh in a supervised step: the supervisor hands a github step (publish, github-writing helper) the gateway pair in `FACTORY_GH_GATEWAY_URL` and `FACTORY_GH_GATEWAY_TOKEN`, and `gh-relay.cjs` forwards with it when the control socket has none | `driver/src/scripts/supervisor.cjs`, `driver/src/supervisor/supervised-steps.ts`, `docker/executor-common/gh-relay.cjs` | `driver/test/supervisor-gate-token.test.ts`, `driver/test/gh-relay.test.ts` |
+| A step's and a gate's git: the supervisor adds the rewrite and the Basic header to the environment | `driver/src/scripts/supervisor.cjs` (`gatewayGitEnv`), `driver/src/scripts/gate-shell.sh` | `driver/test/supervisor-gate-token.test.ts`, `driver/test/scripts-gate-shell.test.ts` |
 | The runner's git: the rewrite, the credential helper and the entrypoint step | `docker/executor-common/git-gateway-credential.cjs`, `docker/claude-executor/entrypoint.sh`, `docker/opencode-executor/entrypoint.sh` | `driver/test/git-gateway-credential.test.ts`, `driver/test/entrypoint-helper-race.test.ts` |
 | The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
 | The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
 | The push policy and the body guard | `server/src/gateway/git-pkt.ts`, `server/src/gateway/gateway-proxy.ts` | `server/test/gateway.git-refs.test.ts` |
 | The Basic challenge on a 401 | `server/src/gateway/gateway-app.ts` | `server/test/gateway.pipeline.test.ts` |
 | A real git client end to end | `server/test/helpers-git-http.ts` | `server/test/gateway.git-real.test.ts` |
+| How the lanes prove the git route end to end: a smart-HTTP origin with a stand-in mint | `scripts/lane-git-origin.mjs` | `driver/test/lane-git-origin.test.ts` |
 | The App settings and `GATEWAY_GIT_BASE_URL` | `server/src/gateway/gateway-config.ts` | `server/test/gateway.config.test.ts`, `scripts/test-k8s.sh` |
 
 ## Invariants
 
+- A step's pair is fixed at spawn; a takeover during one step fails that step's gateway call, never reads a stale token as a credential of its own. `driver/src/scripts/supervisor.cjs`, `driver/test/supervisor-gate-token.test.ts`.
+- **A step or gate holds no GitHub token for git**: the supervisor gives it the gateway token, never to a tokenless exec or a review. `driver/test/supervisor-gate-token.test.ts`
 - **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
 - **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
 - **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`
-- Lanes front their origin with a git daemon, which this HTTP route cannot serve; the in-process real-git suite is the proof until a smart-HTTP lane origin exists. `server/test/gateway.git-real.test.ts`
+- **The lanes' git reaches GitHub only through the gateway**: the lane origin logs a minted credential only for a request the gateway forwarded. `server/test/test-jobs.harness.test.ts`

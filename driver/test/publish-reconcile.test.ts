@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
-import { type PublishStep, publishCheckout } from '../src/publish/publish.js';
+import { type PublishStep, type RunPublishStep, publishCheckout } from '../src/publish/publish.js';
+import { remoteHeadOf } from '../src/publish/publish-reconcile.js';
 import type { PrOperationWrite as PrOperationNote } from '../src/board/board-pr-operations.js';
 import { StepChannelClosed, StepTimedOut } from '../src/step-control.js';
 
@@ -127,6 +128,16 @@ function world(options: { dirty?: boolean } = {}) {
 const publish = (w: ReturnType<typeof world>) => publishCheckout(JOB, undefined, w.run);
 
 describe('publication reconciliation after an uncertain response', () => {
+    it('reads the remote head with no credential helper', async () => {
+        const seen: string[][] = [];
+        const step: RunPublishStep = async (s) => {
+            seen.push(s.args);
+            return { stdout: `${'a'.repeat(40)}\trefs/heads/fix/10\n`, stderr: '', exitCode: 0 } as never;
+        };
+        expect(await remoteHeadOf(step, 'fix/10')).toBe('a'.repeat(40));
+        expect(seen[0]).toEqual(['ls-remote', 'origin', 'refs/heads/fix/10']);
+    });
+
     it('does not push twice when the push landed and its answer was lost', async () => {
         const w = world();
         w.state.lostAnswer.add('git push');

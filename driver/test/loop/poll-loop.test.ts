@@ -455,17 +455,17 @@ describe('the poll loop', () => {
         expect(logs.some((m) => m.includes('the board issued no GitHub token for the publish'))).toBe(true);
     });
 
-    it("hands a starting claim's sync a token minted for it, and asks nothing for a restore", async () => {
+    it('syncs without asking the board for a GitHub token, for a starting claim and a restore alike', async () => {
         const repoJob = { ...job(1), repo: 'Bellows-AI/bellows', publish: false };
         const board = stubBoard([repoJob], { githubToken: 'ghs_sync' });
         const runner = stubRunner(async () => ok());
 
         await drive({ ...board, runner });
 
-        expect(runner.syncTokens).toEqual(['ghs_sync']);
-        expect(board.board.githubAsks).toEqual([job(1).id]);
+        expect(runner.syncs).toEqual([job(1).id]);
+        expect(board.board.githubAsks).toEqual([]);
 
-        // A follow-up restores its tree: nothing touches the remote, so nothing is asked.
+        // A follow-up restores its tree: nothing is asked for it either.
         const restoring = stubBoard(
             [{ ...job(2, 'session-x'), repo: 'Bellows-AI/bellows', followUp: true, publish: false }],
             {
@@ -474,7 +474,7 @@ describe('the poll loop', () => {
         );
         const restoreRunner = stubRunner(async () => ok());
         await drive({ ...restoring, runner: restoreRunner });
-        expect(restoreRunner.syncTokens).toEqual([undefined]);
+        expect(restoreRunner.syncs).toHaveLength(1);
         expect(restoring.board.githubAsks).toEqual([]);
     });
 

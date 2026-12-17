@@ -15,6 +15,8 @@ COPY factory-tool.cjs /usr/local/lib/factory-tool/factory-tool.cjs
 COPY tool-bash.sh /usr/local/libexec/factory-tool/bash
 # The publish's `gh` (issue #829): the lane's stand-in, its state kept in the task's origin.
 COPY lane-gh.sh /usr/local/bin/gh
+COPY lane-git-origin.mjs /usr/local/bin/lane-git-origin.mjs
+RUN test -x "$(git --exec-path)/git-http-backend"
 RUN chmod 0755 /usr/local/bin/factory-launch /usr/local/libexec/factory-tool/bash /usr/local/bin/gh \
     && mkdir -p /factory/in /factory/out /factory/export /factory/supervisor /factory/gate /factory/review /factory/binding && chown -R node:node /factory \
     && chmod 0700 /factory/in /factory/out \
