@@ -881,7 +881,9 @@ describe('kind lane observability phase', () => {
 
     it('is a valid --phase, sourced between mcp and bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
-        expect(result.stdout).toContain('|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway]');
+        expect(result.stdout).toContain(
+            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway]'
+        );
         expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|-]*\)/);
         const mcp = raw.indexOf('. "$REPO/scripts/lanes/k8s/mcp.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
@@ -1007,7 +1009,9 @@ describe('kind lane credential-canary phase', () => {
 
     it('is a valid --phase, listed after observability and sourced once, after bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
-        expect(result.stdout).toContain('|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway]');
+        expect(result.stdout).toContain(
+            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway]'
+        );
         expect(raw.match(/scripts\/lanes\/k8s\/credential-canary\.sh/g)).toHaveLength(1);
         expect(raw.indexOf('. "$REPO/scripts/lanes/k8s/credential-canary.sh"')).toBeGreaterThan(
             raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"')

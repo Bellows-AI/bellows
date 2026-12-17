@@ -96,7 +96,8 @@ describe('the scripted model endpoint', () => {
 
     it('holds only the first streamed answer after its first event', async () => {
         const { url } = await start({ holdFirstStreamMs: 300 });
-        const held = async () => ((await (await fetch(`${url}/requests`)).json()) as { streamsHeld: number }).streamsHeld;
+        const held = async () =>
+            ((await (await fetch(`${url}/requests`)).json()) as { streamsHeld: number }).streamsHeld;
         const startedAt = Date.now();
 
         const first = await agentRequest(url, true);
@@ -144,7 +145,11 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(0);
         await pending;
         expect(endpoint.agentRequests).toBe(1);
-        await expect((await fetch(`${url}/requests`)).json()).resolves.toEqual({ agentRequests: 1, authSeen: [], streamsHeld: 0 });
+        await expect((await fetch(`${url}/requests`)).json()).resolves.toEqual({
+            agentRequests: 1,
+            authSeen: [],
+            streamsHeld: 0,
+        });
     });
 });
 
