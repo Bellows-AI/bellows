@@ -8,9 +8,9 @@ metadata:
 # Jira through the jira helper
 
 Reach Jira with `node /usr/local/share/factory-skills/factory-jira/jira.cjs`, which talks to the Jira site of
-the connection this task is bound to. You hold no Jira credential and never see one: the helper asks
-the board for a short-lived token with the lease this attempt holds now, and only while this attempt
-is running. The Atlassian MCP server is deliberately not configured, and `acli` cannot use this
+the connection this task is bound to. You hold no Jira credential and never see one: the helper sends
+each request through the credential gateway, which adds the connection's token, and only while this
+attempt is running. The Atlassian MCP server is deliberately not configured, and `acli` cannot use this
 connection — do not use either.
 
 Given a URL like `https://SITE.atlassian.net/browse/ABC-1234`, extract the key and read it through

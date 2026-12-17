@@ -5,12 +5,13 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeBoard, type Json, listen, readBody, send } from './fixtures/helper-board.js';
+import { fakeGateway, GATEWAY_TOKEN } from './fixtures/helper-gateway.js';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
 /**
  * The runner's Linear helper (docs/connections.md): the real helper against the fake board (connection list,
  * receipts with the board's transition rules) and a fake Linear GraphQL endpoint on 127.0.0.1. Only the network
- * edges are fake; the broker and the runtime ask are injected.
+ * edges are fake; the gateway pair and the runtime ask are injected.
  */
 
 const HELPER = join(ROOT, 'docker/skills/factory-linear/linear.cjs');
@@ -18,13 +19,6 @@ const HELPER = join(ROOT, 'docker/skills/factory-linear/linear.cjs');
 const BOARD_CALL = join(ROOT, 'docker/executor-common/board-call.cjs');
 const require_ = createRequire(import.meta.url);
 
-interface Result {
-    ok: boolean;
-    token?: string;
-    expiresAt?: string | null;
-    scopes?: string[];
-    reason?: string;
-}
 type Asked =
     | { kind: 'answer'; answer: 'bound' | 'unavailable' | 'waiting' }
     | { kind: 'absent' | 'refused' | 'inconclusive' };
@@ -34,22 +28,25 @@ interface Deps {
     fetch: typeof fetch;
     sleep: (ms: number) => Promise<void>;
     pair: (env: Record<string, string | undefined>) => Promise<{ jobId: string; leaseToken: string }>;
-    /** The helper's one budget is handed to the broker, never a fresh deadline. */
-    credential: (id: string, budget: unknown) => Promise<Result>;
+    /** The gateway pair the supervisor relays, or null. */
+    gateway: () => Promise<{ url: string; token: string } | null>;
     ask: (provider: string, remainingMs: number, target?: string) => Promise<Asked>;
-    eraseCredential: (id: string) => void;
     readFile: (path: string) => string;
     stdout: (text: string) => void;
     stderr: (text: string) => void;
     deadlineMs: number;
     board: unknown;
 }
-const helper = require_(HELPER) as { run: (argv: string[], deps: Deps) => Promise<number> };
+const helper = require_(HELPER) as {
+    run: (argv: string[], deps: Deps) => Promise<number>;
+    REQUIRED_SCOPES: Record<string, readonly string[]>;
+};
 
 const JOB = '11111111-1111-4111-8111-111111111111';
 const LEASE = '22222222-2222-4222-8222-222222222222';
 const CONN_A = '33333333-3333-4333-8333-333333333333';
 const CONN_B = '44444444-4444-4444-8444-444444444444';
+const ISSUE = 'ABC-1';
 const TOKEN = 'lin-SECRET-value';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const notFound = (what: string) => ({
@@ -170,6 +167,18 @@ function fakeLinear() {
                   })
                 : send(res, 400, notFound('Comment'));
         }
+        if (op === 'Viewer') {
+            return send(res, 200, {
+                data: {
+                    viewer: {
+                        id: 'v',
+                        name: 'N',
+                        email: 'n@example.test',
+                        organization: { id: 'o', name: 'W', urlKey: 'w' },
+                    },
+                },
+            });
+        }
         return send(res, 400, { errors: [{ message: 'unknown query' }] });
     });
     return { state, server };
@@ -214,14 +223,18 @@ async function scenario(
         }
         return [entry(CONN_A, 'ws-a')];
     };
-    const board = fakeBoard(connections, {
-        job: JOB,
-        lease: LEASE,
-        issue: () => ({ token: TOKEN, expiresAt: null, scopes: ['read', 'write'], resource: 'org-ws-a' }),
-    });
+    const board = fakeBoard(connections, { job: JOB, lease: LEASE });
     const boardUrl = await listen(board.server);
-    servers.push(linear.server, board.server);
-    const broker = { count: 0, erased: 0, scopes: options.scopes ?? ['read', 'write'] };
+    const grant = { scopes: options.scopes ?? ['read', 'write'] };
+    const gateway = fakeGateway({
+        provider: 'linear',
+        upstream: linearUrl,
+        providerToken: TOKEN,
+        grantedScopes: () => grant.scopes,
+        requiredScopes: helper.REQUIRED_SCOPES,
+    });
+    const gatewayUrl = await listen(gateway.server);
+    servers.push(linear.server, board.server, gateway.server);
     const run = async (argv: string[], overrides: Partial<Deps> = {}) => {
         let out = '';
         let err = '';
@@ -231,18 +244,12 @@ async function scenario(
             fetch: globalThis.fetch,
             sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
             pair: async () => ({ jobId: JOB, leaseToken: LEASE }),
-            credential: async () => {
-                broker.count++;
-                return { ok: true, token: TOKEN, expiresAt: null, scopes: broker.scopes };
-            },
+            gateway: async () => ({ url: gatewayUrl, token: GATEWAY_TOKEN }),
             ask: async (provider, _remainingMs, target) => {
                 asks.push(provider);
                 askTargets.push(target);
                 const scripted = options.asked ?? [{ kind: 'absent' }];
                 return scripted[Math.min(asks.length - 1, scripted.length - 1)] as Asked;
-            },
-            eraseCredential: () => {
-                broker.erased++;
             },
             readFile: () => '',
             stdout: (text) => {
@@ -261,7 +268,9 @@ async function scenario(
     return {
         linear: linear.state,
         board: board.state,
-        broker,
+        gateway: gateway.state,
+        grant,
+        gatewayUrl,
         asks,
         askTargets,
         run,
@@ -274,12 +283,22 @@ const BODY = 'Looks good.\nSecond line.';
 const comment = (...rest: string[]) => ['comment', 'ABC-1', '--body', BODY, ...rest];
 
 describe('reading', () => {
-    it('issue prints the issue, sends GetIssue with the bearer token, and never prints the token', async () => {
+    it('issue prints the issue through the gateway with the gateway token and no provider token', async () => {
         const s = await scenario();
-        const { code, out, err } = await s.run(['issue', 'ABC-1']);
+        const { code, out, err } = await s.run(['issue', ISSUE]);
         expect(code).toBe(0);
-        expect(JSON.parse(out)).toEqual(issueOf('ABC-1'));
-        expect(s.linear.calls).toMatchObject([{ op: 'GetIssue', variables: { id: 'ABC-1' }, auth: `Bearer ${TOKEN}` }]);
+        expect(JSON.parse(out)).toEqual(issueOf(ISSUE));
+        expect(s.gateway.calls).toMatchObject([
+            {
+                method: 'POST',
+                path: '/graphql',
+                connectionId: CONN_A,
+                operation: 'getIssue',
+                token: GATEWAY_TOKEN,
+                authorization: null,
+            },
+        ]);
+        expect(s.linear.calls).toMatchObject([{ op: 'GetIssue', variables: { id: ISSUE }, auth: `Bearer ${TOKEN}` }]);
         expect(out + err).not.toContain(TOKEN);
     });
 
@@ -409,14 +428,13 @@ describe('finding the connection', () => {
 });
 
 describe('Linear answers and the deadline', () => {
-    it('a 401 erases, asks for one fresh credential, and a second 401 is exit 1 credential_rejected', async () => {
+    it('a provider 401 is retried once through the gateway, and a second 401 is exit 1 credential_rejected', async () => {
         const s = await scenario();
         s.linear.rejectTokens.add(TOKEN);
         const { code, out } = await s.run(['issue', 'ABC-1']);
         expect(code).toBe(1);
         expect(last(out)).toMatchObject({ reason: 'credential_rejected' });
-        expect(s.broker.count).toBe(2);
-        expect(s.broker.erased).toBe(1);
+        expect(s.gateway.calls).toHaveLength(2);
         expect(s.linear.calls).toHaveLength(2);
     });
 
@@ -633,16 +651,6 @@ describe('answers that confirm nothing', () => {
         }
     });
 
-    it('a credential without a scopes list is exit 1 malformed, never insufficient_scopes', async () => {
-        const s = await scenario();
-        const { code, out } = await s.run(['issue', 'ABC-1'], {
-            credential: async () => ({ ok: true, token: TOKEN, expiresAt: null }),
-        });
-        expect(code).toBe(1);
-        expect(last(out)).toMatchObject({ outcome: 'unavailable', reason: 'malformed' });
-        expect(s.asks).toEqual([]);
-    });
-
     it('comments on a null issue is exit 1 malformed, never an empty thread', async () => {
         const s = await scenario();
         s.linear.answers.ListComments = { data: { issue: null } };
@@ -660,6 +668,7 @@ describe('add-comment', () => {
         expect(JSON.parse(out)).toMatchObject({ reason: 'insufficient_scopes', missingScopes: ['write'] });
         expect(s.linear.posts).toBe(0);
         expect(s.receipts()).toHaveLength(0);
+        expect(s.gateway.calls.map((c) => [c.method, c.operation])).toEqual([['POST', 'addComment']]);
     });
 
     it('started, dispatched, commentCreate carrying the receipt id, succeeded; a rerun posts nothing', async () => {
@@ -678,7 +687,8 @@ describe('add-comment', () => {
         const again = await s.run(comment());
         expect(again.code).toBe(0);
         expect(JSON.parse(again.out)).toEqual({ commentId: receipt?.id });
-        expect(s.linear.calls).toEqual([]);
+        expect(s.linear.calls.map((c) => c.op)).toEqual(['Viewer']);
+        expect(s.board.moves.map((m) => m.to)).toEqual(['dispatched', 'succeeded']);
         expect(s.linear.posts).toBe(1);
     });
 
@@ -794,10 +804,10 @@ describe('add-comment', () => {
 
 /*
  * A takeover window: the board answers the pair the task held 503 LEASE_PENDING until the new lease reaches this
- * container (a kubernetes Secret refresh, observed 60-90 s). The helper's one budget extends once to 120 s from its
- * start, shared with the broker. A clock the test owns: every sleep advances it; the board is real HTTP.
+ * container (a kubernetes Secret refresh, observed 60-90 s), and the gateway answers the superseded token the same
+ * way. The helper's one budget extends once to 120 s from its start. A clock the test owns: every sleep advances it.
  */
-describe('a takeover window: LEASE_PENDING from the board', () => {
+describe('a takeover window: LEASE_PENDING from the board and the gateway', () => {
     const OLD = '55555555-5555-4555-8555-555555555555';
     const WINDOW_MS = 120_000;
     const virtual = (moveAtMs: number | null) => {
@@ -816,51 +826,52 @@ describe('a takeover window: LEASE_PENDING from the board', () => {
         };
         return { clock, overrides, elapsed: () => clock.t - clock.start };
     };
+    const lastOutcome = (out: string) => JSON.parse(out.trim().split('\n').pop() ?? '{}') as Json;
 
     it('a board call answered LEASE_PENDING past the 60 s budget succeeds once the pair moves', async () => {
         const s = await scenario({ deadlineMs: 60_000 });
         s.board.supersededLease = OLD;
         const v = virtual(75_000);
-        let handed: { start: number; end: number } | null = null;
-        const result = await s.run(['issue', 'ABC-1'], {
-            ...v.overrides,
-            credential: async (_id, budget) => {
-                handed = budget as { start: number; end: number };
-                return { ok: true, token: TOKEN, expiresAt: null, scopes: ['read', 'write'], resource: 'org-ws-a' };
-            },
-        });
+        const result = await s.run(['issue', ISSUE], v.overrides);
         expect(result.code, result.out + result.err).toBe(0);
         expect(v.elapsed()).toBeGreaterThanOrEqual(75_000);
         expect(v.elapsed()).toBeLessThan(WINDOW_MS);
         expect(v.clock.reads).toBeGreaterThan(2);
-        // The broker spends from the same, extended ceiling: never a fresh deadline of its own.
-        expect(handed).not.toBeNull();
-        expect(handed!.end - handed!.start).toBe(WINDOW_MS);
     });
 
-    it("pending past the window ends 'unavailable' / lease_pending, retryable, never board_refused", async () => {
+    it("a board call pending past the window ends 'unavailable' / lease_pending, retryable, never board_refused", async () => {
         const s = await scenario({ deadlineMs: 60_000 });
         s.board.supersededLease = OLD;
         const v = virtual(null);
-        const result = await s.run(['issue', 'ABC-1'], v.overrides);
+        const result = await s.run(['issue', ISSUE], v.overrides);
         expect(result.code).toBe(1);
-        expect(JSON.parse(result.out.trim().split('\n').pop() ?? '{}')).toEqual({
-            outcome: 'unavailable',
-            reason: 'lease_pending',
-            retryable: true,
-        });
+        expect(lastOutcome(result.out)).toEqual({ outcome: 'unavailable', reason: 'lease_pending', retryable: true });
         expect(result.err).toContain('retry the step shortly');
         expect(v.elapsed()).toBeGreaterThan(60_000);
         expect(v.elapsed()).toBeLessThanOrEqual(WINDOW_MS);
-        // The broker's own pending verdict maps the same way.
-        const viaBroker = await (await scenario()).run(['issue', 'ABC-1'], {
-            credential: async () => ({ ok: false, reason: 'pending' }),
+    });
+
+    it('a gateway 401 is retried on a re-read pair and ends gateway_refused when it never clears', async () => {
+        const s = await scenario({ deadlineMs: 60_000 });
+        s.gateway.unauthenticated = 3;
+        let reads = 0;
+        const first = await s.run(['issue', ISSUE], {
+            gateway: async () => {
+                reads++;
+                return { url: s.gatewayUrl, token: GATEWAY_TOKEN };
+            },
         });
-        expect(viaBroker.code).toBe(1);
-        expect(JSON.parse(viaBroker.out.trim().split('\n').pop() ?? '{}')).toMatchObject({
-            outcome: 'unavailable',
-            reason: 'lease_pending',
-            retryable: true,
-        });
+        expect(first.code, first.out + first.err).toBe(0);
+        expect(s.gateway.calls).toHaveLength(4);
+        expect(reads).toBe(4);
+
+        const never = await scenario({ deadlineMs: 60_000 });
+        never.gateway.unauthenticated = Number.MAX_SAFE_INTEGER;
+        const v = virtual(0);
+        const result = await never.run(['issue', ISSUE], v.overrides);
+        expect(result.code).toBe(1);
+        expect(lastOutcome(result.out)).toEqual({ outcome: 'refused', reason: 'gateway_refused' });
+        expect(v.elapsed()).toBeGreaterThan(60_000);
+        expect(v.elapsed()).toBeLessThanOrEqual(WINDOW_MS);
     });
 });

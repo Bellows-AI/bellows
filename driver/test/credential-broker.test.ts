@@ -244,15 +244,6 @@ describe('expiry and renewal', () => {
         await broker.connectionCredential(CONNECTION, r.deps);
         expect(r.calls).toHaveLength(3);
     });
-
-    it('exports every broker method the jira and linear helpers call', () => {
-        for (const file of ['docker/skills/factory-jira/jira.cjs', 'docker/skills/factory-linear/linear.cjs']) {
-            const called = [...readFileSync(join(ROOT, file), 'utf8').matchAll(/\bbroker\.(\w+)\(/g)].map((m) => m[1]!);
-            expect(called.length, file).toBeGreaterThan(0);
-            for (const name of new Set(called))
-                expect(typeof (broker as Record<string, unknown>)[name], `${file} ${name}`).toBe('function');
-        }
-    });
 });
 
 describe('one wall-clock deadline', () => {

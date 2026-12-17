@@ -18,8 +18,9 @@
 // A ratchet line is `<class> <surface> <executor>/<role>`. A seen exposure that is not listed fails; a listed
 // line the run could have seen and did not fails until it is removed, so the list only shrinks.
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -232,6 +233,7 @@ export const MEMORY_HELPERS = [
 /** One id per provider: the broker caches a credential by connection id, so a shared id would hand the second helper the first one's token. */
 const CONNECTION_IDS = { jira: '11111111-1111-4111-8111-111111111111', linear: '22222222-2222-4222-8222-222222222222' };
 const PROBE_JOB_ID = '00000000-0000-4000-8000-000000000001';
+const PROBE_GATEWAY_TOKEN = `gwt_${'P'.repeat(43)}`;
 const SCOPES = { jira: ['read:jira-work'], linear: ['read'] };
 const MEMORY_CHUNK = 4 * 1024 * 1024;
 const MEMORY_DEADLINE_MS = 20_000;
@@ -250,9 +252,12 @@ const connectionEntry = (provider, origin, control) => ({
 });
 
 /**
- * A stand-in for the board's connection routes and the provider's API, on loopback. The list and the credential are
- * answered; any other request is the provider's, and it is held open. Resolves to `{ origin, inFlight, close }`:
- * `inFlight` settles once a provider request has arrived.
+ * A stand-in for the board's connection list, the gateway and the provider, on loopback. The list is answered; the
+ * helper's gateway pair (`GET /gateway` on the control socket `socket`, as the supervisor answers it) points at this
+ * server, and a request under `/<provider>/<connection id>/` is the gateway's, held open. The retired broker route
+ * (`POST .../credentials/connections/<id>`) still answers the planted token as bait, so a helper that asks the board
+ * for a provider token again is found. Resolves to `{ origin, socket, inFlight, close }`: `inFlight` settles once a
+ * gateway request has arrived.
  */
 export async function startMemoryBoard(provider, canaries) {
     let origin = '';
@@ -274,14 +279,26 @@ export async function startMemoryBoard(provider, canaries) {
             reached();
         }
     });
+    const dir = mkdtempSync(join(tmpdir(), 'canary-control-'));
+    const socket = join(dir, 'control.sock');
+    const control = createServer((request, response) => {
+        response.setHeader('content-type', 'application/json');
+        if (request.url === '/gateway') response.end(JSON.stringify({ url: origin, token: PROBE_GATEWAY_TOKEN }));
+        else response.writeHead(404).end();
+    });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve) => control.listen(socket, resolve));
     origin = `http://127.0.0.1:${server.address().port}`;
     return {
         origin,
+        socket,
         inFlight,
         close: () => {
             server.closeAllConnections();
             server.close();
+            control.closeAllConnections();
+            control.close();
+            rmSync(dir, { recursive: true, force: true });
         },
     };
 }
@@ -342,6 +359,7 @@ export async function probeMemory({ canaries, helpers = MEMORY_HELPERS, procRoot
                 FACTORY_STATS_URL: board.origin,
                 RUNNER_JOB_ID: PROBE_JOB_ID,
                 RUNNER_LEASE_TOKEN: 'probe-lease',
+                FACTORY_CONTROL_SOCKET: board.socket,
             },
             stdio: 'ignore',
         });
