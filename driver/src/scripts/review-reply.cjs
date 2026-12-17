@@ -12,7 +12,7 @@
  *   PR          the pull request number;
  *   REPLY_PLAN  the JSON plan (review-reply/plan/v1: ref + targets), passed as a whole value,
  *               never interpolated — same doctrine as every other script parameter;
- *   GH_TOKEN or GITHUB_TOKEN — required before any spawn.
+ *   FACTORY_GH_GATEWAY_TOKEN — required before any spawn.
  *
  * Execution is per-target, in plan order. Reply targets post a bounded "what changed" body: a
  * general reply is a new conversation comment (`issues/N/comments`), an inline reply and a thread
@@ -300,8 +300,8 @@ function executeAll(executions, threadState) {
 function reply() {
     const ref = validateRef(process.env.REPO, process.env.PR);
     if (!ref) return refusal('invalid REPO/PR: expected owner/name and a pull request number', null);
-    if (!(process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()) {
-        return refusal('missing credential: GH_TOKEN or GITHUB_TOKEN must be set', ref);
+    if (!(process.env.FACTORY_GH_GATEWAY_TOKEN || '').trim()) {
+        return refusal('missing credential: FACTORY_GH_GATEWAY_TOKEN must be set', ref);
     }
 
     const plan = parsePlan(ref);

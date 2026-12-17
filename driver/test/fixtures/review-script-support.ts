@@ -106,11 +106,10 @@ async function runNodeScript(
     const bin = stubBin();
     const argvLog = join(dir, 'argv.log');
     const childEnv: Record<string, string> = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
-    delete childEnv.GH_TOKEN;
-    delete childEnv.GITHUB_TOKEN;
+    delete childEnv.FACTORY_GH_GATEWAY_TOKEN;
     const token = opts.token ?? true;
     Object.assign(childEnv, { GH_FIXTURES: fixture('gh-responses.json'), GH_ARGV_LOG: argvLog });
-    if (token) childEnv.GITHUB_TOKEN = TEST_TOKEN;
+    if (token) childEnv.FACTORY_GH_GATEWAY_TOKEN = TEST_TOKEN;
     Object.assign(childEnv, env);
     const responses = join(dir, 'responses');
     childEnv.GH_RESP_DIR = responses;
@@ -134,7 +133,7 @@ export async function runStubGh(args: string[]): Promise<{ code: number; stdout:
     const dir = mkdtempSync(join(tmpdir(), 'review-direct-'));
     tempDirs.add(dir);
     writePayloads(fixture('gh-responses.json'), join(dir, 'responses'));
-    const env = { ...process.env, PATH: `${stubBin()}:${process.env.PATH}`, GITHUB_TOKEN: TEST_TOKEN };
+    const env = { ...process.env, PATH: `${stubBin()}:${process.env.PATH}`, FACTORY_GH_GATEWAY_TOKEN: TEST_TOKEN };
     try {
         const { stdout } = await execFile('gh', args, { env: { ...env, GH_RESP_DIR: join(dir, 'responses') } });
         return { code: 0, stdout };

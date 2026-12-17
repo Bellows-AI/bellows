@@ -233,12 +233,12 @@ describe('the review collection script: input validation', () => {
     it('refuses a missing credential before spawning gh', async () => {
         const { stdout, args } = await runScript(
             'review-collect.cjs',
-            { REPO: 'octo/factory', PR: '7' },
+            { REPO: 'octo/factory', PR: '7', GH_TOKEN: 'legacy-token', GITHUB_TOKEN: 'legacy-token' },
             { token: false }
         );
         expect(JSON.parse(stdout.trim())).toMatchObject({
             ok: false,
-            error: expect.stringContaining('missing credential'),
+            error: 'missing credential: FACTORY_GH_GATEWAY_TOKEN must be set',
         });
         expect(args).toEqual([]);
     });
