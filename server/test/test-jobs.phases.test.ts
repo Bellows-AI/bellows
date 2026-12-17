@@ -68,6 +68,7 @@ const K8S_PHASES = [
     'drain',
     'replicas',
     'bench',
+    'claude-gateway',
 ];
 const GUARD = /^if (selected_phase |\[ "\$PHASE" = )/m;
 
