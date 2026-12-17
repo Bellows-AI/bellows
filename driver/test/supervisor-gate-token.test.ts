@@ -425,11 +425,7 @@ describe('a step and a gate reach git through the gateway', () => {
             id: 'step-1',
             invocation: 'i-1',
             kind: 'publish',
-            argv: [
-                'sh',
-                '-c',
-                `git config --get user.name; git config --get ${INSTEAD_OF}; echo "$GIT_CONFIG_COUNT"`,
-            ],
+            argv: ['sh', '-c', `git config --get user.name; git config --get ${INSTEAD_OF}; echo "$GIT_CONFIG_COUNT"`],
             cwd: tmpdir(),
             env: OWN_PAIR,
             timeoutMs: 20_000,

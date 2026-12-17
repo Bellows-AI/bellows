@@ -189,7 +189,8 @@ describe('the gate GitHub helper’s script', () => {
 
     it('has no git credential mode: git belongs to the gateway', () => {
         const source = readFileSync(new URL('../src/scripts/gate-github.sh', import.meta.url), 'utf8');
-        for (const word of ['FACTORY_GATE_MODE', 'x-access-token', 'credential']) expect(source, word).not.toContain(word);
+        for (const word of ['FACTORY_GATE_MODE', 'x-access-token', 'credential'])
+            expect(source, word).not.toContain(word);
     });
 
     it('runs its own tools by absolute path, so the gate command’s PATH can never reach them', () => {

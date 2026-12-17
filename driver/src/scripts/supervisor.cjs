@@ -919,7 +919,8 @@ function gatewayGitEnv(run, env) {
     const own = Number(env.GIT_CONFIG_COUNT);
     const first = Number.isInteger(own) && own >= 0 ? own : 0;
     const basic = Buffer.from(`x-access-token:${gatewayToken}`).toString('base64');
-    (run.gatewayServed ??= new Set()).add(gatewayToken).add(basic);
+    run.gatewayServed ??= new Set();
+    run.gatewayServed.add(gatewayToken).add(basic);
     return {
         GIT_CONFIG_COUNT: String(first + 2),
         [`GIT_CONFIG_KEY_${first}`]: `url.${prefix}.insteadOf`,
@@ -1894,7 +1895,11 @@ async function runCall(run, entry, step) {
 function redactedResult(step, result, served = [], run = null) {
     if (!LANES.includes(/** @type {LaneKind} */ (step.kind))) return result;
     const secrets = /** @type {string[]} */ (
-        [...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]), ...served, ...(run?.gatewayServed ?? [])].filter((value) => value)
+        [
+            ...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]),
+            ...served,
+            ...(run?.gatewayServed ?? []),
+        ].filter((value) => value)
     );
     if (secrets.length === 0) return result;
     /** @param {string} text */
