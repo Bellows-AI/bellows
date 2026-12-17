@@ -15,7 +15,7 @@ import { createProviderConnectionStore } from '../src/db/provider-connection-sto
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { anthropicRoute } from '../src/gateway/routes/anthropic.js';
-import { GATEWAY_TEST_CONFIG } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -95,6 +95,7 @@ const resolveFor = (attempt: GatewayAttempt) =>
         secrets: testSecretStore(sql),
         log: pino({ level: 'silent' }),
         config: CLOUD_CONFIG,
+        integrations: GATEWAY_TEST_INTEGRATIONS,
     });
 
 /** The upstream a request resolves to; a refusal fails the test. */
