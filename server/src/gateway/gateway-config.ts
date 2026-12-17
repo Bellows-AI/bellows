@@ -8,6 +8,12 @@ import {
     loadGitHub,
     type GitHubConfig,
 } from '../config.js';
+import {
+    type JiraOAuthConfig,
+    type LinearOAuthConfig,
+    loadJiraOAuth,
+    loadLinearOAuth,
+} from '../config-integrations.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -35,6 +41,7 @@ export interface GatewayConfig {
     readonly deploymentMode: DeploymentMode;
     readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
     readonly platformCredentials: Readonly<Record<string, string>>;
+    readonly integrations: { readonly jira: JiraOAuthConfig | null; readonly linear: LinearOAuthConfig | null };
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -68,6 +75,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
         platformCredentials: Object.fromEntries(
             PLATFORM_MODEL_CREDENTIAL_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))
         ),
+        integrations: { jira: loadJiraOAuth(env), linear: loadLinearOAuth(env) },
     };
 }
 

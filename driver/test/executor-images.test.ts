@@ -38,6 +38,11 @@ const stagedEntrypoint = (executorDir: string): string => {
                 if (entry.isFile()) copyFileSync(join(ROOT, dir, entry.name), join(staged, entry.name));
             }
         }
+        // The real helper would read a supervisor socket: this one answers a gateway URL, as a driven run needs.
+        writeFileSync(
+            join(staged, 'gateway-client.cjs'),
+            "process.stdout.write(process.argv[2] === 'url' ? 'http://gateway.test:8081' : '');\nprocess.exit(process.argv[2] === 'url' ? 0 : 1);\n"
+        );
         STAGED.set(executorDir, staged);
         process.on('exit', () => rmSync(staged!, { recursive: true, force: true }));
     }

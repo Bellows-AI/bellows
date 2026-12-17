@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -26,7 +26,6 @@ const files = (lane: string): string[] =>
 const JOBS_PHASES = [
     'board',
     'driver',
-    'github-credential',
     'services',
     'orphan-reaper',
     'node-disruption',
@@ -81,6 +80,21 @@ describe('the lane phase files', () => {
             .sort();
         expect(listed).toEqual([...JOBS_PHASES].sort());
         for (const phase of JOBS_PHASES) expect(files('jobs'), phase).toContain(phase);
+    });
+
+    it('lists the phases the lane runs, without the GitHub helper phase', () => {
+        for (const path of [
+            'scripts/test-jobs.sh',
+            'scripts/test-jobs-groups.mjs',
+            '.github/workflows/lanes-nightly.yml',
+        ]) {
+            expect(readFileSync(join(ROOT, path), 'utf8'), path).not.toContain('github-credential');
+        }
+        // The route alternation keeps the unquoted word until the board's credential route goes.
+        expect(readFileSync(join(ROOT, 'scripts/test-jobs-changed.mjs'), 'utf8')).not.toMatch(/'github-credential'/);
+        expect(existsSync(join(ROOT, 'scripts/lanes/jobs/github-credential.sh'))).toBe(false);
+        expect(existsSync(join(ROOT, 'server/src/offline-mint.ts'))).toBe(false);
+        expect(readFileSync(join(ROOT, 'scripts/test-jobs.sh'), 'utf8')).not.toMatch(/MINT_PORT|IMAGE_GH|mint_pid/);
     });
 
     it('test-jobs: every file is sourced exactly once, and each holds its own selected_phase guard', () => {

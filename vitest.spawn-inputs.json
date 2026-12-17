@@ -236,6 +236,16 @@
         "driver/src/supervisor-contract.ts",
         "scripts/"
     ],
+    "driver/test/gateway-claude-env.test.ts": [
+        ".claude/skills/",
+        "driver/src/",
+        "driver/test/fixtures/docker-suite.ts",
+        "driver/test/fixtures/k8s-apiserver.ts",
+        "driver/test/fixtures/k8s-suite.ts",
+        "driver/test/fixtures/runner-classes.ts",
+        "driver/test/fixtures/task-volume-daemon.ts",
+        "scripts/"
+    ],
     "driver/test/gateway-client.test.ts": [
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
@@ -244,6 +254,7 @@
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
+    "driver/test/gh-relay.test.ts": ["docker/executor-common/", "driver/test/fixtures/repo-files.ts"],
     "driver/test/git-harden.test.ts": [
         "driver/src/scripts/*",
         "driver/test/fixtures/git-worktree-support.ts"
@@ -254,6 +265,7 @@
         "docs/connections.md",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
+        "driver/test/tool-broker.test.ts",
         "scripts/"
     ],
     "driver/test/helper-receipts.test.ts": [
@@ -308,8 +320,7 @@
         "docker/executor-common/ctl-agent.cjs",
         "docker/skills/factory-task-title/task-title.cjs",
         "driver/test/fixtures/repo-files.ts",
-        "scripts/*",
-        "scripts/lanes/jobs/github-credential.sh"
+        "scripts/*"
     ],
     "driver/test/loop-containment.test.ts": [
         "driver/test/fixtures/suspend-outage.ts"
@@ -735,6 +746,7 @@
         "server/test-db/token-reconciliation.test.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
+        ".github/workflows/lanes-nightly.yml",
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",

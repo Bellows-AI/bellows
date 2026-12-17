@@ -266,11 +266,12 @@ describe.runIf(enabled)('attribution', () => {
         // Built in beforeAll, not at collection: `sql` does not exist until the outer hook ran.
         let executors: ReturnType<typeof createUserExecutorStore>;
         /**
-         * The claim env without the executor connection's layer: its key (asserted) and the names it carries empty,
+         * The claim env without the executor connection's layer: its key (asserted; empty on an OpenCode claim, which holds the relay) and the names it carries empty,
          * so what remains is the executor config's own contribution.
          */
-        const withoutConnectionLayer = (env: Record<string, string> | undefined) => {
-            expect(env?.ANTHROPIC_API_KEY).toBe(TEST_CONNECTION_KEY);
+        const withoutConnectionLayer = (env: Record<string, string> | undefined, key: string = TEST_CONNECTION_KEY) => {
+            expect(env?.ANTHROPIC_API_KEY).toBe(key);
+            if (key === '') expect(JSON.stringify(env)).not.toContain(TEST_CONNECTION_KEY);
             return Object.fromEntries(
                 Object.entries(env ?? {}).filter(([name, value]) => value !== '' && name !== 'ANTHROPIC_API_KEY')
             );
@@ -391,9 +392,11 @@ describe.runIf(enabled)('attribution', () => {
             await mustCreate(store.create('echo hi', userId, { repo: null, executor: 'main' }));
             const claim = await store.claim('driver-1', LEASE_SECONDS);
 
-            expect(JSON.parse(withoutConnectionLayer(claim?.env)?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
-                model: 'fresh',
-            });
+            expect(JSON.parse(withoutConnectionLayer(claim?.env, '')?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject(
+                {
+                    model: 'fresh',
+                }
+            );
         });
     });
 

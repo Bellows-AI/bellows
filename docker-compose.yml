@@ -342,6 +342,11 @@ services:
             GITHUB_APP_ID: ${GITHUB_APP_ID:-}
             GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
             GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}
+            # The outbound OAuth clients the gateway refreshes provider tokens with (the dashboard's own values).
+            ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+            ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+            LINEAR_CLIENT_ID: ${LINEAR_CLIENT_ID:-}
+            LINEAR_CLIENT_SECRET: ${LINEAR_CLIENT_SECRET:-}
         volumes:
             - .:/app
             - node-modules:/app/node_modules
