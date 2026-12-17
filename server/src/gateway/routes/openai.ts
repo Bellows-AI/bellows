@@ -6,13 +6,21 @@ import {
     MODEL_RELAY_API_KEY,
     MODEL_ROUTE_SLUG,
     NO_MODEL_MESSAGE,
+    OPENCODE,
     PLATFORM_MODEL_ENV,
     type PlatformModelProvider,
     redirectsPlatformCredential,
 } from '@factory-ai/core/contract';
 import { validBase } from '../../provider-keys/input-rules.js';
-import { type GatewayRefusal, type GatewayRequest, upstreamUrl } from '../gateway-route.js';
-import { cloudEndpointAllowed, MODEL_ERROR, type ModelSource, type ModelUpstream } from './anthropic.js';
+import { type GatewayRefusal, type GatewayRequest, type GatewayRoute, upstreamUrl } from '../gateway-route.js';
+import { resolveAttemptExecutor } from '../model-credential.js';
+import {
+    cloudEndpointAllowed,
+    MODEL_ERROR,
+    type ModelSource,
+    type ModelUpstream,
+    type OrgModelKeyReader,
+} from './anthropic.js';
 
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
@@ -115,3 +123,50 @@ export function openAiUpstreamOf(input: OpenAiInput): ModelUpstream | GatewayRef
     const headers = slug === 'anthropic' ? { 'x-api-key': key } : { authorization: `Bearer ${key}` };
     return { url, headers, source };
 }
+
+export interface OpenAiRouteOptions {
+    /** The organization key seam of the organization key store; absent, no organization key exists. */
+    orgModelKey?: OrgModelKeyReader;
+    resolveExecutor?: typeof resolveAttemptExecutor;
+}
+
+/**
+ * The resolved OpenCode config of the attempt's claim env: {} only when there is none. A value that is not a JSON
+ * object is an unconfirmed read, never "no config": it throws, so the pipeline answers 503 and no default route or
+ * platform credential is chosen from it.
+ */
+function configOf(env: Readonly<Record<string, string>>): Record<string, unknown> {
+    const raw = env.OPENCODE_CONFIG_CONTENT;
+    if (raw === undefined || raw === '') return {};
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value)) throw new Error('the resolved OpenCode configuration is not a JSON object');
+    return value;
+}
+
+/** The provider route (docs/gateway-model.md): the attempt's own executor resolution on every request, no state between them. */
+export function createOpenAiRoute(options: OpenAiRouteOptions = {}): GatewayRoute {
+    const resolveExecutor = options.resolveExecutor ?? resolveAttemptExecutor;
+    return {
+        id: 'openai',
+        async resolve(request, attempt, deps) {
+            const parts = openAiSlugOf(request.path);
+            if (parts === null) return unknownRoute();
+            const executor = await resolveExecutor(deps, attempt);
+            if (executor.executorRefusal !== null) return refuse(MODEL_ERROR.refused, executor.executorRefusal);
+            if (executor.executorType !== OPENCODE) return unknownRoute();
+            const env = executor.claimEnv ?? {};
+            const org = options.orgModelKey ? await options.orgModelKey(attempt, deps) : null;
+            return openAiUpstreamOf({
+                slug: parts.slug,
+                config: configOf(env),
+                env,
+                org,
+                platform: deps.config.platformCredentials,
+                mode: deps.config.deploymentMode,
+                request: { ...request, path: parts.rest },
+            });
+        },
+    };
+}
+
+export const openaiRoute = createOpenAiRoute();

@@ -1,7 +1,21 @@
 import { NO_MODEL_MESSAGE } from '@factory-ai/core/contract';
-import { describe, expect, it } from 'vitest';
-import { isRefusal } from '../src/gateway/gateway-route.js';
-import { type OpenAiInput, openAiUpstreamOf } from '../src/gateway/routes/openai.js';
+import type { Sql } from 'postgres';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
+import type { ResolvedClaimExecutor } from '../src/db/jobs/job-store-claim-executor.js';
+import { resolveGatewayConfig } from '../src/gateway/gateway-config.js';
+import { type GatewayRouteDeps, isRefusal } from '../src/gateway/gateway-route.js';
+import { createOpenAiRoute, type OpenAiInput, openAiUpstreamOf } from '../src/gateway/routes/openai.js';
+import type { SecretStore } from '../src/secrets/secret-store.js';
+import {
+    GATEWAY_TEST_ATTEMPT,
+    GATEWAY_TEST_INTEGRATIONS,
+    GATEWAY_TEST_TOKEN,
+    startGatewayApp,
+    startUpstream,
+    type TestUpstream,
+} from './helpers-gateway.js';
+import { captureLogs } from './helpers-log.js';
 
 const input = (overrides: Partial<OpenAiInput> = {}): OpenAiInput => ({
     slug: 'openai',
@@ -104,5 +118,106 @@ describe('openai upstream', () => {
             message: 'This model route does not exist.',
         });
         expect(openAiUpstreamOf(input({ config: block('openai', { apiKey: 'gateway' }) }))).toEqual(NO_MODEL);
+    });
+});
+
+const NOT_FOUND = {
+    refused: true,
+    status: 404,
+    code: 'UNKNOWN_MODEL_ROUTE',
+    message: 'This model route does not exist.',
+};
+const OPENAI_PATH = { method: 'POST', path: '/openai/chat/completions', query: '', headers: {} };
+const logs = captureLogs();
+afterEach(() => logs.stop());
+
+const executorOf = (over: Partial<ResolvedClaimExecutor> & { claimEnv?: Record<string, string> } = {}) =>
+    ({
+        claimEnv: {},
+        executorType: 'opencode',
+        executorRefusal: null,
+        runModel: null,
+        runnerClass: null,
+        keySource: null,
+        ...over,
+    }) as unknown as ResolvedClaimExecutor;
+const depsOf = (platformCredentials: Record<string, string> = {}): GatewayRouteDeps => ({
+    sql: {} as Sql,
+    secrets: {} as SecretStore,
+    log: logs.logger,
+    config: { ...resolveGatewayConfig({ DATABASE_URL: 'postgres://x' }), platformCredentials },
+    integrations: GATEWAY_TEST_INTEGRATIONS,
+});
+const resolveWith = (executor: Promise<ResolvedClaimExecutor>, deps = depsOf()) =>
+    createOpenAiRoute({ resolveExecutor: () => executor }).resolve(
+        OPENAI_PATH,
+        GATEWAY_TEST_ATTEMPT as GatewayAttempt,
+        deps
+    );
+
+describe('openai route', () => {
+    it('answers the executor refusal as 403 MODEL_REFUSED', async () => {
+        expect(await resolveWith(Promise.resolve(executorOf({ executorRefusal: 'refused sentence' })))).toEqual({
+            refused: true,
+            status: 403,
+            code: 'MODEL_REFUSED',
+            message: 'refused sentence',
+        });
+    });
+
+    it('answers 404 for a Claude Code attempt and for a path with no provider id', async () => {
+        expect(await resolveWith(Promise.resolve(executorOf({ executorType: 'claude-code' })))).toEqual(NOT_FOUND);
+        const route = createOpenAiRoute({ resolveExecutor: async () => executorOf() });
+        expect(
+            await route.resolve({ ...OPENAI_PATH, path: '/' }, GATEWAY_TEST_ATTEMPT as GatewayAttempt, depsOf())
+        ).toEqual(NOT_FOUND);
+    });
+
+    it('rejects instead of refusing when the resolution fails', async () => {
+        await expect(resolveWith(Promise.reject(new Error('down')))).rejects.toThrow('down');
+    });
+
+    it('rejects instead of routing when the resolved configuration is not a JSON object', async () => {
+        for (const raw of ['not json', '[]']) {
+            const executor = Promise.resolve(executorOf({ claimEnv: { OPENCODE_CONFIG_CONTENT: raw } }));
+            await expect(resolveWith(executor, depsOf({ OPENAI_API_KEY: 'sk-plat' }))).rejects.toThrow();
+        }
+    });
+});
+
+describe('openai route pipeline', () => {
+    const opened: { close(): Promise<void> }[] = [];
+    afterEach(async () => {
+        await Promise.all(opened.splice(0).map((thing) => thing.close()));
+    });
+
+    it('relays an upstream authentication error with its status and wording unchanged', async () => {
+        const message = 'Authentication Error, Invalid proxy server token passed';
+        const upstream: TestUpstream = await startUpstream((_request, response) => {
+            response.writeHead(401, { 'content-type': 'application/json' });
+            response.end(JSON.stringify({ error: { message } }));
+        });
+        opened.push(upstream);
+        const config = JSON.stringify({
+            provider: { openai: { options: { apiKey: 'sk-block', baseURL: `${upstream.url}/v1` } } },
+        });
+        const harness = await startGatewayApp({
+            routes: [
+                createOpenAiRoute({
+                    resolveExecutor: async () => executorOf({ claimEnv: { OPENCODE_CONFIG_CONTENT: config } }),
+                }),
+            ],
+        });
+        opened.push(harness);
+        const response = await fetch(`${harness.url}/openai/openai/chat/completions`, {
+            method: 'POST',
+            headers: { 'x-factory-gateway-token': GATEWAY_TEST_TOKEN },
+            body: '{}',
+        });
+        expect(response.status).toBe(401);
+        expect(await response.text()).toContain(message);
+        const [seen] = upstream.requests;
+        expect(seen?.headers.authorization).toBe('Bearer sk-block');
+        expect(seen?.headers['x-factory-gateway-token']).toBeUndefined();
     });
 });
