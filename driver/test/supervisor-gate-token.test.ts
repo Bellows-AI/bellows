@@ -538,7 +538,10 @@ describe('a step and a gate reach git through the gateway', () => {
 
 describe('a github step gets the gateway pair for gh', () => {
     const GATEWAY_TOKEN = `gwt_${'D'.repeat(43)}`;
-    const GATEWAY_ENV = { SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081/', SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN };
+    const GATEWAY_ENV = {
+        SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081/',
+        SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+    };
     const PRINT_PAIR = `printf '%s|%s\\n' "\${FACTORY_GH_GATEWAY_URL:-}" "\${FACTORY_GH_GATEWAY_TOKEN:-}"`;
 
     it('gives a github step the gateway pair for gh', async () => {

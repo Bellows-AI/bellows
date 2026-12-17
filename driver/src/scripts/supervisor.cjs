@@ -940,7 +940,8 @@ function gatewayGitEnv(run, env) {
 function gatewayGhEnv(run, step) {
     const { gatewayToken, gatewayUrl } = run.binding ?? {};
     if (!step.github || !gatewayToken || !gatewayUrl) return {};
-    (run.gatewayServed ??= new Set()).add(gatewayToken);
+    run.gatewayServed ??= new Set();
+    run.gatewayServed.add(gatewayToken);
     return { FACTORY_GH_GATEWAY_URL: gatewayUrl.replace(/\/+$/, ''), FACTORY_GH_GATEWAY_TOKEN: gatewayToken };
 }
 

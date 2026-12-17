@@ -312,7 +312,10 @@ process.on('exit', () => {
     console.log(process.env.FACTORY_GH_GATEWAY_TOKEN ?? '');
 });`
         );
-        const run = await runRelay({ gh, env: { FACTORY_GH_GATEWAY_URL: stub.url, FACTORY_GH_GATEWAY_TOKEN: TOKEN_A } });
+        const run = await runRelay({
+            gh,
+            env: { FACTORY_GH_GATEWAY_URL: stub.url, FACTORY_GH_GATEWAY_TOKEN: TOKEN_A },
+        });
         expect(stub.requests).toHaveLength(1);
         expect(stub.requests[0]?.url).toBe('/github/api/v3/repos/acme/widgets/pulls');
         expect(stub.requests[0]?.headers[GATEWAY_HEADER]).toBe(TOKEN_A);
@@ -327,7 +330,11 @@ process.on('exit', () => {
         const gh = standIn(scratch(), requesting([['GET', '/api/v3/repos/acme/widgets/pulls']]));
         await runRelay({
             gh,
-            env: { FACTORY_CONTROL_SOCKET: socket, FACTORY_GH_GATEWAY_URL: envStub.url, FACTORY_GH_GATEWAY_TOKEN: TOKEN_B },
+            env: {
+                FACTORY_CONTROL_SOCKET: socket,
+                FACTORY_GH_GATEWAY_URL: envStub.url,
+                FACTORY_GH_GATEWAY_TOKEN: TOKEN_B,
+            },
         });
         expect(socketStub.requests).toHaveLength(1);
         expect(socketStub.requests[0]?.headers[GATEWAY_HEADER]).toBe(TOKEN_A);
