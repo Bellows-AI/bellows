@@ -236,10 +236,11 @@ function canaryEnvNames(platform: 'docker' | 'kubernetes', job: BoardJob): Recor
 function canaryEnvLines(platform: 'docker' | 'kubernetes', type: 'claude-code' | 'opencode'): string[] {
     const executor = type === 'opencode' ? 'opencode' : 'claude';
     // The board hands an OpenCode claim its model names empty: a blank name is no exposure, so the fixture omits them.
+    const claimed = canaryJob.env ?? {};
     const env =
         type === 'opencode'
-            ? Object.fromEntries(Object.entries(canaryJob.env).filter(([name]) => !CANARY_MODEL_NAMES.includes(name)))
-            : canaryJob.env;
+            ? Object.fromEntries(Object.entries(claimed).filter(([name]) => !CANARY_MODEL_NAMES.includes(name)))
+            : claimed;
     const names = canaryEnvNames(platform, { ...canaryJob, env, executorType: type });
     const lines: string[] = [];
     for (const [cls, { env }] of Object.entries(canaryModule.CLASSES)) {
