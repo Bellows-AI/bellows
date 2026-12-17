@@ -26,6 +26,7 @@ const deadMongo: DeadService = {
     logTail: 'killed',
 };
 const GITHUB_TOKEN = 'ghs_stubbed_installation_token';
+const GATEWAY_TOKEN = 'gwt_' + 'K'.repeat(43);
 
 const postPlan: HelperPlan = { helperId: 'notify', phase: 'post', input: null, githubWriting: false };
 
@@ -102,6 +103,7 @@ async function run(scene: Scene = {}) {
         ...(scene.setupOnly ? { gates: { image: 'node:24', setup: 'npm ci', gates: [] } } : {}),
         attempts: 2,
         claimSeq: 3,
+        supervisorEnv: { SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN, SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081' },
         ...(scene.post === false ? {} : { helperPlans: [postPlan] }),
         ...(scene.setupFailure ? { setupFailure: scene.setupFailure } : {}),
         ...(scene.policy ? { policy: scene.policy } : {}),
@@ -280,10 +282,7 @@ describe('resuming an adopted run from its phase checkpoints', () => {
 
         expect(gatesRan(r)).toBe(false);
         expect(r.helperRuns).toEqual([]);
-        // The sync's ask remains; the publish's is the one a resumed publication never makes.
-        expect(r.board.githubAsks).toHaveLength(
-            (await run({ adopted, checkpoints: [gatesCp(), postCp()] })).board.githubAsks.length - 1
-        );
+        expect(r.board.githubAsks).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed[0]).toMatchObject({
@@ -610,11 +609,11 @@ describe('writing the phase checkpoints', () => {
         expect(r.board.phaseCheckpointsWritten.map((w) => w.phase)).toEqual(['gates', 'post']);
     });
 
-    it('k: no checkpoint body carries the GitHub token', async () => {
+    it('k: no checkpoint body carries the attempt’s gateway token', async () => {
         const r = await run({ adopted: null });
 
-        expect(r.board.githubAsks.length).toBeGreaterThan(0);
-        expect(JSON.stringify(r.board.phaseCheckpointsWritten)).not.toContain(GITHUB_TOKEN);
+        expect(r.board.phaseCheckpointsWritten.length).toBeGreaterThan(0);
+        expect(JSON.stringify(r.board.phaseCheckpointsWritten)).not.toContain(GATEWAY_TOKEN);
     });
 });
 

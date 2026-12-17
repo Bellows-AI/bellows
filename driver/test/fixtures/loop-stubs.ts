@@ -179,8 +179,6 @@ export function stubBoard(
         /** The board's answer to a reclaim renew; held when absent. */
         renewReclaim?: (id: string, token: string, signal?: AbortSignal) => Promise<ReclaimRenewal>;
         githubToken?: string | null;
-        /** Answers shifted per GitHub token ask, falling back to `githubToken`. */
-        githubTokens?: (string | null)[];
         /** The board's answer to a question report; held when absent. */
         questionVerdict?: QuestionVerdict;
         /** Every artifact call throws, as a board that is down does; a number: only the first N calls do. */
@@ -220,7 +218,6 @@ export function stubBoard(
     const queue = [...jobs];
     const reclaimQueue = options.reclaims ? [...options.reclaims] : [];
     let ackFailures = options.failAckReclaimTimes ?? 0;
-    const githubTokenQueue = options.githubTokens ? [...options.githubTokens] : [];
 
     let artifactCalls = 0;
     const artifactsAreDown = (): boolean =>
@@ -363,13 +360,11 @@ export function stubBoard(
         },
         async githubCredential(claimed) {
             board.githubAsks.push(claimed.id);
-            const queued = githubTokenQueue.shift();
-            return queued === undefined ? (options.githubToken ?? null) : queued;
+            return options.githubToken ?? null;
         },
         async githubGrant(claimed) {
             board.githubAsks.push(claimed.id);
-            const queued = githubTokenQueue.shift();
-            const token = queued === undefined ? (options.githubToken ?? null) : queued;
+            const token = options.githubToken ?? null;
             return token === null ? { kind: 'refused' } : { kind: 'token', token, expiresAt: null };
         },
         async phaseCheckpoint(claimed, checkpoint) {
@@ -511,7 +506,6 @@ export function stubRunner(
     finished: string[];
     samples: number;
     published: BoardJob[];
-    githubTokens: (string | undefined)[];
     /** The id of each job a sync ran for. */
     syncs: string[];
     publishOptions: (PublishOptions | undefined)[];
@@ -562,7 +556,6 @@ export function stubRunner(
         },
         samples: 0,
         published: [] as BoardJob[],
-        githubTokens: [] as (string | undefined)[],
         syncs: [] as string[],
         publishOptions: [] as (PublishOptions | undefined)[],
         synced: [] as BoardJob[],
@@ -583,9 +576,8 @@ export function stubRunner(
         async kill(killedJob: BoardJob) {
             runner.killed.push(killedJob.id);
         },
-        async publishGit(publishedJob: BoardJob, githubToken?: string, publishOptions?: PublishOptions) {
+        async publishGit(publishedJob: BoardJob, publishOptions?: PublishOptions) {
             runner.published.push(publishedJob);
-            runner.githubTokens.push(githubToken);
             runner.publishOptions.push(publishOptions);
             return (
                 publishQueue.shift() ??

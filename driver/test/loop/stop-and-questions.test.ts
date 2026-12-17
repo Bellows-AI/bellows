@@ -79,16 +79,15 @@ describe('a stand-down after the gates (issue #427)', () => {
         }
     );
 
-    it('G2 a stop landing during the publish token ask publishes nothing and parks the run', async () => {
-        const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows' }]);
+    it('G2 a stop landing before the publish publishes nothing and parks the run', async () => {
+        const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows', helperPlans: [postPlan] }]);
         const fire = armHeartbeat(board.board, 'stop');
-        board.board.githubCredential = async () => {
-            // The sync asks nothing: the first ask is the publish's, and the stop lands during it.
+        const runner = stubRunner(async () => ok(), { publish: landed });
+        runner.runHelper = async () => {
             fire();
             await ticks();
-            return null;
+            return { ok: true, output: null };
         };
-        const runner = stubRunner(async () => ok(), { publish: landed });
 
         await drive({ ...board, runner });
 
@@ -169,8 +168,8 @@ describe('a stand-down after the gates (issue #427)', () => {
         const fire = armHeartbeat(board.board, 'lost');
         const runner = stubRunner(async () => ok(), { publish: landed });
         const rawPublish = runner.publishGit.bind(runner);
-        runner.publishGit = async (publishedJob, token) => {
-            const answer = await rawPublish(publishedJob, token);
+        runner.publishGit = async (publishedJob, publishOptions) => {
+            const answer = await rawPublish(publishedJob, publishOptions);
             fire();
             await ticks();
             return answer;
@@ -192,8 +191,8 @@ describe('a stand-down after the gates (issue #427)', () => {
         const fire = armHeartbeat(board.board, 'lost');
         const runner = stubRunner(async () => ok(), { publishSequence: [retryable, landed] });
         const rawPublish = runner.publishGit.bind(runner);
-        runner.publishGit = async (publishedJob, token) => {
-            const answer = await rawPublish(publishedJob, token);
+        runner.publishGit = async (publishedJob, publishOptions) => {
+            const answer = await rawPublish(publishedJob, publishOptions);
             fire();
             await ticks();
             return answer;
@@ -207,20 +206,17 @@ describe('a stand-down after the gates (issue #427)', () => {
         expect(board.board.completed).toEqual([]);
     });
 
-    it('a stop landing during the retry token ask pushes nothing more', async () => {
+    it('a stop landing between publish tries pushes nothing more', async () => {
         const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows' }]);
         const fire = armHeartbeat(board.board, 'stop');
-        let asks = 0;
-        board.board.githubCredential = async () => {
-            // Ask 1 is the first publish's, 2 the retry's: the stop lands during it.
-            asks += 1;
-            if (asks === 2) {
-                fire();
-                await ticks();
-            }
-            return null;
-        };
         const runner = stubRunner(async () => ok(), { publishSequence: [retryable, landed] });
+        const publishGit = runner.publishGit.bind(runner);
+        runner.publishGit = async (...args) => {
+            const result = await publishGit(...args);
+            fire();
+            await ticks();
+            return result;
+        };
 
         await drive({ ...board, runner });
 
@@ -817,7 +813,7 @@ describe('revision-bound evidence', () => {
         const board = stubBoard([claim]);
         const runner = stubRunner(async () => ok(), { sync: synced, probeTree: 'head:bbbb' });
         const options: unknown[] = [];
-        runner.publishGit = async (_job, _token, publishOptions) => {
+        runner.publishGit = async (_job, publishOptions) => {
             options.push(publishOptions);
             return runnerOptions.publish ?? LANDED;
         };

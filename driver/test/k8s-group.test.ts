@@ -298,7 +298,7 @@ describe('the task group of one attempt', () => {
         await k8s.probeTree(job);
         await k8s.snapshotTree(job, 'review-1');
         await k8s.runHelper(job, { phase: 'pre', helperId: 'noop', input: {}, githubWriting: false } as never);
-        await k8s.publishGit(job, 'ghs_publish_fresh');
+        await k8s.publishGit(job);
         await k8s.finish(job);
 
         // One Job: the attempt's group — and every step went to its supervisor.
@@ -331,18 +331,20 @@ describe('the task group of one attempt', () => {
         });
     });
 
-    it("gives the publish step the board's minted token and the sync none, and none reaches a Secret", async () => {
+    it('gives the publish step and the sync no GitHub token, and none reaches a Secret', async () => {
         const api = cluster({ ended: true });
         const s = steps((step) => (step.kind === 'sync' ? ok('{"ok":true,"reason":null}') : ok('{"cloned":false}')));
         const k8s = runner(api.request, s.sink);
         await k8s.syncCheckout(job, undefined, SESSION);
-        await k8s.publishGit(job, 'ghs_publish_minted');
+        await k8s.publishGit(job);
 
         const sync = s.submitted.find((step) => step.kind === 'sync')!;
         expect(sync.env).not.toHaveProperty('GITHUB_TOKEN');
         // The claim's own value under the reserved name rides nothing.
         expect(JSON.stringify(s.submitted)).not.toContain('ghs_claim');
-        expect(JSON.stringify(api.created)).not.toContain('ghs_publish_minted');
+        const push = s.submitted.find((step) => step.kind === 'publish');
+        expect(push?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push?.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(api.created)).not.toContain('ghs_claim');
     });
 

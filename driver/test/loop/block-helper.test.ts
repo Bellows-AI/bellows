@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import type { GroupTakenAway, RunOutcome, RunSession } from '../../src/runner.js';
-import type { HelperPlan, HelperResult } from '../../src/supervisor/helpers.js';
+import type { HelperCall, HelperPlan, HelperResult } from '../../src/supervisor/helpers.js';
 import { StepChannelClosed, StepTimedOut } from '../../src/step-control.js';
+import { helperEffectId } from '../../src/supervisor/helper-receipts.js';
 import type { LoopRuntime } from '../../src/loop/loop-types.js';
 import { newJobState, watchOutput } from '../../src/loop/loop-attempt.js';
 import { transition } from '../../src/loop/loop-phase.js';
@@ -25,10 +26,10 @@ describe('block-helper steps (issue #207)', () => {
         results: HelperResult[]
     ) {
         const runner = stubRunner(run);
-        const calls: { jobId: string; plan: HelperPlan; token: string | undefined }[] = [];
+        const calls: { jobId: string; plan: HelperPlan; call: HelperCall | undefined }[] = [];
         const queue = [...results];
-        runner.runHelper = async (helperJob, plan, { token } = {}) => {
-            calls.push({ jobId: helperJob.id, plan, token });
+        runner.runHelper = async (helperJob, plan, call) => {
+            calls.push({ jobId: helperJob.id, plan, call });
             return queue.shift() ?? { ok: true, output: null };
         };
         return { runner, calls };
@@ -81,30 +82,30 @@ describe('block-helper steps (issue #207)', () => {
         expect(board.board.completed[0]).toMatchObject({ status: 'succeeded' });
     });
 
-    it('asks the board for a fresh install token before a github-writing pre-helper, never a read-only one', async () => {
-        // publish: false isolates the assertion to the pre-helper's own ask — otherwise the
-        // ordinary publish flow (publishIfDue) asks for its own fresh token too, on a job this
-        // plain would otherwise publish (absent `publish` reads as "publish").
-        const board = stubBoard([{ ...job(1), publish: false, helperPlans: [helperPlan({ githubWriting: true })] }], {
-            githubToken: 'fresh-install-token',
-        });
+    it('runs a github-writing helper without asking the board for a token', async () => {
+        // publish: false isolates the assertion to the pre-helper's own call.
+        const writing = { ...job(1), publish: false, helperPlans: [helperPlan({ githubWriting: true })] };
+        const board = stubBoard([writing]);
         const { runner, calls } = runnerWithHelper(async () => ok(), [{ ok: true, output: null }]);
 
         await drive({ ...board, runner });
 
-        expect(board.board.githubAsks).toEqual([job(1).id]);
-        expect(calls[0]!.token).toBe('fresh-install-token');
+        expect(board.board.githubAsks).toEqual([]);
+        expect(Object.keys(calls[0]!.call!).sort()).toEqual(['effectId', 'signal']);
+        expect(calls[0]!.call!.signal).toBeInstanceOf(AbortSignal);
+        expect(calls[0]!.call!.effectId).toBe(helperEffectId(writing, calls[0]!.plan, 0, 0));
 
-        const readOnlyBoard = stubBoard([
-            { ...job(2), publish: false, helperPlans: [helperPlan({ githubWriting: false })] },
-        ]);
+        const readOnly = { ...job(2), publish: false, helperPlans: [helperPlan({ githubWriting: false })] };
+        const readOnlyBoard = stubBoard([readOnly]);
         const { runner: readOnlyRunner, calls: readOnlyCalls } = runnerWithHelper(
             async () => ok(),
             [{ ok: true, output: null }]
         );
         await drive({ ...readOnlyBoard, runner: readOnlyRunner });
         expect(readOnlyBoard.board.githubAsks).toEqual([]);
-        expect(readOnlyCalls[0]!.token).toBeUndefined();
+        expect(Object.keys(readOnlyCalls[0]!.call!).sort()).toEqual(['effectId', 'signal']);
+        expect(readOnlyCalls[0]!.call!.signal).toBeInstanceOf(AbortSignal);
+        expect(readOnlyCalls[0]!.call!.effectId).toBe(helperEffectId(readOnly, readOnlyCalls[0]!.plan, 0, 0));
     });
 
     it('runs a declared post-helper after the agent, and fails the verdict — skipping publish — when it fails', async () => {
@@ -602,17 +603,11 @@ describe('block-helper steps (issue #207)', () => {
             expect(board.board.completed[0]!.output).toContain('invalid_composite_plan');
         });
 
-        it("asks the board for no token at all when neither of a composite's declared steps writes to GitHub", async () => {
-            // sequence-fixture's own two steps both declare githubWriting: false — each child call
-            // still goes through the SAME per-child token-minting closure a plain plan's single call
-            // does (pinned by "asks the board for a fresh install token…" above), so a composite whose
-            // steps are all read-only asks the board for nothing, exactly like a read-only plain plan.
-            const board = stubBoard(
-                [{ ...job(1), publish: false, helperPlans: [helperPlan({ helperId: 'sequence-fixture' })] }],
-                {
-                    githubToken: 'fresh-install-token',
-                }
-            );
+        it('runs a composite whose steps are all read-only without asking the board for a token', async () => {
+            // sequence-fixture's own two steps both declare githubWriting: false; no child call asks the board.
+            const board = stubBoard([
+                { ...job(1), publish: false, helperPlans: [helperPlan({ helperId: 'sequence-fixture' })] },
+            ]);
             const { runner, calls } = runnerWithHelper(
                 async () => ok(),
                 [
@@ -624,7 +619,10 @@ describe('block-helper steps (issue #207)', () => {
             await drive({ ...board, runner });
 
             expect(board.board.githubAsks).toEqual([]);
-            expect(calls.map((c) => c.token)).toEqual([undefined, undefined]);
+            expect(calls.map((c) => Object.keys(c.call!).sort())).toEqual([
+                ['effectId', 'signal'],
+                ['effectId', 'signal'],
+            ]);
         });
     });
 });
