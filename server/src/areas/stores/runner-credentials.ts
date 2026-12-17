@@ -5,7 +5,6 @@ import { liveOAuthConnectionsOf } from '../../db/connection-bindings.js';
 import { createOperationReceipts } from '../../db/operation-receipts.js';
 import { orgSql } from '../../db/org-sql.js';
 import type { ProviderRegistry } from '../../integrations/provider-registry.js';
-import type { GithubMint, GithubRevoke } from '../../routes/github-credential.js';
 
 /**
  * What a runner's job id, lease token or ingest token resolves to: the org whose attempt it is, on the cross-org pool —
@@ -21,13 +20,12 @@ export {
 type Db = { sql: Sql; ready: Promise<unknown> };
 
 /**
- * The attempt checks behind the runner credential routes, and the lanes' optional mint and revoke stand-ins. A lease
+ * The attempt checks behind the runner credential routes. A lease
  * resolves to its org on the cross-org pool; what follows runs on the request pool under that org.
  */
 export const runnerCredentialDeps = (
     db: Db,
     crossOrg: Db,
-    options: { githubMint?: GithubMint; githubRevoke?: GithubRevoke },
     apiBaseOf: ProviderRegistry['apiBaseOf']
 ) => ({
     attemptOfLease: createAttemptOfLease(crossOrg),
@@ -42,6 +40,4 @@ export const runnerCredentialDeps = (
         },
         apiBaseOf,
     },
-    githubMint: options.githubMint,
-    githubRevoke: options.githubRevoke,
 });

@@ -1,32 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app.js';
 import { combineRegistrations } from '../integrations/provider-registry.js';
-import type { OrgRegistry } from '../orgs.js';
 import { agentTitleRoutes } from '../routes/agent-title.js';
 import { connectionCredentialRoutes } from '../routes/connection-credential.js';
-import { githubCredentialRoutes, type GithubMint, type GithubRevoke } from '../routes/github-credential.js';
 import { integrationRoutes } from '../routes/integrations.js';
 import { operationReceiptRoutes } from '../routes/operation-receipts.js';
 
-/** Each org's own installation mints its runners' tokens; an org without one has none to give. */
-const orgMint =
-    (orgs: OrgRegistry): GithubMint =>
-    async (orgId, repo) => {
-        const tokens = (await orgs.for(orgId))?.githubToken;
-        return tokens ? tokens.fresh(repo) : null;
-    };
-
-/** Each org's own installation revokes its runners' tokens; null when the org holds none. */
-const orgRevoke =
-    (orgs: OrgRegistry): GithubRevoke =>
-    async (orgId, token) => {
-        const tokens = (await orgs.for(orgId))?.githubToken;
-        return tokens ? tokens.revoke(token) : null;
-    };
-
 /**
- * The routes a runner spends through with its attempt pair: the GitHub credential, the managed-connection broker and
- * the operation receipts, each existing exactly when its per-call check does.
+ * The routes a runner spends through with its attempt pair: the managed-connection broker and the operation receipts,
+ * each existing exactly when its per-call check does.
  */
 export async function registerRunnerCredentialsArea(
     app: FastifyInstance,
@@ -39,8 +21,6 @@ export async function registerRunnerCredentialsArea(
         | 'agentTitle'
         | 'connectionListing'
         | 'integrations'
-        | 'githubMint'
-        | 'githubRevoke'
     >
 ): Promise<void> {
     const {
@@ -51,18 +31,8 @@ export async function registerRunnerCredentialsArea(
         agentTitle,
         connectionListing,
         integrations,
-        githubMint,
-        githubRevoke,
     } = deps;
     if (attemptOfLease) {
-        await app.register(
-            githubCredentialRoutes({
-                attemptOfLease,
-                mint: githubMint ?? orgMint(orgs),
-                pairMatches,
-                revoke: githubRevoke ?? orgRevoke(orgs),
-            })
-        );
         if (integrations) {
             await app.register(
                 connectionCredentialRoutes({ attemptOfLease, integrations, listing: connectionListing })

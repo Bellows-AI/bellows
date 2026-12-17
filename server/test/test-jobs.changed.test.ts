@@ -163,7 +163,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'server/src/stats-service.ts',
             'server/src/notifications/delivery-loop.ts',
             'server/src/notifications/outbox-store.ts',
-            'server/src/routes/github-credential.ts',
             'server/src/skill-catalog.ts',
             'server/src/db/skill-store.ts',
             'server/src/integrations/credential-resolver.ts',
