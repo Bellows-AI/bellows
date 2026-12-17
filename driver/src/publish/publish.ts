@@ -19,7 +19,6 @@ import {
 // The values that stand alone live below this file and are named here, where every caller finds them.
 export {
     baseBranchOf,
-    CREDENTIAL_HELPER,
     isBranchName,
     type PrSummary,
     parsePrSummary,

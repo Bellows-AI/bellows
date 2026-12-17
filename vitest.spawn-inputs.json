@@ -463,11 +463,6 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts"
     ],
-    "driver/test/scripts-credential-helper.test.ts": [
-        "driver/src/scripts/",
-        "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/fixtures/scripts-support.ts"
-    ],
     "driver/test/scripts-gate-github.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",

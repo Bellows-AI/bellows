@@ -46,21 +46,3 @@ export function parsePrSummary(stdout: string): PrSummary {
  */
 export const isBranchName = (name: string): boolean =>
     /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) && !name.includes('..');
-/**
- * The push credential travels as an env-file value and is read by a git credential helper that
- * git itself spawns through a shell — the same `-e NAME`, never `-e NAME=value` rule the runner
- * obeys, so the token is in no argv anywhere. Pinned because it is the one place this feature
- * touches a secret.
- *
- * The helper is a FILE (scripts/credential-helper.sh) whose content becomes the value of
- * `-c credential.helper=`, so that one file carries no comments — its documentation lives here.
- * The leading `!` is git's own marker (gitcredentials(7)): a bang-prefixed helper value is a
- * shell SNIPPET — git strips the bang and spawns `sh -c '<snippet> <op>'`; without it git
- * prefixes `git credential-` to the whole string and the code never runs. Git appends the
- * operation to the value VERBATIM, so the constant is the file TRIMMED: the file keeps its
- * POSIX trailing newline, but in the value that newline strands ` get` on a second line and
- * the helper exits 127 after answering — git only happens to keep a dead helper's stdout
- * (a dead helper's stdout: `get: 2: get: not found` in the publish container).
- * The scripts suite pins the exact spawn shape and its exit status.
- */
-export const CREDENTIAL_HELPER = script('credential-helper.sh').trim();

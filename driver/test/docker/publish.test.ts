@@ -8,7 +8,6 @@ import { supervisorName } from '../../src/docker/docker-mailbox.js';
 import type { StepSink } from '../../src/step-control.js';
 import type { StepRequest } from '../../src/supervisor-contract.js';
 import {
-    CREDENTIAL_HELPER,
     gitProbeScript,
     isBranchName,
     parseGitState,
@@ -571,9 +570,6 @@ describe('publishing the produced work', () => {
         // publish".
         expect(gitProbeScript).toContain("'origin/' + out.defaultBranch + '..HEAD'");
         expect(gitProbeScript).not.toContain('@{u}');
-        // The helper reads the token from the container's environment — the env file's job —
-        // and the literal appears in no argv the publisher builds.
-        expect(CREDENTIAL_HELPER).toContain('$GITHUB_TOKEN');
     });
 
     it('parses the probe’s answer, defaulting anything missing', () => {

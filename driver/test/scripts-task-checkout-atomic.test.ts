@@ -148,63 +148,21 @@ describe.skipIf(!hasGit())('the task checkout script (atomic creation, credentia
         });
     });
 
-    describe('every git command that can fetch runs under the credential helper (shallow clone)', () => {
-        const HELPER = '!f() { echo password=x; }; f';
-        const URL = 'https://example.invalid/acme/factory.git';
-
-        /** The https remote the script requires with a helper, served from the local bare through insteadOf. */
-        const credentialed = (extra: Record<string, string> = {}): Record<string, string> => ({
-            REMOTE: URL,
-            CRED_HELPER: HELPER,
-            GIT_CONFIG_COUNT: '1',
-            GIT_CONFIG_KEY_0: `url.file://${fx.bare()}.insteadOf`,
-            GIT_CONFIG_VALUE_0: URL,
-            ...extra,
-        });
-
+    describe('a filter-capable origin', () => {
         const partial = (): void => {
             git(fx.bare(), 'config', 'uploadpack.allowFilter', 'true');
             git(fx.bare(), 'config', 'uploadpack.allowAnySHA1InWant', 'true');
         };
 
-        it('clones shallow and checks out under the helper', () => {
+        it('clones shallow from a filter-capable origin with the standard refspec and no partial-clone config', () => {
             partial();
-            const spy = shim();
-
-            expect(syncWith(credentialed(spy.env))).toMatchObject({ ok: true, reason: null });
+            expect(syncWith({})).toMatchObject({ ok: true, reason: null });
 
             expect(git(fx.checkout(), 'config', '--get-all', 'remote.origin.fetch')).toBe(
                 '+refs/heads/*:refs/remotes/origin/*'
             );
             expect(readFileSync(join(fx.checkout(), 'README.md'), 'utf8')).toBe('# factory\n');
-            const withHelper = (sub: string) =>
-                spy
-                    .log()
-                    .filter((line) => line.split(' ').includes(sub) && line.includes(`credential.helper=${HELPER}`));
-            expect(withHelper('clone')).toHaveLength(1);
-            expect(withHelper('ls-remote').length).toBeGreaterThan(0);
-            expect(withHelper('checkout').length).toBeGreaterThan(0);
-            // No fetching command of the sync runs without it.
-            for (const sub of ['checkout', 'rebase', 'fetch', 'clone', 'ls-remote', 'set-head']) {
-                const bare = spy
-                    .log()
-                    .filter((line) => line.split(' ').includes(sub) && !line.includes('credential.helper='));
-                expect(bare, sub).toEqual([]);
-            }
-        });
-
-        it('rebases a present checkout under the helper', () => {
-            partial();
-            expect(syncWith(credentialed())).toMatchObject({ ok: true });
-            fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
-            fx.pushToOrigin('NEWS.md', 'upstream news\n', 'upstream moves on');
-            const spy = shim([], URL);
-
-            expect(syncWith(credentialed(spy.env))).toMatchObject({ ok: true, reason: null });
-
-            const rebases = spy.log().filter((line) => line.split(' ').includes('rebase'));
-            expect(rebases.length).toBeGreaterThan(0);
-            for (const line of rebases) expect(line).toContain(`credential.helper=${HELPER}`);
+            expect(git(fx.checkout(), 'config', '--local', '--list')).not.toMatch(/promisor|partialclonefilter/);
         });
     });
 });

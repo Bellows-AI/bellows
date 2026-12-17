@@ -244,7 +244,6 @@ describe('the publish steps over the supervisor', () => {
         try {
             await pushWithLease(run, publishStep({ op: 'fix/10@e', args: ['push'] }), {
                 branch: 'fix/10',
-                credentialHelper: 'helper',
                 sha: 'a'.repeat(40),
             });
         } finally {
