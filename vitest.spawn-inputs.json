@@ -250,11 +250,11 @@
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
+    "driver/test/gh-relay.test.ts": ["docker/executor-common/", "driver/test/fixtures/repo-files.ts"],
     "driver/test/git-gateway-credential.test.ts": [
         "docker/executor-common/*",
         "driver/test/fixtures/repo-files.ts"
     ],
-    "driver/test/gh-relay.test.ts": ["docker/executor-common/", "driver/test/fixtures/repo-files.ts"],
     "driver/test/git-harden.test.ts": [
         "driver/src/scripts/*",
         "driver/test/fixtures/git-worktree-support.ts"
