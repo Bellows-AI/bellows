@@ -867,7 +867,7 @@ describe('publishing the produced work', () => {
             GIT_AUTHOR_EMAIL: 'bellows@users.noreply.invalid',
         });
         const push = commands.find((argv) => argv.includes('push'));
-        expect(push!.join(' ')).toContain('credential.helper=');
+        expect(push!.join(' ')).not.toContain('credential.helper');
         expect(push).toContain('--force-with-lease');
         // The summarizer is one step like every other: node over the worktree, the
         // BASE ref and the backstop commit's subject as literal envs, and no credential — local
