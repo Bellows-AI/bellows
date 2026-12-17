@@ -617,7 +617,7 @@ isolation:
 
 runner:
     # Names forwarded to the runner; the VALUES live in the Secret below, one key per name.
-    env: CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY
+    env: ANTHROPIC_API_KEY
     # Runner classes (RUNNER_CLASSES, one JSON env): where agent-written code lands and what it may
     # use. A claim names its class; one naming none runs in `defaultClass`, which must be declared.
     # Each class carries its own RuntimeClass, scheduling and resources, so two node pools or
@@ -729,5 +729,4 @@ runner:
     # credential never appears in the pod spec, which anyone who can `get pods` can read.
     credentialsExistingSecret: ''
     credentials:
-        CLAUDE_CODE_OAUTH_TOKEN: ''
         ANTHROPIC_API_KEY: ''

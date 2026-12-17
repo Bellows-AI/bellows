@@ -356,7 +356,7 @@ const DEFAULTS = {
     leaseSeconds: 300,
     jobTimeoutMs: DEFAULT_JOB_TIMEOUT_MS,
     otelEndpoint: 'http://collector:4318',
-    passEnv: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY',
+    passEnv: 'ANTHROPIC_API_KEY',
 } as const;
 
 function int(raw: string | undefined, label: string, fallback: number, bounds: { min: number; max: number }): number {
