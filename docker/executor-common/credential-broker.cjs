@@ -193,6 +193,30 @@ const exitCodeOf = (result) => {
     return result.reason === 'integration_required' ? EXIT_INTEGRATION_REQUIRED : 1;
 };
 
+/** Drops the entries of one key, whichever pair wrote them: the provider rejected the cached credential. */
+function erase(deps, key) {
+    for (const name of listEntries(deps).names) {
+        const file = path.join(deps.dir, name);
+        try {
+            if (JSON.parse(fs.readFileSync(file, 'utf8')).key !== key) continue;
+        } catch {
+            // Unreadable: not provably this key's, so left in place.
+            continue;
+        }
+        fs.rmSync(file, { force: true });
+    }
+}
+
+/** The directory's file names; ENOENT/ENOTDIR is an absent cache, anything else an unreadable one. */
+function listEntries(deps) {
+    try {
+        return { names: fs.readdirSync(deps.dir), unreadable: false };
+    } catch (error) {
+        const absent = error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+        return { names: [], unreadable: !absent };
+    }
+}
+
 /** The real process's dependencies. */
 function defaultDeps(env = process.env) {
     return {
@@ -211,6 +235,7 @@ module.exports = {
     obtain,
     connectionCredential,
     connectionKey,
+    erase,
     exitCodeOf,
     defaultDeps,
     GITHUB_KEY,

@@ -53,6 +53,7 @@ const require_ = createRequire(import.meta.url);
 const broker = require_(BROKER) as {
     obtain: (deps: Deps, key: string) => Promise<Result>;
     connectionCredential: (id: string, deps: Deps) => Promise<Result>;
+    erase: (deps: Deps, key: string) => void;
     exitCodeOf: (result: Result) => number;
     GITHUB_KEY: string;
     connectionKey: (id: string) => string;
@@ -228,6 +229,29 @@ describe('expiry and renewal', () => {
         r.advance(2);
         expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_next_secret' });
         expect(broker.NULL_EXPIRY_CAP_MS).toBeLessThanOrEqual(10 * MINUTE_MS);
+    });
+
+    it('erase drops one connection entry so the next ask renews, and leaves other keys alone', async () => {
+        const r = rig((call) =>
+            call.url.endsWith('/github') ? minted('ghs_secret') : connectionAnswer(`jira_${call.url.length}_secret`)
+        );
+        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        await broker.connectionCredential(CONNECTION, r.deps);
+        broker.erase(r.deps, broker.connectionKey(CONNECTION));
+        expect(entries(r.deps.dir)).toHaveLength(1);
+        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        expect(r.calls).toHaveLength(2);
+        await broker.connectionCredential(CONNECTION, r.deps);
+        expect(r.calls).toHaveLength(3);
+    });
+
+    it('exports every broker method the jira and linear helpers call', () => {
+        for (const file of ['docker/skills/factory-jira/jira.cjs', 'docker/skills/factory-linear/linear.cjs']) {
+            const called = [...readFileSync(join(ROOT, file), 'utf8').matchAll(/\bbroker\.(\w+)\(/g)].map((m) => m[1]!);
+            expect(called.length, file).toBeGreaterThan(0);
+            for (const name of new Set(called))
+                expect(typeof (broker as Record<string, unknown>)[name], `${file} ${name}`).toBe('function');
+        }
     });
 });
 
