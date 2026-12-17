@@ -82,7 +82,7 @@ describe('the lane stub executor images', () => {
             'cp docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
         );
         expect(line).toContain(
-            'COPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs /usr/local/bin/\\n'
+            'COPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs model-relay.cjs lane-opencode-call.cjs /usr/local/bin/\\n'
         );
         // the stub's title branch calls the baked helper.
         expect(read('scripts/k8s-stub.sh')).toMatch(
@@ -422,6 +422,39 @@ describe('the kind recovery stub barrier', () => {
         });
         expect(await child.exited).toBe(0);
         expect(child.stdout()).toContain('model-env key=lane-key base= bearer=unset\n');
+    });
+
+    it('counts the probe keys its env and its files carry', async () => {
+        const box = sandbox();
+        const scan = join(box.outDir, 'scan');
+        mkdirSync(scan);
+        writeFileSync(join(scan, 'leak.txt'), 'lane-probe-key-executor');
+        const child = run(box.wrapper, ['sh', join(ROOT, 'scripts/k8s-stub.sh'), 'prompt factory-stub-key-scan'], {
+            ANTHROPIC_API_KEY: 'fake-key',
+            FACTORY_STUB_SCAN_DIRS: scan,
+        });
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('key-scan env=1 files=1\n');
+    });
+
+    it('reports no probe key when none is present', async () => {
+        const box = sandbox();
+        const scan = join(box.outDir, 'scan');
+        mkdirSync(scan);
+        const child = run(box.wrapper, ['sh', join(ROOT, 'scripts/k8s-stub.sh'), 'prompt factory-stub-key-scan'], {
+            FACTORY_STUB_SCAN_DIRS: scan,
+        });
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('key-scan env=0 files=0\n');
+    });
+
+    it('test-k8s: the stub image bakes the model relay and the OpenCode call client', () => {
+        const script = readLaneScript('scripts/test-k8s.sh');
+        expect(script).toContain('cp docker/executor-common/model-relay.cjs scripts/lane-opencode-call.cjs "$work/"');
+        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain('model-relay.cjs lane-opencode-call.cjs');
+        expect(read('scripts/k8s-stub.sh')).toMatch(
+            /\*factory-stub-opencode-gateway\*\)[\s\S]*model-relay\.cjs[\s\S]*lane-opencode-call\.cjs/
+        );
     });
 
     // Issue #829: an agent that only leaves its ready file, so a lane counts its runs without holding it.
