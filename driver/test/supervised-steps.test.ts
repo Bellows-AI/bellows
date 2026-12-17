@@ -346,7 +346,7 @@ describe('the sync and the helpers over the supervisor', () => {
         expect(s.submitted).toEqual([]);
     });
 
-    it("gives a helper the claim env and the board's minted token only when it writes to GitHub", async () => {
+    it('gives a helper the claim env and no GitHub token, whether or not it writes to GitHub', async () => {
         const descriptor = lookupHelper('merge-conflict-probe');
         expect(descriptor).toBeTruthy();
         const reading = sink(() => ok('{}'));
@@ -357,16 +357,19 @@ describe('the sync and the helpers over the supervisor', () => {
             githubWriting: false,
         } as never);
         expect(reading.submitted[0]!.env.GITHUB_TOKEN).toBeUndefined();
+        expect(reading.submitted[0]!.env.GH_TOKEN).toBeUndefined();
         expect(reading.submitted[0]!.env.HELPER_INPUT).toBeDefined();
 
         const writing = sink(() => ok('{}'));
-        await runHelperStep(
-            writing.host,
-            job,
-            { phase: 'pre', helperId: 'merge-conflict-probe', input: {}, githubWriting: true } as never,
-            { token: MINTED_TOKEN }
-        );
-        expect(writing.submitted[0]!.env.GITHUB_TOKEN).toBe(MINTED_TOKEN);
+        await runHelperStep(writing.host, job, {
+            phase: 'pre',
+            helperId: 'merge-conflict-probe',
+            input: {},
+            githubWriting: true,
+        } as never);
+        expect(writing.submitted[0]!.env.GITHUB_TOKEN).toBeUndefined();
+        expect(writing.submitted[0]!.env.GH_TOKEN).toBeUndefined();
+        expect(writing.submitted[0]!.env.HELPER_INPUT).toBeDefined();
         expect(writing.submitted[0]!.cwd).toBe(WORKTREE);
     });
 

@@ -503,10 +503,8 @@ export interface Runner {
     dockerdRestarts?(job: BoardJob, signal: AbortSignal): Promise<Read<DaemonState>>;
     /**
      * Runs one declared block-helper step: an allowlisted, board-owned script an
-     * expanded workflow `block` node names to run before or after its agent turn. `call.token` is a
-     * fresh GitHub installation token, minted by the loop immediately before a github-writing
-     * helper (`plan.githubWriting`); a read-only helper gets none and the transport runs it with
-     * the claim env untouched. A job with no `helperPlans` never calls it. An aborted `call.signal` (the
+     * expanded workflow `block` node names to run before or after its agent turn. A github-writing helper (`plan.githubWriting`) runs as a `github` step: the supervisor adds the gateway pair to
+     * its environment; a read-only helper gets neither. A job with no `helperPlans` never calls it. An aborted `call.signal` (the
      * attempt's stand-down) ends a kubernetes helper's poll and reaps its Job; on docker it
      * detaches the client and the container is removed by name, a github-writing one included.
      * `call.effectId` names the call's logical effect across claims (`helperEffectId`). A

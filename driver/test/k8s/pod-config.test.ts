@@ -67,7 +67,7 @@ describe('the block-helper transport (issue #207)', () => {
         expect(helperStepsOf(bare)[0]!.cwd).toBeUndefined();
     });
 
-    it('gives a read-only helper no claim env, and a github-writing one the fresh token over the claim env', async () => {
+    it('gives a read-only helper no claim env, and a github-writing one the claim env and no GitHub token', async () => {
         const readOnly = answering();
         await runner(fakeRequest().request, {}, undefined, readOnly.sink).runHelper(repoJob, plan());
         expect(helperStepsOf(readOnly)[0]!.env).toEqual({ HELPER_INPUT: JSON.stringify({ a: 1 }) });
@@ -75,10 +75,10 @@ describe('the block-helper transport (issue #207)', () => {
         const writing = answering();
         await runner(fakeRequest().request, {}, undefined, writing.sink).runHelper(
             repoJob,
-            plan({ githubWriting: true }),
-            { token: 'fresh-install-token' }
+            plan({ githubWriting: true })
         );
-        expect(helperStepsOf(writing)[0]!.env).toMatchObject({ GITHUB_TOKEN: 'fresh-install-token' });
+        expect(helperStepsOf(writing)[0]!.env.GITHUB_TOKEN).toBeUndefined();
+        expect(helperStepsOf(writing)[0]!.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(helperStepsOf(writing)[0]!.env)).not.toContain('claim-token');
     });
 
@@ -90,7 +90,7 @@ describe('the block-helper transport (issue #207)', () => {
         await runner(fakeRequest().request, {}, undefined, steps.sink).runHelper(
             { ...repoJob, orgKey: 'org-key' },
             plan({ helperId: REVIEW_REPLY_PROBE_ID, githubWriting: true }),
-            { token: 'fresh-install-token', effectId: 'effect-1' }
+            { effectId: 'effect-1' }
         );
         expect(receiptOrder(steps.submitted)).toEqual(['read', 'started', 'helper', 'done']);
         expect(steps.submitted[0]!.env).toMatchObject({ LEDGER: `${WT}/.factory/helpers.json`, OP: 'effect-1' });
@@ -152,20 +152,18 @@ describe('the block-helper transport (issue #207)', () => {
         const result = await runner(fakeRequest().request, {}, undefined, steps.sink).runHelper(
             repoJob,
             plan({ githubWriting: true }),
-            { token: 'fresh-install-token', signal: AbortSignal.abort() }
+            { signal: AbortSignal.abort() }
         );
         expect(result).toEqual({ ok: false, reason: 'runner_error', message: expect.stringContaining('cancelled') });
         expect(helperStepsOf(steps)).toEqual([]);
     });
 
-    it('never puts the fresh token in a Job, a Secret or any request body — only in the step', async () => {
+    it('never puts a claim token in a Job, a Secret or any request body, nor a GitHub token in the step', async () => {
         const steps = answering();
         const { request, calls } = fakeRequest();
-        await runner(request, {}, undefined, steps.sink).runHelper(repoJob, plan({ githubWriting: true }), {
-            token: 'super-secret-token',
-        });
-        expect(JSON.stringify(calls.map((c) => c.body))).not.toContain('super-secret-token');
-        expect(helperStepsOf(steps)[0]!.env.GITHUB_TOKEN).toBe('super-secret-token');
+        await runner(request, {}, undefined, steps.sink).runHelper(repoJob, plan({ githubWriting: true }));
+        expect(JSON.stringify(calls.map((c) => c.body))).not.toContain('claim-token');
+        expect(helperStepsOf(steps)[0]!.env.GITHUB_TOKEN).toBeUndefined();
     });
 
     it('mints a fresh step identity on every call, even for the identical plan run twice in a row', async () => {
