@@ -23,11 +23,7 @@ type Db = { sql: Sql; ready: Promise<unknown> };
  * The attempt checks behind the runner credential routes. A lease
  * resolves to its org on the cross-org pool; what follows runs on the request pool under that org.
  */
-export const runnerCredentialDeps = (
-    db: Db,
-    crossOrg: Db,
-    apiBaseOf: ProviderRegistry['apiBaseOf']
-) => ({
+export const runnerCredentialDeps = (db: Db, crossOrg: Db, apiBaseOf: ProviderRegistry['apiBaseOf']) => ({
     attemptOfLease: createAttemptOfLease(crossOrg),
     pairMatches: createPairMatches(crossOrg),
     operationReceipts: createOperationReceipts(db),

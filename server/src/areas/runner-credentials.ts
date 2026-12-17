@@ -23,15 +23,7 @@ export async function registerRunnerCredentialsArea(
         | 'integrations'
     >
 ): Promise<void> {
-    const {
-        orgs,
-        attemptOfLease,
-        pairMatches,
-        operationReceipts,
-        agentTitle,
-        connectionListing,
-        integrations,
-    } = deps;
+    const { attemptOfLease, pairMatches, operationReceipts, agentTitle, connectionListing, integrations } = deps;
     if (attemptOfLease) {
         if (integrations) {
             await app.register(
