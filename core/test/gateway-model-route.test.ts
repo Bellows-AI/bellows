@@ -87,6 +87,20 @@ describe('routeOpenCodeClaim', () => {
         });
     });
 
+    it('routes a built-in provider named only by a command model', () => {
+        const { config } = routed(envOf({ command: { review: { template: 'x', model: 'openai/gpt-5' } } }));
+        expect((config.provider as Config).openai).toEqual({
+            options: { apiKey: 'gateway', baseURL: 'http://127.0.0.1:18788/openai/openai' },
+        });
+    });
+
+    it('routes a built-in provider named only by a mode model', () => {
+        const { config } = routed(envOf({ mode: { build: { model: 'openrouter/fast' } } }));
+        expect((config.provider as Config).openrouter).toEqual({
+            options: { apiKey: 'gateway', baseURL: 'http://127.0.0.1:18788/openai/openrouter' },
+        });
+    });
+
     it('refuses a provider id the gateway path cannot carry', () => {
         expect(routeOpenCodeClaim(envOf({ provider: { my_proxy: { options: { apiKey: 'sk-1' } } } }))).toEqual({
             refusal: modelRouteSlugMessage('my_proxy'),

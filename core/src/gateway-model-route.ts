@@ -60,18 +60,29 @@ const blankModelKeys = (env: Readonly<Record<string, string>>, claimEnv: Record<
 
 const providerPrefix = (model: unknown): string => (typeof model === 'string' ? (model.split('/')[0] ?? '') : '');
 
-/** The ids of the built-in providers a model env name, the config's `model`, `small_model` or an agent's `model` names. */
+/** The config fields that name a model: `model`, `small_model`, and the `model` of every entry of these maps. */
+const MODEL_FIELDS = ['model', 'small_model'] as const;
+const MODEL_MAP_FIELDS = ['agent', 'command', 'mode'] as const;
+
+/** Every model the config names, in the fields OpenCode reads one from. */
+function namedModels(config: Config): unknown[] {
+    const models: unknown[] = MODEL_FIELDS.map((field) => config[field]);
+    for (const field of MODEL_MAP_FIELDS) {
+        const entries = config[field];
+        if (!isRecord(entries)) continue;
+        for (const entry of Object.values(entries)) if (isRecord(entry)) models.push(entry.model);
+    }
+    return models;
+}
+
+/** The ids of the built-in providers a model env name or any model the config names. */
 function namedPlatformProviders(env: Readonly<Record<string, string>>, config: Config): PlatformModelProvider[] {
     const ids = (Object.keys(PLATFORM_MODEL_ENV) as PlatformModelProvider[]).filter((id) =>
         nonEmpty(env[PLATFORM_MODEL_ENV[id]])
     );
-    const agents = isRecord(config.agent) ? Object.values(config.agent) : [];
-    const prefixes = [
-        config.model,
-        config.small_model,
-        ...agents.map((agent) => (isRecord(agent) ? agent.model : undefined)),
-    ].map(providerPrefix);
-    for (const prefix of prefixes) if (isPlatformModelProvider(prefix) && !ids.includes(prefix)) ids.push(prefix);
+    for (const prefix of namedModels(config).map(providerPrefix)) {
+        if (isPlatformModelProvider(prefix) && !ids.includes(prefix)) ids.push(prefix);
+    }
     return ids;
 }
 

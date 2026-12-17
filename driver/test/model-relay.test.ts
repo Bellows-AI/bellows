@@ -10,7 +10,7 @@ import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 type Pair = { url: string; token: string } | null;
 type GetGateway = () => Promise<Pair>;
 const relayModule = createRequire(import.meta.url)(join(ROOT, 'docker/executor-common/model-relay.cjs')) as {
-    createRelay: (getGateway: GetGateway) => Server;
+    createRelay: (getGateway: GetGateway, headersTimeoutMs?: number) => Server;
     PORT: number;
 };
 
@@ -63,8 +63,24 @@ const okHandler = (_req: unknown, res: import('node:http').ServerResponse): void
     res.end('{}');
 };
 
-async function startRelay(getGateway: GetGateway): Promise<string> {
-    return listen(relayModule.createRelay(getGateway));
+async function startRelay(getGateway: GetGateway, headersTimeoutMs?: number): Promise<string> {
+    return listen(relayModule.createRelay(getGateway, headersTimeoutMs));
+}
+
+/** A request whose path reaches the relay unnormalised, which `request(url)` would not allow. */
+function sendRaw(origin: string, path: string): Promise<Reply> {
+    const { port } = new URL(origin);
+    return new Promise((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () =>
+                resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString() })
+            );
+        });
+        req.on('error', reject);
+        req.end();
+    });
 }
 
 type Reply = { status: number; headers: IncomingHttpHeaders; body: string };
@@ -194,6 +210,36 @@ describe('model relay', () => {
         expect(reply.status).toBe(502);
         expect(JSON.parse(reply.body).error.type).toBe('gateway_unreachable');
         expect(reply.headers['retry-after']).toBe('1');
+    });
+
+    it('refuses a path with a dot-dot segment without calling the gateway', async () => {
+        const stub = await startStub(okHandler);
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
+        for (const path of ['/openai/../x', '/openai/a/%2e%2e/x', '/openai/a/..%2fx', '/openai/a/%2E%2E']) {
+            expect((await sendRaw(relay, path)).status, path).toBe(400);
+        }
+        expect(stub.seen).toEqual([]);
+    });
+
+    it('answers 502 with retry-after when the gateway sends no response headers in time', async () => {
+        const stub = await startStub(() => undefined);
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }), 150);
+        const reply = await send(relay, '/openai/x/a');
+        expect(reply.status).toBe(502);
+        expect(JSON.parse(reply.body).error.type).toBe('gateway_unreachable');
+        expect(reply.headers['retry-after']).toBe('1');
+    });
+
+    it('does not time out a stream that has started', async () => {
+        const stub = await startStub((_req, res) => {
+            res.writeHead(200, { 'content-type': 'text/event-stream' });
+            res.write('data: 1\n\n');
+            setTimeout(() => res.end('data: 2\n\n'), 400);
+        });
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }), 150);
+        const reply = await send(relay, '/openai/x/stream');
+        expect(reply.status).toBe(200);
+        expect(reply.body).toBe('data: 1\n\ndata: 2\n\n');
     });
 
     it('listens on the port the claim names', () => {
