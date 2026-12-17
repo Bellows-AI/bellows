@@ -522,15 +522,22 @@ expect_not_contains 'the driver role is never a ClusterRole without a docker cla
 expect_not_contains 'the dashboard mounts no workspaces claim' "$(cat "$work/rendered.yaml")" \
     "claimName: $STATE_RELEASE-workspaces"
 expect_not_contains 'the dashboard is told no workspace root' "$(cat "$work/rendered.yaml")" 'name: ORG_WORKSPACE_ROOT'
-# The offline dashboard reads plans from the origin the driver clones from; the GitHub-backed one reads
-# them through the API and is told no base.
-base_sets=(--set driver.repoCloneBase=git://origin:9418)
-offline_bases="$(render "${base_sets[@]}" | grep -c 'name: REPO_CLONE_BASE')"
-[ "$offline_bases" = 2 ] && ok 'the offline dashboard is told the plan origin' ||
-    bad 'the offline dashboard is told the plan origin' "REPO_CLONE_BASE rendered $offline_bases times, want 2"
-github_bases="$(render "${base_sets[@]}" --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem | grep -c 'name: REPO_CLONE_BASE')"
-[ "$github_bases" = 1 ] && ok 'the GitHub-backed dashboard is told no plan origin' ||
-    bad 'the GitHub-backed dashboard is told no plan origin' "REPO_CLONE_BASE rendered $github_bases times, want 1"
+# The lane origin reaches the right workloads: the gateway forwards git and the token mint to it, the offline
+# dashboard reads plans from it (dashboard.repoCloneBase), the driver keeps its own clone base.
+origin_sets=(--set gateway.gitBaseUrl=http://origin:8080 --set gateway.githubApiUrl=http://origin:8080
+    --set dashboard.repoCloneBase=http://origin:8080 --set driver.repoCloneBase=https://github.com)
+origin_render="$(render "${origin_sets[@]}")"
+origin_git="$(printf '%s\n' "$origin_render" | grep -c 'name: GATEWAY_GIT_BASE_URL')"
+origin_api="$(printf '%s\n' "$origin_render" | grep -c 'name: GITHUB_API_URL')"
+origin_bases="$(printf '%s\n' "$origin_render" | grep -c 'name: REPO_CLONE_BASE')"
+origin_driver="$(printf '%s\n' "$origin_render" | grep -A1 'name: REPO_CLONE_BASE' | grep -c 'value: "https://github.com"')"
+github_bases="$(render --set dashboard.repoCloneBase=http://origin:8080 --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem | grep -c 'name: REPO_CLONE_BASE')"
+plain_render="$(render)"
+plain_hits="$(printf '%s\n' "$plain_render" | grep -c 'name: GATEWAY_GIT_BASE_URL\|name: GITHUB_API_URL\|name: REPO_CLONE_BASE')"
+[ "$origin_git" = 1 ] && [ "$origin_api" = 1 ] && [ "$origin_bases" = 2 ] && [ "$origin_driver" = 1 ] &&
+    [ "$github_bases" = 0 ] && [ "$plain_hits" = 0 ] && ok 'the gateway and the offline dashboard are told the lane origin' ||
+    bad 'the gateway and the offline dashboard are told the lane origin' \
+        "GATEWAY_GIT_BASE_URL $origin_git (1), GITHUB_API_URL $origin_api (1), REPO_CLONE_BASE $origin_bases (2), driver https://github.com $origin_driver (1), GitHub-backed dashboard $github_bases (0), unset values $plain_hits (0)"
 github_render="$(render --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem)"
 github_ids="$(printf '%s\n' "$github_render" | grep -c 'name: GITHUB_APP_ID')"
 github_keys="$(printf '%s\n' "$github_render" | grep -c 'key: github-app-private-key')"
