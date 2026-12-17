@@ -70,6 +70,23 @@ describe('the test-jobs harness', () => {
         expect(readLaneScript('scripts/lanes/jobs/compose-driver.sh')).toContain('-e GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT"');
     });
 
+    it('wires the kind origin and publish check through the gateway', () => {
+        const [k8s, takeover, services] = ['scripts/test-k8s.sh', 'scripts/lanes/k8s/takeover.sh', 'scripts/lanes/k8s/services.sh'].map(
+            (path) => readFileSync(join(ROOT, path), 'utf8')
+        );
+        for (const text of [k8s, takeover, services]) {
+            expect(text).not.toContain('9418');
+            expect(text).not.toContain('git daemon');
+        }
+        expect(k8s).toContain('exec node /usr/local/bin/lane-git-origin.mjs --root /origins --port 8080');
+        expect(k8s).toContain('gateway.gitBaseUrl=http://$RELEASE-origin:8080');
+        expect(k8s).toContain('update organization set installation_id = 4242');
+        expect(k8s).not.toContain('origin-egress');
+        expect(takeover).toContain("'t5: the publish push reached the origin through the gateway'");
+        expect(takeover).toContain('POST /factory-smoke/demo.git/git-receive-pack minted');
+        expect(takeover).toContain("*[!0-9]* | '') t5_minted='?' ;;");
+    });
+
     it('pins the open board mode instead of inheriting a developer or compose auth mode', () => {
         // The keys ride the board launch (docs/secrets.md); the expansion is split so no lint reads it as a template.
         const keys = ['"$', '{SECRET_STORE_ENV[@]}"'].join('');
