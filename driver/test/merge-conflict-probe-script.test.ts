@@ -298,24 +298,12 @@ describe.skipIf(!hasGit())('the merge-conflict-autofix probe script', () => {
         }
     });
 
-    it('refuses a credentialed fetch against a non-https origin, naming it auth_failed', () => {
+    it('fetches the recorded base plainly even when a token is set', () => {
         expect(fx.sync()).toMatchObject({ ok: true, reason: null });
 
         const result = probe({ publication: publication() }, { GITHUB_TOKEN: 'a-test-token' });
 
-        expect(result).toMatchObject({ ok: false, reason: 'auth_failed' });
-        expect(result.error).toContain('non-https origin');
-    });
-
-    it('embeds the exact credential-helper snippet the push flow also carries', () => {
-        const src = readFileSync(SCRIPT_PATH, 'utf8');
-        const match = /const CREDENTIAL_HELPER = (.+);/.exec(src);
-        expect(match).not.toBeNull();
-        const embedded = new Function(`return (${match![1]})`)() as string;
-        const fileContent = readFileSync(
-            join(import.meta.dirname, '..', 'src', 'scripts', 'credential-helper.sh'),
-            'utf8'
-        ).trim();
-        expect(embedded).toBe(fileContent);
+        expect(result).toMatchObject({ ok: true });
+        expect(result.reason).not.toBe('auth_failed');
     });
 });

@@ -108,6 +108,15 @@ describe('the container scripts', () => {
         expect(readdirSync(SCRIPTS_DIR).filter((name) => /bellows/.test(name))).toEqual([]);
     });
 
+    it('holds no credential-helper code in the sync, restore and conflict-probe scripts', () => {
+        for (const name of ['task-checkout.cjs', 'checkpoint-restore.cjs', 'merge-conflict-probe.cjs']) {
+            const src = readFileSync(pathOf(name), 'utf8');
+            for (const word of ['CRED_HELPER', 'CREDENTIAL_HELPER', 'credential.helper', 'followRedirects']) {
+                expect(src, `${name} names ${word}`).not.toContain(word);
+            }
+        }
+    });
+
     it.each(FILES)('%s parses', (name, runtime) => {
         const path = pathOf(name);
         expect(readFileSync(path, 'utf8').trim().length).toBeGreaterThan(0);
