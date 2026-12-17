@@ -100,12 +100,15 @@ function keyOf(
     }
     if (name === null) return null;
     if (nonEmpty(env[name])) return { key: env[name], source: MODEL_SOURCE.member };
-    const orgKey = org?.[name];
-    if (nonEmpty(orgKey)) return { key: orgKey, source: MODEL_SOURCE.org };
+    // Neither a held organization key nor the platform key follows a member-chosen endpoint in cloud, and a name the
+    // claim carries (even blank) is the claim's answer: the same closure for both.
     const redirected =
         mode === CLOUD && (redirectsPlatformCredential({ ...env }, config) !== null || envBase !== undefined);
+    if (Object.hasOwn(env, name) || redirected) return null;
+    const orgKey = org?.[name];
+    if (nonEmpty(orgKey)) return { key: orgKey, source: MODEL_SOURCE.org };
     const platformKey = platform[name];
-    if (Object.hasOwn(env, name) || !nonEmpty(platformKey) || redirected) return null;
+    if (!nonEmpty(platformKey)) return null;
     return { key: platformKey, source: MODEL_SOURCE.platform };
 }
 

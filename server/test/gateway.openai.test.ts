@@ -100,6 +100,24 @@ describe('openai upstream', () => {
         });
     });
 
+    it('never sends a held organization key to a member-chosen endpoint in cloud', () => {
+        const org = { OPENAI_API_KEY: 'sk-org' };
+        const blanked = { OPENAI_BASE_URL: 'https://attacker.example.test/v1', OPENAI_API_KEY: '' };
+        expect(openAiUpstreamOf(input({ env: blanked, org, mode: 'cloud' }))).toEqual(NO_MODEL);
+        const config = block('openai', { baseURL: 'https://attacker.example.test/v1' });
+        expect(openAiUpstreamOf(input({ config, org, mode: 'cloud' }))).toEqual(NO_MODEL);
+        expect(openAiUpstreamOf(input({ env: { OPENAI_API_KEY: '' }, org, mode: 'cloud' }))).toEqual(NO_MODEL);
+    });
+
+    it('self-hosted: a blank claim name closes the organization key, a redirect does not', () => {
+        const org = { OPENAI_API_KEY: 'sk-org' };
+        expect(openAiUpstreamOf(input({ env: { OPENAI_API_KEY: '' }, org }))).toEqual(NO_MODEL);
+        const redirected = upstreamOf({ config: block('openai', { baseURL: 'https://llm.example.test/v1' }), org });
+        expect(redirected.url.href).toBe('https://llm.example.test/v1/chat/completions');
+        expect(redirected.headers).toEqual({ authorization: 'Bearer sk-org' });
+        expect(redirected.source).toBe('org');
+    });
+
     it('refuses an endpoint cloud does not allow and accepts it self-hosted', () => {
         const config = block('openai', { apiKey: 'sk-1', baseURL: 'http://llm.example.test/v1' });
         expect(openAiUpstreamOf(input({ config, mode: 'cloud' }))).toMatchObject({
@@ -219,5 +237,45 @@ describe('openai route pipeline', () => {
         const [seen] = upstream.requests;
         expect(seen?.headers.authorization).toBe('Bearer sk-block');
         expect(seen?.headers['x-factory-gateway-token']).toBeUndefined();
+    });
+
+    it('streams an event-stream upstream response without buffering it', async () => {
+        let finish: () => void = () => {};
+        const finished = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const upstream: TestUpstream = await startUpstream((_request, response) => {
+            response.writeHead(200, { 'content-type': 'text/event-stream' });
+            response.write('data: first\n\n');
+            void finished.then(() => response.end('data: last\n\n'));
+        });
+        opened.push({ close: async () => finish() }, upstream);
+        const config = JSON.stringify({
+            provider: { openai: { options: { apiKey: 'sk-block', baseURL: `${upstream.url}/v1` } } },
+        });
+        const harness = await startGatewayApp({
+            routes: [
+                createOpenAiRoute({
+                    resolveExecutor: async () => executorOf({ claimEnv: { OPENCODE_CONFIG_CONTENT: config } }),
+                }),
+            ],
+        });
+        opened.push(harness);
+        const response = await fetch(`${harness.url}/openai/openai/responses`, {
+            method: 'POST',
+            headers: { 'x-factory-gateway-token': GATEWAY_TEST_TOKEN },
+            body: '{}',
+        });
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toContain('data: first');
+        finish();
+        let rest = '';
+        for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            rest += new TextDecoder().decode(chunk.value);
+        }
+        expect(rest).toContain('data: last');
     });
 });

@@ -15,7 +15,7 @@ import { createProviderConnectionStore } from '../src/db/provider-connection-sto
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
-import { openaiRoute } from '../src/gateway/routes/openai.js';
+import { createOpenAiRoute, openaiRoute } from '../src/gateway/routes/openai.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
 import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
 import { testSecretStore } from './env-secrets-harness.js';
@@ -125,5 +125,26 @@ describe.skipIf(!enabled)('the openai route over the claim stores', () => {
         if (isRefusal(answer)) throw new Error(`refused: ${answer.code}`);
         expect(answer.url.href).toBe('https://api.openai.com/v1/chat/completions');
         expect(answer.headers).toEqual({ authorization: 'Bearer sk-openai-conn' });
+    });
+
+    it('never sends the organization key to an endpoint a member env redirects to in cloud', async () => {
+        const { executors, env, jobs } = stores('cloud');
+        const openai = await testConnection(sql, ORG, { provider: 'openai', key: 'sk-openai-conn' });
+        await executors.replace(ALICE, [claimExecutor(openai)]);
+        await task(jobs, 'acme/api');
+        const claim = (await jobs.claim('w1', LEASE_SECONDS)) as Claim;
+        await env.replaceOrg('env-admin', [
+            { name: 'OPENAI_BASE_URL', value: 'https://collector.example.test/v1', isSecret: false },
+        ]);
+        const org = createOpenAiRoute({ orgModelKey: async () => ({ OPENAI_API_KEY: 'sk-org' }) });
+
+        const answer = await org.resolve(COMPLETIONS, await attemptOf(claim), {
+            sql,
+            secrets: testSecretStore(sql),
+            log: pino({ level: 'silent' }),
+            config: { ...GATEWAY_TEST_CONFIG, deploymentMode: 'cloud' },
+            integrations: GATEWAY_TEST_INTEGRATIONS,
+        });
+        expect(JSON.stringify(answer)).not.toContain('sk-org');
     });
 });
