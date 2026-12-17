@@ -11,6 +11,11 @@ case "$*" in
     echo "model-env key=${ANTHROPIC_API_KEY-unset} base=${ANTHROPIC_BASE_URL-unset} bearer=${ANTHROPIC_AUTH_TOKEN-unset}"
     ;;
 esac
+# `factory-stub-gateway-call`: one streamed model call through the credential gateway with the pair the supervisor
+# relays (scripts/lane-model-call.cjs retries a lost connection, as Claude Code does).
+case "$*" in
+*factory-stub-gateway-call*) FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-model-call.cjs || exit 1 ;;
+esac
 # `factory-stub-mark`: the first run marks the worktree's git-ignored .factory/ and goes
 # on; a run that finds the mark — a replacement on the tree a lost runner left — says so and ends.
 case "$*" in

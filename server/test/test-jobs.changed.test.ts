@@ -392,6 +392,35 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('selects claude-gateway for the model route and the Claude entrypoint', () => {
+        for (const file of [
+            'server/src/gateway/routes/anthropic.ts',
+            'server/src/gateway/index.ts',
+            'scripts/lanes/jobs/claude-gateway.sh',
+        ]) {
+            expect(classify([file]).selected, file).toEqual(['claude-gateway']);
+        }
+        const entrypoint = classify(['docker/claude-executor/entrypoint.sh']).selected;
+        expect(entrypoint).toContain('claude-gateway');
+        // Additive: everything the Claude entrypoint selected before still runs.
+        expect(entrypoint).toEqual(
+            expect.arrayContaining([
+                'cooperative-stop',
+                'tool-isolation',
+                'credential-canary',
+                'ask-user-question',
+                'question-round-trip',
+                'finish-gate',
+                'repo-skills',
+                'pinned-skills',
+                'image-checks',
+            ])
+        );
+        expect(classify(['scripts/fake-model-endpoint.mjs']).selected).toEqual(
+            expect.arrayContaining(['repo-skills', 'finish-gate', 'claude-gateway'])
+        );
+    });
+
     it('runs the finish-gate phase for every file the in-run finish pass crosses', () => {
         for (const file of [
             'scripts/lanes/jobs/finish-gate.sh',

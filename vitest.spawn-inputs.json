@@ -718,6 +718,7 @@
         "e2e/mcp-connect.spec.ts",
         "e2e/stub-idp.mjs",
         "scripts/*",
+        "scripts/lanes/jobs/claude-gateway.sh",
         "scripts/lanes/jobs/credential-canary.sh",
         "scripts/lanes/jobs/finish-gate.sh",
         "server/migrations/006_jobs.sql",

@@ -37,10 +37,10 @@ while [ "$#" -gt 0 ]; do
         phase_requested=1
         shift
         PHASE="${1:-}"
-        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench) ;; *) echo 'invalid --phase'; exit 2 ;; esac
+        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway] | --netpol]'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
         exit 0
@@ -405,6 +405,60 @@ expect_not_contains 'a disabled gateway renders nothing and the driver has no GA
 expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (env)' "$gw_off" 'GATEWAY_URL'
 expect_not_contains 'a disabled gateway renders nothing and the driver has no GATEWAY_URL (runner policy)' \
     "$(awk '/^# Source: factory\/templates\/runner-networkpolicy.yaml/,/^---/' <<<"$gw_off")" 'component: gateway'
+
+# The platform model credentials (docs/gateway-model.md): the gateway reads them from a Secret of its own by
+# secretKeyRef, and no Deployment carries a value.
+gw_cred_render="$(render --set gateway.credentials.ANTHROPIC_API_KEY=sk-render-probe --set gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN=oat-render-probe)"
+gw_cred_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_cred_render")"
+gw_cred_ok=1
+for cred in ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
+    ref="$(grep -A5 -- "- name: $cred\$" <<<"$gw_cred_pod" | tr -d ' \n')"
+    case "$ref" in
+        "-name:$cred"valueFrom:secretKeyRef:name:"$RELEASE-factory-gateway-credentials"key:"$cred"*) ;;
+        *) gw_cred_ok=0; echo "the gateway does not read $cred by secretKeyRef: $ref" ;;
+    esac
+done
+grep -qF -- '- name: DEPLOYMENT_MODE' <<<"$gw_cred_pod" && grep -qF -- '- name: CLOUD_SUBSCRIPTION_ORG_IDS' <<<"$gw_cred_pod" ||
+    { gw_cred_ok=0; echo 'the gateway carries no DEPLOYMENT_MODE or CLOUD_SUBSCRIPTION_ORG_IDS'; }
+grep -qE -- 'sk-render-probe|oat-render-probe' <<<"$gw_cred_pod" && { gw_cred_ok=0; echo 'a credential value is in the gateway Deployment'; }
+gw_cred_secret="$(awk '/^# Source: factory\/templates\/secret.yaml/,0' <<<"$gw_cred_render" | awk -v n="name: $RELEASE-factory-gateway-credentials" '/^---/ { on = 0 } $0 ~ n { on = 1 } on' )"
+grep -qF -- 'sk-render-probe' <<<"$gw_cred_secret" && grep -qF -- 'oat-render-probe' <<<"$gw_cred_secret" ||
+    { gw_cred_ok=0; echo "the Secret $RELEASE-factory-gateway-credentials does not hold both values"; }
+runner_secret_keys="$(awk '/name: '"$RELEASE"'-factory-runner-credentials$/ { on = 1 } on && /^    [A-Z_]+:/ { print $1 } /^---/ { on = 0 }' <<<"$gw_cred_render" | tr -d ':\n')"
+[ "$runner_secret_keys" = 'CLAUDE_CODE_OAUTH_TOKENANTHROPIC_API_KEY' ] || [ "$runner_secret_keys" = 'ANTHROPIC_API_KEY' ] ||
+    { gw_cred_ok=0; echo "the runner Secret holds: $runner_secret_keys"; }
+[ "$gw_cred_ok" = 1 ] && ok 'the gateway reads the platform model credentials by secretKeyRef' ||
+    bad 'the gateway reads the platform model credentials by secretKeyRef' 'see the lines above'
+gw_existing="$(render --set gateway.credentialsExistingSecret=my-model-keys)"
+gw_existing_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_existing")"
+[ "$(grep -c -- 'name: my-model-keys' <<<"$gw_existing_pod")" = 2 ] &&
+    ! grep -qF -- "$RELEASE-factory-gateway-credentials" <<<"$gw_existing" &&
+    ok 'an existing Secret replaces the gateway credentials Secret' ||
+    bad 'an existing Secret replaces the gateway credentials Secret' \
+        "references: $(grep -c -- 'name: my-model-keys' <<<"$gw_existing_pod"), created Secret rendered: $(grep -c -- "$RELEASE-factory-gateway-credentials" <<<"$gw_existing")"
+# Optional, like every Secret key but database-url: a Secret nothing creates (secret.create=false) or one that lacks a
+# key must not leave the gateway pod in CreateContainerConfigError, taking the git and model routes down.
+gw_optional_ok=1
+for case in default existing external; do
+    case "$case" in
+    default) gw_opt_render="$gw_cred_render" ;;
+    existing) gw_opt_render="$gw_existing" ;;
+    external)
+        gw_opt_render="$(helm template "$RELEASE" charts/factory --set secret.create=false --set secret.existingSecret=mine \
+            --set driver.credential.existingSecret=driver-managed \
+            --set auth.publicUrl=https://f.example --set auth.oauthClientId=c --set github.appId=1 \
+            --set artifacts.s3.bucket=factory-artifacts --set artifacts.s3.region=us-east-1 \
+            --set secretStore.backend=database --set secretStore.existingSecret=managed-keys --set secretStore.activeKeyId=k1 2>&1)"
+        ;;
+    esac
+    gw_opt_pod="$(awk '/^# Source: factory\/templates\/gateway-deployment.yaml/,/^---/' <<<"$gw_opt_render")"
+    for cred in ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
+        [ "$(grep -A7 -- "- name: $cred\$" <<<"$gw_opt_pod" | grep -c -- 'optional: true')" = 1 ] ||
+            { gw_optional_ok=0; echo "$cred is not an optional secretKeyRef ($case)"; }
+    done
+done
+[ "$gw_optional_ok" = 1 ] && ok 'the gateway credential references are optional, whichever Secret provides them' ||
+    bad 'the gateway credential references are optional, whichever Secret provides them' 'see the lines above'
 expect_not_contains 'the secret-store keys are not in a ConfigMap or the collector config' \
     "$(awk '/^# Source:/ { keep = ($0 ~ /configmap|collector/) } keep' "$work/rendered.yaml")" 'SECRETS_'
 
@@ -2413,8 +2467,9 @@ begin_phase images
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
     docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"
 cp docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
+cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/fake-model-endpoint.mjs "$work/"
 cp scripts/k8s-stub.sh "$work/stub.sh"
-printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
+printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
 # Two Docker builds at once. Each process owns its log and is joined even if a sibling fails.
 docker build -f docker/Dockerfile --target runtime -q -t "$DASH_IMAGE" . >"$work/dashboard-build.log" 2>&1 &
 dash_build=$!
@@ -3544,6 +3599,8 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 . "$REPO/scripts/lanes/k8s/bench.sh"
 
 . "$REPO/scripts/lanes/k8s/credential-canary.sh"
+
+. "$REPO/scripts/lanes/k8s/claude-gateway.sh"
 
 kill "$pf_pid" 2>/dev/null
 wait "$pf_pid" 2>/dev/null

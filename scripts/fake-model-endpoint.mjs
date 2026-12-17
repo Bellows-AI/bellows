@@ -1,6 +1,6 @@
 // A scripted, Anthropic-compatible model endpoint for the real agent CLIs.
 //
-//   node scripts/fake-model-endpoint.mjs [--port N] [--first-delay-ms N] [--tool-steps N] [--ask] [--ask-prose] [--kill-tools] [--probe-files a,b,…] [--steps '<json>'] [--skill-sentinel TEXT[,TEXT…]] [--finish-gate]
+//   node scripts/fake-model-endpoint.mjs [--port N] [--first-delay-ms N] [--tool-steps N] [--ask] [--ask-prose] [--kill-tools] [--probe-files a,b,…] [--steps '<json>'] [--skill-sentinel TEXT[,TEXT…]] [--finish-gate] [--hold-first-stream-ms N]
 //
 // Offline and deterministic, no credential: `claude` and `opencode` point their Anthropic base URL
 // at it and run a real agent loop against canned answers. The first `--tool-steps` model requests
@@ -63,6 +63,12 @@
 // each failure message seen as `{gate, round, limit, sameSession}`, the last true when that request's history also
 // holds the work turn's tool call — the same session continued, not a fresh one; `toolResults` `{list, gate, exec}`
 // holds the text each of the three tool calls came back with, null until it did.
+//
+// `GET /requests` answers `{agentRequests, authSeen, streamsHeld, streamsCut}`: `authSeen` lists the distinct `x-api-key` and
+// `authorization` values (the `Bearer ` prefix kept) of every request received, in first-seen order — what the upstream
+// saw, so a lane can prove which credential reached it. `--hold-first-stream-ms N` pauses the first streamed answer
+// for N ms after its first server-sent event (and counts it in `streamsHeld`): a lane loses a process mid-stream, and
+// `streamsCut` counts the held streams whose connection closed before the endpoint finished them.
 //
 // In every mode it plays the driver's step channel too (driver/src/step-control.ts), as much as a
 // lane group needs: `GET /step` hands out `go` on the first poll and `finish` once `POST /report`
@@ -187,8 +193,13 @@ const textOf = (content) =>
           ? content.map((block) => block.text).join('\n')
           : JSON.stringify(content ?? '');
 
-export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false } = {}) {
+export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask = false, askProse = false, killTools = false, probeFiles = [], steps = [], skillSentinels = [], finishGate = false, openai = false, holdFirstStreamMs = 0 } = {}) {
     let agentRequests = 0;
+    /** The distinct upstream credentials every request carried, in first-seen order. */
+    const authSeen = [];
+    let streamsHeld = 0;
+    let streamsAnswered = 0;
+    let streamsCut = 0;
     /** Each gate-failure message answered with a fix, in order. */
     const finishFailures = [];
     /** The text each finish-gate tool call came back with, by its toolResults key. */
@@ -358,6 +369,10 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', async () => {
             const url = (request.url ?? '').split('?')[0];
+            for (const name of ['x-api-key', 'authorization']) {
+                const value = request.headers[name];
+                if (typeof value === 'string' && value !== '' && !authSeen.includes(value)) authSeen.push(value);
+            }
             if (url === STEP_PATH && request.method === 'GET') {
                 const wait = Number(new URL(request.url ?? '', 'http://lane').searchParams.get('wait') ?? '0');
                 return servePoll(reply, Number.isFinite(wait) ? wait : 0);
@@ -373,7 +388,7 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             }
             if (url === REQUESTS_PATH) {
                 reply.setHeader('content-type', 'application/json');
-                return reply.end(JSON.stringify({ agentRequests }));
+                return reply.end(JSON.stringify({ agentRequests, authSeen, streamsHeld, streamsCut }));
             }
             if (url === CONTROL_PATH) {
                 // The driver's control endpoint, played here: a Stop is raised the moment the first
@@ -530,6 +545,16 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
             const answer = isHookRequest ? hookAnswer() : isAgentStep ? agentReply(tools, Array.isArray(body.messages) ? body.messages : []) : message('msg_aux', [{ type: 'text', text: 'ok' }], 'end_turn');
             if (body.stream) {
                 reply.setHeader('content-type', 'text/event-stream');
+                if (holdFirstStreamMs > 0 && ++streamsAnswered === 1) {
+                    const [first, ...rest] = streamOf(answer).split('\n\n');
+                    reply.write(`${first}\n\n`);
+                    streamsHeld += 1;
+                    reply.once('close', () => {
+                        if (!reply.writableFinished) streamsCut += 1;
+                    });
+                    await new Promise((resolve) => setTimeout(resolve, holdFirstStreamMs));
+                    return reply.end(rest.join('\n\n'));
+                }
                 return reply.end(streamOf(answer));
             }
             reply.setHeader('content-type', 'application/json');
@@ -570,6 +595,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         steps: process.argv.includes('--steps') ? JSON.parse(process.argv[process.argv.indexOf('--steps') + 1]) : [],
         finishGate: process.argv.includes('--finish-gate'),
         openai: process.argv.includes('--openai'),
+        holdFirstStreamMs: flag('--hold-first-stream-ms', 0),
     });
     const port = await endpoint.listen(flag('--port', 0));
     process.stdout.write(`${port}\n`);

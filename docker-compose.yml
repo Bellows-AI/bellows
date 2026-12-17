@@ -342,6 +342,11 @@ services:
             GITHUB_APP_ID: ${GITHUB_APP_ID:-}
             GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
             GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}
+            # The platform model credentials live here, not in a runner (docs/gateway-model.md).
+            ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+            DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-}
+            CLOUD_SUBSCRIPTION_ORG_IDS: ${CLOUD_SUBSCRIPTION_ORG_IDS:-}
             # The outbound OAuth clients the gateway refreshes provider tokens with (the dashboard's own values).
             ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
             ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
