@@ -37,7 +37,7 @@ export const CLASSES = {
     'openrouter-api-key': { env: 'OPENROUTER_API_KEY', roles: ROLES },
     'openai-api-key': { env: 'OPENAI_API_KEY', roles: ROLES },
     'openai-compatible-api-key': { env: 'OPENAI_COMPATIBLE_API_KEY', roles: ROLES },
-    'opencode-provider-key': { env: 'OPENCODE_CONFIG_CONTENT', roles: ROLES },
+    'opencode-provider-key': { env: 'OPENCODE_CONFIG_CONTENT', roles: ['tool', 'reviewer', 'gate'] },
     'github-token': { env: null, roles: ROLES },
     'jira-token': { env: null, roles: ROLES },
     'linear-token': { env: null, roles: ROLES },
