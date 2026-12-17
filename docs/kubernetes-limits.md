@@ -49,6 +49,7 @@ Controls and why none of this is kernel or VM isolation: [security.md](security.
 the IMDS defence. Residuals:
 
 - **IPv6 egress is not covered**; every rule is IPv4.
+- **A runner can still dial the gateway upstream hosts directly.** The model providers, GitHub, Jira and Linear are configured through the gateway alone and a runner holds no platform-managed credential for them (`driver/test/upstream-hosts.test.ts`), but no network rule blocks them: a NetworkPolicy matches addresses only, GKE's FQDN network policies only allow, a deny by name is not portable across CNIs, and a CIDR deny of CDN-fronted hosts goes stale. Closing it takes a destination allowlist, which is not shipped. The docker executor has no egress limit at all.
 - A runner can **reach the driver pod on any port** (the gate endpoint has an ephemeral port). Runner pods take no ingress, so one attempt cannot reach another (`--netpol` pins it denied); a declared service name resolves to `127.0.0.1` through `hostAliases`, never through DNS (#296).
 - An apiserver or node address that is **PUBLIC is not covered** by `blockedCidrs`. A NetworkPolicy also **says nothing about HTTP routes**.
 - A thread's disk is its `taskVolume.size` request, a cap only where the provisioner enforces it; `REVIEWER_UID` separates signals, not files.

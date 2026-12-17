@@ -11,6 +11,11 @@ case "$*" in
     echo "model-env key=${ANTHROPIC_API_KEY-unset} base=${ANTHROPIC_BASE_URL-unset} bearer=${ANTHROPIC_AUTH_TOKEN-unset}"
     ;;
 esac
+# `factory-stub-gateway-call`: one streamed model call through the credential gateway with the pair the supervisor
+# relays (scripts/lane-model-call.cjs retries a lost connection, as Claude Code does).
+case "$*" in
+*factory-stub-gateway-call*) FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-model-call.cjs || exit 1 ;;
+esac
 # `factory-stub-mark`: the first run marks the worktree's git-ignored .factory/ and goes
 # on; a run that finds the mark — a replacement on the tree a lost runner left — says so and ends.
 case "$*" in
@@ -155,15 +160,6 @@ for arg in "$@"; do
         echo "loopback names: $(awk '$1 == "127.0.0.1" { for (i = 2; i <= NF; i++) printf "%s ", $i }' /etc/hosts)"
         reach postgres 5432 || exit 1
         reach s3 9000 || exit 1
-        break
-        ;;
-    *factory-stub-github*)
-        github_exit=0
-        node /usr/local/bin/github-credential.cjs token >/dev/null 2>/tmp/github.err || github_exit=$?
-        echo "github exit $github_exit"
-        cat /tmp/github.err
-        grep -q ' /run/factory-credentials tmpfs ' /proc/mounts && echo 'github cache tmpfs'
-        env | grep -q -e '^GITHUB_TOKEN=' -e '^GH_TOKEN=' || echo 'github no env token'
         break
         ;;
     *factory-stub-title*)

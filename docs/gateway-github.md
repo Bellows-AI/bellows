@@ -4,6 +4,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The runner's git: the rewrite, the credential helper and the entrypoint step | `docker/executor-common/git-gateway-credential.cjs`, `docker/claude-executor/entrypoint.sh`, `docker/opencode-executor/entrypoint.sh` | `driver/test/git-gateway-credential.test.ts`, `driver/test/entrypoint-helper-race.test.ts` |
 | The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
 | The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
 | The push policy and the body guard | `server/src/gateway/git-pkt.ts`, `server/src/gateway/gateway-proxy.ts` | `server/test/gateway.git-refs.test.ts` |
@@ -13,6 +14,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 ## Invariants
 
+- **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
 - **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
 - **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`

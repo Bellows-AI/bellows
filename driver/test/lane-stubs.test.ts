@@ -67,16 +67,6 @@ describe('the lane stub executor images', () => {
         ]) {
             expect(dockerfile(script, target)).toContain(ENTRY);
         }
-        // The credential helper requires attempt-pair.cjs beside it: copying one without the other fails at require.
-        expect(script).toContain(
-            'cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs "$work/github/"'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY attempt-pair.cjs /usr/local/bin/attempt-pair.cjs\\n'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY credential-broker.cjs /usr/local/bin/credential-broker.cjs\\n'
-        );
         // The acceptance phase runs the kind lane's own stub, so both lanes answer the same words.
         expect(script).toContain('cp scripts/k8s-stub.sh "$work/acc/stub.sh"');
         // The service stub is no agent: no supervisor watches it.
@@ -89,15 +79,16 @@ describe('the lane stub executor images', () => {
         const line = dockerfile(script, '"$work/stub.Dockerfile"');
         expect(line).toContain(`${ENTRY}"sh","/stub.sh"]`);
         expect(script).toContain(
-            'cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
+            'cp docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
         );
         expect(line).toContain(
-            'COPY github-credential.cjs credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs gateway-client.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs /usr/local/bin/\\n'
+            'COPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs /usr/local/bin/\\n'
         );
         // the stub's title branch calls the baked helper.
         expect(read('scripts/k8s-stub.sh')).toMatch(
             /\*factory-stub-title\*\)[\s\S]*node \/usr\/local\/bin\/task-title\.cjs/
         );
+        expect(read('scripts/k8s-stub.sh')).not.toContain('factory-stub-github');
         expect(script.indexOf(STAGE)).toBeLessThan(script.indexOf('-f "$work/stub-runner.Dockerfile"'));
         expect(script.indexOf('-f "$work/stub-runner.Dockerfile"')).toBeLessThan(
             script.indexOf('-f "$work/stub.Dockerfile"')
@@ -114,7 +105,6 @@ describe('the lane stub executor images', () => {
         };
         const local = /require\(\s*'(?:\.\/|\/usr\/local\/bin\/)([\w.-]+\.cjs)'\s*\)/g;
         for (const [lane, needle] of [
-            ['scripts/lanes/jobs/github-credential.sh', '"$work/github/"'],
             ['scripts/test-k8s.sh', 'docker/skills/factory-task-title/task-title.cjs'],
         ] as const) {
             const sources = copied(readLaneScript(lane), needle);
@@ -236,9 +226,9 @@ describe('test-jobs: every host listener a container dials binds LANE_HOST', () 
         }
     });
 
-    it('the boards on $PORT and $MINT_PORT, which containers dial through host.docker.internal, bind LANE_HOST', () => {
+    it('the board on $PORT, which containers dial through host.docker.internal, binds LANE_HOST', () => {
         const boards = launches(lane, /node server\/dist\/offline[\w-]*\.js/);
-        for (const port of ['PORT="$PORT"', 'PORT="$MINT_PORT"']) {
+        for (const port of ['PORT="$PORT"']) {
             const on = boards.filter((b) => b.includes(port));
             expect(on.length, port).toBeGreaterThan(0);
             for (const board of on) expect(board).toContain(BOARD_BIND);

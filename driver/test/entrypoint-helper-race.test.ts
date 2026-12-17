@@ -27,6 +27,9 @@ if (process.argv.some((a) => ['--once', '--prior', '--has-session'].includes(a))
 setInterval(() => {}, 1000);
 `;
 
+/** git-gateway-credential: records the arguments it was run with, one line per run. */
+const GIT_GATEWAY_FAKE = `require('node:fs').appendFileSync(require('node:path').join(process.env.FACTORY_CTL_OUT, 'git-configure'), process.argv.slice(2).join(' ') + '\\n');`;
+
 /** ctl-agent: records every TERM, swallows the first, and tells the CLI it is up. */
 const SWALLOWING_CTL_AGENT = `
 const fs = require('node:fs');
@@ -88,7 +91,7 @@ const stage = async (image: 'claude' | 'opencode') => {
         write(join(bin, `${helper}.cjs`), IDLE_HELPER);
     }
     write(join(bin, 'ctl-agent.cjs'), SWALLOWING_CTL_AGENT);
-    write(join(entry, 'github-credential.cjs'), 'process.exit(0);\n');
+    write(join(entry, 'git-gateway-credential.cjs'), GIT_GATEWAY_FAKE);
     if (image === 'claude') {
         write(join(entry, 'skill-agents.cjs'), readRepoFile('docker/executor-common/skill-agents.cjs'));
         write(join(entry, 'repo-skills.cjs'), readRepoFile('docker/claude-executor/repo-skills.cjs'));
@@ -143,6 +146,25 @@ describe('the executor entrypoints with a helper that swallows its first TERM (i
                 readFileSync(join(box.outDir, 'ctl-terms'), 'utf8').trim().split('\n').length
             ).toBeGreaterThanOrEqual(2);
             expect(existsSync(join(box.outDir, 'agent.exit.tmp'))).toBe(false);
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it.each(['claude', 'opencode'] as const)(
+        '%s configures git for the gateway once, after the control proxy',
+        async (image) => {
+            const box = await stage(image);
+            const child = spawn('/bin/sh', [box.entry, '-p', 'run'], { env: box.env, stdio: 'ignore', detached: true });
+            spawned.push(child);
+            expect(await exitOf(child, EXIT_WITHIN_MS)).toBe(CLI_STATUS);
+            expect(readFileSync(join(box.outDir, 'git-configure'), 'utf8')).toBe('configure\n');
+            const gitconfig = join(box.root, '.gitconfig');
+            if (existsSync(gitconfig)) {
+                const config = readFileSync(gitconfig, 'utf8');
+                expect(config).not.toContain('credential "https://github.com"');
+                expect(config).not.toContain('github-credential.cjs');
+                expect(config).not.toMatch(/gh[sp]_|gwt_/);
+            }
         },
         CASE_TIMEOUT_MS
     );

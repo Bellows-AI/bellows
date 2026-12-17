@@ -116,6 +116,11 @@ out of every `kubectl get pods -o yaml` — so only this name is wired through.
 {{- default (printf "%s-runner-credentials" (include "factory.fullname" .)) .Values.runner.credentialsExistingSecret -}}
 {{- end -}}
 
+{{/* The gateway's platform model credentials Secret: its own, never the runner's. */}}
+{{- define "factory.gatewayCredentialsSecretName" -}}
+{{- default (printf "%s-gateway-credentials" (include "factory.fullname" .)) .Values.gateway.credentialsExistingSecret -}}
+{{- end -}}
+
 {{/* Whether the driver is handed a runner credentials Secret at all. */}}
 {{- define "factory.runnerSecretEnabled" -}}
 {{- if or .Values.runner.credentialsExistingSecret .Values.secret.create }}true{{ end -}}

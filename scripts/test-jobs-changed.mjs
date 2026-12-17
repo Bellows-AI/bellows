@@ -18,7 +18,6 @@ import { pathToFileURL } from 'node:url';
 export const PHASES = [
     'board',
     'driver',
-    'github-credential',
     'services',
     'orphan-reaper',
     'node-disruption',
@@ -41,6 +40,7 @@ export const PHASES = [
     'pinned-skills',
     'mcp',
     'agent-action',
+    'claude-gateway',
 ];
 
 export const FULL = 'full';
@@ -59,6 +59,7 @@ export const RULES = [
     [/^scripts\/lanes\/jobs\/service-fixture\.sh$/, ['services', 'orphan-reaper', 'node-disruption'], 'the service fixture three phases build on'],
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
     [/^scripts\/lanes\/k8s\/[a-z-]+\.sh$/, NONE, 'kubernetes lane phases, covered by test:k8s'],
+    [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway pod-loss case, covered by test:k8s'],
     [/^scripts\/secrets-init\.mjs$/, NONE, 'writes secrets.env for a development checkout; pinned by server/test/secrets.environment.test.ts'],
     [/^scripts\/org-erasure\.mjs$/, NONE, 'an operator script over the board API; pinned by server/test-db/org-erasure-script.test.ts'],
     [/^scripts\/gate-pg-fast\.sh$/, NONE, "this repository's test:db gate postgres tuning; pinned by server/test/bellows.test.ts"],
@@ -115,18 +116,18 @@ export const RULES = [
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).
     [/^server\/src\/routes\/(skills|skills-store|version|webhook|attachments|notification-subscriptions|operator|org-export|repos|connection-credential|batches\/batches|provider-connections-verify|provider-connections|provider-connections-shared|provider-connections-lifecycle)\.ts$/, FULL, 'registration does work at every boot'],
     // Called by named phases only.
-    [/^server\/src\/db\/connection-store\.ts$/, ['github-credential', 'question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
+    [/^server\/src\/db\/connection-store\.ts$/, ['question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
     [/^server\/src\/(routes|db)\/agent-title\.ts$/, ['tool-isolation', 'question-round-trip'], 'the task title helper'],
     [/^server\/src\/routes\/workflows\.ts$/, ['workflows'], 'workflow definitions'],
     [/^server\/src\/skills\//, ['pinned-skills'], 'stored-skill bundles, read only when a skill is published'],
     [/^server\/src\/(oauth\/|attachments\/upload-capability-store\.ts$)/, ['mcp'], 'the MCP OAuth server and the sweep only an MCP board starts'],
-    [/^server\/src\/offline-mint\.ts$/, ['github-credential'], 'the board with a stand-in mint'],
     // Not called by any jobs phase.
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
     [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
     [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-triggers|-invoke-input)?\.ts$)/, ['agent-action'], 'saved agents, their tokens and the invoke funnel: the agent-action phase creates an agent, mints its token and invokes it; delegated connections and comment triggers are not run by any phase; pinned by server/test/routes.agent-triggers.test.ts, server/test-db/agent-trigger-store.test.ts, server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
-    [/^server\/src\/gateway\//, NONE, 'the gateway process, started by no jobs phase until its deployment lands'],
+    [/^(server\/src\/gateway\/.+\.ts|scripts\/lanes\/jobs\/claude-gateway\.sh)$/, ['claude-gateway'], 'the Claude Code model route'],
+    [/^server\/src\/gateway\//, NONE, 'gateway files outside the TypeScript sources, started by every lane run; the claude-gateway phase is the one that exercises them'],
     [/^server\/src\/seed\//, NONE, 'synthetic data command line, not called by any jobs phase'],
 
     // --- docker executor, specific concerns ------------------------------------------------------
@@ -161,10 +162,10 @@ export const RULES = [
     [/^driver\/src\/scripts\/dockerd-start\.sh$/, NONE, 'the dockerd sidecar start script, kubernetes only'],
 
     // --- runner images ------------------------------------------------------------------------------
-    [/^docker\/executor-common\/(github-credential|credential-broker)\.cjs$/, ['github-credential', 'cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'GitHub credential, built into both images'],
+    [/^docker\/executor-common\/credential-broker\.cjs$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'the runner broker client, built into both images'],
     [/^docker\/(claude-executor|opencode-executor)\/(stop-hook\.cjs|stop-plugin\/.*)$/, ['cooperative-stop'], 'cooperative stop'],
     [/^docker\/(claude|opencode)-executor\/test\.sh$/, ['image-checks'], 'executor image checks'],
-    [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|repo-skills\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks'], 'claude-executor image'],
+    [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|repo-skills\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks', 'claude-gateway'], 'claude-executor image'],
     [/^docker\/opencode-executor\/(Dockerfile|entrypoint\.sh|rate-limit-watch\.cjs|auth-refusal-tail\.cjs|otel-credential\.cjs|otel\.json|opencode-home\/.*)$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills', 'pinned-skills', 'finish-gate'], 'opencode-executor image'],
     [/^docker\/executor-common\//, [...REAL, 'image-checks'], 'files both executor images copy in'],
     [/^docker\/tool-isolation-checks\.sh$/, ['tool-isolation'], 'tool isolation'],
@@ -180,7 +181,7 @@ export const RULES = [
     [/^docker\/dev-runner\/Dockerfile$/, NONE, 'the .bellows.yaml gate image, not loaded by the lane'],
 
     // --- scripts --------------------------------------------------------------------------------
-    [/^scripts\/fake-model-endpoint\.mjs$/, REAL, 'scripted model endpoint'],
+    [/^scripts\/fake-model-endpoint\.mjs$/, [...REAL, 'claude-gateway'], 'scripted model endpoint'],
     [/^scripts\/tool-seam-lane\.mjs$/, ['tool-isolation'], 'tool isolation seam verdicts'],
     [/^scripts\/credential-canary\.(mjs|ratchet)$/, ['credential-canary'], 'the credential canary and its ratchet'],
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],

@@ -1,12 +1,9 @@
 import { execFile } from 'node:child_process';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
 import { envFileBody, CREDENTIAL_CACHE_DIR, runnerClaimEnv, TOOL_UID } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
@@ -15,317 +12,32 @@ import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
 import { AGENT_CONTAINER } from '../src/supervisor-contract.js';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
-/**
- * The runner's GitHub helper (docs/connections.md), shipped in both executor images: what it asks
- * the board, when it renews, how often it retries, where it caches and what it says. Driven in
- * process with a fake clock and a fake board, and once as a real process to pin the channels: the
- * token on stdout only, guidance on stderr only.
- */
-
-const HELPER = join(ROOT, 'docker/executor-common/github-credential.cjs');
-interface Deps {
-    env: Record<string, string | undefined>;
-    dir: string;
-    now: () => number;
-    fetch: typeof fetch;
-    sleep: (ms: number) => Promise<void>;
-    signal: (ms: number) => AbortSignal;
-    stdin: () => Promise<string>;
-    stdout: (text: string) => void;
-    stderr: (line: string) => void;
-    pair: (env: Record<string, string | undefined>) => Promise<{ jobId: string; leaseToken: string }>;
-}
-const helper = createRequire(import.meta.url)(HELPER) as {
-    main: (argv: string[], deps: Deps) => Promise<number>;
-    obtain: (deps: Deps) => Promise<string | null>;
-    RENEW_SKEW_MS: number;
-    CACHE_DIR: string;
-};
 const broker = createRequire(import.meta.url)(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as {
-    DEADLINE_MS: number;
     CACHE_DIR: string;
 };
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-const START = Date.parse('2026-10-16T12:00:00.000Z');
 const JOB = '11111111-1111-4111-8111-111111111111';
 const LEASE = '22222222-2222-4222-8222-222222222222';
-const PAIR_ENV = { FACTORY_STATS_URL: 'http://board.test/', RUNNER_JOB_ID: JOB, RUNNER_LEASE_TOKEN: LEASE };
-const FILE_MODE = 0o600;
-const DIR_MODE = 0o700;
-const PERMISSION_BITS = 0o777;
-
-const dirs: string[] = [];
-afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-const scratch = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), 'github-credential-'));
-    dirs.push(dir);
-    return dir;
-};
-
-type Answer = { status: number; body?: unknown } | Error;
-
-/** A fake board answering each ask in turn (the last answer repeats), and a clock the test moves. */
-function rig(answers: Answer[], env: Record<string, string | undefined> = PAIR_ENV) {
-    // The lease the supervisor names now; null while it names none, so the env's pair stands (`attempt-pair.cjs`).
-    const relayed: { lease: string | null } = { lease: null };
-    const asks: { url: string; headers: Record<string, string> }[] = [];
-    const sleeps: number[] = [];
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    let now = START;
-    const deps: Deps = {
-        env,
-        dir: join(scratch(), 'factory-credentials'),
-        now: () => now,
-        fetch: (async (url: string, init: RequestInit) => {
-            asks.push({ url, headers: init.headers as Record<string, string> });
-            const answer = answers[Math.min(asks.length - 1, answers.length - 1)]!;
-            if (answer instanceof Error) throw answer;
-            return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status });
-        }) as unknown as typeof fetch,
-        sleep: async (ms) => {
-            sleeps.push(ms);
-            now += ms;
-        },
-        signal: () => new AbortController().signal,
-        stdin: async () => 'protocol=https\nhost=github.com\n\n',
-        stdout: (text) => stdout.push(text),
-        stderr: (line) => stderr.push(line),
-        pair: async (from) => ({
-            jobId: from.RUNNER_JOB_ID ?? '',
-            leaseToken: relayed.lease ?? from.RUNNER_LEASE_TOKEN ?? '',
-        }),
-    };
-    return { deps, asks, sleeps, stdout, stderr, relayed, advance: (ms: number) => (now += ms) };
-}
-
-const minted = (token: string, lifetimeMs = HOUR_MS, from = START) => ({
-    status: 200,
-    body: { token, expiresAt: new Date(from + lifetimeMs).toISOString() },
-});
-
-describe('the runner GitHub helper', () => {
-    it('asks the board with the attempt pair and answers git on stdout', async () => {
-        const r = rig([minted('ghs_first_secret')]);
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(0);
-        expect(r.asks).toEqual([
-            {
-                url: `http://board.test/api/jobs/${JOB}/credentials/github`,
-                headers: { 'x-factory-job-id': JOB, 'x-factory-job-lease-token': LEASE },
-            },
-        ]);
-        expect(r.stdout.join('')).toBe('username=x-access-token\npassword=ghs_first_secret\n');
-        expect(r.stderr).toEqual([]);
-    });
-
-    it('serves the cache until the renewal skew, then renews before the token expires', async () => {
-        const r = rig([minted('ghs_a_secret'), minted('ghs_b_secret', HOUR_MS, START + HOUR_MS)]);
-        expect(await helper.obtain(r.deps)).toBe('ghs_a_secret');
-        r.advance(HOUR_MS - helper.RENEW_SKEW_MS - 1);
-        expect(await helper.obtain(r.deps)).toBe('ghs_a_secret');
-        expect(r.asks).toHaveLength(1);
-        // Inside the skew the cached token still has minutes left, and is renewed anyway.
-        r.advance(2);
-        expect(await helper.obtain(r.deps)).toBe('ghs_b_secret');
-        expect(r.asks).toHaveLength(2);
-    });
-
-    it('keeps the cache 0600 in a 0700 directory, and clears it on exit', async () => {
-        const r = rig([minted('ghs_cached_secret')]);
-        await helper.obtain(r.deps);
-        const [name] = readdirSync(r.deps.dir);
-        const file = join(r.deps.dir, name!);
-        expect(statSync(file).mode & PERMISSION_BITS).toBe(FILE_MODE);
-        expect(statSync(r.deps.dir).mode & PERMISSION_BITS).toBe(DIR_MODE);
-        expect(await helper.main(['clear'], r.deps)).toBe(0);
-        expect(existsSync(file)).toBe(false);
-        expect(readdirSync(r.deps.dir)).toEqual([]);
-    });
-
-    it('drops the cache when git reports the credential rejected, so the next ask renews', async () => {
-        const r = rig([minted('ghs_old_secret'), minted('ghs_new_secret')]);
-        await helper.obtain(r.deps);
-        expect(await helper.main(['git', 'erase'], r.deps)).toBe(0);
-        expect(await helper.obtain(r.deps)).toBe('ghs_new_secret');
-    });
-
-    it('presents the lease the supervisor relays, not the one the container started with (#1045)', async () => {
-        const r = rig([minted('ghs_adopted_secret')]);
-        r.relayed.lease = 'lease-after-takeover';
-        expect(await helper.obtain(r.deps)).toBe('ghs_adopted_secret');
-        expect(r.asks.map((ask) => ask.headers)).toEqual([
-            { 'x-factory-job-id': JOB, 'x-factory-job-lease-token': 'lease-after-takeover' },
-        ]);
-    });
-
-    it('never serves a token minted under the lease an adoption has since replaced (#1045)', async () => {
-        const r = rig([minted('ghs_before_secret'), minted('ghs_after_secret')]);
-        expect(await helper.obtain(r.deps)).toBe('ghs_before_secret');
-        r.relayed.lease = 'lease-after-takeover';
-        expect(await helper.obtain(r.deps)).toBe('ghs_after_secret');
-        expect(r.asks).toHaveLength(2);
-        expect(await helper.obtain(r.deps)).toBe('ghs_after_secret');
-        expect(r.asks).toHaveLength(2);
-    });
-
-    it('never reads a cache another attempt wrote', async () => {
-        const r = rig([minted('ghs_mine_secret')]);
-        const other = rig([minted('ghs_theirs_secret')], { ...PAIR_ENV, RUNNER_LEASE_TOKEN: 'other' });
-        other.deps.dir = r.deps.dir;
-        await helper.obtain(other.deps);
-        expect(await helper.obtain(r.deps)).toBe('ghs_mine_secret');
-        expect(r.asks).toHaveLength(1);
-    });
-
-    it('retries an unreachable board backing off until the wall-clock deadline, then says so', async () => {
-        const r = rig([new Error('connect ECONNREFUSED')]);
-        expect(await helper.main(['token'], r.deps)).toBe(1);
-        expect(r.asks.length).toBeGreaterThan(3);
-        expect(r.sleeps.slice(0, 3)).toEqual([500, 1000, 2000]);
-        expect(r.sleeps.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(broker.DEADLINE_MS);
-        expect(r.stderr.join('\n')).toContain('did not issue a credential before its deadline');
-        expect(r.stdout).toEqual([]);
-    });
-
-    it('rides out a board error and answers the token the retry brings', async () => {
-        const r = rig([{ status: 503 }, minted('ghs_retried_secret')]);
-        expect(await helper.obtain(r.deps)).toBe('ghs_retried_secret');
-        expect(r.asks).toHaveLength(2);
-    });
-
-    it.each([401, 403])('stops at a %s with reconnect guidance, and never retries it', async (status) => {
-        const r = rig([{ status, body: { error: 'refused', code: 'UNAUTHENTICATED' } }]);
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(1);
-        expect(r.asks).toHaveLength(1);
-        expect(r.stderr.join('\n')).toContain('the board refused this attempt a credential');
-        expect(r.stdout).toEqual([]);
-    });
-
-    it('says the organization holds no App when the board answers 409', async () => {
-        const r = rig([{ status: 409, body: { code: 'GITHUB_UNAVAILABLE' } }]);
-        expect(await helper.main(['token'], r.deps)).toBe(1);
-        expect(r.stderr.join('\n')).toContain('no GitHub App installation');
-    });
-
-    it('answers no host but github.com over https, and asks nothing for one', async () => {
-        const r = rig([minted('ghs_unused_secret')]);
-        r.deps.stdin = async () => 'protocol=https\nhost=example.com\n\n';
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(0);
-        expect(r.stdout).toEqual([]);
-        expect(r.asks).toEqual([]);
-    });
-
-    it('says why there is no token in a container without the attempt pair', async () => {
-        const r = rig([minted('ghs_unused_secret')], {});
-        expect(await helper.main(['token'], r.deps)).toBe(1);
-        expect(r.stderr.join('\n')).toContain('no attempt credential');
-        expect(r.asks).toEqual([]);
-    });
-});
-
-/** A board on a loopback port answering each credential ask in turn. */
-async function board(answers: { status: number; body: unknown }[]): Promise<{ url: string; server: Server }> {
-    let call = 0;
-    const server = createServer((request: IncomingMessage, response) => {
-        const answer = answers[Math.min(call, answers.length - 1)]!;
-        call += 1;
-        request.resume();
-        response.writeHead(answer.status, { 'content-type': 'application/json' });
-        response.end(JSON.stringify(answer.body));
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server };
-}
 
 const run = promisify(execFile);
 
-describe('the runner GitHub helper as a process', () => {
-    const servers: Server[] = [];
-    afterEach(async () => {
-        for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
-    });
-
-    const spawnHelper = (args: string[], url: string) =>
-        run(process.execPath, [HELPER, ...args], {
-            env: { PATH: process.env.PATH, FACTORY_STATS_URL: url, RUNNER_JOB_ID: JOB, RUNNER_LEASE_TOKEN: LEASE },
-        }).then(
-            (out) => ({ code: 0, ...out }),
-            (error: { code: number; stdout: string; stderr: string }) => error
-        );
-
-    it('prints the token on stdout and nothing on stderr', async () => {
-        const fake = await board([
-            {
-                status: 200,
-                body: { token: 'ghs_process_secret', expiresAt: new Date(Date.now() + HOUR_MS).toISOString() },
-            },
-        ]);
-        servers.push(fake.server);
-        const out = await spawnHelper(['token'], fake.url);
-        expect(out.code).toBe(0);
-        expect(out.stdout).toBe('ghs_process_secret\n');
-        expect(out.stderr).toBe('');
-    });
-
-    it('presents the lease a relay socket serves, not the one in its env (#1045)', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'github-credential-relay-'));
-        const socket = join(dir, 'control.sock');
-        const relay = createServer((_request, response) => {
-            response.writeHead(200, { 'content-type': 'application/json' });
-            response.end(JSON.stringify({ leaseToken: 'lease-relayed' }));
-        });
-        await new Promise<void>((resolve) => relay.listen(socket, resolve));
-        servers.push(relay);
-        const seen: string[] = [];
-        const fake = await board([{ status: 200, body: { token: 'ghs_relay_secret', expiresAt: null } }]);
-        fake.server.on('request', (request: IncomingMessage) => {
-            seen.push(String(request.headers['x-factory-job-lease-token']));
-        });
-        servers.push(fake.server);
-        try {
-            const out = await run(process.execPath, [HELPER, 'token'], {
-                env: {
-                    PATH: process.env.PATH,
-                    FACTORY_STATS_URL: fake.url,
-                    FACTORY_CONTROL_SOCKET: socket,
-                    RUNNER_JOB_ID: JOB,
-                    RUNNER_LEASE_TOKEN: LEASE,
-                },
-            });
-            expect(out.stdout).toBe('ghs_relay_secret\n');
-            expect(seen).toEqual(['lease-relayed']);
-        } finally {
-            rmSync(dir, { recursive: true, force: true });
-        }
-    });
-
-    it('prints guidance on stderr, no token anywhere, and exits non-zero on a refusal', async () => {
-        const fake = await board([
-            { status: 403, body: { error: 'refused', code: 'CONNECTION_NOT_AUTHORIZED', token: 'ghs_never_secret' } },
-        ]);
-        servers.push(fake.server);
-        const out = await spawnHelper(['token'], fake.url);
-        expect(out.code).not.toBe(0);
-        expect(out.stdout).toBe('');
-        expect(out.stderr).toContain('A later turn may succeed');
-        expect(out.stderr).not.toContain('Do not retry');
-        expect(out.stderr).not.toContain('ghs_never_secret');
-    });
-});
-
-describe('the gh wrapper and the helper in both images', () => {
+describe('the gh wrapper in both images', () => {
     const IMAGES = ['docker/claude-executor', 'docker/opencode-executor'];
     const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
-    it('ships one shared copy of the helper and the wrapper', () => {
-        for (const file of ['github-credential.cjs', 'credential-broker.cjs', 'gh-wrapper.sh']) {
-            expect(read(`docker/executor-common/${file}`), file).toBeTruthy();
-            for (const dir of IMAGES) expect(existsSync(join(ROOT, dir, file)), `${dir}/${file}`).toBe(false);
+    it('ships no GitHub token helper in either image', () => {
+        const require = createRequire(import.meta.url);
+        const files = [...IMAGES.map((dir) => `${dir}/Dockerfile`), ...IMAGES.map((dir) => `${dir}/entrypoint.sh`)];
+        for (const file of files) expect(read(file), file).not.toContain('github-credential');
+        for (const dir of IMAGES) {
+            expect(read(`${dir}/entrypoint.sh`), dir).not.toContain('GITHUB_CREDENTIAL');
+            expect(read(`${dir}/entrypoint.sh`), dir).not.toContain('node "$1" clear');
         }
+        expect(existsSync(join(ROOT, 'docker/executor-common/github-credential.cjs'))).toBe(false);
+        const library = require(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as Record<string, unknown>;
+        expect(library).not.toHaveProperty('clear');
+        expect(library).not.toHaveProperty('revoke');
+        expect(library).not.toHaveProperty('REVOKE_DEADLINE_MS');
     });
 
     it('both images install the relay beside the wrapper', () => {
@@ -345,13 +57,10 @@ describe('the gh wrapper and the helper in both images', () => {
         expect(dockerfile).toMatch(/mv "[^"]*\/bin\/gh" \/usr\/local\/libexec\/gh/);
         expect(dockerfile).toMatch(/^COPY --from=common gh-wrapper\.sh \/usr\/local\/bin\/gh$/m);
         expect(dockerfile).toMatch(
-            /^COPY --from=common github-credential\.cjs \/usr\/local\/bin\/github-credential\.cjs$/m
-        );
-        expect(dockerfile).toMatch(
             /^COPY --from=common credential-broker\.cjs \/usr\/local\/bin\/credential-broker\.cjs$/m
         );
         expect(dockerfile).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/credential-broker\.cjs/);
-        expect(dockerfile).toMatch(/chmod 0755 \/usr\/local\/bin\/gh \/usr\/local\/bin\/github-credential\.cjs /);
+        expect(dockerfile).toMatch(/chmod 0755 \/usr\/local\/bin\/gh /);
     });
 
     it('runs gh direct when a token is set and through the relay otherwise', async () => {
@@ -409,7 +118,6 @@ describe('the token cache and the runner env, on both executors', () => {
     const SESSION = { id: '33333333-3333-4333-8333-333333333333', resume: false };
 
     it("caches where the image's helper writes", () => {
-        expect(CREDENTIAL_CACHE_DIR).toBe(helper.CACHE_DIR);
         expect(CREDENTIAL_CACHE_DIR).toBe(broker.CACHE_DIR);
     });
 

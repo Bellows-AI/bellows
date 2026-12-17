@@ -251,3 +251,19 @@ describe('a run that probes some surfaces and some classes', () => {
         ]);
     });
 });
+
+describe('the ratchet after git moved to the gateway', () => {
+    it('lists no git-credential-fill exposure', () => {
+        const lines = readRepoFile('scripts/credential-canary.ratchet')
+            .split('\n')
+            .filter((line) => line.trim() !== '' && !line.startsWith('#'));
+        expect(lines.filter((line) => line.split(' ')[1] === 'git-credential-fill')).toEqual([]);
+    });
+
+    it('lists no GitHub helper exposure and probes with gh', () => {
+        expect(readRepoFile('scripts/credential-canary.ratchet')).not.toContain('github-token helper-stdout');
+        const lane = readRepoFile('scripts/lanes/jobs/credential-canary.sh');
+        expect(lane).toContain("CANARY_HELPER='gh auth token'");
+        expect(lane).not.toContain('github-credential');
+    });
+});

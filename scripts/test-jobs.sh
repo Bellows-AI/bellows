@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action) return 0 ;;
+    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -60,9 +60,9 @@ while [ "$#" -gt 0 ]; do
     --watch-stalls) WATCH_STALLS=1 ;;
     --help)
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
-        echo 'Phases: all (default), board, driver, github-credential, services, orphan-reaper,'
+        echo 'Phases: all (default), board, driver, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, workflows, acceptance, compose-driver, auth, cooperative-stop,'
-        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action'
+        echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
         echo '--changed BASE runs the phases scripts/test-jobs-changed.mjs maps from `git diff --name-only` since the merge base with BASE'
         echo '        (uncommitted and untracked files included), prints why, and falls back to the full lane for'
@@ -139,11 +139,12 @@ PORT="${PORT:-8129}"
 # --parallel deals each group (PORT .. PORT + 9): none reuses a stopped board's port, so no phase depends on the
 # phases that ran before it.
 CAP_LIGHT_PORT=$((PORT + 1))
-MINT_PORT=$((PORT + 2))
 AUTH_PORT=$((PORT + 3))
 MCP_PORT=$((PORT + 4))
 MCP_IDP_PORT=$((PORT + 5))
 AGENT_PORT=$((PORT + 7))
+# The credential gateway process every phase's runners may reach (docs/gateway-model.md).
+GATEWAY_PORT=$((PORT + 8))
 # The smoke origin's loopback port (PLAN_BASE). Fixed, not ephemeral: native Linux docker re-allocates an ephemeral
 # published port on every network connect or disconnect, which the compose-driver phase does to the origin.
 ORIGIN_PORT=$((PORT + 6))
@@ -167,7 +168,6 @@ IMAGE_FAIL="factory-jobs-$RUN_ID-fail"
 IMAGE_SVC="factory-jobs-$RUN_ID-svc"
 IMAGE_RUN="factory-jobs-$RUN_ID-run"
 IMAGE_REVIEW="factory-jobs-$RUN_ID-review"
-IMAGE_GH="factory-jobs-$RUN_ID-github"
 IMAGE_KILL="factory-jobs-$RUN_ID-kill"
 IMAGE_ACC="factory-jobs-$RUN_ID-acceptance"
 # The finish-gate phase's real executor images with the lane's `gh` stand-in: <prefix>-claude, <prefix>-opencode.
@@ -225,12 +225,13 @@ fail=0
 server_pid=""
 driver_pid=""
 stall_watch_pid=""
-mint_pid=""
 compose_pid=""
 supervisor_log_pid=""
 db_created=""
 lane_worker_pids=''
 lane_extra_pids='' # processes a phase starts beyond the one board and driver, for cleanup() to kill
+gateway_pid='' # the credential gateway beside the board (start_gateway), killed by cleanup()
+GATEWAY_EXTRA_ENV=() # NAME=value entries a phase adds when it restarts the gateway
 lane_worker_name=main
 # Preflight before creating or removing any shared lane resource.
 for tool in docker node timeout; do
@@ -447,6 +448,7 @@ cleanup() {
         kill "$pid" 2>/dev/null
         wait "$pid" 2>/dev/null
     done
+    [ -n "$gateway_pid" ] && kill "$gateway_pid" 2>/dev/null
     for marker in "$work"/*.endpoint "$work"/*.group; do
         [ -f "$marker" ] || continue
         worker="${marker##*/}"
@@ -456,7 +458,6 @@ cleanup() {
     [ -n "$driver_pid" ] && kill "$driver_pid" 2>/dev/null
     [ -n "$supervisor_log_pid" ] && kill "$supervisor_log_pid" 2>/dev/null
     [ -n "$compose_pid" ] && kill "$compose_pid" 2>/dev/null
-    [ -n "$mint_pid" ] && kill "$mint_pid" 2>/dev/null
     [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null
     lane_api_stop # before the wait below: it would wait on the helper
     wait 2>/dev/null
@@ -479,7 +480,7 @@ cleanup() {
         docker rm -f "$ORIGIN_NAME" >/dev/null 2>&1
         docker network rm "$NETWORK" >/dev/null 2>&1
         docker volume rm "$ORIGIN_VOLUME" >/dev/null 2>&1
-        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_GH" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
+        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
     fi
     # Which attempts held a slot past LANE_SLOW_S, and which never ended; a report, never a verdict.
     if [ -f "$work/driver.log" ]; then
@@ -628,7 +629,7 @@ start_driver() { # start_driver <image> [RUNNER_SERVICES] [DRIVER_CONCURRENCY]
         REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" \
         DRIVER_POLL_MS=500 DRIVER_CONCURRENCY="${3:-2}" DRIVER_LEASE_SECONDS=60 \
         DRIVER_HANDOVER_MS="${LANE_HANDOVER_MS:-5000}" DRIVER_REBIND_GRACE_MS="${LANE_REBIND_GRACE_MS:-20000}" \
-        GATE_LISTEN_HOST="$LANE_HOST" \
+        GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
         node driver/dist/index.js >>"$work/driver.log" 2>&1 &
     driver_pid=$!
 }
@@ -662,7 +663,7 @@ disruption_driver() { # disruption_driver [VAR=value ...] — a services-off dri
         RUNNER_SERVICES=0 REPO_CLONE_BASE="$CLONE_BASE" RUNNER_NETWORK="$NETWORK" \
         DRIVER_POLL_MS=500 DRIVER_CONCURRENCY=2 DRIVER_LEASE_SECONDS="$LANE_LEASE_S" \
         DRIVER_REBIND_GRACE_MS="${LANE_REBIND_GRACE_MS:-20000}" "$@" \
-        GATE_LISTEN_HOST="$LANE_HOST" \
+        GATE_LISTEN_HOST="$LANE_HOST" GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
         node driver/dist/index.js >>"$work/driver.log" 2>&1 &
     driver_pid=$!
 }
@@ -1098,6 +1099,28 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
     }
 }
 
+start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready
+    # The platform credentials are unset first: a real key in the invoking shell must never become the lane gateway's.
+    env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN "${SECRET_STORE_ENV[@]}" DATABASE_URL="$DATABASE_URL" PORT="$GATEWAY_PORT" HOST="$LANE_HOST" \
+        ${GATEWAY_EXTRA_ENV[@]+"${GATEWAY_EXTRA_ENV[@]}"} \
+        node server/dist/gateway/index.js >>"$work/gateway.log" 2>&1 &
+    gateway_pid=$!
+
+    local up=""
+    for _ in $(seq 1 40); do
+        [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://$LANE_HOST:$GATEWAY_PORT/readyz")" = '200' ] && {
+            up=1
+            break
+        }
+        sleep 1
+    done
+    [ -n "$up" ] || {
+        echo 'test-jobs: the gateway never came up'
+        tail -20 "$work/gateway.log"
+        exit 1
+    }
+}
+
 # The origin: the bare repository `<owner>/<name>.git` on the origin volume, one commit on main, and
 # a git daemon on the runners' network that serves it and takes pushes (a publish pushes back to it).
 # The daemon is also published to loopback: the offline board runs on the host and reads each plan
@@ -1130,6 +1153,7 @@ esac
 begin_phase board-fixture
 echo "starting the board on $BASE"
 start_open_board
+start_gateway
 
 # --- The board on its own --------------------------------------------------------------------
 
@@ -1191,7 +1215,6 @@ fi
 
 . "$REPO/scripts/lanes/jobs/driver.sh"
 
-. "$REPO/scripts/lanes/jobs/github-credential.sh"
 
 . "$REPO/scripts/lanes/jobs/service-fixture.sh"
 
@@ -1237,6 +1260,7 @@ fi
 
 . "$REPO/scripts/lanes/jobs/mcp.sh"
 . "$REPO/scripts/lanes/jobs/agent-action.sh"
+. "$REPO/scripts/lanes/jobs/claude-gateway.sh"
 
 end_phase
 lane_tree_check "the run leaves the checkout's git status as it found it" "$REPO" "$work/tree.before" "$tree_before_status"
