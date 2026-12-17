@@ -224,7 +224,6 @@ export async function buildApp({
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });
     await registerRunnerCredentialsArea(app, {
-        orgs,
         attemptOfLease,
         pairMatches,
         operationReceipts,

@@ -21,9 +21,8 @@ const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, r
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
- * The runner GitHub credential (docs/connections.md) on a real database: the per-call check's
- * refusals, and the route's recheck after the GitHub exchange — a cancel landing while the mint is
- * blocked withholds the token. The route's offline contract is server/test/routes.github-credential.test.ts.
+ * The attempt checks a runner's calls rest on (docs/connections.md), on a real database: the per-call check's
+ * refusals and whose membership decides, and the gateway token's resolution of an attempt and its thread root.
  */
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
@@ -295,7 +294,9 @@ describe.skipIf(!enabled)('the gateway token and its thread root — on a real a
     it('resolves a follow-up working another repository than its thread root with both repositories', async () => {
         const attempt = await running();
         const root = await craftJob({ sql, org: ORG, author: AUTHOR.id }, { repo: 'acme/elsewhere' });
+        // The gateway resolves the root from two rows: the job's (its repository) and the token's own, written at claim.
         await sql`update job set root_job_id = ${root} where id = ${attempt.id}`;
+        await sql`update gateway_token set root_job_id = ${root} where org_id = ${ORG} and job_id = ${attempt.id}`;
         const resolved = await createAttemptOfGatewayToken({ sql })(attempt.claim.gatewayToken);
         if (!resolved.ok) throw new Error('the attempt did not resolve');
         expect(resolved.jobId).toBe(attempt.id);

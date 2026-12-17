@@ -14,13 +14,7 @@ export async function registerRunnerCredentialsArea(
     app: FastifyInstance,
     deps: Pick<
         AppDeps,
-        | 'orgs'
-        | 'attemptOfLease'
-        | 'pairMatches'
-        | 'operationReceipts'
-        | 'agentTitle'
-        | 'connectionListing'
-        | 'integrations'
+        'attemptOfLease' | 'pairMatches' | 'operationReceipts' | 'agentTitle' | 'connectionListing' | 'integrations'
     >
 ): Promise<void> {
     const { attemptOfLease, pairMatches, operationReceipts, agentTitle, connectionListing, integrations } = deps;
