@@ -154,6 +154,19 @@ gateway:
     serviceAccount:
         create: true
         annotations: {}
+    # The platform model credentials (docs/gateway-model.md): the gateway adds them to a model request on a task's
+    # behalf, so a Claude Code agent runner never holds them. An existing Secret with the four keys below replaces the
+    # one the chart creates; each is read with secretKeyRef, never by value.
+    credentialsExistingSecret: ''
+    credentials:
+        # The gateway's own Secret: the runner never references it.
+        CLAUDE_CODE_OAUTH_TOKEN: ''
+        # The gateway's own Secret: the runner never references it.
+        ANTHROPIC_API_KEY: ''
+        # The gateway's own Secret: the runner never references it.
+        OPENAI_API_KEY: ''
+        # The gateway's own Secret: the runner never references it.
+        OPENROUTER_API_KEY: ''
 
 # The optional public origin: an Ingress fronting the dashboard's ClusterIP service. Off by
 # default, because the port carries the job board and an unauthenticated POST /api/jobs is remote

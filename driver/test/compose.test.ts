@@ -222,6 +222,23 @@ describe('the compose gateway service', () => {
         expect(dashboardBlock).not.toContain('\n    gateway:');
         expect(driverBlock).not.toContain('\n    gateway:');
     });
+
+    it('feeds the platform model credentials to the gateway, not the driver', () => {
+        const gateway = service('gateway').environment ?? {};
+        for (const name of [
+            'ANTHROPIC_API_KEY',
+            'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
+            'DEPLOYMENT_MODE',
+            'CLOUD_SUBSCRIPTION_ORG_IDS',
+        ]) {
+            expect(gateway[name], name).toBe('$' + `{${name}:-}`);
+        }
+        // A Claude Code agent claim carries no model credential name; the driver keeps the names only
+        // for the reviewer and OpenCode until their own switch-overs.
+        expect(service('driver').environment?.ANTHROPIC_API_KEY).toBe('$' + '{ANTHROPIC_API_KEY:-}');
+    });
 });
 
 describe('the compose gateway service GitHub App settings', () => {

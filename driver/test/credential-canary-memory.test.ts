@@ -219,12 +219,7 @@ describe('the stand-in board, against the shipped helpers', () => {
     interface Runner {
         run: (argv: string[], deps: object) => Promise<number>;
     }
-    interface Broker {
-        connectionCredential: (id: string, deps: object) => Promise<unknown>;
-        defaultDeps: (env: object) => object;
-    }
-
-    it('is answered the way the real Jira and Linear helpers need, up to a provider request that carries the planted token', async () => {
+    it('is answered the way the real Jira and Linear helpers need, up to a gateway request that carries no provider token', async () => {
         for (const provider of ['jira', 'linear']) {
             const board = await canary.startMemoryBoard(provider, canaries);
             const env = {
@@ -232,29 +227,25 @@ describe('the stand-in board, against the shipped helpers', () => {
                 RUNNER_JOB_ID: '00000000-0000-4000-8000-000000000001',
                 RUNNER_LEASE_TOKEN: 'probe-lease',
             };
-            const broker = load(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as Broker;
             const helper = load(join(ROOT, `docker/skills/factory-${provider}/${provider}.cjs`)) as Runner;
-            const dir = fixture();
-            const sent: { url: string; authorization: string }[] = [];
+            const sent: { url: string; headers: Record<string, string> }[] = [];
             const deps = {
                 env,
                 board: load(join(ROOT, 'docker/executor-common/board-call.cjs')),
                 now: Date.now,
-                // The board's routes are real; the provider's API is where the helper stops, with the request recorded.
+                // The board's routes are real; the gateway's request is where the helper stops, with the request recorded.
                 fetch: (input: string | URL, init: { headers: Record<string, string> }) => {
                     const url = String(input);
                     if (url.startsWith(`${board.origin}/api/jobs/`)) return fetch(url, init);
-                    sent.push({ url, authorization: init.headers.authorization as string });
-                    return Promise.reject(new Error('stop at the provider'));
+                    sent.push({ url, headers: init.headers });
+                    return Promise.reject(new Error('stop at the gateway'));
                 },
                 signal: (ms: number) => AbortSignal.timeout(ms),
                 sleep: (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 50))),
                 pair: (load(join(ROOT, 'docker/executor-common/attempt-pair.cjs')) as { currentPair: unknown })
                     .currentPair,
+                gateway: async () => ({ url: board.origin, token: `gwt_${'P'.repeat(43)}` }),
                 ask: () => Promise.resolve({ kind: 'absent' }),
-                credential: (id: string, budget: unknown) =>
-                    broker.connectionCredential(id, { ...broker.defaultDeps(env), dir, budget }),
-                eraseCredential: () => undefined,
                 readFile: () => '',
                 stdout: () => undefined,
                 stderr: () => undefined,
@@ -265,8 +256,10 @@ describe('the stand-in board, against the shipped helpers', () => {
             } finally {
                 board.close();
             }
-            expect(sent[0]?.url.startsWith(board.origin), provider).toBe(true);
-            expect(sent[0]?.authorization, provider).toBe(`Bearer ${canaries[`${provider}-token`]}`);
+            expect(sent[0]?.url.startsWith(`${board.origin}/${provider}/`), provider).toBe(true);
+            expect(sent[0]?.headers['x-factory-gateway-token'], provider).toBe(`gwt_${'P'.repeat(43)}`);
+            expect(sent[0]?.headers.authorization, provider).toBeUndefined();
+            expect(JSON.stringify(sent[0]), provider).not.toContain(canaries[`${provider}-token`]);
         }
     }, 30_000);
 
@@ -276,19 +269,14 @@ describe('the stand-in board, against the shipped helpers', () => {
                 '/usr/local/share/factory-skills/',
                 'docker/skills/'
             );
-            expect(readRepoFile(repoPath), helper.cls).toContain('connectionCredential');
+            expect(readRepoFile(repoPath), helper.cls).toContain('gateway-client.cjs');
         }
     });
 });
 
 describe('the checked-in ratchet', () => {
-    it('lists the Jira and Linear helper-memory exposures of the tool uid, for both executors', () => {
-        expect(RATCHET.filter((line) => line.split(' ')[1] === 'helper-memory')).toEqual([
-            'jira-token helper-memory claude/tool',
-            'jira-token helper-memory opencode/tool',
-            'linear-token helper-memory claude/tool',
-            'linear-token helper-memory opencode/tool',
-        ]);
+    it('lists no Jira or Linear helper-memory exposure', () => {
+        expect(RATCHET.filter((line) => /^(jira|linear)-token /.test(line))).toEqual([]);
     });
 });
 

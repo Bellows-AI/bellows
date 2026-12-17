@@ -91,7 +91,6 @@ const stage = async (image: 'claude' | 'opencode') => {
         write(join(bin, `${helper}.cjs`), IDLE_HELPER);
     }
     write(join(bin, 'ctl-agent.cjs'), SWALLOWING_CTL_AGENT);
-    write(join(entry, 'github-credential.cjs'), 'process.exit(0);\n');
     write(join(entry, 'git-gateway-credential.cjs'), GIT_GATEWAY_FAKE);
     if (image === 'claude') {
         write(join(entry, 'skill-agents.cjs'), readRepoFile('docker/executor-common/skill-agents.cjs'));

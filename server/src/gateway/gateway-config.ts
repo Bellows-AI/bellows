@@ -25,7 +25,12 @@ const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULT_GIT_BASE_URL = 'https://github.com';
 const GITHUB_VARIABLES = ['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'] as const;
 
-export const PLATFORM_MODEL_CREDENTIAL_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] as const;
+export const PLATFORM_MODEL_CREDENTIAL_NAMES = [
+    'ANTHROPIC_API_KEY',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+] as const;
 
 export interface GatewayConfig {
     readonly port: number;

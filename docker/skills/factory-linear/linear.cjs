@@ -2,9 +2,8 @@
 'use strict';
 /*
  * The runner's Linear helper (docs/connections.md): issue, search, comments and add-comment against the
- * task's managed Linear connection. The board lists the connections bound to this task and issues a
- * token through the credential broker; this talks to Linear's GraphQL endpoint directly. No command prints
- * a token, and a token reaches nothing but the Authorization header of a request to the connection's apiBase.
+ * task's managed Linear connection. The board lists the connections bound to this task; every provider request goes
+ * to the credential gateway (docs/gateway-connections.md), which adds the connection's token. This process holds no provider token.
  *
  * Requests and the reading of a GraphQL answer mirror core/src/integrations/linear.ts
  * (server/test/linear-helper-parity.test.ts pins the requests, next pages, scopes and the classifier).
@@ -41,6 +40,13 @@ const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
 const HTTP_SERVER_ERROR = 500;
 const HTTP_REDIRECT = 300;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_UNAVAILABLE = 503;
+/** The closed codes of the gateway's own refusals: a provider's body names none of them. */
+const GATEWAY_CODES = new Set(['UNAUTHENTICATED', 'LEASE_PENDING', 'UNAVAILABLE', 'INTEGRATION_REQUIRED', 'CONNECTION_NOT_AUTHORIZED', 'INSUFFICIENT_SCOPES', 'BAD_PATH', 'OPERATION_REQUIRED']);
+const GATEWAY_STATUSES = new Set([HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_CONFLICT, HTTP_UNAVAILABLE]);
+/** Answered before the provider was called: asking again is safe, a write included. */
+const GATEWAY_RETRY = new Set(['LEASE_PENDING', 'UNAVAILABLE', 'UNAUTHENTICATED']);
 
 const REQUIRED_SCOPES = {
     getIssue: ['read'],
@@ -555,60 +561,90 @@ async function moveReceipt(ctx, receipt, from, to, result) {
 
 // ---- Linear ----
 
-/** The token for `conn`, and the connection that issued it: after a reconnect, the one the board now lists for that workspace. */
-async function credentialFor(ctx, first, required) {
-    let conn = first;
-    let result = await ctx.deps.credential(conn.id, ctx.budget);
-    if (!result.ok && result.reason === 'integration_required' && (await requireConnection(ctx, conn.site)) === 'bound') {
-        conn = await connectionFor(ctx, conn.site, true);
-        result = await ctx.deps.credential(conn.id, ctx.budget);
-    }
-    if (!result.ok) {
-        if (result.reason === 'integration_required') {
-            throw new Stop(EXIT_INTEGRATION_REQUIRED, 'integration_required', 'connection', 'linear: the connection needs the user to connect or reconnect it.');
-        }
-        if (result.reason === 'pending') throw leasePending();
-        throw new Stop(EXIT_FAILED, 'unavailable', result.reason ?? 'credential', 'linear: the board did not issue a credential for this connection.');
-    }
-    // A credential that names no scopes confirms nothing about them: never read it as "lacks the scope".
-    if (!Array.isArray(result.scopes)) {
-        throw new Stop(EXIT_FAILED, 'unavailable', 'malformed', 'linear: the board issued a credential without its scopes; report it.');
-    }
-    const missing = required.filter((scope) => !result.scopes.includes(scope));
-    if (missing.length > 0) {
-        throw new Stop(
-            EXIT_INTEGRATION_REQUIRED,
-            'integration_required',
-            'insufficient_scopes',
-            `linear: the connection lacks ${missing.join(', ')}; ask the user to allow it.`,
-            { missingScopes: missing }
-        );
-    }
-    return { token: result.token, conn };
+/** Where a request goes: the gateway's Linear route for the connection. */
+const gatewayUrlFor = (gatewayUrl, conn) => `${gatewayUrl.replace(/\/+$/, '')}/linear/${conn.id}${PATH_PREFIX}`;
+
+/** The gateway's own code in an answer, or null for a provider's answer. */
+function gatewayCodeOf(res) {
+    const code = res.json?.code;
+    return GATEWAY_STATUSES.has(res.status) && typeof code === 'string' && GATEWAY_CODES.has(code) ? code : null;
 }
 
+/** The gateway pair to present now. No answer is retried inside the deadline, then ends `no_gateway`: never a verdict that none exists. */
+async function gatewayFor(ctx) {
+    let backoff = BACKOFF_MS;
+    for (;;) {
+        const pair = await ctx.deps.gateway();
+        if (pair !== null) return pair;
+        if (!(await pause(ctx, backoff))) break;
+        backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
+    }
+    throw new Stop(EXIT_FAILED, 'unavailable', 'no_gateway', 'linear: this container holds no gateway credential, so the provider cannot be reached; retry the step shortly.');
+}
+
+/** The call's end for a gateway refusal that is a verdict (never a transient one). */
+function refusalStop(code, json) {
+    if (code === 'INSUFFICIENT_SCOPES') {
+        const missing = Array.isArray(json?.missingScopes) && json.missingScopes.every((scope) => typeof scope === 'string') ? json.missingScopes : [];
+        if (missing.length === 0) return new Stop(EXIT_FAILED, 'unavailable', 'malformed', 'linear: the gateway named no missing scope; report it.');
+        return new Stop(EXIT_INTEGRATION_REQUIRED, 'integration_required', 'insufficient_scopes', `linear: the connection lacks ${missing.join(', ')}; ask the user to allow it.`, { missingScopes: missing });
+    }
+    if (code === 'UNAUTHENTICATED') {
+        return new Stop(EXIT_FAILED, 'refused', 'gateway_refused', 'linear: the gateway refused this attempt: its gateway credential is no longer live. Each call reads the current pair: retry once, and if a fresh call is refused the same way, report it.');
+    }
+    if (code === 'CONNECTION_NOT_AUTHORIZED') {
+        return new Stop(EXIT_FAILED, 'unavailable', 'refused', 'linear: the gateway did not authorize this connection for this task.');
+    }
+    return new Stop(EXIT_FAILED, 'unavailable', 'internal', 'linear: the gateway refused the request this helper built; report it.');
+}
+
+/** What a call ends with when the deadline passes while the gateway still answers `code` before the provider is called. */
+const stopAtDeadline = (code) => (code === 'LEASE_PENDING' ? leasePending() : code === 'UNAUTHENTICATED' ? refusalStop(code) : deadline());
+
 /**
- * One GraphQL request. Answers {kind:'ok', json} | {kind:'refused', reason} | {kind:'unauthorized'} |
+ * One GraphQL request, through the gateway. Answers {kind:'ok', json} | {kind:'refused', reason} | {kind:'unauthorized'} |
  * {kind:'ambiguous'} (a write whose answer is not trustworthy) | {kind:'failed'} (a read with `once`).
- * The verdict on a JSON answer is `classify`'s (the core's): authentication erases the cached credential and re-asks
- * once, a rate limit backs off inside the deadline, a named not-found is `not-found`. A read retries 5xx, non-JSON
- * and transport errors inside the deadline; a write never retries them.
+ * The verdict on a JSON answer is `classify`'s (the core's): authentication retries once, a rate limit backs off inside the
+ * deadline, a named not-found is `not-found`. A gateway answer given before Linear was called is retried, a write
+ * included. A read retries 5xx, non-JSON and transport errors inside the deadline; a write never retries them.
+ * `options.track.conn` follows a reconnect; `options.scopeOf` names another operation for the scope check.
  */
 async function linearSend(ctx, conn, op, request, options = {}) {
     const write = op === 'addComment';
+    const track = options.track ?? { conn };
     let reauthed = false;
-    let live = conn;
+    let reconnected = false;
     let backoff = BACKOFF_MS;
     for (;;) {
-        const issued = await credentialFor(ctx, live, REQUIRED_SCOPES[op]);
-        live = issued.conn;
+        const gateway = await gatewayFor(ctx);
         let wait = backoff;
         try {
-            const res = await wire(ctx, live.apiBase, {
+            const res = await wire(ctx, gatewayUrlFor(gateway.url, track.conn), {
                 method: 'POST',
-                headers: { authorization: `Bearer ${issued.token}`, accept: 'application/json', 'content-type': 'application/json' },
+                headers: {
+                    'x-factory-gateway-token': gateway.token,
+                    'x-factory-operation': options.scopeOf ?? op,
+                    accept: 'application/json',
+                    'content-type': 'application/json',
+                },
                 body: JSON.stringify(request.body),
             });
+            const refusal = gatewayCodeOf(res);
+            if (refusal === 'INTEGRATION_REQUIRED') {
+                if (!reconnected && (await requireConnection(ctx, track.conn.site)) === 'bound') {
+                    track.conn = await connectionFor(ctx, track.conn.site, true);
+                    reconnected = true;
+                    continue;
+                }
+                throw new Stop(EXIT_INTEGRATION_REQUIRED, 'integration_required', 'connection', 'linear: the connection needs the user to connect or reconnect it.');
+            }
+            if (refusal !== null && !GATEWAY_RETRY.has(refusal)) throw refusalStop(refusal, res.json);
+            if (refusal !== null) {
+                if (refusal !== 'UNAVAILABLE') ctx.budget.extendForPending();
+                if (!(await pause(ctx, retryAfterMs(res.headers) ?? backoff))) throw stopAtDeadline(refusal);
+                backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
+                continue;
+            }
             const verdict =
                 res.status === HTTP_UNAUTHORIZED
                     ? { outcome: 'unavailable', reason: 'credential-rejected' }
@@ -626,7 +662,6 @@ async function linearSend(ctx, conn, op, request, options = {}) {
                 if (!definite) return notDefinitive;
                 if (reauthed) return { kind: 'unauthorized' };
                 reauthed = true;
-                ctx.deps.eraseCredential(live.id);
                 continue;
             }
             if (res.status >= HTTP_REDIRECT && res.status < 400) {
@@ -793,6 +828,16 @@ async function settle(ctx, conn, receipt, issue, body, resent = false) {
     throw unknown();
 }
 
+/**
+ * Before a write is recorded, asks the gateway whether the grant allows it: a harmless read of the account that names
+ * the write's operation, so a missing scope or a connection that needs the user ends the call before any receipt
+ * exists. Only a Stop from the gateway matters; the provider's own answer to the read decides nothing.
+ * `track.conn` ends as the connection the later requests use.
+ */
+async function probeWrite(ctx, track) {
+    await linearSend(ctx, track.conn, 'viewer', requestFor('viewer', {}), { once: true, scopeOf: 'addComment', track });
+}
+
 async function addComment(ctx, bound, issue, body, explicitKey) {
     try {
         issueRef(issue);
@@ -801,7 +846,9 @@ async function addComment(ctx, bound, issue, body, explicitKey) {
     }
     if (body === '') throw bad('linear: the comment body is empty.');
     if (explicitKey !== undefined && !OPERATION_KEY.test(explicitKey)) throw bad('linear: --key is 1-128 characters of A-Z a-z 0-9 . _ : -.');
-    const { conn } = await credentialFor(ctx, bound, REQUIRED_SCOPES.addComment);
+    const track = { conn: bound };
+    await probeWrite(ctx, track);
+    const { conn } = track;
     const operationKey = explicitKey ?? sha256(`${conn.id}|${issue}|${body}`);
     const receipt = await beginReceipt(ctx, conn, operationKey, sha256(`${issue}|${body}`));
     // A stored success confirms the comment only when its result is the receipt's own id (the comment's id); any other
@@ -916,9 +963,8 @@ async function run(argv, deps) {
     }
 }
 
-/** The real process's dependencies; the broker, the pair helper, the board call and the connection ask are baked at fixed paths in both images. */
+/** The real process's dependencies; the gateway client, the pair helper, the board call and the connection ask are baked at fixed paths in both images. */
 function defaultDeps(env = process.env) {
-    const broker = require('/usr/local/bin/credential-broker.cjs');
     const { currentPair } = require('/usr/local/bin/attempt-pair.cjs');
     return {
         env,
@@ -929,8 +975,7 @@ function defaultDeps(env = process.env) {
         pair: currentPair,
         ask: (provider, remainingMs, target) =>
             require('/usr/local/bin/connection-ask.cjs').askConnection(provider, { deadlineMs: remainingMs, ...(target === undefined ? {} : { target }) }),
-        credential: (id, budget) => broker.connectionCredential(id, { ...broker.defaultDeps(env), budget }),
-        eraseCredential: (id) => broker.erase(broker.defaultDeps(env), broker.connectionKey(id)),
+        gateway: () => require('/usr/local/bin/gateway-client.cjs').currentGateway(env),
         readFile: (path) => fs.readFileSync(path, 'utf8'),
         stdout: (text) => process.stdout.write(text),
         stderr: (text) => process.stderr.write(text),

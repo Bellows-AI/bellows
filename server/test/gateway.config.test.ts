@@ -60,10 +60,16 @@ describe('gateway config', () => {
             CLOUD_SUBSCRIPTION_ORG_IDS: 'org-a, org-b',
             ANTHROPIC_API_KEY: 'k',
             CLAUDE_CODE_OAUTH_TOKEN: '',
+            OPENAI_API_KEY: 'o',
+            OPENROUTER_API_KEY: 'r',
         });
         expect(cloud.deploymentMode).toBe('cloud');
         expect(cloud.cloudSubscriptionOrgIds).toEqual(new Set(['org-a', 'org-b']));
-        expect(cloud.platformCredentials).toEqual({ ANTHROPIC_API_KEY: 'k' });
+        expect(cloud.platformCredentials).toEqual({
+            ANTHROPIC_API_KEY: 'k',
+            OPENAI_API_KEY: 'o',
+            OPENROUTER_API_KEY: 'r',
+        });
         expect(() => resolveGatewayConfig({ DATABASE_URL, DEPLOYMENT_MODE: 'moon' })).toThrow(
             'DEPLOYMENT_MODE must be "self-hosted" or "cloud", got "moon"'
         );

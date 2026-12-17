@@ -713,14 +713,10 @@ describe('the entrypoint git credential', () => {
         CASE_TIMEOUT_MS
     );
 
-    it.each(ENTRYPOINTS)('%s clears the cached token as the run ends', (entrypoint) => {
-        const entry = read(entrypoint);
-        expect(entry).toContain('GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"');
-        // As the tool uid, which owns the cache: through the tool shell.
-        expect(entry).toMatch(
-            /"\$\{SHELL:-\/bin\/sh\}" -c 'node "\$1" clear' clear "\$GITHUB_CREDENTIAL" 2>\/dev\/null \|\| true\nexit "\$STATUS"\n$/
-        );
-        expect(entry).not.toContain('$GITHUB_TOKEN');
+    it.each(ENTRYPOINTS)("%s ends with the agent's exit status and no cache clear", (entrypoint) => {
+        expect(read(entrypoint)).toMatch(/\n\nexit "\$STATUS"\n$|\nexit "\$STATUS"\n$/);
+        expect(read(entrypoint)).not.toContain('node "$1" clear');
+        expect(read(entrypoint)).not.toContain('$GITHUB_TOKEN');
     });
 });
 
