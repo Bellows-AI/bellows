@@ -83,7 +83,6 @@ const exec = (shell: string, args: string[], env: Record<string, string>, stdin 
         child.stdin.end(stdin);
     });
 
-const GITHUB = 'protocol=https\nhost=github.com\n\n';
 const SHELLS = ['/bin/sh', ...(existsSync('/bin/dash') ? ['/bin/dash'] : [])];
 
 describe('the exec harness', () => {
@@ -95,85 +94,6 @@ describe('the exec harness', () => {
 });
 
 describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
-    const credential = (r: ReturnType<typeof rig>, op: string, stdin: string, extra: Record<string, string> = {}) =>
-        exec(
-            shell,
-            [join(r.bin, 'gh'), op],
-            { PATH: '/usr/bin:/bin', FACTORY_GATE_RUN: r.run, FACTORY_GATE_MODE: 'credential', ...extra },
-            stdin
-        );
-
-    it('answers git’s get for github.com with the granted token', async () => {
-        const r = rig();
-        r.supervisor(() => `token ${TOKEN}\n`);
-        const ran = await credential(r, 'get', GITHUB);
-        expect(ran.status).toBe(0);
-        expect(ran.stdout).toBe(`username=x-access-token\npassword=${TOKEN}\n`);
-        expect(r.asked).toHaveLength(1);
-        // The answer is read and gone; the staging file never lingers.
-        expect(readdirSync(join(r.run, 'answers'))).toEqual([]);
-        expect(readdirSync(join(r.run, 'asks')).filter((name) => name.startsWith('.'))).toEqual([]);
-    });
-
-    it('asks nothing for another host, another protocol, or store and erase', async () => {
-        const r = rig();
-        r.supervisor(() => `token ${TOKEN}\n`);
-        for (const [op, stdin] of [
-            ['get', 'protocol=https\nhost=example.com\n\n'],
-            ['get', 'protocol=http\nhost=github.com\n\n'],
-            ['store', GITHUB],
-            ['erase', GITHUB],
-        ] as const) {
-            const ran = await credential(r, op, stdin);
-            expect(ran.status, `${op} ${stdin}`).toBe(0);
-            expect(ran.stdout).toBe('');
-        }
-        expect(r.asked).toEqual([]);
-    });
-
-    it('fails with no output when the ask is refused, naming the reason', async () => {
-        const r = rig();
-        r.supervisor(() => 'none refused\n');
-        const ran = await credential(r, 'get', GITHUB);
-        expect(ran.status).toBe(1);
-        expect(ran.stdout).toBe('');
-        expect(ran.stderr).toContain('refused');
-    });
-
-    it('keeps waiting through a garbled answer for a good one', async () => {
-        const r = rig();
-        let tries = 0;
-        r.supervisor(() => (++tries === 1 ? 'garbage\n' : `token ${TOKEN}\n`));
-        // The first answer is garbled and stays in place; the answer file is replaced by the second ask only.
-        const ran = await credential(r, 'get', GITHUB, { FACTORY_GATE_ASK_SECONDS: '1' });
-        expect(ran.stdout).toBe('');
-        expect(ran.status).not.toBe(0);
-    });
-
-    it('gives up on an ask nobody answers within its wall-clock bound, with nothing on stdout', async () => {
-        const r = rig();
-        r.supervisor(() => null);
-        const ran = await credential(r, 'get', GITHUB, { FACTORY_GATE_ASK_SECONDS: '1' });
-        expect(ran.status).not.toBe(0);
-        expect(ran.stdout).toBe('');
-        expect(ran.stderr).toContain('unanswered');
-        expect(ran.stderr).not.toContain('password');
-        expect(ran.ms).toBeGreaterThanOrEqual(900);
-        expect(ran.ms).toBeLessThan(5_000);
-    });
-
-    it('fails without a mailbox rather than printing an empty password', async () => {
-        const r = rig();
-        const ran = await exec(
-            shell,
-            [join(r.bin, 'gh'), 'get'],
-            { PATH: '/usr/bin:/bin', FACTORY_GATE_MODE: 'credential' },
-            GITHUB
-        );
-        expect(ran.status).toBe(1);
-        expect(ran.stdout).toBe('');
-    });
-
     describe('as the gh shim', () => {
         const shim = (r: ReturnType<typeof rig>, args: string[], extra: Record<string, string> = {}) =>
             exec(shell, [join(r.bin, 'gh'), ...args], {
@@ -211,6 +131,43 @@ describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
             expect(ran.stderr).toContain('refused');
         });
 
+        it('keeps waiting through a garbled answer for a good one, then runs gh with it', async () => {
+            const r = rig();
+            r.supervisor((n) => {
+                setTimeout(() => {
+                    writeFileSync(join(r.run, 'answers', `${n}.tmp`), `token ${TOKEN}\n`);
+                    renameSync(join(r.run, 'answers', `${n}.tmp`), join(r.run, 'answers', n));
+                }, 400);
+                return 'garbage\n';
+            });
+            r.fakeGh('echo "token=[$GH_TOKEN]"');
+            const ran = await shim(r, [], { FACTORY_GATE_ASK_SECONDS: '5' });
+            expect(ran.stdout).toBe(`token=[${TOKEN}]\n`);
+            expect(ran.stderr).toBe('');
+        });
+
+        it('gives up on an ask nobody answers within its wall-clock bound, running gh with no token', async () => {
+            const r = rig();
+            r.supervisor(() => null);
+            r.fakeGh('echo "token=[$GH_TOKEN]"');
+            const ran = await shim(r, [], { FACTORY_GATE_ASK_SECONDS: '1' });
+            expect(ran.stdout).toBe('token=[]\n');
+            expect(ran.stderr.trim().split('\n')).toHaveLength(1);
+            expect(ran.stderr).toContain('unanswered');
+            expect(ran.stderr).not.toContain('ghs_');
+            expect(ran.ms).toBeGreaterThanOrEqual(900);
+            expect(ran.ms).toBeLessThan(5_000);
+        });
+
+        it('consumes the answer and leaves no staging file in the mailbox', async () => {
+            const r = rig();
+            r.supervisor(() => `token ${TOKEN}\n`);
+            r.fakeGh('echo "token=[$GH_TOKEN]"');
+            await shim(r, []);
+            expect(readdirSync(join(r.run, 'answers'))).toEqual([]);
+            expect(readdirSync(join(r.run, 'asks')).filter((name) => name.startsWith('.'))).toEqual([]);
+        });
+
         it('answers 127 when the image has no gh of its own', async () => {
             const r = rig();
             r.supervisor(() => `token ${TOKEN}\n`);
@@ -228,6 +185,11 @@ describe('the gate GitHub helper’s script', () => {
         for (const bashism of ['[[', 'function ', 'local ', "$'", 'source ', '==', '<<<', 'declare ', '${!']) {
             expect(gateGithubScript, bashism).not.toContain(bashism);
         }
+    });
+
+    it('has no git credential mode: git belongs to the gateway', () => {
+        const source = readFileSync(new URL('../src/scripts/gate-github.sh', import.meta.url), 'utf8');
+        for (const word of ['FACTORY_GATE_MODE', 'x-access-token', 'credential']) expect(source, word).not.toContain(word);
     });
 
     it('runs its own tools by absolute path, so the gate command’s PATH can never reach them', () => {

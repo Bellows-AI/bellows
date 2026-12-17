@@ -338,7 +338,6 @@ function startGate(
 const EXPIRED = -1;
 /** The supervisor's per-ask budget in this file; its clock is moved past it, never waited out. */
 const ASK_BUDGET_MS = 300;
-const GITHUB_FILL = "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill";
 
 describe('a gate asks for its GitHub token through its mailbox', () => {
     it('renews every gh call past the token’s expiry', async () => {
@@ -350,19 +349,6 @@ describe('a gate asks for its GitHub token through its mailbox', () => {
         expect(gate.recorded()).toEqual(['ghs_mint_1', 'ghs_mint_2']);
         expect(driver.asks.map((ask) => ask.step)).toEqual(['gate-1', 'gate-1']);
         expect(driver.asks[0]?.authorization).toBe(`Bearer ${CONTROL_TOKEN}`);
-    });
-
-    it('answers git’s credential fill with a fresh token', async () => {
-        const driver = await startDriver({ lifeMs: EXPIRED });
-        const gate = startGate(driver);
-        gate.order('gate-1', `${GITHUB_FILL}; ${GITHUB_FILL}`);
-        const answer = await gate.answerOf('gate-1');
-        expect(answer.exitCode).toBe(0);
-        const passwords = [...answer.stdout.matchAll(/^password=(.*)$/gm)].map((match) => match[1]);
-        // Redacted in the answer, so the order of the fresh tokens is the driver's count of asks.
-        expect(passwords).toEqual(['[redacted]', '[redacted]']);
-        expect(driver.asks).toHaveLength(2);
-        expect(answer.stdout).toContain('username=x-access-token');
     });
 
     it('serves from cache while the token is not near expiry', async () => {
@@ -400,14 +386,5 @@ describe('a gate asks for its GitHub token through its mailbox', () => {
         // The helper was told `none unanswered` by the supervisor (its own wait is 60 s, never reached).
         expect(`${answer.stdout}${answer.stderr}`).toContain('no GitHub token (unanswered)');
         expect(gate.recorded()).toEqual([]);
-    });
-
-    it('answers a non-github host nothing', async () => {
-        const driver = await startDriver({ lifeMs: EXPIRED });
-        const gate = startGate(driver);
-        gate.order('gate-1', "printf 'protocol=https\\nhost=example.com\\n\\n' | git credential fill; exit 0");
-        const answer = await gate.answerOf('gate-1');
-        expect(answer.stdout).not.toContain('password=');
-        expect(driver.asks).toEqual([]);
     });
 });
