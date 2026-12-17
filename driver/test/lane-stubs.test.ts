@@ -22,7 +22,7 @@ const COPY = 'COPY ctl-agent.cjs stub-agent.sh /usr/local/bin/\n';
 const ENTRY = 'ENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh",';
 const STAGE =
     'cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \\\n' +
-    '    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"';
+    '    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"';
 const BASE = read('scripts/stub-runner.Dockerfile');
 
 /** The one printf line that writes `target`. */
@@ -51,6 +51,11 @@ describe('the lane stub executor images', () => {
             expect(BASE, needle).toContain(needle);
         }
         expect(BASE.trimEnd().endsWith('USER node')).toBe(true);
+    });
+
+    it('stages the lane origin script into the stub image build context', () => {
+        expect(BASE).toContain('COPY lane-git-origin.mjs /usr/local/bin/lane-git-origin.mjs\n');
+        expect(BASE).toContain('test -x "$(git --exec-path)/git-http-backend"');
     });
 
     it('test-jobs: every executor stub builds on that base and starts through factory-launch and stub-agent.sh', () => {

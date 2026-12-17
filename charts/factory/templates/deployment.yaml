@@ -190,10 +190,10 @@ spec:
                                 key: commerce-token
                                 optional: true
                       {{- include "factory.integrationsEnv" . | nindent 22 }}
-                      {{- if and .Values.dashboard.offline .Values.driver.repoCloneBase }}
+                      {{- if and .Values.dashboard.offline .Values.dashboard.repoCloneBase }}
                       # The offline entry reads each repo's .bellows.yaml from this origin.
                       - name: REPO_CLONE_BASE
-                        value: {{ .Values.driver.repoCloneBase | quote }}
+                        value: {{ .Values.dashboard.repoCloneBase | quote }}
                       {{- end }}
                       - name: TELEMETRY_SOURCE
                         value: {{ .Values.telemetry.source | quote }}
