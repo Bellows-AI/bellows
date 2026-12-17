@@ -9,7 +9,6 @@ import { GateRecordRefused, recordGateRun, type GateEnd, type GateLedger } from 
 import type { GateRunNote } from '../timeout-note.js';
 import type { ToolSpec } from '../tools.js';
 import type { ConnectionRelay } from '../connection-control.js';
-import type { GateTokenRelay } from '../gate-token-control.js';
 import type { InputDelivery } from '../input-control.js';
 import { attachersOf, createControlChannel, type FinishRelay } from '../control-channel.js';
 import { gateRunAttacher } from '../tool-control.js';
@@ -125,8 +124,6 @@ export interface GateServer {
     attachInputs(token: string, name: string, delivery: InputDelivery): void;
     /** Gives an open control token the relay of its agent's connection ask. */
     attachConnection(token: string, connection: ConnectionRelay): void;
-    /** Gives an open control token the relay of its supervisor's gate token ask (`POST /gate-token`). */
-    attachGateToken(token: string, gateToken: GateTokenRelay): void;
     /**
      * Opens `POST /tools/call` on an open control token for its agent: the ad-hoc run of the registered `gateToken`, with
      * the admission, quiesce, filter and cancellation rules of any ad-hoc run. Null for a job that declares no gates, which

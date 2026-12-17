@@ -20,7 +20,6 @@ import type { FinishPassWrite, GateRunRecord, GateRunWrite, RecordedPass } from 
 import type { PrOperationWrite } from '../../src/board/board-pr-operations.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../../src/board/board-phase-checkpoints.js';
 import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
-import type { GateTokenRelay } from '../../src/gate-token-control.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
 import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
@@ -907,10 +906,6 @@ export function stubGateStack(
             attachConnection: (token: string, connection: ConnectionRelay) => {
                 const control = stack.controls.get(token);
                 if (control) control.connecting.relay = connection;
-            },
-            attachGateToken: (token: string, gateToken: GateTokenRelay) => {
-                const control = stack.controls.get(token);
-                if (control) control.gateToken.relay = gateToken;
             },
             attachGateRun: () => {},
             attachTools: () => {},
