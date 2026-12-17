@@ -21,7 +21,7 @@ esac
 # wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.
 case "$*" in
 *factory-stub-opencode-gateway*)
-    node /usr/local/bin/model-relay.cjs &
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
     relay_pid=$!
     echo "relay up in ${HOSTNAME:-stub}"
     node /usr/local/bin/lane-opencode-call.cjs || {

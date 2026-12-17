@@ -462,6 +462,13 @@ describe('the kind recovery stub barrier', () => {
         );
     });
 
+    it('the stub starts the model relay with the supervisor socket a control proxy would give it', () => {
+        // The stub image runs no control-proxy, so the relay falls back to a socket nothing creates and answers 503.
+        expect(read('scripts/k8s-stub.sh')).toMatch(
+            /FACTORY_CONTROL_SOCKET="\$FACTORY_CTL_OUT\/control\.sock" node \/usr\/local\/bin\/model-relay\.cjs &/
+        );
+    });
+
     // Issue #829: an agent that only leaves its ready file, so a lane counts its runs without holding it.
     it('passes straight through, leaving its ready file', async () => {
         const box = sandbox();
