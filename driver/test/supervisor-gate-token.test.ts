@@ -535,3 +535,70 @@ describe('a step and a gate reach git through the gateway', () => {
         expect(answer.stdout.split('\n')).toEqual(['the gate', 'https://github.com/', '3', '']);
     });
 });
+
+describe('a github step gets the gateway pair for gh', () => {
+    const GATEWAY_TOKEN = `gwt_${'D'.repeat(43)}`;
+    const GATEWAY_ENV = {
+        SUPERVISOR_GATEWAY_URL: 'http://gateway.test:8081/',
+        SUPERVISOR_GATEWAY_TOKEN: GATEWAY_TOKEN,
+    };
+    const PRINT_PAIR = `printf '%s|%s\\n' "\${FACTORY_GH_GATEWAY_URL:-}" "\${FACTORY_GH_GATEWAY_TOKEN:-}"`;
+
+    it('gives a github step the gateway pair for gh', async () => {
+        const driver = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(driver, GATEWAY_ENV);
+        const command = `printf '%s\\n' "$FACTORY_GH_GATEWAY_URL"; if [ "$FACTORY_GH_GATEWAY_TOKEN" = "${GATEWAY_TOKEN}" ]; then echo same; else echo different; fi`;
+        driver.queue.push({
+            id: 'step-1',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', command],
+            cwd: tmpdir(),
+            env: { FACTORY_GH_GATEWAY_TOKEN: 'member' },
+            timeoutMs: 20_000,
+            github: true,
+        });
+        const lines = (await gate.answerOf('step-1')).stdout.split('\n').filter(Boolean);
+        expect(lines, 'FACTORY_GH_GATEWAY_URL').toEqual(['http://gateway.test:8081', 'same']);
+    });
+
+    it('gives no gh pair to a plain step, a tokenless step or a supervisor with none', async () => {
+        const paired = await startDriver({ lifeMs: EXPIRED });
+        const gate = startGate(paired, GATEWAY_ENV);
+        paired.queue.push({
+            id: 'plain',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', PRINT_PAIR],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+        });
+        expect((await gate.answerOf('plain')).stdout).toBe('|\n');
+        paired.queue.push({
+            id: 'tokenless',
+            invocation: 'i-1',
+            kind: 'gate',
+            argv: [PRINT_PAIR],
+            cwd: WORKTREE,
+            env: {},
+            timeoutMs: 20_000,
+            tokenless: true,
+            github: true,
+        });
+        expect((await gate.answerOf('tokenless')).stdout).toBe('|\n');
+        const bareDriver = await startDriver({ lifeMs: EXPIRED });
+        const bare = startGate(bareDriver);
+        bareDriver.queue.push({
+            id: 'bare',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', PRINT_PAIR],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+            github: true,
+        });
+        expect((await bare.answerOf('bare')).stdout).toBe('|\n');
+    });
+});

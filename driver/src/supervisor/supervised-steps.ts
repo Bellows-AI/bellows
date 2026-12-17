@@ -192,6 +192,7 @@ export const stepRequest = (
         timeoutMs: number;
         parallel?: true;
         tokenless?: true;
+        github?: true;
     }
 ): StepRequest => ({
     id: `${kind}-${attemptKey(job)}-${parts.id}`,
@@ -204,6 +205,7 @@ export const stepRequest = (
     timeoutMs: parts.timeoutMs,
     ...(parts.parallel ? { parallel: true as const } : {}),
     ...(parts.tokenless ? { tokenless: true as const } : {}),
+    ...(parts.github ? { github: true as const } : {}),
 });
 
 /**
@@ -244,6 +246,7 @@ export function supervisedStepRunner(
                     ...(publish.envLiterals ?? {}),
                 },
                 timeoutMs: PUBLISH_STEP_TIMEOUT_MS,
+                ...(options.kind === 'publish' ? { github: true as const } : {}),
             }),
             options.signal
         );
@@ -375,6 +378,7 @@ async function submitHelper(
                     HELPER_INPUT: helperInputValue(plan),
                 },
                 timeoutMs: HELPER_TIMEOUT_MS,
+                ...(plan.githubWriting ? { github: true as const } : {}),
             }),
             signal
         );

@@ -368,6 +368,27 @@ describe('the sync and the helpers over the supervisor', () => {
         expect(writing.submitted[0]!.cwd).toBe(WORKTREE);
     });
 
+    it('marks the publish step and a github-writing helper as github steps, and nothing else', async () => {
+        const s = sink();
+        await supervisedStepRunner(s.host, job, { kind: 'publish' })(publishStep());
+        await supervisedStepRunner(s.host, job, { kind: 'probe' })(publishStep({ env: false, inRepo: false }));
+        expect(s.submitted[0]!.github).toBe(true);
+        expect(s.submitted[1]).not.toHaveProperty('github');
+
+        const helper = async (githubWriting: boolean) => {
+            const h = sink(() => ok('{}'));
+            await runHelperStep(h.host, job, {
+                phase: 'pre',
+                helperId: 'merge-conflict-probe',
+                input: {},
+                githubWriting,
+            } as never);
+            return h.submitted[0]!;
+        };
+        expect((await helper(true)).github).toBe(true);
+        expect(await helper(false)).not.toHaveProperty('github');
+    });
+
     it('answers an unknown helper before anything is submitted', async () => {
         const s = sink();
         expect(await runHelperStep(s.host, job, { phase: 'pre', helperId: 'rm-rf', input: {} } as never)).toMatchObject(

@@ -131,6 +131,10 @@ it('reserves BASE_BRANCH from member env, so no member value can move a task’s
     expect(RESERVED_ENV_NAMES).toEqual(expect.arrayContaining(['BASE_BRANCH', 'BELLOWS_BASE_BRANCH']));
 });
 
+it('reserves the gateway pair names a github step is handed', () => {
+    expect(RESERVED_ENV_NAMES).toEqual(expect.arrayContaining(['FACTORY_GH_GATEWAY_URL', 'FACTORY_GH_GATEWAY_TOKEN']));
+});
+
 /*
  * The credential canary's in-process proof (scripts/credential-canary.mjs): the ratchet's `env` lines equal the exposures
  * the driver's own container builders produce, on docker and on kubernetes. It lives here, beside the other tests that

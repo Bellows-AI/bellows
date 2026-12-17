@@ -103,7 +103,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ body?: any, bytes?: Uint8Array, holdMs?: number, abort?: AbortSignal | null, onContact?: (() => void) | null }} CallOptions */
 /** @typedef {'gate' | 'review'} LaneKind */
 /** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'helper' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
-/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true }} SpawnSpec */
+/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true, github?: true }} SpawnSpec */
 /** @typedef {SpawnSpec & { id: string, invocation: string, kind: StepKind }} Step */
 /** @typedef {Step & { kind: LaneKind }} GateStep */
 /** @typedef {{ sections: Record<string, unknown>, resources: string }} GateReportFiles */
@@ -931,13 +931,28 @@ function gatewayGitEnv(run, env) {
 }
 
 /**
+ * The pair `gh` forwards with in a github step: the followed binding's gateway URL (no trailing slash) and token,
+ * read now and never kept. Nothing when the step is not a github step or the binding holds no pair.
+ * @param {Run} run
+ * @param {SpawnSpec} step
+ * @returns {Record<string, string>}
+ */
+function gatewayGhEnv(run, step) {
+    const { gatewayToken, gatewayUrl } = run.binding ?? {};
+    if (!step.github || !gatewayToken || !gatewayUrl) return {};
+    run.gatewayServed ??= new Set();
+    run.gatewayServed.add(gatewayToken);
+    return { FACTORY_GH_GATEWAY_URL: gatewayUrl.replace(/\/+$/, ''), FACTORY_GH_GATEWAY_TOKEN: gatewayToken };
+}
+
+/**
  * A step's environment: the image's, the step's own, and the hardened git first on PATH.
  * @param {Run} run
  * @param {SpawnSpec} step
  */
 function stepEnv(run, step) {
     const own = { ...run.settings.childEnv, ...step.env, ...controlFeed(run, step) };
-    const env = step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own) };
+    const env = step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own), ...gatewayGhEnv(run, step) };
     const shim = gitShimOf(run.settings);
     if (!shim) return env;
     return {

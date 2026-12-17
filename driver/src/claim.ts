@@ -215,6 +215,8 @@ export const RESERVED_ENV_NAMES = [
     SUPERVISOR_ENV.controlToken,
     SUPERVISOR_ENV.agentToken,
     SUPERVISOR_ENV.exportToken,
+    'FACTORY_GH_GATEWAY_URL',
+    'FACTORY_GH_GATEWAY_TOKEN',
     SUPERVISOR_ENV.gatewayToken,
     SUPERVISOR_ENV.gatewayUrl,
     'CRED_HELPER',
