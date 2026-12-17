@@ -37,10 +37,10 @@ while [ "$#" -gt 0 ]; do
         phase_requested=1
         shift
         PHASE="${1:-}"
-        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
+        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway] | --netpol]'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
         exit 0
@@ -3446,10 +3446,10 @@ start_port_forward() { # start_port_forward [target] -> the dashboard Service (o
     pf_pid=$!
 }
 
-queue_job() { # queue_job <command> -> the new job's id, empty when the board refused it or answered without a string id
+queue_job() { # queue_job <command> [executor] -> the new job's id, empty when the board refused it or answered without a string id
     local id
     id="$(ACC_AUTH="${FACTORY_TOKEN:+Bearer $FACTORY_TOKEN}" node "$REPO/scripts/acceptance-job.mjs" POST "$BASE/api/jobs" id \
-        "$(node -e 'process.stdout.write(JSON.stringify({ command: process.argv[1], executor: "claude", repo: process.argv[2] }))' "$1" "$SMOKE_REPO")")"
+        "$(node -e 'process.stdout.write(JSON.stringify({ command: process.argv[1], executor: process.argv[3], repo: process.argv[2] }))' "$1" "$SMOKE_REPO" "${2:-claude}")")"
     case "$id" in unread:* | refused:*) ;; *) printf '%s' "$id" ;; esac
 }
 
@@ -3605,6 +3605,8 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 . "$REPO/scripts/lanes/k8s/credential-canary.sh"
 
 . "$REPO/scripts/lanes/k8s/claude-gateway.sh"
+
+. "$REPO/scripts/lanes/k8s/opencode-gateway.sh"
 
 kill "$pf_pid" 2>/dev/null
 wait "$pf_pid" 2>/dev/null
