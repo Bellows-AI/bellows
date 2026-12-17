@@ -30,6 +30,7 @@ compose -p "$COMPOSE_PROJECT" run --rm --use-aliases --name "$COMPOSE_DRIVER" --
     -e CLAUDE_EXECUTOR_IMAGE="$IMAGE_OK" \
     -e OPENCODE_EXECUTOR_IMAGE="$IMAGE_OK" \
     -e REPO_CLONE_BASE="$CLONE_BASE" \
+    -e GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT" \
     -e RUNNER_NETWORK="${COMPOSE_PROJECT}_default" \
     -e RUNNER_SERVICES=0 \
     -e DRIVER_CREDENTIAL= \

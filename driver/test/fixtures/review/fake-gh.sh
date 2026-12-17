@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # A stub `gh` for the review helper suites: records every argv (the spawn-shape pins), runs only
-# with a credential env present (the same net the scripts cast), answers bounded canned payloads
+# with the gateway pair present (the same net the scripts cast), answers bounded canned payloads
 # from the per-key files in $GH_RESP_DIR (prebuilt by review-script-support.ts from the fixture
 # JSON, so this stub never parses JSON), and, when $GH_HTTP_STATUS is set, fails the way `gh`
 # fails a non-2xx call: `gh: HTTP <code>: ...` on stderr, exit 1, which is exactly the text the
@@ -19,7 +19,7 @@ if [ -n "$GH_ARGV_LOG" ]; then
     } >>"$GH_ARGV_LOG"
 fi
 
-if [ -z "$GH_TOKEN" ] && [ -z "$GITHUB_TOKEN" ]; then
+if [ -z "$FACTORY_GH_GATEWAY_TOKEN" ]; then
     echo 'gh: no credential env' >&2
     exit 3
 fi

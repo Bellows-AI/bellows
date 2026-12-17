@@ -6,7 +6,7 @@ import { runTimeoutMs } from '../src/claim.js';
 import { dockerArgs } from '../src/docker/docker.js';
 import { supervisorCreateArgs } from '../src/docker/docker-group.js';
 import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
-import { CREDENTIAL_HELPER, worktreeBranch, type PublishStep } from '../src/publish/publish.js';
+import { worktreeBranch, type PublishStep } from '../src/publish/publish.js';
 import { pushWithLease } from '../src/publish/publish-stale.js';
 import { TASK_MOUNT, TASK_VOLUME, taskVolumeName } from '../src/task-volume.js';
 import { createStepBroker, StepChannelClosed, StepTimedOut, type StepSink } from '../src/step-control.js';
@@ -244,7 +244,6 @@ describe('the publish steps over the supervisor', () => {
         try {
             await pushWithLease(run, publishStep({ op: 'fix/10@e', args: ['push'] }), {
                 branch: 'fix/10',
-                credentialHelper: 'helper',
                 sha: 'a'.repeat(40),
             });
         } finally {
@@ -291,32 +290,22 @@ describe('the publish steps over the supervisor', () => {
 });
 
 describe('the sync and the helpers over the supervisor', () => {
-    it('syncs a starting claim with clone credentials, the credential helper code, the checkout and the remote', async () => {
+    it('syncs a starting claim with the checkout and the remote and no GitHub credential', async () => {
         const s = sink(() => ok('{"ok":true,"reason":null,"fingerprint":"fp"}\n'));
-        const result = await runSyncStep(s.host, job, MINTED_TOKEN);
+        const result = await runSyncStep(s.host, job);
 
         expect(result).toEqual({ ok: true, reason: null, fingerprint: 'fp' });
         const [sync] = s.submitted;
         expect(sync).toMatchObject({ kind: 'sync', timeoutMs: 600_000 });
         expect(sync!.env).toMatchObject({
-            GITHUB_TOKEN: MINTED_TOKEN,
+            MEMBER_VAR: 'member',
             CHECKOUT: WORKTREE,
             REMOTE: `${config.cloneBase}/Bellows-AI/bellows.git`,
             BRANCH: worktreeBranch(job),
-            CRED_HELPER: CREDENTIAL_HELPER,
         });
-        expect(sync!.env.RESTORE).toBeUndefined();
-    });
-
-    it('clones plain, with neither token nor helper, when the board issued no token', async () => {
-        // A public repository's fetch must stay unauthenticated, which a helper answering an empty
-        // password would break; the claim's own GitHub value is a reserved name and never forwarded.
-        const s = sink(() => ok('{"ok":true,"reason":null}\n'));
-        await runSyncStep(s.host, job);
-        const env = s.submitted[0]!.env;
-        expect(env.GITHUB_TOKEN).toBeUndefined();
-        expect(env.CRED_HELPER).toBeUndefined();
-        expect(env.MEMBER_VAR).toBe('member');
+        for (const name of ['GITHUB_TOKEN', 'GH_TOKEN', 'CRED_HELPER', 'RESTORE']) {
+            expect(sync!.env, name).not.toHaveProperty(name);
+        }
     });
 
     it('restores a continued session with no credential at all: nothing that touches the remote', async () => {
@@ -377,6 +366,27 @@ describe('the sync and the helpers over the supervisor', () => {
         );
         expect(writing.submitted[0]!.env.GITHUB_TOKEN).toBe(MINTED_TOKEN);
         expect(writing.submitted[0]!.cwd).toBe(WORKTREE);
+    });
+
+    it('marks the publish step and a github-writing helper as github steps, and nothing else', async () => {
+        const s = sink();
+        await supervisedStepRunner(s.host, job, { kind: 'publish' })(publishStep());
+        await supervisedStepRunner(s.host, job, { kind: 'probe' })(publishStep({ env: false, inRepo: false }));
+        expect(s.submitted[0]!.github).toBe(true);
+        expect(s.submitted[1]).not.toHaveProperty('github');
+
+        const helper = async (githubWriting: boolean) => {
+            const h = sink(() => ok('{}'));
+            await runHelperStep(h.host, job, {
+                phase: 'pre',
+                helperId: 'merge-conflict-probe',
+                input: {},
+                githubWriting,
+            } as never);
+            return h.submitted[0]!;
+        };
+        expect((await helper(true)).github).toBe(true);
+        expect(await helper(false)).not.toHaveProperty('github');
     });
 
     it('answers an unknown helper before anything is submitted', async () => {

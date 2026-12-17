@@ -25,6 +25,10 @@ const { currentGateway } = require('./gateway-client.cjs');
 const LOOPBACK = '127.0.0.1';
 const PLACEHOLDER_TOKEN = 'gateway';
 const GATEWAY_TOKEN_HEADER = 'x-factory-gateway-token';
+const GH_GATEWAY_URL_ENV = 'FACTORY_GH_GATEWAY_URL';
+const GH_GATEWAY_TOKEN_ENV = 'FACTORY_GH_GATEWAY_TOKEN';
+const STEP_URL_SHAPE = /^https?:\/\/\S+$/;
+const STEP_TOKEN_SHAPE = /^gwt_[A-Za-z0-9_-]{43}$/;
 const REST_PREFIX = '/api/v3/';
 const GRAPHQL_PATH = '/api/graphql';
 const OPENSSL_TIMEOUT_MS = 10_000;
@@ -66,6 +70,28 @@ function reply(res, status, message) {
     res.end(body);
 }
 
+/** The environment without the step's pair names: gh never sees them. */
+function withoutStepPair(env) {
+    const rest = { ...env };
+    delete rest[GH_GATEWAY_URL_ENV];
+    delete rest[GH_GATEWAY_TOKEN_ENV];
+    return rest;
+}
+
+/** The pair a supervised step was handed in its environment, or null: a malformed value is no pair. */
+function stepPair(env) {
+    const url = env[GH_GATEWAY_URL_ENV];
+    const token = env[GH_GATEWAY_TOKEN_ENV];
+    const valid =
+        typeof url === 'string' && typeof token === 'string' && STEP_URL_SHAPE.test(url) && STEP_TOKEN_SHAPE.test(token);
+    return valid ? { url, token } : null;
+}
+
+/** The pair to forward with: the supervisor's relayed one (an agent's container), else the step's own. */
+async function pairOf(env, options) {
+    return (await currentGateway(env, options)) ?? stepPair(env);
+}
+
 /** One gateway pair read, one forwarded call. */
 async function forward(req, res, env, options) {
     const requested = (req.url ?? '').split('?')[0];
@@ -73,7 +99,7 @@ async function forward(req, res, env, options) {
         req.resume();
         return reply(res, HTTP_NOT_FOUND, UNSERVED);
     }
-    const pair = await currentGateway(env, options);
+    const pair = await pairOf(env, options);
     if (pair === null) {
         req.resume();
         return reply(res, HTTP_UNAVAILABLE, GATEWAY_DOWN);
@@ -138,9 +164,9 @@ async function main(argv, env = process.env, options = {}) {
         process.stderr.write('usage: gh-relay.cjs <real gh> [gh arguments...]\n');
         return EXIT_USAGE;
     }
-    if ((await currentGateway(env, options)) === null) {
+    if ((await pairOf(env, options)) === null) {
         process.stderr.write(`${NO_GATEWAY}\n`);
-        return run(realGh, ghArgs, env);
+        return run(realGh, ghArgs, withoutStepPair(env));
     }
     let dir = null;
     let server = null;
@@ -164,7 +190,7 @@ async function main(argv, env = process.env, options = {}) {
         const host = `${LOOPBACK}:${server.address().port}`;
         const repo = env.GH_REPO ? null : await originRepo();
         const childEnv = {
-            ...env,
+            ...withoutStepPair(env),
             GH_HOST: host,
             GH_ENTERPRISE_TOKEN: PLACEHOLDER_TOKEN,
             SSL_CERT_FILE: certFile,

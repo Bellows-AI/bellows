@@ -82,11 +82,8 @@ describe('a stand-down after the gates (issue #427)', () => {
     it('G2 a stop landing during the publish token ask publishes nothing and parks the run', async () => {
         const board = stubBoard([{ ...job(1), repo: 'Bellows-AI/bellows' }]);
         const fire = armHeartbeat(board.board, 'stop');
-        let asks = 0;
         board.board.githubCredential = async () => {
-            // The first ask is the sync's; the stop lands during the publish's.
-            asks += 1;
-            if (asks < 2) return null;
+            // The sync asks nothing: the first ask is the publish's, and the stop lands during it.
             fire();
             await ticks();
             return null;
@@ -215,9 +212,9 @@ describe('a stand-down after the gates (issue #427)', () => {
         const fire = armHeartbeat(board.board, 'stop');
         let asks = 0;
         board.board.githubCredential = async () => {
-            // Ask 1 is the sync's, 2 the first publish's, 3 the retry's: the stop lands during it.
+            // Ask 1 is the first publish's, 2 the retry's: the stop lands during it.
             asks += 1;
-            if (asks === 3) {
+            if (asks === 2) {
                 fire();
                 await ticks();
             }

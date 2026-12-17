@@ -221,7 +221,6 @@ cleanup() {
         # still mounts is held under pvc-protection, so they follow the Jobs above.
         kubectl delete pod "$RELEASE-origin" fs-seed fs-probe -n "$NAMESPACE" --ignore-not-found --wait=false >/dev/null 2>&1
         kubectl delete service "$RELEASE-origin" -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
-        kubectl delete networkpolicy "$RELEASE-origin-egress" -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
         kubectl delete pvc -l "factory.task-root,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" --ignore-not-found --wait=false >/dev/null 2>&1
     fi
     # The dind class's RuntimeClass: cluster-scoped, so the uninstall above never reaches it.
@@ -522,15 +521,22 @@ expect_not_contains 'the driver role is never a ClusterRole without a docker cla
 expect_not_contains 'the dashboard mounts no workspaces claim' "$(cat "$work/rendered.yaml")" \
     "claimName: $STATE_RELEASE-workspaces"
 expect_not_contains 'the dashboard is told no workspace root' "$(cat "$work/rendered.yaml")" 'name: ORG_WORKSPACE_ROOT'
-# The offline dashboard reads plans from the origin the driver clones from; the GitHub-backed one reads
-# them through the API and is told no base.
-base_sets=(--set driver.repoCloneBase=git://origin:9418)
-offline_bases="$(render "${base_sets[@]}" | grep -c 'name: REPO_CLONE_BASE')"
-[ "$offline_bases" = 2 ] && ok 'the offline dashboard is told the plan origin' ||
-    bad 'the offline dashboard is told the plan origin' "REPO_CLONE_BASE rendered $offline_bases times, want 2"
-github_bases="$(render "${base_sets[@]}" --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem | grep -c 'name: REPO_CLONE_BASE')"
-[ "$github_bases" = 1 ] && ok 'the GitHub-backed dashboard is told no plan origin' ||
-    bad 'the GitHub-backed dashboard is told no plan origin' "REPO_CLONE_BASE rendered $github_bases times, want 1"
+# The lane origin reaches the right workloads: the gateway forwards git and the token mint to it, the offline
+# dashboard reads plans from it (dashboard.repoCloneBase), the driver keeps its own clone base.
+origin_sets=(--set gateway.gitBaseUrl=http://origin:8080 --set gateway.githubApiUrl=http://origin:8080
+    --set dashboard.repoCloneBase=http://origin:8080 --set driver.repoCloneBase=https://github.com)
+origin_render="$(render "${origin_sets[@]}")"
+origin_git="$(printf '%s\n' "$origin_render" | grep -c 'name: GATEWAY_GIT_BASE_URL')"
+origin_api="$(printf '%s\n' "$origin_render" | grep -c 'name: GITHUB_API_URL')"
+origin_bases="$(printf '%s\n' "$origin_render" | grep -c 'name: REPO_CLONE_BASE')"
+origin_driver="$(printf '%s\n' "$origin_render" | grep -A1 'name: REPO_CLONE_BASE' | grep -c 'value: "https://github.com"')"
+github_bases="$(render --set dashboard.repoCloneBase=http://origin:8080 --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem | grep -c 'name: REPO_CLONE_BASE')"
+plain_render="$(render)"
+plain_hits="$(printf '%s\n' "$plain_render" | grep -c 'name: GATEWAY_GIT_BASE_URL\|name: GITHUB_API_URL\|name: REPO_CLONE_BASE')"
+[ "$origin_git" = 1 ] && [ "$origin_api" = 1 ] && [ "$origin_bases" = 2 ] && [ "$origin_driver" = 1 ] &&
+    [ "$github_bases" = 0 ] && [ "$plain_hits" = 0 ] && ok 'the gateway and the offline dashboard are told the lane origin' ||
+    bad 'the gateway and the offline dashboard are told the lane origin' \
+        "GATEWAY_GIT_BASE_URL $origin_git (1), GITHUB_API_URL $origin_api (1), REPO_CLONE_BASE $origin_bases (2), driver https://github.com $origin_driver (1), GitHub-backed dashboard $github_bases (0), unset values $plain_hits (0)"
 github_render="$(render --set dashboard.offline=false --set github.appId=1 --set github.appPrivateKey=pem)"
 github_ids="$(printf '%s\n' "$github_render" | grep -c 'name: GITHUB_APP_ID')"
 github_keys="$(printf '%s\n' "$github_render" | grep -c 'key: github-app-private-key')"
@@ -2468,7 +2474,7 @@ begin_phase images
 # points: the task supervisor's agent contract (driver/test/lane-stubs.test.ts), which the real
 # entrypoints honor.
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
-    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"
+    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"
 cp docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
 cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/fake-model-endpoint.mjs "$work/"
 cp docker/executor-common/model-relay.cjs scripts/lane-opencode-call.cjs "$work/"
@@ -2676,6 +2682,8 @@ RC
     exit 1
 }
 runtimeclass_created=1
+# The lane holds no GitHub App: a generated key and the origin's stand-in mint take its place.
+lane_app_key="$(openssl genrsa 2048 2>/dev/null | base64 | tr -d '\n')"
 helm install "$RELEASE" charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" ${REPLICA_SETS[@]+"${REPLICA_SETS[@]}"} \
     --set "dashboard.image.repository=$DASH_REPO" --set-string "dashboard.image.tag=$RELEASE" \
     --set "driver.image.repository=$DRIVER_REPO" --set-string "driver.image.tag=$RELEASE" \
@@ -2684,7 +2692,9 @@ helm install "$RELEASE" charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" ${RE
     --set "collector.image.repository=$LANE_REGISTRY/${COLLECTOR_IMAGE%:*}" \
     --set "database.waitImage=$POSTGRES_REF" \
     --set driver.reapIntervalMs=3000 --set driver.reapGraceMs=1000 \
-    --set "driver.repoCloneBase=git://$RELEASE-origin:9418" \
+    --set "dashboard.repoCloneBase=http://$RELEASE-origin:8080" \
+    --set "gateway.gitBaseUrl=http://$RELEASE-origin:8080" --set "gateway.githubApiUrl=http://$RELEASE-origin:8080" \
+    --set github.appId=4242 --set-string "github.appPrivateKey=$lane_app_key" \
     --set-string driver.leaseSeconds="$LANE_LEASE_S" --set driver.terminationGracePeriodSeconds=70 \
     --set-string driver.handoverMs=10000 \
     --set-string driver.orphanMinMs="$((LANE_ORPHAN_S * 1000))" --set-string driver.stepWaitMs="$LANE_STEP_WAIT_MS" \
@@ -2900,9 +2910,10 @@ export FACTORY_TOKEN
 # The tracked repo: POST /api/jobs refuses a create whose repo the board does not track, and the
 # offline board's tracked list is its session_branch rows. With no GitHub the fixture is one such
 # row — and, for the runner's own clone, an origin served inside the
-# cluster: a git daemon pod and Service named for REPO_CLONE_BASE (`driver.repoCloneBase` above)
-# whose `<owner>/<name>.git` is a bare repository with one commit, so every task clones and
-# publishes with no network. scripts/test-jobs.sh serves its origin the same way, from a container.
+# cluster: a pod running scripts/lane-git-origin.mjs and a Service named for the dashboard's plan origin
+# (`dashboard.repoCloneBase` above) and the gateway's upstreams (`gateway.gitBaseUrl`), whose
+# `<owner>/<name>.git` is a bare repository with one commit, so every task clones and publishes through the
+# gateway with no network. scripts/test-jobs.sh serves its origin the same way, from a container.
 member_user="$(kubectl exec -i -n "$NAMESPACE" "statefulset/$STATE_RELEASE-postgres" -- \
     psql -qtA -v ON_ERROR_STOP=1 -v "member=$member" \
     postgres://factory:factory@127.0.0.1:5432/factory_dev -f - 2>&1 <<'SQL'
@@ -2915,6 +2926,16 @@ case "$member_user" in
     give_up
     ;;
 esac
+# The gateway reads the installation behind the organization's token mint: the stand-in origin answers any id.
+installed="$(kubectl exec -i -n "$NAMESPACE" "statefulset/$STATE_RELEASE-postgres" -- \
+    psql -q -v ON_ERROR_STOP=1 -v "member=$member" \
+    postgres://factory:factory@127.0.0.1:5432/factory_dev -f - 2>&1 <<'SQL'
+update organization set installation_id = 4242 where id = :'member';
+SQL
+)" || {
+    bad 'the member organization has an installation id' "$installed"
+    give_up
+}
 selected="$(kubectl exec -i -n "$NAMESPACE" "statefulset/$STATE_RELEASE-postgres" -- \
     psql -q -v ON_ERROR_STOP=1 -v "member=$member" \
     -v "owner=${SMOKE_REPO%%/*}" -v "name=${SMOKE_REPO#*/}" \
@@ -2932,7 +2953,7 @@ origin_script="set -e; mkdir -p /origins/${SMOKE_REPO%%/*}; git init -q --bare -
 git init -q -b main /tmp/seed;
 git -C /tmp/seed -c user.name=test-k8s -c user.email=test-k8s@localhost commit -q --allow-empty -m init;
 git -C /tmp/seed push -q /origins/$SMOKE_REPO.git main;
-exec git daemon --reuseaddr --base-path=/origins --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /origins"
+exec node /usr/local/bin/lane-git-origin.mjs --root /origins --port 8080"
 origin_script="$(printf '%s' "$origin_script" | tr '\n' ' ')"
 # On the multi-node layout the origin sits with the board on the control plane: a drain case moves the
 # driver and the runner, and a bare pod on a drained node is neither evicted nor kept (emptyDir).
@@ -2946,36 +2967,13 @@ kubectl run "$RELEASE-origin" -n "$NAMESPACE" --image="$STUB_REF" --restart=Neve
 "volumes":[{"name":"o","emptyDir":{}}],
 "containers":[{"name":"origin","image":"$STUB_REF","imagePullPolicy":"IfNotPresent",
 "command":["sh","-c","$origin_script"],
-"readinessProbe":{"tcpSocket":{"port":9418}},
+"readinessProbe":{"tcpSocket":{"port":8080}},
 "volumeMounts":[{"name":"o","mountPath":"/origins"}]}]}}
 EOF
     )" -- sh >/dev/null 2>&1
-kubectl expose pod "$RELEASE-origin" -n "$NAMESPACE" --port=9418 >/dev/null 2>&1
-# The runner policy blocks the pod network (10.0.0.0/8 on kind), where this origin lives, so a task
-# pod could not reach it: the lane alone admits this release's runner pods to the origin's git port.
-origin_policy="$(kubectl apply -n "$NAMESPACE" -f - 2>&1 <<EOF
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-    name: $RELEASE-origin-egress
-spec:
-    podSelector:
-        matchLabels:
-            app.kubernetes.io/instance: $RELEASE
-        matchExpressions:
-            - {key: factory.job, operator: Exists}
-    policyTypes: [Egress]
-    egress:
-        - to:
-              - podSelector:
-                    matchLabels:
-                        run: $RELEASE-origin
-          ports:
-              - {protocol: TCP, port: 9418}
-EOF
-)" || bad 'the lane admits runner pods to the smoke origin' "$origin_policy"
+kubectl expose pod "$RELEASE-origin" -n "$NAMESPACE" --port=8080 >/dev/null 2>&1
 kubectl wait --for=condition=Ready --timeout=180s "pod/$RELEASE-origin" -n "$NAMESPACE" >/dev/null 2>&1
-repo_seeded="$(kubectl exec "$RELEASE-origin" -n "$NAMESPACE" -- git ls-remote "git://127.0.0.1:9418/$SMOKE_REPO.git" 2>&1 || true)"
+repo_seeded="$(kubectl exec "$RELEASE-origin" -n "$NAMESPACE" -- git ls-remote "http://127.0.0.1:8080/$SMOKE_REPO.git" 2>&1 || true)"
 case "$repo_seeded" in
 *refs/heads/main*) ok 'the smoke origin is served inside the cluster' ;;
 *) bad 'the smoke origin is served inside the cluster' "$repo_seeded"

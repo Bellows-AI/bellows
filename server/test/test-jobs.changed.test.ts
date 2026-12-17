@@ -154,6 +154,10 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('runs the full lane for the smoke origin script', () => {
+        expect(classify(['scripts/lane-git-origin.mjs']).selected).toBe('full');
+    });
+
     it('runs the full lane for the board boot, the job and claim path, core and a migration', () => {
         for (const file of [
             'server/src/routes/jobs/jobs.ts',
@@ -317,11 +321,7 @@ describe('test-jobs --changed path-to-phase map', () => {
 
     // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
     it('runs the full lane for the driver GitHub token ask every task makes', () => {
-        for (const file of [
-            'driver/src/board/github-credential-call.ts',
-            'driver/src/loop/loop-github.ts',
-            'driver/src/scripts/credential-helper.sh',
-        ]) {
+        for (const file of ['driver/src/board/github-credential-call.ts', 'driver/src/loop/loop-github.ts']) {
             expect(classify([file]).selected, file).toBe('full');
         }
     });

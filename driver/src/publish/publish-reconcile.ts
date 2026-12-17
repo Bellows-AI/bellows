@@ -69,15 +69,11 @@ export async function recordOperation(
 }
 
 /** The commit the remote holds for `branch`, or null when it has none or cannot be asked. */
-export async function remoteHeadOf(
-    step: RunPublishStep,
-    branch: string,
-    credentialHelper: string
-): Promise<string | null> {
+export async function remoteHeadOf(step: RunPublishStep, branch: string): Promise<string | null> {
     const read = await step({
         label: 'git ls-remote',
         entrypoint: 'git',
-        args: ['-c', `credential.helper=${credentialHelper}`, 'ls-remote', 'origin', `refs/heads/${branch}`],
+        args: ['ls-remote', 'origin', `refs/heads/${branch}`],
         env: true,
         inRepo: true,
     }).catch(() => null);

@@ -458,15 +458,8 @@ export interface Runner {
      * throwing; the loop turns that into the verdict. An aborted `signal` (the attempt's stand-down) detaches the docker client only: a
      * sync writes the worktree, so it is never killed mid-write, and kubernetes does not take the signal
      * at all — the abandoned sync finishes and `releaseAbandonedSync` hands its claim back.
-     * `githubToken` is the board's token minted for the starting claim's fetch; absent, the fetch
-     * runs unauthenticated.
      */
-    syncCheckout(
-        job: BoardJob,
-        signal?: AbortSignal,
-        session?: RunSession | null,
-        githubToken?: string
-    ): Promise<SyncResult>;
+    syncCheckout(job: BoardJob, signal?: AbortSignal, session?: RunSession | null): Promise<SyncResult>;
     /**
      * Ends the attempt's task group: the supervisor that ran the sync, serves the
      * probe, the helpers and the publish, and held the agent. The group exists from the attempt's
