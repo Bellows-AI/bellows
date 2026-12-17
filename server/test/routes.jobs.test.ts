@@ -1383,13 +1383,27 @@ describe('POST /api/jobs/claim', () => {
     });
 
     // The claim's env is the board's business, resolved in the store, and the route must not
-    // reshape it — the driver forwards exactly what it is handed.
+    // reshape it — the driver forwards exactly what it is handed. The route reshapes only a Claude Code claim that
+    // carries a gateway token (`withoutModelRoute`).
     it('passes a resolved environment through verbatim', async () => {
         const withEnv: Claim = { ...claim, env: { CORE: 'value', SECRET: 'value' } };
         const instance = await harnessWith(stubStore({ claim: withEnv }));
         const response = await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
         expect(response.statusCode).toBe(200);
         expect(response.json().env).toEqual({ CORE: 'value', SECRET: 'value' });
+    });
+
+    it('hands a Claude Code claim no model credential or endpoint', async () => {
+        const withEnv: Claim = {
+            ...claim,
+            executorType: 'claude-code',
+            gatewayToken: 'gwt_x',
+            env: { ANTHROPIC_API_KEY: 'sk-conn', KEEP: '1' },
+        };
+        const instance = await harnessWith(stubStore({ claim: withEnv }));
+        const response = await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().env).toEqual({ KEEP: '1' });
     });
 
     // Same rule for the gate declaration: read in the store, relayed untouched. The driver

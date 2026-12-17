@@ -1,5 +1,6 @@
 import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
+import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import type { GitIdentity } from '../../github/git-identity.js';
@@ -322,7 +323,8 @@ export async function handleClaimJob(
     claimPoll?.('claimed');
     markClaimed(claim.value);
     // The identity never rejects (it answers the fallback on any failure), so a claim is never held for GitHub.
-    return reply.code(HTTP_OK).send(gitIdentity ? { ...claim.value, gitIdentity: await gitIdentity() } : claim.value);
+    const routed = withoutModelRoute(claim.value);
+    return reply.code(HTTP_OK).send(gitIdentity ? { ...routed, gitIdentity: await gitIdentity() } : routed);
 }
 
 export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures-accounts.js';
+import { account, randomGithubId, testOrg } from './fixtures-accounts.js';
 import { jobSlices } from './job-slices.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
@@ -26,16 +26,23 @@ beforeAll(() => {
     attemptOfGatewayToken = createAttemptOfGatewayToken({ sql: db.sql });
 });
 
+/** The execution user of each crafted root, a member of the org. */
+const executionUsers = new Map<string, string>();
+
 /** Writes a job row in the state the case needs, straight SQL (the shape of `job-store.thread-claim.test.ts`). */
 const craft = async (shape: { status?: 'queued' | 'running'; lease?: 'live' | 'expired' } = {}): Promise<string> => {
     const id = randomUUID();
+    const login = `gw-${randomUUID()}`;
+    const userId = await account(db.sql, randomGithubId(), login);
+    await db.sql`insert into org_membership (org_id, github_login, user_id) values (${ORG}, ${login}, ${userId})`;
     await db.sql`
-        insert into job (org_id, id, command, status, parent_job_id, root_job_id, lease_expires_at)
+        insert into job (org_id, id, command, status, parent_job_id, root_job_id, created_by, execution_user_id, lease_expires_at)
         values (
-            ${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id},
+            ${ORG}, ${id}, 'crafted', ${shape.status ?? 'queued'}, ${null}, ${id}, ${userId}, ${userId},
             ${shape.lease === 'live' ? db.sql`now() + interval '5 minutes'` : db.sql`now() - interval '1 second'`}
         )
     `;
+    executionUsers.set(id, userId);
     return id;
 };
 
@@ -103,7 +110,7 @@ describe.skipIf(!enabled)('gateway token', () => {
             rootJobId: id,
             repo: null,
             rootRepo: null,
-            executionUserId: null,
+            executionUserId: executionUsers.get(id) ?? null,
             claimSeq: claim.claimSeq,
             review: false,
         });
@@ -141,5 +148,14 @@ describe.skipIf(!enabled)('gateway token', () => {
         if (!claim) throw new Error('no claim');
         await db.sql`update job set lease_expires_at = now() - interval '1 second' where org_id = ${ORG} and id = ${id}`;
         expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({ ok: false, pending: true });
+    });
+
+    it('refuses the token of an attempt whose execution user is no longer a member', async () => {
+        const id = await craft();
+        const claim = await store.claim('w1', LEASE_SECONDS);
+        if (!claim) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toMatchObject({ ok: true, jobId: id });
+        await db.sql`delete from org_membership where org_id = ${ORG} and user_id = ${executionUsers.get(id) ?? null}`;
+        expect(await attemptOfGatewayToken(claim.gatewayToken)).toEqual({ ok: false, pending: false });
     });
 });

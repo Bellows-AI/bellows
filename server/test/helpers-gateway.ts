@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import type { Sql } from 'postgres';
 import type { AttemptOfGatewayToken, GatewayAttempt, GatewayAttemptCheck } from '../src/db/attempt-of-gateway-token.js';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
+import type { GatewayIntegrations } from '../src/gateway/gateway-integrations.js';
 import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import {
     type GatewayRoute,
@@ -121,6 +122,8 @@ export interface GatewayHarnessOptions {
     ready?: Promise<unknown>;
     headersTimeoutMs?: number;
     idleTimeoutMs?: number;
+    integrations?: GatewayIntegrations;
+    routeDeps?: Partial<GatewayRouteDeps>;
     config?: GatewayConfig;
 }
 
@@ -136,13 +139,20 @@ export const GATEWAY_TEST_CONFIG: GatewayConfig = {
     deploymentMode: 'self-hosted',
     cloudSubscriptionOrgIds: new Set(),
     platformCredentials: {},
+    github: null,
+    gitBaseUrl: 'https://github.com',
+    integrations: { jira: null, linear: null },
 };
 
-const STUB_DEPS = (log: Logger, config: GatewayConfig): GatewayRouteDeps => ({
+/** Route deps for a route that never resolves a connection credential. */
+export const GATEWAY_TEST_INTEGRATIONS = {} as GatewayIntegrations;
+
+const STUB_DEPS = (log: Logger, config: GatewayConfig, integrations?: GatewayIntegrations): GatewayRouteDeps => ({
     sql: {} as Sql,
     secrets: {} as SecretStore,
     log,
     config,
+    integrations: integrations ?? GATEWAY_TEST_INTEGRATIONS,
 });
 const DEFAULT_TIMEOUT_MS = 2000;
 
@@ -153,7 +163,10 @@ export async function startGatewayApp(options: GatewayHarnessOptions): Promise<G
         routes: options.routes,
         attemptOfGatewayToken:
             options.attemptOfGatewayToken ?? attemptsFor({ [GATEWAY_TEST_TOKEN]: GATEWAY_TEST_ATTEMPT }),
-        routeDeps: STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG),
+        routeDeps: {
+            ...STUB_DEPS(logs.logger, options.config ?? GATEWAY_TEST_CONFIG, options.integrations),
+            ...options.routeDeps,
+        },
         ready: options.ready ?? Promise.resolve(),
         relay: {
             headersTimeoutMs: options.headersTimeoutMs ?? DEFAULT_TIMEOUT_MS,

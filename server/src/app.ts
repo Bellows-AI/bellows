@@ -93,8 +93,8 @@ export interface AppDeps {
     /**
      * The runner credential routes' per-call check (`createAttemptOfLease`); the GitHub route exists
      * exactly when it does, and the managed-connection broker when `integrations` is present too.
-     * `githubMint` replaces the org's installation mint — the lanes'
-     * stand-in (`offline-mint.ts`) and the tests' seam; absent, each org's App installation mints.
+     * `githubMint` replaces the org's installation mint — the tests' seam; absent, each org's App
+     * installation mints.
      */
     attemptOfLease?: AttemptOfLease | undefined;
     /** The revoke route's pair-only match (`createPairMatches`, no liveness); the route exists when it does. */

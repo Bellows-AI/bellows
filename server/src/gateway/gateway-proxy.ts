@@ -1,4 +1,5 @@
 import { pipeline, Readable, Transform } from 'node:stream';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import {
     clientResponseHeaders,
@@ -6,8 +7,9 @@ import {
     scrubSecrets,
     upstreamRequestHeaders,
 } from './gateway-credentials.js';
-import { GATEWAY_ERROR, type GatewayUpstream } from './gateway-route.js';
+import { type BodyGuard, GATEWAY_ERROR, type GatewayUpstream } from './gateway-route.js';
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
 const HTTP_ERROR_FLOOR = 400;
@@ -67,19 +69,19 @@ async function readCapped(stream: Readable, max: number): Promise<string | null>
 function callUpstream(
     request: FastifyRequest,
     upstream: GatewayUpstream,
-    signal: AbortSignal,
-    fetchImpl: typeof fetch
+    body: Readable | undefined,
+    options: { signal: AbortSignal; fetchImpl: typeof fetch }
 ): Promise<Response> {
-    const forwardsBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== undefined;
+    const forwardsBody = request.method !== 'GET' && request.method !== 'HEAD' && body !== undefined;
     const init = {
         method: request.method,
         headers: { ...upstreamRequestHeaders(request.headers), ...upstream.headers },
-        body: forwardsBody ? (Readable.toWeb(request.body as Readable) as ReadableStream<Uint8Array>) : undefined,
+        body: forwardsBody ? (Readable.toWeb(body) as ReadableStream<Uint8Array>) : undefined,
         duplex: 'half',
         redirect: 'manual',
-        signal,
+        signal: options.signal,
     } as RequestInit;
-    return fetchImpl(upstream.url, init);
+    return options.fetchImpl(upstream.url, init);
 }
 
 async function relayError(
@@ -135,9 +137,21 @@ export async function relay(
         controller.abort();
     }, options.headersTimeoutMs);
     let response: Response;
+    let guard: BodyGuard | undefined;
     try {
-        response = await callUpstream(request, upstream, controller.signal, options.fetchImpl);
+        guard = upstream.guardBody?.();
+        const source = request.body as Readable | undefined;
+        if (guard && source === undefined) {
+            return failure(reply, HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'The push body is missing.');
+        }
+        const body = guard && source ? pipeline(source, guard.stream, () => {}) : source;
+        response = await callUpstream(request, upstream, body, {
+            signal: controller.signal,
+            fetchImpl: options.fetchImpl,
+        });
     } catch {
+        const refused = guard?.refusal();
+        if (refused) return failure(reply, refused.status, refused.code, refused.message);
         return timedOut
             ? failure(
                   reply,

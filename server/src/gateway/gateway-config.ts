@@ -1,5 +1,19 @@
 import type { DeploymentMode } from '@factory-ai/core/contract';
-import { int, loadCloudSubscriptionOrgIds, loadDatabaseRequestUrl, loadDeploymentMode } from '../config.js';
+import {
+    envWithPrivateKey,
+    int,
+    loadCloudSubscriptionOrgIds,
+    loadDatabaseRequestUrl,
+    loadDeploymentMode,
+    loadGitHub,
+    type GitHubConfig,
+} from '../config.js';
+import {
+    type JiraOAuthConfig,
+    type LinearOAuthConfig,
+    loadJiraOAuth,
+    loadLinearOAuth,
+} from '../config-integrations.js';
 import { loadStatementTimeoutMs } from '../config-limits.js';
 
 export const GATEWAY_SERVICE_NAME = 'bellows-gateway';
@@ -8,6 +22,8 @@ const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_DB_POOL_MAX = 10;
 const DEFAULT_HEADERS_TIMEOUT_MS = 60_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+const DEFAULT_GIT_BASE_URL = 'https://github.com';
+const GITHUB_VARIABLES = ['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'] as const;
 
 export const PLATFORM_MODEL_CREDENTIAL_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] as const;
 
@@ -20,9 +36,12 @@ export interface GatewayConfig {
     readonly dbStatementTimeoutMs: number;
     readonly upstreamHeadersTimeoutMs: number;
     readonly upstreamIdleTimeoutMs: number;
+    readonly github: Extract<GitHubConfig, { mode: 'app' }> | null;
+    readonly gitBaseUrl: string;
     readonly deploymentMode: DeploymentMode;
     readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
     readonly platformCredentials: Readonly<Record<string, string>>;
+    readonly integrations: { readonly jira: JiraOAuthConfig | null; readonly linear: LinearOAuthConfig | null };
 }
 
 /** The gateway's environment: the board's database, one port, and the two upstream bounds. */
@@ -49,11 +68,14 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
             DEFAULT_IDLE_TIMEOUT_MS,
             'GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS'
         ),
+        github: GITHUB_VARIABLES.some((name) => env[name]?.trim()) ? loadGitHub(envWithPrivateKey(env)) : null,
+        gitBaseUrl: (env.GATEWAY_GIT_BASE_URL?.trim() || DEFAULT_GIT_BASE_URL).replace(/\/+$/, ''),
         deploymentMode,
         cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),
         platformCredentials: Object.fromEntries(
             PLATFORM_MODEL_CREDENTIAL_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))
         ),
+        integrations: { jira: loadJiraOAuth(env), linear: loadLinearOAuth(env) },
     };
 }
 

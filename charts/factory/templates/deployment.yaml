@@ -125,14 +125,7 @@ spec:
                       {{- include "factory.otelEnv" . | nindent 22 }}
                       # The repo-read credential AND the repo list, both from one GitHub App
                       # installation. Required unless offline.
-                      - name: GITHUB_APP_ID
-                        value: {{ .Values.github.appId | quote }}
-                      - name: GITHUB_APP_PRIVATE_KEY
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretName" . }}
-                                key: github-app-private-key
-                                optional: true
+                      {{- include "factory.githubAppEnv" . | nindent 22 }}
                       # The organizations are the App's installations, materialized at sign-in
                       # — there is no org env to set. Install the App on every account this
                       # deployment should serve.
@@ -196,24 +189,7 @@ spec:
                                 name: {{ include "factory.secretName" . }}
                                 key: commerce-token
                                 optional: true
-                      # Jira Cloud OAuth (docs/connections.md); both empty, Jira is unconfigured.
-                      - name: ATLASSIAN_CLIENT_ID
-                        value: {{ .Values.integrations.jira.clientId | quote }}
-                      - name: ATLASSIAN_CLIENT_SECRET
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretName" . }}
-                                key: atlassian-client-secret
-                                optional: true
-                      # Linear OAuth (docs/connections.md); both empty, Linear is unconfigured.
-                      - name: LINEAR_CLIENT_ID
-                        value: {{ .Values.integrations.linear.clientId | quote }}
-                      - name: LINEAR_CLIENT_SECRET
-                        valueFrom:
-                            secretKeyRef:
-                                name: {{ include "factory.secretName" . }}
-                                key: linear-client-secret
-                                optional: true
+                      {{- include "factory.integrationsEnv" . | nindent 22 }}
                       {{- if and .Values.dashboard.offline .Values.driver.repoCloneBase }}
                       # The offline entry reads each repo's .bellows.yaml from this origin.
                       - name: REPO_CLONE_BASE

@@ -115,16 +115,16 @@ describe('a job store slice change under test:changed --db', () => {
     });
 
     // Exceed-only ceilings, each set to the measured reach (a new DB suite that reaches a slice raises it; a suite that
-    // stops reaching it lets it fall): claim 125, reviews 43, and 139 for run-control, conclusions and worker. Claim
+    // stops reaching it lets it fall): claim 126, reviews 43, and 140 for run-control, conclusions and worker. Claim
     // sits near half the DB suites because most suites run claims (a job is claimed to run) and some build the composed
     // store or the org runtime. Run control, conclusions and worker stay high because claim value-imports them, and
-    // conclusions imports worker. The agent-bot suites (181) added one suite to each and the three agent reply suites (183) three more, the agent invoke suites (184) two more, and the linked follow-up suites (186) three more, and the agent provenance suite one more, and the gateway token suites one more, and the gateway lifecycle suite one more, and the gateway anthropic route suite one more, and the gateway organization model key suite one more.
+    // conclusions imports worker. The agent-bot suites (181) added one suite to each and the three agent reply suites (183) three more, the agent invoke suites (184) two more, and the linked follow-up suites (186) three more, and the agent provenance suite one more, and the gateway token suites one more, and the gateway lifecycle suite one more, and the gateway anthropic route suite one more, and the gateway connection routes suite one more, and the gateway organization model key suite one more.
     it.each([
-        ['claim', 125],
+        ['claim', 126],
         ['reviews', 43],
-        ['run-control', 139],
-        ['conclusions', 139],
-        ['worker', 139],
+        ['run-control', 140],
+        ['conclusions', 140],
+        ['worker', 140],
     ])('a %s change selects at most %i DB suites', (slice, ceiling) => {
         expect(selected(`server/src/db/jobs/job-store-${slice}.ts`).length).toBeLessThanOrEqual(ceiling);
     });

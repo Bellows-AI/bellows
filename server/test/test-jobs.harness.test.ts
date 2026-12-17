@@ -28,8 +28,8 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).not.toContain('127.0.0.1::9418');
         expect(SCRIPT).toContain('docker port "$ORIGIN_NAME" 9418/tcp');
         expect(origin).toBeLessThan(SCRIPT.indexOf('\nstart_open_board\n'));
-        expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(7);
-        // The agent-action board (the seventh) is a second AUTH_MODE=github board on its own port, on the same origin.
+        expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(6);
+        // The agent-action board (the sixth) is a second AUTH_MODE=github board on its own port, on the same origin.
         const agentBoard = readLaneScript('scripts/lanes/jobs/agent-action.sh');
         expect(agentBoard).toContain('PORT="$AGENT_PORT"');
         expect(agentBoard).toContain('REPO_CLONE_BASE="$PLAN_BASE"');
@@ -166,17 +166,8 @@ describe('the test-jobs harness', () => {
             expect(line).toContain(`"$IMAGE_BASE" >${file}`);
         }
         expect(SCRIPT).toContain(
-            'docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_GH" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE"'
+            'docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE"'
         );
-    });
-
-    // The runner's GitHub token across a forced expiry (docs/connections.md): the lanes' mint board
-    // serves the runner, the open board the driver, so the file-origin sync stays credential-free.
-    it('drives the runner helper against the stand-in mint across a forced expiry', () => {
-        expect(SCRIPT).toContain('node server/dist/offline-mint.js');
-        expect(SCRIPT).toContain('RUNNER_STATS_URL="http://host.docker.internal:$MINT_PORT"');
-        expect(SCRIPT).toContain("'a token past the renewal skew is renewed'");
-        expect(SCRIPT).toContain("'no token reaches the job output'");
     });
 
     // The services readout reads the task worktree, which the sync branches from origin/main.

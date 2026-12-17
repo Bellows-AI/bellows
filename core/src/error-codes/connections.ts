@@ -1,6 +1,8 @@
 /** Error codes of the connections domain; composed into ERROR_CODES by ../error-codes.ts. */
 export const CONNECTIONS_ERROR_CODES = {
     BAD_CONNECTION: 'BAD_CONNECTION',
+    /** A gateway request whose path is outside the connection it names. */
+    BAD_PATH: 'BAD_PATH',
     BAD_CONNECTOR_CONFIG: 'BAD_CONNECTOR_CONFIG',
     BINDING_REVISION_STALE: 'BINDING_REVISION_STALE',
     CLOUD_CREDENTIAL_REFUSED: 'CLOUD_CREDENTIAL_REFUSED',

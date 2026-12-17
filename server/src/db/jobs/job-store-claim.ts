@@ -22,7 +22,7 @@ import {
     orgAdmission,
     repoRoom,
 } from './job-store-admission.js';
-import { type ResolvedClaimExecutor, recordClaimedExecutor, resolveClaimExecutor } from './job-store-claim-executor.js';
+import { type ResolvedClaimExecutor, recordClaimedExecutor, routedClaimExecutor } from './job-store-claim-executor.js';
 import { readReviewEvidence } from './job-store-evidence.js';
 import { stopReviewsOf, threadBaseBranchFragment, workspacePathFor } from './job-store-rows.js';
 import { commitStagedConclusions } from './job-store-conclusions.js';
@@ -563,7 +563,7 @@ async function assembleClaim(
 ): Promise<Omit<Claim, 'attachments' | 'gatewayToken'>> {
     const { orgId, githubApp, prs } = ctx;
     const { rootJobId, connections } = prepared;
-    const executor = await recordClaimedExecutor(tx, orgId, row, await resolveClaimExecutor(tx, ctx, row));
+    const executor = await recordClaimedExecutor(tx, orgId, row, await routedClaimExecutor(tx, ctx, row));
     const gates = { ...prepared.gates, claimPath: workspacePathFor(orgId, row.run_as) };
     const workflow = await resolveClaimWorkflow(tx, { orgId, rootJobId, prs }, row, gates);
     const evidence = await resolveClaimEvidence(tx, { orgId, rootJobId }, row, gates);

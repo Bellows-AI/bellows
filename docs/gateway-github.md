@@ -4,7 +4,16 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
+| The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
+| The push policy and the body guard | `server/src/gateway/git-pkt.ts`, `server/src/gateway/gateway-proxy.ts` | `server/test/gateway.git-refs.test.ts` |
+| The Basic challenge on a 401 | `server/src/gateway/gateway-app.ts` | `server/test/gateway.pipeline.test.ts` |
+| A real git client end to end | `server/test/helpers-git-http.ts` | `server/test/gateway.git-real.test.ts` |
+| The App settings and `GATEWAY_GIT_BASE_URL` | `server/src/gateway/gateway-config.ts` | `server/test/gateway.config.test.ts`, `scripts/test-k8s.sh` |
 
 ## Invariants
 
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
+- **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
+- **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`
+- Lanes front their origin with a git daemon, which this HTTP route cannot serve; the in-process real-git suite is the proof until a smart-HTTP lane origin exists. `server/test/gateway.git-real.test.ts`
