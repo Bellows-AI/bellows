@@ -302,6 +302,61 @@ setInterval(() => {}, 1000);`
         expect(existsSync(certDir)).toBe(false);
     });
 
+    it('forwards with the pair a step was given in its environment and hides it from gh', async () => {
+        const stub = await startStub();
+        const gh = standIn(
+            scratch(),
+            `${requesting([['GET', '/api/v3/repos/acme/widgets/pulls']])}
+process.on('exit', () => {
+    console.log(process.env.FACTORY_GH_GATEWAY_URL ?? '');
+    console.log(process.env.FACTORY_GH_GATEWAY_TOKEN ?? '');
+});`
+        );
+        const run = await runRelay({ gh, env: { FACTORY_GH_GATEWAY_URL: stub.url, FACTORY_GH_GATEWAY_TOKEN: TOKEN_A } });
+        expect(stub.requests).toHaveLength(1);
+        expect(stub.requests[0]?.url).toBe('/github/api/v3/repos/acme/widgets/pulls');
+        expect(stub.requests[0]?.headers[GATEWAY_HEADER]).toBe(TOKEN_A);
+        expect(stub.requests[0]?.headers.authorization).toBeUndefined();
+        expect(run.stdout.split('\n')).toEqual(['200 stub-body', '', '', '']);
+    });
+
+    it('prefers the supervisor relayed pair to the environment pair', async () => {
+        const socketStub = await startStub();
+        const envStub = await startStub();
+        const socket = await startSocket(() => pairOf(socketStub, TOKEN_A));
+        const gh = standIn(scratch(), requesting([['GET', '/api/v3/repos/acme/widgets/pulls']]));
+        await runRelay({
+            gh,
+            env: { FACTORY_CONTROL_SOCKET: socket, FACTORY_GH_GATEWAY_URL: envStub.url, FACTORY_GH_GATEWAY_TOKEN: TOKEN_B },
+        });
+        expect(socketStub.requests).toHaveLength(1);
+        expect(socketStub.requests[0]?.headers[GATEWAY_HEADER]).toBe(TOKEN_A);
+        expect(envStub.requests).toHaveLength(0);
+    });
+
+    it('treats a malformed environment pair as no gateway', async () => {
+        const stub = await startStub();
+        const valid = `gwt_${'C'.repeat(43)}`;
+        const pairs = [
+            { url: stub.url, token: 'gwt_short' },
+            { url: 'ftp://gateway.test', token: valid },
+            { url: `${stub.url} x`, token: valid },
+        ];
+        const gh = standIn(
+            scratch(),
+            `for (const name of ['GH_HOST', 'FACTORY_GH_GATEWAY_URL', 'FACTORY_GH_GATEWAY_TOKEN']) console.log(process.env[name] ?? '');`
+        );
+        for (const pair of pairs) {
+            const run = await runRelay({
+                gh,
+                env: { FACTORY_GH_GATEWAY_URL: pair.url, FACTORY_GH_GATEWAY_TOKEN: pair.token },
+            });
+            expect(run.stdout.trim(), pair.url).toBe('');
+            expect(run.stderr, pair.url).toContain('no gateway');
+        }
+        expect(stub.requests).toHaveLength(0);
+    });
+
     it('does not run gh when the relay cannot start', async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
