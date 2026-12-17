@@ -29,7 +29,8 @@
 // that landed never runs again, a call already taken is answered as it ended and never runs twice,
 // and only a new call of an effect that has not landed runs. The step environment (the claim env, a
 // publish token) reaches only these child processes; the agent container has no route to the
-// endpoint and no copy of it.
+// endpoint and no copy of it. The followed gateway pair adds git's gateway settings to every step and gate (not a
+// tokenless exec or a review).
 //
 // Once the agent is over and the exporter drained, the report goes to the driver under one id,
 // redelivered until acknowledged and kept on the supervisor's own volume. It says whether the group
@@ -102,7 +103,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ body?: any, bytes?: Uint8Array, holdMs?: number, abort?: AbortSignal | null, onContact?: (() => void) | null }} CallOptions */
 /** @typedef {'gate' | 'review'} LaneKind */
 /** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'helper' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
-/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean }} SpawnSpec */
+/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true }} SpawnSpec */
 /** @typedef {SpawnSpec & { id: string, invocation: string, kind: StepKind }} Step */
 /** @typedef {Step & { kind: LaneKind }} GateStep */
 /** @typedef {{ sections: Record<string, unknown>, resources: string }} GateReportFiles */
@@ -148,6 +149,7 @@ const { pipeline, Transform } = require('node:stream');
  * @property {boolean} finishRequested
  * @property {number} contactedAt
  * @property {Binding} binding
+ * @property {Set<string>} [gatewayServed] every gateway token and Basic value handed to a step or gate, for redaction
  * @property {number} bindingGen
  * @property {AbortController} bindingAbort
  * @property {string | null} refusedBinding
@@ -903,12 +905,38 @@ function gitShimOf(settings) {
 }
 
 /**
+ * The git settings that send github.com through the credential gateway and authenticate there, numbered after the
+ * `GIT_CONFIG_*` pairs `env` already holds (git reads them in order, and the request's own survive). Nothing when the
+ * followed binding holds no pair. The values are remembered in `run.gatewayServed` for the redaction of a gate's result.
+ * @param {Run} run
+ * @param {Record<string, string | undefined>} env
+ * @returns {Record<string, string>}
+ */
+function gatewayGitEnv(run, env) {
+    const { gatewayToken, gatewayUrl } = run.binding;
+    if (!gatewayToken || !gatewayUrl) return {};
+    const prefix = `${gatewayUrl.replace(/\/+$/, '')}/git/github.com/`;
+    const own = Number(env.GIT_CONFIG_COUNT);
+    const first = Number.isInteger(own) && own >= 0 ? own : 0;
+    const basic = Buffer.from(`x-access-token:${gatewayToken}`).toString('base64');
+    (run.gatewayServed ??= new Set()).add(gatewayToken).add(basic);
+    return {
+        GIT_CONFIG_COUNT: String(first + 2),
+        [`GIT_CONFIG_KEY_${first}`]: `url.${prefix}.insteadOf`,
+        [`GIT_CONFIG_VALUE_${first}`]: 'https://github.com/',
+        [`GIT_CONFIG_KEY_${first + 1}`]: `http.${prefix}.extraHeader`,
+        [`GIT_CONFIG_VALUE_${first + 1}`]: `Authorization: Basic ${basic}`,
+    };
+}
+
+/**
  * A step's environment: the image's, the step's own, and the hardened git first on PATH.
  * @param {Run} run
  * @param {SpawnSpec} step
  */
 function stepEnv(run, step) {
-    const env = { ...run.settings.childEnv, ...step.env, ...controlFeed(run, step) };
+    const own = { ...run.settings.childEnv, ...step.env, ...controlFeed(run, step) };
+    const env = step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own) };
     const shim = gitShimOf(run.settings);
     if (!shim) return env;
     return {
@@ -1348,7 +1376,9 @@ function postGateRequest(run, step, name) {
     // The loop takes this request beside a running one only when both carry this marker: it is the loop, not
     // this supervisor's memory, that keeps two serial gates from sharing a worktree after a supervisor restart.
     if (isAlongside(run, step)) fs.writeFileSync(path.join(staged, GATE_FILES.parallel), '');
-    const env = Object.entries(step.env ?? {}).map(([n, v]) => `${n}=${v}\n`);
+    const own = step.env ?? {};
+    const given = reviewing || step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own) };
+    const env = Object.entries(given).map(([n, v]) => `${n}=${v}\n`);
     fs.writeFileSync(path.join(staged, GATE_FILES.env), env.join(''), {
         mode: reviewing ? REVIEW_ENV_MODE : GATE_ENV_MODE,
     });
@@ -1858,12 +1888,13 @@ async function runCall(run, entry, step) {
  * @param {Step} step
  * @param {StepResult} result
  * @param {string[]} [served]
+ * @param {Run | null} [run] its gateway token and Basic value are redacted too
  * @returns {StepResult}
  */
-function redactedResult(step, result, served = []) {
+function redactedResult(step, result, served = [], run = null) {
     if (!LANES.includes(/** @type {LaneKind} */ (step.kind))) return result;
     const secrets = /** @type {string[]} */ (
-        [...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]), ...served].filter((value) => value)
+        [...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]), ...served, ...(run?.gatewayServed ?? [])].filter((value) => value)
     );
     if (secrets.length === 0) return result;
     /** @param {string} text */
@@ -1891,7 +1922,7 @@ function redactedResult(step, result, served = []) {
  */
 function settleCall(run, entry, step, outcome) {
     const { interrupted } = outcome;
-    const result = redactedResult(step, outcome.result, outcome.tokens);
+    const result = redactedResult(step, outcome.result, outcome.tokens, run);
     if (interrupted) {
         recordCall(run, entry, step.invocation, { state: 'interrupted', result });
         return result;
