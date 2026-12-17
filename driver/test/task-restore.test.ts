@@ -430,12 +430,12 @@ describe('restoreTaskTree', () => {
         expect(removeOlder).not.toHaveBeenCalled();
     });
 
-    it('carries the credential helper only beside a token', async () => {
+    it('carries no GitHub credential into the restore step', async () => {
         const { steps, host } = sink(() => ({ stdout: OK }));
         await restoreTaskTree(host, owed(), { removeOlder: async () => undefined });
-        await restoreTaskTree(host, owed(), { removeOlder: async () => undefined, githubToken: 'ghs_x' });
-        expect(steps[0]?.env).not.toHaveProperty('CRED_HELPER');
-        expect(steps[1]?.env).toHaveProperty('CRED_HELPER');
+        for (const name of ['CRED_HELPER', 'GITHUB_TOKEN', 'GH_TOKEN']) {
+            expect(steps[0]?.env, name).not.toHaveProperty(name);
+        }
     });
 });
 
@@ -444,15 +444,15 @@ describe('runSyncStep after a restore', () => {
         const job = fresh();
         job.taskRestore = { checkpoint: POINTER, older: [], restored: true };
         const { steps, host } = sink(() => ({ stdout: OK }));
-        await runSyncStep(host, job, 'ghs_x');
+        await runSyncStep(host, job);
         expect(steps[0]?.env).toMatchObject({ RESTORE: '1' });
         expect(steps[0]?.env).not.toHaveProperty('CRED_HELPER');
     });
 
     it('fetches as a starting claim does when nothing was restored', async () => {
         const { steps, host } = sink(() => ({ stdout: OK }));
-        await runSyncStep(host, fresh(), 'ghs_x');
+        await runSyncStep(host, fresh());
         expect(steps[0]?.env).not.toHaveProperty('RESTORE');
-        expect(steps[0]?.env).toHaveProperty('CRED_HELPER');
+        expect(steps[0]?.env).not.toHaveProperty('CRED_HELPER');
     });
 });

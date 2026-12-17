@@ -286,7 +286,7 @@ describe('the docker runner restoring a task volume', () => {
         const steps = fakeSteps(() => ok('{"ok":true,"reason":null}'));
         const { d, runner: r } = runner([], steps, { checkpoint: async () => POINTER });
         const j = restoreJob();
-        const result = await r.syncCheckout(j, undefined, null, 'ghs_x');
+        const result = await r.syncCheckout(j, undefined, null);
         expect(result).toEqual({ ok: true, reason: null });
         expect(j.taskGeneration).toBe(2);
         expect(taskCreates(d.calls)).toEqual([named(2)]);
@@ -304,7 +304,7 @@ describe('the docker runner restoring a task volume', () => {
                 : ok('{"ok":true,"reason":null}')
         );
         const { d, runner: r } = runner([1, 2], steps, { checkpoint: async () => POINTER });
-        const result = await r.syncCheckout(restoreJob(), undefined, null, 'ghs_x');
+        const result = await r.syncCheckout(restoreJob(), undefined, null);
         expect(result).toMatchObject({ ok: false });
         expect(result.reason).toContain('bundle unreadable');
         expect(removes(d.calls)).toEqual([]);
@@ -315,7 +315,7 @@ describe('the docker runner restoring a task volume', () => {
     it('hands the claim back when the restore answers unreadably, keeping the older generation', async () => {
         const steps = fakeSteps((step) => ok(step.id.endsWith('-restore') ? 'garbage' : '{"ok":true,"reason":null}'));
         const { d, runner: r } = runner([1, 2], steps, { checkpoint: async () => POINTER });
-        await expect(r.syncCheckout(restoreJob(), undefined, null, 'ghs_x')).rejects.toThrow();
+        await expect(r.syncCheckout(restoreJob(), undefined, null)).rejects.toThrow();
         expect(removes(d.calls)).not.toContain(named(1));
         expect(removes(d.calls)).not.toContain(named(2));
         expect(steps.submitted).toHaveLength(1);
@@ -324,7 +324,7 @@ describe('the docker runner restoring a task volume', () => {
     it('removes the older generation once the restore of an adopted restored volume reports ok', async () => {
         const steps = fakeSteps(() => ok('{"ok":true,"reason":null}'));
         const { d, runner: r } = runner([1, 2], steps, { checkpoint: async () => POINTER });
-        await r.syncCheckout(restoreJob(), undefined, null, 'ghs_x');
+        await r.syncCheckout(restoreJob(), undefined, null);
         expect(removes(d.calls)).toEqual([named(1)]);
     });
 
@@ -335,7 +335,7 @@ describe('the docker runner restoring a task volume', () => {
     ])('ends a follow-up with checkpoint_unrestorable on a %s checkpoint and no volume', async (_n, read) => {
         const steps = fakeSteps();
         const { d, runner: r } = runner([], steps, { checkpoint: async () => read });
-        const result = await r.syncCheckout(restoreJob(), undefined, null, 'ghs_x');
+        const result = await r.syncCheckout(restoreJob(), undefined, null);
         expect(result).toMatchObject({ ok: false, kind: 'checkpoint_unrestorable' });
         expect(steps.submitted).toEqual([]);
         expect(taskCreates(d.calls)).toEqual([]);
@@ -345,7 +345,7 @@ describe('the docker runner restoring a task volume', () => {
         const steps = fakeSteps(() => ok('{"ok":true,"reason":null}'));
         const { runner: r } = runner([], steps, { checkpoint: async () => ({ state: 'none' as const }) });
         const j = restoreJob({ followUp: false });
-        await r.syncCheckout(j, undefined, null, 'ghs_x');
+        await r.syncCheckout(j, undefined, null);
         expect(j.taskGeneration).toBe(1);
         expect(restoreStep(steps)).toBeUndefined();
     });
@@ -481,12 +481,7 @@ describe('the docker runner restoring a task volume', () => {
                 )
             );
             expect(
-                await runner([1], refused, NONE).runner.syncCheckout(
-                    restoreJob({ skillPin: PIN }),
-                    undefined,
-                    null,
-                    'ghs_x'
-                )
+                await runner([1], refused, NONE).runner.syncCheckout(restoreJob({ skillPin: PIN }), undefined, null)
             ).toMatchObject({ ok: false, kind: 'skill_unavailable' });
             const transient = fakeSteps((step) =>
                 ok(
@@ -496,12 +491,7 @@ describe('the docker runner restoring a task volume', () => {
                 )
             );
             await expect(
-                runner([1], transient, NONE).runner.syncCheckout(
-                    restoreJob({ skillPin: PIN }),
-                    undefined,
-                    null,
-                    'ghs_x'
-                )
+                runner([1], transient, NONE).runner.syncCheckout(restoreJob({ skillPin: PIN }), undefined, null)
             ).rejects.toThrow();
             const unreadable = fakeSteps(() => ok('{"ok":true,"reason":null}'));
             await expect(
@@ -526,8 +516,7 @@ describe('the docker runner restoring a task volume', () => {
                 await runner([1], refused, NONE).runner.syncCheckout(
                     restoreJob({ attachments: [FILE] }),
                     undefined,
-                    null,
-                    'ghs_x'
+                    null
                 )
             ).toMatchObject({ ok: false, kind: 'attachment_unavailable' });
             const transient = fakeSteps((step) =>
@@ -538,12 +527,7 @@ describe('the docker runner restoring a task volume', () => {
                 )
             );
             await expect(
-                runner([1], transient, NONE).runner.syncCheckout(
-                    restoreJob({ attachments: [FILE] }),
-                    undefined,
-                    null,
-                    'ghs_x'
-                )
+                runner([1], transient, NONE).runner.syncCheckout(restoreJob({ attachments: [FILE] }), undefined, null)
             ).rejects.toThrow();
         });
 
@@ -555,8 +539,7 @@ describe('the docker runner restoring a task volume', () => {
                 const result = await runner([1], steps, NONE).runner.syncCheckout(
                     restoreJob({ followUp: false, ...(withFiles ? { attachments: [FILE] } : {}) }),
                     undefined,
-                    null,
-                    'ghs_x'
+                    null
                 );
                 expect(result).toMatchObject({ ok: true, fingerprint: 'fp-1', conflicts: ['a.txt'] });
                 expect(names(steps).includes('inputs')).toBe(withFiles);
@@ -568,8 +551,7 @@ describe('the docker runner restoring a task volume', () => {
             await runner([1], steps, NONE).runner.syncCheckout(
                 restoreJob({ followUp: false, claimSeq: 2, attachments: [FILE] }),
                 undefined,
-                null,
-                'ghs_x'
+                null
             );
             expect(names(steps)).toEqual(['1', 'inputs']);
         });

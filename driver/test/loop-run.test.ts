@@ -209,14 +209,14 @@ describe('the checkout sync answer', () => {
     });
 
     it.each([
-        ['a repo on a starting claim', { ...job(1), repo: 'org/repo' }, 1],
-        ['no repo', job(1), 0],
-        ['a follow-up restoring its tree', { ...job(1), repo: 'org/repo', followUp: true }, 0],
-    ])('asks GitHub for the sync token for %s', async (_label, claimed, asks) => {
-        // A refused sync ends the attempt there, so the sync's is the only ask the board sees.
+        ['a repo on a starting claim', { ...job(1), repo: 'org/repo' }],
+        ['no repo', job(1)],
+        ['a follow-up restoring its tree', { ...job(1), repo: 'org/repo', followUp: true }],
+    ])('asks the board for no GitHub token for the sync of %s', async (_label, claimed) => {
+        // A refused sync ends the attempt there, so the sync is the only call the board sees.
         const r = await attempt(claimed, { sync: { ok: false, reason: 'boom' } });
 
-        expect(r.board.githubAsks).toHaveLength(asks);
+        expect(r.board.githubAsks).toEqual([]);
         expect(r.runner.synced).toHaveLength(1);
     });
 });
