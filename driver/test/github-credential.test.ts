@@ -36,7 +36,8 @@ describe('the gh wrapper in both images', () => {
         expect(existsSync(join(ROOT, 'docker/executor-common/github-credential.cjs'))).toBe(false);
         const library = require(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as Record<string, unknown>;
         expect(library).not.toHaveProperty('clear');
-        expect(library).not.toHaveProperty('erase');
+        expect(library).not.toHaveProperty('revoke');
+        expect(library).not.toHaveProperty('REVOKE_DEADLINE_MS');
     });
 
     it('both images install the relay beside the wrapper', () => {
