@@ -94,7 +94,10 @@ describe('the secret-store keys stay in the dashboard process', () => {
             for (const i of carriers) {
                 const launch = lines.slice(i, i + 8).join('\n');
                 const defines = /SECRET_STORE_ENV=\(|>"\$SECRETS_ENV_FILE_PATH"/.test(lines[i] ?? '');
-                expect(defines || /server\/dist\/offline(-mint)?\.js/.test(launch), `line ${i + 1}`).toBe(true);
+                expect(
+                    defines || /server\/dist\/(offline(-mint)?|gateway\/index)\.js/.test(launch),
+                    `line ${i + 1}`
+                ).toBe(true);
             }
         });
 
