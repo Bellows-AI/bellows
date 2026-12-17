@@ -6,6 +6,7 @@ import { createSecretStore, loadSecretBackend } from '../secrets/secret-backend.
 import { createClose, createStopRegistry } from '../shutdown.js';
 import { buildGatewayApp } from './gateway-app.js';
 import { resolveGatewayConfig } from './gateway-config.js';
+import { createGatewayIntegrations } from './gateway-integrations.js';
 import { awaitSchema } from './gateway-ready.js';
 import type { GatewayRoute } from './gateway-route.js';
 import { createGatewayGithubMint, installationIdOf } from './github-mint.js';
@@ -55,6 +56,7 @@ export async function startGateway({
                 ? {
                       github: {
                           gitBaseUrl: config.gitBaseUrl,
+                          apiBaseUrl: config.github.apiUrl,
                           mint: createGatewayGithubMint({
                               github: config.github,
                               installationOf: async (orgId) => {
@@ -67,6 +69,7 @@ export async function startGateway({
                       },
                   }
                 : {}),
+            integrations: createGatewayIntegrations({ sql, crossOrgSql, secrets, config: config.integrations, log }),
         },
         ready: schema.ready,
         relay: {

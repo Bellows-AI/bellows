@@ -201,6 +201,8 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 | `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
 
+- The gateway also needs the Jira and Linear OAuth client settings (`ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`) with the same values as the dashboard; the Helm chart and the compose file pass them for you.
+
 ### Executor images and runner environment
 
 | Variable | Req | Default | Meaning |

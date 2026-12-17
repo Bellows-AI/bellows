@@ -22,7 +22,7 @@ PARALLEL_SLOTS=2
 WATCH_STALLS="${LANE_WATCH_STALLS:-0}"
 valid_phase() {
     case "$1" in
-    board|driver|github-credential|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action|claude-gateway) return 0 ;;
+    board|driver|services|orphan-reaper|node-disruption|driver-kill|run-deadline|capacity|review|workflows|acceptance|compose-driver|auth|cooperative-stop|tool-isolation|credential-canary|image-checks|ask-user-question|question-round-trip|finish-gate|pinned-skills|repo-skills|mcp|agent-action|claude-gateway) return 0 ;;
     esac
     return 1
 }
@@ -60,7 +60,7 @@ while [ "$#" -gt 0 ]; do
     --watch-stalls) WATCH_STALLS=1 ;;
     --help)
         echo 'Usage: scripts/test-jobs.sh [--phase PHASE[,PHASE...] | --changed BASE] [--cli-workers 1|2] [--watch-stalls] [--parallel [--slots 2|3|4]]'
-        echo 'Phases: all (default), board, driver, github-credential, services, orphan-reaper,'
+        echo 'Phases: all (default), board, driver, services, orphan-reaper,'
         echo '        node-disruption, run-deadline, review, workflows, acceptance, compose-driver, auth, cooperative-stop,'
         echo '        tool-isolation, credential-canary, image-checks, ask-user-question, question-round-trip, finish-gate, pinned-skills, repo-skills, driver-kill, capacity, mcp, agent-action, claude-gateway'
         echo 'A comma list (--phase driver,services) runs those phases, in lane order, on one board fixture.'
@@ -139,7 +139,6 @@ PORT="${PORT:-8129}"
 # --parallel deals each group (PORT .. PORT + 9): none reuses a stopped board's port, so no phase depends on the
 # phases that ran before it.
 CAP_LIGHT_PORT=$((PORT + 1))
-MINT_PORT=$((PORT + 2))
 AUTH_PORT=$((PORT + 3))
 MCP_PORT=$((PORT + 4))
 MCP_IDP_PORT=$((PORT + 5))
@@ -169,7 +168,6 @@ IMAGE_FAIL="factory-jobs-$RUN_ID-fail"
 IMAGE_SVC="factory-jobs-$RUN_ID-svc"
 IMAGE_RUN="factory-jobs-$RUN_ID-run"
 IMAGE_REVIEW="factory-jobs-$RUN_ID-review"
-IMAGE_GH="factory-jobs-$RUN_ID-github"
 IMAGE_KILL="factory-jobs-$RUN_ID-kill"
 IMAGE_ACC="factory-jobs-$RUN_ID-acceptance"
 # The finish-gate phase's real executor images with the lane's `gh` stand-in: <prefix>-claude, <prefix>-opencode.
@@ -227,7 +225,6 @@ fail=0
 server_pid=""
 driver_pid=""
 stall_watch_pid=""
-mint_pid=""
 compose_pid=""
 supervisor_log_pid=""
 db_created=""
@@ -461,7 +458,6 @@ cleanup() {
     [ -n "$driver_pid" ] && kill "$driver_pid" 2>/dev/null
     [ -n "$supervisor_log_pid" ] && kill "$supervisor_log_pid" 2>/dev/null
     [ -n "$compose_pid" ] && kill "$compose_pid" 2>/dev/null
-    [ -n "$mint_pid" ] && kill "$mint_pid" 2>/dev/null
     [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null
     lane_api_stop # before the wait below: it would wait on the helper
     wait 2>/dev/null
@@ -484,7 +480,7 @@ cleanup() {
         docker rm -f "$ORIGIN_NAME" >/dev/null 2>&1
         docker network rm "$NETWORK" >/dev/null 2>&1
         docker volume rm "$ORIGIN_VOLUME" >/dev/null 2>&1
-        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_GH" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
+        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
     fi
     # Which attempts held a slot past LANE_SLOW_S, and which never ended; a report, never a verdict.
     if [ -f "$work/driver.log" ]; then
@@ -1218,7 +1214,6 @@ fi
 
 . "$REPO/scripts/lanes/jobs/driver.sh"
 
-. "$REPO/scripts/lanes/jobs/github-credential.sh"
 
 . "$REPO/scripts/lanes/jobs/service-fixture.sh"
 

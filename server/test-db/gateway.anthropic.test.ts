@@ -17,7 +17,7 @@ import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { createAnthropicRoute } from '../src/gateway/routes/anthropic.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { GATEWAY_TEST_CONFIG } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -116,6 +116,7 @@ const route = (mode: DeploymentMode, secrets: SecretStore = testSecretStore(sql)
                 secrets,
                 log: pino({ level: 'silent' }),
                 config,
+                integrations: GATEWAY_TEST_INTEGRATIONS,
             }),
     };
 };

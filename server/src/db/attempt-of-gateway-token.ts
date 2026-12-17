@@ -62,7 +62,12 @@ export function createAttemptOfGatewayToken({
             select t.org_id, t.job_id, t.root_job_id, j.repo, root.repo as root_repo, root.execution_user_id,
                    j.claim_seq, (j.review_of is not null) as review,
                    coalesce(j.claim_seq = t.claim_seq, false) as current,
-                   (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null) as running,
+                   (coalesce(j.status = 'running', false) and j.finished_at is null and j.cancel_requested_at is null
+                    and root.execution_user_id is not null
+                    and exists (
+                        select 1 from org_membership m
+                        where m.org_id = j.org_id and m.user_id = root.execution_user_id
+                    )) as running,
                    coalesce(j.lease_expires_at > now(), false) as live
             from gateway_token t
             join job j on j.org_id = t.org_id and j.id = t.job_id

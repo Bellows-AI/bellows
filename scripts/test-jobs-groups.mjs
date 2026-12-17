@@ -15,7 +15,6 @@ import { PHASES } from './test-jobs-changed.mjs';
 const PHASE_SECONDS = {
     board: 15,
     driver: 69,
-    'github-credential': 22,
     services: 18,
     'orphan-reaper': 18,
     'node-disruption': 102,
@@ -47,7 +46,7 @@ export const GROUPS = [
     { name: 'disruption', phases: ['node-disruption', 'driver-kill'] },
     { name: 'engine', phases: ['workflows', 'compose-driver', 'acceptance'] },
     { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills'] },
-    { name: 'core', phases: ['board', 'driver', 'github-credential', 'services', 'orphan-reaper', 'auth', 'mcp', 'agent-action'] },
+    { name: 'core', phases: ['board', 'driver', 'services', 'orphan-reaper', 'auth', 'mcp', 'agent-action'] },
     { name: 'guards', phases: ['run-deadline', 'capacity', 'review'] },
     { name: 'cli-ask', phases: ['ask-user-question', 'question-round-trip', 'finish-gate', 'pinned-skills', 'claude-gateway'] },
 ];

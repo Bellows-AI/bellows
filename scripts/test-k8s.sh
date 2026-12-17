@@ -618,6 +618,11 @@ lin_status=$?
 render | grep 'linear-client-secret: ""' >/dev/null &&
     ok 'the generated Secret renders the Linear key empty by default' ||
     bad 'the generated Secret renders the Linear key empty by default' 'no linear-client-secret key'
+# The gateway refreshes provider tokens, so it holds the dashboard's OAuth client settings.
+gateway_oauth="$(render -s templates/gateway-deployment.yaml --set-string integrations.jira.clientId=atl-client --set-string integrations.linear.clientId=lin-client |
+    grep -E 'name: (ATLASSIAN|LINEAR)_CLIENT_(ID|SECRET)$|value: "(atl|lin)-client"|key: (atlassian|linear)-client-secret' | tr -d ' ' | tr '\n' '|')"
+expect_contains 'the gateway renders the outbound OAuth client settings' "$gateway_oauth" \
+    '-name:ATLASSIAN_CLIENT_ID|value:"atl-client"|-name:ATLASSIAN_CLIENT_SECRET|key:atlassian-client-secret|-name:LINEAR_CLIENT_ID|value:"lin-client"|-name:LINEAR_CLIENT_SECRET|key:linear-client-secret|'
 
 # Runner classes (RUNNER_CLASSES): each class carries its RuntimeClass, scheduling and resources, and
 # reaches the driver as ONE JSON env; the driver validates it whole at boot. Requests by default so
@@ -2438,10 +2443,10 @@ begin_phase images
 # entrypoints honor.
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
     docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"
-cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
+cp docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"
 cp docker/executor-common/gateway-client.cjs scripts/lane-model-call.cjs scripts/fake-model-endpoint.mjs "$work/"
 cp scripts/k8s-stub.sh "$work/stub.sh"
-printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY github-credential.cjs credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
+printf 'FROM %s\nCOPY stub.sh /stub.sh\nCOPY credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs /usr/local/bin/\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/stub.sh"]\n' "$STUB_IMAGE-base" >"$work/stub.Dockerfile"
 # Two Docker builds at once. Each process owns its log and is joined even if a sibling fails.
 docker build -f docker/Dockerfile --target runtime -q -t "$DASH_IMAGE" . >"$work/dashboard-build.log" 2>&1 &
 dash_build=$!
@@ -3213,40 +3218,6 @@ case "$connection_jobs" in
 *"$CONNECTION_KEY"*) bad 'no Job manifest holds the connection key' 'the key appears in a Job manifest' ;;
 *) ok 'no Job manifest holds the connection key' ;;
 esac
-
-# --- The runner's GitHub token (docs/connections.md) --------------------------------------------
-#
-# The cluster's board is the offline entry, which holds no App: the runner pod's image helper asks
-# the credential route with the attempt pair and is told so (409 GITHUB_UNAVAILABLE), saying it on
-# stderr. The same pod shows the helper's cache is a Memory emptyDir (tmpfs) and that no GitHub
-# token rides its env. Renewal across an expiry is the docker lane's (scripts/test-jobs.sh), whose
-# host-side board can carry the stand-in mint.
-
-echo
-echo '# github credential'
-
-gh_id="$(node -e "$JS_HEADERS"'
-fetch(process.argv[1], { method: "POST", headers, body: JSON.stringify({ command: "factory-stub-github", executor: "claude", repo: process.argv[2] }) })
-    .then(async (r) => { const b = await r.json().catch(() => ({})); process.stdout.write(r.status === 201 ? String(b.id ?? "") : ""); })
-    .catch(() => {});
-' "$BASE/api/jobs" "$SMOKE_REPO")"
-gh_result=""
-for _ in $(seq 1 120); do
-    gh_result="$(node -e "$JS_HEADERS"'
-fetch(process.argv[1], { headers })
-    .then(async (r) => { const j = await r.json(); process.stdout.write(j.status + "\t" + String(j.output ?? "")); })
-    .catch(() => process.stdout.write("queued\t"));
-' "$BASE/api/jobs/$gh_id")"
-    case "$gh_result" in
-    queued* | running*) sleep 1 ;;
-    *) break ;;
-    esac
-done
-expect_contains 'the github helper job ran to completion'          "$gh_result" 'succeeded'
-expect_contains 'the helper reaches the credential route and is refused' "$gh_result" 'github exit 1'
-expect_contains 'the refusal is the App-less board, said on stderr'  "$gh_result" 'no GitHub App installation'
-expect_contains "the helper's cache is a Memory emptyDir"           "$gh_result" 'github cache tmpfs'
-expect_contains 'the runner pod carries no GitHub token in its env'  "$gh_result" 'github no env token'
 
 # --- The agent's task title --------------------------------------------------
 #

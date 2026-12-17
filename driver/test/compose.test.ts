@@ -247,3 +247,19 @@ describe('the compose gateway service GitHub App settings', () => {
         );
     });
 });
+
+describe('the compose gateway service environment', () => {
+    it('passes the outbound OAuth client settings to the gateway', () => {
+        const services = (parse(compose) as { services: Record<string, { environment?: Record<string, string> }> })
+            .services;
+        const environment = services.gateway?.environment ?? {};
+        for (const name of [
+            'ATLASSIAN_CLIENT_ID',
+            'ATLASSIAN_CLIENT_SECRET',
+            'LINEAR_CLIENT_ID',
+            'LINEAR_CLIENT_SECRET',
+        ]) {
+            expect(environment[name]).toBe(`\${${name}:-}`);
+        }
+    });
+});

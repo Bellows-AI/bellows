@@ -347,6 +347,11 @@ services:
             CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
             DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-}
             CLOUD_SUBSCRIPTION_ORG_IDS: ${CLOUD_SUBSCRIPTION_ORG_IDS:-}
+            # The outbound OAuth clients the gateway refreshes provider tokens with (the dashboard's own values).
+            ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+            ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+            LINEAR_CLIENT_ID: ${LINEAR_CLIENT_ID:-}
+            LINEAR_CLIENT_SECRET: ${LINEAR_CLIENT_SECRET:-}
         volumes:
             - .:/app
             - node-modules:/app/node_modules
