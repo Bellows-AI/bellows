@@ -58,13 +58,20 @@ const blankModelKeys = (env: Readonly<Record<string, string>>, claimEnv: Record<
     for (const name of MODEL_KEYS[OPENCODE]) if (nonEmpty(env[name])) claimEnv[name] = '';
 };
 
-/** The ids of the built-in providers a model env name or the config's `model` names. */
+const providerPrefix = (model: unknown): string => (typeof model === 'string' ? (model.split('/')[0] ?? '') : '');
+
+/** The ids of the built-in providers a model env name, the config's `model`, `small_model` or an agent's `model` names. */
 function namedPlatformProviders(env: Readonly<Record<string, string>>, config: Config): PlatformModelProvider[] {
     const ids = (Object.keys(PLATFORM_MODEL_ENV) as PlatformModelProvider[]).filter((id) =>
         nonEmpty(env[PLATFORM_MODEL_ENV[id]])
     );
-    const prefix = typeof config.model === 'string' ? (config.model.split('/')[0] ?? '') : '';
-    if (isPlatformModelProvider(prefix)) ids.push(prefix);
+    const agents = isRecord(config.agent) ? Object.values(config.agent) : [];
+    const prefixes = [
+        config.model,
+        config.small_model,
+        ...agents.map((agent) => (isRecord(agent) ? agent.model : undefined)),
+    ].map(providerPrefix);
+    for (const prefix of prefixes) if (isPlatformModelProvider(prefix) && !ids.includes(prefix)) ids.push(prefix);
     return ids;
 }
 
