@@ -79,6 +79,7 @@ interface SupervisorModule {
     GATE_ASK_FILES: Record<string, string>;
     GATE_REPORT_FILES: Record<string, string>;
     GATE_TOKEN_PATH: string;
+    gateAnswer: (run: unknown, step: unknown, flight: unknown) => { token?: string; url?: string; none?: string };
     GATE_LOST_MS: number;
     GATE_CANCEL_MS: number;
     createMachine(initial?: string): Machine;
@@ -153,6 +154,7 @@ interface QueuedStep {
     env: Record<string, string>;
     timeoutMs: number;
     parallel?: true;
+    tokenless?: true;
 }
 interface StepAnswer {
     exitCode: number | null;
@@ -1275,7 +1277,14 @@ afterEach(() => {
     for (const timer of loops.splice(0)) clearInterval(timer);
 });
 
-const GATED = { SUPERVISOR_GATE: '1', SUPERVISOR_GATE_LOST_MS: '300', SUPERVISOR_GATE_CANCEL_MS: '300' };
+const GATEWAY_PAIR = { token: `gwt_${'A'.repeat(43)}`, url: 'http://gateway.test:8081' };
+const GATED = {
+    SUPERVISOR_GATEWAY_TOKEN: GATEWAY_PAIR.token,
+    SUPERVISOR_GATEWAY_URL: GATEWAY_PAIR.url,
+    SUPERVISOR_GATE: '1',
+    SUPERVISOR_GATE_LOST_MS: '300',
+    SUPERVISOR_GATE_CANCEL_MS: '300',
+};
 const WORKTREE = '/workspaces/org/44444444-4444-4444-8444-444444444444/.worktrees/55555555-5555-4555-8555-555555555555';
 const gateStep = (id: string, command: string, extra: Partial<QueuedStep> = {}): QueuedStep =>
     step(id, 'gate', [command], { cwd: WORKTREE, ...extra });
@@ -1283,7 +1292,7 @@ const gateStep = (id: string, command: string, extra: Partial<QueuedStep> = {}):
 describe('the supervisor run: gate steps through the gate mailbox', () => {
     it('hands the gate its command, worktree and env, and answers the exit and the output', async () => {
         const driver = await startDriver();
-        const supervised = run(driver, GATED);
+        const supervised = run(driver, { ...GATED, SUPERVISOR_GATEWAY_TOKEN: '', SUPERVISOR_GATEWAY_URL: '' });
         const loop = fakeGateLoop(supervised.box.gate, () => ({ exitCode: 3, output: '1 failing' }));
         driver.order(gateStep('gate-1', 'npm test', { env: { CI: 'true', TOKEN: 'gh-value' } }));
         await until('the gate answer', () => driver.answers.has('gate-1'));
@@ -3204,7 +3213,7 @@ function askingGate(
         return {
             exitCode,
             get output() {
-                const token = /^token (.*)$/m.exec(state.answer ?? '')?.[1] ?? '';
+                const token = /^gateway (\S+) \S+$/m.exec(state.answer ?? '')?.[1] ?? '';
                 return echo ? `token=${token}\n` : '';
             },
             heldUntil: () => {
@@ -3240,26 +3249,25 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
         await supervised.done;
     });
 
-    it('answers the ask with the driver’s token, and asks the driver for the running step', async () => {
+    it('answers a gate ask the gateway pair of its binding and asks the driver nothing', async () => {
         const driver = await startDriver();
         const supervised = run(driver, GATED);
         const gate = askingGate(supervised.box.gate);
         driver.order(gateStep('gate-1', 'gh'));
         await until('the gate answer', () => driver.answers.has('gate-1'));
-        expect(gate.answer()).toBe('token ghs_ask_1\n');
-        expect(driver.gateAsks).toEqual(['gate-1']);
+        expect(gate.answer()).toBe(`gateway ${GATEWAY_PAIR.token} ${GATEWAY_PAIR.url}\n`);
+        expect(driver.gateAsks).toEqual([]);
         expect(driver.answers.get('gate-1')).toMatchObject({ exitCode: 0 });
         expect(driver.answers.get('gate-1')).not.toHaveProperty('tokenAskUnanswered');
         supervised.agentExits(0);
         await supervised.done;
     });
 
-    it('answers a refused ask `none refused`, and the gate’s own exit stands', async () => {
+    it('answers a tokenless gate step none refused, and the gate’s own exit stands', async () => {
         const driver = await startDriver();
-        driver.gateToken = () => ({ status: 409, body: {} });
         const supervised = run(driver, GATED);
         const gate = askingGate(supervised.box.gate, { exitCode: 3 });
-        driver.order(gateStep('gate-1', 'gh'));
+        driver.order({ ...gateStep('gate-1', 'gh'), tokenless: true });
         await until('the gate answer', () => driver.answers.has('gate-1'));
         expect(gate.answer()).toBe('none refused\n');
         expect(driver.answers.get('gate-1')).toMatchObject({ exitCode: 3 });
@@ -3268,74 +3276,39 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
         await supervised.done;
     });
 
-    it.each([0, 1])(
-        'answers an unanswered ask `none unanswered` at its deadline and gives the run no verdict (loop exit %i)',
-        async (exitCode) => {
-            const driver = await startDriver();
-            driver.gateToken = () => 'drop';
-            const supervised = run(driver, { ...GATED, SUPERVISOR_GATE_ASK_MS: '300' });
-            const gate = askingGate(supervised.box.gate, { exitCode });
-            driver.order(gateStep('gate-1', 'gh'));
-            await until('the gate answer', () => driver.answers.has('gate-1'));
-            expect(gate.answer()).toBe('none unanswered\n');
-            expect(gate.answer()).not.toMatch(/^token /);
-            const waited = gate.state.answeredAt - gate.state.askedAt;
-            expect(waited).toBeGreaterThanOrEqual(290);
-            expect(waited).toBeLessThan(300 + 1_500);
-            expect(driver.gateAsks.length).toBeGreaterThan(0);
-            expect(driver.answers.get('gate-1')).toMatchObject({ exitCode: null, tokenAskUnanswered: true });
-            expect(driver.answers.get('gate-1')?.stderr).toMatch(/unanswered/);
-            supervised.agentExits(0);
-            await supervised.done;
-        }
-    );
+    it('answers a gate ask none no_gateway when it holds no pair', async () => {
+        const driver = await startDriver();
+        const bare = Object.fromEntries(
+            Object.entries(GATED).filter(([name]) => !name.startsWith('SUPERVISOR_GATEWAY_'))
+        );
+        const supervised = run(driver, bare);
+        const gate = askingGate(supervised.box.gate, { exitCode: 3 });
+        driver.order(gateStep('gate-1', 'gh'));
+        await until('the gate answer', () => driver.answers.has('gate-1'));
+        expect(gate.answer()).toBe('none no_gateway\n');
+        expect(driver.answers.get('gate-1')).toMatchObject({ exitCode: 3 });
+        expect(driver.answers.get('gate-1')).not.toHaveProperty('tokenAskUnanswered');
+        supervised.agentExits(0);
+        await supervised.done;
+    });
 
-    it.each([false, true])(
-        'gives the run no verdict when the gate’s deadline passes with an ask still unanswered (loop ignores the cancel: %s)',
-        async (ignoringCancel) => {
-            const driver = await startDriver();
-            driver.gateToken = () => 'drop';
-            const supervised = run(driver, { ...GATED, SUPERVISOR_GATE_ASK_MS: '5000' });
-            const gate = askingGate(supervised.box.gate);
-            gate.loop.ignoringCancel = ignoringCancel;
-            driver.order(gateStep('gate-1', 'gh', { timeoutMs: 200 }));
-            await until('the gate answer', () => driver.answers.has('gate-1'));
-            expect(driver.gateAsks.length).toBeGreaterThan(0);
-            expect(driver.answers.get('gate-1')).toMatchObject({
-                exitCode: null,
-                timedOut: false,
-                tokenAskUnanswered: true,
-            });
-            supervised.agentExits(0);
-            await supervised.done;
-        }
-    );
-
-    it.each([
-        ['a token', { status: 200, body: { token: 'ghs_late', expiresAt: null } }],
-        ['a refusal', { status: 409, body: {} }],
-    ])(
-        'gives the run no verdict when %s arrives after the gate’s deadline, inside its cancel grace',
-        async (_what, late) => {
-            const driver = await startDriver();
-            // The gate's deadline passes at 200 ms with the ask in flight; the driver answers at 350 ms; the cancel
-            // grace (300 ms) settles the run at 500 ms, after the ask is no longer pending.
-            driver.gateToken = () => ({ ...late, delayMs: 350 });
-            const supervised = run(driver, { ...GATED, SUPERVISOR_GATE_ASK_MS: '5000' });
-            const gate = askingGate(supervised.box.gate);
-            gate.loop.ignoringCancel = true;
-            driver.order(gateStep('gate-1', 'gh', { timeoutMs: 200 }));
-            await until('the gate answer', () => driver.answers.has('gate-1'));
-            expect(gate.answer()).toBeNull();
-            expect(driver.answers.get('gate-1')).toMatchObject({
-                exitCode: null,
-                timedOut: false,
-                tokenAskUnanswered: true,
-            });
-            supervised.agentExits(0);
-            await supervised.done;
-        }
-    );
+    it('answers the pair the binding holds at the moment of each ask', () => {
+        const flight = { tokens: new Set<string>() };
+        const run = { binding: { gatewayToken: 'gwt_one', gatewayUrl: 'http://one.test' } };
+        expect(supervisor.gateAnswer(run, { tokenless: false }, flight)).toEqual({
+            token: 'gwt_one',
+            url: 'http://one.test',
+        });
+        expect(flight.tokens.has('gwt_one')).toBe(true);
+        run.binding = { gatewayToken: 'gwt_two', gatewayUrl: 'http://two.test' };
+        expect(supervisor.gateAnswer(run, { tokenless: false }, flight)).toEqual({
+            token: 'gwt_two',
+            url: 'http://two.test',
+        });
+        expect(supervisor.gateAnswer(run, { tokenless: true }, flight)).toEqual({ none: 'refused' });
+        const bare = { binding: { gatewayToken: null, gatewayUrl: null } };
+        expect(supervisor.gateAnswer(bare, { tokenless: false }, flight)).toEqual({ none: 'no_gateway' });
+    });
 
     it('answers no ask after the driver cancelled the step', async () => {
         const driver = await startDriver();
@@ -3392,7 +3365,7 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
             expect(driver.gateAsks).toEqual([]);
             chmodSync(asks, 0o755);
             await until('the gate answer', () => driver.answers.has('gate-1'));
-            expect(gate.answer()).toBe('token ghs_ask_1\n');
+            expect(gate.answer()).toBe(`gateway ${GATEWAY_PAIR.token} ${GATEWAY_PAIR.url}\n`);
             supervised.agentExits(0);
             await supervised.done;
         }
@@ -3438,11 +3411,11 @@ describe('the supervisor run: a gate step’s injected GitHub token in its outpu
         const gate = askingGate(supervised.box.gate, { echo: true });
         driver.order(gateStep('gate-1', 'gh auth token'));
         await until('the gate answer', () => driver.answers.has('gate-1'));
-        expect(gate.answer()).toBe('token ghs_ask_1\n');
+        expect(gate.answer()).toBe(`gateway ${GATEWAY_PAIR.token} ${GATEWAY_PAIR.url}\n`);
         const answered = driver.answers.get('gate-1')!;
         expect(answered.stdout).toBe('token=[redacted]\n');
-        expect(JSON.stringify(answered)).not.toContain('ghs_ask_1');
-        expect(JSON.stringify(supervised.ledger('gate-1'))).not.toContain('ghs_ask_1');
+        expect(JSON.stringify(answered)).not.toContain(GATEWAY_PAIR.token);
+        expect(JSON.stringify(supervised.ledger('gate-1'))).not.toContain(GATEWAY_PAIR.token);
         supervised.agentExits(0);
         await supervised.done;
     });
