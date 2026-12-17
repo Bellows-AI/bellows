@@ -424,7 +424,9 @@ describe('the runner job spec', () => {
                 j === job ? { id: SESSION, resume: false } : null
             ).spec.template.spec.containers[0]!.env.map((entry) => entry.name);
         const opencode = names(opencodeJob);
-        expect(opencode).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'MY_OWN']));
+        expect(opencode).toEqual(expect.arrayContaining(['MY_OWN']));
+        expect(opencode).not.toContain('ANTHROPIC_API_KEY');
+        expect(opencode).not.toContain('OPENAI_API_KEY');
         expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
         expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
         const claude = names(job);
@@ -433,6 +435,39 @@ describe('the runner job spec', () => {
         expect(claude).not.toContain('ANTHROPIC_API_KEY');
         expect(claude).not.toContain('OPENAI_API_KEY');
         expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
+    });
+
+    it('references no model name for an opencode agent, and still references them for its reviewer', () => {
+        const names = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+            RUNNER_ENV: names.join(','),
+        });
+        const reviewing: BoardJob = { ...gatedOf(opencodeJob), ...SUPERVISED, reviewerProfiles: ['security'] };
+        const pod = runnerJobSpec(configured, reviewing, null).spec.template.spec;
+        const envNames = (name: string) =>
+            [...(pod.containers ?? []), ...(pod.initContainers ?? [])]
+                .find((c) => c.name === name)
+                ?.env.map((entry) => entry.name) ?? [];
+        for (const name of names) expect(envNames('agent')).not.toContain(name);
+        expect(envNames('reviewer')).toEqual(expect.arrayContaining(names));
+    });
+
+    it('still references a driver name that is no model name for an opencode agent', () => {
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+            RUNNER_ENV: 'ANTHROPIC_API_KEY,KEEP_ME',
+        });
+        const agent = runnerJobSpec(configured, opencodeJob, null).spec.template.spec.containers.find(
+            (c) => c.name === 'agent'
+        );
+        expect(agent?.env).toContainEqual({
+            name: 'KEEP_ME',
+            valueFrom: { secretKeyRef: { name: 'model-credentials', key: 'KEEP_ME', optional: true } },
+        });
+        expect(agent?.env.some((entry) => entry.name === 'ANTHROPIC_API_KEY')).toBe(false);
     });
 
     it('references a forwarded ANTHROPIC_MODEL the claim pins only from the per-attempt Secret', () => {
