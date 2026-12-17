@@ -336,7 +336,7 @@ async function dockerSyncCheckout(
     deps: RunnerDeps,
     job: BoardJob,
     session: RunSession | null = null,
-    { githubToken, signal }: { githubToken?: string | undefined; signal?: AbortSignal | undefined } = {}
+    { signal }: { signal?: AbortSignal | undefined } = {}
 ): Promise<SyncResult> {
     // A command-only job syncs nothing, but its session may be owed a rebuild (a lost volume) and its inputs and skills a delivery,
     // and both need the group: it plans the volume. A first claim with nothing attached has nothing to do here.
@@ -346,12 +346,11 @@ async function dockerSyncCheckout(
         const host = stepHostOf(deps);
         // A volume made by a restore is filled before the sync looks at it; the generation it replaces goes after.
         const restored = await restoreTaskTree(host, job, {
-            githubToken,
             signal,
             removeOlder: (generations) => removeTaskVolumes(deps.execDocker, job, generations, signal),
         });
         if (restored && !restored.ok) return restored;
-        const synced = await runSyncStep(host, job, githubToken);
+        const synced = await runSyncStep(host, job);
         // The agent is released only after the restore, the sync and the inputs all reported ok.
         if (!synced.ok) return synced;
         // The checkout result (fingerprint, conflicts) is the sync's to return; delivery only refuses.
@@ -714,8 +713,7 @@ export function createDockerRunner(
         kill: (job) => dockerKill(deps, job),
         pauseDeadline: async (job, paused) => deadlines.pause(job.leaseToken, paused),
         releaseServices: (job) => dockerServiceTeardown(deps, job),
-        syncCheckout: (job, signal, session, githubToken) =>
-            dockerSyncCheckout(deps, job, session ?? null, { githubToken, signal }),
+        syncCheckout: (job, signal, session) => dockerSyncCheckout(deps, job, session ?? null, { signal }),
         finish: (job) => finishGroup(deps, job),
         reclaimWorktree: dockerReclaimWorktree,
         ...supervisedStepMembers({

@@ -512,8 +512,8 @@ export function stubRunner(
     samples: number;
     published: BoardJob[];
     githubTokens: (string | undefined)[];
-    /** The GitHub token each sync was handed. */
-    syncTokens: (string | undefined)[];
+    /** The id of each job a sync ran for. */
+    syncs: string[];
     publishOptions: (PublishOptions | undefined)[];
     restartedServices: string[];
     synced: BoardJob[];
@@ -563,7 +563,7 @@ export function stubRunner(
         samples: 0,
         published: [] as BoardJob[],
         githubTokens: [] as (string | undefined)[],
-        syncTokens: [] as (string | undefined)[],
+        syncs: [] as string[],
         publishOptions: [] as (PublishOptions | undefined)[],
         synced: [] as BoardJob[],
         reclaimed: [] as BoardJob[],
@@ -602,14 +602,9 @@ export function stubRunner(
                 }
             );
         },
-        async syncCheckout(
-            syncedJob: BoardJob,
-            _signal?: AbortSignal,
-            _session?: RunSession | null,
-            githubToken?: string
-        ) {
+        async syncCheckout(syncedJob: BoardJob, _signal?: AbortSignal, _session?: RunSession | null) {
             runner.synced.push(syncedJob);
-            runner.syncTokens.push(githubToken);
+            runner.syncs.push(syncedJob.id);
             if (syncError) throw syncError;
             return sync ?? { ok: true, reason: null };
         },

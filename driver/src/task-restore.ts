@@ -4,14 +4,7 @@ import { claimContinuesSession, opencodeDbPath, runWorkingDir, transcriptDir } f
 import { checkpointRestoreScript } from './container-scripts.js';
 import { CLAUDE_CODE, OPENCODE } from './executors.js';
 import { parseLastJsonLine } from './json-parse.js';
-import {
-    baseBranchOf,
-    checkoutDir,
-    CREDENTIAL_HELPER,
-    remoteUrl,
-    type SyncResult,
-    worktreeBranch,
-} from './publish/publish.js';
+import { baseBranchOf, checkoutDir, remoteUrl, type SyncResult, worktreeBranch } from './publish/publish.js';
 import { claimStepEnv, detailOf, type StepHost, stepRequest, submitStep } from './supervisor/supervised-steps.js';
 import type { StepResult } from './supervisor-contract.js';
 import { FIRST_GENERATION } from './task-volume.js';
@@ -250,7 +243,6 @@ export async function restoreTaskTree(
     host: StepHost,
     job: BoardJob,
     options: {
-        githubToken?: string | undefined;
         removeOlder: (generations: number[]) => Promise<void>;
         signal?: AbortSignal | undefined;
     }
@@ -268,7 +260,7 @@ export async function restoreTaskTree(
             id: 'restore',
             argv: ['node', '-e', checkpointRestoreScript],
             env: {
-                ...claimStepEnv(job, options.githubToken),
+                ...claimStepEnv(job),
                 ...(pending.sessionsOnly || !checkout || !remote
                     ? {}
                     : {
@@ -281,7 +273,6 @@ export async function restoreTaskTree(
                 ...sessionEnv(job),
                 // The supervisor lays its control endpoint and token over this one step only.
                 RESTORE_FEED: '1',
-                ...(options.githubToken ? { CRED_HELPER: CREDENTIAL_HELPER } : {}),
             },
             timeoutMs: RESTORE_DEADLINE_MS,
         }),

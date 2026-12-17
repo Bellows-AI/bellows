@@ -19,7 +19,6 @@ import { parseLastJsonLine } from '../json-parse.js';
 import { type Bound, pollFor, type Sleep, timeLeft } from '../poll.js';
 import {
     baseBranchOf,
-    CREDENTIAL_HELPER,
     probeNoChange,
     probeGateTree,
     probeTreeFingerprint,
@@ -255,12 +254,12 @@ export function supervisedStepRunner(
 
 /**
  * The startup sync (or, for a claim that continues a session, the restore) as one supervised step:
- * a starting claim gets fetch + create-or-rebase, with the board's GitHub token for the fetch when
- * the loop got one; a continuing claim gets RESTORE=1 and no env at all — nothing that touches the
+ * a starting claim gets fetch + create-or-rebase, with no GitHub token (git reaches the remote through
+ * the credential gateway, which the supervisor configures); a continuing claim gets RESTORE=1 and no env at all — nothing that touches the
  * remote. The step is never abandoned mid-write: a stand-down kills the group instead,
  * which rejects it.
  */
-export async function runSyncStep(host: StepHost, job: BoardJob, githubToken?: string): Promise<SyncResult> {
+export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncResult> {
     const { config } = host;
     const checkout = checkoutDir(job);
     const remote = remoteUrl(config, job);
@@ -275,17 +274,13 @@ export async function runSyncStep(host: StepHost, job: BoardJob, githubToken?: s
             id: '1',
             argv: ['node', '-e', taskCheckoutScript],
             env: {
-                ...(restore ? {} : claimStepEnv(job, githubToken)),
+                ...(restore ? {} : claimStepEnv(job)),
                 CHECKOUT: checkout,
                 REMOTE: remote,
                 BRANCH: worktreeBranch(job),
                 // Restore mode: the script's "keep the tree as the task left it, remote untouched" switch.
                 ...(restore ? { RESTORE: '1' } : {}),
                 ...(base ? { BASE_BRANCH: base } : {}),
-                // The fetch's credential helper CODE, only beside a token: a public repo with none
-                // keeps its plain unauthenticated fetch, which a helper answering an empty password
-                // would break. The token itself is the step env above.
-                ...(!restore && githubToken ? { CRED_HELPER: CREDENTIAL_HELPER } : {}),
             },
             timeoutMs: SYNC_DEADLINE_MS,
         })
