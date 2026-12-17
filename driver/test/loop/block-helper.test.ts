@@ -90,7 +90,6 @@ describe('block-helper steps (issue #207)', () => {
 
         await drive({ ...board, runner });
 
-        expect(board.board.githubAsks).toEqual([]);
         expect(Object.keys(calls[0]!.call!).sort()).toEqual(['effectId', 'signal']);
         expect(calls[0]!.call!.signal).toBeInstanceOf(AbortSignal);
         expect(calls[0]!.call!.effectId).toBe(helperEffectId(writing, calls[0]!.plan, 0, 0));
@@ -102,7 +101,6 @@ describe('block-helper steps (issue #207)', () => {
             [{ ok: true, output: null }]
         );
         await drive({ ...readOnlyBoard, runner: readOnlyRunner });
-        expect(readOnlyBoard.board.githubAsks).toEqual([]);
         expect(Object.keys(readOnlyCalls[0]!.call!).sort()).toEqual(['effectId', 'signal']);
         expect(readOnlyCalls[0]!.call!.signal).toBeInstanceOf(AbortSignal);
         expect(readOnlyCalls[0]!.call!.effectId).toBe(helperEffectId(readOnly, readOnlyCalls[0]!.plan, 0, 0));
@@ -299,7 +297,6 @@ describe('block-helper steps (issue #207)', () => {
             await drive({ ...board, runner, log: (m) => logs.push(m) });
 
             expect(calls).toEqual([]);
-            expect(board.board.githubAsks).toEqual([]);
             expect(board.board.completed[0]).toMatchObject({ status: 'failed' });
             expect(logs).toContain(`job ${job(1).id}: post-run helpers skipped — ${why}`);
         }
@@ -618,7 +615,6 @@ describe('block-helper steps (issue #207)', () => {
 
             await drive({ ...board, runner });
 
-            expect(board.board.githubAsks).toEqual([]);
             expect(calls.map((c) => Object.keys(c.call!).sort())).toEqual([
                 ['effectId', 'signal'],
                 ['effectId', 'signal'],

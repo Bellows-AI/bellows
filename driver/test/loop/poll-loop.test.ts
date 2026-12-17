@@ -381,7 +381,6 @@ describe('the poll loop', () => {
         await drive({ ...board, runner });
 
         expect(runner.published).toHaveLength(0);
-        expect(board.board.githubAsks).toHaveLength(0);
         // The run itself still succeeded — the work stays on the task branch in the worktree.
         expect(board.board.completed[0]?.status).toBe('succeeded');
     });
@@ -435,31 +434,25 @@ describe('the poll loop', () => {
 
         await drive({ ...board, runner });
 
-        expect(board.board.githubAsks).toEqual([]);
         expect(runner.published).toHaveLength(1);
     });
 
     it('syncs without asking the board for a GitHub token, for a starting claim and a restore alike', async () => {
         const repoJob = { ...job(1), repo: 'Bellows-AI/bellows', publish: false };
-        const board = stubBoard([repoJob], { githubToken: 'ghs_sync' });
+        const board = stubBoard([repoJob]);
         const runner = stubRunner(async () => ok());
 
         await drive({ ...board, runner });
 
         expect(runner.syncs).toEqual([job(1).id]);
-        expect(board.board.githubAsks).toEqual([]);
 
         // A follow-up restores its tree: nothing is asked for it either.
-        const restoring = stubBoard(
-            [{ ...job(2, 'session-x'), repo: 'Bellows-AI/bellows', followUp: true, publish: false }],
-            {
-                githubToken: 'ghs_unused',
-            }
-        );
+        const restoring = stubBoard([
+            { ...job(2, 'session-x'), repo: 'Bellows-AI/bellows', followUp: true, publish: false },
+        ]);
         const restoreRunner = stubRunner(async () => ok());
         await drive({ ...restoring, runner: restoreRunner });
         expect(restoreRunner.syncs).toHaveLength(1);
-        expect(restoring.board.githubAsks).toEqual([]);
     });
 
     // Only a succeeded run publishes: a failed or truncated run's tree may be mid-thought, and

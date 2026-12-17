@@ -1,6 +1,6 @@
 /**
  * What a span may say about a URL: a CLIENT span keeps `scheme://host` and nothing else. The driver's calls carry job
- * ids and repository paths (the board's `credentials/github`, GitHub publish), and a query may carry a credential.
+ * ids and repository paths (GitHub publish), and a query may carry a credential.
  * A copy of the client half of `server/src/otel-scrub.ts` (the driver has no server spans). docs/observability.md.
  */
 import type { Span } from '@opentelemetry/api';

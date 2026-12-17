@@ -124,8 +124,6 @@ export interface BoardStub extends Board {
     connectionAsks: { id: string; provider: string; target?: string }[];
     beats: number;
     gatesReported: { id: string; results: Parameters<Board['gates']>[1] }[];
-    /** Every GitHub credential ask the loop made, by job id (docs/connections.md). */
-    githubAsks: string[];
     reclaimGrants: Reclaim[];
     reclaimAcks: string[];
     /** The token every ack rode under, in ack order. */
@@ -177,7 +175,6 @@ export function stubBoard(
         failAckReclaimTimes?: number;
         /** The board's answer to a reclaim renew; held when absent. */
         renewReclaim?: (id: string, token: string, signal?: AbortSignal) => Promise<ReclaimRenewal>;
-        githubToken?: string | null;
         /** The board's answer to a question report; held when absent. */
         questionVerdict?: QuestionVerdict;
         /** Every artifact call throws, as a board that is down does; a number: only the first N calls do. */
@@ -241,7 +238,6 @@ export function stubBoard(
         connectionAsks: [],
         beats: 0,
         gatesReported: [],
-        githubAsks: [],
         reclaimGrants: [],
         reclaimAcks: [],
         reclaimAckTokens: [],
@@ -356,15 +352,6 @@ export function stubBoard(
         async renewReclaim(id, token, signal) {
             board.reclaimRenewals.push({ id, token });
             return options.renewReclaim ? options.renewReclaim(id, token, signal) : 'held';
-        },
-        async githubCredential(claimed) {
-            board.githubAsks.push(claimed.id);
-            return options.githubToken ?? null;
-        },
-        async githubGrant(claimed) {
-            board.githubAsks.push(claimed.id);
-            const token = options.githubToken ?? null;
-            return token === null ? { kind: 'refused' } : { kind: 'token', token, expiresAt: null };
         },
         async phaseCheckpoint(claimed, checkpoint) {
             board.phaseCheckpointsWritten.push({
