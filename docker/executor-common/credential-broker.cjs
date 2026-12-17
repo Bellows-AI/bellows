@@ -10,8 +10,7 @@
  * One wall-clock deadline covers every request, `Retry-After` wait and backoff of a call; a refusal
  * or a typed stop ends it at once; a malformed answer is a retry, never "no credential". A takeover's
  * LEASE_PENDING extends that deadline once to 120 s from the call's start (board-call.cjs) and, unmet,
- * ends `pending`: exit 1, retry shortly. `clear`
- * revokes the cached GitHub token through the board and then removes every entry.
+ * ends `pending`: exit 1, retry shortly.
  *
  * Callers pass `deps` (see `defaultDeps`) and receive `{ok:true, token, ...}` or `{ok:false, reason}`;
  * a token goes nowhere but the result, never to stderr, which carries guidance a person can act on.
@@ -33,8 +32,6 @@ const RENEW_SKEW_MS = 5 * 60 * 1000;
 const NULL_EXPIRY_CAP_MS = 10 * 60 * 1000;
 /** All requests, waits and backoff of one call: an unreachable board must not hang a push. */
 const DEADLINE_MS = 30_000;
-/** `clear` revokes inside this: the entrypoint's exit stays inside the docker-stop and kubernetes grace periods. */
-const REVOKE_DEADLINE_MS = 3000;
 const EXIT_INTEGRATION_REQUIRED = 3;
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -196,69 +193,6 @@ const exitCodeOf = (result) => {
     return result.reason === 'integration_required' ? EXIT_INTEGRATION_REQUIRED : 1;
 };
 
-/** Drops the entries of one key, whichever pair wrote them: git found the credential rejected. */
-function erase(deps, key) {
-    for (const name of listEntries(deps).names) {
-        const file = path.join(deps.dir, name);
-        try {
-            if (JSON.parse(fs.readFileSync(file, 'utf8')).key !== key) continue;
-        } catch {
-            // Unreadable: not provably this key's, so left for `clear`.
-            continue;
-        }
-        fs.rmSync(file, { force: true });
-    }
-}
-
-/** The directory's file names; ENOENT/ENOTDIR is an absent cache, anything else an unreadable one. */
-function listEntries(deps) {
-    try {
-        return { names: fs.readdirSync(deps.dir), unreadable: false };
-    } catch (error) {
-        const absent = error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
-        return { names: [], unreadable: !absent };
-    }
-}
-
-/** One revoke of one token, within the revoke cap, never retried. Whatever the answer, the caller removes its entry. */
-async function revoke(deps, token) {
-    // A failure leaves the token to its own expiry; the entry is removed regardless.
-    // The revoke route never answers pending, and teardown must not wait out a takeover: no window past the cap.
-    await boardCall(deps, createBudget({ now: deps.now, baseMs: REVOKE_DEADLINE_MS, pendingWindowMs: REVOKE_DEADLINE_MS }), {
-        method: 'POST',
-        path: '/credentials/github/revoke',
-        body: { token },
-        classify: () => ({ done: true }),
-        once: true,
-    });
-}
-
-/**
- * The attempt's end: revokes each cached GitHub token once, through the board (the pair names the
- * attempt; possession of the token is the authority), then removes every entry. No cache is no
- * call; an unreadable entry is no call either, but it is still removed and reported (exit 1).
- */
-async function clear(deps) {
-    const { names, unreadable: unreadableDir } = listEntries(deps);
-    let unreadable = unreadableDir;
-    const tokens = [];
-    for (const name of names) {
-        try {
-            const entry = JSON.parse(fs.readFileSync(path.join(deps.dir, name), 'utf8'));
-            if (entry.key === GITHUB_KEY && typeof entry.token === 'string') tokens.push(entry.token);
-        } catch (error) {
-            if (!(error && error.code === 'ENOENT')) unreadable = true;
-        }
-    }
-    for (const token of new Set(tokens)) await revoke(deps, token);
-    for (const name of names) fs.rmSync(path.join(deps.dir, name), { force: true });
-    if (unreadable) {
-        deps.stderr('credential-broker: the credential cache was unreadable; it was removed and nothing was revoked.');
-        return 1;
-    }
-    return 0;
-}
-
 /** The real process's dependencies. */
 function defaultDeps(env = process.env) {
     return {
@@ -277,8 +211,6 @@ module.exports = {
     obtain,
     connectionCredential,
     connectionKey,
-    clear,
-    erase,
     exitCodeOf,
     defaultDeps,
     GITHUB_KEY,
@@ -287,6 +219,5 @@ module.exports = {
     NULL_EXPIRY_CAP_MS,
     DEADLINE_MS,
     REQUEST_TIMEOUT_MS,
-    REVOKE_DEADLINE_MS,
     EXIT_INTEGRATION_REQUIRED,
 };

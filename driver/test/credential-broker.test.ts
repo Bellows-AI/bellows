@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +22,6 @@ import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
  */
 
 const BROKER = join(ROOT, 'docker/executor-common/credential-broker.cjs');
-const FRONT_END = join(ROOT, 'docker/executor-common/github-credential.cjs');
 const BOARD_CALL = join(ROOT, 'docker/executor-common/board-call.cjs');
 
 interface Pair {
@@ -54,8 +53,6 @@ const require_ = createRequire(import.meta.url);
 const broker = require_(BROKER) as {
     obtain: (deps: Deps, key: string) => Promise<Result>;
     connectionCredential: (id: string, deps: Deps) => Promise<Result>;
-    clear: (deps: Deps) => Promise<number>;
-    erase: (deps: Deps, key: string) => void;
     exitCodeOf: (result: Result) => number;
     GITHUB_KEY: string;
     connectionKey: (id: string) => string;
@@ -64,7 +61,6 @@ const broker = require_(BROKER) as {
     DEADLINE_MS: number;
     REQUEST_TIMEOUT_MS: number;
     NULL_EXPIRY_CAP_MS: number;
-    REVOKE_DEADLINE_MS: number;
     EXIT_INTEGRATION_REQUIRED: number;
 };
 const { createBudget } = require_(BOARD_CALL) as {
@@ -72,13 +68,6 @@ const { createBudget } = require_(BOARD_CALL) as {
 };
 /** The pending window from a call's start (`LEASE_PENDING_WINDOW_MS`). */
 const WINDOW_MS = 120_000;
-const frontEnd = require_(FRONT_END) as {
-    main: (
-        argv: string[],
-        deps: Deps & { stdin: () => Promise<string>; stdout: (text: string) => void }
-    ) => Promise<number>;
-};
-
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -239,18 +228,6 @@ describe('expiry and renewal', () => {
         r.advance(2);
         expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_next_secret' });
         expect(broker.NULL_EXPIRY_CAP_MS).toBeLessThanOrEqual(10 * MINUTE_MS);
-    });
-
-    it('erase drops the GitHub entry so the next ask renews, and leaves other keys alone', async () => {
-        const r = rig((call, n) =>
-            call.url.endsWith('/github') ? minted(`ghs_${n}_secret`) : connectionAnswer('jira_secret')
-        );
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
-        await broker.connectionCredential(CONNECTION, r.deps);
-        broker.erase(r.deps, broker.GITHUB_KEY);
-        expect(entries(r.deps.dir)).toHaveLength(1);
-        expect(await broker.connectionCredential(CONNECTION, r.deps)).toMatchObject({ token: 'jira_secret' });
-        expect(r.calls).toHaveLength(2);
     });
 });
 
@@ -455,127 +432,20 @@ describe('typed stops', () => {
     });
 });
 
-describe('clear revokes the cached GitHub token, then removes every entry', () => {
-    const revokes = (r: ReturnType<typeof rig>) =>
-        r.calls.filter((call) => call.url.endsWith('/credentials/github/revoke'));
-    const answerAll = (call: Call): Answer =>
-        call.url.endsWith('/revoke')
-            ? { status: 204 }
-            : call.url.endsWith('/github')
-              ? minted('ghs_cached_secret')
-              : connectionAnswer('jira_secret');
-
-    it('makes exactly one revoke call with that token and the pair, then every entry is gone', async () => {
-        const r = rig(answerAll);
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
-        await broker.connectionCredential(CONNECTION, r.deps);
-        expect(await broker.clear(r.deps)).toBe(0);
-        const [revoke, ...rest] = revokes(r);
-        expect(rest).toEqual([]);
-        expect(revoke).toMatchObject({
-            url: `http://board.test/api/jobs/${JOB}/credentials/github/revoke`,
-            method: 'POST',
-            headers: expect.objectContaining({ 'x-factory-job-id': JOB, 'x-factory-job-lease-token': LEASE }),
-        });
-        expect(JSON.parse(revoke!.body!)).toEqual({ token: 'ghs_cached_secret' });
-        expect(entries(r.deps.dir)).toEqual([]);
-    });
-
-    it('makes no call when there is no cache', async () => {
-        const r = rig(answerAll);
-        expect(await broker.clear(r.deps)).toBe(0);
-        expect(r.calls).toEqual([]);
-    });
-
-    it('makes no call for an unreadable cache, still removes it, and says so on stderr with a non-zero exit', async () => {
-        const r = rig(answerAll);
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
-        r.calls.length = 0;
-        const [file] = entries(r.deps.dir);
-        writeFileSync(join(r.deps.dir, file!), '{not json');
-        expect(await broker.clear(r.deps)).not.toBe(0);
-        expect(r.calls).toEqual([]);
-        expect(entries(r.deps.dir)).toEqual([]);
-        expect(r.stderr.join('\n')).toMatch(/unreadable/);
-    });
-
-    it('still clears when the revoke fails or times out, within the revoke cap', async () => {
-        for (const failure of [{ status: 502 }, 'hang', new Error('connect ECONNREFUSED')] as Answer[]) {
-            const r = rig((call) => (call.url.endsWith('/revoke') ? failure : minted('ghs_cached_secret')));
-            await broker.obtain(r.deps, broker.GITHUB_KEY);
-            const before = r.elapsed();
-            await broker.clear(r.deps);
-            expect(entries(r.deps.dir)).toEqual([]);
-            expect(revokes(r)).toHaveLength(1);
-            expect(revokes(r)[0]!.timeoutMs).toBeLessThanOrEqual(broker.REVOKE_DEADLINE_MS);
-            expect(r.elapsed() - before).toBeLessThanOrEqual(broker.REVOKE_DEADLINE_MS);
-        }
-        expect(broker.REVOKE_DEADLINE_MS).toBeLessThanOrEqual(3 * SECOND_MS);
-    });
-
-    it('presents the lease the supervisor names now, and skips the call where the pair is gone', async () => {
-        const r = rig(answerAll);
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
-        r.relayed.lease = 'lease-after-takeover';
-        await broker.clear(r.deps);
-        expect(revokes(r)[0]!.headers['x-factory-job-lease-token']).toBe('lease-after-takeover');
-        const bare = rig(answerAll, {});
-        bare.deps.dir = r.deps.dir;
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
-        await broker.clear(bare.deps);
-        expect(bare.calls).toEqual([]);
-        expect(entries(r.deps.dir)).toEqual([]);
-    });
-});
-
 describe('no token on stdout or stderr, in any mode', () => {
     const SECRETS = ['ghs_leak_secret', 'jira_leak_secret'];
-    const front = (r: ReturnType<typeof rig>) => {
-        const stdout: string[] = [];
-        return {
-            deps: {
-                ...r.deps,
-                stdin: async () => 'protocol=https\nhost=github.com\n\n',
-                stdout: (t: string) => stdout.push(t),
-            },
-            stdout,
-        };
-    };
-
-    it('keeps tokens off stderr for refusals, outages, rate limits and a revoke, and stdout carries only what git and gh read', async () => {
-        const modes: string[][] = [['git', 'get'], ['git', 'erase'], ['git', 'store'], ['token'], ['clear']];
-        const boards: ((call: Call) => Answer)[] = [
-            () => ({ status: 403, body: { token: SECRETS[0], code: 'CONNECTION_NOT_AUTHORIZED' } }),
-            () => ({ status: 409, body: { token: SECRETS[0], code: 'GITHUB_UNAVAILABLE' } }),
-            () => ({ status: 429, headers: { 'retry-after': '999' }, body: { token: SECRETS[0] } }),
-            () => 'hang',
-            (call) =>
-                call.url.endsWith('/revoke') ? { status: 502, body: { token: SECRETS[0] } } : minted(SECRETS[0]!),
+    it('keeps tokens off stderr for refusals, outages and rate limits', async () => {
+        const boards: Answer[] = [
+            { status: 403, body: { token: SECRETS[0], code: 'CONNECTION_NOT_AUTHORIZED' } },
+            { status: 409, body: { token: SECRETS[0], code: 'GITHUB_UNAVAILABLE' } },
+            { status: 429, headers: { 'retry-after': '999' }, body: { token: SECRETS[0] } },
+            'hang',
         ];
         for (const answer of boards) {
-            for (const mode of modes) {
-                const r = rig(answer);
-                const f = front(r);
-                await frontEnd.main(mode, f.deps);
-                for (const secret of SECRETS) {
-                    expect(r.stderr.join('\n'), `${mode.join(' ')} stderr`).not.toContain(secret);
-                    if (mode[0] === 'clear' || mode[1] === 'erase' || mode[1] === 'store') {
-                        expect(f.stdout.join(''), `${mode.join(' ')} stdout`).not.toContain(secret);
-                    }
-                }
-            }
+            const r = rig(() => answer);
+            await broker.obtain(r.deps, broker.GITHUB_KEY);
+            for (const secret of SECRETS) expect(r.stderr.join('\n')).not.toContain(secret);
         }
-    });
-
-    it('offers no connection mode on the command line: the usage lists token and clear only', async () => {
-        const r = rig(() => connectionAnswer(SECRETS[1]!));
-        const f = front(r);
-        expect(await frontEnd.main(['connection', CONNECTION], f.deps)).toBe(2);
-        expect(await frontEnd.main(['connections', CONNECTION], f.deps)).toBe(2);
-        expect(r.calls).toEqual([]);
-        expect(f.stdout).toEqual([]);
-        expect(r.stderr.join('\n')).toContain('usage: github-credential.cjs token | clear');
-        expect(r.stderr.join('\n')).not.toMatch(/connection/i);
     });
 
     it('exports connectionCredential from the library and prints nothing from it', async () => {
