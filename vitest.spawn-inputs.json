@@ -113,6 +113,7 @@
     "driver/test/credential-broker.test.ts": [
         ".claude/skills/",
         "docker/executor-common/*",
+        "docker/skills/",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
         "scripts/"

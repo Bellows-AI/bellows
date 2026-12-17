@@ -19,7 +19,7 @@ echo '# credential canary (planted credentials, probed from the CLI uid and the 
 CANARY_FLAGS=(--user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges)
 # Where a planted value could land; /usr, /lib and /bin are the image's own layers.
 CANARY_ROOTS=/workspace,/factory,/home,/tmp,/run,/etc,/var,/opt,/mnt,/srv
-CANARY_HELPER='node /usr/local/bin/github-credential.cjs token'
+CANARY_HELPER='gh auth token'
 
 canary_lane() { # canary_lane <claude|opencode>
     local cli="$1" image="$1-executor" name="canary-$1" board_pid fake_pid board_port port status
