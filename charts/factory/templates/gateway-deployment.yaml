@@ -97,6 +97,18 @@ spec:
                                 name: {{ include "factory.gatewayCredentialsSecretName" . }}
                                 key: CLAUDE_CODE_OAUTH_TOKEN
                                 optional: true
+                      - name: OPENAI_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: OPENAI_API_KEY
+                                optional: true
+                      - name: OPENROUTER_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: OPENROUTER_API_KEY
+                                optional: true
                       - name: DEPLOYMENT_MODE
                         value: {{ .Values.deploymentMode | quote }}
                       - name: CLOUD_SUBSCRIPTION_ORG_IDS

@@ -228,6 +228,8 @@ describe('the compose gateway service', () => {
         for (const name of [
             'ANTHROPIC_API_KEY',
             'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
             'DEPLOYMENT_MODE',
             'CLOUD_SUBSCRIPTION_ORG_IDS',
         ]) {
