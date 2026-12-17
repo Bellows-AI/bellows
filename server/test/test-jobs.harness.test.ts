@@ -38,7 +38,9 @@ describe('the test-jobs harness', () => {
     });
 
     it('serves the smoke origin over smart HTTP behind a gateway the lane starts', () => {
-        const driverLanes = ['run-deadline', 'orphan-reaper'].map((n) => readLaneScript(`scripts/lanes/jobs/${n}.sh`)).join('\n');
+        const driverLanes = ['run-deadline', 'orphan-reaper']
+            .map((n) => readLaneScript(`scripts/lanes/jobs/${n}.sh`))
+            .join('\n');
         expect(driverLanes.match(/GATEWAY_URL=/g)).toHaveLength(3);
         expect(SCRIPT).toContain('"127.0.0.1:$ORIGIN_PORT:8080"');
         expect(SCRIPT).toContain('lane-git-origin.mjs');
@@ -67,13 +69,17 @@ describe('the test-jobs harness', () => {
         expect(kill).toContain('.lane-origin.log');
         expect(kill).toContain('k5_minted_before');
         expect(kill).toContain("*[!0-9]* | '') k5_minted='?' ;;");
-        expect(readLaneScript('scripts/lanes/jobs/compose-driver.sh')).toContain('-e GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT"');
+        expect(readLaneScript('scripts/lanes/jobs/compose-driver.sh')).toContain(
+            '-e GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT"'
+        );
     });
 
     it('wires the kind origin and publish check through the gateway', () => {
-        const [k8s, takeover, services] = ['scripts/test-k8s.sh', 'scripts/lanes/k8s/takeover.sh', 'scripts/lanes/k8s/services.sh'].map(
-            (path) => readFileSync(join(ROOT, path), 'utf8')
-        );
+        const [k8s, takeover, services] = [
+            'scripts/test-k8s.sh',
+            'scripts/lanes/k8s/takeover.sh',
+            'scripts/lanes/k8s/services.sh',
+        ].map((path) => readFileSync(join(ROOT, path), 'utf8'));
         for (const text of [k8s, takeover, services]) {
             expect(text).not.toContain('9418');
             expect(text).not.toContain('git daemon');

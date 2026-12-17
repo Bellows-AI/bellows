@@ -50,7 +50,8 @@ async function start() {
     return { dir, root, bare, child, url: `http://127.0.0.1:${port}` };
 }
 
-const log = (root: string) => (existsSync(join(root, '.lane-origin.log')) ? readFileSync(join(root, '.lane-origin.log'), 'utf8') : '');
+const log = (root: string) =>
+    existsSync(join(root, '.lane-origin.log')) ? readFileSync(join(root, '.lane-origin.log'), 'utf8') : '';
 
 function commitAndPush(dir: string, work: string, url: string, extra: string[] = []) {
     writeFileSync(join(work, `${Math.random()}.txt`), 'x\n');
@@ -104,8 +105,8 @@ describe('lane-git-origin', () => {
         const o = await start();
         const missing = await fetch(`${o.url}/octo/missing.git/info/refs?service=git-upload-pack`);
         expect(missing.status).toBe(404);
-        const escape = await fetch(`${o.url}/octo/..%2f..%2fetc/passwd`);
-        expect(escape.status).toBe(404);
+        const outside = await fetch(`${o.url}/octo/..%2f..%2fetc/passwd`);
+        expect(outside.status).toBe(404);
         const exited = new Promise<number | null>((resolve) => o.child.on('exit', resolve));
         o.child.kill('SIGTERM');
         expect(await Promise.race([exited, new Promise((r) => setTimeout(() => r('timeout'), 5000))])).toBe(0);
