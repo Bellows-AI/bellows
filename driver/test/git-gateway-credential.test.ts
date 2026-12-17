@@ -100,7 +100,11 @@ describe('the runner git credential helper for the gateway', () => {
             await gitGet(home, 'https', 'github.com'),
             await gitGet(home, 'https', 'gateway.test:8081'),
             await gitGet(home, 'http', 'other.test:8081'),
-            await helperRun(home, ['git', 'store'], `protocol=http\nhost=gateway.test:8081\nusername=u\npassword=p\n\n`),
+            await helperRun(
+                home,
+                ['git', 'store'],
+                `protocol=http\nhost=gateway.test:8081\nusername=u\npassword=p\n\n`
+            ),
             await helperRun(home, ['git', 'erase'], `protocol=http\nhost=gateway.test:8081\n\n`),
         ];
         for (const other of others) expect(other).toEqual({ stdout: '', stderr: '', code: 0 });
