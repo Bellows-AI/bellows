@@ -4,6 +4,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The organization model key and the resolution order member, organization, platform | `server/src/gateway/model-credential.ts`, `server/src/db/provider-connection-store.ts`, `core/src/provider-connections.ts` (`connectionSelectionRefusal`) | `server/test-db/gateway.org-model-key.test.ts` |
 | The claim route strips model names from a Claude Code agent claim that carries a gateway token | `server/src/routes/jobs/claim-model-route.ts` | `server/test/claim-model-route.test.ts` |
 | The driver forwards no Claude Code model name from `RUNNER_ENV` to the agent container | `driver/src/claim.ts` | `driver/test/gateway-claude-env.test.ts` |
 | The entrypoint's gateway block and the settings keys that point Claude Code at the gateway | `docker/claude-executor/entrypoint.sh` | `driver/test/claude-settings-merge.test.ts` |
@@ -19,6 +20,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 - A Claude Code agent runner never holds the platform Anthropic credentials; the Claude reviewer and OpenCode keep theirs until their own switch-overs — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
 - The gateway reads the platform credentials from its own environment (`secretKeyRef` in the chart, never a value in a Deployment) — `charts/factory/templates/gateway-deployment.yaml`, guarded by `scripts/test-k8s.sh`.
 - OpenCode keeps `ANTHROPIC_API_KEY` in `RUNNER_ENV` until its own switch-over — `driver/src/config.ts`, guarded by `driver/test/config.test.ts`.
+- The organization's model key is an organization provider connection an admin sets in Settings; the gateway reads the connection the task's executor selects from the secret store on every request, so a replaced key applies to the next request and no key is copied per attempt. A task with no executor is refused, never filled from the platform credential in cloud. `server/test-db/gateway.org-model-key.test.ts`.
 - A Claude Code agent run holds no model credential or endpoint, only the gateway token the helper returns — `server/src/routes/jobs/claim-model-route.ts:withoutModelRoute`, guarded by `driver/test/gateway-claude-env.test.ts`.
 - A driven Claude Code run with no answering gateway ends with exit 78 — `docker/claude-executor/entrypoint.sh`, guarded by `driver/test/claude-settings-merge.test.ts`.
 - The reviewer still holds its claim env until a relay mount exists — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
