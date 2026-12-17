@@ -13,3 +13,8 @@ describe('the telemetry export headers are reserved', () => {
         expect(isReservedEnvName(name)).toBe(true);
     });
 });
+
+it('reserves the gateway pair names a github step is handed', () => {
+    expect(isReservedEnvName('FACTORY_GH_GATEWAY_URL')).toBe(true);
+    expect(isReservedEnvName('FACTORY_GH_GATEWAY_TOKEN')).toBe(true);
+});
