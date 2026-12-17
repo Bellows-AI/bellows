@@ -17,6 +17,7 @@ import { resolveAttemptExecutor } from '../model-credential.js';
 import {
     cloudEndpointAllowed,
     MODEL_ERROR,
+    MODEL_SOURCE,
     type ModelSource,
     type ModelUpstream,
     type OrgModelKeyReader,
@@ -81,47 +82,64 @@ export function openAiSlugOf(path: string): { slug: string; rest: string } | nul
     return MODEL_ROUTE_SLUG.test(slug) ? { slug, rest: end === -1 ? '' : path.slice(end) } : null;
 }
 
-export function openAiUpstreamOf(input: OpenAiInput): ModelUpstream | GatewayRefusal {
-    const { slug, config, env, org, platform, mode, request } = input;
-    const providers = isRecord(config.provider) ? config.provider : {};
-    const block = isRecord(providers[slug]) ? providers[slug] : null;
-    const options = block !== null && isRecord(block.options) ? block.options : {};
-    const known = isPlatformModelProvider(slug) ? slug : null;
-    if (block === null && known === null) return unknownRoute();
-    const name = known === null ? null : PLATFORM_MODEL_ENV[known];
-    let key: string | undefined =
-        nonEmpty(options.apiKey) && options.apiKey !== MODEL_RELAY_API_KEY
-            ? options.apiKey
-            : name !== null && nonEmpty(env[name])
-              ? env[name]
-              : undefined;
-    let source: ModelSource = 'member';
-    const envBase = known !== null && nonEmpty(env[BASE_URL_ENV[known]]) ? env[BASE_URL_ENV[known]] : undefined;
-    if (key === undefined && name !== null) {
-        if (nonEmpty(org?.[name])) {
-            key = org[name];
-            source = 'org';
-        } else if (
-            !Object.hasOwn(env, name) &&
-            nonEmpty(platform[name]) &&
-            !(mode === CLOUD && (redirectsPlatformCredential({ ...env }, config) !== null || envBase !== undefined))
-        ) {
-            key = platform[name];
-            source = 'platform';
-        }
+interface Chosen {
+    key: string;
+    source: ModelSource;
+}
+
+/** The key to send, in the order block, claim env, organization, platform; null when there is none. */
+function keyOf(
+    input: OpenAiInput,
+    options: Record<string, unknown>,
+    name: string | null,
+    envBase: string | undefined
+): Chosen | null {
+    const { env, org, platform, mode, config } = input;
+    if (nonEmpty(options.apiKey) && options.apiKey !== MODEL_RELAY_API_KEY) {
+        return { key: options.apiKey, source: MODEL_SOURCE.member };
     }
-    if (key === undefined) return refuse(ERROR_CODES.NO_MODEL, NO_MODEL_MESSAGE);
-    const defaultBase = known === null ? undefined : DEFAULT_BASE[known];
-    const raw = nonEmpty(options.baseURL) ? options.baseURL : (envBase ?? defaultBase);
+    if (name === null) return null;
+    if (nonEmpty(env[name])) return { key: env[name], source: MODEL_SOURCE.member };
+    const orgKey = org?.[name];
+    if (nonEmpty(orgKey)) return { key: orgKey, source: MODEL_SOURCE.org };
+    const redirected =
+        mode === CLOUD && (redirectsPlatformCredential({ ...env }, config) !== null || envBase !== undefined);
+    const platformKey = platform[name];
+    if (Object.hasOwn(env, name) || !nonEmpty(platformKey) || redirected) return null;
+    return { key: platformKey, source: MODEL_SOURCE.platform };
+}
+
+/** The upstream URL under a base the deployment mode allows; a refusal otherwise. */
+function endpointOf(raw: string | undefined, mode: DeploymentMode, request: GatewayRequest): URL | GatewayRefusal {
     if (raw === undefined) return refuse(MODEL_ERROR.upstreamRefused, NO_ENDPOINT_MESSAGE);
     const base = raw.replace(/\/+$/, '');
-    if (!validBase(base) || (mode === CLOUD && !cloudEndpointAllowed(base))) {
-        return refuse(MODEL_ERROR.upstreamRefused, REFUSED_ENDPOINT_MESSAGE);
-    }
-    const url = upstreamUrl(base, request);
-    if (url === null) return refuse(MODEL_ERROR.upstreamRefused, REFUSED_ENDPOINT_MESSAGE);
-    const headers = slug === 'anthropic' ? { 'x-api-key': key } : { authorization: `Bearer ${key}` };
-    return { url, headers, source };
+    const url = validBase(base) && (mode !== CLOUD || cloudEndpointAllowed(base)) ? upstreamUrl(base, request) : null;
+    return url ?? refuse(MODEL_ERROR.upstreamRefused, REFUSED_ENDPOINT_MESSAGE);
+}
+
+/** The `options` of the config's provider block `slug`, or null when the config has no such block. */
+function blockOptionsOf(config: Record<string, unknown>, slug: string): Record<string, unknown> | null {
+    const providers = isRecord(config.provider) ? config.provider : {};
+    const block = providers[slug];
+    if (!isRecord(block)) return null;
+    return isRecord(block.options) ? block.options : {};
+}
+
+export function openAiUpstreamOf(input: OpenAiInput): ModelUpstream | GatewayRefusal {
+    const { slug, config, env, mode, request } = input;
+    const blockOptions = blockOptionsOf(config, slug);
+    const options = blockOptions ?? {};
+    const known = isPlatformModelProvider(slug) ? slug : null;
+    if (blockOptions === null && known === null) return unknownRoute();
+    const name = known === null ? null : PLATFORM_MODEL_ENV[known];
+    const envBase = known !== null && nonEmpty(env[BASE_URL_ENV[known]]) ? env[BASE_URL_ENV[known]] : undefined;
+    const chosen = keyOf(input, options, name, envBase);
+    if (chosen === null) return refuse(ERROR_CODES.NO_MODEL, NO_MODEL_MESSAGE);
+    const fallback = known === null ? undefined : DEFAULT_BASE[known];
+    const url = endpointOf(nonEmpty(options.baseURL) ? options.baseURL : (envBase ?? fallback), mode, request);
+    if (!(url instanceof URL)) return url;
+    const headers = slug === 'anthropic' ? { 'x-api-key': chosen.key } : { authorization: `Bearer ${chosen.key}` };
+    return { url, headers, source: chosen.source };
 }
 
 export interface OpenAiRouteOptions {

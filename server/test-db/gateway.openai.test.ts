@@ -1,7 +1,7 @@
 import type { DeploymentMode } from '@factory-ai/core/contract';
 import pino from 'pino';
 import type { Sql } from 'postgres';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import { createEnvVarStore } from '../src/db/env-var-store.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -21,7 +21,7 @@ import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
-import { TEST_CONNECTION_KEY, testConnection } from './fixtures-provider-connections.js';
+import { testConnection } from './fixtures-provider-connections.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 
@@ -65,13 +65,6 @@ const db = useTestDb({ orgs: [ORG], users: [ALICE_USER] });
 
 beforeAll(() => {
     if (enabled) sql = db.sql;
-});
-
-/** The organization's provider connection every executor in a test selects; the reset empties the table. */
-let conn: string;
-
-beforeEach(async () => {
-    if (process.env.DATABASE_URL) conn = await testConnection(db.sql, ORG);
 });
 
 const task = (jobs: ReturnType<typeof stores>['jobs'], repo: string | null = null) =>
