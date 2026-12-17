@@ -84,7 +84,7 @@ export const RULES = [
     [/^server\/src\/auth\/github\.ts$/, ['auth', 'capacity', 'mcp', 'pinned-skills'], 'GitHub sign-in, built only by the AUTH_MODE=github boards'],
     [/^server\/src\/auth\/driver-credential-(cli|command)\.ts$/, NONE, 'the driver credential command line, not called by any jobs phase'],
     // Asked before every sync, publish and gate (driver/src/board/board.ts), and installed in every task.
-    [/^driver\/src\/(board\/github-credential-call\.ts|loop\/loop-github\.ts|scripts\/credential-helper\.sh)$/, FULL, 'the GitHub token ask every task makes'],
+    [/^driver\/src\/(board\/github-credential-call\.ts|loop\/loop-github\.ts)$/, FULL, 'the GitHub token ask every task makes'],
 
     // --- the board (server/src, core/src, server/migrations) ----------------------------------------
     // Derived from what the lane calls: the routes in scripts/test-jobs.sh, scripts/lanes/jobs/*.sh and the helpers they

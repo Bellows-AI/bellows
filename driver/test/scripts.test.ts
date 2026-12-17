@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CREDENTIAL_HELPER, gitProbeScript, prSummaryScript, taskCheckoutScript } from '../src/publish/publish.js';
+import { gitProbeScript, prSummaryScript, taskCheckoutScript } from '../src/publish/publish.js';
 import { taskInitScript } from '../src/task-volume.js';
 import {
     BODY_MAX,
@@ -75,7 +75,6 @@ const FILES: [string, 'node' | 'sh'][] = [
     ['attachment-extract.cjs', 'node'],
     ['skill-install.cjs', 'node'],
     ['opencode-cache-probe.cjs', 'node'],
-    ['credential-helper.sh', 'sh'],
     ['gate-shell.sh', 'sh'],
     ['gate-github.sh', 'sh'],
     ['dockerd-start.sh', 'sh'],
@@ -108,6 +107,11 @@ describe('the container scripts', () => {
         expect(readdirSync(SCRIPTS_DIR).filter((name) => /bellows/.test(name))).toEqual([]);
     });
 
+    it('ships no git credential-helper script', async () => {
+        expect(existsSync(pathOf('credential-helper.sh'))).toBe(false);
+        expect(Object.keys(await import('../src/publish/publish.js'))).not.toContain('CREDENTIAL_HELPER');
+    });
+
     it('holds no credential-helper code in the sync, restore and conflict-probe scripts', () => {
         for (const name of ['task-checkout.cjs', 'checkpoint-restore.cjs', 'merge-conflict-probe.cjs']) {
             const src = readFileSync(pathOf(name), 'utf8');
@@ -123,24 +127,13 @@ describe('the container scripts', () => {
         if (runtime === 'node') {
             // --check parses only; it executes nothing, so a script here is safe to compile-check.
             execFileSync('node', ['--check', path], { stdio: 'ignore' });
-        } else if (name === 'credential-helper.sh') {
-            // A gitcredentials(7) snippet, not a standalone script: the driver passes the whole
-            // file as `git -c credential.helper=<content>`, and the leading `!` is what tells git
-            // to run it as a shell snippet rather than look up a command. A pipeline negation is
-            // the only other thing `!` can mean to a shell, so no bare `sh -n` parses the file as
-            // written. Strip the marker and parse-check the shell body — the part its author
-            // writes.
-            const body = readFileSync(path, 'utf8').replace(/^!/, '');
-            execFileSync('sh', ['-n'], { input: body, stdio: ['pipe', 'ignore', 'ignore'] });
         } else {
             execFileSync('sh', ['-n', path], { stdio: 'ignore' });
         }
     });
 
     // Loader parity: the constant a docker/k8s argv builder passes must be byte-identical to the
-    // file on disk — otherwise the pins above guard a string nobody runs. The credential helper is
-    // the exception by construction: git executes its VALUE as `sh -c '<value> <op>'`, so trailing
-    // whitespace is code there, and the constant is the file TRIMMED (see publish.ts).
+    // file on disk — otherwise the pins above guard a string nobody runs.
     it('loads every script from its file, byte for byte', () => {
         expect(gitProbeScript).toBe(readFileSync(pathOf('git-probe.cjs'), 'utf8'));
         expect(taskCheckoutScript).toBe(readFileSync(pathOf('task-checkout.cjs'), 'utf8'));
@@ -154,7 +147,6 @@ describe('the container scripts', () => {
         expect(attachmentFetchScript).toBe(readFileSync(pathOf('attachment-fetch.cjs'), 'utf8'));
         expect(attachmentExtractScript).toBe(readFileSync(pathOf('attachment-extract.cjs'), 'utf8'));
         expect(opencodeCacheProbeScript).toBe(readFileSync(pathOf('opencode-cache-probe.cjs'), 'utf8'));
-        expect(CREDENTIAL_HELPER).toBe(readFileSync(pathOf('credential-helper.sh'), 'utf8').trim());
         expect(gateShellScript).toBe(readFileSync(pathOf('gate-shell.sh'), 'utf8'));
         expect(gateLoopScript).toBe(readFileSync(pathOf('gate-loop.sh'), 'utf8'));
         expect(gateGithubScript).toBe(readFileSync(pathOf('gate-github.sh'), 'utf8'));
@@ -253,23 +245,6 @@ describe('the container scripts', () => {
         expect(readFileSync(pathOf('review-reply.cjs'), 'utf8')).toContain(`first: ${THREADS_LIMIT}`);
     });
 
-    // The credential helper runs exactly as git spawns it (gitcredentials(7)): a `!`-prefixed
-    // helper value is a shell SNIPPET — git strips the bang and runs `sh -c '<snippet> <op>'` —
-    // and the op is appended VERBATIM, so trailing whitespace is code. The loaded constant is
-    // trimmed (see publish.ts) because the file's POSIX trailing newline would strand `get` on
-    // its own line and the helper would exit 127 after answering; git only happens to keep a
-    // dead helper's stdout (`get: 2: get: not found` in the publish container). Pins the marker semantics AND the spawn shape and its exit status.
-    it('the credential helper runs clean exactly as git spawns it', () => {
-        expect(CREDENTIAL_HELPER.startsWith('!')).toBe(true);
-        const snippet = CREDENTIAL_HELPER.slice(1);
-        const run = spawnSync('sh', ['-c', `${snippet} get`], {
-            env: { ...process.env, GITHUB_TOKEN: 'test-token' },
-            encoding: 'utf8',
-        });
-        expect(run.status).toBe(0);
-        expect(run.stdout).toContain('username=x-access-token');
-        expect(run.stdout).toContain('password=test-token');
-    });
 });
 
 // The loops' heartbeat runs alone here, never the loop itself: `serve` kills every process of its uid.

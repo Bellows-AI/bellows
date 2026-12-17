@@ -320,7 +320,6 @@ describe('test-jobs --changed path-to-phase map', () => {
         for (const file of [
             'driver/src/board/github-credential-call.ts',
             'driver/src/loop/loop-github.ts',
-            'driver/src/scripts/credential-helper.sh',
         ]) {
             expect(classify([file]).selected, file).toBe('full');
         }
