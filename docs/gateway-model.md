@@ -4,6 +4,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| The `openai` route: `/openai/<provider id>/<rest>` resolved per request from the attempt's own executor resolution; credential order block key, model env name, organization key, gateway platform key | `server/src/gateway/routes/openai.ts`, `server/src/gateway/model-credential.ts` | `server/test/gateway.openai.test.ts`, `server/test-db/gateway.openai.test.ts` |
 | The organization model key and the resolution order member, organization, platform | `server/src/gateway/model-credential.ts`, `server/src/db/provider-connection-store.ts`, `core/src/provider-connections.ts` (`connectionSelectionRefusal`) | `server/test-db/gateway.org-model-key.test.ts` |
 | The claim route strips model names from a Claude Code agent claim that carries a gateway token | `server/src/routes/jobs/claim-model-route.ts` | `server/test/claim-model-route.test.ts` |
 | The driver forwards no Claude Code model name from `RUNNER_ENV` to the agent container | `driver/src/claim.ts` | `driver/test/gateway-claude-env.test.ts` |
@@ -17,6 +18,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 ## Invariants
 
+- A self-hosted install sets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` on the gateway for the platform credential; a DNS-resolved private upstream is not refused (`server/src/gateway/routes/anthropic.ts` › `cloudEndpointAllowed`, pinned by `server/test/gateway.openai.test.ts`).
 - A Claude Code agent runner never holds the platform Anthropic credentials; the Claude reviewer and OpenCode keep theirs until their own switch-overs — `driver/src/claim.ts:passEnvFor`, guarded by `driver/test/gateway-claude-env.test.ts`.
 - The gateway reads the platform credentials from its own environment (`secretKeyRef` in the chart, never a value in a Deployment) — `charts/factory/templates/gateway-deployment.yaml`, guarded by `scripts/test-k8s.sh`.
 - OpenCode keeps `ANTHROPIC_API_KEY` in `RUNNER_ENV` until its own switch-over — `driver/src/config.ts`, guarded by `driver/test/config.test.ts`.
