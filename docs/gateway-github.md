@@ -4,6 +4,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 | Concern | Code | Test |
 | --- | --- | --- |
+| A step's and a gate's git: the supervisor adds the rewrite and the Basic header to the environment | `driver/src/scripts/supervisor.cjs` (`gatewayGitEnv`), `driver/src/scripts/gate-shell.sh` | `driver/test/supervisor-gate-token.test.ts`, `driver/test/scripts-gate-shell.test.ts` |
 | The runner's git: the rewrite, the credential helper and the entrypoint step | `docker/executor-common/git-gateway-credential.cjs`, `docker/claude-executor/entrypoint.sh`, `docker/opencode-executor/entrypoint.sh` | `driver/test/git-gateway-credential.test.ts`, `driver/test/entrypoint-helper-race.test.ts` |
 | The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
 | The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
@@ -14,6 +15,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 
 ## Invariants
 
+- **A step or gate holds no GitHub token for git**: the supervisor gives it the gateway token, never to a tokenless exec or a review. `driver/test/supervisor-gate-token.test.ts`
 - **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
 - **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
