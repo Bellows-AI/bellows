@@ -244,7 +244,6 @@ describe('the container scripts', () => {
         expect(readFileSync(pathOf('review-collect.cjs'), 'utf8')).toContain(`first: \${THREADS_LIMIT}`);
         expect(readFileSync(pathOf('review-reply.cjs'), 'utf8')).toContain(`first: ${THREADS_LIMIT}`);
     });
-
 });
 
 // The loops' heartbeat runs alone here, never the loop itself: `serve` kills every process of its uid.
