@@ -135,7 +135,7 @@ if [ -n "$ogw_ready" ]; then
         bad 'opencode-gateway: the second OpenCode task runs' "job '$b_id': $(job_brief "$b_id")"
     else
         await_blocked "$b_pod" "$OGW_RELEASE" && ok 'opencode-gateway: the agent made its call and stands at its barrier' || give_up
-        kubectl delete pod "$b_pod" -n "$NAMESPACE" --grace-period=5 --wait=false >/dev/null 2>&1
+        bounded 60 kubectl delete pod "$b_pod" -n "$NAMESPACE" --grace-period=5 --wait=false --request-timeout=20s >/dev/null 2>&1
         release_stub "$OGW_RELEASE"
         b_end="$(await_brief "$b_id" 'succeeded*' 300)"
         b_out="$(job_output "$b_id")"
