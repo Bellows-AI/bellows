@@ -50,8 +50,7 @@ c="$(node $h token)" || exit 13
 echo "gh-mode-$(stat -c %a /run/factory-credentials)"
 awk '"'"'$2 == "/run/factory-credentials" { print "gh-fs-" $3 }'"'"' /proc/mounts
 env | grep -e "^GITHUB_TOKEN=" -e "^GH_TOKEN=" >/dev/null || echo gh-no-env-token
-git config --global credential.https://github.com.helper "!node $h git"
-printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep "^password=lane_" >/dev/null && echo gh-git-answers
+printf "protocol=https\nhost=github.com\n\n" | GIT_TERMINAL_PROMPT=0 git credential fill >/dev/null 2>&1 || echo gh-git-no-token
 node $h clear && [ -z "$(ls -A /run/factory-credentials)" ] && echo gh-cleared')"
 expect_contains 'the github helper job succeeds' "$(await_settled "$gh_job" 120)" succeeded
 gh_out="$(field "$(body "$(api GET "/api/jobs/$gh_job")")" output)"
@@ -60,7 +59,7 @@ expect_contains 'a token past the renewal skew is renewed'       "$gh_out" gh-re
 expect_contains 'the cache directory is 0700'                    "$gh_out" gh-mode-700
 expect_contains 'the cache is a memory tmpfs'                    "$gh_out" gh-fs-tmpfs
 expect_contains 'the runner env carries no GitHub token'         "$gh_out" gh-no-env-token
-expect_contains "git's credential protocol answers github.com"   "$gh_out" gh-git-answers
+expect_contains 'git holds no GitHub credential helper'           "$gh_out" gh-git-no-token
 expect_contains 'the cache is cleared'                           "$gh_out" gh-cleared
 case "$gh_out" in
 *lane_*) bad 'no token reaches the job output' "a lane token is in the output" ;;

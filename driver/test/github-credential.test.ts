@@ -109,16 +109,16 @@ const minted = (token: string, lifetimeMs = HOUR_MS, from = START) => ({
 });
 
 describe('the runner GitHub helper', () => {
-    it('asks the board with the attempt pair and answers git on stdout', async () => {
+    it('asks the board with the attempt pair and answers the token on stdout', async () => {
         const r = rig([minted('ghs_first_secret')]);
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(0);
+        expect(await helper.main(['token'], r.deps)).toBe(0);
         expect(r.asks).toEqual([
             {
                 url: `http://board.test/api/jobs/${JOB}/credentials/github`,
                 headers: { 'x-factory-job-id': JOB, 'x-factory-job-lease-token': LEASE },
             },
         ]);
-        expect(r.stdout.join('')).toBe('username=x-access-token\npassword=ghs_first_secret\n');
+        expect(r.stdout.join('')).toBe('ghs_first_secret\n');
         expect(r.stderr).toEqual([]);
     });
 
@@ -144,13 +144,6 @@ describe('the runner GitHub helper', () => {
         expect(await helper.main(['clear'], r.deps)).toBe(0);
         expect(existsSync(file)).toBe(false);
         expect(readdirSync(r.deps.dir)).toEqual([]);
-    });
-
-    it('drops the cache when git reports the credential rejected, so the next ask renews', async () => {
-        const r = rig([minted('ghs_old_secret'), minted('ghs_new_secret')]);
-        await helper.obtain(r.deps);
-        expect(await helper.main(['git', 'erase'], r.deps)).toBe(0);
-        expect(await helper.obtain(r.deps)).toBe('ghs_new_secret');
     });
 
     it('presents the lease the supervisor relays, not the one the container started with (#1045)', async () => {
@@ -199,7 +192,7 @@ describe('the runner GitHub helper', () => {
 
     it.each([401, 403])('stops at a %s with reconnect guidance, and never retries it', async (status) => {
         const r = rig([{ status, body: { error: 'refused', code: 'UNAUTHENTICATED' } }]);
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(1);
+        expect(await helper.main(['token'], r.deps)).toBe(1);
         expect(r.asks).toHaveLength(1);
         expect(r.stderr.join('\n')).toContain('the board refused this attempt a credential');
         expect(r.stdout).toEqual([]);
@@ -211,12 +204,14 @@ describe('the runner GitHub helper', () => {
         expect(r.stderr.join('\n')).toContain('no GitHub App installation');
     });
 
-    it('answers no host but github.com over https, and asks nothing for one', async () => {
+    it('has no git mode: git belongs to the gateway helper', async () => {
         const r = rig([minted('ghs_unused_secret')]);
-        r.deps.stdin = async () => 'protocol=https\nhost=example.com\n\n';
-        expect(await helper.main(['git', 'get'], r.deps)).toBe(0);
-        expect(r.stdout).toEqual([]);
+        expect(await helper.main(['git', 'get'], r.deps)).toBe(2);
         expect(r.asks).toEqual([]);
+        expect(r.stderr.join('')).toContain('usage: github-credential.cjs token | clear');
+        expect(r.stdout).toEqual([]);
+        expect(await helper.main(['token'], r.deps)).toBe(0);
+        expect(r.stdout.join('')).toBe('ghs_unused_secret\n');
     });
 
     it('says why there is no token in a container without the attempt pair', async () => {

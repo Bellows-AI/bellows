@@ -251,3 +251,15 @@ describe('a run that probes some surfaces and some classes', () => {
         ]);
     });
 });
+
+describe('the ratchet after git moved to the gateway', () => {
+    it('lists no git-credential-fill exposure', () => {
+        const lines = readRepoFile('scripts/credential-canary.ratchet')
+            .split('\n')
+            .filter((line) => line.trim() !== '' && !line.startsWith('#'));
+        expect(lines.filter((line) => line.split(' ')[1] === 'git-credential-fill')).toEqual([]);
+        for (const vantage of ['claude/agent', 'claude/tool', 'opencode/agent', 'opencode/tool']) {
+            expect(lines).toContain(`github-token helper-stdout ${vantage}`);
+        }
+    });
+});
