@@ -195,6 +195,8 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 | `GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS` | | `60000` | Longest the gateway waits for an upstream's first response header. |
 | `GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS` | | `300000` | Longest the gateway waits through silence inside an upstream response body. |
 | `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. |
+| `ANTHROPIC_API_KEY` | | none | Gateway setting: the platform Anthropic API key the gateway adds to a Claude Code model call that has no stored key of its own, so a Claude Code agent runner never holds it. Docker Compose passes it from `.env`; Helm: `gateway.credentials.ANTHROPIC_API_KEY`, or a Secret of your own named by `gateway.credentialsExistingSecret`, read by the gateway container with `secretKeyRef`. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | | none | Gateway setting: the platform Claude subscription token, used the same way. Helm: `gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN`, or `gateway.credentialsExistingSecret`. The gateway also reads `DEPLOYMENT_MODE` and `CLOUD_SUBSCRIPTION_ORG_IDS`, which Compose and Helm (`deploymentMode`, `dashboard.cloudSubscriptionOrgIds`) copy from the board. |
 | `GITHUB_APP_ID` | | unset | The GitHub App the gateway mints installation tokens with for git; the same value as the board's. Set none of the three App variables and the gateway serves no git; set only some and it refuses to start. Helm and compose pass the board's settings. |
 | `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
