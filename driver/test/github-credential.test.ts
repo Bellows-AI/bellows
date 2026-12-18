@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -12,10 +11,6 @@ import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
 import { AGENT_CONTAINER } from '../src/supervisor-contract.js';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
-const broker = createRequire(import.meta.url)(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as {
-    CACHE_DIR: string;
-};
-
 const JOB = '11111111-1111-4111-8111-111111111111';
 const LEASE = '22222222-2222-4222-8222-222222222222';
 
@@ -26,7 +21,6 @@ describe('the gh wrapper in both images', () => {
     const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
     it('ships no GitHub token helper in either image', () => {
-        const require = createRequire(import.meta.url);
         const files = [...IMAGES.map((dir) => `${dir}/Dockerfile`), ...IMAGES.map((dir) => `${dir}/entrypoint.sh`)];
         for (const file of files) expect(read(file), file).not.toContain('github-credential');
         for (const dir of IMAGES) {
@@ -34,10 +28,6 @@ describe('the gh wrapper in both images', () => {
             expect(read(`${dir}/entrypoint.sh`), dir).not.toContain('node "$1" clear');
         }
         expect(existsSync(join(ROOT, 'docker/executor-common/github-credential.cjs'))).toBe(false);
-        const library = require(join(ROOT, 'docker/executor-common/credential-broker.cjs')) as Record<string, unknown>;
-        expect(library).not.toHaveProperty('clear');
-        expect(library).not.toHaveProperty('revoke');
-        expect(library).not.toHaveProperty('REVOKE_DEADLINE_MS');
     });
 
     it('both images install the relay beside the wrapper', () => {
@@ -56,10 +46,6 @@ describe('the gh wrapper in both images', () => {
         const dockerfile = read(`${dir}/Dockerfile`);
         expect(dockerfile).toMatch(/mv "[^"]*\/bin\/gh" \/usr\/local\/libexec\/gh/);
         expect(dockerfile).toMatch(/^COPY --from=common gh-wrapper\.sh \/usr\/local\/bin\/gh$/m);
-        expect(dockerfile).toMatch(
-            /^COPY --from=common credential-broker\.cjs \/usr\/local\/bin\/credential-broker\.cjs$/m
-        );
-        expect(dockerfile).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/credential-broker\.cjs/);
         expect(dockerfile).toMatch(/chmod 0755 \/usr\/local\/bin\/gh /);
     });
 
@@ -78,13 +64,6 @@ describe('the gh wrapper in both images', () => {
         for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'github-credential']) expect(code).not.toContain(name);
         // POSIX sh: the images ship dash.
         await expect(run('sh', ['-n', join(ROOT, 'docker/executor-common/gh-wrapper.sh')])).resolves.toBeDefined();
-    });
-
-    it('needs no write to anything but the cache directory it is given', () => {
-        // The cache path is a constant, never an env name a member could point at a shared volume.
-        const source = read('docker/executor-common/credential-broker.cjs');
-        expect(source).toContain("const CACHE_DIR = '/run/factory-credentials';");
-        expect(source).not.toMatch(/process\.env\.[A-Z_]*DIR/);
     });
 });
 
@@ -120,10 +99,6 @@ describe('the token cache and the runner env, on both executors', () => {
         env: { GITHUB_TOKEN: MEMBER_TOKEN, GH_TOKEN: MEMBER_TOKEN, MEMBER_VAR: 'member' },
     } as BoardJob;
     const SESSION = { id: '33333333-3333-4333-8333-333333333333', resume: false };
-
-    it("caches where the image's helper writes", () => {
-        expect(CREDENTIAL_CACHE_DIR).toBe(broker.CACHE_DIR);
-    });
 
     it('docker mounts a 0700 memory tmpfs over the cache in the agent container', () => {
         const args = dockerArgs(loadDriverConfig({}), runnerJob, SESSION, { envFile: '/tmp/agent.env' });

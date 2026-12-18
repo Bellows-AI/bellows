@@ -319,9 +319,6 @@
 │       │   /credentials/connections (HEAD)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│       │   └── /:connectionId (POST)
-│       │       • (onRequest) ["anonymous()"]
-│       │       • (onSend) ["anonymous()"]
 │       ├── /done (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

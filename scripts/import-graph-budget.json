@@ -2,7 +2,7 @@
     "packages": {
         "core": {
             "median": 571,
-            "max": 590
+            "max": 588
         },
         "server": {
             "median": 80,

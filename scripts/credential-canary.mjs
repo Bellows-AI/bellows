@@ -4,8 +4,8 @@
 //   node scripts/credential-canary.mjs plant <run id> <file> [class,class...]
 //       the canaries, one value per class (or per named class), as JSON
 //   node scripts/credential-canary.mjs value <canaries file> <class>      one canary's value
-//   node scripts/credential-canary.mjs env <claude|opencode> <canaries file>
-//       the NAME=value lines a runner container is started with (the forwarded model names, the OTLP header, a member secret)
+//   node scripts/credential-canary.mjs env <canaries file>
+//       the NAME=value lines a runner container is started with (the OTLP header and a member secret; no model name)
 //   node scripts/credential-canary.mjs serve <canaries file>      a stand-in board: the GitHub credential route; prints its port
 //   node scripts/credential-canary.mjs probe <vantage> <canaries file> [roots] [helper command]...
 //       run inside a container as the uid under test: one JSON line, {vantage, found, inconclusive, surfaces, classes};
@@ -403,7 +403,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const load = (file) => JSON.parse(readFileSync(file, 'utf8'));
     if (mode === 'plant') writeFileSync(b, `${JSON.stringify(plant(a, c ? c.split(',') : undefined))}\n`);
     else if (mode === 'value') process.stdout.write(`${canaryValue(load(a), b)}\n`);
-    else if (mode === 'env') process.stdout.write(`${runnerEnv(load(b)).join('\n')}\n`);
+    else if (mode === 'env') process.stdout.write(`${runnerEnv(load(a)).join('\n')}\n`);
     else if (mode === 'serve') {
         const server = await serve(load(a));
         process.stdout.write(`${server.address().port}\n`);

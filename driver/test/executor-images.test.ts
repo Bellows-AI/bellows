@@ -1356,14 +1356,10 @@ describe('the shared executor skills', () => {
         }
     });
 
-    it('ships the credential broker client one shared file, root-owned and executable, in both images', () => {
-        expect(read('docker/executor-common/credential-broker.cjs').length).toBeGreaterThan(0);
-        for (const image of ['claude', 'opencode']) {
-            const dockerfile = read(`docker/${image}-executor/Dockerfile`);
-            expect(dockerfile, image).toContain(
-                'COPY --from=common credential-broker.cjs /usr/local/bin/credential-broker.cjs'
-            );
-            expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/credential-broker\.cjs/);
+    it('ships no credential broker client', () => {
+        expect(existsSync(join(ROOT, 'docker/executor-common/credential-broker.cjs'))).toBe(false);
+        for (const image of ['claude-executor', 'opencode-executor']) {
+            expect(read(`docker/${image}/Dockerfile`), image).not.toContain('credential-broker');
         }
     });
 
