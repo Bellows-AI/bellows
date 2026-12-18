@@ -98,7 +98,7 @@ A key is a credential an upstream accepts, such as a key for the model providers
 | GitHub | `git` and `gh` call the gateway, which limits each call to the task's repository. |
 | Jira and Linear | A task you allowed uses the connection through the gateway. No token reaches the task. |
 
-The claim does not cover environment secrets. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need.
+The gateway is the credential gateway: it holds the keys. The claim does not cover environment secrets. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need.
 
 A runner can still call the gateway's upstream hosts directly, because the network does not block them. It holds no Bellows-managed credential to do so. See [Network](#network).
 
