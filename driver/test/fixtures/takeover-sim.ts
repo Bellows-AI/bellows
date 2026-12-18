@@ -319,31 +319,6 @@ export class Sim {
     /** The board's calls with no driver in between: a scenario that needs one call at one instant. */
     readonly directBoard = () => this.boardImpl();
 
-    /**
-     * The runner credential route (`POST /api/jobs/:id/credentials/connections/:id`) as the server answers it
-     * (`server/src/db/attempt-of-lease.ts`): the current lease of a running, unexpired row is issued a credential named
-     * for it; any lease the task held while the row has not ended is 503 LEASE_PENDING (the new lease may not have
-     * reached the container yet); anything else is 403.
-     */
-    credentialAnswer(jobId: string, lease: string): Response {
-        const r = this.row;
-        const headers = { 'content-type': 'application/json' };
-        if (jobId !== r.id) return new Response(JSON.stringify({ error: 'refused' }), { status: 403, headers });
-        if (r.status === 'running' && lease === r.leaseToken && r.leaseExpiresAt > this.now()) {
-            return new Response(JSON.stringify({ token: `ghs_for_${lease}`, expiresAt: null }), {
-                status: 200,
-                headers,
-            });
-        }
-        if ((r.status === 'running' || r.status === 'queued') && this.heldLeases.includes(lease)) {
-            return new Response(JSON.stringify({ error: 'pending', code: 'LEASE_PENDING', retryable: true }), {
-                status: 503,
-                headers: { ...headers, 'retry-after': '1' },
-            });
-        }
-        return new Response(JSON.stringify({ error: 'refused' }), { status: 403, headers });
-    }
-
     private boardImpl(): Partial<Board> {
         const r = this.row;
         const hold = (claimed: BoardJob) => (this.holds(claimed) ? ('held' as const) : ('lost' as const));

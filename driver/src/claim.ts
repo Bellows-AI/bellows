@@ -159,9 +159,8 @@ export function workspacePath(job: Pick<BoardJob, 'id' | 'workspacePath'>): stri
 }
 
 /**
- * The agent container's memory-backed credential cache (docs/connections.md): the executor
- * images' broker client writes only here (`CACHE_DIR` in each image's credential-broker.cjs), and both
- * executors mount it in the agent container alone — docker a `--tmpfs`, kubernetes an
+ * The agent container's memory-backed credential cache (docs/connections.md): no image writes it any more,
+ * and both executors still mount it in the agent container alone — docker a `--tmpfs`, kubernetes an
  * `emptyDir: {medium: Memory}` — so a cached credential never reaches a disk or the task volume.
  */
 export const CREDENTIAL_CACHE_DIR = '/run/factory-credentials';

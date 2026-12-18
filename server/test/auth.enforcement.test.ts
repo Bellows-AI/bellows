@@ -324,8 +324,6 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The runner's GitHub credential routes are gone (the gateway holds the token): both paths are unmatched person-side URLs.
     ['/api/jobs/:id/credentials/github', 'user'],
     ['/api/jobs/:id/credentials/github/revoke', 'user'],
-    // The managed-connection broker: the same class, one segment deeper.
-    ['/api/jobs/:id/credentials/connections/:connectionId', 'connector'],
     // The runner seam: the helper's connection list and its durable operation receipts, the same class.
     ['/api/jobs/:id/credentials/connections', 'connector'],
     ['/api/jobs/:id/operations', 'connector'],
