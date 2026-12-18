@@ -11,6 +11,11 @@ const SNAPSHOT: Record<string, string> = JSON.parse(
 
 /** Codes the SPA or a runner branches on are wire contracts, pinned here beside the routes' payload suites. */
 describe('ERROR_CODES', () => {
+    it('carries the replay source refusals the replay route and CLI branch on', () => {
+        expect(ERROR_CODES.REPLAY_SOURCE_INVALID).toBe('REPLAY_SOURCE_INVALID');
+        expect(ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE).toBe('REPLAY_SOURCE_UNAVAILABLE');
+    });
+
     it('carries the batch launch check’s unknown-executor refusal', () => {
         expect(ERROR_CODES.UNKNOWN_EXECUTOR).toBe('UNKNOWN_EXECUTOR');
     });

@@ -11,6 +11,7 @@ import { ENV_ERROR_CODES } from './error-codes/env.js';
 import { EXECUTORS_ERROR_CODES } from './error-codes/executors.js';
 import { JOBS_ERROR_CODES } from './error-codes/jobs.js';
 import { ORGS_ERROR_CODES } from './error-codes/orgs.js';
+import { REPLAYS_ERROR_CODES } from './error-codes/replays.js';
 import { SKILLS_ERROR_CODES } from './error-codes/skills.js';
 import { WORKFLOWS_ERROR_CODES } from './error-codes/workflows.js';
 
@@ -35,6 +36,7 @@ export const ERROR_CODES = {
     ...EXECUTORS_ERROR_CODES,
     ...JOBS_ERROR_CODES,
     ...ORGS_ERROR_CODES,
+    ...REPLAYS_ERROR_CODES,
     ...SKILLS_ERROR_CODES,
     ...WORKFLOWS_ERROR_CODES,
 } as const;
