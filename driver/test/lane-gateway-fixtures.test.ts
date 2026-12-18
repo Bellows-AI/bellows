@@ -19,3 +19,14 @@ describe('the claude credential canary', () => {
         expect(canary).toContain('RUNNER_JOB_ID=');
     });
 });
+
+describe('the Jira and Linear gateway cases', () => {
+    const phase = readLaneScript('scripts/lanes/jobs/question-round-trip.sh');
+    const gateway = phase.slice(phase.indexOf('connection_gateway_lane() {'));
+
+    it("retire the provider's earlier lane connections before the task is created", () => {
+        const retire = gateway.indexOf("set status = 'disconnected'");
+        expect(retire).toBeGreaterThan(-1);
+        expect(retire).toBeLessThan(gateway.indexOf('create_job'));
+    });
+});

@@ -235,6 +235,10 @@ connection_gateway_lane() { # connection_gateway_lane <jira|linear>
     done
     steps_port="$(cat "$work/fake-gateway-$provider.port")"
     point_runners_at "$steps_port"
+    # The roundtrip lane above left an active connection of this provider; at create the board binds a lone default
+    # candidate, and a second bound connection makes the helper's list ambiguous. Retire them so this lane's is the only one.
+    compose exec -T postgres psql -U factory -d "$DB" -qtA \
+        -c "update connector_connection set status = 'disconnected', disconnected_at = now() where provider = '$provider' and status = 'active'" >/dev/null
     # No driver runs yet: the task stays queued until the connection is bound to it.
     id="$(create_job "read and comment through the gateway ($provider)")"
     body_json="$(body "$(api GET "/api/jobs/$id")")"
