@@ -1,4 +1,5 @@
 import { OPENCODE } from './executors.js';
+import { CONTENT_TYPE_HEADER } from './http.js';
 import { MODEL_KEYS } from './model-providers.js';
 
 type Config = Record<string, unknown>;
@@ -52,7 +53,7 @@ export const CREDENTIAL_FREE_HEADERS: ReadonlySet<string> = new Set([
     'accept',
     'anthropic-beta',
     'anthropic-version',
-    'content-type',
+    CONTENT_TYPE_HEADER,
     'http-referer',
     'openai-organization',
     'openai-project',
@@ -80,6 +81,11 @@ function unroutedKeyOf(block: Config): string | null {
     }
     return null;
 }
+
+const unroutedRefusal = (id: string, block: unknown): string | null => {
+    const where = isRecord(block) ? unroutedKeyOf(block) : null;
+    return where === null ? null : modelRouteUnroutedKeyMessage(id, where);
+};
 
 /** The block with its key and endpoint pointed at the relay; every other option and key stays. */
 const throughRelay = (block: Config, id: string): Config => ({
@@ -131,8 +137,8 @@ function routedProviders(
     const providers: Config = { ...(isRecord(config.provider) ? config.provider : {}) };
     const routed = new Set<string>();
     for (const [id, block] of Object.entries(providers)) {
-        const unrouted = isRecord(block) ? unroutedKeyOf(block) : null;
-        if (unrouted !== null) return { refusal: modelRouteUnroutedKeyMessage(id, unrouted) };
+        const unrouted = unroutedRefusal(id, block);
+        if (unrouted !== null) return { refusal: unrouted };
         if (!isRecord(block) || !isRecord(block.options) || !nonEmpty(block.options.apiKey)) continue;
         if (!MODEL_ROUTE_SLUG.test(id)) return { refusal: modelRouteSlugMessage(id) };
         providers[id] = throughRelay(block, id);
