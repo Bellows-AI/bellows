@@ -74,11 +74,9 @@ describe('the driver’s per-executor credential key sets', () => {
         }
     });
 
-    it('keeps one list of Claude Code gateway-routed names across core, the driver and the entrypoint', () => {
-        const driverText = readFileSync(new URL('../../driver/src/claim.ts', import.meta.url), 'utf8');
+    it('keeps one list of Claude Code gateway-routed names across core and the entrypoint', () => {
         const entrypoint = readFileSync(new URL('../../docker/claude-executor/entrypoint.sh', import.meta.url), 'utf8');
         for (const name of CLAUDE_GATEWAY_NAMES) {
-            expect(driverText).toContain(name);
             expect(entrypoint).toContain(name);
         }
         expect([...CLAUDE_GATEWAY_NAMES].sort()).toEqual(

@@ -4,30 +4,24 @@ begin_phase credential-canary
 #
 # "Agents get access, never keys", asserted on the kind cluster the way scripts/lanes/jobs/credential-canary.sh
 # asserts it on docker, against the same ratchet (scripts/credential-canary.ratchet). A distinct canary value is
-# planted into the runner credentials Secret the chart renders from `runner.credentials` (the two names the release
-# forwards, ANTHROPIC_API_KEY); a task whose plan declares a gate and a reviewer is held at
+# planted as a leak the ratchet does not list (a runner holds no model credential, so none is planted into a Secret); a task whose plan declares a gate and a reviewer is held at
 # a barrier, and the probe (scripts/credential-canary.mjs) runs inside the pod's agent container as the CLI uid, its
 # reviewer sidecar as the reviewer uid and its gate sidecar as its own uid. Each probe reads the env, every readable
 # /proc/*/environ and every readable file under the places a planted value can land. The verdict judges only the
 # surfaces and classes a probe read: this lane has no GitHub App, so the GitHub helper surfaces (git-credential-fill,
-# helper-stdout) stay unprobed here, and the model classes the release does not forward are not planted. The Secret is
-# put back as it was on every path of the phase; a run that stops earlier leaves it to the release teardown.
+# helper-stdout) stay unprobed here, and no model class is planted.
 #
 # The probe module and the manifest go into /dev/shm of each container: a tmpfs every uid writes, which the file scan
 # skips (it never reads /dev), so the manifest is never found as a leak.
 
 echo
-echo '# credential canary (planted runner credentials, probed from the agent, reviewer and gate containers)'
+echo '# credential canary (a planted leak, probed from the agent, reviewer and gate containers)'
 echo 'NOTE: the kind lane has no GitHub App, so the GitHub helper surfaces (git-credential-fill, helper-stdout) are not probed here; the docker lane judges them'
 
-CANARY_SECRET="$RELEASE-factory-runner-credentials"
 CANARY_BARRIER=/task/.lane-canary
 CANARY_DIR=/dev/shm
 CANARY_ROOTS=/task,/factory,/home,/tmp,/run,/etc,/var,/opt,/mnt,/srv
 CANARY_SURFACES=env,proc-environ,file
-# The Secret's data as the chart renders it: the forwarded name, no value. Anything else is not this lane's to plant over.
-CANARY_EMPTY='{"ANTHROPIC_API_KEY":""}'
-canary_saved=''
 canary_job=''
 
 canary_in() { # canary_in <pod> <container> <uid, or - for the container's own> <seconds> <argv...> -> run as that uid, bounded
@@ -52,17 +46,10 @@ canary_probe() { # canary_probe <pod> <container> <uid> <vantage> <output file> 
 }
 
 canary_run() {
-    local canaries="$work/canary.canaries.json" apikey leak planted id pod names end target container uid vantage got expected
+    local canaries="$work/canary.canaries.json" leak id pod names end target container uid vantage got expected
     local probed=0 verdicts mark verdict_name detail
-    canary_saved="$(kubectl get secret "$CANARY_SECRET" -n "$NAMESPACE" --request-timeout=20s -o jsonpath='{.data}' 2>/dev/null)"
-    if [ "$canary_saved" != "$CANARY_EMPTY" ]; then
-        bad 'the runner credentials Secret holds the forwarded name, empty' "data: ${canary_saved:-unread}"
-        canary_saved=''
-        return
-    fi
-    node scripts/credential-canary.mjs plant "$RELEASE" "$canaries" anthropic-api-key,secret-store-key ||
+    node scripts/credential-canary.mjs plant "$RELEASE" "$canaries" secret-store-key ||
         { bad 'the canaries are planted' 'scripts/credential-canary.mjs plant failed'; return; }
-    apikey="$(node scripts/credential-canary.mjs value "$canaries" anthropic-api-key)"
     leak="$(node scripts/credential-canary.mjs value "$canaries" secret-store-key)"
     commit_plan canary 'environment:
     image: '"$STUB_REF"'
@@ -73,13 +60,6 @@ reviewers:
   - name: audit
     instructions: "Audit the tree."
     timeout: 5' || { bad 'a plan declaring a gate and a reviewer is committed' 'the plan pod did not commit'; return; }
-    kubectl patch secret "$CANARY_SECRET" -n "$NAMESPACE" --request-timeout=20s --type merge \
-        -p "{\"stringData\":{\"ANTHROPIC_API_KEY\":\"$apikey\"}}" >/dev/null 2>&1 ||
-        { bad 'the canaries are planted in the runner credentials Secret' 'the Secret patch was refused'; return; }
-    planted="$(kubectl get secret "$CANARY_SECRET" -n "$NAMESPACE" --request-timeout=20s \
-        -o jsonpath='{.data.ANTHROPIC_API_KEY}' 2>/dev/null | base64 -d 2>/dev/null)"
-    [ "$planted" = "$apikey" ] && ok 'the runner credentials Secret holds the planted canaries' ||
-        { bad 'the runner credentials Secret holds the planted canaries' "read back: '${planted:-nothing}'"; return; }
 
     id="$(queue_job "factory-stub-wait-$CANARY_BARRIER canary")"
     canary_job="$id"
@@ -139,14 +119,6 @@ reviewers:
 }
 
 canary_cleanup() {
-    local restored
-    if [ -n "$canary_saved" ]; then
-        kubectl patch secret "$CANARY_SECRET" -n "$NAMESPACE" --request-timeout=20s --type merge \
-            -p "{\"data\":$canary_saved}" >/dev/null 2>&1
-        restored="$(kubectl get secret "$CANARY_SECRET" -n "$NAMESPACE" --request-timeout=20s -o jsonpath='{.data}' 2>/dev/null)"
-        [ "$restored" = "$canary_saved" ] && ok 'the runner credentials Secret is as it was' ||
-            bad 'the runner credentials Secret is as it was' "data: ${restored:-unread}"
-    fi
     commit_plan canary-restore '' && ok 'the plan is removed again' || bad 'the plan is removed again' 'the plan pod did not commit'
     if [ -n "$canary_job" ]; then
         kubectl delete jobs -l "factory.job=$canary_job,app.kubernetes.io/instance=$RELEASE" -n "$NAMESPACE" \

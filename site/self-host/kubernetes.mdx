@@ -74,7 +74,7 @@ The render refuses to start without them, and names the missing value. With `sec
 
 ### Model credentials
 
-The agent needs a model credential. The chart forwards the names in `runner.env` (default `ANTHROPIC_API_KEY`) to runners by reference. Put the values in `runner.credentials`, or in your own Secret named by `runner.credentialsExistingSecret` with one key per name. The value never appears in a pod spec.
+Runners hold no model credential: the gateway does. Set the platform credentials in `gateway.credentials`, or name your own Secret in `gateway.credentialsExistingSecret`. `runner.env` forwards other driver variables to runners by reference and refuses every model credential name.
 
 ### Secret store
 
@@ -117,8 +117,8 @@ By default the chart creates its Secrets from your values. For production, creat
   <Step title="Create the secret-store Secret">
     Set `secretStore.existingSecret` to its name. It holds `operation-key`, `fingerprint-key`, and with the `database` backend also `data-keys`. `secretStore.activeKeyId` is not secret and always comes from values.
   </Step>
-  <Step title="Create the runner credentials Secret">
-    Set `runner.credentialsExistingSecret`. One key per name in `runner.env`.
+  <Step title="Create the gateway credentials Secret">
+    Set `gateway.credentialsExistingSecret`. One key per platform credential (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`).
   </Step>
 </Steps>
 
@@ -318,8 +318,9 @@ The local profile keeps artifacts in the dashboard pod (`artifacts.backend: file
       backend: database
       existingSecret: bellows-secret-store
       activeKeyId: k1
+    gateway:
+      credentialsExistingSecret: bellows-gateway-credentials
     runner:
-      credentialsExistingSecret: bellows-runner-credentials
       classes:
         standard:
           nodeSelector:
