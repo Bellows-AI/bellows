@@ -73,3 +73,9 @@ export function loadRequestLimits(env: NodeJS.ProcessEnv): RequestLimits {
 
 export const loadStatementTimeoutMs = (env: NodeJS.ProcessEnv): number =>
     positive(env.DB_STATEMENT_TIMEOUT_MS, DEFAULT_STATEMENT_TIMEOUT_MS, 'DB_STATEMENT_TIMEOUT_MS');
+
+/** Replays one organization may have queued or running at once (`REPLAY_MAX_ACTIVE_PER_ORG`). */
+export const DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG = 2;
+
+export const loadReplayMaxActivePerOrg = (env: NodeJS.ProcessEnv): number =>
+    positive(env.REPLAY_MAX_ACTIVE_PER_ORG, DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG, 'REPLAY_MAX_ACTIVE_PER_ORG');

@@ -53,6 +53,10 @@ describe('ERROR_CODES', () => {
     it('carries the disabled-batches answer the web and CLI branch on', () => {
         expect(ERROR_CODES.BATCHES_DISABLED).toBe('BATCHES_DISABLED');
     });
+
+    it('carries the replay cap refusal the replay route answers with', () => {
+        expect(ERROR_CODES.REPLAY_LIMIT).toBe('REPLAY_LIMIT');
+    });
 });
 
 describe('ERROR_CODES composition', () => {

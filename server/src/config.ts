@@ -3,7 +3,13 @@ import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@fact
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';
-import { loadRequestLimits, loadStatementTimeoutMs, parseTrustedProxies, type RequestLimits } from './config-limits.js';
+import {
+    loadReplayMaxActivePerOrg,
+    loadRequestLimits,
+    loadStatementTimeoutMs,
+    parseTrustedProxies,
+    type RequestLimits,
+} from './config-limits.js';
 import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
 import type { TelemetrySource } from './telemetry/client.js';
@@ -170,6 +176,11 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
+    /**
+     * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
+     * See `db/jobs/job-store-replay-cap.ts`.
+     */
+    readonly replayMaxActivePerOrg: number;
     /**
      * The plan limits an organization with no pushed plan gets, and each limit a push left null: the Free plan
      * (PLAN_DEFAULT_MAX_RUNNING, PLAN_DEFAULT_MAX_QUEUED, PLAN_DEFAULT_MAX_WALL_SECONDS, PLAN_DEFAULT_MAX_TOKENS,
@@ -758,6 +769,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         webhookSecret,
         artifacts: loadArtifactsConfig(env),
         admission: loadAdmission(env),
+        replayMaxActivePerOrg: loadReplayMaxActivePerOrg(env),
         planDefaults: loadPlanDefaults(env, deploymentMode),
         integrations: {
             callbackOrigin: publicOriginOrNull(env, host, port)?.origin ?? null,

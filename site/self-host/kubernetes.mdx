@@ -66,6 +66,7 @@ The render refuses to start without them, and names the missing value. With `sec
 | `driver.gateTimeoutMs` | `'1200000'` | Cap on one gate run. A gate's own `timeout:` in `.bellows.yaml` overrides it. |
 | `driver.runnerDoNotDisrupt` | `''` | Set to keep autoscalers from evicting a running task. It pins the node for the whole run. |
 | `dashboard.admission.maxRunning`, `maxRunningPerOrg`, `maxRunningPerRepo` | `''` | Cluster-wide caps on running tasks. Empty is unlimited. |
+| `dashboard.replays.maxActivePerOrg` | `2` | Most replays an org may have queued or running at once. Empty is 2. |
 | `mcp.enabled` | `false` | Turns on the MCP endpoint. Needs an `https` `auth.publicUrl`. See [Connect an MCP client](/mcp/connect). |
 | `integrations.jira.clientId`, `secret.atlassianClientSecret` | `''` | See [Set up Jira](/self-host/jira-app). |
 | `integrations.linear.clientId`, `secret.linearClientSecret` | `''` | See [Set up Linear](/self-host/linear-app). |

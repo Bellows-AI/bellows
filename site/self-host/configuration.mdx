@@ -93,8 +93,11 @@ Admission budgets apply to every claim across all drivers and replicas. Unset me
 | `ADMISSION_MAX_RUNNING` | | unlimited | Most tasks running at once in total. |
 | `ADMISSION_MAX_RUNNING_PER_ORG` | | unlimited | Most running tasks per organization. |
 | `ADMISSION_MAX_RUNNING_PER_REPO` | | unlimited | Most running tasks per repository. |
+| `REPLAY_MAX_ACTIVE_PER_ORG` | | `2` | Most replays an organization may have queued or running at once. A replay still counts in the budgets above. |
 
 `DRIVER_CONCURRENCY` (below) limits one driver.
+
+`REPLAY_MAX_ACTIVE_PER_ORG` is the exception to "unset means unlimited": unset means 2.
 
 Plan limits apply per organization. A plan pushed by the commerce service sets them; these defaults apply to an organization with no pushed plan and to any limit a plan leaves empty. Unset means unlimited. `DEPLOYMENT_MODE=cloud` refuses to boot unless all six are set, and the Helm chart refuses to render cloud mode without them (`dashboard.planDefaults`) or without `dashboard.admission.maxRunning` and `maxRunningPerOrg`.
 

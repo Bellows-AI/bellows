@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
+import { ReplayLimitError, refuseAtReplayCap } from '../src/db/jobs/job-store-replay-cap.js';
+import { replayMethods } from '../src/db/jobs/job-store-replays.js';
 import { admissionLockKey, type AdmissionBudgets } from '../src/db/jobs/job-store-admission.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures-accounts.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
 import { type CraftShape, craftJob, expireLease, spendInterruptionBudget } from './fixtures-jobs.js';
 import { expectUnblocked } from './fixtures-locks.js';
 import { jobSlices } from './job-slices.js';
+import { SHA_A, readersAnswering, recordStart } from './replay-fixtures.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
@@ -22,7 +25,9 @@ const LEASE_SECONDS = 300;
 const REPO_X = 'acme/x';
 const REPO_Y = 'acme/y';
 
-const db = useTestDb({ max: 12, orgs: [ORG_A, ORG_B] });
+const USER = testUser('replayer');
+
+const db = useTestDb({ max: 12, orgs: [ORG_A, ORG_B], users: [USER] });
 let sql: Sql;
 
 beforeAll(() => {
@@ -43,6 +48,12 @@ const queued = (org: string, repo: string | null = REPO_X, olderByMinutes = 0) =
 /** A worker still holding a running row that took no slot: claimed before any budget existed. */
 const runningUnslotted = (org: string, repo: string | null = REPO_X) =>
     craft(org, { repo, status: 'running', lease: 'live', startedMinutesAgo: 1 });
+
+/** Marks a crafted row as a replay. */
+const asReplay = async (id: string): Promise<string> => {
+    await sql`update job set is_replay = true where id = ${id}`;
+    return id;
+};
 
 const runningCount = async (where = sql`true`): Promise<number> => {
     const [row] = await sql<{ n: number }[]>`
@@ -195,6 +206,23 @@ describe.skipIf(!enabled)('shared admission budgets', () => {
         expect((await a.claim('w1', LEASE_SECONDS))?.id).toBe(id);
     });
 
+    it('a running replay holds an org slot like any other running row', async () => {
+        const a = storeFor(ORG_A, { org: 1 });
+        await asReplay(await runningUnslotted(ORG_A));
+        await queued(ORG_A, REPO_Y);
+
+        expect(await a.claim('w1', LEASE_SECONDS)).toBeNull();
+    });
+
+    it('a claimed replay takes a slot and the next claim in the org waits', async () => {
+        const a = storeFor(ORG_A, { org: 1 });
+        const replayId = await asReplay(await queued(ORG_A, REPO_X, 2));
+        await queued(ORG_A, REPO_Y, 1);
+
+        expect((await a.claim('w1', LEASE_SECONDS))?.id).toBe(replayId);
+        expect(await a.claim('w2', LEASE_SECONDS)).toBeNull();
+    });
+
     it('a handed-over row frees its slot and is offered ahead of older queued work', async () => {
         const a = storeFor(ORG_A, { global: 1 });
         await queued(ORG_A, REPO_Y, 30);
@@ -213,5 +241,139 @@ describe.skipIf(!enabled)('shared admission budgets', () => {
         const a = storeFor(ORG_A);
         for (let i = 0; i < 3; i++) await queued(ORG_A, REPO_X + i, 3 - i);
         for (let i = 0; i < 3; i++) expect(await a.claim(`w${i}`, LEASE_SECONDS)).not.toBeNull();
+    });
+});
+
+/** A replay thread root in whatever state the case needs: a crafted job with `is_replay` set. */
+const replayRow = async (org: string, status: NonNullable<CraftShape['status']> = 'queued'): Promise<string> => {
+    const id = await craftJob({ sql, org, author: '' }, { author: null, status });
+    await sql`update job set is_replay = true where id = ${id}`;
+    return id;
+};
+
+/** A later row of a replay thread, as a follow-up or a workflow node is. */
+const replayMember = async (org: string, root: string, status: NonNullable<CraftShape['status']>): Promise<string> => {
+    const id = await craftJob({ sql, org, author: '' }, { author: null, status, root, parent: root });
+    await sql`update job set is_replay = true where id = ${id}`;
+    return id;
+};
+
+const atCap = (org: string, max: number) => sql.begin((tx) => refuseAtReplayCap(tx, org, max));
+
+describe.skipIf(!enabled)('refuseAtReplayCap', () => {
+    it('admits a replay while the org holds fewer than the cap', async () => {
+        await replayRow(ORG_A);
+        await expect(atCap(ORG_A, 2)).resolves.toBeUndefined();
+    });
+
+    it('refuses at the cap with ReplayLimitError carrying code REPLAY_LIMIT and the max', async () => {
+        await replayRow(ORG_A, 'queued');
+        await replayRow(ORG_A, 'running');
+        await expect(atCap(ORG_A, 2)).rejects.toMatchObject({
+            name: 'ReplayLimitError',
+            code: 'REPLAY_LIMIT',
+            max: 2,
+            message: 'replay limit reached: 2 active replays',
+        });
+        await expect(atCap(ORG_A, 2)).rejects.toBeInstanceOf(ReplayLimitError);
+    });
+
+    it('counts queued and running replays, never finished ones', async () => {
+        await replayRow(ORG_A, 'queued');
+        for (const status of ['succeeded', 'failed', 'dead', 'stopped'] as const) await replayRow(ORG_A, status);
+        await expect(atCap(ORG_A, 2)).resolves.toBeUndefined();
+        await replayRow(ORG_A, 'running');
+        await expect(atCap(ORG_A, 2)).rejects.toBeInstanceOf(ReplayLimitError);
+    });
+
+    it('counts one organization at a time', async () => {
+        await replayRow(ORG_A);
+        await replayRow(ORG_A);
+        await expect(atCap(ORG_B, 2)).resolves.toBeUndefined();
+        await expect(atCap(ORG_A, 2)).rejects.toBeInstanceOf(ReplayLimitError);
+    });
+
+    it('never counts ordinary tasks or the reviewer rows of a replay', async () => {
+        await replayRow(ORG_A);
+        await craftJob({ sql, org: ORG_A, author: '' }, { author: null, status: 'queued' });
+        await craftJob({ sql, org: ORG_A, author: '' }, { author: null, status: 'queued' });
+        await craftJob({ sql, org: ORG_A, author: '' }, { author: null, status: 'running', lease: 'live' });
+        const caller = await replayRow(ORG_A, 'succeeded');
+        const review = await replayRow(ORG_A, 'running');
+        await sql`
+            update job set review_of = ${caller}, review_key = 'k', review_profile = 'p',
+                           review_spec = '{}'::jsonb, review_revision = 'r', review_ref = 'ref'
+            where id = ${review}
+        `;
+        await expect(atCap(ORG_A, 2)).resolves.toBeUndefined();
+    });
+
+    it('counts a replay thread once, however many of its rows are active', async () => {
+        const root = await replayRow(ORG_A, 'queued');
+        await replayMember(ORG_A, root, 'running');
+        await replayMember(ORG_A, root, 'queued');
+        await expect(atCap(ORG_A, 2)).resolves.toBeUndefined();
+        await replayRow(ORG_A, 'queued');
+        await expect(atCap(ORG_A, 2)).rejects.toBeInstanceOf(ReplayLimitError);
+    });
+});
+
+/** A succeeded thread root with its start commit recorded: a source `createReplay` accepts without any reader. */
+const source = async (org: string): Promise<string> => {
+    const id = await craftJob({ sql, org, author: '' }, { author: null, status: 'succeeded' });
+    await recordStart(sql, org, id, SHA_A);
+    return id;
+};
+
+const replayStoreFor = (org: string, cap?: number) =>
+    jobSlices(
+        { sql, orgId: org, ...(cap === undefined ? {} : { replayMaxActivePerOrg: cap }) } satisfies CreateJobStoreDeps,
+        replayMethods
+    );
+
+/** The one place that calls `createReplay`: no overrides, the requester is `USER`, the readers answer nothing. */
+const makeReplay = (store: ReturnType<typeof replayStoreFor>, sourceId: string) =>
+    store.createReplay({ source: sourceId, requesterId: USER.id, overrides: {} }, readersAnswering(null, null));
+
+const replayThreads = async (org: string): Promise<number> => {
+    const [row] = await sql<{ n: number }[]>`
+        select count(*)::int as n from job where org_id = ${org} and is_replay and review_of is null
+    `;
+    return row!.n;
+};
+
+describe.skipIf(!enabled)('createReplay cap', () => {
+    it('createReplay refuses at the cap and inserts no row', async () => {
+        await replayRow(ORG_A);
+        await replayRow(ORG_A);
+        const store = replayStoreFor(ORG_A, 2);
+        await expect(makeReplay(store, await source(ORG_A))).rejects.toBeInstanceOf(ReplayLimitError);
+        expect(await replayThreads(ORG_A)).toBe(2);
+    });
+
+    it('concurrent createReplay calls never exceed the cap', async () => {
+        const store = replayStoreFor(ORG_A, 2);
+        const sourceId = await source(ORG_A);
+        const settled = await Promise.allSettled(Array.from({ length: 6 }, () => makeReplay(store, sourceId)));
+        const rejected = settled.filter((result) => result.status === 'rejected');
+        expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
+        expect(rejected).toHaveLength(4);
+        for (const result of rejected) expect(result.reason).toBeInstanceOf(ReplayLimitError);
+        expect(await replayThreads(ORG_A)).toBe(2);
+    });
+
+    it('a store built without the cap dependency allows 2 active replays', async () => {
+        const store = replayStoreFor(ORG_A);
+        const sourceId = await source(ORG_A);
+        await makeReplay(store, sourceId);
+        await makeReplay(store, sourceId);
+        await expect(makeReplay(store, sourceId)).rejects.toMatchObject({ name: 'ReplayLimitError', max: 2 });
+    });
+
+    it('a store built with replayMaxActivePerOrg 1 allows 1 active replay', async () => {
+        const store = replayStoreFor(ORG_A, 1);
+        const sourceId = await source(ORG_A);
+        await makeReplay(store, sourceId);
+        await expect(makeReplay(store, sourceId)).rejects.toMatchObject({ name: 'ReplayLimitError', max: 1 });
     });
 });
