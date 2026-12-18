@@ -227,9 +227,9 @@ describe('the supervisor’s finalize stage: the replay diff', () => {
 
         expect(await failed.done).toBe(SUPERVISOR_EXIT.finalized);
         expect(driver.calls).toEqual([]);
-        expect(failed.logs.some((l) => l.includes('replay-diff: not taken: the start revision is not in the tree'))).toBe(
-            true
-        );
+        expect(
+            failed.logs.some((l) => l.includes('replay-diff: not taken: the start revision is not in the tree'))
+        ).toBe(true);
 
         const quiet = await startDriver();
         const none = run(quiet, null);
