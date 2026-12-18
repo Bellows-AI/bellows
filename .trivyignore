@@ -96,3 +96,12 @@ CVE-2026-97048
 CVE-2026-97049
 CVE-2026-97050
 CVE-2026-97053
+
+# busybox (busybox, busybox-binsh, ssl_client) in the dashboard and driver images: CVE-2026-124747 is a
+# heap overflow in busybox wget's FTP resume, CVE-2026-38754 a shell DoS in ifsbreakup(). The fix is
+# 1.37.0-r35, which Alpine 3.24 publishes for x86_64 but not yet for aarch64 (its newest there is
+# r32). Both runtime stages run `apk upgrade`, so amd64 images carry the fix and arm64 ones pick it up
+# the day aarch64 does. Neither image runs busybox wget, and its shell runs only the images' own scripts.
+# Revisit 2027-01-08, or when aarch64 ships busybox 1.37.0-r35.
+CVE-2026-124747
+CVE-2026-38754
