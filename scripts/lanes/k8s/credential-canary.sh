@@ -105,6 +105,10 @@ reviewers:
         fi
     fi
 
+    verdicts="$(node scripts/credential-canary.mjs ratchet 2>&1)" || verdicts="bad"$'\t'"the canary ratchet is empty"$'\t'"$verdicts"
+    IFS=$'\t' read -r mark verdict_name detail <<<"$verdicts"
+    if [ "$mark" = ok ]; then ok "kind: $verdict_name"; else bad "kind: $verdict_name" "$detail"; fi
+
     # The failing direction, on this cluster: a canary the ratchet does not list, left where the CLI uid can read it.
     canary_in "$pod" agent 1000 60 sh -c 'printf %s "$1" >/tmp/canary-leak' sh "$leak" >/dev/null 2>&1
     canary_probe "$pod" agent 1000 claude/agent "$work/canary-leak.json"

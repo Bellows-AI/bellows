@@ -9,7 +9,7 @@ import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
 /**
  * The runner's Jira helper (docs/connections.md): the real helper against a fake board (the connection list, the
- * credential broker, the operation receipts as a state machine with the board's transition rules) and a fake Jira
+ * credential gateway, the operation receipts as a state machine with the board's transition rules) and a fake Jira
  * (a node http server on 127.0.0.1). Only the two network edges are fake; the broker is injected except where the
  * real library's renewal is the point.
  */

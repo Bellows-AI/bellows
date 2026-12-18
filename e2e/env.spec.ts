@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { ENV_SECRETS_NOTE } from '../web/src/panels/EnvVarsSection.js';
 import { FORBIDDEN, watchConsole } from './page-health.js';
 
 const SHOTS = 'artifacts/ui';
@@ -87,6 +88,19 @@ test.describe('inline variables editor', () => {
         for (const token of FORBIDDEN) expect(reposText, `repos section contains ${token}`).not.toContain(token);
         await page.screenshot({ path: `${SHOTS}/settings-repos.png`, fullPage: true });
 
+        expect(problems.join('\n')).toBe('');
+    });
+
+    test('the Secrets tab says the values reach the task and the agent can read them', async ({ page }) => {
+        const problems = watchConsole(page);
+        await open(page);
+        const editor = editorOf(page);
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toHaveCount(0);
+        await editor.getByRole('tab', { name: /^Secrets/ }).click();
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toBeVisible();
+        await page.screenshot({ path: `${SHOTS}/settings-env-secrets-note.png`, fullPage: true });
+        await editor.getByRole('tab', { name: /^Variables/ }).click();
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toHaveCount(0);
         expect(problems.join('\n')).toBe('');
     });
 

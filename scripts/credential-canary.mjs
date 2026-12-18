@@ -398,6 +398,13 @@ export function verdicts(outputs, ratchet) {
     });
 }
 
+/** The `ok|bad` line for the ratchet itself: the claim is that nothing is listed. */
+export function ratchetVerdict(ratchet) {
+    const name = 'the canary ratchet is empty';
+    if (ratchet.length === 0) return `ok\t${name}\t`;
+    return `bad\t${name}\t${ratchet.length} exposure(s) still listed: ${ratchet.join('; ')}`;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [mode, a, b, c, ...rest] = process.argv.slice(2);
     const load = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -419,12 +426,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         const output = await probeMemory({ canaries: load(b) });
         process.stderr.write(output.reasons.map((reason) => `${reason}\n`).join(''));
         process.stdout.write(`${JSON.stringify({ vantage: a, ...output })}\n`);
+    } else if (mode === 'ratchet') {
+        const repo = fileURLToPath(new URL('..', import.meta.url));
+        process.stdout.write(`${ratchetVerdict(parseRatchet(readFileSync(join(repo, RATCHET_FILE), 'utf8')))}\n`);
     } else if (mode === 'verdict') {
         const repo = fileURLToPath(new URL('..', import.meta.url));
         const ratchet = parseRatchet(readFileSync(join(repo, RATCHET_FILE), 'utf8'));
         for (const line of verdicts([a, b, c, ...rest].filter(Boolean).map(load), ratchet)) process.stdout.write(`${line}\n`);
     } else {
-        process.stderr.write('usage: credential-canary.mjs plant|env|serve|value|probe|verdict ...\n');
+        process.stderr.write('usage: credential-canary.mjs plant|env|serve|value|probe|verdict|ratchet ...\n');
         process.exit(2);
     }
 }

@@ -1,6 +1,6 @@
 # Security posture
 
-What each credential grants, what each boundary actually holds, and where the controls live.
+What each credential grants, what each boundary holds and where the controls live. Secrets are injected at the Gateway boundary. Agents get access, never keys. See [gateway.md](gateway.md).
 
 | Concern | Code | Test |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ There is **no opt-out for a declared service or a GATE image**: one needing root
 - **The tool uid guards the CLI against accidents, not a hostile tool**: it still writes config the CLI later executes (`.git/config`, `.claude`, `.mcp.json`) and can exhaust memory, CPU or pids; hooks and MCP servers run as the CLI's uid.
 - **A docker class gives task code root over the task volume**, and through the privileged `dockerd` over the guest kernel, never the node's: the class's microVM is the boundary, so tool-uid isolation does not hold there. The pod's `RuntimeDefault` does not filter `dockerd`: a privileged container always runs seccomp Unconfined. A runc RuntimeClass passed off as Kata would give it root of the node; the driver's boot check of the handler is the guard (`driver/src/k8s/k8s-runtime-class.ts`, [kubernetes-limits.md](kubernetes-limits.md)).
 - **A reviewer's tools share group node with the reviewer**: they can write its HOME and the review mailbox, as the agent's tools can the agent's tree (`docker/executor-common/factory-launch.sh`).
-- **Member env is trusted org configuration**: it reaches the agent and reviewer CLIs, which hold the lease and the OTLP header, so a member-set `NODE_OPTIONS` or similar runs as the CLI; the tool uid isolates what a tool command can do, not what an org member configures (`driver/src/scripts/review-loop.sh`).
+- **Member env is trusted org configuration**: it reaches the agent and reviewer CLIs, which hold the lease and the OTLP header, so a member-set `NODE_OPTIONS` or similar runs as the CLI; the tool uid isolates what a tool command can do, not what an org member configures (`driver/src/scripts/review-loop.sh`). A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. The gateway claim excludes it (`server/test/gateway-claim.test.ts`).
 - **Pod Security `restricted` cannot admit the agent or the reviewer container** (`CAP_SETUID`/`CAP_SETGID`); `baseline` can, for a non-docker class. A namespace hosting a docker class must enforce Pod Security `privileged`, since `baseline` refuses the privileged `dockerd`; the admission policy then holds the baseline controls for every runner pod itself — host namespaces, ports and paths, capabilities, seccomp, AppArmor, SELinux, `/proc` mount, sysctls, HostProcess (`driver/test/k8s-admission.test.ts`).
 - **A task volume is a thread boundary** ([workspace.md](workspace.md)); **membership is not a sandbox** ([auth.md](auth.md)).
 - **`attrs.series` is an unsalted one-way digest** (`server/src/telemetry/otlp.ts`): a dictionary guess can confirm a value.

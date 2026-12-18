@@ -1,7 +1,7 @@
 'use strict';
 /*
  * The runner's one path to a lease-gated board route (docs/connections.md). Every helper that presents the
- * attempt pair — the credential broker, the Jira, Linear and task-title helpers — asks the board through
+ * attempt pair — the credential gateway, the Jira, Linear and task-title helpers — asks the board through
  * `boardCall`, the only code in the runner that puts `x-factory-job-lease-token` on a request
  * (driver/test/board-call.test.ts guards that). Each try re-reads the pair (`attempt-pair.cjs`): an adopting
  * claim rotates the lease under a container whose env stays as it was.

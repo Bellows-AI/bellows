@@ -288,6 +288,32 @@ describe('the ratchet after the OpenCode reviewer moved to the gateway', () => {
     });
 });
 
+describe('the empty ratchet', () => {
+    const { ratchetVerdict } = canary as unknown as { ratchetVerdict: (ratchet: string[]) => string };
+
+    it('judges a ratchet that still lists a line as not empty, and an empty one as ok', () => {
+        expect(ratchetVerdict([])).toBe('ok\tthe canary ratchet is empty\t');
+        const listed = ratchetVerdict(['github-token helper-stdout claude/tool']);
+        expect(listed.startsWith('bad\tthe canary ratchet is empty\t')).toBe(true);
+        expect(listed).toContain('github-token helper-stdout claude/tool');
+    });
+
+    it('fails any exposure against the empty checked-in ratchet', () => {
+        const found = [{ cls: 'github-token', surface: 'helper-stdout' }];
+        const [line] = canary.verdicts([{ vantage: 'claude/tool', found, inconclusive: [] }], RATCHET);
+        expect(line).toBe('bad\tthe canary at claude/tool\tnew exposure: github-token helper-stdout claude/tool');
+    });
+
+    it('asserts the empty ratchet in the docker lane and in the kind lane', () => {
+        for (const lane of ['scripts/test-jobs.sh', 'scripts/test-k8s.sh']) {
+            const text = readLaneScript(lane);
+            const phase = text.slice(text.indexOf('if selected_phase credential-canary; then'));
+            expect(phase, lane).toContain('scripts/credential-canary.mjs ratchet');
+            expect(phase, lane).toContain('the canary ratchet is empty');
+        }
+    });
+});
+
 describe('the ratchet at the end of the model credential slices', () => {
     it('lists no model credential in the ratchet', () => {
         const lines = canary.parseRatchet(readRepoFile('scripts/credential-canary.ratchet'));

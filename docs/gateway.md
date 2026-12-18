@@ -1,6 +1,6 @@
 # Credential gateway
 
-The gateway holds every upstream credential; a runner holds only an attempt-scoped gateway token, never a key.
+Secrets are injected at the Gateway boundary. Agents get access, never keys. The gateway alone resolves the model-provider, GitHub, Jira and Linear credentials, and a runner holds only an attempt-scoped gateway token; environment secrets are outside the claim (`server/test/gateway-claim.test.ts`, `scripts/credential-canary.ratchet` lists the exposures the canary lanes fail on).
 
 Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gateway-github.md](gateway-github.md) and [gateway-connections.md](gateway-connections.md).
 
