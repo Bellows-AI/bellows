@@ -404,10 +404,17 @@ export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): rea
 /** The container a name is forwarded to: the agent, or the reviewer sidecar. */
 export type ContainerRole = 'agent' | 'reviewer';
 
+/** The model names the gateway holds for an agent container of this executor; a reviewer keeps receiving them until it moves too. */
+const gatewayHeldNames = (job: Pick<BoardJob, 'executorType'>, role: ContainerRole): readonly string[] => {
+    if (role !== 'agent') return [];
+    if (job.executorType === OPENCODE) return OPENCODE_KEYS;
+    return job.executorType === CLAUDE_CODE ? CLAUDE_GATEWAY_NAMES : [];
+};
+
 /**
  * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in this container: what docker `-e`
- * and the k8s Secret reference carry. A Claude Code agent reaches the model through the gateway, which holds the
- * deployment's credentials; its reviewer keeps receiving them until it moves to the gateway too.
+ * and the k8s Secret reference carry. An agent's model names are the gateway's (docs/gateway-model.md); its reviewer
+ * keeps receiving them until it moves too.
  */
 export const passEnvFor = (
     config: Pick<DriverConfig, 'passEnv'>,
@@ -415,7 +422,7 @@ export const passEnvFor = (
     role: ContainerRole
 ): string[] => {
     const foreign = foreignCredentialNames(job);
-    const routed = role === 'agent' && job.executorType === CLAUDE_CODE ? CLAUDE_GATEWAY_NAMES : [];
+    const routed = gatewayHeldNames(job, role);
     return config.passEnv.filter((name) => !foreign.includes(name) && !routed.includes(name));
 };
 
