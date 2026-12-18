@@ -1847,9 +1847,10 @@ async function runCall(run, entry, step) {
 }
 
 /**
- * A gate or review step's result with its injected GitHub token values replaced in every text it carries —
- * stdout, stderr, the failure lines and the report — since the command may echo them, and what the ledger
- * keeps and the driver is answered must never hold one. The one choke point of both executors.
+ * A step's result with its injected token values replaced in every text it carries — stdout, stderr, the
+ * failure lines and the report — since the command may echo them, and what the ledger keeps and the driver is
+ * answered must never hold one. A lane step also redacts its own GitHub env tokens; every step kind redacts the
+ * served and gateway tokens. The one choke point of both executors.
  * @param {Step} step
  * @param {StepResult} result
  * @param {string[]} [served]
@@ -1857,10 +1858,10 @@ async function runCall(run, entry, step) {
  * @returns {StepResult}
  */
 function redactedResult(step, result, served = [], run = null) {
-    if (!LANES.includes(/** @type {LaneKind} */ (step.kind))) return result;
+    const lane = LANES.includes(/** @type {LaneKind} */ (step.kind));
     const secrets = /** @type {string[]} */ (
         [
-            ...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]),
+            ...(lane ? ['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]) : []),
             ...served,
             ...(run?.gatewayServed ?? []),
         ].filter((value) => value)
