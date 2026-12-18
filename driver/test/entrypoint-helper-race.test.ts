@@ -55,6 +55,15 @@ const timer = setInterval(() => {
 }, 50);
 `;
 
+/** control-proxy: serves the gateway pair on the proxy socket only once it is running, as the real proxy does. */
+const GATEWAY_PROXY = `
+const http = require('node:http');
+http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ url: 'http://gateway.test', token: 'gwt_test' }));
+}).listen(process.env.FACTORY_CONTROL_SOCKET);
+`;
+
 const roots: string[] = [];
 const spawned: ChildProcess[] = [];
 const sockets: { close: () => void }[] = [];
@@ -165,6 +174,33 @@ describe('the executor entrypoints with a helper that swallows its first TERM (i
                 expect(config).not.toContain('github-credential.cjs');
                 expect(config).not.toMatch(/gh[sp]_|gwt_/);
             }
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'claude: starts the control proxy before it asks for the gateway, so a driver-started run gets past the gateway wire',
+        async () => {
+            const box = await stage('claude');
+            const proxySocket = join(box.root, 'proxy.sock');
+            write(join(box.root, 'bin', 'control-proxy.cjs'), GATEWAY_PROXY);
+            write(
+                join(box.root, 'entry', 'gateway-client.cjs'),
+                readRepoFile('docker/executor-common/gateway-client.cjs')
+            );
+            const child = spawn('/bin/sh', [box.entry, '-p', 'run'], {
+                env: {
+                    ...box.env,
+                    FACTORY_CONTROL_SOCKET: proxySocket,
+                    RUNNER_JOB_ID: '11111111-1111-4111-8111-111111111111',
+                    RUNNER_LEASE_TOKEN: 'lease',
+                },
+                stdio: 'ignore',
+                detached: true,
+            });
+            spawned.push(child);
+            // Not 78: the gateway answered, and the run reached the CLI.
+            expect(await exitOf(child, EXIT_WITHIN_MS)).toBe(CLI_STATUS);
         },
         CASE_TIMEOUT_MS
     );
