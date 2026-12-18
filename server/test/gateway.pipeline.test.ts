@@ -1,3 +1,5 @@
+import { createServer } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
 import type { GatewayRoute } from '../src/gateway/gateway-route.js';
@@ -37,6 +39,81 @@ afterEach(async () => {
 });
 
 describe('gateway pipeline', () => {
+    it('answers 502 saying the upstream could not be reached on a connect failure', async () => {
+        const closed = await new Promise<number>((resolve) => {
+            const probe = createServer();
+            probe.listen(0, '127.0.0.1', () => {
+                const { port } = probe.address() as AddressInfo;
+                probe.close(() => resolve(port));
+            });
+        });
+        const harness = await gateway({ routes: [testRoute('anthropic', `http://127.0.0.1:${closed}`)] });
+        const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain('could not be reached');
+    });
+
+    it('answers 502 saying the upstream could not be reached on a POST to a closed localhost port', async () => {
+        const closed = await new Promise<number>((resolve) => {
+            const probe = createServer();
+            probe.listen(0, '127.0.0.1', () => {
+                const { port } = probe.address() as AddressInfo;
+                probe.close(() => resolve(port));
+            });
+        });
+        const harness = await gateway({ routes: [testRoute('anthropic', `http://localhost:${closed}`)] });
+        const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain('could not be reached');
+    });
+
+    it.each([
+        ['destroys the socket', (socket: Socket) => socket.destroy()],
+        ['resets the connection', (socket: Socket) => socket.resetAndDestroy()],
+    ])('answers 502 saying the body was not accepted when the upstream %s mid-body', async (_how, close) => {
+        const sockets = new Set<Socket>();
+        const server = createServer((socket) => {
+            sockets.add(socket);
+            socket.on('error', () => {});
+            let answered = false;
+            socket.on('data', () => {
+                if (answered) return;
+                answered = true;
+                const text = '{"error":{"message":"early"}}';
+                socket.write(
+                    `HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: ${text.length}\r\nconnection: close\r\n\r\n${text}`,
+                    () => close(socket)
+                );
+            });
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        track({
+            close: async () => {
+                for (const socket of sockets) socket.destroy();
+                await new Promise<void>((resolve) => server.close(() => resolve()));
+            },
+        });
+        const { port } = server.address() as AddressInfo;
+        const harness = await gateway({ routes: [testRoute('anthropic', `http://127.0.0.1:${port}`)] });
+        // The gateway answers before the client finished uploading: drop that connection so teardown cannot wait on it.
+        track({ close: async () => harness.app.server.closeAllConnections() });
+        const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: { ...TOKEN_HEADER, 'content-type': 'application/octet-stream' },
+            body: Buffer.alloc(8 * 1024 * 1024),
+        });
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain('did not accept the request body');
+    });
+
     it('answers 401 and calls no upstream when no gateway token is presented', async () => {
         const upstream = await upstreamOf((_req, res) => res.end('x'));
         const harness = await gateway({ routes: [testRoute('anthropic', upstream.url)] });

@@ -13,6 +13,9 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
 const HTTP_ERROR_FLOOR = 400;
+const MAX_ERROR_DEPTH = 5;
+const BODY_NOT_ACCEPTED_MESSAGE = 'The upstream did not accept the request body.';
+const UNREACHABLE_MESSAGE = 'The upstream could not be reached.';
 /** The most of an upstream error body the gateway reads to scrub it. */
 export const ERROR_BODY_MAX_BYTES = 1_048_576;
 
@@ -65,6 +68,37 @@ async function readCapped(stream: Readable, max: number): Promise<string | null>
     }
     return Buffer.concat(chunks).toString('utf8');
 }
+
+/** Transmission state of one upstream call: whether a request body is being sent to it. */
+interface Transmission {
+    hasBody: boolean;
+}
+
+const CONNECT_PHASE_SYSCALLS = new Set(['connect', 'getaddrinfo']);
+const CONNECT_PHASE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+interface ErrorNode {
+    code?: unknown;
+    syscall?: unknown;
+    cause?: unknown;
+    errors?: unknown;
+}
+
+/** Whether any error in the `cause` chain, or in an `AggregateError`'s `errors`, is a connect-phase failure. */
+const failedConnecting = (error: unknown, depth = 0): boolean => {
+    const node = error as ErrorNode | null;
+    if (typeof node !== 'object' || node === null || depth > MAX_ERROR_DEPTH) return false;
+    if (CONNECT_PHASE_SYSCALLS.has(String(node.syscall)) || CONNECT_PHASE_CODES.has(String(node.code))) return true;
+    const nested = Array.isArray(node.errors) ? (node.errors as unknown[]) : [];
+    return [node.cause, ...nested].some((inner) => failedConnecting(inner, depth + 1));
+};
+
+/**
+ * A failure once connected, with a request body in flight, is a mid-body close whatever its code (EPIPE, ECONNRESET,
+ * a socket closed): the upstream's answer, if any, is gone with the socket. Otherwise it never connected.
+ */
+const unavailableMessage = (transmission: Transmission, error: unknown): string =>
+    transmission.hasBody && !failedConnecting(error) ? BODY_NOT_ACCEPTED_MESSAGE : UNREACHABLE_MESSAGE;
 
 function callUpstream(
     request: FastifyRequest,
@@ -138,6 +172,7 @@ export async function relay(
     }, options.headersTimeoutMs);
     let response: Response;
     let guard: BodyGuard | undefined;
+    const transmission: Transmission = { hasBody: false };
     try {
         guard = upstream.guardBody?.();
         const source = request.body as Readable | undefined;
@@ -145,11 +180,12 @@ export async function relay(
             return failure(reply, HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'The push body is missing.');
         }
         const body = guard && source ? pipeline(source, guard.stream, () => {}) : source;
+        transmission.hasBody = body !== undefined && request.method !== 'GET' && request.method !== 'HEAD';
         response = await callUpstream(request, upstream, body, {
             signal: controller.signal,
             fetchImpl: options.fetchImpl,
         });
-    } catch {
+    } catch (error) {
         const refused = guard?.refusal();
         if (refused) return failure(reply, refused.status, refused.code, refused.message);
         return timedOut
@@ -159,7 +195,12 @@ export async function relay(
                   GATEWAY_ERROR.upstreamTimeout,
                   'The upstream did not answer in time.'
               )
-            : failure(reply, HTTP_BAD_GATEWAY, GATEWAY_ERROR.upstreamUnavailable, 'The upstream could not be reached.');
+            : failure(
+                  reply,
+                  HTTP_BAD_GATEWAY,
+                  GATEWAY_ERROR.upstreamUnavailable,
+                  unavailableMessage(transmission, error)
+              );
     } finally {
         clearTimeout(timer);
     }

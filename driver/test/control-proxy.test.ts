@@ -173,6 +173,14 @@ describe('the run-control proxy', () => {
         expect(seen).toHaveLength(1);
     });
 
+    it('answers a refused route 404 even when the client is still sending a large body', async () => {
+        const { relay, seen } = await board();
+        const socket = await startProxy(relay);
+        const big = 'x'.repeat(8 * 1024 * 1024);
+        expect((await call(socket, 'POST', '/gateway', big)).status).toBe(404);
+        expect(seen).toEqual([]);
+    });
+
     it('answers a relay that is missing, or refuses connections, with 502', async () => {
         const socket = await startProxy(join(tmpdir(), 'no-such-relay.sock'));
         expect((await call(socket, 'POST', '/publish', '{}')).status).toBe(502);
