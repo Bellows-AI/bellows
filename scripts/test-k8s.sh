@@ -427,8 +427,8 @@ for probe in sk-render-probe oat-render-probe sk-render-probe-3 sk-render-probe-
         { gw_cred_ok=0; echo "the Secret $RELEASE-factory-gateway-credentials does not hold $probe"; }
 done
 runner_secret_keys="$(awk '/name: '"$RELEASE"'-factory-runner-credentials$/ { on = 1 } on && /^    [A-Z_]+:/ { print $1 } /^---/ { on = 0 }' <<<"$gw_cred_render" | tr -d ':\n')"
-[ "$runner_secret_keys" = 'CLAUDE_CODE_OAUTH_TOKENANTHROPIC_API_KEY' ] || [ "$runner_secret_keys" = 'ANTHROPIC_API_KEY' ] ||
-    { gw_cred_ok=0; echo "the runner Secret holds: $runner_secret_keys"; }
+[ -z "$runner_secret_keys" ] && ! grep -qF -- "$RELEASE-factory-runner-credentials" <<<"$gw_cred_render" ||
+    { gw_cred_ok=0; echo "a runner credentials Secret is rendered: $runner_secret_keys"; }
 [ "$gw_cred_ok" = 1 ] && ok 'the gateway reads the platform model credentials by secretKeyRef' ||
     bad 'the gateway reads the platform model credentials by secretKeyRef' 'see the lines above'
 gw_existing="$(render --set gateway.credentialsExistingSecret=my-model-keys)"
@@ -1042,6 +1042,12 @@ refuses 'a headers Secret name without a key is refused' 'observability.headersS
     --set observability.headersSecret.name=ops-headers
 refuses 'a tail percent over 100 is refused' 'observability.sampling.tailPercent' "${GH_SETS[@]}" \
     --set observability.sampling.tailPercent=101
+refuses 'a model credential in runner.env is refused' "a model credential is the gateway's" "${GH_SETS[@]}" --set-string runner.env=ANTHROPIC_API_KEY
+out="$(gh_render)"
+expect_not_contains 'the chart renders no runner credentials Secret by default' "$out" 'RUNNER_CREDENTIALS_SECRET'
+out="$(gh_render --set-string runner.env=MY_PROXY)"
+expect_contains 'a non-model runner.env name still renders the runner Secret' "$out" 'MY_PROXY: ""'
+expect_contains 'a non-model runner.env name still renders the runner Secret' "$out" 'name: RUNNER_ENV'
 refuses 'a missing publicUrl is refused' 'auth.publicUrl is required' "${GH_SETS[@]}" --set auth.publicUrl=
 # The board-hosted MCP server: off by default, https-only when on, origins rendered as one comma list.
 mcp_off="$(gh_render)"
