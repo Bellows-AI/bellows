@@ -8,16 +8,19 @@ import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import type { ReviewerSpec } from '../src/db/jobs/job-store-reviews.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { withoutTransitionGuard } from './fixtures-jobs.js';
+import { GATEWAY_TOKEN_PATTERN } from '../src/db/gateway-token.js';
+import { SHA_A, readersAnswering, recordStart } from './replay-fixtures.js';
 import { useTestDb } from './harness.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import { replayMethods } from '../src/db/jobs/job-store-replays.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(deps, claimMethods, replayMethods, reviewMethods, threadActionMethods, titleMethods, workerMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -27,10 +30,11 @@ type JobSlices = ReturnType<typeof jobStoreOf>;
 const enabled = Boolean(process.env.DATABASE_URL);
 const ORG = testOrg();
 const ALICE = testUser('manifest-alice');
+const BOB = testUser('manifest-bob');
 const WORKER = 'manifest-worker';
 const LEASE_SECONDS = 60;
 const SMALL = 512;
-const db = useTestDb({ orgs: [ORG], users: [ALICE], max: 8 });
+const db = useTestDb({ orgs: [ORG], users: [ALICE, BOB], max: 8 });
 
 const SECURITY: ReviewerSpec = { name: 'security', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 
@@ -286,5 +290,124 @@ describe.runIf(enabled)('the review claim attachment manifest', () => {
         await sql`update job set review_of = ${created.id} where org_id = ${ORG} and id = ${review.id}`;
         await store.complete(review.id, review.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
         await finish(caller);
+    });
+});
+
+describe.runIf(enabled)('replay claim', () => {
+    /** A claimed, finished root named 'work' that carried `files`, with its start recorded. */
+    const finishedSource = async (files: { id: string }[], baseBranch?: string) => {
+        const source = unwrap(
+            await store.create('work', ALICE.id, {
+                repo: 'acme/web',
+                executor: null,
+                baseBranch,
+                attachmentIds: files.map((f) => f.id),
+            })
+        );
+        await recordStart(sql, ORG, source.id, SHA_A);
+        await finish(await claimNext());
+        return source;
+    };
+
+    const replayOf = async (source: { id: string }) => {
+        const result = await store.createReplay(
+            { source: source.id, requesterId: BOB.id, overrides: {} },
+            readersAnswering(null, null)
+        );
+        if (result.result !== 'created') throw new Error(`not created: ${JSON.stringify(result)}`);
+        return result;
+    };
+
+    const reviewOf = async (callerId: string, callerClaim: Claim, key: string) => {
+        const asked = await store.requestReview(callerId, callerClaim.leaseToken, {
+            key,
+            profile: 'security',
+            revision: 'h:2',
+            ref: reviewRefOf(callerId, key),
+        });
+        if (!('claim' in asked) || !asked.claim) throw new Error('no live review claim');
+        return asked.claim;
+    };
+
+    const isReplay = async (id: string) =>
+        (await sql<{ is_replay: boolean }[]>`select is_replay from job where org_id = ${ORG} and id = ${id}`)[0]!
+            .is_replay;
+
+    it('claims as an ordinary queued root, run as the requester', async () => {
+        const source = await finishedSource([], 'release');
+        const replay = await replayOf(source);
+        const claim = await claimNext();
+        expect(claim.id).toBe(replay.id);
+        expect(claim.rootJobId).toBe(claim.id);
+        expect(claim.command).toBe('work');
+        expect(claim.baseBranch).toBe('release');
+        expect(claim.userId).toBe(BOB.id);
+        expect(claim.gatewayToken).toMatch(GATEWAY_TOKEN_PATTERN);
+        await finish(claim);
+    });
+
+    it('hands a replay claim the source root files', async () => {
+        const [f1, f2] = [await file('one.txt'), await file('two.txt')];
+        const source = await finishedSource([f1, f2]);
+        await replayOf(source);
+        const claim = await claimNext();
+        expect(claim.attachments).toEqual([manifest(source.id, f1), manifest(source.id, f2)]);
+        await finish(claim);
+    });
+
+    it('leaves out files bound to a later turn of the source', async () => {
+        const [f1, f2] = [await file('one.txt'), await file('two.txt')];
+        const source = await finishedSource([f1]);
+        await followUp(source.id, [f2]);
+        await finish(await claimNext());
+        await replayOf(source);
+        const claim = await claimNext();
+        expect(claim.attachments).toEqual([manifest(source.id, f1)]);
+        await finish(claim);
+    });
+
+    it('hands a review of a replay the same set', async () => {
+        const f1 = await file('one.txt');
+        const source = await finishedSource([f1]);
+        await replayOf(source);
+        const claim = await claimNext();
+        const review = await reviewOf(claim.id, claim, 'k1');
+        expect(review.attachments).toEqual([manifest(source.id, f1)]);
+        await store.complete(review.id, review.leaseToken, { status: 'succeeded', exitCode: 0, output: 'ok' });
+        await finish(claim);
+    });
+
+    it('hands a replay of a task without files an empty manifest', async () => {
+        const source = await finishedSource([]);
+        await replayOf(source);
+        const claim = await claimNext();
+        expect(claim.attachments).toEqual([]);
+        await finish(claim);
+    });
+
+    it('a reviewer a replay spawns is a replay, an ordinary reviewer is not', async () => {
+        const source = await finishedSource([]);
+        await replayOf(source);
+        const replayClaim = await claimNext();
+        const replayReview = await reviewOf(replayClaim.id, replayClaim, 'k1');
+        await store.complete(replayReview.id, replayReview.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'ok',
+        });
+        await finish(replayClaim);
+
+        unwrap(await store.create('plain', ALICE.id, { repo: 'acme/web', executor: null }));
+        const ordinaryClaim = await claimNext();
+        const ordinaryReview = await reviewOf(ordinaryClaim.id, ordinaryClaim, 'k2');
+        await store.complete(ordinaryReview.id, ordinaryReview.leaseToken, {
+            status: 'succeeded',
+            exitCode: 0,
+            output: 'ok',
+        });
+        await finish(ordinaryClaim);
+
+        expect(await isReplay(replayReview.id)).toBe(true);
+        expect(await isReplay(ordinaryReview.id)).toBe(false);
     });
 });

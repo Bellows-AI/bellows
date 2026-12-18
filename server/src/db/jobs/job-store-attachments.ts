@@ -98,7 +98,8 @@ export interface ClaimAttachment {
 /**
  * Whose files a job carries: the thread root and the `created_at` cutoff, read in one statement. An ordinary row is
  * its own thread's root at its own creation; a review is a thread of its own that binds nothing, so it takes the row it
- * reviews. An unknown job, or a review whose reviewed row is gone, throws: an unconfirmed read never becomes "no files".
+ * reviews. A replay takes the files of its source root's own turn: the job's thread root names the source through
+ * `replay_of`, and the source root's id and `created_at` are the scope. An unknown job, or a review whose reviewed row is gone, throws: an unconfirmed read never becomes "no files".
  * The cutoff stays text, and is cast through text, because the driver serializes a timestamptz parameter at millisecond precision.
  */
 export async function effectiveAttachmentScope(
@@ -107,11 +108,16 @@ export async function effectiveAttachmentScope(
     jobId: string
 ): Promise<{ scopeRoot: string; cutoff: string }> {
     const [row] = await sql<{ scope_root: string | null; cutoff: string | null; reviewed_missing: boolean }[]>`
-        select coalesce(r.root_job_id, j.root_job_id)::text as scope_root,
-               coalesce(r.created_at, j.created_at)::text as cutoff,
+        select coalesce(s.root_job_id, b.root_job_id)::text as scope_root,
+               coalesce(s.created_at, b.created_at)::text as cutoff,
                (j.review_of is not null and r.id is null) as reviewed_missing
         from job j
         left join job r on r.org_id = j.org_id and r.id = j.review_of
+        cross join lateral (
+            select coalesce(r.root_job_id, j.root_job_id) as root_job_id, coalesce(r.created_at, j.created_at) as created_at
+        ) b
+        left join job t on t.org_id = j.org_id and t.id = b.root_job_id
+        left join job s on s.org_id = j.org_id and s.id = t.replay_of
         where j.org_id = ${orgId} and j.id = ${jobId}
     `;
     if (!row) throw new Error(`attachment scope: no such job ${jobId}`);
