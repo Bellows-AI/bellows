@@ -57,6 +57,24 @@ describe('gateway pipeline', () => {
         expect(await response.text()).toContain('could not be reached');
     });
 
+    it('answers 502 saying the upstream could not be reached on a POST to a closed localhost port', async () => {
+        const closed = await new Promise<number>((resolve) => {
+            const probe = createServer();
+            probe.listen(0, '127.0.0.1', () => {
+                const { port } = probe.address() as AddressInfo;
+                probe.close(() => resolve(port));
+            });
+        });
+        const harness = await gateway({ routes: [testRoute('anthropic', `http://localhost:${closed}`)] });
+        const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
+            method: 'POST',
+            headers: TOKEN_HEADER,
+            body: '{}',
+        });
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain('could not be reached');
+    });
+
     it.each([
         ['destroys the socket', (socket: Socket) => socket.destroy()],
         ['resets the connection', (socket: Socket) => socket.resetAndDestroy()],

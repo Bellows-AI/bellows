@@ -13,6 +13,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
 const HTTP_ERROR_FLOOR = 400;
+const MAX_ERROR_DEPTH = 5;
 const BODY_NOT_ACCEPTED_MESSAGE = 'The upstream did not accept the request body.';
 const UNREACHABLE_MESSAGE = 'The upstream could not be reached.';
 /** The most of an upstream error body the gateway reads to scrub it. */
@@ -74,12 +75,22 @@ interface Transmission {
 }
 
 const CONNECT_PHASE_SYSCALLS = new Set(['connect', 'getaddrinfo']);
-const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
+const CONNECT_PHASE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
-/** Whether the failure came from establishing the connection, before anything could have been sent. */
-const failedConnecting = (error: unknown): boolean => {
-    const cause = (error as { cause?: { code?: unknown; syscall?: unknown } } | null)?.cause;
-    return CONNECT_PHASE_SYSCALLS.has(String(cause?.syscall)) || cause?.code === CONNECT_TIMEOUT_CODE;
+interface ErrorNode {
+    code?: unknown;
+    syscall?: unknown;
+    cause?: unknown;
+    errors?: unknown;
+}
+
+/** Whether any error in the `cause` chain, or in an `AggregateError`'s `errors`, is a connect-phase failure. */
+const failedConnecting = (error: unknown, depth = 0): boolean => {
+    const node = error as ErrorNode | null;
+    if (typeof node !== 'object' || node === null || depth > MAX_ERROR_DEPTH) return false;
+    if (CONNECT_PHASE_SYSCALLS.has(String(node.syscall)) || CONNECT_PHASE_CODES.has(String(node.code))) return true;
+    const nested = Array.isArray(node.errors) ? (node.errors as unknown[]) : [];
+    return [node.cause, ...nested].some((inner) => failedConnecting(inner, depth + 1));
 };
 
 /**
