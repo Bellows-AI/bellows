@@ -42,6 +42,8 @@ if ! docker image inspect claude-executor >/dev/null 2>&1; then
     bad 'claude: a task reaches the scripted model through the gateway with the stored key only' \
         'the claude-executor image is missing — run make runners'
 else
+    # The agent-action phase, which runs before this one in the full lane, leaves its own board and no open one.
+    open_board_ensure
     stop_driver
     # Auto mode asks the model to classify a Bash call; the scripted endpoint cannot, and the call is blocked.
     RUNNER_SKIP_PERMISSIONS=1 start_driver claude-executor

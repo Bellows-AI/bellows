@@ -1106,6 +1106,12 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
     }
 }
 
+open_board_ensure() { # a phase that needs the open board on $BASE: restarts it when an earlier phase replaced it with its own
+    [ "$(status "$(api GET /api/ready)")" = '200' ] && return 0
+    [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
+    start_open_board
+}
+
 start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready
     # The platform credentials are unset first: a real key in the invoking shell must never become the lane gateway's.
     # The lanes hold no GitHub App: a generated key and the origin's stand-in mint take its place (docs/gateway-github.md).

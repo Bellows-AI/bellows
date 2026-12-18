@@ -30,3 +30,13 @@ describe('the Jira and Linear gateway cases', () => {
         expect(retire).toBeLessThan(gateway.indexOf('create_job'));
     });
 });
+
+describe('the claude gateway phase', () => {
+    const phase = readLaneScript('scripts/lanes/jobs/claude-gateway.sh');
+
+    it('brings the open board back before it creates a task, whatever phase ran before it', () => {
+        const restore = phase.indexOf('open_board_ensure');
+        expect(restore).toBeGreaterThan(-1);
+        expect(restore).toBeLessThan(phase.indexOf('create_job'));
+    });
+});
