@@ -21,7 +21,6 @@ describe('useRepoSearch', () => {
         stubFetch(({ url }) => {
             if (url === '/api/repos') return page(['a', 'b'], 'c1', 3);
             if (url === '/api/repos?cursor=c1') return page(['b', 'c'], null, 3);
-            return undefined;
         });
         const { result } = renderHook(() => useRepoSearch('', true));
 
@@ -40,7 +39,6 @@ describe('useRepoSearch', () => {
         const calls = stubFetch(({ url }) => {
             if (url === '/api/repos') return page(['a', 'web'], null, 2);
             if (url === '/api/repos?q=web') return page(['web'], null, 2, 1);
-            return undefined;
         });
         const { result, rerender } = renderHook(({ q }) => useRepoSearch(q, true), { initialProps: { q: '' } });
         await waitFor(() => expect(result.current.repos).toHaveLength(2));

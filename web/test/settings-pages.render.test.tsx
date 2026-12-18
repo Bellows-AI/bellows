@@ -438,7 +438,14 @@ describe('Settings repositories page', () => {
         const html = render('/settings/repos', {
             repos: {
                 loading: false,
-                data: { repos: [], installation: null, meta: { fetchedAt: null, error: 'GitHub is unreachable' } },
+                data: {
+                    repos: [],
+                    cursor: null,
+                    total: 0,
+                    matched: 0,
+                    installation: null,
+                    meta: { fetchedAt: null, error: 'GitHub is unreachable' },
+                },
             },
         });
         expect(html).not.toContain('not installed on any repositories');

@@ -190,7 +190,7 @@ function SearchPanel({
     activeIndex,
     emptyText,
     notes,
-    endRef,
+    onEndReached,
     searchRef,
     onQuery,
     onKeyDown,
@@ -207,13 +207,15 @@ function SearchPanel({
     activeIndex: number;
     emptyText: string;
     notes: readonly SearchNote[];
-    endRef?: (node: Element | null) => void;
+    /** Called when the end of the open list scrolls into view; set, the list renders its sentinel. */
+    onEndReached: (() => void) | undefined;
     searchRef: RefObject<HTMLInputElement | null>;
     onQuery: (query: string) => void;
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
     onHover: (index: number) => void;
     onPick: (row: SearchRow) => void;
 }) {
+    const endRef = useEndReached(() => onEndReached?.(), onEndReached !== undefined);
     const header = (
         <div className="popover-head">
             <div className="popover-search">
@@ -272,7 +274,7 @@ function SearchPanel({
                     {note.text}
                 </p>
             ))}
-            {endRef === undefined ? null : <div ref={endRef} className="popover-sentinel" aria-hidden="true" />}
+            {onEndReached === undefined ? null : <div ref={endRef} className="popover-sentinel" aria-hidden="true" />}
         </div>
     );
     return upward ? (
@@ -374,12 +376,10 @@ export function SearchSelect({
     onChange: (value: string) => void;
     onOpenChange?: (open: boolean) => void;
     onQueryChange?: (query: string) => void;
-    /** Called when the end of the open list scrolls into view; set, the list renders its sentinel. */
     onEndReached?: () => void;
 }) {
     const anchor = useSideAnchor(side ?? (variant === 'form' ? 'auto' : 'down'), 'start');
     const listId = useId();
-    const endRef = useEndReached(() => onEndReached?.(), onEndReached !== undefined);
     const trigger = useRef<HTMLButtonElement | null>(null);
     const panel = useRef<HTMLDivElement | null>(null);
     const search = useRef<HTMLInputElement | null>(null);
@@ -491,7 +491,7 @@ export function SearchSelect({
                               activeIndex={activeIndex}
                               emptyText={emptyText}
                               notes={notes ?? []}
-                              endRef={onEndReached === undefined ? undefined : endRef}
+                              onEndReached={onEndReached}
                               searchRef={search}
                               onQuery={setQuery}
                               onKeyDown={onSearchKey}

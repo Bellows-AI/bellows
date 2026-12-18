@@ -24,7 +24,6 @@ describe('the repository combobox', () => {
         stubFetch(({ url }) => {
             if (url === '/api/repos') return page(['web', 'api'], 'c1', 3);
             if (url === '/api/repos?cursor=c1') return page(['docs'], null, 3);
-            return undefined;
         });
         const user = userEvent.setup();
         render(<RepoCombobox value="" onChange={vi.fn()} />);
@@ -42,7 +41,6 @@ describe('the repository combobox', () => {
         stubFetch(({ url }) => {
             if (url === '/api/repos') return page(['web', 'api'], null, 3);
             if (url === '/api/repos?q=web') return page(['web'], null, 3, 1);
-            return undefined;
         });
         const user = userEvent.setup();
         render(<RepoCombobox value="" onChange={vi.fn()} />);
@@ -58,7 +56,7 @@ describe('the repository combobox', () => {
     it('shows a failed read as an alert with Retry, never as no repositories', async () => {
         let failed = false;
         stubFetch(({ url }) => {
-            if (url !== '/api/repos') return undefined;
+            if (url !== '/api/repos') return;
             if (!failed) {
                 failed = true;
                 return { status: 503, body: { error: 'GitHub is unreachable' } };

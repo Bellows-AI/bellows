@@ -37,6 +37,29 @@ function decodeRepoCursor(raw: string, query: string): number | null {
     }
 }
 
+/** The trimmed query and page offset a request asks for, or the 400 it earns. */
+function repoRequest(
+    q: string | undefined,
+    cursor: string | undefined
+): { query: string; offset: number } | { code: string; message: string } {
+    const query = (q ?? '').trim();
+    if (query.length > REPO_QUERY_LIMIT) {
+        return { code: ERROR_CODES.BAD_REPO_QUERY, message: `q must be at most ${REPO_QUERY_LIMIT} characters` };
+    }
+    const offset = cursor === undefined ? 0 : decodeRepoCursor(cursor, query);
+    if (offset === null) {
+        return { code: ERROR_CODES.BAD_REPO_CURSOR, message: 'cursor is not one this board issued for this query' };
+    }
+    return { query, offset };
+}
+
+/** The rows of `list` whose owner/name contains `query` (all for a blank one), most recently pushed first. */
+function matchRepos(list: readonly InstallationRepo[], query: string): InstallationRepo[] {
+    const needle = query.toLowerCase();
+    const found = needle === '' ? [...list] : list.filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(needle));
+    return found.sort(byRecency);
+}
+
 /** Most recently pushed first, never-pushed last, then by name: where somebody's own repositories are. */
 function byRecency(a: InstallationRepo, b: InstallationRepo): number {
     if (a.pushedAt !== b.pushedAt) {
@@ -135,14 +158,9 @@ export const repoRoutes =
     ({ config: _config, orgs }: RepoRouteDeps): FastifyPluginAsync =>
     async (app) => {
         app.get<{ Querystring: { q?: string; cursor?: string } }>('/api/repos', async (request, reply) => {
-            const query = (request.query.q ?? '').trim();
-            if (query.length > REPO_QUERY_LIMIT) {
-                return bad(reply, ERROR_CODES.BAD_REPO_QUERY, `q must be at most ${REPO_QUERY_LIMIT} characters`);
-            }
-            const offset = request.query.cursor === undefined ? 0 : decodeRepoCursor(request.query.cursor, query);
-            if (offset === null) {
-                return bad(reply, ERROR_CODES.BAD_REPO_CURSOR, 'cursor is not one this board issued for this query');
-            }
+            const asked = repoRequest(request.query.q, request.query.cursor);
+            if ('code' in asked) return bad(reply, asked.code, asked.message);
+            const { query, offset } = asked;
             const orgId = orgOf(request);
             const rt = await orgs.for(orgId);
             // Principal-carried org ids are FK-guaranteed, so null is a failed build, not a typo.
@@ -151,10 +169,7 @@ export const repoRoutes =
             const repos = rt.repos;
 
             const { repos: list, installation, error } = await repos.detail();
-            const needle = query.toLowerCase();
-            const matched = (
-                needle === '' ? [...list] : list.filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(needle))
-            ).sort(byRecency);
+            const matched = matchRepos(list, query);
             const end = offset + REPO_PAGE_SIZE;
             const page = matched.slice(offset, end);
 

@@ -71,6 +71,14 @@ export function RepoCombobox({
     const typed = query.trim();
     const rows = useRepoRows(typed, open, isLocked);
     const empty = allLabel ?? placeholder;
+    // exactOptionalPropertyTypes: an unset prop is left off, never passed as undefined.
+    const optional = {
+        ...(allLabel === undefined
+            ? {}
+            : { before: (q: string) => (q.trim() === '' ? [{ value: '', label: allLabel, highlight: false }] : []) }),
+        ...(disabled === undefined ? {} : { disabled }),
+        ...(rows.onEndReached === undefined ? {} : { onEndReached: rows.onEndReached }),
+    };
     return (
         <SearchSelect
             field={field}
@@ -79,22 +87,16 @@ export function RepoCombobox({
             fullLabel={value === '' ? empty : value}
             value={value}
             options={rows.options}
-            before={
-                allLabel === undefined
-                    ? undefined
-                    : (q) => (q.trim() === '' ? [{ value: '', label: allLabel, highlight: false }] : [])
-            }
             after={rows.after}
             notes={rows.notes}
             emptyText={rows.emptyText}
             filter={false}
             help={help}
-            disabled={disabled}
             variant={variant ?? 'chip'}
             onChange={onChange}
             onOpenChange={setOpen}
             onQueryChange={setQuery}
-            onEndReached={rows.onEndReached}
+            {...optional}
         />
     );
 }
