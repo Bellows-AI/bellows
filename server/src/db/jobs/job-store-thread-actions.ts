@@ -99,6 +99,17 @@ export function executionUserOf(
     return bot ?? createdBy;
 }
 
+/** The five replay column values of one root insert: an ordinary row's defaults when no replay is named. */
+function replayColumns(insert: ReplayInsert | undefined) {
+    return {
+        isReplay: insert !== undefined,
+        of: insert?.of ?? null,
+        overrides: insert?.overrides ?? {},
+        startRevision: insert?.startRevision ?? null,
+        startExact: insert?.startExact ?? null,
+    };
+}
+
 /**
  * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: the batch scheduler creates
  * a task's root in the same transaction that records the decision to. `queuedCap` is the org plan's queued limit
@@ -150,6 +161,7 @@ export async function insertJobInTx(
     // validated launch values beside it (030). The mode (051) is decided here, once: no
     // named workflow is objective, and the thread inherits it.
     const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
+    const replay = replayColumns(replayInsert);
     const rows = await tx<{ id: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
@@ -173,11 +185,11 @@ export async function insertJobInTx(
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
-                   ${replayInsert !== undefined},
-                   ${replayInsert?.of ?? null}::uuid,
-                   ${sql.json((replayInsert?.overrides ?? {}) as never)}::jsonb,
-                   ${replayInsert?.startRevision ?? null}::text,
-                   ${replayInsert?.startExact ?? null}::boolean
+                   ${replay.isReplay},
+                   ${replay.of}::uuid,
+                   ${sql.json(replay.overrides as never)}::jsonb,
+                   ${replay.startRevision}::text,
+                   ${replay.startExact}::boolean
             from (select gen_random_uuid() as x) s
             returning id
         `;
