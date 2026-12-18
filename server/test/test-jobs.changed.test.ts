@@ -330,6 +330,16 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('runs the connection round trip for the gateway tracker routes and the lane tracker scripts', () => {
+        for (const file of [
+            'server/src/gateway/routes/connection-route.ts',
+            'scripts/fake-tracker-endpoint.mjs',
+            'scripts/lane-seed-connection.mjs',
+        ]) {
+            expect(classify([file]).selected, file).toContain('question-round-trip');
+        }
+    });
+
     it('maps every file outside the lane inputs that a phase executes to that phase', () => {
         expect(classify(['e2e/stub-idp.mjs']).selected).toEqual(['mcp']);
         expect(classify(['scripts/mcp-phase-client.mjs']).selected).toEqual(['mcp']);
