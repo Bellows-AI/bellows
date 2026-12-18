@@ -11,8 +11,8 @@ import { createBatchStore } from '../src/db/batches/batch-store.js';
 import { createCommerceStore } from '../src/db/commerce-store.js';
 import { insertAdminActionEvent } from '../src/db/jobs/job-store-admin-event.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
-import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
-import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { type CreateJobStoreDeps, createJobStoreContext } from '../src/db/jobs/job-store-context.js';
+import { applyMergeClosureIfMerged, mergeMethods } from '../src/db/jobs/job-store-merge.js';
 import { questionMethods } from '../src/db/jobs/job-store-questions.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
@@ -354,5 +354,62 @@ describe.runIf(enabled)('replay isolation', () => {
         await expect(created()).rejects.toBeInstanceOf(PlanLimitError);
         const result = await store.createReplay({ source, requesterId: MEMBER.id, overrides: {} }, readersAnswering(null, null));
         expect(result).toMatchObject({ result: 'created' });
+    });
+
+    it('PR follow reads no PR of a replay', async () => {
+        const w = createWorld(sql);
+        const replay = await w.job({ org: ORG });
+        await markReplay(replay);
+        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replay, 7);
+        expect(await claimDue({ sql, orgId: ORG }, 5, 0)).toEqual([]);
+    });
+
+    it('a merged PR closes no replay thread', async () => {
+        const w = createWorld(sql);
+        const replay = await w.job({ org: ORG });
+        await markReplay(replay);
+        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replay, 8);
+        const result = await storeOf().closeMergedPr(BATCH_REPO, 8, randomUUID());
+        expect(result.closedRoots).toBe(0);
+        const [row] = await sql<{ done_at: Date | null }[]>`select done_at from job where org_id = ${ORG} and id = ${replay}`;
+        expect(row!.done_at).toBeNull();
+    });
+
+    it('a batch task cannot own a replay root', async () => {
+        const batches = createBatchStore({ sql, orgId: ORG, stop: async () => ({ result: 'ok' }) as never });
+        const batchId = await startBatch(batches, batchPlan('replay guard', [{ key: 's1', tasks: [prTask('t1')] }]), MEMBER.id);
+        const replay = await crafted({}, true);
+        await expect(
+            sql`update batch_task set root_job_id = ${replay} where org_id = ${ORG} and batch_id = ${batchId}`
+        ).rejects.toMatchObject({ constraint_name: 'batch_task_root_not_replay' });
+    });
+
+    it('a merge recorded before a replay publication closes no replay thread', async () => {
+        const w = createWorld(sql);
+        const replay = await w.job({ org: ORG });
+        await markReplay(replay);
+        const normal = await w.job({ org: ORG });
+        // The merge arrives first: nothing is published to the PR yet, so only the ledger row is written.
+        await storeOf().closeMergedPr(BATCH_REPO, 9, randomUUID());
+        const ctx = createJobStoreContext({ sql, orgId: ORG, planDefaults: {} });
+        for (const root of [replay, normal]) {
+            await sql.begin((tx) => applyMergeClosureIfMerged(tx, ctx, { repo: BATCH_REPO, prNumber: 9 }, root));
+        }
+        const rows = await sql<{ root_job_id: string }[]>`select root_job_id from job_merge_close where org_id = ${ORG}`;
+        expect(rows.map((r) => r.root_job_id)).toEqual([normal]);
+    });
+
+    it('a replay is stopped at the plan wall time', async () => {
+        await pushPlan({ wallSeconds: 60 });
+        const store = storeOf();
+        const id = await created();
+        await markReplay(id);
+        const claim = (await store.claim('w1', LEASE_SECONDS))!;
+        await sql`update job set started_at = now() - interval '2 minutes' where id = ${id}`;
+        expect(await store.heartbeat(claim.id, claim.leaseToken, LEASE_SECONDS)).toMatchObject({
+            result: 'ok',
+            cancelRequested: true,
+            stopCause: 'wall-time',
+        });
     });
 });

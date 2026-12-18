@@ -49,7 +49,7 @@ const candidates = (tx: TransactionSql, orgId: string) => tx`
     union
     select p.repo, p.pr_number from job_pr p
     where p.org_id = ${orgId}
-      and exists (select 1 from job j where j.org_id = p.org_id and j.id = p.root_job_id)
+      and exists (select 1 from job j where j.org_id = p.org_id and j.id = p.root_job_id and not j.is_replay)
       and not exists (select 1 from pr_merge m
                       where m.org_id = p.org_id and m.repo = p.repo and m.pr_number = p.pr_number)
       and not exists (select 1 from batch_task t where t.org_id = p.org_id and t.root_job_id = p.root_job_id)
