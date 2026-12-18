@@ -28,8 +28,8 @@ export const isPlatformModelProvider = (value: string): value is PlatformModelPr
 export const modelRouteSlugMessage = (id: string): string =>
     `The provider id "${id}" cannot be routed through the gateway: use only letters, digits and hyphens, at most 63 characters, starting with a letter or digit. Rename it in the executor configuration and start a new task.`;
 
-export const modelRouteUnroutedKeyMessage = (id: string): string =>
-    `The provider "${id}" carries a credential in a request header or in a model's options, where the gateway cannot replace it. Put the key in the provider's options.apiKey (or remove it) in the executor configuration and start a new task.`;
+export const modelRouteUnroutedKeyMessage = (id: string, where: string): string =>
+    `The provider "${id}" sets ${where}, where the gateway cannot replace a credential. Keep the key in the provider's options.apiKey, which the gateway routes, and remove the rest, in the executor configuration; then start a new task.`;
 
 const isRecord = (value: unknown): value is Config =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -47,24 +47,38 @@ function parsedConfig(raw: string | undefined): Config | null {
     }
 }
 
-/** A header name that carries a credential: authorization, or any name saying key, token, secret or auth. */
-const CREDENTIAL_HEADER = /auth|key|token|secret|credential/i;
+/** Headers known to carry no credential; any other header is refused, since a name list of credentials cannot be complete. */
+export const CREDENTIAL_FREE_HEADERS: ReadonlySet<string> = new Set([
+    'accept',
+    'anthropic-beta',
+    'anthropic-version',
+    'content-type',
+    'http-referer',
+    'openai-organization',
+    'openai-project',
+    'user-agent',
+    'x-title',
+]);
 
-const holdsHeaderKey = (options: unknown): boolean =>
-    isRecord(options) &&
-    isRecord(options.headers) &&
-    Object.entries(options.headers).some(([name, value]) => CREDENTIAL_HEADER.test(name) && nonEmpty(value));
+/** What in an options object the relay does not replace: a header outside the allowed list, or a model-level apiKey. */
+function unroutedIn(options: unknown, modelLevel: boolean): string | null {
+    if (!isRecord(options)) return null;
+    if (modelLevel && nonEmpty(options.apiKey)) return "an apiKey in a model's options";
+    if (!isRecord(options.headers)) return null;
+    const header = Object.keys(options.headers).find((name) => !CREDENTIAL_FREE_HEADERS.has(name.toLowerCase()));
+    return header === undefined ? null : `the header "${header}"`;
+}
 
-/** Whether a provider block holds a key anywhere the relay does not replace: a header, or a model's options. */
-function holdsUnroutedKey(block: Config): boolean {
-    if (holdsHeaderKey(block.options)) return true;
-    if (!isRecord(block.models)) return false;
-    return Object.values(block.models).some(
-        (model) =>
-            isRecord(model) &&
-            isRecord(model.options) &&
-            (nonEmpty(model.options.apiKey) || holdsHeaderKey(model.options))
-    );
+/** What a provider block holds anywhere the relay does not replace: a header outside the allowed list, or a model's key. */
+function unroutedKeyOf(block: Config): string | null {
+    const own = unroutedIn(block.options, false);
+    if (own !== null) return own;
+    if (!isRecord(block.models)) return null;
+    for (const model of Object.values(block.models)) {
+        const found = isRecord(model) ? unroutedIn(model.options, true) : null;
+        if (found !== null) return found;
+    }
+    return null;
 }
 
 /** The block with its key and endpoint pointed at the relay; every other option and key stays. */
@@ -117,7 +131,8 @@ function routedProviders(
     const providers: Config = { ...(isRecord(config.provider) ? config.provider : {}) };
     const routed = new Set<string>();
     for (const [id, block] of Object.entries(providers)) {
-        if (isRecord(block) && holdsUnroutedKey(block)) return { refusal: modelRouteUnroutedKeyMessage(id) };
+        const unrouted = isRecord(block) ? unroutedKeyOf(block) : null;
+        if (unrouted !== null) return { refusal: modelRouteUnroutedKeyMessage(id, unrouted) };
         if (!isRecord(block) || !isRecord(block.options) || !nonEmpty(block.options.apiKey)) continue;
         if (!MODEL_ROUTE_SLUG.test(id)) return { refusal: modelRouteSlugMessage(id) };
         providers[id] = throughRelay(block, id);

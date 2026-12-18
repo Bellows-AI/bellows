@@ -109,31 +109,40 @@ describe('routeOpenCodeClaim', () => {
 
     describe('a key outside options.apiKey', () => {
         const CANARY = 'CANARY-opencode-provider-key';
-        const placements: Record<string, Config> = {
-            'an Authorization header': { gw: { options: { headers: { Authorization: `Bearer ${CANARY}` } } } },
-            'an x-api-key header': {
-                gw: { options: { baseURL: 'https://gw.example.test', headers: { 'x-api-key': CANARY } } },
-            },
-            'a header beside a routed apiKey': {
-                gw: { options: { apiKey: 'sk-1', headers: { 'X-Api-Key': CANARY } } },
-            },
-            'a model-level apiKey': { gw: { models: { m: { options: { apiKey: CANARY } } } } },
-            'a model-level header': { gw: { models: { m: { options: { headers: { Authorization: CANARY } } } } } },
-        };
+        const own = (headers: Config): Config => ({ gw: { options: { headers } } });
+        const model = (options: Config): Config => ({ gw: { models: { m: { options } } } });
+        const placements: [string, Config, string][] = [
+            ['an Authorization header', own({ Authorization: `Bearer ${CANARY}` }), 'the header "Authorization"'],
+            ['a Cookie header', own({ Cookie: `session=${CANARY}` }), 'the header "Cookie"'],
+            ['a made-up vendor header', own({ 'X-Vendor-Token': CANARY }), 'the header "X-Vendor-Token"'],
+            ['a Cookie header on a model', model({ headers: { Cookie: CANARY } }), 'the header "Cookie"'],
+            [
+                'a vendor header on a model',
+                model({ headers: { 'X-Vendor-Token': CANARY } }),
+                'the header "X-Vendor-Token"',
+            ],
+            [
+                'a header beside a routed apiKey',
+                { gw: { options: { apiKey: 'sk-1', headers: { 'X-Goog-Api-Key': CANARY } } } },
+                'the header "X-Goog-Api-Key"',
+            ],
+            ['a model-level apiKey', model({ apiKey: CANARY }), "an apiKey in a model's options"],
+        ];
 
-        it.each(Object.entries(placements))(
-            'refuses %s, naming the provider and never the value',
-            (_name, provider) => {
-                const result = routeOpenCodeClaim(envOf({ provider }, { OPENAI_API_KEY: 'sk-held' }));
-                expect(result).toEqual({ refusal: modelRouteUnroutedKeyMessage('gw') });
-                expect(JSON.stringify(result)).not.toContain(CANARY);
-            }
-        );
+        it.each(placements)('refuses %s, naming it and never the value', (_name, provider, where) => {
+            const result = routeOpenCodeClaim(envOf({ provider }, { OPENAI_API_KEY: 'sk-held' }));
+            expect(result).toEqual({ refusal: modelRouteUnroutedKeyMessage('gw', where) });
+            expect(JSON.stringify(result)).not.toContain(CANARY);
+        });
 
-        it('leaves a header that carries no credential alone', () => {
-            const provider = {
-                gw: { options: { headers: { 'X-Title': 'app' } }, models: { m: { options: { temperature: 1 } } } },
+        it('leaves the headers known to carry no credential alone, at both levels', () => {
+            const headers = {
+                'Anthropic-Version': '2023-06-01',
+                'User-Agent': 'app',
+                'X-Title': 'app',
+                'HTTP-Referer': 'x',
             };
+            const provider = { gw: { options: { headers }, models: { m: { options: { headers, temperature: 1 } } } } };
             expect(routed(envOf({ provider })).config.provider).toEqual(provider);
         });
     });
