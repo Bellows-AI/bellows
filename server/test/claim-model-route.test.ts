@@ -39,6 +39,11 @@ describe('withoutModelRoute', () => {
         });
     });
 
+    it('treats a null executor type as the default Claude Code executor', () => {
+        const input = { ...claudeClaim({ ANTHROPIC_API_KEY: 'k', MEMBER_VAR: 'v' }), executorType: null };
+        expect(withoutModelRoute(input).env).toEqual({ MEMBER_VAR: 'v' });
+    });
+
     it('leaves OpenCode, token-less and refused claims untouched', () => {
         const opencode = { ...claudeClaim({ ANTHROPIC_API_KEY: 'k' }), executorType: 'opencode' as const };
         const tokenless = claudeClaim({ ANTHROPIC_API_KEY: 'k' }, '');
