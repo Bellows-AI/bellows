@@ -123,7 +123,7 @@ out of every `kubectl get pods -o yaml` — so only this name is wired through.
 
 {{/* Whether the driver is handed a runner credentials Secret at all. */}}
 {{- define "factory.runnerSecretEnabled" -}}
-{{- if or .Values.runner.credentialsExistingSecret .Values.secret.create }}true{{ end -}}
+{{- if or .Values.runner.credentialsExistingSecret (and .Values.secret.create (trim .Values.runner.env)) }}true{{ end -}}
 {{- end -}}
 
 {{/*

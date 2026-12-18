@@ -621,8 +621,8 @@ isolation:
         - gke-managed-*
 
 runner:
-    # Names forwarded to the runner; the VALUES live in the Secret below, one key per name.
-    env: ANTHROPIC_API_KEY
+    # Names of driver variables forwarded to runners by reference, none by default. A model credential name is refused: the gateway holds them (gateway.credentials).
+    env: ''
     # Runner classes (RUNNER_CLASSES, one JSON env): where agent-written code lands and what it may
     # use. A claim names its class; one naming none runs in `defaultClass`, which must be declared.
     # Each class carries its own RuntimeClass, scheduling and resources, so two node pools or
@@ -733,5 +733,4 @@ runner:
     # `credentials` (empty when absent). Referencing the Secret by name is the whole point: the
     # credential never appears in the pod spec, which anyone who can `get pods` can read.
     credentialsExistingSecret: ''
-    credentials:
-        ANTHROPIC_API_KEY: ''
+    credentials: {}
