@@ -43,6 +43,48 @@ describe.skipIf(!hasGit())('the task checkout script', () => {
         expect(git(fx.checkout(), 'merge-base', 'HEAD', 'origin/main')).toBe(git(fx.work(), 'rev-parse', 'main'));
     });
 
+    it('reports the clone’s commit as head and the remote default as base', () => {
+        const verdict = fx.sync();
+        const tip = git(fx.work(), 'rev-parse', 'HEAD');
+
+        expect(verdict.head).toBe(tip);
+        expect(verdict.base).toBe(tip);
+    });
+
+    it('reports head past base after a rebase onto the moved default', () => {
+        expect(fx.sync()).toMatchObject({ ok: true });
+        fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
+        fx.pushToOrigin('NEWS.md', 'upstream news\n', 'upstream moves on');
+
+        const verdict = fx.sync();
+
+        expect(verdict.base).toBe(git(fx.work(), 'rev-parse', 'main'));
+        expect(verdict.head).toBe(git(fx.checkout(), 'rev-parse', 'HEAD'));
+        expect(verdict.head).not.toBe(verdict.base);
+    });
+
+    it('omits head and base on a restore claim', () => {
+        expect(fx.sync()).toMatchObject({ ok: true });
+
+        const verdict = fx.restore();
+
+        expect(verdict).toMatchObject({ ok: true, reason: null });
+        expect(verdict).not.toHaveProperty('head');
+        expect(verdict).not.toHaveProperty('base');
+    });
+
+    it('omits head and base when the sync hands a conflict to the agent', () => {
+        expect(fx.sync()).toMatchObject({ ok: true });
+        fx.commitIn(fx.checkout(), 'README.md', 'mine\n', 'mine');
+        fx.pushToOrigin('README.md', 'theirs\n', 'theirs');
+
+        const verdict = fx.sync();
+
+        expect(verdict).toMatchObject({ ok: true, conflicts: ['README.md'] });
+        expect(verdict).not.toHaveProperty('head');
+        expect(verdict).not.toHaveProperty('base');
+    });
+
     describe('an existing tree on a branch of the agent’s own', () => {
         const AGENT = 'factory/agent-work';
         const agentBranch = (): void => {

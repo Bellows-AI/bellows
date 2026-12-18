@@ -88,12 +88,15 @@ export function importEmptyCommits(cwd: string, branch: string, count: number): 
     execFileSync('git', ['fast-import', '--quiet'], { cwd, input: `${stream}done\n` });
 }
 
-/** The script's verdict: `conflicts` rides an ok sync that left a conflict for the agent. */
+/** The script's verdict: `conflicts` rides an ok sync that left a conflict for the agent; `head` and `base`
+ *  ride a clean ok sync of a starting claim. */
 export interface SyncVerdict {
     ok: boolean;
     reason: string | null;
     kind?: string;
     conflicts?: string[];
+    head?: string;
+    base?: string;
 }
 
 export const runScript = (env: Record<string, string>): SyncVerdict => {
