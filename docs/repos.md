@@ -10,11 +10,13 @@ Which repositories an organization sees, where that list comes from, and what it
 | Credential-less fallback to `session_branch` | `server/src/db/stored-repos.ts` | `server/test/routes.repos.test.ts` |
 | Branch list and prefix search through the installation (a search is one unpaginated `matching-refs` response sliced into 100s) | `server/src/github/app-client.ts` (`listBranches`), `server/src/routes/repos.ts` | `server/test/github.app-client.test.ts`, `server/test/routes.repos.test.ts` |
 | Picker route | `server/src/routes/repos.ts` | `server/test/routes.repos.test.ts` |
+| Picker paging: `q`, `cursor`, `total`/`matched`, order by last push | `server/src/routes/repos.ts`, `web/src/api/useRepoSearch.ts`, `web/src/components/RepoCombobox.tsx` | `server/test/routes.repos.test.ts`, `web/test/use-repo-search.dom.test.tsx`, `web/test/repo-combobox.dom.test.tsx` |
 | Settings → Repositories page: the tracked list and each repo's env config | `web/src/pages/SettingsRepositoriesPage.tsx`, `web/src/components/repository-setup.ts` | `web/test/repository-setup.test.ts`, `web/test/repository-setup.render.test.tsx`, `web/test/repository-selection.dom.test.tsx` |
 | Scoping of stored reads | `server/src/stats-service.ts`, `core/src/telemetry.ts` | `core/test/telemetry.stats.test.ts` |
 
 ## Invariants
 
+- **The installation walk has no page ceiling.** It stops on an empty page or at GitHub's `total_count`, one request per 100 repositories per `RepoSource` TTL refresh per replica — the cost a very large installation pays against its hourly rate limit. `server/test/github.app-client.test.ts`.
 - **One list, no second roster.** The installation's report intersected with the org's
   `tracked_repo` allowlist, computed inside `RepoSource` (`snapshotNames()`), is what scopes stats,
   `otherRepoSessions`, the picker, and the repo validation of task, batch and env writes. An empty allowlist

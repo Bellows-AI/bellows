@@ -59,6 +59,25 @@ const repo = (owner: string, name: string) => ({
 });
 
 describe('listRepositories', () => {
+    it('walks past 100 pages until total_count is reached (no ceiling)', async () => {
+        const TOTAL = 15_050;
+        const FULL_PAGES = 150;
+        const script = Array.from({ length: FULL_PAGES + 1 }, (_, i) => ({
+            path: '/x',
+            status: 200,
+            body: {
+                total_count: TOTAL,
+                repositories: Array.from({ length: i < FULL_PAGES ? 100 : 50 }, (_, j) => repo('acme', `r${i}-${j}`)),
+            },
+        }));
+        const requests: string[] = [];
+        const client = createGitHubAppClient(github, tokens, fetchScript(script, requests));
+        const listing = await client.listRepositories();
+        expect(listing.repos).toHaveLength(TOTAL);
+        expect(requests.some((p) => p.includes('page=151&') || p.endsWith('page=151'))).toBe(true);
+        expect(requests.some((p) => p.includes('page=152'))).toBe(false);
+    });
+
     it('maps the payload and infers the installation account from a single owner', async () => {
         const requests: string[] = [];
         const client = createGitHubAppClient(

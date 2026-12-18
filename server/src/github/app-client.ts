@@ -93,12 +93,6 @@ export interface GitHubAppClient {
     ): Promise<RepoSkillRead>;
 }
 
-/**
- * A hard ceiling on paging. 100 pages of 100 is 10,000
- * repositories; past that something is looping rather than large.
- */
-const MAX_PAGES = 100;
-
 /** GitHub's page size for the repositories listing — the standard, and the largest, `per_page`. */
 const PAGE_SIZE = 100;
 
@@ -191,7 +185,7 @@ export function createGitHubAppClient(
 
     /**
      * Both conditions, not just the count: an empty page ends the walk even if total_count
-     * disagrees, which is what stops a miscount becoming MAX_PAGES requests.
+     * disagrees, which is what stops a miscount from walking forever.
      */
     const isLastPage = (body: RepoPage, batchLength: number, repoCount: number): boolean =>
         batchLength === 0 || (typeof body.total_count === 'number' && repoCount >= body.total_count);
@@ -202,7 +196,7 @@ export function createGitHubAppClient(
     }> => {
         const repos: InstallationRepo[] = [];
         let selection: string | undefined;
-        for (let page = 1; page <= MAX_PAGES; page += 1) {
+        for (let page = 1; ; page += 1) {
             const body = await fetchRepoPage(page);
             selection ??= body.repository_selection;
             const batch = body.repositories ?? [];
