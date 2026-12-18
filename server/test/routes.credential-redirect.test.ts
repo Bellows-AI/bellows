@@ -68,6 +68,14 @@ function expectRefused(response: { statusCode: number; body: string; json: () =>
     expect(response.body).not.toContain(URL);
 }
 
+function expectReserved(response: { statusCode: number; body: string; json: () => { code: string } }, name: string) {
+    expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+    expect(response.json().code).toBe(ERROR_CODES.RESERVED_ENV_NAME);
+    expect(response.body).toContain(name);
+    expect(response.body).toContain('provider connection');
+    expect(response.body).not.toContain(URL);
+}
+
 describe('cloud mode: executor settings refuse a redirect of the platform credential', () => {
     it('the personal PUT refuses a claude-code base URL and an opencode provider baseURL, storing nothing', async () => {
         const { send, executors } = await boot('cloud');
@@ -143,29 +151,14 @@ describe('cloud mode: a custom provider key that names a member secret is accept
 describe('cloud mode: env scopes refuse a redirect with no member key', () => {
     it('refuses it at org, workspace and repo scope', async () => {
         const { send, envVars } = await boot('cloud');
-        expectRefused(await send('PUT', '/api/env/org', vars(['ANTHROPIC_BASE_URL', URL])), 'ANTHROPIC_BASE_URL');
-        expectRefused(await send('PUT', '/api/env/workspace', vars(['OPENAI_BASE_URL', URL])), 'OPENAI_BASE_URL');
-        expectRefused(await send('PUT', '/api/env/repo', repoVars(['ANTHROPIC_BASE_URL', URL])), 'ANTHROPIC_BASE_URL');
+        expectReserved(await send('PUT', '/api/env/org', vars(['ANTHROPIC_BASE_URL', URL])), 'ANTHROPIC_BASE_URL');
+        expectReserved(await send('PUT', '/api/env/workspace', vars(['OPENAI_BASE_URL', URL])), 'OPENAI_BASE_URL');
+        expectReserved(await send('PUT', '/api/env/repo', repoVars(['ANTHROPIC_BASE_URL', URL])), 'ANTHROPIC_BASE_URL');
         expect(await envVars.listOrg()).toEqual([]);
     });
 
-    it('accepts the redirect beside the member key, a kept secret key included', async () => {
+    it('accepts an Anthropic base URL beside a member ANTHROPIC_AUTH_TOKEN in executor settings', async () => {
         const { send } = await boot('cloud');
-        const both = vars(['ANTHROPIC_BASE_URL', URL], ['ANTHROPIC_API_KEY', KEY]);
-        expect((await send('PUT', '/api/env/org', both)).statusCode).toBe(HTTP_OK);
-        const kept = {
-            vars: [
-                { name: 'ANTHROPIC_BASE_URL', value: URL, isSecret: false },
-                { name: 'ANTHROPIC_API_KEY', value: null, isSecret: true },
-            ],
-        };
-        expect((await send('PUT', '/api/env/org', kept)).statusCode).toBe(HTTP_OK);
-    });
-
-    it('accepts an Anthropic base URL beside a member ANTHROPIC_AUTH_TOKEN, in env and in executor settings', async () => {
-        const { send } = await boot('cloud');
-        const bearer = vars(['ANTHROPIC_BASE_URL', URL], ['ANTHROPIC_AUTH_TOKEN', KEY]);
-        expect((await send('PUT', '/api/env/workspace', bearer)).statusCode).toBe(HTTP_OK);
         const config = { env: { ANTHROPIC_BASE_URL: URL, ANTHROPIC_AUTH_TOKEN: KEY } };
         expect((await send('PUT', '/api/workspace/executors', personal(config))).statusCode).toBe(HTTP_OK);
     });
@@ -176,30 +169,16 @@ describe('cloud mode: a single-name or multi-name env write is judged on the sco
 
     it('refuses the base URL written alone, storing nothing', async () => {
         const { send, envVars } = await boot('cloud');
-        expectRefused(await send('PUT', '/api/env/org/vars/ANTHROPIC_BASE_URL', one(URL)), 'ANTHROPIC_BASE_URL');
-        expectRefused(await send('PUT', '/api/env/workspace/vars/OPENAI_BASE_URL', one(URL)), 'OPENAI_BASE_URL');
+        expectReserved(await send('PUT', '/api/env/org/vars/ANTHROPIC_BASE_URL', one(URL)), 'ANTHROPIC_BASE_URL');
+        expectReserved(await send('PUT', '/api/env/workspace/vars/OPENAI_BASE_URL', one(URL)), 'OPENAI_BASE_URL');
         expect(envVars.rows()).toEqual([]);
     });
 
-    it('accepts the base URL beside the member key in one multi-name call', async () => {
+    it('a by-name write beside a legacy redirect row is judged on the scope it leaves', async () => {
         const { send, envVars } = await boot('cloud');
-        const entries = [
-            { name: 'ANTHROPIC_BASE_URL', value: URL, secret: false },
-            { name: 'ANTHROPIC_API_KEY', value: KEY, secret: true },
-        ];
-        expect((await send('PUT', '/api/env/workspace/vars', { entries })).statusCode).toBe(HTTP_OK);
-        expect(
-            envVars
-                .rows()
-                .map((r) => r.name)
-                .sort()
-        ).toEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL']);
-    });
-
-    it('accepts the base URL written alone when the scope already holds the key', async () => {
-        const { send } = await boot('cloud');
-        expect((await send('PUT', '/api/env/org/vars/ANTHROPIC_API_KEY', one(KEY, true))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/env/org/vars/ANTHROPIC_BASE_URL', one(URL))).statusCode).toBe(HTTP_OK);
+        await envVars.replaceOrg('seed', [{ name: 'ANTHROPIC_BASE_URL', value: URL, isSecret: false }]);
+        expectRefused(await send('PUT', '/api/env/org/vars/MY_OWN', one('1')), 'ANTHROPIC_BASE_URL');
+        expect(envVars.rows().map((r) => r.name)).toEqual(['ANTHROPIC_BASE_URL']);
     });
 });
 
@@ -210,8 +189,5 @@ describe('self-hosted mode keeps accepting a redirect', () => {
         expect((await send('POST', '/api/org/executors', org(OPENCODE_REDIRECT, 'opencode'))).statusCode).toBe(
             HTTP_CREATED
         );
-        expect((await send('PUT', '/api/env/org', vars(['ANTHROPIC_BASE_URL', URL]))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/env/workspace', vars(['ANTHROPIC_BASE_URL', URL]))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/env/repo', repoVars(['ANTHROPIC_BASE_URL', URL]))).statusCode).toBe(HTTP_OK);
     });
 });

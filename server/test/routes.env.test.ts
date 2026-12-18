@@ -197,6 +197,16 @@ describe('env var validation', () => {
         ['a bad name', { vars: [{ name: 'not a name', value: '1', isSecret: false }] }, 'BAD_ENV_NAME'],
         ['a reserved name', { vars: [{ name: 'WORKDIR', value: '/etc', isSecret: false }] }, 'RESERVED_ENV_NAME'],
         [
+            'a model credential name',
+            { vars: [{ name: 'ANTHROPIC_API_KEY', value: 'k', isSecret: true }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
+            'a model endpoint name',
+            { vars: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://proxy.example', isSecret: false }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
             'the gate credential the driver mints per run',
             { vars: [{ name: 'BELLOWS_GATE_TOKEN', value: 'spoof', isSecret: true }] },
             'RESERVED_ENV_NAME',
@@ -454,6 +464,110 @@ describe('a secret larger than the store accepts', () => {
     });
 });
 
+describe('a whole-list save beside a legacy model row', () => {
+    const REPO = { owner: 'acme', name: 'web' };
+    const SCOPES = [
+        ['org', '/api/env/org', {}, 'adminCookie'],
+        ['workspace', '/api/env/workspace', {}, 'memberCookie'],
+        ['repo', '/api/env/repo', { repo: REPO }, 'adminCookie'],
+    ] as const;
+    const seed = async (
+        ctx: Awaited<ReturnType<typeof boot>>,
+        scope: string,
+        vars: { name: string; value: string; isSecret: boolean }[]
+    ) => {
+        if (scope === 'org') await ctx.envVars.replaceOrg('seed', vars);
+        else if (scope === 'workspace') await ctx.envVars.replaceWorkspace(ctx.member.user.id, vars);
+        else await ctx.envVars.replaceRepo('seed', REPO.owner, REPO.name, vars);
+    };
+    const legacy = { name: 'ANTHROPIC_API_KEY', value: 'old-secret', isSecret: true };
+    const edited = { name: 'MY_OWN', value: '2', isSecret: false };
+
+    it.each(SCOPES)(
+        'keeps an untouched legacy row and saves an edited sibling at the %s scope',
+        async (scope, url, extra, who) => {
+            const ctx = await boot();
+            await seed(ctx, scope, [legacy, { name: 'MY_OWN', value: '1', isSecret: false }]);
+            const response = await ctx.app.inject({
+                method: 'PUT',
+                url,
+                headers: { cookie: ctx[who] },
+                payload: { ...extra, vars: [{ ...legacy, value: null }, edited] },
+            });
+            expect(response.statusCode).toBe(HTTP_OK);
+            const rows = ctx.envVars.rows();
+            expect(rows.map((r) => [r.name, r.value])).toEqual(
+                expect.arrayContaining([
+                    ['ANTHROPIC_API_KEY', 'old-secret'],
+                    ['MY_OWN', '2'],
+                ])
+            );
+            expect(rows).toHaveLength(2);
+        }
+    );
+
+    it('keeps an unchanged plain legacy row (a base URL) and refuses a changed one', async () => {
+        const ctx = await boot();
+        const url = { name: 'ANTHROPIC_BASE_URL', value: 'https://proxy.example', isSecret: false };
+        await seed(ctx, 'workspace', [url]);
+        const put = (vars: unknown[]) =>
+            ctx.app.inject({
+                method: 'PUT',
+                url: '/api/env/workspace',
+                headers: { cookie: ctx.memberCookie },
+                payload: { vars },
+            });
+        expect((await put([url, edited])).statusCode).toBe(HTTP_OK);
+        expect(ctx.envVars.rows().map((r) => r.name)).toContain('ANTHROPIC_BASE_URL');
+        const changed = await put([{ ...url, value: 'https://other.example' }, edited]);
+        expect(changed.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(changed.json().code).toBe('RESERVED_ENV_NAME');
+    });
+
+    it.each(SCOPES)('refuses a new value for a model name at the %s scope', async (scope, url, extra, who) => {
+        const ctx = await boot();
+        await seed(ctx, scope, [legacy]);
+        const response = await ctx.app.inject({
+            method: 'PUT',
+            url,
+            headers: { cookie: ctx[who] },
+            payload: { ...extra, vars: [{ ...legacy, value: 'new-secret' }, edited] },
+        });
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe('RESERVED_ENV_NAME');
+        expect(response.body).not.toContain('new-secret');
+        expect(ctx.envVars.rows().map((r) => r.value)).toEqual(['old-secret']);
+    });
+
+    it.each(SCOPES)(
+        'refuses a kept model name the scope does not store at the %s scope',
+        async (_scope, url, extra, who) => {
+            const ctx = await boot();
+            const response = await ctx.app.inject({
+                method: 'PUT',
+                url,
+                headers: { cookie: ctx[who] },
+                payload: { ...extra, vars: [{ ...legacy, value: null }] },
+            });
+            expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(response.json().code).toBe('RESERVED_ENV_NAME');
+            expect(ctx.envVars.rows()).toEqual([]);
+        }
+    );
+
+    it('answers 503 and stores nothing when the stored names cannot be read', async () => {
+        const ctx = await boot();
+        ctx.envVars.broken = true;
+        const response = await ctx.app.inject({
+            method: 'PUT',
+            url: '/api/env/workspace',
+            headers: { cookie: ctx.memberCookie },
+            payload: { vars: [edited] },
+        });
+        expect(response.statusCode).toBe(HTTP_SERVICE_UNAVAILABLE);
+    });
+});
+
 describe('PUT and DELETE /api/env/{scope}/vars/:name', () => {
     const putOne = (app: Awaited<ReturnType<typeof boot>>['app'], cookie: string, url: string, payload: unknown) =>
         app.inject({ method: 'PUT', url, headers: { cookie }, payload: payload as Record<string, unknown> });
@@ -480,6 +594,30 @@ describe('PUT and DELETE /api/env/{scope}/vars/:name', () => {
             KEEP_SECRET: 'kept-secret',
         });
         expect(envVars.rows().find((r) => r.name === 'FOO')?.isSecret).toBe(true);
+    });
+
+    it('refuses a model credential written by name', async () => {
+        const { app, memberCookie, envVars } = await boot();
+        const response = await putOne(app, memberCookie, '/api/env/workspace/vars/OPENAI_API_KEY', {
+            value: 'k',
+            secret: true,
+        });
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe('RESERVED_ENV_NAME');
+        expect(envVars.rows()).toEqual([]);
+    });
+
+    it('drops a legacy model credential row on a whole-list save that omits it', async () => {
+        const { app, member, memberCookie, envVars } = await boot();
+        await envVars.replaceWorkspace(member.user.id, [{ name: 'ANTHROPIC_API_KEY', value: 'old', isSecret: true }]);
+        const kept = await app.inject({
+            method: 'PUT',
+            url: '/api/env/workspace',
+            headers: { cookie: memberCookie },
+            payload: { vars: [{ name: 'MY_OWN', value: '1', isSecret: false }] },
+        });
+        expect(kept.statusCode).toBe(HTTP_OK);
+        expect(envVars.rows().map((r) => r.name)).toEqual(['MY_OWN']);
     });
 
     it('DELETE removes one name and keeps the rest', async () => {
