@@ -54,7 +54,11 @@ console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool:
     port="$(cat "$work/fake-$name.port")"
     local host="http://host.docker.internal:$port"
     local run=(docker run --rm --name "$cname" --add-host host.docker.internal:host-gateway "${CANARY_FLAGS[@]}")
-    lane_timed "$name" setup lane_group_up "$name" "$image" "$host"
+    # Claude's entrypoint wires its model traffic through the gateway whenever a job id is set (exit 78 on no answer), so
+    # its supervisor gets a stand-in pair; the scripted model answers /anthropic/v1/messages. opencode has no gateway route.
+    local gateway=""
+    [ "$cli" = claude ] && gateway="$host"
+    lane_timed "$name" setup lane_group_up "$name" "$image" "$host" "$gateway"
     run+=(-v "$dir:/workspace" -v "$PWD/scripts/credential-canary.mjs:/probe/credential-canary.mjs:ro"
         -v "$canaries:/probe/canaries.json:ro"
         -e WORKDIR=/workspace -e "FACTORY_STATS_URL=http://host.docker.internal:$board_port"

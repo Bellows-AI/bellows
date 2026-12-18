@@ -875,8 +875,9 @@ dk_count() { # dk_count <name> <path> <want> -> a check on one barrier counter, 
     [ "$got" = "$3" ] && ok "$1" || bad "$1" "$2 holds '$got' lines, want $3"
 }
 
-lane_group_up() { # lane_group_up <name> <image> <control-url>
-    local name="$RUN_ID-$1" image="$2" url="$3" box
+lane_group_up() { # lane_group_up <name> <image> <control-url> [<gateway-url>] -> the group; a gateway URL adds the stand-in pair
+    local name="$RUN_ID-$1" image="$2" url="$3" box pair=()
+    [ -n "${4:-}" ] && pair=(-e "SUPERVISOR_GATEWAY_URL=$4" -e SUPERVISOR_GATEWAY_TOKEN=lane-gateway-token)
     printf '%s\n' "$name" >"$work/$lane_worker_name.group"
     for box in in out export supervisor; do
         docker volume create "lane-$name-$box" >/dev/null
@@ -886,7 +887,7 @@ lane_group_up() { # lane_group_up <name> <image> <control-url>
         -v "lane-$name-in:/factory/in" -v "lane-$name-out:/factory/out" \
         -v "lane-$name-export:/factory/export" -v "lane-$name-supervisor:/factory/supervisor" \
         -e "SUPERVISOR_CONTROL_URL=$url" -e SUPERVISOR_CONTROL_TOKEN=lane \
-        -e SUPERVISOR_CONTROL_MS=200 -e SUPERVISOR_TICK_MS=100 \
+        -e SUPERVISOR_CONTROL_MS=200 -e SUPERVISOR_TICK_MS=100 ${pair[@]+"${pair[@]}"} \
         --entrypoint node "$image" /supervisor.cjs >/dev/null
 }
 
@@ -1103,6 +1104,12 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
         tail -20 "$work/server.log"
         exit 1
     }
+}
+
+open_board_ensure() { # a phase that needs the open board on $BASE: restarts it when an earlier phase replaced it with its own
+    [ "$(status "$(api GET /api/ready)")" = '200' ] && return 0
+    [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
+    start_open_board
 }
 
 start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready

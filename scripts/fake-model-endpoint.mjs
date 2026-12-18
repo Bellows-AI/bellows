@@ -77,6 +77,8 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const MESSAGES_PATH = '/v1/messages';
+/** The prefix Claude Code's gateway-wired base URL adds (docker/claude-executor/entrypoint.sh): `<gateway>/anthropic`. */
+const GATEWAY_PREFIX = '/anthropic';
 /** The OpenAI-wire paths the `--openai` mode serves beside the Anthropic one . */
 const OPENAI_CHAT_PATH = '/v1/chat/completions';
 const OPENAI_MODELS_PATH = '/v1/models';
@@ -368,7 +370,8 @@ export function createFakeModelEndpoint({ firstDelayMs = 0, toolSteps = 3, ask =
         const chunks = [];
         request.on('data', (chunk) => chunks.push(chunk));
         request.on('end', async () => {
-            const url = (request.url ?? '').split('?')[0];
+            const path = (request.url ?? '').split('?')[0];
+            const url = path.startsWith(`${GATEWAY_PREFIX}/`) ? path.slice(GATEWAY_PREFIX.length) : path;
             for (const name of ['x-api-key', 'authorization']) {
                 const value = request.headers[name];
                 if (typeof value === 'string' && value !== '' && !authSeen.includes(value)) authSeen.push(value);
