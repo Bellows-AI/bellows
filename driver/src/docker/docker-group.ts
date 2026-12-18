@@ -230,7 +230,7 @@ export function reviewerCreateArgs(config: DriverConfig, job: BoardJob): string[
         ...agentLaunchArgs(),
         '-e',
         `HOME=${REVIEWER_HOME}`,
-        ...passEnvFor(config, job, 'reviewer').flatMap((name) => ['-e', name]),
+        ...passEnvFor(config, job).flatMap((name) => ['-e', name]),
         ...taskMountArgs(job, { readOnly: true }),
         ...taskMountArgs(job, { subPath: REVIEWER_TREE_DIR, target: REVIEWER_HOME }),
         ...mailboxMountArgs(job, MAILBOXES.review, 'rw'),

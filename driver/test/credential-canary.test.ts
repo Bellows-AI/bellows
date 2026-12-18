@@ -278,3 +278,12 @@ describe('the ratchet after the Claude Code reviewer moved to the gateway', () =
         expect(lines.filter((line) => model.test(line))).toEqual([]);
     });
 });
+
+describe('the ratchet after the OpenCode reviewer moved to the gateway', () => {
+    it('lists no model credential line for the OpenCode reviewer', () => {
+        const lines = readRepoFile('scripts/credential-canary.ratchet').split('\n');
+        const model =
+            /^(anthropic-api-key|anthropic-auth-token|claude-oauth-token|openai-api-key|openai-compatible-api-key|openrouter-api-key|opencode-provider-key) \S+ opencode\/reviewer$/;
+        expect(lines.filter((line) => model.test(line))).toEqual([]);
+    });
+});

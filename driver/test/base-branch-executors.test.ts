@@ -266,10 +266,8 @@ describe('the exposures of today, from the driver container builders', () => {
         expect(canaryEnvLines('docker', 'claude-code').filter((line) => line.endsWith('/reviewer'))).toEqual([]);
     });
 
-    it('gives the opencode reviewer its model credentials, and the agent, tools and gates none', () => {
-        const lines = canaryEnvLines('docker', 'opencode');
-        expect(lines.filter((line) => !line.endsWith('/reviewer'))).toEqual([]);
-        expect(lines).toEqual(canaryListedEnv('opencode'));
+    it('gives no role of the opencode executor a model credential', () => {
+        expect(canaryEnvLines('docker', 'opencode')).toEqual([]);
     });
 
     it('builds the same claude exposures on kubernetes as on docker', () => {

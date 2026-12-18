@@ -357,11 +357,11 @@ describe("the board's environment", () => {
         expect(names(job)).toEqual([]);
     });
 
-    it('keeps the driver model names for an opencode reviewer until it moves to the gateway', () => {
+    it('forwards no model name to an opencode reviewer', () => {
         const configured = loadDriverConfig({ RUNNER_ENV: 'ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT' });
         const argv = reviewerCreateArgs(configured, { ...opencodeJob, reviewerProfiles: ['security'] });
-        expect(argv).toEqual(expect.arrayContaining(['-e', 'ANTHROPIC_API_KEY']));
-        expect(argv).toEqual(expect.arrayContaining(['-e', 'OPENAI_API_KEY']));
+        expect(argv).not.toContain('ANTHROPIC_API_KEY');
+        expect(argv).not.toContain('OPENAI_API_KEY');
     });
 
     it('writes no other executor’s credential or config into the claim env file', () => {

@@ -409,27 +409,20 @@ const OPENCODE_ONLY_ENV = [...OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includ
 export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
     job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
 
-/** The container a name is forwarded to: the agent, or the reviewer sidecar. */
-export type ContainerRole = 'agent' | 'reviewer';
-
-/** The model names the gateway holds for a container of this executor: Claude Code's for the agent and the reviewer, OpenCode's for the agent only until its reviewer moves too. */
-const gatewayHeldNames = (job: Pick<BoardJob, 'executorType'>, role: ContainerRole): readonly string[] => {
-    if (job.executorType === CLAUDE_CODE) return CLAUDE_GATEWAY_NAMES;
-    return role === 'agent' && job.executorType === OPENCODE ? OPENCODE_KEYS : [];
+/** The model names a gateway route replaces for this executor: no container the driver starts receives one. */
+const gatewayRoutedNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] => {
+    if (job.executorType === OPENCODE) return OPENCODE_KEYS;
+    return job.executorType === CLAUDE_CODE ? CLAUDE_GATEWAY_NAMES : [];
 };
 
 /**
- * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in this container: what docker `-e`
- * and the k8s Secret reference carry. An agent's model names are the gateway's (docs/gateway-model.md); its reviewer
- * keeps receiving them until it moves too.
+ * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in a container it starts: what docker
+ * `-e` and the kubernetes Secret reference carry. The model names are the gateway's (docs/gateway-model.md), for the agent
+ * and the reviewer alike.
  */
-export const passEnvFor = (
-    config: Pick<DriverConfig, 'passEnv'>,
-    job: Pick<BoardJob, 'executorType'>,
-    role: ContainerRole
-): string[] => {
+export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
     const foreign = foreignCredentialNames(job);
-    const routed = gatewayHeldNames(job, role);
+    const routed = gatewayRoutedNames(job);
     return config.passEnv.filter((name) => !foreign.includes(name) && !routed.includes(name));
 };
 
