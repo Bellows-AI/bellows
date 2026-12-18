@@ -668,6 +668,46 @@ describe('kind lane compressed timers and stall evidence (issue #829)', () => {
     });
 });
 
+describe('kind lane gateway-era assertions', () => {
+    const script = readLaneScript('scripts/test-k8s.sh');
+    const capacity = readLaneScript('scripts/lanes/k8s/capacity.sh');
+    const smoke = script.slice(
+        script.indexOf('# --- A selected provider connection'),
+        script.indexOf('# --- The agent')
+    );
+
+    it('expects no model credential in the connection task pod and the connection key at the scripted model', () => {
+        expect(smoke).not.toContain('"model-env key=$CONNECTION_KEY"');
+        expect(smoke).not.toContain("'base= bearer='");
+        expect(smoke).toContain("'model-env key=unset '");
+        expect(smoke).toContain('factory-stub-gateway-call');
+        expect(smoke).toContain('authSeen');
+    });
+
+    it('mints the probe attempt token with the board helper and gives the attempt a member as owner', () => {
+        expect(script).toContain('mintGatewayToken');
+        expect(script).toContain('./server/dist/db/gateway-token.js');
+        expect(script).not.toContain('createHmac');
+        expect(script).toContain('execution_user_id');
+        expect(script).toContain('org_membership');
+    });
+
+    it('probes token validity on a path under no registered route, so route resolution cannot change the answer', () => {
+        const probe = script.slice(
+            script.indexOf("GATEWAY_PROBE_JS='"),
+            script.indexOf('if selected_phase smoke; then\n    gw_org')
+        );
+        expect(probe).toContain('/lane-no-route/x');
+        expect(probe).not.toContain('/anthropic/');
+    });
+
+    it('waits for a confirmed owner of the first heavy task instead of one snapshot', () => {
+        expect(capacity).toContain('cap_owner_wait()');
+        expect(capacity).toMatch(/h1_owner="\$\(cap_owner_wait "\$h1"\)"/);
+        expect(capacity).not.toContain('h1_owner="$(cap_owner_of');
+    });
+});
+
 describe('kind lane capacity phase (issue #831)', () => {
     const script = readLaneScript('scripts/test-k8s.sh');
     const cleanup = script.slice(script.indexOf('cleanup() {'), script.indexOf('trap cleanup EXIT'));

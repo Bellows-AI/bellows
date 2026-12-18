@@ -3201,17 +3201,25 @@ expect_contains 'the org config reached the pod' "$org_result" 'org-team-model'
 
 # --- A selected provider connection ---------------------------------------------------------------
 #
-# An executor that selects a provider connection: its key rides the claim env, so it reaches the runner pod through
-# the per-attempt Secret exactly like a stacked env value — no driver change. The connection is made through the API
-# (its key sealed in the secret store), the executor selects it by id, and the stub prints the model names its pod env
-# carries. An ambient endpoint name the connection replaced arrives EMPTY, and no Job manifest holds the key.
+# An executor that selects a provider connection: the runner pod carries no model credential, the gateway adds the
+# connection's key to each call (docs/gateway-model.md). The connection is made through the API (its key sealed in the
+# secret store) at a scripted model pod, the executor selects it by id, and the stub prints the model names its pod env
+# carries, then makes one call through the gateway. The pod env holds no key and the scripted model saw the
+# connection's key only. (The stub is not the claude entrypoint, so the settings it writes, the gateway's `/anthropic`
+# base URL, are proven by the docker lane and driver/test, not here.)
 
 echo
 echo '# provider connection'
 
 CONNECTION_KEY='sk-ant-lane-connection-key'
+SMOKE_MODEL="$RELEASE-smoke-model"
+kubectl run "$SMOKE_MODEL" -n "$NAMESPACE" --image="$STUB_REF" --image-pull-policy=IfNotPresent --restart=Never \
+    --labels=lane=smoke-model --port=8090 --command -- node /usr/local/bin/fake-model-endpoint.mjs --tool-steps 0 --port 8090 >/dev/null 2>&1 &&
+    kubectl expose pod "$SMOKE_MODEL" -n "$NAMESPACE" --name smoke-model --port 8090 >/dev/null 2>&1 &&
+    kubectl wait --for=condition=Ready --timeout=120s "pod/$SMOKE_MODEL" -n "$NAMESPACE" >/dev/null 2>&1 ||
+    bad 'the scripted model pod for the connection started' 'it did not become ready'
 connection_id="$(node -e "$JS_HEADERS"'
-fetch(process.argv[1], { method: "POST", headers, body: JSON.stringify({ scope: "personal", name: "lane-connection", provider: "anthropic", key: process.argv[2] }) })
+fetch(process.argv[1], { method: "POST", headers, body: JSON.stringify({ scope: "personal", name: "lane-connection", provider: "anthropic", key: process.argv[2], baseUrl: "http://smoke-model:8090" }) })
     .then(async (r) => { const b = await r.json().catch(() => ({})); process.stdout.write(r.status === 201 ? String(b.id ?? "") : ""); })
     .catch(() => {});
 ' "$BASE/api/provider-connections" "$CONNECTION_KEY")"
@@ -3225,7 +3233,7 @@ connection_put="$(http_status PUT "$BASE/api/workspace/executors" \
 [ "$connection_put" = '200' ] && ok 'an executor selecting the connection is stored' ||
     bad 'an executor selecting the connection is stored' "PUT /api/workspace/executors answered $connection_put"
 connection_task="$(node -e "$JS_HEADERS"'
-fetch(process.argv[1], { method: "POST", headers, body: JSON.stringify({ command: "factory-stub-model-env", executor: "connected", repo: process.argv[2] }) })
+fetch(process.argv[1], { method: "POST", headers, body: JSON.stringify({ command: "factory-stub-model-env factory-stub-gateway-call", executor: "connected", repo: process.argv[2] }) })
     .then(async (r) => { const b = await r.json().catch(() => ({})); process.stdout.write(r.status === 201 ? String(b.id ?? "") : ""); })
     .catch(() => {});
 ' "$BASE/api/jobs" "$SMOKE_REPO")"
@@ -3242,8 +3250,18 @@ fetch(process.argv[1], { headers })
     esac
 done
 expect_contains 'the connection task ran to completion' "$connection_result" 'succeeded'
-expect_contains "the connection's key reached the runner pod env" "$connection_result" "model-env key=$CONNECTION_KEY"
-expect_contains 'the default endpoint left the replaced names empty' "$connection_result" 'base= bearer='
+# The pod env holds no model credential: the stub reports each name unset, and the key is nowhere in the result.
+expect_contains 'the runner pod env holds no model credential' "$connection_result" 'model-env key=unset '
+expect_contains 'the call through the gateway succeeded' "$connection_result" 'model-call ok'
+case "$connection_result" in
+*"$CONNECTION_KEY"*) bad 'the connection key stayed out of the task result' 'the key appears in the result' ;;
+*) ok 'the connection key stayed out of the task result' ;;
+esac
+smoke_seen="$(bounded 20 kubectl exec "$SMOKE_MODEL" -n "$NAMESPACE" --request-timeout=15s -- \
+    node -e 'fetch("http://127.0.0.1:8090/requests").then(async (r) => process.stdout.write(JSON.stringify(JSON.parse(await r.text()).authSeen))).catch(() => {})' 2>/dev/null)"
+[ "$smoke_seen" = "[\"$CONNECTION_KEY\"]" ] && ok "the gateway called the model with the connection's key only" ||
+    bad "the gateway called the model with the connection's key only" "authSeen: ${smoke_seen:-unread}"
+kubectl delete pod,service "$SMOKE_MODEL" smoke-model -n "$NAMESPACE" --request-timeout=20s --ignore-not-found --wait=false >/dev/null 2>&1 || true
 connection_jobs="$(kubectl get jobs -n "$NAMESPACE" -o json 2>&1 || true)"
 case "$connection_jobs" in
 *"$CONNECTION_KEY"*) bad 'no Job manifest holds the connection key' 'the key appears in a Job manifest' ;;
@@ -3421,22 +3439,42 @@ gateway_probe() { # gateway_probe -> what the probe pod printed
     kubectl logs gateway-probe -n "$NAMESPACE" 2>&1
     kubectl delete pod gateway-probe -n "$NAMESPACE" --ignore-not-found >/dev/null 2>&1
 }
+# The token is minted by the board's own helper (server/src/db/gateway-token.ts), run in the dashboard pod against its
+# database: the row and the hash are the ones a claim writes. Prints the token; nothing when the mint failed.
+gateway_mint() { # gateway_mint <org> <job> -> the token of the job's current claim
+    kubectl exec -n "$NAMESPACE" "deploy/$RELEASE-factory" -c dashboard --request-timeout=60s -- \
+        env LANE_ORG="$1" LANE_JOB="$2" node --input-type=module -e '
+import postgres from "postgres";
+import { mintGatewayToken } from "./server/dist/db/gateway-token.js";
+const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+try {
+    process.stdout.write(await sql.begin((tx) => mintGatewayToken(tx, process.env.LANE_ORG, process.env.LANE_JOB)));
+} finally {
+    await sql.end();
+}
+' 2>/dev/null
+}
+# The probe path sits under no registered route prefix: the gateway authenticates before it looks a route up, so a valid
+# token gets its own 404 (no such route) whatever the attempt's executor or connection, and an unknown or gone token 401
+# (server/src/gateway/gateway-app.ts).
 GATEWAY_PROBE_JS='
 const base = process.argv[1];
 const status = async (path, token) =>
     (await fetch(base + path, { headers: { "x-factory-gateway-token": token }, signal: AbortSignal.timeout(10000) })).status;
 const unknown = "gwt_" + "A".repeat(43);
-Promise.all([status("/readyz", unknown), status("/anthropic/x", unknown), status("/anthropic/x", process.env.GATEWAY_PROBE_TOKEN)])
+Promise.all([status("/readyz", unknown), status("/lane-no-route/x", unknown), status("/lane-no-route/x", process.env.GATEWAY_PROBE_TOKEN)])
     .then(([ready, refused, live]) => console.log("ready-" + ready + " unknown-" + refused + " live-" + live))
     .catch((e) => { console.log("probe failed: " + e.name); process.exit(1); });'
 if selected_phase smoke; then
     gw_org="$(lane_psql "select id from organization limit 1")"
     gw_job="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
     gw_lease="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
-    gw_token="$(node -e 'const c = require("node:crypto"); const [lease, org, job] = process.argv.slice(1); process.stdout.write("gwt_" + c.createHmac("sha256", lease).update(`gateway:${org}:${job}:1`).digest("base64url"))' "$gw_lease" "$gw_org" "$gw_job")"
-    gw_hash="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "$gw_token")"
-    if lane_psql "insert into job (org_id, id, command, status, root_job_id, lease_token, lease_expires_at, claim_seq) values ('$gw_org', '$gw_job', 'gateway probe', 'running', '$gw_job', '$gw_lease', now() + interval '10 minutes', 1)" >/dev/null &&
-        lane_psql "insert into gateway_token (org_id, job_id, root_job_id, claim_seq, token_hash) values ('$gw_org', '$gw_job', '$gw_job', 1, '$gw_hash')" >/dev/null; then
+    # The attempt's owner is a member of the org: the gateway refuses a token whose thread root has no execution user
+    # who is still a member (server/src/db/attempt-of-gateway-token.ts).
+    gw_user="$(lane_psql "select user_id from org_membership where org_id = '$gw_org' limit 1")" || gw_user=''
+    if [ -n "$gw_org" ] && [ -n "$gw_user" ] &&
+        lane_psql "insert into job (org_id, id, command, status, root_job_id, execution_user_id, lease_token, lease_expires_at, claim_seq) values ('$gw_org', '$gw_job', 'gateway probe', 'running', '$gw_job', '$gw_user', '$gw_lease', now() + interval '10 minutes', 1)" >/dev/null &&
+        gw_token="$(gateway_mint "$gw_org" "$gw_job")" && [ -n "$gw_token" ]; then
         expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (live)" "$(gateway_probe)" 'ready-200 unknown-401 live-404'
         lane_psql "delete from job where org_id = '$gw_org' and id = '$gw_job'" >/dev/null
         expect_contains "the gateway answers a live attempt's token from a runner pod and refuses it once the attempt is gone (gone)" "$(gateway_probe)" 'ready-200 unknown-401 live-401'

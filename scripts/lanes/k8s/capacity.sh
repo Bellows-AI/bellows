@@ -44,6 +44,17 @@ cap_owner_of() { # cap_owner_of <job> -> the worker that held it when $owners wa
     printf '%s\n' "$owners" | sed -n "s/^$1|//p"
 }
 
+cap_owner_wait() { # cap_owner_wait <job> -> the worker that holds it while it runs, once a confirmed read names one (60 s); non-zero when none did
+    local until=$(($(date +%s) + 60)) owner
+    while [ "$(date +%s)" -lt "$until" ]; do
+        # A failed or empty read is inconclusive: the row may not have its owner yet, or the read did not land. Ask again.
+        owner="$(lane_psql "select claimed_by from job where id = '$1' and status = 'running'")" && [ -n "$owner" ] &&
+            case "$owner" in *[!A-Za-z0-9.-]*) ;; *) printf '%s' "$owner"; return 0 ;; esac
+        sleep 1
+    done
+    return 1
+}
+
 cap_hold_samples() { # cap_hold_samples <file> <readable rows wanted> -> success once the sampler has them, within 180 s
     local until=$(($(date +%s) + 180))
     while [ "$(date +%s)" -lt "$until" ]; do
@@ -259,7 +270,7 @@ cap_run() {
     done
     [ -n "$owners_known" ] && ok 'capacity: the owner of every running task is known' ||
         bad 'capacity: the owner of every running task is known' "running owners read: $owners"
-    h1_owner="$(cap_owner_of "$h1")"
+    h1_owner="$(cap_owner_wait "$h1")" || h1_owner=''
     h2_owner="$(cap_owner_of "$h2")"
     h3_owner="$(cap_owner_of "$h3")"
     l1_owner="$(cap_owner_of "$l1")"
