@@ -319,13 +319,6 @@ describe('test-jobs --changed path-to-phase map', () => {
         expect(classify(['server/src/auth/driver-credential-cli.ts']).selected).toEqual([]);
     });
 
-    // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
-    it('runs the full lane for the driver GitHub token ask every task makes', () => {
-        for (const file of ['driver/src/board/github-credential-call.ts', 'driver/src/loop/loop-github.ts']) {
-            expect(classify([file]).selected, file).toBe('full');
-        }
-    });
-
     it('runs the credential canary for a Jira or Linear helper change, since it probes their memory', () => {
         for (const file of ['docker/skills/factory-jira/jira.cjs', 'docker/skills/factory-linear/linear.cjs']) {
             expect(classify([file]).selected, file).toContain('credential-canary');

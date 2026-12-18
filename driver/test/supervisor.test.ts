@@ -35,7 +35,6 @@ import {
     GATE_ASK_FILES,
     GATE_REPORT_FILES,
     GATE_FILES,
-    GATE_TOKEN_PATH,
     REVIEW_FILES,
     GATE_LOST_MS,
     MAILBOX_FILES,
@@ -78,7 +77,6 @@ interface SupervisorModule {
     GATE_FILES: Record<string, string>;
     GATE_ASK_FILES: Record<string, string>;
     GATE_REPORT_FILES: Record<string, string>;
-    GATE_TOKEN_PATH: string;
     gateAnswer: (run: unknown, step: unknown, flight: unknown) => { token?: string; url?: string; none?: string };
     GATE_LOST_MS: number;
     GATE_CANCEL_MS: number;
@@ -212,12 +210,6 @@ interface Driver {
     seen: { method: string; url: string; authorization: string; body: Buffer; closed: boolean }[];
     /** Replaces the default relayed answer; the request has already been recorded in `seen`. */
     relayAnswer: ((response: ServerResponse, entry: Driver['seen'][number]) => void | Promise<void>) | null;
-    /**
-     * The gate steps each `POST /gate-token` named, and how the n-th ask (from 1) is answered: a status and
-     * body, after `delayMs` when set, or `drop`.
-     */
-    gateAsks: string[];
-    gateToken: (n: number) => { status: number; body: unknown; delayMs?: number } | 'drop';
 }
 
 interface Report {
@@ -291,8 +283,6 @@ async function startDriver({
         leaseToken,
         seen: [],
         relayAnswer: null,
-        gateAsks: [],
-        gateToken: (n) => ({ status: 200, body: { token: `ghs_ask_${n}`, expiresAt: null } }),
         stop: false,
         kill: false,
         agentEnded: false,
@@ -337,13 +327,6 @@ async function startDriver({
             }
             if (driver.silentControl) return request.socket.destroy();
             if (driver.closed || request.headers.authorization !== `Bearer ${driver.token}`) return send(401, {});
-            if (request.method === 'POST' && request.url === GATE_TOKEN_PATH) {
-                driver.gateAsks.push((JSON.parse(await readBody(request)) as { step: string }).step);
-                const answer = driver.gateToken(driver.gateAsks.length);
-                if (answer === 'drop') return request.socket.destroy();
-                if (answer.delayMs) await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
-                return send(answer.status, answer.body);
-            }
             if (request.method === 'GET' && request.url === '/control') {
                 const cancel = driver.cancel.length > 0 ? { cancel: driver.cancel } : {};
                 const ended = driver.agentEnded ? { agentEnded: true } : {};
@@ -1918,7 +1901,6 @@ describe('what crosses the mailboxes', () => {
         expect(supervisor.GATE_FILES).toEqual(GATE_FILES);
         expect(supervisor.GATE_ASK_FILES).toEqual(GATE_ASK_FILES);
         expect(supervisor.GATE_REPORT_FILES).toEqual(GATE_REPORT_FILES);
-        expect(supervisor.GATE_TOKEN_PATH).toBe(GATE_TOKEN_PATH);
         expect(supervisor.GATE_LOST_MS).toBe(GATE_LOST_MS);
         expect(supervisor.GATE_CANCEL_MS).toBe(GATE_CANCEL_GRACE_MS);
     });
@@ -3249,14 +3231,13 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
         await supervised.done;
     });
 
-    it('answers a gate ask the gateway pair of its binding and asks the driver nothing', async () => {
+    it('answers a gate ask the gateway pair of its binding', async () => {
         const driver = await startDriver();
         const supervised = run(driver, GATED);
         const gate = askingGate(supervised.box.gate);
         driver.order(gateStep('gate-1', 'gh'));
         await until('the gate answer', () => driver.answers.has('gate-1'));
         expect(gate.answer()).toBe(`gateway ${GATEWAY_PAIR.token} ${GATEWAY_PAIR.url}\n`);
-        expect(driver.gateAsks).toEqual([]);
         expect(driver.answers.get('gate-1')).toMatchObject({ exitCode: 0 });
         expect(driver.answers.get('gate-1')).not.toHaveProperty('tokenAskUnanswered');
         supervised.agentExits(0);
@@ -3323,7 +3304,6 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
         writeFileSync(join(running, 'asks', ASK), 'ask\n');
         await new Promise((resolve) => setTimeout(resolve, 200));
         expect(existsSync(join(running, 'answers', ASK))).toBe(false);
-        expect(driver.gateAsks).toEqual([]);
         await until('the gate answer', () => driver.answers.has('gate-1'));
         supervised.agentExits(0);
         await supervised.done;
@@ -3340,7 +3320,6 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
         writeFileSync(join(requested, 'asks', ASK), 'ask\n');
         await new Promise((resolve) => setTimeout(resolve, 200));
         expect(existsSync(join(requested, 'answers', ASK))).toBe(false);
-        expect(driver.gateAsks).toEqual([]);
         supervised.agentExits(0);
         await supervised.done;
     });
@@ -3362,7 +3341,6 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
             await until('the gate to be taken', () => asks !== '');
             await new Promise((resolve) => setTimeout(resolve, 200));
             expect(gate.answer()).toBeNull();
-            expect(driver.gateAsks).toEqual([]);
             chmodSync(asks, 0o755);
             await until('the gate answer', () => driver.answers.has('gate-1'));
             expect(gate.answer()).toBe(`gateway ${GATEWAY_PAIR.token} ${GATEWAY_PAIR.url}\n`);
@@ -3387,7 +3365,6 @@ describe('the supervisor run: a gate’s GitHub token asks', () => {
             () => asks !== '' && !existsSync(join(asks, 'abc')) && !existsSync(join(asks, 'x y'))
         );
         expect(existsSync(join(asks, '.4242.tmp'))).toBe(true);
-        expect(driver.gateAsks).toEqual([]);
         latch = true;
         await until('the gate answer', () => driver.answers.has('gate-1'));
         supervised.agentExits(0);

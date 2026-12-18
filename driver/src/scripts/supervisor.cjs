@@ -316,8 +316,6 @@ const RELEASED_LINE = 'supervisor: released the agent';
 /** Logged once when the group stops serving the driver's steps: a newer claim reads its absence as "still serving". */
 const SERVED_LINE = 'supervisor: stopped serving the steps';
 const STEP_PATH = '/step';
-/** The driver route a gate's GitHub token ask is relayed to (`GATE_TOKEN_PATH` of supervisor-contract.ts). */
-const GATE_TOKEN_PATH = '/gate-token';
 const REPORT_PATH = '/report';
 
 const DEFAULT_CONTROL_MS = 5000;
@@ -3044,7 +3042,6 @@ module.exports = {
     GATE_FILES,
     GATE_ASK_FILES,
     GATE_REPORT_FILES,
-    GATE_TOKEN_PATH,
     gateAnswer,
     GATE_LOST_MS: DEFAULT_GATE_LOST_MS,
     GATE_CANCEL_MS: DEFAULT_GATE_CANCEL_MS,

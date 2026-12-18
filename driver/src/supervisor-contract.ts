@@ -271,7 +271,7 @@ export interface StepRequest {
     timeoutMs: number;
     /** A `gate` step only: it runs beside the other parallel gates instead of waiting its turn in the gate lane. */
     parallel?: true;
-    /** A `gate` step only: an agent's exec, whose GitHub token ask the driver refuses (`StepBroker.holdsGate`). */
+    /** A `gate` step only: an agent's exec, whose gate ask the supervisor refuses (`none refused`). */
     tokenless?: true;
     /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
     github?: true;
@@ -359,8 +359,6 @@ export function finalReportOf(log: string): FinalReport | null {
 /** The routes a supervisor reaches the driver's control endpoint by, beside `GET /control`. */
 export const STEP_PATH = '/step';
 export const REPORT_PATH = '/report';
-/** `POST /gate-token {step}`: a running gate step's GitHub token ask, relayed by the supervisor. */
-export const GATE_TOKEN_PATH = '/gate-token';
 
 /**
  * How long past its own timeout the driver waits for a step's answer before it counts the answer

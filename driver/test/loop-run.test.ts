@@ -34,7 +34,6 @@ const nothingLaunched = (r: Awaited<ReturnType<typeof attempt>>) => {
     expect(r.board.beats).toBe(0);
     expect(r.runner.synced).toEqual([]);
     expect(r.board.sessions).toEqual([]);
-    expect(r.board.githubAsks).toEqual([]);
 };
 
 describe('the claim refusals, decided before anything launches', () => {
@@ -216,7 +215,6 @@ describe('the checkout sync answer', () => {
         // A refused sync ends the attempt there, so the sync is the only call the board sees.
         const r = await attempt(claimed, { sync: { ok: false, reason: 'boom' } });
 
-        expect(r.board.githubAsks).toEqual([]);
         expect(r.runner.synced).toHaveLength(1);
     });
 });
@@ -548,7 +546,6 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
     it('retries a rejected credential and publishes, asking the board for nothing', async () => {
         const r = await publishing([rejected, landed]);
 
-        expect(r.board.githubAsks).toEqual([]);
         expect(r.runner.published).toHaveLength(2);
         expect(r.verdict).toMatchObject({ status: 'succeeded', publication: { prNumber: 1 } });
         expect(r.sleeps).toEqual([PUBLISH_BACKOFF_MS[0]]);
@@ -582,7 +579,6 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         const r = await publishing([refusal]);
 
         expect(r.runner.published).toHaveLength(1);
-        expect(r.board.githubAsks).toEqual([]);
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish', failureCause: 'denied' });
         expect(r.sleeps).toEqual([]);
     });
@@ -605,7 +601,6 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         const r = await publishing([first, second, third]);
 
         expect(r.runner.published).toHaveLength(3);
-        expect(r.board.githubAsks).toEqual([]);
         expect(r.sleeps).toEqual([...PUBLISH_BACKOFF_MS]);
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish' });
         expect(r.verdict?.output).toContain('HTTP 500');

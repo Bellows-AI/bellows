@@ -40,3 +40,37 @@ describe.each(RUNS)('a $label run holds no model credential', ({ base, session }
         for (const name of MODEL_NAMES) expect(pod).not.toContain(name);
     });
 });
+
+const SECRET = 'claude-credentials';
+const dockerNames = (line: string[]) => line.flatMap((arg, i) => (line[i - 1] === '-e' ? [arg.split('=')[0]] : []));
+const secretNames = (env: { name: string; valueFrom?: { secretKeyRef?: { name: string } } }[] | undefined) =>
+    (env ?? []).filter((entry) => entry.valueFrom?.secretKeyRef?.name === SECRET).map((entry) => entry.name);
+
+describe.each(RUNS)('a $label run still forwards a driver name that is no model name', ({ base, session }) => {
+    const reviewing: BoardJob = { ...gatedOf(base), ...SUPERVISED, reviewerProfiles: ['security'] };
+
+    it('docker: by name, to the agent and the reviewer', () => {
+        const configured = loadDriverConfig({ RUNNER_ENV: 'KEEP_ME' });
+        const agent = dockerNames(dockerArgs(configured, reviewing, session, { envFile: '/tmp/env-file' }));
+        const reviewer = dockerNames(reviewerCreateArgs(configured, reviewing));
+        for (const names of [agent, reviewer]) {
+            expect(names).toContain('KEEP_ME');
+            expect(names.filter((name) => MODEL_NAMES.includes(name as string))).toEqual([]);
+        }
+    });
+
+    it('kubernetes: by Secret reference, to the agent and the reviewer', () => {
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: SECRET,
+            RUNNER_ENV: 'KEEP_ME',
+        });
+        const pod = runnerJobSpec(configured, reviewing, session).spec.template.spec;
+        const agent = secretNames(pod?.containers.find((c) => c.name === 'agent')?.env);
+        const reviewer = secretNames(pod?.initContainers?.find((c) => c.name === 'reviewer')?.env);
+        for (const names of [agent, reviewer]) {
+            expect(names).toContain('KEEP_ME');
+            expect(names.filter((name) => MODEL_NAMES.includes(name))).toEqual([]);
+        }
+    });
+});
