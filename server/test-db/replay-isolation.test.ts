@@ -161,4 +161,84 @@ describe.runIf(enabled)('replay isolation', () => {
         `;
         expect(rows.map((r) => r.job_id)).toEqual([normal]);
     });
+
+    it('organization usage facts drop a replay session and a named read keeps it', async () => {
+        const w = createWorld(sql);
+        const sessions: Record<'normal' | 'replay', { session: string; root: string }> = {
+            normal: { session: w.marker('normal'), root: '' },
+            replay: { session: w.marker('replay'), root: '' },
+        };
+        for (const kind of ['normal', 'replay'] as const) {
+            const root = await w.job({ org: ORG });
+            sessions[kind].root = root;
+            await w.execution({
+                org: ORG,
+                job: root,
+                root,
+                start: '2026-09-01T00:00:00Z',
+                end: '2026-09-01T01:00:00Z',
+                sessions: [{ id: sessions[kind].session }],
+            });
+            await w.point({
+                org: ORG,
+                session: sessions[kind].session,
+                field: 'tokens_input',
+                value: 100,
+                time: '2026-09-01T00:30:00Z',
+                temporality: 'delta',
+            });
+        }
+        await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${sessions.replay.root}`;
+        const read = (taskIds?: string[]) =>
+            sql.begin('isolation level repeatable read, read only', (tx) =>
+                readUsageFacts(tx, ORG, taskIds ? { taskIds } : {})
+            );
+        const whole = (await read()).board.map((e) => e.sessionId);
+        expect(whole).toContain(sessions.normal.session);
+        expect(whole).not.toContain(sessions.replay.session);
+        const named = (await read([sessions.replay.root])).board.map((e) => e.sessionId);
+        expect(named).toContain(sessions.replay.session);
+    });
+
+    it('the run rows behind the statistics hold no replay', async () => {
+        const normal = await crafted({}, false);
+        const replay = await crafted({}, true);
+        const { runs } = await createPostgresTelemetryClient({ sql, orgId: ORG }).fetchRollups();
+        expect(runs.map((r) => r.rootJobId)).toContain(normal);
+        expect(runs.map((r) => r.rootJobId)).not.toContain(replay);
+    });
+
+    it('reconciliation drops replay sessions on both sides', async () => {
+        const w = createWorld(sql);
+        const snapshot = () =>
+            sql.begin('isolation level repeatable read, read only', (tx) =>
+                readGlobalReconciliation(tx, new Date('2026-09-20T00:00:00Z'))
+            );
+        const before = await snapshot();
+        for (const [label, tokens, replay] of [['normal', 100, false], ['replay', 700, true]] as const) {
+            const session = w.marker(label);
+            const root = await w.job({ org: ORG });
+            await w.execution({
+                org: ORG,
+                job: root,
+                root,
+                start: '2026-09-01T00:00:00Z',
+                end: '2026-09-01T01:00:00Z',
+                sessions: [{ id: session }],
+            });
+            await w.point({
+                org: ORG,
+                session,
+                field: 'tokens_input',
+                value: tokens,
+                time: '2026-09-01T00:30:00Z',
+                startTime: '2026-09-01T00:00:00Z',
+                temporality: 'delta',
+            });
+            if (replay) await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${root}`;
+        }
+        const after = await snapshot();
+        expect((after.total.input ?? 0) - (before.total.input ?? 0)).toBe(100);
+        expect(after.unowned.input ?? 0).toBe(before.unowned.input ?? 0);
+    });
 });
