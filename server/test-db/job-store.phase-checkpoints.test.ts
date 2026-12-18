@@ -4,14 +4,16 @@ import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
 import { testOrg } from './fixtures-accounts.js';
-import { expireLease } from './fixtures-jobs.js';
+import { craftJob, expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { phaseCheckpointMethods } from '../src/db/jobs/job-store-phase-checkpoints.js';
+import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 
-const jobStoreOf = (deps: CreateJobStoreDeps) => jobSlices(deps, claimMethods, phaseCheckpointMethods, titleMethods);
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, phaseCheckpointMethods, startRevisionMethods, titleMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -212,5 +214,66 @@ describe.skipIf(!enabled)('phase checkpoints', () => {
             result: {},
         });
         expect(await other.readPhaseCheckpoints(c.id, c.leaseToken, c.claimSeq)).toEqual({ result: 'missing' });
+    });
+});
+
+/** A thread root records the commit its first starting claim began from, once; no other row does. */
+const HEAD = 'a1'.repeat(20);
+const BASE = 'b2'.repeat(20);
+/** A running row under a live lease, written straight to the table: the suite pins one slice, not the claim path. */
+async function running(root?: string): Promise<{ id: string; leaseToken: string }> {
+    const id = await craftJob(
+        { sql, org: ORG, author: '' },
+        { status: 'running', lease: 'live', author: null, ...(root ? { root } : {}) }
+    );
+    const leaseToken = randomUUID();
+    await sql`update job set lease_token = ${leaseToken}, claimed_by = ${WORKER} where id = ${id}`;
+    return { id, leaseToken };
+}
+
+const revisionsOf = async (id: string) => {
+    const [row] = await sql<{ start_revision: string | null; base_revision: string | null }[]>`
+        select start_revision, base_revision from job where id = ${id}
+    `;
+    return row!;
+};
+
+describe.skipIf(!enabled)('the start commit on the root row', () => {
+    it('records the start commit and base on the root under its lease', async () => {
+        const root = await running();
+        expect(await store.recordStartRevision(root.id, root.leaseToken, { head: HEAD, base: BASE })).toEqual({
+            result: 'ok',
+        });
+        expect(await revisionsOf(root.id)).toEqual({ start_revision: HEAD, base_revision: BASE });
+    });
+
+    it('keeps the first recording: a second write changes nothing', async () => {
+        const root = await running();
+        await store.recordStartRevision(root.id, root.leaseToken, { head: HEAD, base: BASE });
+        expect(await store.recordStartRevision(root.id, root.leaseToken, { head: BASE, base: HEAD })).toEqual({
+            result: 'kept',
+        });
+        expect(await revisionsOf(root.id)).toEqual({ start_revision: HEAD, base_revision: BASE });
+    });
+
+    it('leaves a follow-up row untouched', async () => {
+        // A claimed row whose thread root is another row: the non-root shape a follow-up turn has.
+        const { id: rootId } = await running();
+        const followUp = await running(rootId);
+        expect(await store.recordStartRevision(followUp.id, followUp.leaseToken, { head: HEAD, base: BASE })).toEqual({
+            result: 'kept',
+        });
+        expect(await revisionsOf(followUp.id)).toEqual({ start_revision: null, base_revision: null });
+    });
+
+    it('refuses a wrong lease and an unknown job, writing nothing', async () => {
+        const root = await running();
+        expect(await store.recordStartRevision(root.id, randomUUID(), { head: HEAD, base: BASE })).toEqual({
+            result: 'lost',
+        });
+        expect(await revisionsOf(root.id)).toEqual({ start_revision: null, base_revision: null });
+        expect(await store.recordStartRevision(randomUUID(), randomUUID(), { head: HEAD, base: BASE })).toEqual({
+            result: 'missing',
+        });
     });
 });

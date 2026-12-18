@@ -99,6 +99,8 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** Every start commit the loop wrote, in write order. */
+    startRevisionsWritten: { id: string; leaseToken: string; head: string; base: string }[];
     /** Every gate-run row the loop wrote, in write order. */
     gateRunsWritten: GateRunWrite[];
     /** The run claim sequence of every gate-run read the loop made. */
@@ -189,6 +191,8 @@ export function stubBoard(
         phaseCheckpoints?: PhaseCheckpoint[] | null | ((signal?: AbortSignal) => Promise<PhaseCheckpoint[] | null>);
         /** The board's answer to a phase checkpoint write; `throw` models a board that throws. */
         phaseCheckpointWrite?: 'ok' | 'lost' | 'rejected' | 'throw';
+        /** The board's answer to a start-commit write; `ok` when absent. */
+        startRevisionWrite?: 'ok' | 'lost' | 'rejected';
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
         /** The board's answer to a gate-run write. */
@@ -224,6 +228,7 @@ export function stubBoard(
         staged: [],
         phaseCheckpointsWritten: [],
         phaseCheckpointReads: [],
+        startRevisionsWritten: [],
         gateRunsWritten: [],
         gateRunReads: [],
         finishPassesWritten: [],
@@ -367,6 +372,10 @@ export function stubBoard(
             board.phaseCheckpointReads.push({ id: claimed.id, leaseToken: claimed.leaseToken, runClaimSeq });
             const answer = options.phaseCheckpoints ?? null;
             return typeof answer === 'function' ? answer(signal) : answer;
+        },
+        async startRevision(claimed, revisions) {
+            board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
+            return options.startRevisionWrite ?? 'ok';
         },
         async gateRun(claimed, write) {
             board.gateRunsWritten.push(structuredClone(write));

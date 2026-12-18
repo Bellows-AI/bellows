@@ -409,6 +409,9 @@
 │       ├── /stop (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /start-revision (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /skills/:versionId/content (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

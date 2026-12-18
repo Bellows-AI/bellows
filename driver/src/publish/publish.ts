@@ -215,6 +215,12 @@ export interface SyncResult {
      * post-gate probe's to tell a round that changed nothing. Absent or null is unknown.
      */
     fingerprint?: string | null;
+    /**
+     * STARTING claims, clean sync only: the commit the tree stands on after the sync (`head`) and the remote
+     * base's (`base`), both or neither (scripts/task-checkout.cjs).
+     */
+    head?: string;
+    base?: string;
 }
 
 /**

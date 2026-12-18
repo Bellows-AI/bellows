@@ -133,6 +133,11 @@ async function syncCheckoutStep(ctx: AttemptCtx): Promise<SetupConclusion | null
     if (synced.ok) {
         ctx.fenced = true;
         ctx.treeBefore = synced.fingerprint ?? null;
+        // The first starting claim's sync names the commit the task starts from; the board keeps the first answer
+        // only, and a refused write never stops the run.
+        if (typeof synced.head === 'string' && typeof synced.base === 'string') {
+            await rt.board.startRevision(job, { head: synced.head, base: synced.base }, state.signal);
+        }
         handOverConflict(job, synced);
         return null;
     }

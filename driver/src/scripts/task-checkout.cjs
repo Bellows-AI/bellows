@@ -3,7 +3,7 @@
 // clone on the task volume, no shared base clone and no linked worktree — reflect the remote
 // default, so every run starts from the code, and the declared gates, that main actually has. One
 // execFileSync per git call: no value can become a command. One JSON verdict on stdout:
-// {ok:true,reason:null,fingerprint} or {ok:false,reason}.
+// {ok:true,reason:null,fingerprint} or {ok:false,reason}; a clean STARTING sync adds head (HEAD sha) and base (origin/<base> sha).
 //
 // Environment (set by the driver; paths, a URL, a branch name, and — when the claim carries a token —
 // the credential-helper CODE; never a credential value):
@@ -214,6 +214,26 @@ const ensureIdentity = () => {
     inw('config', '--local', 'user.name', 'Bellows');
     inw('config', '--local', 'user.email', 'bellows@users.noreply.invalid');
 };
+/** @param {string} rev */
+const commitOf = (rev) => {
+    try {
+        return inw('rev-parse', '--verify', '--quiet', rev + '^{commit}');
+    } catch {
+        return '';
+    }
+};
+/**
+ * STARTING claims only, and only when the sync left no conflict: the commit the tree stands on (`head`) and the
+ * remote base's (`base`). Both or neither. A restore, a review and a conflict handover report neither, and an
+ * unreadable ref reports neither instead of a wrong sha.
+ * @param {string[] | undefined} conflicts
+ */
+const startFacts = (conflicts) => {
+    if (review || restore || (conflicts && conflicts.length) || rebaseInProgress()) return {};
+    const head = commitOf('HEAD');
+    const base = resolvedBase ? commitOf('refs/remotes/origin/' + resolvedBase) : '';
+    return head && base ? { head, base } : {};
+};
 /** @param {string[]} [conflicts] */
 const synced = (conflicts) =>
     console.log(
@@ -221,6 +241,7 @@ const synced = (conflicts) =>
             ok: true,
             reason: null,
             fingerprint: fingerprintOf(wt),
+            ...startFacts(conflicts),
             ...(conflicts && conflicts.length ? { conflicts } : {}),
         })
     );
@@ -590,10 +611,12 @@ const rebaseExisting = (base, hasBase) => {
     synced();
 };
 
+let resolvedBase = '';
 /** The base the tree starts from: the claim's named branch, else the remote default; a named base the remote lacks is refused. */
 const resolveBase = () => {
     const base = baseBranch || defaultBranch();
     const hasBase = hasRemoteRef(base);
+    resolvedBase = hasBase ? base : '';
     if (baseBranch && !hasBase) {
         refuse(
             'the base branch origin/' +

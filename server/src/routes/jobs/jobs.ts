@@ -47,6 +47,7 @@ import { handleReviewRead, handleReviewRequest } from './job-handlers-reviews.js
 import { gateRunRoutes } from './job-handlers-gate-runs.js';
 import { prOperationRoutes } from './job-handlers-pr-operations.js';
 import { phaseCheckpointRoutes } from './job-handlers-phase-checkpoints.js';
+import { startRevisionRoute } from './job-handlers-start-revision.js';
 import { registerRestoreRoutes } from './job-handlers-restore.js';
 import { BODY_LIMIT, CONCLUSION_BODY_LIMIT, CONTROL_BODY_LIMIT, QUESTION_BODY_LIMIT } from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
@@ -178,6 +179,7 @@ export const jobRoutes =
             handleConclusion(orgs, request, reply)
         );
         phaseCheckpointRoutes(app, orgs);
+        startRevisionRoute(app, orgs);
         gateRunRoutes(app, orgs);
         prOperationRoutes(app, orgs);
         // The agent's questions (050): the driver's reports are worker
