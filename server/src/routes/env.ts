@@ -9,6 +9,7 @@ import {
     ERROR_CODES,
     forbiddenCredentialIn,
     isCredentialRedirectMessage,
+    isModelEnvName,
     isReservedEnvName,
     MAX_ENV_VARS_PER_SCOPE,
     redirectsPlatformCredential,
@@ -87,6 +88,9 @@ function parseVarEntry(entry: unknown): EnvVarEntry | string {
     }
     if (isReservedEnvName(item.name)) {
         return `"${item.name}" is reserved by the runner`;
+    }
+    if (isModelEnvName(item.name)) {
+        return `"${item.name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
     }
     if (item.value !== null && (item.value.length > ENV_VALUE_LIMIT || /[\r\n]/.test(item.value))) {
         return `value for "${item.name}" exceeds the limit or contains a newline`;
@@ -443,7 +447,7 @@ export function varsCode(reason: string): string {
     if (reason.startsWith('secret value for')) return ERROR_CODES.BAD_ENV_VALUE;
     if (reason.includes('exceeds 255 characters')) return ERROR_CODES.BAD_ENV_NAME;
     if (reason.endsWith('is not a legal environment variable name')) return ERROR_CODES.BAD_ENV_NAME;
-    if (reason.endsWith('is reserved by the runner')) return ERROR_CODES.RESERVED_ENV_NAME;
+    if (reason.includes('is reserved by the runner')) return ERROR_CODES.RESERVED_ENV_NAME;
     if (reason === CLOUD_CREDENTIAL_MESSAGE) return ERROR_CODES.CLOUD_CREDENTIAL_REFUSED;
     if (isCredentialRedirectMessage(reason)) return ERROR_CODES.CREDENTIAL_REDIRECT_REFUSED;
     if (reason.includes('only a secret may be left blank')) return ERROR_CODES.BAD_VALUE;

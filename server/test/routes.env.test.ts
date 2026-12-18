@@ -197,6 +197,16 @@ describe('env var validation', () => {
         ['a bad name', { vars: [{ name: 'not a name', value: '1', isSecret: false }] }, 'BAD_ENV_NAME'],
         ['a reserved name', { vars: [{ name: 'WORKDIR', value: '/etc', isSecret: false }] }, 'RESERVED_ENV_NAME'],
         [
+            'a model credential name',
+            { vars: [{ name: 'ANTHROPIC_API_KEY', value: 'k', isSecret: true }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
+            'a model endpoint name',
+            { vars: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://proxy.example', isSecret: false }] },
+            'RESERVED_ENV_NAME',
+        ],
+        [
             'the gate credential the driver mints per run',
             { vars: [{ name: 'BELLOWS_GATE_TOKEN', value: 'spoof', isSecret: true }] },
             'RESERVED_ENV_NAME',
@@ -480,6 +490,43 @@ describe('PUT and DELETE /api/env/{scope}/vars/:name', () => {
             KEEP_SECRET: 'kept-secret',
         });
         expect(envVars.rows().find((r) => r.name === 'FOO')?.isSecret).toBe(true);
+    });
+
+    it('refuses a model credential written by name', async () => {
+        const { app, memberCookie, envVars } = await boot();
+        const response = await putOne(app, memberCookie, '/api/env/workspace/vars/OPENAI_API_KEY', {
+            value: 'k',
+            secret: true,
+        });
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe('RESERVED_ENV_NAME');
+        expect(envVars.rows()).toEqual([]);
+    });
+
+    it('drops a legacy model credential row on a whole-list save that omits it', async () => {
+        const { app, member, memberCookie, envVars } = await boot();
+        const legacy = { name: 'ANTHROPIC_API_KEY', value: 'old', isSecret: true };
+        const own = { name: 'MY_OWN', value: '1', isSecret: false };
+        await envVars.replaceWorkspace(member.user.id, [legacy]);
+
+        const kept = await app.inject({
+            method: 'PUT',
+            url: '/api/env/workspace',
+            headers: { cookie: memberCookie },
+            payload: { vars: [own] },
+        });
+        expect(kept.statusCode).toBe(HTTP_OK);
+        expect(envVars.rows().map((r) => r.name)).toEqual(['MY_OWN']);
+
+        await envVars.replaceWorkspace(member.user.id, [legacy]);
+        const refused = await app.inject({
+            method: 'PUT',
+            url: '/api/env/workspace',
+            headers: { cookie: memberCookie },
+            payload: { vars: [legacy, own] },
+        });
+        expect(refused.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(refused.json().code).toBe('RESERVED_ENV_NAME');
     });
 
     it('DELETE removes one name and keeps the rest', async () => {

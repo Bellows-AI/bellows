@@ -1,6 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -953,5 +962,20 @@ describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
         const { run } = sleepRun('factory-stub-sleep-');
         expect(run.status).toBe(1);
         expect(run.stdout).not.toContain('slept in');
+    });
+});
+
+describe('lane scripts and model credentials', () => {
+    it('never PUT a model credential or endpoint name to /api/env/', () => {
+        const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'];
+        const lanes = join(ROOT, 'scripts/lanes');
+        const files = (readdirSync(lanes, { recursive: true }) as string[]).filter((f) => f.endsWith('.sh'));
+        expect(files.length).toBeGreaterThan(0);
+        const offenders = files.filter((f) =>
+            readFileSync(join(lanes, f), 'utf8')
+                .split('\n')
+                .some((line) => line.includes('/api/env/') && names.some((name) => line.includes(name)))
+        );
+        expect(offenders).toEqual([]);
     });
 });
