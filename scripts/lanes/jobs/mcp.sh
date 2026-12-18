@@ -37,6 +37,7 @@ mcp_seeded="$(compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_S
     echo "test-jobs: could not select $SMOKE_REPO for the mcp organization: $mcp_seeded"
     exit 1
 }
+give_org_installation "$MCP_ORG" || exit 1
 
 MCP_TOKEN="drv_$(openssl rand -hex 32)" # the drivers' credential; their board records only its SHA-256
 MCP_IDP="http://127.0.0.1:$MCP_IDP_PORT"

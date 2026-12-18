@@ -8,8 +8,9 @@ begin_phase claude-gateway
 # adds the key stored on the executor's connection. The scripted endpoint reports every credential it saw, so the first
 # case proves the upstream saw the stored key and nothing else; the second stops the gateway process while the first
 # streamed answer is held and starts it again, and proves Claude Code retried — the attempt did not fail and no new
-# claim sequence was taken. The gateway runs on the host, so the stored connection keeps `host.docker.internal`, which
-# the host must resolve (Docker Desktop does).
+# claim sequence was taken. The gateway runs on the host, so the stored connection dials the scripted model at
+# $LANE_HOST, an address the host reaches on Docker Desktop and on a native Linux daemon alike; macOS cannot resolve
+# `host.docker.internal`, which only containers can.
 
 echo
 echo '# claude through the gateway (board + gateway + driver + real claude-executor, scripted model)'
@@ -30,17 +31,14 @@ cg_start_model() { # cg_start_model <label> [fake-model-endpoint flags...] -> se
         sleep 0.25
     done
     cg_fake_port="$(cat "$work/fake-cg-$label.port")"
-    lane_store_executors org "http://host.docker.internal:$cg_fake_port" >/dev/null
+    lane_store_executors org "http://$LANE_HOST:$cg_fake_port" >/dev/null
 }
 
 cg_requests() { # cg_requests -> the scripted model's GET /requests answer
     curl -s --max-time 5 "http://127.0.0.1:$cg_fake_port/requests"
 }
 
-if ! node -e "require('dns').lookup('host.docker.internal', (e) => process.exit(e ? 1 : 0))"; then
-    bad 'claude-gateway: the host resolves host.docker.internal' \
-        'claude-gateway: host.docker.internal does not resolve on this host; add "127.0.0.1 host.docker.internal" to /etc/hosts'
-elif ! docker image inspect claude-executor >/dev/null 2>&1; then
+if ! docker image inspect claude-executor >/dev/null 2>&1; then
     bad 'claude: a task reaches the scripted model through the gateway with the stored key only' \
         'the claude-executor image is missing — run make runners'
 else

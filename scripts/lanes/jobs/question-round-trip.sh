@@ -41,7 +41,7 @@ start_ask_endpoint() { # start_ask_endpoint <name> -> sets ask_pid and ask_port
 }
 
 point_runners_at() { # point_runners_at <port>: the org executors select a connection aimed at the scripted model
-    lane_store_executors org "http://host.docker.internal:$1" opencode >/dev/null
+    lane_store_executors org "http://$LANE_HOST:$1" opencode >/dev/null
 }
 
 ask_roundtrip_lane() {
@@ -304,7 +304,7 @@ task_title_lane() { # task_title_lane <claude|opencode>
     if [ "$cli" = opencode ]; then
         # OPENCODE_CONFIG_CONTENT is reserved at /api/env; the claim synthesizes it from the executor row's
         # config (job-store-claim-executor.ts), so the scripted endpoint rides the row.
-        lane_store_executors org "http://host.docker.internal:$fake_port/v1" opencode "$(lane_opencode_config "http://host.docker.internal:$fake_port/v1")" >/dev/null
+        lane_store_executors org "http://$LANE_HOST:$fake_port/v1" opencode "$(lane_opencode_config "http://$LANE_HOST:$fake_port/v1")" >/dev/null
     else
         point_runners_at "$fake_port"
     fi
