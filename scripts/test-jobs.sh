@@ -145,6 +145,8 @@ MCP_IDP_PORT=$((PORT + 5))
 AGENT_PORT=$((PORT + 7))
 # The credential gateway process every phase's runners may reach (docs/gateway-model.md).
 GATEWAY_PORT=$((PORT + 8))
+# The Jira/Linear stand-in the question-round-trip phase's gateway case talks to (scripts/fake-tracker-endpoint.mjs).
+TRACKER_PORT=$((PORT + 9))
 # The smoke origin's loopback port (PLAN_BASE). Fixed, not ephemeral: native Linux docker re-allocates an ephemeral
 # published port on every network connect or disconnect, which the compose-driver phase does to the origin.
 ORIGIN_PORT=$((PORT + 6))
@@ -276,6 +278,8 @@ if needs_board; then
     # reachable from its containers, not from the LAN.
     LANE_BOARD_BIND=(HOST="$LANE_HOST")
     [ "$LANE_HOST" = 127.0.0.1 ] || LANE_BOARD_BIND+=(AUTH_ALLOW_PUBLIC_BIND=1)
+    # Extra environment for the next board a phase boots (the tracker case sets the provider settings; empty otherwise).
+    LANE_BOARD_ENV=()
     echo "test-jobs: boards and host drivers bind $LANE_HOST"
 fi
 # Generated after the preflight: a refused run (missing tool, image or unsafe database) pays for no keys and leaves no file.
@@ -1078,7 +1082,7 @@ docker build -q -t "$IMAGE_BASE" -f "$work/stub-runner.Dockerfile" "$work" >/dev
 # (REPO_CLONE_BASE; server/src/workspace/local-origin-plan.ts).
 
 start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until it is migrated
-    env "${SECRET_STORE_ENV[@]}" AUTH_MODE=none DATABASE_URL="$DATABASE_URL" PORT="$PORT" "${LANE_BOARD_BIND[@]}" \
+    env "${SECRET_STORE_ENV[@]}" AUTH_MODE=none DATABASE_URL="$DATABASE_URL" PORT="$PORT" "${LANE_BOARD_BIND[@]}" ${LANE_BOARD_ENV[@]+"${LANE_BOARD_ENV[@]}"} \
         REPO_CLONE_BASE="$PLAN_BASE" \
         node server/dist/offline.js >>"$work/server.log" 2>&1 &
     server_pid=$!
