@@ -20,11 +20,17 @@ function strippedConfig(text: string): string {
 }
 
 /**
- * A Claude Code agent claim that carries a gateway token reaches the driver with no model credential or endpoint: the
- * gateway resolves them per request (`server/src/gateway/routes/anthropic.ts`). Any other claim is returned as it is.
+ * A Claude Code agent claim, or one with no executor type (it runs the default Claude image), that carries a gateway
+ * token reaches the driver with no model credential or endpoint: the gateway resolves them per request
+ * (`server/src/gateway/routes/anthropic.ts`). Any other claim is returned as it is.
  */
 export function withoutModelRoute(claim: Claim): Claim {
-    if (claim.executorType !== CLAUDE_CODE || !claim.gatewayToken || claim.env === undefined) return claim;
+    if (
+        (claim.executorType !== null && claim.executorType !== CLAUDE_CODE) ||
+        !claim.gatewayToken ||
+        claim.env === undefined
+    )
+        return claim;
     const env = Object.fromEntries(
         Object.entries(claim.env)
             .filter(([name]) => !routed.has(name))
