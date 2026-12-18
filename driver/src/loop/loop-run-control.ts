@@ -8,7 +8,6 @@ import { clearPendingQuestions } from './loop-attempt.js';
 import type { JobState } from './loop-attempt.js';
 import { attachConnection } from './loop-connection.js';
 import { attachCheckpoint, attachTranscriptExport } from './loop-export.js';
-import { createGateTokenRelay } from './loop-github.js';
 import { createPublishRelay } from './loop-publish.js';
 import { createQuestionRelay } from './loop-questions.js';
 import { createReviewRelay } from './loop-review.js';
@@ -42,7 +41,6 @@ export async function openRunControl(rt: LoopRuntime, job: BoardJob, state: JobS
             createReviewRelay(rt, job, state)
         );
         attachConnection({ rt, job, state }, token);
-        gates.server.attachGateToken(token, createGateTokenRelay(rt, job, state));
         // The agent's `GET /tools`, from this holder's own claim: a takeover's attempt rebuilds it here.
         gates.server.attachTools(token, toolManifest(job));
         // A job with no environment answers its agent's `POST /tools/call` and `POST /gate/finish` "no gates"; one with an

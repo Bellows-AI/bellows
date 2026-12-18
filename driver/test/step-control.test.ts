@@ -1,8 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ControlChannel, createControlChannel } from '../src/control-channel.js';
 import { createGateServer } from '../src/gates/gates.js';
 import { createStepBroker, StepChannelClosed, StepTimedOut } from '../src/step-control.js';
 import {
@@ -42,6 +46,7 @@ const REPORT: SupervisorReport = {
     serving: true,
 };
 const never = new AbortController().signal;
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('the step broker', () => {
     it('hands a submitted step to the supervisor’s poll and answers the submitter with its result', async () => {
@@ -637,57 +642,67 @@ describe('the step broker observer (issue #831)', () => {
     });
 });
 
-describe('the step broker holdsGate', () => {
-    const gate = (id: string) => step(id, { kind: 'gate' });
+describe('the retired gate token route', () => {
+    const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
-    it('is true only for a pulled, unsettled gate step', async () => {
-        const broker = createStepBroker();
-        broker.open('t');
-        expect(broker.holdsGate('unknown', 'g1')).toBe(false);
-        const answered = broker.submit('t', gate('g1'));
-        expect(broker.holdsGate('t', 'g1')).toBe(false);
-        expect(await broker.next('t', 0, never)).toMatchObject({ id: 'g1' });
-        expect(broker.holdsGate('t', 'g1')).toBe(true);
-        expect(broker.holdsGate('t', 'other')).toBe(false);
-        broker.settle('t', 'g1', 'i-1', result());
-        await answered;
-        expect(broker.holdsGate('t', 'g1')).toBe(false);
+    it('has no gate token route, relay slot or holdsGate', () => {
+        expect(existsSync(join(ROOT, 'driver/src/gate-token-control.ts')), 'gate-token').toBe(false);
+        expect(existsSync(join(ROOT, 'driver/src/loop/loop-github.ts')), 'gate-token').toBe(false);
+        for (const path of [
+            'driver/src/control-channel.ts',
+            'driver/src/step-control.ts',
+            'driver/src/supervisor-contract.ts',
+            'driver/src/scripts/supervisor.cjs',
+        ]) {
+            const text = read(path);
+            for (const name of ['GATE_TOKEN_PATH', 'attachGateToken', 'GateTokenRelay', 'GateTokenSlot', 'holdsGate']) {
+                expect(text.includes(name), 'gate-token').toBe(false);
+            }
+        }
+        for (const path of ['docs/connections.md', 'docs/security.md']) {
+            const text = read(path);
+            for (const name of ['gate-token-control.ts', 'loop-github.ts', 'gate-token-control.test.ts']) {
+                expect(text.includes(name), 'gate-token').toBe(false);
+            }
+        }
     });
 
-    it('is false for a pulled step of another kind', async () => {
-        const broker = createStepBroker();
-        broker.open('t');
-        void broker.submit('t', step('p1'));
-        await broker.next('t', 0, never);
-        expect(broker.holdsGate('t', 'p1')).toBe(false);
-    });
+    describe('on the control channel', () => {
+        let server: Server;
+        let channel: ControlChannel;
+        let base: string;
+        let handled: boolean | null;
 
-    it('is false after a queued step is cancelled and after the group is released', async () => {
-        const broker = createStepBroker();
-        broker.open('t');
-        const queued = broker.submit('t', gate('g1'));
-        queued.catch(() => undefined);
-        broker.cancel('t', 'g1');
-        expect(broker.holdsGate('t', 'g1')).toBe(false);
-        const pulled = broker.submit('t', gate('g2'));
-        pulled.catch(() => undefined);
-        await broker.next('t', 0, never);
-        expect(broker.holdsGate('t', 'g2')).toBe(true);
-        broker.release('t');
-        expect(broker.holdsGate('t', 'g2')).toBe(false);
-    });
+        beforeEach(async () => {
+            handled = null;
+            channel = createControlChannel();
+            server = createServer((request, reply) => {
+                const auth = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
+                void channel
+                    .serve(request, reply, auth)
+                    .then((answered) => {
+                        handled = answered;
+                        if (!answered) reply.writeHead(404).end();
+                    })
+                    .catch(() => reply.destroy());
+            });
+            await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+            base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        });
 
-    // An agent's exec gets no GitHub token, so the driver's `/gate-token` refuses its ask.
-    it('a tokenless gate step never holds a token ask', async () => {
-        const broker = createStepBroker();
-        broker.open('t');
-        const exec = broker.submit('t', step('x1', { kind: 'gate', tokenless: true }));
-        exec.catch(() => undefined);
-        await broker.next('t', 0, never);
-        expect(broker.holdsGate('t', 'x1')).toBe(false);
-        const plain = broker.submit('t', gate('g1'));
-        plain.catch(() => undefined);
-        await broker.next('t', 0, never);
-        expect(broker.holdsGate('t', 'g1')).toBe(true);
+        afterEach(async () => {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        });
+
+        it('answers POST /gate-token as an unknown path', async () => {
+            channel.open('tok');
+            const answer = await fetch(`${base}/gate-token`, {
+                method: 'POST',
+                headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+                body: JSON.stringify({ step: 'gate-1' }),
+            });
+            expect(answer.status).toBe(404);
+            expect(handled).toBe(false);
+        });
     });
 });
