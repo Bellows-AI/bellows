@@ -416,6 +416,27 @@ describe('a step and a gate reach git through the gateway', () => {
         expect(answer.stdout.split('\n')).toEqual(['the step', 'https://github.com/', '3', '']);
     });
 
+    it('redacts the gateway token and its Basic form from a non-lane step result and its ledger', async () => {
+        const driver = await startDriver();
+        const gate = startGate(driver, GATEWAY_ENV);
+        driver.queue.push({
+            id: 'step-1',
+            invocation: 'i-1',
+            kind: 'publish',
+            argv: ['sh', '-c', `printf '%s\\n' "$GIT_CONFIG_VALUE_1"; echo "token=${GATEWAY_TOKEN}"`],
+            cwd: tmpdir(),
+            env: {},
+            timeoutMs: 20_000,
+        });
+        const answer = await gate.answerOf('step-1');
+        expect(answer.stdout).toContain('Authorization: Basic [redacted]');
+        expect(answer.stdout).toContain('token=[redacted]');
+        expect(answer.stdout).not.toContain(GATEWAY_TOKEN);
+        expect(answer.stdout).not.toContain(BASIC);
+        expect(gate.ledger()).not.toContain(BASIC);
+        expect(gate.ledger()).not.toContain(GATEWAY_TOKEN);
+    });
+
     it('adds no gateway settings without a pair or to a tokenless exec', async () => {
         const driver = await startDriver();
         const bare = startGate(driver, { SUPERVISOR_GATEWAY_TOKEN: '', SUPERVISOR_GATEWAY_URL: '' });
