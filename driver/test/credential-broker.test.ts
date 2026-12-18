@@ -55,7 +55,6 @@ const broker = require_(BROKER) as {
     connectionCredential: (id: string, deps: Deps) => Promise<Result>;
     erase: (deps: Deps, key: string) => void;
     exitCodeOf: (result: Result) => number;
-    GITHUB_KEY: string;
     connectionKey: (id: string) => string;
     CACHE_DIR: string;
     RENEW_SKEW_MS: number;
@@ -76,6 +75,8 @@ const START = Date.parse('2026-10-29T12:00:00.000Z');
 const JOB = '11111111-1111-4111-8111-111111111111';
 const LEASE = '22222222-2222-4222-8222-222222222222';
 const CONNECTION = '33333333-3333-4333-8333-333333333333';
+const OTHER_CONNECTION = '55555555-5555-4555-8555-555555555555';
+const CONN_KEY = broker.connectionKey(CONNECTION);
 const PAIR_ENV = { FACTORY_STATS_URL: 'http://board.test/', RUNNER_JOB_ID: JOB, RUNNER_LEASE_TOKEN: LEASE };
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
@@ -169,20 +170,23 @@ const entries = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
 describe('the cache: per attempt and per key, memory-backed files', () => {
     it('writes one 0600 entry per key in a 0700 directory, and serves each only to its own key', async () => {
         const r = rig((call) =>
-            call.url.endsWith('/credentials/github') ? minted('ghs_github_secret') : connectionAnswer('jira_secret')
+            call.url.endsWith(`/${CONNECTION}`) ? connectionAnswer('jira_secret') : connectionAnswer('linear_secret')
         );
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: true, token: 'ghs_github_secret' });
         expect(await broker.connectionCredential(CONNECTION, r.deps)).toMatchObject({ ok: true, token: 'jira_secret' });
+        expect(await broker.connectionCredential(OTHER_CONNECTION, r.deps)).toMatchObject({
+            ok: true,
+            token: 'linear_secret',
+        });
         expect(statSync(r.deps.dir).mode & PERMISSION_BITS).toBe(DIR_MODE);
         const files = entries(r.deps.dir);
         expect(files).toHaveLength(2);
         for (const file of files) expect(statSync(join(r.deps.dir, file)).mode & PERMISSION_BITS).toBe(FILE_MODE);
         // Both are now cached: neither key is served from the other's entry, and neither asks again.
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_github_secret' });
         expect(await broker.connectionCredential(CONNECTION, r.deps)).toMatchObject({ token: 'jira_secret' });
+        expect(await broker.connectionCredential(OTHER_CONNECTION, r.deps)).toMatchObject({ token: 'linear_secret' });
         expect(r.calls.map((call) => call.url)).toEqual([
-            `http://board.test/api/jobs/${JOB}/credentials/github`,
             `http://board.test/api/jobs/${JOB}/credentials/connections/${CONNECTION}`,
+            `http://board.test/api/jobs/${JOB}/credentials/connections/${OTHER_CONNECTION}`,
         ]);
     });
 
@@ -190,14 +194,14 @@ describe('the cache: per attempt and per key, memory-backed files', () => {
         const mine = rig(() => minted('ghs_mine_secret'));
         const theirs = rig(() => minted('ghs_theirs_secret'), { ...PAIR_ENV, RUNNER_LEASE_TOKEN: 'other-lease' });
         theirs.deps.dir = mine.deps.dir;
-        await broker.obtain(theirs.deps, broker.GITHUB_KEY);
-        expect(await broker.obtain(mine.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_mine_secret' });
+        await broker.obtain(theirs.deps, CONN_KEY);
+        expect(await broker.obtain(mine.deps, CONN_KEY)).toMatchObject({ token: 'ghs_mine_secret' });
         expect(mine.calls).toHaveLength(1);
     });
 
     it('names the key and attempt in the entry, never in the file name', async () => {
         const r = rig(() => minted('ghs_named_secret'));
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        await broker.obtain(r.deps, CONN_KEY);
         const [file] = entries(r.deps.dir);
         expect(file).toMatch(/^[0-9a-f]{64}\.json$/);
         expect(file).not.toContain(JOB);
@@ -209,37 +213,36 @@ describe('expiry and renewal', () => {
         const r = rig((_call, n) =>
             n === 1 ? minted('ghs_a_secret') : minted('ghs_b_secret', HOUR_MS, START + HOUR_MS)
         );
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_a_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_a_secret' });
         r.advance(HOUR_MS - broker.RENEW_SKEW_MS - 1);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_a_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_a_secret' });
         expect(r.calls).toHaveLength(1);
         r.advance(2);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_b_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_b_secret' });
         expect(r.calls).toHaveLength(2);
     });
 
     it('caches a token without an expiry for at most the cap', async () => {
         const r = rig((_call, n) => (n === 1 ? minted('ghs_open_secret', null) : minted('ghs_next_secret')));
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({
             token: 'ghs_open_secret',
             expiresAt: null,
         });
         r.advance(broker.NULL_EXPIRY_CAP_MS - broker.RENEW_SKEW_MS - 1);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_open_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_open_secret' });
         r.advance(2);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_next_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_next_secret' });
         expect(broker.NULL_EXPIRY_CAP_MS).toBeLessThanOrEqual(10 * MINUTE_MS);
     });
 
     it('erase drops one connection entry so the next ask renews, and leaves other keys alone', async () => {
-        const r = rig((call) =>
-            call.url.endsWith('/github') ? minted('ghs_secret') : connectionAnswer(`jira_${call.url.length}_secret`)
-        );
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        const r = rig((call) => connectionAnswer(`jira_${call.url.length}_secret`));
+        const other = broker.connectionKey(OTHER_CONNECTION);
+        await broker.obtain(r.deps, other);
         await broker.connectionCredential(CONNECTION, r.deps);
         broker.erase(r.deps, broker.connectionKey(CONNECTION));
         expect(entries(r.deps.dir)).toHaveLength(1);
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        await broker.obtain(r.deps, other);
         expect(r.calls).toHaveLength(2);
         await broker.connectionCredential(CONNECTION, r.deps);
         expect(r.calls).toHaveLength(3);
@@ -249,7 +252,7 @@ describe('expiry and renewal', () => {
 describe('one wall-clock deadline', () => {
     it('ends an outage that never answers at the deadline, bounded by time and not by a count', async () => {
         const r = rig(() => 'hang');
-        const result = await broker.obtain(r.deps, broker.GITHUB_KEY);
+        const result = await broker.obtain(r.deps, CONN_KEY);
         expect(result).toMatchObject({ ok: false, reason: 'unreachable' });
         expect(r.elapsed()).toBeLessThanOrEqual(broker.DEADLINE_MS);
         for (const call of r.calls) expect(call.timeoutMs).toBeLessThanOrEqual(broker.REQUEST_TIMEOUT_MS);
@@ -257,7 +260,7 @@ describe('one wall-clock deadline', () => {
 
     it('keeps asking while the deadline allows, more than the old three tries', async () => {
         const r = rig(() => new Error('connect ECONNREFUSED'));
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: false, reason: 'unreachable' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: false, reason: 'unreachable' });
         expect(r.calls.length).toBeGreaterThan(3);
         expect(r.elapsed()).toBeLessThanOrEqual(broker.DEADLINE_MS);
     });
@@ -275,7 +278,7 @@ describe('one wall-clock deadline', () => {
 
     it('caps each request at what is left of the deadline', async () => {
         const r = rig(() => 'hang');
-        await broker.obtain(r.deps, broker.GITHUB_KEY);
+        await broker.obtain(r.deps, CONN_KEY);
         let spent = 0;
         for (const call of r.calls) {
             expect(call.timeoutMs).toBeLessThanOrEqual(broker.DEADLINE_MS - spent);
@@ -294,7 +297,7 @@ describe('one wall-clock deadline', () => {
             minted('ghs_retried_secret'),
         ];
         const r = rig((_call, n) => answers[n - 1]!);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: true, token: 'ghs_retried_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: true, token: 'ghs_retried_secret' });
         expect(r.calls).toHaveLength(4);
     });
 
@@ -304,19 +307,19 @@ describe('one wall-clock deadline', () => {
             minted('ghs_good_secret'),
         ];
         const r = rig((_call, n) => answers[n - 1]!);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_good_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_good_secret' });
     });
 
     it('waits out a Retry-After that fits the deadline', async () => {
         const answers: Answer[] = [{ status: 429, headers: { 'retry-after': '3' } }, minted('ghs_waited_secret')];
         const r = rig((_call, n) => answers[n - 1]!);
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_waited_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_waited_secret' });
         expect(r.sleeps).toContain(3 * SECOND_MS);
     });
 
     it('gives up at once on a Retry-After beyond the deadline: rate_limited, no sleep past it', async () => {
         const r = rig(() => ({ status: 429, headers: { 'retry-after': '120' } }));
-        const result = await broker.obtain(r.deps, broker.GITHUB_KEY);
+        const result = await broker.obtain(r.deps, CONN_KEY);
         expect(result).toMatchObject({ ok: false, reason: 'rate_limited' });
         expect(r.calls).toHaveLength(1);
         expect(r.sleeps).toEqual([]);
@@ -331,7 +334,7 @@ describe('one wall-clock deadline', () => {
             r.relayed.lease = NEW;
             return { status: 503, headers: { 'retry-after': '1' }, body: { code: 'LEASE_PENDING', retryable: true } };
         });
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: true, token: 'ghs_adopted_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: true, token: 'ghs_adopted_secret' });
         expect(r.calls.map((call) => call.headers['x-factory-job-lease-token'])).toEqual([LEASE, NEW]);
         expect(r.sleeps).toEqual([SECOND_MS]);
         // The entry is the NEW pair's: readable under it, and nothing the old pair can read.
@@ -339,7 +342,7 @@ describe('one wall-clock deadline', () => {
         expect(entries(r.deps.dir)).toHaveLength(1);
         const calls = r.calls.length;
         r.relayed.lease = NEW;
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ token: 'ghs_adopted_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ token: 'ghs_adopted_secret' });
         expect(r.calls).toHaveLength(calls);
     });
 
@@ -351,7 +354,7 @@ describe('one wall-clock deadline', () => {
             headers: { 'retry-after': '1' },
             body: { code: 'LEASE_PENDING', retryable: true },
         }));
-        const result = await broker.obtain(r.deps, broker.GITHUB_KEY);
+        const result = await broker.obtain(r.deps, CONN_KEY);
         expect(result).toEqual({ ok: false, reason: 'pending' });
         expect(broker.exitCodeOf(result)).toBe(1);
         expect(r.elapsed()).toBeGreaterThan(broker.DEADLINE_MS);
@@ -367,7 +370,7 @@ describe('one wall-clock deadline', () => {
             if (r.elapsed() >= 75 * SECOND_MS) r.relayed.lease = NEW;
             return { status: 503, headers: { 'retry-after': '1' }, body: { code: 'LEASE_PENDING', retryable: true } };
         });
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: true, token: 'ghs_moved_secret' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: true, token: 'ghs_moved_secret' });
         expect(r.elapsed()).toBeGreaterThanOrEqual(75 * SECOND_MS);
         expect(r.elapsed()).toBeLessThan(WINDOW_MS);
         expect(r.calls.at(-1)!.headers['x-factory-job-lease-token']).toBe(NEW);
@@ -376,7 +379,7 @@ describe('one wall-clock deadline', () => {
     // Pin: a terminal refusal is one call and no sleep.
     it('a 403 is still refused at once: one call, no sleep', async () => {
         const r = rig(() => ({ status: 403, body: { error: 'refused', code: 'CONNECTION_NOT_AUTHORIZED' } }));
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: false, reason: 'refused' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: false, reason: 'refused' });
         expect(r.calls).toHaveLength(1);
         expect(r.sleeps).toEqual([]);
     });
@@ -384,7 +387,7 @@ describe('one wall-clock deadline', () => {
     // Pin: a 4xx with no board `code` (a load balancer's page) is no refusal: it is retried until the deadline.
     it('a 403 without the board code is no refusal: retried, then unreachable', async () => {
         const r = rig(() => ({ status: 403, body: { error: 'refused' } }));
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: false, reason: 'unreachable' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: false, reason: 'unreachable' });
         expect(r.calls.length).toBeGreaterThan(1);
     });
 });
@@ -410,10 +413,11 @@ describe('typed stops', () => {
         expect(entries(r.deps.dir)).toEqual([]);
     });
 
-    it('stops at a GitHub 409 as no App, and names no connection outcome', async () => {
-        const r = rig(() => ({ status: 409, body: { code: 'GITHUB_UNAVAILABLE' } }));
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: false, reason: 'no_app' });
-        expect(r.calls).toHaveLength(1);
+    it('knows connection keys only', () => {
+        expect(broker).not.toHaveProperty('GITHUB_KEY');
+        const text = readFileSync(BROKER, 'utf8');
+        expect(text).not.toContain('/credentials/github');
+        expect(text).not.toContain('no_app');
     });
 
     it('refuses a connection id that is not a plain id, without asking the board', async () => {
@@ -427,7 +431,7 @@ describe('typed stops', () => {
 
     it('says why there is no credential in a container without the attempt pair, asking nothing', async () => {
         const r = rig(() => minted('ghs_unused_secret'), {});
-        expect(await broker.obtain(r.deps, broker.GITHUB_KEY)).toMatchObject({ ok: false, reason: 'no_pair' });
+        expect(await broker.obtain(r.deps, CONN_KEY)).toMatchObject({ ok: false, reason: 'no_pair' });
         expect(r.calls).toEqual([]);
     });
 
@@ -458,7 +462,7 @@ describe('no token on stdout or stderr, in any mode', () => {
         ];
         for (const answer of boards) {
             const r = rig(() => answer);
-            await broker.obtain(r.deps, broker.GITHUB_KEY);
+            await broker.obtain(r.deps, CONN_KEY);
             for (const secret of SECRETS) expect(r.stderr.join('\n')).not.toContain(secret);
         }
     });

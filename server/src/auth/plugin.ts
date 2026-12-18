@@ -101,7 +101,6 @@ const BRANCH_ROUTES: readonly RegExp[] = [/^\/api\/sessions\/branch$/];
  * names the job in the URL.
  */
 const CONNECTOR_ROUTES: readonly RegExp[] = [
-    /^\/api\/jobs\/[^/]+\/credentials\/github(\/revoke)?$/,
     /^\/api\/jobs\/[^/]+\/credentials\/connections\/[^/]+$/,
     // The runner seam: the helper's connection list and its operation receipts.
     /^\/api\/jobs\/[^/]+\/credentials\/connections$/,

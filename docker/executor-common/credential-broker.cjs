@@ -3,8 +3,8 @@
  * The runner's client of the board's credential broker (docs/connections.md). No credential rides the
  * runner's env: this module asks the board with the attempt pair, caches the answer per attempt and
  * per key on memory-backed storage, and renews it ahead of its expiry, so a run that outlives a
- * token still works. Two keys exist today: `github` (POST /api/jobs/:id/credentials/github) and
- * `connection:<id>` (POST /api/jobs/:id/credentials/connections/:id), the latter reached only through
+ * token still works. One key kind exists: `connection:` followed by the connection id
+ * (POST /api/jobs/:id/credentials/connections/:id), reached only through
  * the `connectionCredential(id)` library export — no command prints a connection token.
  *
  * One wall-clock deadline covers every request, `Retry-After` wait and backoff of a call; a refusal
@@ -25,7 +25,6 @@ const { boardCall, createBudget, readPair, REQUEST_TIMEOUT_MS } = require('./boa
 
 /** Memory-backed in both executors: docker `--tmpfs`, kubernetes `emptyDir: {medium: Memory}`; the agent container alone. */
 const CACHE_DIR = '/run/factory-credentials';
-const GITHUB_KEY = 'github';
 /** Renewed this long before the credential's expiry, so no call starts on a dying token. */
 const RENEW_SKEW_MS = 5 * 60 * 1000;
 /** A token the board names no expiry for is cached for at most this long. */
@@ -56,9 +55,6 @@ const GUIDANCE = {
         'no longer holds, or its task is no longer authorized (its author left the organization). Each call ' +
         'reads the current pair: retry once, and if a fresh call is refused the same way, report it. A later ' +
         'turn may succeed.',
-    no_app:
-        'credential-broker: the board holds no GitHub App installation for this organization, so it issues no ' +
-        'GitHub token. Ask an admin to install the App; git and gh run without a credential until then.',
     integration_required:
         'credential-broker: the connection needs the user to connect or reconnect it before the board issues a credential.',
     rate_limited: 'credential-broker: the board asked to wait longer than this call may; retry the step shortly.',
@@ -137,10 +133,9 @@ function retryAfterMs(headers) {
 }
 
 /** The credential routes' answer: a credential, a stop, or a retry (after `Retry-After` where the board names one). */
-const classifyFor = (key) => (answer) => {
+const classify = (answer) => {
     if (answer.status === HTTP_UNAUTHORIZED || answer.status === HTTP_FORBIDDEN) return { done: { stop: 'refused' } };
     if (answer.status === HTTP_CONFLICT) {
-        if (key === GITHUB_KEY) return { done: { stop: 'no_app' } };
         return { done: { stop: 'integration_required', outcome: answer.json?.outcome ?? null } };
     }
     if (answer.status === HTTP_TOO_MANY || answer.status >= HTTP_SERVER_ERROR) {
@@ -151,7 +146,7 @@ const classifyFor = (key) => (answer) => {
     return credential ? { done: { credential } } : { retry: true };
 };
 
-const pathOf = (key) => (key === GITHUB_KEY ? '/credentials/github' : `/credentials/connections/${key.slice('connection:'.length)}`);
+const pathOf = (key) => `/credentials/connections/${key.slice('connection:'.length)}`;
 
 const UNSETTLED = { no_pair: 'no_pair', rate_limited: 'rate_limited', deadline: 'unreachable', pending: 'pending' };
 
@@ -170,7 +165,7 @@ async function obtain(deps, key) {
     // A helper with its own wall-clock budget passes that budget (`deps.budget`), never a fresh one: a pending wait
     // spends from the one ceiling the helper's invocation has.
     const budget = deps.budget ?? createBudget({ now: deps.now, baseMs: DEADLINE_MS });
-    const result = await boardCall(deps, budget, { method: 'POST', path: pathOf(key), classify: classifyFor(key) });
+    const result = await boardCall(deps, budget, { method: 'POST', path: pathOf(key), classify });
     if (!result.ok) return fail(deps, UNSETTLED[result.reason]);
     const answer = result.value;
     if (answer.stop) return fail(deps, answer.stop, answer.outcome === undefined ? {} : { outcome: answer.outcome });
@@ -238,7 +233,6 @@ module.exports = {
     erase,
     exitCodeOf,
     defaultDeps,
-    GITHUB_KEY,
     CACHE_DIR,
     RENEW_SKEW_MS,
     NULL_EXPIRY_CAP_MS,

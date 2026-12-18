@@ -65,8 +65,6 @@ export async function buildRunnerCredentialsApp(
         | 'agentTitle'
         | 'connectionListing'
         | 'integrations'
-        | 'githubMint'
-        | 'githubRevoke'
     >
 ): Promise<FastifyInstance> {
     const app = await createBaseApp(deps);

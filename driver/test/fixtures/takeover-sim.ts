@@ -320,7 +320,7 @@ export class Sim {
     readonly directBoard = () => this.boardImpl();
 
     /**
-     * The runner credential route (`POST /api/jobs/:id/credentials/github`) as the server answers it
+     * The runner credential route (`POST /api/jobs/:id/credentials/connections/:id`) as the server answers it
      * (`server/src/db/attempt-of-lease.ts`): the current lease of a running, unexpired row is issued a credential named
      * for it; any lease the task held while the row has not ended is 503 LEASE_PENDING (the new lease may not have
      * reached the container yet); anything else is 403.
