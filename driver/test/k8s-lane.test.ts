@@ -692,6 +692,15 @@ describe('kind lane gateway-era assertions', () => {
         expect(script).toContain('org_membership');
     });
 
+    it('probes token validity on a path under no registered route, so route resolution cannot change the answer', () => {
+        const probe = script.slice(
+            script.indexOf("GATEWAY_PROBE_JS='"),
+            script.indexOf('if selected_phase smoke; then\n    gw_org')
+        );
+        expect(probe).toContain('/lane-no-route/x');
+        expect(probe).not.toContain('/anthropic/');
+    });
+
     it('waits for a confirmed owner of the first heavy task instead of one snapshot', () => {
         expect(capacity).toContain('cap_owner_wait()');
         expect(capacity).toMatch(/h1_owner="\$\(cap_owner_wait "\$h1"\)"/);

@@ -3454,12 +3454,15 @@ try {
 }
 ' 2>/dev/null
 }
+# The probe path sits under no registered route prefix: the gateway authenticates before it looks a route up, so a valid
+# token gets its own 404 (no such route) whatever the attempt's executor or connection, and an unknown or gone token 401
+# (server/src/gateway/gateway-app.ts).
 GATEWAY_PROBE_JS='
 const base = process.argv[1];
 const status = async (path, token) =>
     (await fetch(base + path, { headers: { "x-factory-gateway-token": token }, signal: AbortSignal.timeout(10000) })).status;
 const unknown = "gwt_" + "A".repeat(43);
-Promise.all([status("/readyz", unknown), status("/anthropic/x", unknown), status("/anthropic/x", process.env.GATEWAY_PROBE_TOKEN)])
+Promise.all([status("/readyz", unknown), status("/lane-no-route/x", unknown), status("/lane-no-route/x", process.env.GATEWAY_PROBE_TOKEN)])
     .then(([ready, refused, live]) => console.log("ready-" + ready + " unknown-" + refused + " live-" + live))
     .catch((e) => { console.log("probe failed: " + e.name); process.exit(1); });'
 if selected_phase smoke; then
