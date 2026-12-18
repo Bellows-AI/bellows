@@ -83,3 +83,16 @@ CVE-2026-140249
 CVE-2026-140250
 CVE-2026-140251
 CVE-2026-140252
+
+# Go standard library and golang.org/x/net (net/http, mime) in the dev-runner image's helm 4.3.3,
+# docker-buildx 0.39.1 and docker-compose 5.8.1: each is the newest upstream release and is still
+# built with Go 1.27.4 / x/net 0.62. The fix is Go 1.26.12 / 1.27.5 and x/net 0.64. The gh and docker
+# binaries the images ship are already on fixed builds (gh 2.108.0, docker 29.10.2). In dev-runner these
+# tools talk only to the task's own docker sidecar and registries the task names, as clients.
+# Revisit 2027-01-15, or when helm, buildx and compose publish builds on Go 1.27.5.
+CVE-2026-97044
+CVE-2026-97047
+CVE-2026-97048
+CVE-2026-97049
+CVE-2026-97050
+CVE-2026-97053

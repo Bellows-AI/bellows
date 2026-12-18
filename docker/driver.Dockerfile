@@ -63,6 +63,8 @@ COPY driver/package.json driver/package.json
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/yarn /usr/local/bin/yarnpkg
+# Every Alpine package is upgraded past the base image's, as in docker/Dockerfile.
+RUN apk upgrade --no-cache
 COPY --from=build /app/driver/dist driver/dist
 COPY --from=prod-deps /app/node_modules node_modules
 # The `node` user, like the dashboard: the chart runs it as uid 1000 and mounts no socket. The docker
