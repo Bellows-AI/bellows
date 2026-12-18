@@ -281,7 +281,7 @@ const fillComplete = async (user: User) => {
     await user.click(screen.getByRole('button', { name: 'Add parameter' }));
     await user.type(screen.getByLabelText('Parameter name'), 'issue');
     await paste(user, screen.getByLabelText('Prompt template'), 'Look at {{param.issue}}');
-    await user.click(await screen.findByRole('checkbox', { name: 'acme/web' }));
+    await pick(user, 'Add repository', 'acme/web');
     await pick(user, 'Default repository', 'acme/web');
     await pick(user, 'Executor', 'org-exec');
 };
@@ -454,11 +454,34 @@ describe('the agent form', () => {
         expect(await screen.findByText('Workflows are unavailable')).toBeTruthy();
     });
 
+    it('adds repositories through the search picker and removes one by its chip', async () => {
+        const user = userEvent.setup();
+        const calls = mountForm(ADMIN_ROLE, '/settings/agents/new', { agents: [] });
+        await fillComplete(user);
+        await pick(user, 'Add repository', 'acme/api');
+        await user.click(screen.getByRole('button', { name: 'Remove acme/api' }));
+        expect(
+            within(screen.getByRole('list', { name: 'Chosen repositories' }))
+                .getAllByRole('listitem')
+                .map((li) => li.textContent)
+        ).toEqual(['acme/web']);
+        await user.click(screen.getByRole('button', { name: 'Save agent' }));
+        await screen.findByRole('heading', { name: 'Agents' });
+        const post = calls.find((call) => call.method === 'POST' && call.url === '/api/agents');
+        expect((post?.body as { repos: string[] }).repos).toEqual(['acme/web']);
+    });
+
+    it('disables Add repository at the limit and says why', async () => {
+        const stored = agent({ repos: Array.from({ length: 20 }, (_, i) => `acme/r${i}`), repo: 'acme/r0' });
+        mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored] });
+        expect((await screen.findByRole('button', { name: /^Add repository: / })).hasAttribute('disabled')).toBe(true);
+        expect(screen.getByText('At the limit of 20. Remove one to add another.')).toBeTruthy();
+    });
+
     it('keeps saved repositories and skills visible when their lists cannot confirm them', async () => {
         const stored = agent({ repos: ['acme/old'], repo: 'acme/old', skills: ['legacy'] });
         mountForm(ADMIN_ROLE, `/settings/agents/${stored.id}`, { agents: [stored], skillsDown: true });
-        const old = (await screen.findByRole('checkbox', { name: 'acme/old' })) as HTMLInputElement;
-        expect(old.checked).toBe(true);
+        expect(await screen.findByRole('button', { name: 'Remove acme/old' })).toBeTruthy();
         expect(await screen.findByText('Skills are unavailable')).toBeTruthy();
         expect((screen.getByRole('checkbox', { name: 'legacy' }) as HTMLInputElement).checked).toBe(true);
     });

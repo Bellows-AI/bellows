@@ -16,7 +16,9 @@ import { useRepoSkills } from '../api/useRepoSkills.js';
 import type { trackedRepos } from '../api/useRepos.js';
 import { useWorkflows, type WorkflowChoice } from '../api/useWorkflows.js';
 import { BranchCombobox } from '../components/BranchCombobox.js';
+import { Icon } from '../components/Icon.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';
+import { RepoCombobox } from '../components/RepoCombobox.js';
 import { ScrollRegion } from '../components/ScrollRegion.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { StateNote } from '../components/StateNote.js';
@@ -279,7 +281,6 @@ function RunsSection({
     // the loaded draft (the workspace read lands after the agent read) is hydration, never a fresh pick.
     const [executorPicked, setExecutorPicked] = useState(false);
     useStaleModelReset(modelChoices, executorPicked ? draft.model : '', () => update({ model: '' }));
-    const repoNames = [...new Set([...(tracked.repos ?? []).map((r) => `${r.owner}/${r.name}`), ...draft.repos])];
     const skillsRead = useRepoSkills(
         draft.repo,
         draft.baseBranch,
@@ -287,8 +288,13 @@ function RunsSection({
         draft.repo !== '' && draft.executor !== ''
     );
     const skillNames = [...new Set([...skillsRead.skills.map((s) => s.name), ...draft.skills])];
-    const toggleRepo = (name: string, on: boolean) => {
-        const next = on ? [...draft.repos, name] : draft.repos.filter((repo) => repo !== name);
+    const atLimit = draft.repos.length >= AGENT_MAX_REPOS;
+    const addRepo = (name: string) => {
+        if (name === '' || draft.repos.includes(name)) return;
+        update({ repos: [...draft.repos, name] });
+    };
+    const removeRepo = (name: string) => {
+        const next = draft.repos.filter((repo) => repo !== name);
         update({ repos: next, repo: next.includes(draft.repo) ? draft.repo : '' });
     };
     return (
@@ -296,15 +302,37 @@ function RunsSection({
             <h2>Where it runs</h2>
             <fieldset className="picker-field">
                 <legend>Repositories</legend>
-                <Checklist
-                    label="Repositories"
-                    names={repoNames}
-                    checked={draft.repos}
-                    isLocked={(name) => draft.repos.length >= AGENT_MAX_REPOS && !draft.repos.includes(name)}
-                    onToggle={toggleRepo}
+                {draft.repos.length === 0 ? null : (
+                    <ul className="agent-repo-chips" aria-label="Chosen repositories">
+                        {draft.repos.map((name) => (
+                            <li key={name} className="inbox-chip">
+                                {name}
+                                <button
+                                    type="button"
+                                    className="agent-repo-remove"
+                                    aria-label={`Remove ${name}`}
+                                    onClick={() => removeRepo(name)}
+                                >
+                                    <Icon name="x" size={14} />
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <RepoCombobox
+                    field="Add repository"
+                    variant="form"
+                    value=""
+                    disabled={atLimit}
+                    isLocked={(name) => draft.repos.includes(name)}
+                    onChange={addRepo}
                 />
                 {tracked.error === null ? null : <StateNote state="error">{tracked.error}</StateNote>}
-                <p className="picker-help">{`The agent may use only these. At most ${AGENT_MAX_REPOS}.`}</p>
+                <p className="picker-help">
+                    {atLimit
+                        ? `At the limit of ${AGENT_MAX_REPOS}. Remove one to add another.`
+                        : `The agent may use only these. At most ${AGENT_MAX_REPOS}.`}
+                </p>
                 <Problem text={problems.repos} />
             </fieldset>
             <div className="picker-field">

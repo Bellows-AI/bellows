@@ -828,6 +828,34 @@
         padding: var(--space-2) var(--space-3);
     }
 
+    .agent-repo-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        list-style: none;
+        margin: 0 0 var(--space-2);
+        padding: 0;
+    }
+
+    /* The chip's remove button: the × alone, named by its aria-label, on a 24px target. */
+    .agent-repo-remove {
+        align-items: center;
+        border-radius: 50%;
+        display: inline-flex;
+        height: 24px;
+        justify-content: center;
+        margin-right: -8px;
+        width: 24px;
+    }
+
+    /* `.inbox-chip button` (primitives.css, same layer) sets min-height: 0; this selector outranks it. */
+    @media (max-width: 900px) {
+        .inbox-chip .agent-repo-remove {
+            min-height: var(--touch);
+            min-width: var(--touch);
+        }
+    }
+
     .agent-preview {
         background: var(--surface-sunken);
         font-size: var(--text-sm);
