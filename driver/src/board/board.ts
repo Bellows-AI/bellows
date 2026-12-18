@@ -13,6 +13,7 @@ import { BoardHttpError, uncodedAnswer } from './board-retry.js';
 import { type Reclaim, reclaimCalls } from './reclaim-calls.js';
 import { recordCalls, type RecordBoard } from './board-pr-operations.js';
 import { phaseCheckpointCalls, type PhaseCheckpointBoard } from './board-phase-checkpoints.js';
+import { startRevisionCalls, type StartRevisionBoard } from './board-start-revision.js';
 import { verdictCalls } from './board-verdict.js';
 import type { TaskRestore } from '../task-restore.js';
 import type { EvidencePolicy, GatesOutcome, ReviewEvidence } from '../evidence-policy.js';
@@ -532,7 +533,7 @@ export interface ArtifactManifest {
     terminalCause: string | null;
 }
 
-export interface Board extends PhaseCheckpointBoard, RecordBoard {
+export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordBoard {
     /**
      * Stores one chunk of an artifact stream at its source byte offset. Authorized by the job's
      * claim sequence, not its lease, so a superseded attempt may still call it; a repeat of the
@@ -946,6 +947,7 @@ export function createBoard({
 
         ...verdictCalls(post, leaseSeconds),
         ...phaseCheckpointCalls(post),
+        ...startRevisionCalls(post),
         ...recordCalls(post),
         ...artifactCalls({ url, credential, fetch }),
         ...checkpointCalls(post),
