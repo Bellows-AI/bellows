@@ -488,6 +488,7 @@ async function acquireCandidate(
                           as live_providers,
                       ${baseBranch} as base_branch,
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
+                      (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
@@ -968,6 +969,7 @@ export function buildClaimResult(
         ...(row.repo !== null ? { repo: row.repo } : {}),
         ...(row.base_branch ? { baseBranch: row.base_branch } : {}),
         ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
+        ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
         ...(claimGates ? { gates: claimGates } : {}),
         ...(claimServices.length > 0 ? { services: claimServices } : {}),
         ...(planRevision ? { planRevision } : {}),

@@ -42,6 +42,8 @@ export interface ClaimCandidateRow {
     base_branch: string | null;
     /** The thread root's frozen round cap (163), read in the same RETURNING; null only where the schema was bypassed. */
     finish_rounds: number | null;
+    /** The thread root's `replay_start_revision` (a replay's start commit), read in the same RETURNING; null for an ordinary task. */
+    replay_start_revision: string | null;
     /** Whether this attempt's loss retires the job: attempts and interruption budget spent. */
     last_attempt: boolean;
     /** Whether this claim continues, in its session, the interrupted attempt it supersedes. */
