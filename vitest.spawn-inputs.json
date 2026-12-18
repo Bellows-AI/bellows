@@ -313,6 +313,7 @@
     ],
     "driver/test/lane-stubs.test.ts": [
         "docker/executor-common/ctl-agent.cjs",
+        "core/test/model-env-names.test.ts",
         "docker/skills/factory-task-title/task-title.cjs",
         "driver/test/fixtures/repo-files.ts",
         "scripts/*",

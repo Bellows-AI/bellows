@@ -149,8 +149,8 @@ A key that ends up in the configuration is never stored in it. Bellows moves the
 key-shaped setting, such as `ANTHROPIC_API_KEY` under `env` or an OpenCode provider's `apiKey`, into
 the secret store. The configuration then shows `stored-credential:` followed by a reference. Leave
 that text as it is to keep the key, or replace it with a new key. The task's agent still receives
-the real value. Environment variables under **Settings → Workspace** (your own) or **Settings →
-Organization** (shared) remain the other way to bring a key.
+the real value. Environment variables no longer carry a key: Bellows refuses a model credential or
+endpoint name there, so connect a provider in **Settings → Providers and executors**.
 
 <Note>
 On Bellows Cloud, a configuration can't point the deployment's model credential at another host.
