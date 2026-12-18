@@ -35,7 +35,7 @@ describe.skipIf(!enabled)('a claim with no executor type', () => {
             titleMethods,
             workerMethods
         );
-        await mustCreate(jobs.create('echo hi', AUTHOR_USER.id, { repo: null }));
+        await mustCreate(jobs.create('echo hi', AUTHOR_USER.id, { repo: null, executor: null }));
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
 
