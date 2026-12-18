@@ -1,0 +1,164 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Sql } from 'postgres';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createFilesystemStore } from '../src/artifacts/fs-store.js';
+import type { ObjectStore } from '../src/artifacts/object-store.js';
+import { ARTIFACT_CAUSE, createArtifactStore } from '../src/db/artifact-store.js';
+import { createBatchStore } from '../src/db/batches/batch-store.js';
+import { createCommerceStore } from '../src/db/commerce-store.js';
+import { insertAdminActionEvent } from '../src/db/jobs/job-store-admin-event.js';
+import { claimMethods } from '../src/db/jobs/job-store-claim.js';
+import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
+import { mergeMethods } from '../src/db/jobs/job-store-merge.js';
+import { questionMethods } from '../src/db/jobs/job-store-questions.js';
+import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { replayMethods } from '../src/db/jobs/job-store-replays.js';
+import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { storageUsed, tokensUsed } from '../src/db/plan-allowances.js';
+import { PlanLimitError, type PlanLimits } from '../src/db/plan-limits.js';
+import { claimDue } from '../src/db/pr-follow-store.js';
+import { createPrLifecycleStore } from '../src/db/pr-lifecycle-store.js';
+import { readGlobalReconciliation, readUsageFacts } from '../src/db/usage-facts.js';
+import type { MetricRow } from '../src/telemetry/otlp.js';
+import { createPostgresTelemetryClient } from '../src/telemetry/postgres-client.js';
+import { createPostgresStore } from '../src/telemetry/store.js';
+import { BATCH_REPO, batchPlan, prTask, recordPr, startBatch } from './batch-fixtures.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { type CraftShape, craftJob } from './fixtures-jobs.js';
+import { useTestDb } from './harness.js';
+import { jobSlices } from './job-slices.js';
+import { readersAnswering, recordStart, SHA_A, unwrap } from './replay-fixtures.js';
+import { createWorld } from './usage-world.js';
+
+const jobStoreOf = (deps: CreateJobStoreDeps) =>
+    jobSlices(deps, claimMethods, mergeMethods, questionMethods, readMethods, replayMethods, titleMethods, workerMethods);
+
+/**
+ * Replays are invisible to what an organization measures, owes and is told (docs/commerce.md, docs/metrics.md,
+ * docs/notifications.md): every stats, list, allowance, billing and notification read leaves a replay out.
+ */
+const enabled = Boolean(process.env.DATABASE_URL);
+const ORG = testOrg();
+const MEMBER = testUser('replay-isolation-member');
+const ADMIN = testUser('replay-isolation-admin');
+const LEASE_SECONDS = 300;
+
+const db = useTestDb({ orgs: [ORG], users: [MEMBER, ADMIN], max: 6 });
+let sql: Sql;
+let objects: ObjectStore;
+beforeAll(async () => {
+    if (!enabled) return;
+    sql = db.sql;
+    objects = createFilesystemStore(await mkdtemp(join(tmpdir(), 'replay-isolation-')));
+});
+
+const storeOf = (planDefaults: PlanLimits = {}) => jobStoreOf({ sql, orgId: ORG, planDefaults });
+
+/** A queued job of `ORG` through the real create path. */
+const created = async (planDefaults: PlanLimits = {}): Promise<string> => {
+    const ref = await storeOf(planDefaults).create('work', null, { repo: null, executor: null });
+    return unwrap(ref).id;
+};
+
+/** Marks a job of `ORG` a replay, the flag a created replay carries. */
+const markReplay = (id: string) => sql`update job set is_replay = true where org_id = ${ORG} and id = ${id}`;
+
+/** A row written straight to the table, marked a replay when asked. */
+const crafted = async (shape: CraftShape, replay: boolean): Promise<string> => {
+    const id = await craftJob({ sql, org: ORG, author: MEMBER.id }, shape);
+    if (replay) await markReplay(id);
+    return id;
+};
+
+/** A closed claim row of `ORG` written straight to the table. */
+const execution = (jobId: string, replay: boolean) => sql`
+    insert into job_execution (org_id, job_id, claim_seq, root_job_id, launch, origin, created_at, ended_at, is_replay)
+    values (${ORG}, ${jobId}, 1, ${jobId}, 'observed', 'claim', '2026-08-01T00:00:00Z', '2026-08-01T00:07:00Z', ${replay})
+`;
+
+const pushPlan = (limits: { tokens?: number; storageBytes?: number; queued?: number; wallSeconds?: number }) => sql`
+    insert into org_plan (org_id, plan, version, max_tokens, max_storage_bytes, max_queued, max_wall_seconds)
+    values (${ORG}, 'pro', 1, ${limits.tokens ?? null}, ${limits.storageBytes ?? null},
+            ${limits.queued ?? null}, ${limits.wallSeconds ?? null})
+`;
+
+describe.runIf(enabled)('replay isolation', () => {
+    it('a claim records is_replay on its job_execution row', async () => {
+        const store = storeOf();
+        const replay = await created();
+        const normal = await created();
+        await markReplay(replay);
+        const first = (await store.claim('w1', LEASE_SECONDS))!;
+        const second = (await store.claim('w1', LEASE_SECONDS))!;
+        expect(new Set([first.id, second.id])).toEqual(new Set([replay, normal]));
+        const rows = await sql<{ job_id: string; is_replay: boolean }[]>`
+            select job_id, is_replay from job_execution
+            where org_id = ${ORG} and job_id = any(${sql.array([replay, normal])}::uuid[])
+        `;
+        expect(rows.find((r) => r.job_id === replay)?.is_replay).toBe(true);
+        expect(rows.find((r) => r.job_id === normal)?.is_replay).toBe(false);
+    });
+
+    it('the usage outbox skips a replay claim', async () => {
+        const replay = randomUUID();
+        const normal = randomUUID();
+        await execution(replay, true);
+        await execution(normal, false);
+        await createCommerceStore({ sql, orgId: ORG }).enqueueUsage();
+        const rows = await sql<{ job_id: string }[]>`select job_id from commerce_usage_report where org_id = ${ORG}`;
+        expect(rows.map((r) => r.job_id)).toEqual([normal]);
+    });
+
+    it('a replay settle writes no notification event', async () => {
+        const store = storeOf();
+        const normal = await created();
+        const replay = await created();
+        await markReplay(replay);
+        for (let i = 0; i < 2; i += 1) {
+            const claim = (await store.claim('w1', LEASE_SECONDS))!;
+            await store.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        }
+        const rows = await sql<{ job_id: string; kind: string }[]>`
+            select job_id, kind from notification_event
+            where org_id = ${ORG} and job_id = any(${sql.array([normal, replay])}::uuid[])
+        `;
+        expect(rows).toEqual([{ job_id: normal, kind: 'task.ready' }]);
+    });
+
+    it('a replay question writes no notification event', async () => {
+        const store = storeOf();
+        const normal = await created();
+        const replay = await created();
+        await markReplay(replay);
+        for (let i = 0; i < 2; i += 1) {
+            const claim = (await store.claim('w1', LEASE_SECONDS))!;
+            await store.askQuestion(claim.id, claim.leaseToken, {
+                questionId: randomUUID(),
+                questions: [{ question: 'Which db?', header: 'Pick', multiSelect: false, options: [{ label: 'A' }] }],
+            });
+        }
+        const rows = await sql<{ job_id: string }[]>`
+            select job_id from notification_event
+            where org_id = ${ORG} and kind = 'task.question' and job_id = any(${sql.array([normal, replay])}::uuid[])
+        `;
+        expect(rows.map((r) => r.job_id)).toEqual([normal]);
+    });
+
+    it('an admin action on a replay writes no notification event', async () => {
+        const replay = await crafted({}, true);
+        const normal = await crafted({}, false);
+        for (const jobId of [replay, normal]) {
+            await sql.begin((tx) =>
+                insertAdminActionEvent(tx, { orgId: ORG, jobId, action: 'retry', actorId: ADMIN.id })
+            );
+        }
+        const rows = await sql<{ job_id: string }[]>`
+            select job_id from notification_event where org_id = ${ORG} and kind = 'task.admin_action'
+        `;
+        expect(rows.map((r) => r.job_id)).toEqual([normal]);
+    });
+});

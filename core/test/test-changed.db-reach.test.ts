@@ -118,13 +118,13 @@ describe('a job store slice change under test:changed --db', () => {
     // stops reaching it lets it fall): claim 128, reviews 44, and 142 for run-control, conclusions and worker. Claim
     // sits near half the DB suites because most suites run claims (a job is claimed to run) and some build the composed
     // store or the org runtime. Run control, conclusions and worker stay high because claim value-imports them, and
-    // conclusions imports worker. The agent-bot suites (181) added one suite to each and the three agent reply suites (183) three more, the agent invoke suites (184) two more, and the linked follow-up suites (186) three more, and the agent provenance suite one more, and the gateway token suites one more, and the gateway lifecycle suite one more, and the gateway anthropic route suite one more, and the gateway connection routes suite one more, and the gateway organization model key suite one more, and the gateway openai route suite one more, and the null-executor claim model route suite one more.
+    // conclusions imports worker. The agent-bot suites (181) added one suite to each and the three agent reply suites (183) three more, the agent invoke suites (184) two more, and the linked follow-up suites (186) three more, and the agent provenance suite one more, and the gateway token suites one more, and the gateway lifecycle suite one more, and the gateway anthropic route suite one more, and the gateway connection routes suite one more, and the gateway organization model key suite one more, and the gateway openai route suite one more, and the null-executor claim model route suite one more, and the replay isolation suite one more.
     it.each([
-        ['claim', 128],
+        ['claim', 129],
         ['reviews', 44],
-        ['run-control', 142],
-        ['conclusions', 142],
-        ['worker', 142],
+        ['run-control', 143],
+        ['conclusions', 143],
+        ['worker', 143],
     ])('a %s change selects at most %i DB suites', (slice, ceiling) => {
         expect(selected(`server/src/db/jobs/job-store-${slice}.ts`).length).toBeLessThanOrEqual(ceiling);
     });
