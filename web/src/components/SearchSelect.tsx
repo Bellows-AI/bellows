@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, u
 import { createPortal } from 'react-dom';
 import { type AnchorSide, useSideAnchor } from '../anchor.js';
 import { Icon, type IconName } from './Icon.js';
+import { useEndReached } from './use-end-reached.js';
 
 /** One row of the open list. An `action` row runs and keeps the list open; any other commits `value`. */
 export interface SearchRow {
@@ -189,6 +190,7 @@ function SearchPanel({
     activeIndex,
     emptyText,
     notes,
+    endRef,
     searchRef,
     onQuery,
     onKeyDown,
@@ -205,6 +207,7 @@ function SearchPanel({
     activeIndex: number;
     emptyText: string;
     notes: readonly SearchNote[];
+    endRef?: (node: Element | null) => void;
     searchRef: RefObject<HTMLInputElement | null>;
     onQuery: (query: string) => void;
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
@@ -269,6 +272,7 @@ function SearchPanel({
                     {note.text}
                 </p>
             ))}
+            {endRef === undefined ? null : <div ref={endRef} className="popover-sentinel" aria-hidden="true" />}
         </div>
     );
     return upward ? (
@@ -344,6 +348,7 @@ export function SearchSelect({
     onChange,
     onOpenChange,
     onQueryChange,
+    onEndReached,
 }: {
     field: string;
     icon: IconName;
@@ -369,9 +374,12 @@ export function SearchSelect({
     onChange: (value: string) => void;
     onOpenChange?: (open: boolean) => void;
     onQueryChange?: (query: string) => void;
+    /** Called when the end of the open list scrolls into view; set, the list renders its sentinel. */
+    onEndReached?: () => void;
 }) {
     const anchor = useSideAnchor(side ?? (variant === 'form' ? 'auto' : 'down'), 'start');
     const listId = useId();
+    const endRef = useEndReached(() => onEndReached?.(), onEndReached !== undefined);
     const trigger = useRef<HTMLButtonElement | null>(null);
     const panel = useRef<HTMLDivElement | null>(null);
     const search = useRef<HTMLInputElement | null>(null);
@@ -483,6 +491,7 @@ export function SearchSelect({
                               activeIndex={activeIndex}
                               emptyText={emptyText}
                               notes={notes ?? []}
+                              endRef={onEndReached === undefined ? undefined : endRef}
                               searchRef={search}
                               onQuery={setQuery}
                               onKeyDown={onSearchKey}
