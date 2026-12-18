@@ -120,6 +120,13 @@ describe('the runner env, on both executors', () => {
         expect(Object.keys(claim)).not.toContain('CREDENTIAL_CACHE_DIR');
         expect(Object.keys(claim)).not.toContain('CREDENTIAL_CACHE_SIZE');
     });
+
+    it('the docs name no credential cache', () => {
+        const docs = readFileSync(join(ROOT, 'docs/connections.md'), 'utf8');
+        expect(docs).not.toContain('CREDENTIAL_CACHE_DIR');
+        expect(docs).not.toContain('/run/factory-credentials');
+        expect(readFileSync(join(ROOT, 'site/self-host/security.mdx'), 'utf8')).not.toContain('token cache');
+    });
 });
 
 describe('the stated limit of a gate environment’s token', () => {

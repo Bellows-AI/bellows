@@ -18,7 +18,7 @@ This page is for a security reviewer. It states what each control does and what 
 | --- | --- | --- |
 | Dashboard | GitHub App private key, secret-store keys, artifact store credentials, session secret | Agent-written code (it runs in runner pods, never here) |
 | Driver | Its own driver credential (a mounted file), a namespaced Role that creates Jobs | No `get` or `list` on Secrets. It never reads a Secret back. No runner receives its credential |
-| Runner pod | Its per-attempt credentials, model credentials, a memory-only GitHub token cache | No ServiceAccount token, no App key |
+| Runner pod | Its per-attempt credentials, model credentials | No ServiceAccount token, no App key |
 | Agent tool commands | Nothing | No GitHub token, no model credential, no control-channel token |
 
 Keep the runner node group separate from the dashboard's nodes (each runner class's `nodeSelector` and `tolerations` under `runner.classes`). Then agent code never shares a node with the process that holds the App key.
