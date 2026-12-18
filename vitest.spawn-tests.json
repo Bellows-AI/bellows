@@ -38,7 +38,6 @@
         "driver/test/fake-model-endpoint.test.ts",
         "driver/test/finish-hook.test.ts",
         "driver/test/gate-loop-run.test.ts",
-        "driver/test/gateway-claude-env.test.ts",
         "driver/test/gateway-client.test.ts",
         "driver/test/gh-relay.test.ts",
         "driver/test/git-gateway-credential.test.ts",
