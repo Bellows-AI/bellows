@@ -15,6 +15,7 @@ const visible = (overrides: Record<string, unknown> = {}) => ({
     ],
     installation: { account: 'acme' },
     meta: { fetchedAt: '2026-10-01T00:00:00.000Z', error: null },
+    cursor: null,
     ...overrides,
 });
 
@@ -64,6 +65,32 @@ describe('bellows repo list', () => {
         });
         expect(await run(['repo', 'list', '--json'], stale.io)).toBe(0);
         expect(JSON.parse(stale.out.join('')).data.error).toBe('GitHub is unreachable');
+    });
+
+    it('follows the cursor to the last page', async () => {
+        const [api, web] = visible().repos;
+        const { out, calls, io } = harness({
+            '/api/repos': () => json(visible({ repos: [api], cursor: 'c 1' })),
+            '/api/repos?cursor=c%201': () => json(visible({ repos: [web], cursor: null })),
+        });
+        expect(await run(['repo', 'list', '--json'], io)).toBe(0);
+        expect(JSON.parse(out.join('')).data.repos.map((r: { repo: string }) => r.repo)).toEqual([
+            'acme/api',
+            'acme/web',
+        ]);
+        expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+            'GET /api/repos',
+            'GET /api/repos?cursor=c%201',
+        ]);
+    });
+
+    it('fails rather than list a partial set when a later page fails', async () => {
+        const { out, io } = harness({
+            '/api/repos': () => json(visible({ cursor: 'c1' })),
+            '/api/repos?cursor=c1': () => json({ error: 'unavailable', code: 'UNAVAILABLE' }, 503),
+        });
+        expect(await run(['repo', 'list'], io)).not.toBe(0);
+        expect(out.join('')).not.toContain('acme/api');
     });
 });
 

@@ -416,6 +416,11 @@ export interface VisibleRepos {
     meta: { fetchedAt: string | null; error: string | null };
 }
 
+/** One `GET /api/repos` answer: a page and the next page's position (null on the last). */
+interface RepoPage extends VisibleRepos {
+    cursor: string | null;
+}
+
 export interface SkillView {
     name: string;
     description: string;
@@ -497,7 +502,25 @@ type ReadRoutes =
 function readRoutes(get: (path: string) => Promise<unknown>): Pick<BoardClient, ReadRoutes> {
     return {
         async listRepos() {
-            return (await get('/api/repos')) as VisibleRepos;
+            // The board answers one page at a time; the CLI lists them all, so it follows the cursor to the end.
+            const first = (await get('/api/repos')) as RepoPage;
+            const byName = new Map(first.repos.map((repo) => [`${repo.owner}/${repo.name}`, repo]));
+            let error = first.meta.error;
+            const seen = new Set<string>();
+            for (let cursor = first.cursor; cursor !== null; ) {
+                if (seen.has(cursor)) throw new Error('the board repeated a repository page cursor');
+                seen.add(cursor);
+                const page = (await get(`/api/repos?cursor=${encodeURIComponent(cursor)}`)) as RepoPage;
+                for (const repo of page.repos) byName.set(`${repo.owner}/${repo.name}`, repo);
+                error ??= page.meta.error;
+                cursor = page.cursor;
+            }
+            const visible: VisibleRepos = {
+                repos: [...byName.values()],
+                installation: first.installation,
+                meta: { fetchedAt: first.meta.fetchedAt, error },
+            };
+            return visible;
         },
         async workspace() {
             return (await get('/api/workspace')) as WorkspaceView;
