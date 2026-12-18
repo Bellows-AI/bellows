@@ -46,6 +46,8 @@ export const ARTIFACT_STREAM = {
     rawTranscript: 'transcript-raw',
     /** The attempt's checkpoint: a header line, a git bundle and the OpenCode snapshot, binary. */
     checkpoint: 'checkpoint',
+    /** A replay run's diff against its start commit: a header line, the `--stat` and the patch, text. */
+    replayDiff: 'replay-diff',
     /** A gate run's whole output is the stream `gate-<name>-<execution id>`; the server's twin is `GATE_STREAM_PREFIX`. */
     gatePrefix: 'gate-',
 } as const;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ArtifactStreamRef, BoardJob, ReviewClaim } from '../board/board.js';
-import { ARTIFACT_STREAM, NO_SESSION, leaseBound, uploadRunArtifacts } from '../artifact-upload.js';
+import { ARTIFACT_STREAM, NO_EXECUTOR, NO_SESSION, leaseBound, uploadRunArtifacts } from '../artifact-upload.js';
 import { mergeOpencodeOutcome, parseOpencodeRunOutcome } from '../close-read.js';
 import { CLAUDE_CODE } from '../executors.js';
 import type { CheckpointRelay, ExportRelay } from '../export-control.js';
@@ -61,6 +61,12 @@ const checkpointRef = (job: BoardJob): ArtifactStreamRef => ({
     stream: ARTIFACT_STREAM.checkpoint,
 });
 
+const replayDiffRef = (job: BoardJob): ArtifactStreamRef => ({
+    executor: job.executorType ?? NO_EXECUTOR,
+    session: NO_SESSION,
+    stream: ARTIFACT_STREAM.replayDiff,
+});
+
 /**
  * The relay behind the control token's checkpoint routes: the supervisor's finalize
  * stage puts the checkpoint's bytes and its closing record here and they go on to the board's
@@ -72,6 +78,13 @@ export function createCheckpointRelay(rt: LoopRuntime, job: BoardJob): Checkpoin
         putChunk: (offset, bytes) => rt.board.putArtifactChunk(job, checkpointRef(job), offset, bytes),
         finalize: (manifest) =>
             rt.board.finalizeArtifact(job, checkpointRef(job), {
+                producer: CHECKPOINT_PRODUCER,
+                schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+                ...manifest,
+            }),
+        putReplayDiffChunk: (offset, bytes) => rt.board.putArtifactChunk(job, replayDiffRef(job), offset, bytes),
+        finalizeReplayDiff: (manifest) =>
+            rt.board.finalizeArtifact(job, replayDiffRef(job), {
                 producer: CHECKPOINT_PRODUCER,
                 schemaVersion: CHECKPOINT_SCHEMA_VERSION,
                 ...manifest,
