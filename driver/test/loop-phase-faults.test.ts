@@ -456,9 +456,9 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
             return probeTree(j, signal);
         };
         const publishGit = runner.publishGit.bind(runner);
-        runner.publishGit = async (j, token, options) => {
+        runner.publishGit = async (j, options) => {
             await hosted('publish');
-            return publishGit(j, token, options);
+            return publishGit(j, options);
         };
         const finish = runner.finish.bind(runner);
         runner.finish = recorded(timeline, 'runner.finish', async (j: BoardJob) => {

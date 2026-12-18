@@ -504,19 +504,18 @@ describe('publishing the produced work', () => {
         expect(create).toEqual(expect.arrayContaining(taskMountArgs(job)));
     });
 
-    // The loop asks the board for a token right before the push (docs/connections.md); the env the
-    // steps ride must carry THAT credential, and a claim value under the reserved name never.
-    it("publishes with the board's minted token, never a claim value", async () => {
-        const { steps, docker, runner } = publishRunner(DIRTY_ON_MAIN);
-        const result = await runner.publishGit(ISSUE_JOB, 'ghs_fresh');
+    // The steps carry no GitHub token (the supervisor adds the gateway pair), and a claim value under
+    // a reserved name never rides along.
+    it('publishes with no GitHub token in any step env, and never a claim value', async () => {
+        const { steps, runner } = publishRunner(DIRTY_ON_MAIN);
+        const result = await runner.publishGit(ISSUE_JOB);
 
         expect(result.ok).toBe(true);
-        const credentialed = steps.steps().filter((step) => 'GITHUB_TOKEN' in step.env);
-        expect(credentialed.length).toBeGreaterThan(0);
-        for (const step of credentialed) expect(step.env.GITHUB_TOKEN).toBe('ghs_fresh');
+        for (const step of steps.steps()) {
+            expect(step.env.GITHUB_TOKEN).toBeUndefined();
+            expect(step.env.GH_TOKEN).toBeUndefined();
+        }
         expect(JSON.stringify(steps.steps())).not.toContain('t0k-3n');
-        // Credentials ride the step and nothing else: never the daemon's argv.
-        expect(docker.flat().join(' ')).not.toContain('ghs_fresh');
     });
 
     // Executor parity for the publish flag (docs/workflows.md): the flag is read in exactly ONE
@@ -535,7 +534,7 @@ describe('publishing the produced work', () => {
             trees,
         });
 
-        const result = await runner.publishGit(ISSUE_JOB, undefined, { revision: 'h:1' });
+        const result = await runner.publishGit(ISSUE_JOB, { revision: 'h:1' });
 
         expect(result).toMatchObject(published ? { ok: true, published } : { ok: false, stale: true });
         const argvs = steps.steps().map((step) => step.argv);
@@ -799,10 +798,10 @@ describe('publishing the produced work', () => {
     it('branches, commits, pushes and opens the PR — in that order', async () => {
         // The checkout sits on main with no fix branch yet: the plain switch refuses (no such
         // branch), and `-c` creates it — both calls are part of the expected shape.
-        const { steps, docker, runner } = publishRunner(DIRTY_ON_MAIN, {
+        const { steps, runner } = publishRunner(DIRTY_ON_MAIN, {
             fail: (a) => a.includes('switch') && !a.includes('-c'),
         });
-        const result = await runner.publishGit(ISSUE_JOB, 'ghs_minted');
+        const result = await runner.publishGit(ISSUE_JOB);
 
         expect(result).toEqual({
             ok: true,
@@ -839,10 +838,9 @@ describe('publishing the produced work', () => {
         // nowhere in what the daemon was asked.
         const pushStep = steps.steps().find((step) => step.argv.includes('push'))!;
         expect(pushStep.argv).toContain('--force-with-lease');
-        expect(pushStep.env).toMatchObject({ GITHUB_TOKEN: 'ghs_minted' });
+        expect(pushStep.env.GITHUB_TOKEN).toBeUndefined();
+        expect(pushStep.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(steps.steps())).not.toContain('t0k-3n');
-        expect(calls.flat().join(' ')).not.toContain('ghs_minted');
-        expect(docker.flat().join(' ')).not.toContain('ghs_minted');
         // A step's literal envs ride as env, and a step that needs no credential carries none.
         const summary = steps.steps().find((step) => step.argv.some((x) => x.includes('shortstat')))!;
         expect(summary.env).toEqual({

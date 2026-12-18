@@ -45,10 +45,10 @@ describe('the agent’s draft publication (issue #547)', () => {
         );
         const options: unknown[] = [];
         const endOfRunPublish = runner.publishGit.bind(runner);
-        runner.publishGit = async (publishedJob, token, publishOptions) => {
+        runner.publishGit = async (publishedJob, publishOptions) => {
             options.push(publishOptions);
             return (
-                options.length === 1 && publishOptions?.draft ? LANDED : await endOfRunPublish(publishedJob, token)
+                options.length === 1 && publishOptions?.draft ? LANDED : await endOfRunPublish(publishedJob)
             ) as PublishResult;
         };
         const loop = createLoop({ board: board.board, runner, config: config(), gates, sleep });
@@ -132,7 +132,7 @@ describe('an objective-mode task, ticket to draft publication (issue #550)', () 
             { publish: LANDED }
         );
         const options: unknown[] = [];
-        runner.publishGit = async (_job, _token, publishOptions) => {
+        runner.publishGit = async (_job, publishOptions) => {
             options.push(publishOptions);
             return LANDED;
         };
@@ -200,7 +200,7 @@ describe('the PR operation record, from the loop (issue #983)', () => {
     async function driveAndPublish(answer: 'ok' | 'lost' | 'rejected' | 'throw', claim: BoardJob = job(1)) {
         const board = stubBoard([claim], { prOperation: answer });
         const runner = stubRunner(async () => ok(), { publish: LANDED });
-        runner.publishGit = async (_job, _token, options) => {
+        runner.publishGit = async (_job, options) => {
             await options?.recordPrOperation?.(NOTE);
             return { ...LANDED, operationId: NOTE.operationId };
         };
@@ -227,7 +227,7 @@ describe('the PR operation record, from the loop (issue #983)', () => {
             },
             { publish: LANDED }
         );
-        runner.publishGit = async (_job, _token, options) => {
+        runner.publishGit = async (_job, options) => {
             await options?.recordPrOperation?.(NOTE);
             return LANDED;
         };

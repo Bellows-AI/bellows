@@ -530,8 +530,8 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
     );
 
     /** One attempt with the publish answers and token asks scripted; `sleeps` records the backoff. */
-    async function publishing(publishSequence: PublishResult[], githubTokens: (string | null)[]) {
-        const board = stubBoard([], { githubTokens }).board;
+    async function publishing(publishSequence: PublishResult[]) {
+        const board = stubBoard([]).board;
         const runner = stubRunner(async () => ok(), { publishSequence });
         // The backoff between tries, read off the retry's own log line: the heartbeat sleeps too.
         const sleeps: number[] = [];
@@ -545,20 +545,20 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         return { board, runner, sleeps, verdict: board.completed[0] };
     }
 
-    it('retries a rejected token with a new one and publishes', async () => {
-        const r = await publishing([rejected, landed], ['ghs_a', 'ghs_b']);
+    it('retries a rejected credential and publishes, asking the board for nothing', async () => {
+        const r = await publishing([rejected, landed]);
 
-        expect(r.board.githubAsks).toHaveLength(2);
-        expect(r.runner.githubTokens).toEqual(['ghs_a', 'ghs_b']);
+        expect(r.board.githubAsks).toEqual([]);
+        expect(r.runner.published).toHaveLength(2);
         expect(r.verdict).toMatchObject({ status: 'succeeded', publication: { prNumber: 1 } });
         expect(r.sleeps).toEqual([PUBLISH_BACKOFF_MS[0]]);
     });
 
-    it('retries when the board issued no token, then publishes with the one it issues', async () => {
+    it('retries when git found no credential, then publishes', async () => {
         const noToken = publishFailed("git push: fatal: could not read Username for 'https://github.com'", 'denied');
-        const r = await publishing([noToken, landed], [null, 'ghs_b']);
+        const r = await publishing([noToken, landed]);
 
-        expect(r.runner.githubTokens).toEqual([undefined, 'ghs_b']);
+        expect(r.runner.published).toHaveLength(2);
         expect(r.verdict).toMatchObject({ status: 'succeeded' });
     });
 
@@ -567,7 +567,7 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
             'gh pr create: GraphQL: Something went wrong while executing your query',
             'unknown'
         );
-        const r = await publishing([server, landed], ['ghs_a', 'ghs_b']);
+        const r = await publishing([server, landed]);
 
         expect(r.runner.published).toHaveLength(2);
         expect(r.verdict).toMatchObject({ status: 'succeeded' });
@@ -579,10 +579,10 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
             'git push: remote: Permission to acme/app.git denied to bot.\nfatal: Authentication failed',
             'denied'
         );
-        const r = await publishing([refusal], ['ghs_a', 'ghs_b']);
+        const r = await publishing([refusal]);
 
         expect(r.runner.published).toHaveLength(1);
-        expect(r.board.githubAsks).toHaveLength(1);
+        expect(r.board.githubAsks).toEqual([]);
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish', failureCause: 'denied' });
         expect(r.sleeps).toEqual([]);
     });
@@ -592,7 +592,7 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         ['a conflict', publishFailed('git push: ! [rejected] HEAD (non-fast-forward)', 'conflict'), 'publish'],
         ['a stale revision', { ...publishFailed(STALE_REVISION_REASON, null), stale: true as const }, 'policy'],
     ])('fails at once on %s', async (_name, result, failureKind) => {
-        const r = await publishing([result], ['ghs_a', 'ghs_b']);
+        const r = await publishing([result]);
 
         expect(r.runner.published).toHaveLength(1);
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind });
@@ -602,10 +602,10 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         const first = publishFailed('git push: fatal: unable to access: returned error: 502', 'transport');
         const second = publishFailed('git push: fatal: unable to access: returned error: 503', 'transport');
         const third = publishFailed('gh pr create: HTTP 500: Internal Server Error', 'transport');
-        const r = await publishing([first, second, third], ['ghs_a', 'ghs_b', 'ghs_c']);
+        const r = await publishing([first, second, third]);
 
         expect(r.runner.published).toHaveLength(3);
-        expect(r.board.githubAsks).toHaveLength(3);
+        expect(r.board.githubAsks).toEqual([]);
         expect(r.sleeps).toEqual([...PUBLISH_BACKOFF_MS]);
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish' });
         expect(r.verdict?.output).toContain('HTTP 500');
