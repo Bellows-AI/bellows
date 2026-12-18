@@ -28,6 +28,9 @@ export const isPlatformModelProvider = (value: string): value is PlatformModelPr
 export const modelRouteSlugMessage = (id: string): string =>
     `The provider id "${id}" cannot be routed through the gateway: use only letters, digits and hyphens, at most 63 characters, starting with a letter or digit. Rename it in the executor configuration and start a new task.`;
 
+export const modelRouteUnroutedKeyMessage = (id: string): string =>
+    `The provider "${id}" carries a credential in a request header or in a model's options, where the gateway cannot replace it. Put the key in the provider's options.apiKey (or remove it) in the executor configuration and start a new task.`;
+
 const isRecord = (value: unknown): value is Config =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -42,6 +45,26 @@ function parsedConfig(raw: string | undefined): Config | null {
     } catch {
         return null;
     }
+}
+
+/** A header name that carries a credential: authorization, or any name saying key, token, secret or auth. */
+const CREDENTIAL_HEADER = /auth|key|token|secret|credential/i;
+
+const holdsHeaderKey = (options: unknown): boolean =>
+    isRecord(options) &&
+    isRecord(options.headers) &&
+    Object.entries(options.headers).some(([name, value]) => CREDENTIAL_HEADER.test(name) && nonEmpty(value));
+
+/** Whether a provider block holds a key anywhere the relay does not replace: a header, or a model's options. */
+function holdsUnroutedKey(block: Config): boolean {
+    if (holdsHeaderKey(block.options)) return true;
+    if (!isRecord(block.models)) return false;
+    return Object.values(block.models).some(
+        (model) =>
+            isRecord(model) &&
+            isRecord(model.options) &&
+            (nonEmpty(model.options.apiKey) || holdsHeaderKey(model.options))
+    );
 }
 
 /** The block with its key and endpoint pointed at the relay; every other option and key stays. */
@@ -86,7 +109,7 @@ function namedPlatformProviders(env: Readonly<Record<string, string>>, config: C
     return ids;
 }
 
-/** The provider blocks pointed at the relay, or the refusal of the first id the path cannot carry. */
+/** The provider blocks pointed at the relay, or the refusal of the first block the relay cannot serve. */
 function routedProviders(
     env: Readonly<Record<string, string>>,
     config: Config
@@ -94,6 +117,7 @@ function routedProviders(
     const providers: Config = { ...(isRecord(config.provider) ? config.provider : {}) };
     const routed = new Set<string>();
     for (const [id, block] of Object.entries(providers)) {
+        if (isRecord(block) && holdsUnroutedKey(block)) return { refusal: modelRouteUnroutedKeyMessage(id) };
         if (!isRecord(block) || !isRecord(block.options) || !nonEmpty(block.options.apiKey)) continue;
         if (!MODEL_ROUTE_SLUG.test(id)) return { refusal: modelRouteSlugMessage(id) };
         providers[id] = throughRelay(block, id);

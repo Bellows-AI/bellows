@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelRouteSlugMessage, routeOpenCodeClaim } from '../src/gateway-model-route.js';
+import { modelRouteSlugMessage, modelRouteUnroutedKeyMessage, routeOpenCodeClaim } from '../src/gateway-model-route.js';
 
 type Config = Record<string, unknown>;
 
@@ -104,6 +104,37 @@ describe('routeOpenCodeClaim', () => {
     it('refuses a provider id the gateway path cannot carry', () => {
         expect(routeOpenCodeClaim(envOf({ provider: { my_proxy: { options: { apiKey: 'sk-1' } } } }))).toEqual({
             refusal: modelRouteSlugMessage('my_proxy'),
+        });
+    });
+
+    describe('a key outside options.apiKey', () => {
+        const CANARY = 'CANARY-opencode-provider-key';
+        const placements: Record<string, Config> = {
+            'an Authorization header': { gw: { options: { headers: { Authorization: `Bearer ${CANARY}` } } } },
+            'an x-api-key header': {
+                gw: { options: { baseURL: 'https://gw.example.test', headers: { 'x-api-key': CANARY } } },
+            },
+            'a header beside a routed apiKey': {
+                gw: { options: { apiKey: 'sk-1', headers: { 'X-Api-Key': CANARY } } },
+            },
+            'a model-level apiKey': { gw: { models: { m: { options: { apiKey: CANARY } } } } },
+            'a model-level header': { gw: { models: { m: { options: { headers: { Authorization: CANARY } } } } } },
+        };
+
+        it.each(Object.entries(placements))(
+            'refuses %s, naming the provider and never the value',
+            (_name, provider) => {
+                const result = routeOpenCodeClaim(envOf({ provider }, { OPENAI_API_KEY: 'sk-held' }));
+                expect(result).toEqual({ refusal: modelRouteUnroutedKeyMessage('gw') });
+                expect(JSON.stringify(result)).not.toContain(CANARY);
+            }
+        );
+
+        it('leaves a header that carries no credential alone', () => {
+            const provider = {
+                gw: { options: { headers: { 'X-Title': 'app' } }, models: { m: { options: { temperature: 1 } } } },
+            };
+            expect(routed(envOf({ provider })).config.provider).toEqual(provider);
         });
     });
 

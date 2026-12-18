@@ -24,6 +24,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 
 - No agent or reviewer container receives a model name from RUNNER_ENV, and no review claim carries a model credential.
 - The kind lane runs the stub image, so the OpenCode entrypoint's relay start is pinned by `driver/test/run-control.test.ts` and the docker lane, and the kind phase starts the same relay module itself.
+- An OpenCode provider whose key sits in a credential-named header or a model's options (not `options.apiKey`) is refused with a named reason, never passed through: `core/src/gateway-model-route.ts:holdsUnroutedKey`, `core/test/gateway-model-route.test.ts` (the canary-valued placements).
 - A Claude Code review claim carries no model credential; the review's own gateway token, never the caller's, authenticates its model calls.
 - A self-hosted install sets `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` on the gateway for the platform credential; a DNS-resolved private upstream is not refused (`server/src/gateway/routes/anthropic.ts` › `cloudEndpointAllowed`, pinned by `server/test/gateway.openai.test.ts`).
 - A Claude Code agent runner never holds the platform Anthropic credentials, and neither does a Claude Code reviewer — `driver/src/config.ts` › `RUNNER_ENV_REFUSED_MODEL`, guarded by `driver/test/no-model-credential.test.ts`.
