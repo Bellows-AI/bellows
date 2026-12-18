@@ -124,8 +124,8 @@ function SearchOption({
     );
 }
 
-/** The chip's skin: the composer's frameless `chip`, or the `form` field (framed like a text field, full width). */
-export type SearchVariant = 'chip' | 'form';
+/** The chip's skin: the composer's frameless `chip`, the `form` field (framed like a text field, full width), or the inbox toolbar's `quiet` trigger. */
+export type SearchVariant = 'chip' | 'form' | 'quiet';
 
 /** The chip: glyph, value, ▾. Its name is "Field: value"; the value is always its text. */
 function SearchTrigger({
@@ -138,6 +138,7 @@ function SearchTrigger({
     disabled,
     missing,
     variant,
+    applied,
     onClick,
     onKeyDown,
 }: {
@@ -150,12 +151,15 @@ function SearchTrigger({
     disabled: boolean;
     missing: boolean;
     variant: SearchVariant;
+    applied: boolean;
     onClick: () => void;
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
     const className = [
         'select-trigger',
         variant === 'form' ? 'in-form' : null,
+        variant === 'quiet' ? 'inbox-trigger' : null,
+        variant === 'quiet' && applied ? 'is-applied' : null,
         missing ? 'composer-trigger-missing' : null,
     ];
     return (
@@ -173,7 +177,7 @@ function SearchTrigger({
             onKeyDown={onKeyDown}
         >
             <Icon name={icon} />
-            <span className="composer-context-value">{text}</span>
+            <span className={variant === 'quiet' ? 'inbox-trigger-value' : 'composer-context-value'}>{text}</span>
         </button>
     );
 }
@@ -464,6 +468,7 @@ export function SearchSelect({
                 disabled={disabled === true}
                 missing={missing === true}
                 variant={variant}
+                applied={value !== ''}
                 onClick={() => (open ? close(false) : setOpen(true))}
                 onKeyDown={onTriggerKey}
             />

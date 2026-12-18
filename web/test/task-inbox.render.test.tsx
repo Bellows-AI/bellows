@@ -661,7 +661,8 @@ describe('TaskInboxPage filters', () => {
         // Each applied trigger shows its value, accented; the repository by its short name with
         // the full one as its title, even though the workspace poll answered nothing.
         expect(html).toMatch(/class="select-trigger inbox-trigger is-applied"[^>]*aria-label="Author: octocat"/);
-        expect(html).toMatch(/class="select-trigger inbox-trigger is-applied"[^>]*aria-label="Repository: widgets"/);
+        expect(html).toMatch(/class="select-trigger inbox-trigger is-applied"[^>]*aria-label="Repository: acme\/widgets"/);
+        expect(html).toContain('<span class="inbox-trigger-value">widgets</span>');
         expect(html).toContain('title="acme/widgets"');
         expect(html).toContain('aria-label="Sort: Oldest"');
     });
