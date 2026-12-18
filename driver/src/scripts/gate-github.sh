@@ -1,23 +1,26 @@
 #!/bin/sh
 # The gate's GitHub helper, installed by the gate loop at `<gate>/bin/gh` and used as a `gh` shim
-# first on the gate's PATH. A gate holds no GitHub token of its own: each use asks for one through
-# the request's mailbox, `$FACTORY_GATE_RUN/asks/<pid>`, answered by the supervisor in
-# `answers/<pid>` as `token <value>` or `none <reason>`. An ask never printed or kept a token on
-# any stream but its caller's, and a token is never empty: no grant is a non-zero exit.
+# first on the gate's PATH. A gate holds no GitHub access of its own: each gh asks through the request's mailbox
+# (asks/ plus the process id), answered by the supervisor in the same name under answers/ as
+# "gateway TOKEN URL" (the attempt's gateway pair) or "none REASON", and runs through the
+# gh-relay.cjs the supervisor staged in the request. The pair is never printed or kept except in
+# the relay's environment, and never empty: no grant is no access.
 # Only absolute paths for the tools: the request's PATH is the gate command's.
 box=${FACTORY_GATE_RUN:-}
 limit=${FACTORY_GATE_ASK_SECONDS:-60}
 case $limit in '' | *[!0-9]*) limit=60 ;; esac
 token=
+url=
 reason=
 
 pause() {
     /bin/sleep 0.2 2>/dev/null || /bin/sleep 1
 }
 
-# Asks for a token: sets $token and returns 0, or sets $reason and returns 1.
+# Asks for the pair: sets $token and $url and returns 0, or sets $reason and returns 1.
 ask() {
     token=
+    url=
     reason=
     if [ -z "$box" ] || [ ! -d "$box/asks" ] || [ ! -d "$box/answers" ]; then
         reason='no gate mailbox to ask through'
@@ -38,13 +41,16 @@ ask() {
             line=
             IFS= read -r line < "$box/answers/$me"
             case $line in
-                'token '?*)
-                    token=${line#token }
+                'gateway '?*)
+                    rest=${line#gateway }
+                    token=${rest%% *}
+                    url=${rest#* }
                     /bin/rm -f "$box/answers/$me"
-                    case $token in
-                        *[' 	']*) token= ;;
-                        *) return 0 ;;
-                    esac
+                    case $token in '' | *[' 	']*) token= ;; esac
+                    case $url in '' | *[' 	']*) url= ;; esac
+                    [ -n "$token" ] && [ -n "$url" ] && return 0
+                    token=
+                    url=
                     ;;
                 'none '?*)
                     reason=${line#none }
@@ -70,10 +76,10 @@ ask() {
 }
 
 refused() {
-    echo "gate-github: no GitHub token ($reason)" >&2
+    echo "gate-github: gh runs with no GitHub access ($reason)" >&2
 }
 
-# The `gh` shim: a fresh token in GH_TOKEN, then the image's own gh, found past this directory on PATH.
+# The `gh` shim: the image's own gh, found past this directory on PATH, run through the staged relay with the pair.
 self=${0%/*}
 oldifs=$IFS
 IFS=:
@@ -85,14 +91,24 @@ for dir in $PATH; do
     fi
 done
 IFS=$oldifs
-if ask; then
-    GH_TOKEN=$token
-    export GH_TOKEN
-else
-    refused
-fi
 if [ -z "$real" ]; then
     echo 'gh: not found' >&2
     exit 127
 fi
+if ask; then
+    relay=$box/gh-relay.cjs
+    if [ ! -f "$relay" ]; then
+        reason='no relay staged in this gate'
+    elif ! command -v node >/dev/null 2>&1; then
+        reason='no node in this gate image'
+    else
+        unset GH_TOKEN GITHUB_TOKEN
+        FACTORY_GH_GATEWAY_URL=$url
+        FACTORY_GH_GATEWAY_TOKEN=$token
+        export FACTORY_GH_GATEWAY_URL FACTORY_GH_GATEWAY_TOKEN
+        exec node "$relay" "$real" "$@"
+    fi
+fi
+refused
+unset GH_TOKEN GITHUB_TOKEN
 exec "$real" "$@"

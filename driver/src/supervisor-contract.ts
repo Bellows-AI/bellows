@@ -120,9 +120,16 @@ export const GATE_REPORT_FILES = { dir: 'report', resources: 'resources' } as co
  * A gate request's GitHub token mailbox, beside `GATE_FILES` (`GATE_ASK_FILES` of supervisor.cjs, the
  * names `scripts/gate-github.sh` and `scripts/gate-loop.sh` spell): the supervisor makes `asks/` and
  * `answers/` in the request, the helper writes `asks/<pid>` and reads `answers/<pid>`, and the loop
- * installs the helper at `bin/gh`. A review has none of it.
+ * installs the helper at `bin/gh`. `relay` and `gatewayClient` are the supervisor's own `gh-relay.cjs` and the
+ * `gateway-client.cjs` it loads, staged for a non-review gate whose `gh` runs through it. A review has none of it.
  */
-export const GATE_ASK_FILES = { asks: 'asks', answers: 'answers', bin: 'bin' } as const;
+export const GATE_ASK_FILES = {
+    asks: 'asks',
+    answers: 'answers',
+    bin: 'bin',
+    relay: 'gh-relay.cjs',
+    gatewayClient: 'gateway-client.cjs',
+} as const;
 /** The review mailbox's layout is the gate mailbox's (`scripts/review-loop.sh` spells the same names). */
 export const REVIEW_FILES = GATE_FILES;
 /** How long a cancelled or timed-out gate may take to answer before the supervisor answers for it. */
