@@ -1,6 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -953,5 +962,65 @@ describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
         const { run } = sleepRun('factory-stub-sleep-');
         expect(run.status).toBe(1);
         expect(run.stdout).not.toContain('slept in');
+    });
+});
+
+describe('lane scripts and model credentials', () => {
+    // The driver imports nothing from core, so this copy is pinned to core's list (`isModelEnvName`) below.
+    const MODEL_ENV_NAMES = [
+        'ANTHROPIC_API_KEY',
+        'ANTHROPIC_AUTH_TOKEN',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'OPENAI_API_KEY',
+        'OPENROUTER_API_KEY',
+        'OPENAI_COMPATIBLE_API_KEY',
+        'ANTHROPIC_BASE_URL',
+        'OPENAI_BASE_URL',
+        'OPENROUTER_BASE_URL',
+        'ANTHROPIC_BEDROCK_BASE_URL',
+        'ANTHROPIC_VERTEX_BASE_URL',
+        'CLAUDE_CODE_USE_BEDROCK',
+        'CLAUDE_CODE_USE_VERTEX',
+        'CLAUDE_CODE_USE_FOUNDRY',
+    ];
+
+    /** Every shell statement that mentions `/api/env/`: from the match to the first newline outside quotes and not continued. */
+    const envStatements = (text: string): string[] => {
+        const found: string[] = [];
+        for (let at = text.indexOf('/api/env/'); at !== -1; at = text.indexOf('/api/env/', at + 1)) {
+            let quote = '';
+            let end = at;
+            for (; end < text.length; end += 1) {
+                const ch = text[end];
+                if (ch === '\\') end += 1;
+                else if (quote) quote = ch === quote ? '' : quote;
+                else if (ch === "'" || ch === '"') quote = ch;
+                else if (ch === '\n') break;
+            }
+            found.push(text.slice(at, end));
+        }
+        return found;
+    };
+
+    it('lists the names core refuses in env writes', () => {
+        const core = read('core/test/model-env-names.test.ts');
+        expect([...core.matchAll(/'([A-Z][A-Z_]+)',/g)].map((m) => m[1])).toEqual(MODEL_ENV_NAMES);
+    });
+
+    it('finds a statement whose name sits on a later line', () => {
+        const text = 'api PUT /api/env/org "{\\"vars\\":[\n{\\"name\\":\\"OPENROUTER_BASE_URL\\"}]}"\necho ok\n';
+        expect(envStatements(text).join('\n')).toContain('OPENROUTER_BASE_URL');
+    });
+
+    it('never PUT a model credential or endpoint name to /api/env/', () => {
+        const lanes = join(ROOT, 'scripts/lanes');
+        const files = (readdirSync(lanes, { recursive: true }) as string[]).filter((f) => f.endsWith('.sh'));
+        expect(files.length).toBeGreaterThan(0);
+        const offenders = files.filter((f) =>
+            envStatements(readFileSync(join(lanes, f), 'utf8')).some((statement) =>
+                MODEL_ENV_NAMES.some((name) => statement.includes(name))
+            )
+        );
+        expect(offenders).toEqual([]);
     });
 });

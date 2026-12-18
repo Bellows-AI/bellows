@@ -1018,8 +1018,10 @@ describe('kind lane credential-canary phase', () => {
         );
     });
 
-    it('plants through the runner Secret, probes the agent, reviewer and gate, and judges through the module', () => {
-        expect(phase).toContain('kubectl patch secret "$CANARY_SECRET"');
+    it('plants no model credential into a Secret, probes the agent, reviewer and gate, and judges through the module', () => {
+        expect(phase).not.toContain('kubectl patch secret');
+        expect(phase).not.toContain('CANARY_SECRET');
+        expect(phase).not.toContain('anthropic-api-key');
         expect(phase).toContain('CANARY_SURFACES=env,proc-environ,file');
         for (const target of ['agent 1000 claude/agent', 'reviewer 1002 claude/reviewer', 'gate - claude/gate']) {
             expect(phase).toContain(target);
@@ -1029,7 +1031,7 @@ describe('kind lane credential-canary phase', () => {
         expect(phase).toContain('GitHub App');
     });
 
-    it('bounds every kubectl call and puts the Secret and the plan back after the run', () => {
+    it('bounds every kubectl call and puts the plan back after the run', () => {
         const calls = phase
             .replace(/\\\n\s*/g, ' ')
             .split('\n')
@@ -1038,6 +1040,6 @@ describe('kind lane credential-canary phase', () => {
         expect(calls.length).toBeGreaterThan(0);
         for (const line of calls) expect(line, line).toMatch(/bounded|--request-timeout/);
         expect(phase.indexOf('canary_cleanup\nfi')).toBeGreaterThan(phase.indexOf('\ncanary_run\n'));
-        expect(phase).toContain('-p "{\\"data\\":$canary_saved}"');
+        expect(phase).toContain("commit_plan canary-restore ''");
     });
 });

@@ -91,27 +91,43 @@ describe('cloud mode: executor settings refuse the OAuth token', () => {
     });
 });
 
+function expectReserved(response: { statusCode: number; body: string; json: () => { code: string } }, name: string) {
+    expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+    expect(response.json().code).toBe(ERROR_CODES.RESERVED_ENV_NAME);
+    expect(response.body).toContain(name);
+    expect(response.body).toContain('provider connection');
+    expect(response.body).not.toContain(VALUE);
+}
+
 describe('cloud mode: env scopes refuse the OAuth token name', () => {
     it('refuses it at org, workspace and repo scope', async () => {
         const { send, envVars } = await boot('cloud');
-        expectRefused(await send('PUT', '/api/env/org', vars(TOKEN)));
-        expectRefused(await send('PUT', '/api/env/workspace', vars(TOKEN)));
-        expectRefused(await send('PUT', '/api/env/repo', { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) }));
+        expectReserved(await send('PUT', '/api/env/org', vars(TOKEN)), TOKEN);
+        expectReserved(await send('PUT', '/api/env/workspace', vars(TOKEN)), TOKEN);
+        expectReserved(
+            await send('PUT', '/api/env/repo', { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) }),
+            TOKEN
+        );
         expect(await envVars.listOrg()).toEqual([]);
     });
 
     it('refuses it on a single-name and a multi-name write', async () => {
         const { send, envVars } = await boot('cloud');
-        expectRefused(await send('PUT', `/api/env/org/vars/${TOKEN}`, { value: VALUE, secret: true }));
-        expectRefused(
-            await send('PUT', '/api/env/workspace/vars', { entries: [{ name: TOKEN, value: VALUE, secret: true }] })
+        expectReserved(await send('PUT', `/api/env/org/vars/${TOKEN}`, { value: VALUE, secret: true }), TOKEN);
+        expectReserved(
+            await send('PUT', '/api/env/workspace/vars', { entries: [{ name: TOKEN, value: VALUE, secret: true }] }),
+            TOKEN
         );
         expect(envVars.rows()).toEqual([]);
     });
 
-    it('accepts an API key', async () => {
-        const { send } = await boot('cloud');
-        expect((await send('PUT', '/api/env/org', vars('ANTHROPIC_API_KEY'))).statusCode).toBe(HTTP_OK);
+    it('a multi-name write beside a legacy token row is judged on the scope it leaves', async () => {
+        const { send, envVars } = await boot('cloud');
+        await envVars.replaceOrg('seed', [{ name: TOKEN, value: VALUE, isSecret: true }]);
+        expectRefused(
+            await send('PUT', '/api/env/org/vars', { entries: [{ name: 'MY_OWN', value: '1', secret: false }] })
+        );
+        expect(envVars.rows().map((r) => r.name)).toEqual([TOKEN]);
     });
 });
 
@@ -120,10 +136,10 @@ describe('self-hosted mode keeps accepting the OAuth token', () => {
         const { send } = await boot('self-hosted');
         expect((await send('PUT', '/api/workspace/executors', personal(NESTED))).statusCode).toBe(HTTP_OK);
         expect((await send('POST', '/api/org/executors', org(DEEP))).statusCode).toBe(HTTP_CREATED);
-        expect((await send('PUT', '/api/env/org', vars(TOKEN))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/env/workspace', vars(TOKEN))).statusCode).toBe(HTTP_OK);
+        expectReserved(await send('PUT', '/api/env/org', vars(TOKEN)), TOKEN);
+        expectReserved(await send('PUT', '/api/env/workspace', vars(TOKEN)), TOKEN);
         const repo = { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) };
-        expect((await send('PUT', '/api/env/repo', repo)).statusCode).toBe(HTTP_OK);
+        expectReserved(await send('PUT', '/api/env/repo', repo), TOKEN);
     });
 });
 
@@ -138,27 +154,11 @@ describe('cloud mode, an org the operator lists: every entry point accepts the O
         expect(executors.rows()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'team' })]));
     });
 
-    it('in every env scope, and on a single-name and a multi-name write', async () => {
-        const { send } = await boot('cloud', ['test-org']);
-        expect((await send('PUT', '/api/env/org', vars(TOKEN))).statusCode).toBe(HTTP_OK);
-        expect((await send('PUT', '/api/env/workspace', vars(TOKEN))).statusCode).toBe(HTTP_OK);
-        const repo = { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) };
-        expect((await send('PUT', '/api/env/repo', repo)).statusCode).toBe(HTTP_OK);
-        const single = await send('PUT', `/api/env/org/vars/${TOKEN}`, { value: VALUE, secret: true });
-        expect(single.statusCode).toBe(HTTP_OK);
-        const multi = await send('PUT', '/api/env/workspace/vars', {
-            entries: [{ name: TOKEN, value: VALUE, secret: true }],
-        });
-        expect(multi.statusCode).toBe(HTTP_OK);
-    });
-
     it('still refuses a redirect of the deployment credential with no member key', async () => {
         const { send } = await boot('cloud', ['test-org']);
         const redirect = credentialRedirectMessage('ANTHROPIC_BASE_URL');
         const envVars = { vars: [{ name: 'ANTHROPIC_BASE_URL', value: 'https://x.example.test', isSecret: false }] };
-        const fromEnv = await send('PUT', '/api/env/org', envVars);
-        expect(fromEnv.statusCode).toBe(HTTP_BAD_REQUEST);
-        expect(fromEnv.json().error).toBe(redirect);
+        expectReserved(await send('PUT', '/api/env/org', envVars), 'ANTHROPIC_BASE_URL');
         const config = { env: { [TOKEN]: VALUE, ANTHROPIC_BASE_URL: 'https://x.example.test' } };
         const fromExecutor = await send('PUT', '/api/workspace/executors', personal(config));
         expect(fromExecutor.statusCode).toBe(HTTP_BAD_REQUEST);
@@ -171,12 +171,16 @@ describe('cloud mode, only another org listed: every refusal holds', () => {
         const { send, executors, envVars } = await boot('cloud', ['other-org']);
         expectRefused(await send('PUT', '/api/workspace/executors', personal(NESTED)));
         expectRefused(await send('POST', '/api/org/executors', org(DEEP)));
-        expectRefused(await send('PUT', '/api/env/org', vars(TOKEN)));
-        expectRefused(await send('PUT', '/api/env/workspace', vars(TOKEN)));
-        expectRefused(await send('PUT', '/api/env/repo', { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) }));
-        expectRefused(await send('PUT', `/api/env/org/vars/${TOKEN}`, { value: VALUE, secret: true }));
-        expectRefused(
-            await send('PUT', '/api/env/workspace/vars', { entries: [{ name: TOKEN, value: VALUE, secret: true }] })
+        expectReserved(await send('PUT', '/api/env/org', vars(TOKEN)), TOKEN);
+        expectReserved(await send('PUT', '/api/env/workspace', vars(TOKEN)), TOKEN);
+        expectReserved(
+            await send('PUT', '/api/env/repo', { repo: { owner: 'acme', name: 'web' }, ...vars(TOKEN) }),
+            TOKEN
+        );
+        expectReserved(await send('PUT', `/api/env/org/vars/${TOKEN}`, { value: VALUE, secret: true }), TOKEN);
+        expectReserved(
+            await send('PUT', '/api/env/workspace/vars', { entries: [{ name: TOKEN, value: VALUE, secret: true }] }),
+            TOKEN
         );
         expect(executors.rows()).toEqual([]);
         expect(envVars.rows()).toEqual([]);

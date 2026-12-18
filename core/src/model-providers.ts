@@ -332,6 +332,18 @@ export const MODEL_CREDENTIAL_NAMES: readonly string[] = [
     ...new Set([...Object.values(MODEL_KEYS).flat(), ...Object.values(PROVIDER_ENV)]),
 ];
 
+/** Every model endpoint name: each provider's base URL variable plus Claude Code's cloud-routing selectors. */
+const MODEL_ENDPOINT_NAMES: readonly string[] = [
+    ...new Set([
+        ...Object.values(PROVIDER_BASE_URL_ENV).filter((name): name is string => name !== null),
+        ...CLAUDE_ROUTING_NAMES,
+    ]),
+];
+
+/** Whether an environment variable name carries a model credential or endpoint: the gateway's and a provider connection's, never a member variable's. */
+export const isModelEnvName = (name: string): boolean =>
+    MODEL_CREDENTIAL_NAMES.includes(name) || MODEL_ENDPOINT_NAMES.includes(name);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 

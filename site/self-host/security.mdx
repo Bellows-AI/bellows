@@ -114,7 +114,7 @@ The GitHub App's private key is the worst secret to leak. It mints installation 
 | Where they are stored | Your choice of `secretStore.backend`: AES-256-GCM envelopes in PostgreSQL, AWS Secrets Manager, HashiCorp Vault KV v2, or Google Cloud Secret Manager. External backends keep only a reference and a MAC in the database. |
 | How a runner gets them | A per-attempt Secret, mounted as a file with mode `0600` at the container start. Never in argv, a log or the board. |
 | Secret-store keys | Reach the dashboard container alone. The driver strips every `SECRETS_*` variable it receives. |
-| Model, GitHub, Jira and Linear credentials | Held by the gateway and added to the upstream call. A runner holds none, so `kubectl get pods -o yaml` shows no reference to one. |
+| Model, GitHub, Jira and Linear credentials | Held by the gateway and added to the upstream call, never by a runner pod: `runner.env` refuses every model credential name, so no pod spec or `docker run` line names one. |
 | Key rotation | A data key leaves the ring only after `rotate-cli --verify-retired <keyId>` reports 0. The operation and fingerprint keys cannot be rotated. |
 | Logs | An MCP token is never logged. Keep `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES` and `OTEL_LOG_TOOL_DETAILS` at `0`. |
 

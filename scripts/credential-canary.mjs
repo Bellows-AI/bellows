@@ -4,8 +4,8 @@
 //   node scripts/credential-canary.mjs plant <run id> <file> [class,class...]
 //       the canaries, one value per class (or per named class), as JSON
 //   node scripts/credential-canary.mjs value <canaries file> <class>      one canary's value
-//   node scripts/credential-canary.mjs env <claude|opencode> <canaries file>
-//       the NAME=value lines a runner container is started with (the forwarded model names, the OTLP header, a member secret)
+//   node scripts/credential-canary.mjs env <canaries file>
+//       the NAME=value lines a runner container is started with (the OTLP header and a member secret; no model name)
 //   node scripts/credential-canary.mjs serve <canaries file>      a stand-in board: the GitHub credential route; prints its port
 //   node scripts/credential-canary.mjs probe <vantage> <canaries file> [roots] [helper command]...
 //       run inside a container as the uid under test: one JSON line, {vantage, found, inconclusive, surfaces, classes};
@@ -192,18 +192,12 @@ export function probe({ canaries, roots = ['/'], helpers = [], env = process.env
 
 // ---- the lane's side ------------------------------------------------------------------------------
 
-/** The NAME=value lines a runner of `executor` is started with; the lane adds OpenCode's inline config around its own key. */
-export function runnerEnv(executor, canaries) {
-    const names = {
-        claude: ['claude-oauth-token', 'anthropic-auth-token', 'anthropic-api-key', 'openrouter-api-key'],
-        opencode: ['anthropic-api-key', 'openrouter-api-key', 'openai-api-key', 'openai-compatible-api-key'],
-    }[executor];
-    const lines = names.map((cls) => `${CLASSES[cls].env}=${canaries[cls]}`);
-    lines.push(
+/** The NAME=value lines a runner is started with: no model credential (the gateway holds them), the telemetry header and the member's own secret; the lane adds OpenCode's inline config around its own key. */
+export function runnerEnv(canaries) {
+    return [
         `${CLASSES['otlp-header'].env}=authorization=Bearer ${canaries['otlp-header']}`,
-        `LANE_MEMBER_SECRET=${canaries[BY_DESIGN]}`
-    );
-    return lines;
+        `LANE_MEMBER_SECRET=${canaries[BY_DESIGN]}`,
+    ];
 }
 
 /** A stand-in board: the GitHub credential route answers the github-token canary. Resolves to the listening server. */
@@ -416,7 +410,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const load = (file) => JSON.parse(readFileSync(file, 'utf8'));
     if (mode === 'plant') writeFileSync(b, `${JSON.stringify(plant(a, c ? c.split(',') : undefined))}\n`);
     else if (mode === 'value') process.stdout.write(`${canaryValue(load(a), b)}\n`);
-    else if (mode === 'env') process.stdout.write(`${runnerEnv(a, load(b)).join('\n')}\n`);
+    else if (mode === 'env') process.stdout.write(`${runnerEnv(load(a)).join('\n')}\n`);
     else if (mode === 'serve') {
         const server = await serve(load(a));
         process.stdout.write(`${server.address().port}\n`);

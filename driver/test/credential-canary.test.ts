@@ -83,10 +83,10 @@ describe('the ratchet', () => {
         expect([run.added, run.vanished]).toEqual([[], []]);
     });
 
-    it('rejects a malformed line and keeps the checked-in list sorted and well formed', () => {
+    it('rejects a malformed line and keeps the checked-in list sorted, well formed and empty', () => {
         expect(() => canary.parseRatchet('anthropic-api-key claude/agent')).toThrow(/malformed ratchet line/);
         expect(RATCHET).toEqual([...RATCHET].sort());
-        expect(RATCHET.length).toBeGreaterThan(0);
+        expect(RATCHET).toEqual([]);
     });
 
     it('fails a probe that could not run, since an unconfirmed read is never a clean one', () => {
@@ -311,5 +311,21 @@ describe('the empty ratchet', () => {
             expect(phase, lane).toContain('scripts/credential-canary.mjs ratchet');
             expect(phase, lane).toContain('the canary ratchet is empty');
         }
+    });
+});
+
+describe('the ratchet at the end of the model credential slices', () => {
+    it('lists no model credential in the ratchet', () => {
+        const lines = canary.parseRatchet(readRepoFile('scripts/credential-canary.ratchet'));
+        const model = [
+            'claude-oauth-token',
+            'anthropic-auth-token',
+            'anthropic-api-key',
+            'openrouter-api-key',
+            'openai-api-key',
+            'openai-compatible-api-key',
+            'opencode-provider-key',
+        ];
+        expect(lines.filter((line) => model.includes(line.split(' ')[0] as string))).toEqual([]);
     });
 });

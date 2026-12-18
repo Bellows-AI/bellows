@@ -51,7 +51,8 @@ The primary executor — runners are Jobs the driver reconciles itself, no CRD �
   the claim, skips the reaper round and never frees the fence. `driver/src/k8s/k8s-transport.ts` (`listOnly`), `driver/test/k8s-read-faults.test.ts`.
 - **Credentials go by reference, never by value**, **runner pods hold no ServiceAccount token**
   (`automountServiceAccountToken: false`; pinned in `driver/test/k8s/`), and **the driver never reads a Secret back**: the Role grants no `get`/`list`.
-  A credentials-Secret name the claim also carries is not referenced: the per-attempt Secret's value, empty included, wins (`credentialsSecretEnv`; `driver/test/k8s/pod-spec.test.ts`).
+  A credentials-Secret name the claim also carries is not referenced: the per-attempt Secret's value, empty included, wins (`credentialsSecretEnv`; `driver/test/k8s/pod-spec.test.ts`). The runner credentials Secret holds no model key: `runner.env` refuses model names, and the chart renders the Secret only when `runner.env` names something (`scripts/test-k8s.sh`).
+- **Retiring a runner credentials Secret** (a deployment that kept model keys in `runner.credentialsExistingSecret`): roll out the gateway release first, confirm a task runs, then `kubectl -n NAMESPACE delete secret NAME`, unset `runner.credentialsExistingSecret` and `runner.env` in the values, and restart the compose driver (`docker compose up -d driver`) on docker.
 - **A selected provider connection needs no driver change**: its key rides the claim env into the per-attempt Secret, and the names it replaced travel empty, which win over the credentials Secret on both executors. `scripts/test-k8s.sh` (`# provider connection`), `driver/test/k8s/pod-spec.test.ts`, `driver/test/docker/args-and-env.test.ts`.
 - **Every driver-owned object carries `factory.job`**, every Secret follows `factory-job-…-env`, every
   task volume mount is whole or at the reviewer's home (`REVIEWER_TREE_DIR`), `hostAliases` map only to
