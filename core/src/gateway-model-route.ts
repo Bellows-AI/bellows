@@ -1,4 +1,5 @@
 import { OPENCODE } from './executors.js';
+import { CONTENT_TYPE_HEADER } from './http.js';
 import { MODEL_KEYS } from './model-providers.js';
 
 type Config = Record<string, unknown>;
@@ -28,6 +29,9 @@ export const isPlatformModelProvider = (value: string): value is PlatformModelPr
 export const modelRouteSlugMessage = (id: string): string =>
     `The provider id "${id}" cannot be routed through the gateway: use only letters, digits and hyphens, at most 63 characters, starting with a letter or digit. Rename it in the executor configuration and start a new task.`;
 
+export const modelRouteUnroutedKeyMessage = (id: string, where: string): string =>
+    `The provider "${id}" sets ${where}, where the gateway cannot replace a credential. Keep the key in the provider's options.apiKey, which the gateway routes, and remove the rest, in the executor configuration; then start a new task.`;
+
 const isRecord = (value: unknown): value is Config =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -43,6 +47,45 @@ function parsedConfig(raw: string | undefined): Config | null {
         return null;
     }
 }
+
+/** Headers known to carry no credential; any other header is refused, since a name list of credentials cannot be complete. */
+export const CREDENTIAL_FREE_HEADERS: ReadonlySet<string> = new Set([
+    'accept',
+    'anthropic-beta',
+    'anthropic-version',
+    CONTENT_TYPE_HEADER,
+    'http-referer',
+    'openai-organization',
+    'openai-project',
+    'user-agent',
+    'x-title',
+]);
+
+/** What in an options object the relay does not replace: a header outside the allowed list, or a model-level apiKey. */
+function unroutedIn(options: unknown, modelLevel: boolean): string | null {
+    if (!isRecord(options)) return null;
+    if (modelLevel && nonEmpty(options.apiKey)) return "an apiKey in a model's options";
+    if (!isRecord(options.headers)) return null;
+    const header = Object.keys(options.headers).find((name) => !CREDENTIAL_FREE_HEADERS.has(name.toLowerCase()));
+    return header === undefined ? null : `the header "${header}"`;
+}
+
+/** What a provider block holds anywhere the relay does not replace: a header outside the allowed list, or a model's key. */
+function unroutedKeyOf(block: Config): string | null {
+    const own = unroutedIn(block.options, false);
+    if (own !== null) return own;
+    if (!isRecord(block.models)) return null;
+    for (const model of Object.values(block.models)) {
+        const found = isRecord(model) ? unroutedIn(model.options, true) : null;
+        if (found !== null) return found;
+    }
+    return null;
+}
+
+const unroutedRefusal = (id: string, block: unknown): string | null => {
+    const where = isRecord(block) ? unroutedKeyOf(block) : null;
+    return where === null ? null : modelRouteUnroutedKeyMessage(id, where);
+};
 
 /** The block with its key and endpoint pointed at the relay; every other option and key stays. */
 const throughRelay = (block: Config, id: string): Config => ({
@@ -86,7 +129,7 @@ function namedPlatformProviders(env: Readonly<Record<string, string>>, config: C
     return ids;
 }
 
-/** The provider blocks pointed at the relay, or the refusal of the first id the path cannot carry. */
+/** The provider blocks pointed at the relay, or the refusal of the first block the relay cannot serve. */
 function routedProviders(
     env: Readonly<Record<string, string>>,
     config: Config
@@ -94,6 +137,8 @@ function routedProviders(
     const providers: Config = { ...(isRecord(config.provider) ? config.provider : {}) };
     const routed = new Set<string>();
     for (const [id, block] of Object.entries(providers)) {
+        const unrouted = unroutedRefusal(id, block);
+        if (unrouted !== null) return { refusal: unrouted };
         if (!isRecord(block) || !isRecord(block.options) || !nonEmpty(block.options.apiKey)) continue;
         if (!MODEL_ROUTE_SLUG.test(id)) return { refusal: modelRouteSlugMessage(id) };
         providers[id] = throughRelay(block, id);

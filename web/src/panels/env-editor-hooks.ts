@@ -210,11 +210,12 @@ export type EnvEditMode = 'list' | 'env';
  */
 export function useEnvTextMode(input: {
     rows: EnvRowState[];
+    baseline: readonly EnvRowState[];
     setRows: (rows: EnvRowState[]) => void;
     nextId: () => string;
     clearConfirmation: () => void;
 }) {
-    const { rows, setRows, nextId, clearConfirmation } = input;
+    const { rows, baseline, setRows, nextId, clearConfirmation } = input;
     const [mode, setMode] = useState<EnvEditMode>('list');
     const [text, setText] = useState('');
     const [errors, setErrors] = useState<string[]>([]);
@@ -235,7 +236,7 @@ export function useEnvTextMode(input: {
     const editText = (next: string) => {
         clearConfirmation();
         setText(next);
-        const result = applyRawText(next, rows, nextId);
+        const result = applyRawText(next, rows, nextId, baseline);
         if (result.ok) {
             setRows(result.rows);
             setErrors([]);

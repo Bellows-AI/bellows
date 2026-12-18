@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, type RequestListener } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,7 +78,7 @@ const write = (path: string, body: string, mode?: number): void => {
     if (mode !== undefined) chmodSync(path, mode);
 };
 
-const stage = async (image: 'claude' | 'opencode') => {
+const stage = async (image: 'claude' | 'opencode', relayHandler?: RequestListener) => {
     const root = mkdtempSync(join(tmpdir(), `entrypoint-race-${image}-`));
     roots.push(root);
     const bin = join(root, 'bin');
@@ -104,7 +105,7 @@ const stage = async (image: 'claude' | 'opencode') => {
         write(join(root, 'cli.cjs'), CLI);
     }
     // The relay socket the supervisor would serve: its presence is what starts the control proxy.
-    const server = createServer();
+    const server = relayHandler ? createHttpServer(relayHandler) : createServer();
     await new Promise<void>((resolve) => server.listen(join(outDir, 'control.sock'), resolve));
     sockets.push({ close: () => server.close() });
     const env: NodeJS.ProcessEnv = {
@@ -165,6 +166,46 @@ describe('the executor entrypoints with a helper that swallows its first TERM (i
                 expect(config).not.toContain('github-credential.cjs');
                 expect(config).not.toMatch(/gh[sp]_|gwt_/);
             }
+        },
+        CASE_TIMEOUT_MS
+    );
+
+    it(
+        'claude: starts the real control proxy before it asks for the gateway, so a driver-started run gets past the gateway wire',
+        async () => {
+            const relayed: string[] = [];
+            const box = await stage('claude', (req, res) => {
+                relayed.push(`${req.method} ${req.url}`);
+                res.setHeader('content-type', 'application/json');
+                res.end(JSON.stringify({ url: 'http://gateway.test', token: 'gwt_test' }));
+            });
+            // The real proxy and client; only the proxy's fixed socket path moves into the scratch dir.
+            const proxySocket = join(box.root, 'proxy.sock');
+            write(
+                join(box.root, 'bin', 'control-proxy.cjs'),
+                readRepoFile('docker/executor-common/control-proxy.cjs').replaceAll(
+                    '/run/factory-control/control.sock',
+                    proxySocket
+                )
+            );
+            write(
+                join(box.root, 'entry', 'gateway-client.cjs'),
+                readRepoFile('docker/executor-common/gateway-client.cjs')
+            );
+            const child = spawn('/bin/sh', [box.entry, '-p', 'run'], {
+                env: {
+                    ...box.env,
+                    FACTORY_CONTROL_SOCKET: proxySocket,
+                    RUNNER_JOB_ID: '11111111-1111-4111-8111-111111111111',
+                    RUNNER_LEASE_TOKEN: 'lease',
+                },
+                stdio: 'ignore',
+                detached: true,
+            });
+            spawned.push(child);
+            // Not 78: the relay answered through the proxy, and the run reached the CLI.
+            expect(await exitOf(child, EXIT_WITHIN_MS)).toBe(CLI_STATUS);
+            expect(relayed).toContain('GET /gateway');
         },
         CASE_TIMEOUT_MS
     );

@@ -115,10 +115,10 @@ finish_gate_lane() { # finish_gate_lane <claude|opencode>
     fake_port="$(cat "$work/fake-finish-$cli.port")"
     if [ "$cli" = opencode ]; then
         # OPENCODE_CONFIG_CONTENT is reserved at /api/env; the claim synthesizes it from the executor row's config.
-        lane_store_executors org "http://host.docker.internal:$fake_port/v1" opencode "$(lane_opencode_config "http://host.docker.internal:$fake_port/v1")" >/dev/null
+        lane_store_executors org "http://$LANE_HOST:$fake_port/v1" opencode "$(lane_opencode_config "http://$LANE_HOST:$fake_port/v1")" >/dev/null
     else
         # The org executors select a connection aimed at the scripted model.
-        lane_store_executors org "http://host.docker.internal:$fake_port" opencode >/dev/null
+        lane_store_executors org "http://$LANE_HOST:$fake_port" opencode >/dev/null
     fi
 
     id="$(create_job 'make the change, then finish' "$cli")"

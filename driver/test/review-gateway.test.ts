@@ -151,6 +151,7 @@ describe('an OpenCode review step', () => {
             'http://127.0.0.1:18788/openai/other',
             'http://localhost:18788/openai/gw',
             'http://127.0.0.1:18788/anthropic/gw',
+            'http://127.0.0.1:018788/openai/gw',
         ];
         for (const baseURL of spellings) {
             const review = withConfig({ provider: { gw: { options: { apiKey: 'gateway', baseURL } } } });
@@ -160,5 +161,27 @@ describe('an OpenCode review step', () => {
             expect(result.stderr).toContain('unsupported URL');
             expect(steps).toEqual([]);
         }
+    });
+
+    it('refuses a relay URL whose provider id fails the route slug pattern', async () => {
+        for (const id of ['bad_id', '-gw', 'a'.repeat(64)]) {
+            const baseURL = `http://127.0.0.1:18788/openai/${id}`;
+            const review = withConfig({ provider: { [id]: { options: { apiKey: 'gateway', baseURL } } } });
+            const { steps, sink } = submitted();
+            const result = await runReviewSteps({ config: config(GATEWAY), sink }, { caller, review, session: null });
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain('unsupported URL');
+            expect(steps).toEqual([]);
+        }
+    });
+
+    it('leaves a URL on another port alone, even one that contains the relay port digits', () => {
+        const other = withConfig({
+            provider: { local: { options: { baseURL: 'http://models.example.test:187880/v1' } } },
+        });
+        const step = reviewStepEnv({ config: config(GATEWAY) }, other, null);
+        expect(JSON.parse(step?.env.OPENCODE_CONFIG_CONTENT as string).provider.local.options.baseURL).toBe(
+            'http://models.example.test:187880/v1'
+        );
     });
 });

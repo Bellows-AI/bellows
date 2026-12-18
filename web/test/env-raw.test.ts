@@ -114,6 +114,18 @@ describe('the raw .env editor parser — refusals', () => {
         });
     });
 
+    it('refuses a model credential name unless the stored row has the same value', () => {
+        expect(parseEnvRaw('ANTHROPIC_API_KEY=k', noSecrets)).toEqual({
+            ok: false,
+            errors: [
+                'line 1: "ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection',
+            ],
+        });
+        const stored = new Map([['ANTHROPIC_API_KEY', 'k']]);
+        expect(parseEnvRaw('ANTHROPIC_API_KEY=k', noSecrets, stored)).toEqual(ok([variable('ANTHROPIC_API_KEY', 'k')]));
+        expect(parseEnvRaw('ANTHROPIC_API_KEY=z', noSecrets, stored).ok).toBe(false);
+    });
+
     it('refuses a value over the size limit, with the line number', () => {
         const result = parseEnvRaw(`A=${'x'.repeat(ENV_VALUE_LIMIT + 1)}`, noSecrets);
         expect(result).toEqual({ ok: false, errors: [`line 1: value for "A" exceeds ${ENV_VALUE_LIMIT} characters`] });

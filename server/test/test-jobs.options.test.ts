@@ -539,7 +539,7 @@ describe('test-jobs on a declared Postgres server', () => {
     it('the capacity phase reads its database through one argv that names the server when it is set', () => {
         const text = readFileSync(join(ROOT, 'scripts/lanes/jobs/capacity.sh'), 'utf8');
         expect(text).toContain('cap_pg_argv=(env "PGOPTIONS=$cap_pg_options" psql -d "$DATABASE_URL")');
-        expect(text.match(/"\$\{cap_pg_argv\[@\]\}"/g)).toHaveLength(2);
+        expect(text.match(/"\$\{cap_pg_argv\[@\]\}"/g)).toHaveLength(3);
     });
 });
 

@@ -557,6 +557,17 @@ describe('the raw .env text', () => {
         expect(onSave).not.toHaveBeenCalled();
     });
 
+    it('refuses a model credential name in the raw text, as the server words it', async () => {
+        const { user, onSave } = setup();
+        await toRaw(user);
+        await user.type(textarea(), '\nANTHROPIC_API_KEY=k');
+        expect(screen.getByRole('alert').textContent).toContain(
+            'line 4: "ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection'
+        );
+        expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
     it('refuses to leave a malformed text: line-numbered errors, rows kept, Save off, nothing sent', async () => {
         const { user, onSave } = setup();
         await toRaw(user);

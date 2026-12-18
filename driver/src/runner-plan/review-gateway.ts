@@ -5,8 +5,8 @@ import { CLAUDE_CODE, OPENCODE } from '../executors.js';
 
 /** The loopback form the board writes for a routed provider (`modelRouteBaseUrl` of core/src/gateway-model-route.ts); a test pins the copy. */
 const ROUTED_PREFIX = 'http://127.0.0.1:18788/openai/';
-/** The relay's port: any other spelling of it in a block is refused, never forwarded. */
-const RELAY_PORT = ':18788';
+/** The relay's port, as `URL.port` spells it: any other spelling of it in a block is refused, never forwarded. */
+const RELAY_PORT = '18788';
 /** A copy of `MODEL_ROUTE_SLUG` (core/src/gateway-model-route.ts); a test pins it. */
 const ROUTE_SLUG = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
 const CONFIG_ENV = 'OPENCODE_CONFIG_CONTENT';
@@ -35,6 +35,15 @@ const baseUrlOf = (block: unknown): string | null =>
         ? block.options.baseURL
         : null;
 
+/** Whether a URL names the relay's port in any spelling (`:018788` included); an unparseable one names none. */
+function namesRelayPort(baseURL: string): boolean {
+    try {
+        return new URL(baseURL).port === RELAY_PORT;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Whether a block is routed: exactly the relay prefix and its own provider id. A block that names the relay port in
  * another spelling (another host, a path that climbs out of `/openai/<id>`, another id) is unsupported.
@@ -43,7 +52,7 @@ function kindOf(id: string, block: unknown): BlockKind {
     const baseURL = baseUrlOf(block);
     if (baseURL === null) return 'other';
     if (baseURL === `${ROUTED_PREFIX}${id}` && ROUTE_SLUG.test(id)) return 'routed';
-    return baseURL.startsWith(ROUTED_PREFIX) || baseURL.includes(RELAY_PORT) ? 'unsupported' : 'other';
+    return baseURL.startsWith(ROUTED_PREFIX) || namesRelayPort(baseURL) ? 'unsupported' : 'other';
 }
 
 /** The routed provider block pointed at the gateway under the review's token. */

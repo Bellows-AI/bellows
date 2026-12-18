@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelRouteSlugMessage, routeOpenCodeClaim } from '../src/gateway-model-route.js';
+import { modelRouteSlugMessage, modelRouteUnroutedKeyMessage, routeOpenCodeClaim } from '../src/gateway-model-route.js';
 
 type Config = Record<string, unknown>;
 
@@ -104,6 +104,46 @@ describe('routeOpenCodeClaim', () => {
     it('refuses a provider id the gateway path cannot carry', () => {
         expect(routeOpenCodeClaim(envOf({ provider: { my_proxy: { options: { apiKey: 'sk-1' } } } }))).toEqual({
             refusal: modelRouteSlugMessage('my_proxy'),
+        });
+    });
+
+    describe('a key outside options.apiKey', () => {
+        const CANARY = 'CANARY-opencode-provider-key';
+        const own = (headers: Config): Config => ({ gw: { options: { headers } } });
+        const model = (options: Config): Config => ({ gw: { models: { m: { options } } } });
+        const placements: [string, Config, string][] = [
+            ['an Authorization header', own({ Authorization: `Bearer ${CANARY}` }), 'the header "Authorization"'],
+            ['a Cookie header', own({ Cookie: `session=${CANARY}` }), 'the header "Cookie"'],
+            ['a made-up vendor header', own({ 'X-Vendor-Token': CANARY }), 'the header "X-Vendor-Token"'],
+            ['a Cookie header on a model', model({ headers: { Cookie: CANARY } }), 'the header "Cookie"'],
+            [
+                'a vendor header on a model',
+                model({ headers: { 'X-Vendor-Token': CANARY } }),
+                'the header "X-Vendor-Token"',
+            ],
+            [
+                'a header beside a routed apiKey',
+                { gw: { options: { apiKey: 'sk-1', headers: { 'X-Goog-Api-Key': CANARY } } } },
+                'the header "X-Goog-Api-Key"',
+            ],
+            ['a model-level apiKey', model({ apiKey: CANARY }), "an apiKey in a model's options"],
+        ];
+
+        it.each(placements)('refuses %s, naming it and never the value', (_name, provider, where) => {
+            const result = routeOpenCodeClaim(envOf({ provider }, { OPENAI_API_KEY: 'sk-held' }));
+            expect(result).toEqual({ refusal: modelRouteUnroutedKeyMessage('gw', where) });
+            expect(JSON.stringify(result)).not.toContain(CANARY);
+        });
+
+        it('leaves the headers known to carry no credential alone, at both levels', () => {
+            const headers = {
+                'Anthropic-Version': '2023-06-01',
+                'User-Agent': 'app',
+                'X-Title': 'app',
+                'HTTP-Referer': 'x',
+            };
+            const provider = { gw: { options: { headers }, models: { m: { options: { headers, temperature: 1 } } } } };
+            expect(routed(envOf({ provider })).config.provider).toEqual(provider);
         });
     });
 
