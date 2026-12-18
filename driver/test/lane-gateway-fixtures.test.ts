@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { readLaneScript } from './fixtures/repo-files.js';
+
+/*
+ * Wiring pins for the test:jobs lane fixtures that stand in for the gateway. The lanes need docker and the real
+ * images; what is pinned here is the text that keeps each phase runnable alone and in the full phase order.
+ */
+describe('the claude credential canary', () => {
+    const canary = readLaneScript('scripts/lanes/jobs/credential-canary.sh');
+    const lane = readLaneScript('scripts/test-jobs.sh');
+
+    it('starts its supervisor with a gateway pair, so the entrypoint finds a gateway', () => {
+        expect(lane).toContain('SUPERVISOR_GATEWAY_URL=$4');
+        expect(lane).toContain('SUPERVISOR_GATEWAY_TOKEN=lane-gateway-token');
+        expect(canary).toMatch(/lane_group_up "\$name" "\$image" "\$host" (\$gateway|"\$gateway)/);
+    });
+
+    it('still runs with a job id, the gateway-wired settings it probes', () => {
+        expect(canary).toContain('RUNNER_JOB_ID=');
+    });
+});

@@ -875,8 +875,9 @@ dk_count() { # dk_count <name> <path> <want> -> a check on one barrier counter, 
     [ "$got" = "$3" ] && ok "$1" || bad "$1" "$2 holds '$got' lines, want $3"
 }
 
-lane_group_up() { # lane_group_up <name> <image> <control-url>
-    local name="$RUN_ID-$1" image="$2" url="$3" box
+lane_group_up() { # lane_group_up <name> <image> <control-url> [<gateway-url>] -> the group; a gateway URL adds the stand-in pair
+    local name="$RUN_ID-$1" image="$2" url="$3" box pair=()
+    [ -n "${4:-}" ] && pair=(-e "SUPERVISOR_GATEWAY_URL=$4" -e SUPERVISOR_GATEWAY_TOKEN=lane-gateway-token)
     printf '%s\n' "$name" >"$work/$lane_worker_name.group"
     for box in in out export supervisor; do
         docker volume create "lane-$name-$box" >/dev/null
@@ -886,7 +887,7 @@ lane_group_up() { # lane_group_up <name> <image> <control-url>
         -v "lane-$name-in:/factory/in" -v "lane-$name-out:/factory/out" \
         -v "lane-$name-export:/factory/export" -v "lane-$name-supervisor:/factory/supervisor" \
         -e "SUPERVISOR_CONTROL_URL=$url" -e SUPERVISOR_CONTROL_TOKEN=lane \
-        -e SUPERVISOR_CONTROL_MS=200 -e SUPERVISOR_TICK_MS=100 \
+        -e SUPERVISOR_CONTROL_MS=200 -e SUPERVISOR_TICK_MS=100 ${pair[@]+"${pair[@]}"} \
         --entrypoint node "$image" /supervisor.cjs >/dev/null
 }
 

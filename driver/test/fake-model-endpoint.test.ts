@@ -81,6 +81,19 @@ describe('the scripted model endpoint', () => {
         expect(endpoint.agentRequests).toBe(3);
     });
 
+    it('answers the gateway-wired claude path, a leading /anthropic on the messages route', async () => {
+        const { endpoint, url } = await start({ toolSteps: 1 });
+
+        const answer = await fetch(`${url}/anthropic/v1/messages?beta=true`, {
+            method: 'POST',
+            body: JSON.stringify({ stream: false, tools: [{ name: 'Bash' }], messages: [] }),
+        });
+
+        expect(answer.status).toBe(200);
+        expect(((await answer.json()) as { stop_reason: string }).stop_reason).toBe('tool_use');
+        expect(endpoint.agentRequests).toBe(1);
+    });
+
     it('reports the distinct credentials of the requests it received', async () => {
         const { url } = await start();
         const send = (headers: Record<string, string>) =>
