@@ -20,6 +20,7 @@ import {
     worktreeBranch,
     checkoutDir,
 } from '../publish/publish.js';
+import { reviewGatewayEnv } from './review-gateway.js';
 import { reviewerPlan } from './runner-plan.js';
 import { OPENCODE_EXPORT_LIMIT, type RunSession } from '../runner.js';
 import {
@@ -135,6 +136,7 @@ export function reviewStepEnv(
         env: {
             ...Object.fromEntries(plan.env),
             ...runnerClaimEnv(review),
+            ...reviewGatewayEnv(host.config, review),
             // The review row's OWN board identity (never the caller's): the branch reporter and the
             // usage attribution key on it, as for any run.
             FACTORY_STATS_URL: host.config.statsUrl,

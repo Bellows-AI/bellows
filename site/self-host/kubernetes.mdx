@@ -74,7 +74,7 @@ The render refuses to start without them, and names the missing value. With `sec
 
 ### Model credentials
 
-The agent needs a model credential. The chart forwards the names in `runner.env` (default `CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY`) to runners by reference. Put the values in `runner.credentials`, or in your own Secret named by `runner.credentialsExistingSecret` with one key per name. The value never appears in a pod spec.
+The agent needs a model credential. The chart forwards the names in `runner.env` (default `ANTHROPIC_API_KEY`) to runners by reference. Put the values in `runner.credentials`, or in your own Secret named by `runner.credentialsExistingSecret` with one key per name. The value never appears in a pod spec.
 
 ### Secret store
 

@@ -22,33 +22,29 @@ const secretNames = (env: { name: string; valueFrom?: { secretKeyRef?: { name: s
     (env ?? []).filter((e) => e.valueFrom?.secretKeyRef?.name === SECRET).map((e) => e.name);
 
 describe('the driver-forwarded Claude Code model names', () => {
-    it("drops the Claude Code model names from the agent's forwarded RUNNER_ENV and keeps them for the reviewer and for OpenCode", () => {
+    it("drops the Claude Code model names for both roles, and an OpenCode agent's, and keeps an OpenCode reviewer's", () => {
         const config = loadDriverConfig({
             RUNNER_ENV: 'ANTHROPIC_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,KEEP_ME',
         });
         expect(passEnvFor(config, job, 'agent')).toEqual(['KEEP_ME']);
-        expect(passEnvFor(config, job, 'reviewer')).toEqual([
-            'ANTHROPIC_API_KEY',
-            'CLAUDE_CODE_OAUTH_TOKEN',
-            'ANTHROPIC_BASE_URL',
-            'KEEP_ME',
-        ]);
-        expect(passEnvFor(config, opencodeJob, 'agent')).toEqual([
+        expect(passEnvFor(config, job, 'reviewer')).toEqual(['KEEP_ME']);
+        expect(passEnvFor(config, opencodeJob, 'agent')).toEqual(['ANTHROPIC_BASE_URL', 'KEEP_ME']);
+        expect(passEnvFor(config, opencodeJob, 'reviewer')).toEqual([
             'ANTHROPIC_API_KEY',
             'ANTHROPIC_BASE_URL',
             'KEEP_ME',
         ]);
     });
 
-    it('names no Claude Code model credential in the docker argv or the pod env', () => {
+    it('names no model credential in the docker argv or the pod env of an agent container', () => {
         const session = SESSION_REF;
         const claude = dockerNames(dockerArgs(dockerConfigured, job, session, { envFile: '/tmp/env' }));
         expect(claude).toContain('KEEP_ME');
         expect(claude).not.toContain('ANTHROPIC_API_KEY');
         expect(claude).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
-        expect(dockerNames(dockerArgs(dockerConfigured, opencodeJob, null, { envFile: '/tmp/env' }))).toContain(
-            'ANTHROPIC_API_KEY'
-        );
+        const opencode = dockerNames(dockerArgs(dockerConfigured, opencodeJob, null, { envFile: '/tmp/env' }));
+        expect(opencode).toContain('KEEP_ME');
+        expect(opencode).not.toContain('ANTHROPIC_API_KEY');
 
         const agentOf = (of: BoardJob) =>
             runnerJobSpec(
@@ -57,16 +53,22 @@ describe('the driver-forwarded Claude Code model names', () => {
                 of.executorType === 'opencode' ? null : session
             ).spec.template.spec?.containers.find((c) => c.name === 'agent');
         expect(secretNames(agentOf({ ...job, ...SUPERVISED })?.env)).toEqual(['KEEP_ME']);
-        expect(secretNames(agentOf({ ...opencodeJob, ...SUPERVISED })?.env)).toContain('ANTHROPIC_API_KEY');
+        expect(secretNames(agentOf({ ...opencodeJob, ...SUPERVISED })?.env)).toEqual(['KEEP_ME']);
     });
 
-    it('keeps the driver model names for a Claude Code reviewer until it moves to the gateway', () => {
+    it('forwards no Claude Code model name to the reviewer container', () => {
         const argv = reviewerCreateArgs(dockerConfigured, { ...job, reviewerProfiles: ['security'] });
-        expect(dockerNames(argv)).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']));
+        const names = dockerNames(argv);
+        expect(names).toContain('KEEP_ME');
+        expect(names).not.toContain('ANTHROPIC_API_KEY');
+        expect(names).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
 
         const reviewing: BoardJob = { ...gatedOf(job), ...SUPERVISED, reviewerProfiles: ['security'] };
         const pod = runnerJobSpec(configured, reviewing, SESSION_REF).spec.template.spec;
         const reviewer = pod?.initContainers?.find((c) => c.name === 'reviewer');
-        expect(secretNames(reviewer?.env)).toEqual(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'KEEP_ME']);
+        const reviewerNames = secretNames(reviewer?.env);
+        expect(reviewerNames).toContain('KEEP_ME');
+        expect(reviewerNames).not.toContain('ANTHROPIC_API_KEY');
+        expect(reviewerNames).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
     });
 });

@@ -87,6 +87,9 @@ const RUNNER_INTERNAL = [
     'BELLOWS_FINISH_RETRY_MS',
     'BELLOWS_CONTROL_URL',
     'BELLOWS_CONTROL_TOKEN',
+    // The review step's own gateway pair: only the agent CLI's apiKeyHelper reads it.
+    'FACTORY_REVIEW_GATEWAY_URL',
+    'FACTORY_REVIEW_GATEWAY_TOKEN',
     // Every model credential, whichever executor it is for: only the agent CLI needs one, and repository code a
     // tool runs (a test, a postinstall script) must not read it. A copy of MODEL_CREDENTIAL_NAMES in
     // core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts.

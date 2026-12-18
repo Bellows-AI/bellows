@@ -16,6 +16,35 @@ esac
 case "$*" in
 *factory-stub-gateway-call*) FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/lane-model-call.cjs || exit 1 ;;
 esac
+# `factory-stub-opencode-gateway`: an OpenCode agent's model call, through the real relay. The relay is the runner module the
+# OpenCode image starts (a process of its own, on 127.0.0.1:18788); the client posts to the provider block's baseURL the claim
+# wrote, retrying what a lost gateway looks like. A failed call fails the run; the relay is stopped on both paths.
+case "$*" in
+*factory-stub-opencode-gateway*)
+    FACTORY_CONTROL_SOCKET="$FACTORY_CTL_OUT/control.sock" node /usr/local/bin/model-relay.cjs &
+    relay_pid=$!
+    echo "relay up in ${HOSTNAME:-stub}"
+    node /usr/local/bin/lane-opencode-call.cjs || {
+        kill "$relay_pid" 2>/dev/null
+        wait "$relay_pid" 2>/dev/null || true
+        exit 1
+    }
+    kill "$relay_pid" 2>/dev/null
+    wait "$relay_pid" 2>/dev/null || true
+    ;;
+esac
+# `factory-stub-key-scan`: what this agent holds of the lane's two probe keys (the executor's pasted key and the provider
+# connection's key): one `key-scan env=<lines> files=<files>` line, over the environment and the files under the task tree,
+# /tmp and the home directory (`FACTORY_STUB_SCAN_DIRS` replaces that list).
+case "$*" in
+*factory-stub-key-scan*)
+    scan_dirs="${FACTORY_STUB_SCAN_DIRS:-/task /tmp ${HOME:-/nonexistent}}"
+    scan_env="$(env | grep -c -e fake-key -e lane-probe-key || true)"
+    # shellcheck disable=SC2086 # the directories are a word list
+    scan_files="$(grep -rIl -e fake-key -e lane-probe-key $scan_dirs 2>/dev/null | wc -l | tr -d ' ')"
+    echo "key-scan env=$scan_env files=$scan_files"
+    ;;
+esac
 # `factory-stub-mark`: the first run marks the worktree's git-ignored .factory/ and goes
 # on; a run that finds the mark — a replacement on the tree a lost runner left — says so and ends.
 case "$*" in

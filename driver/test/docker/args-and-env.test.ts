@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { containerName, dockerArgs, opencodeSessionReadoutArgs } from '../../src/docker/docker.js';
+import { reviewerCreateArgs } from '../../src/docker/docker-group.js';
 import { claimEnv, envFileBody, transcriptDir } from '../../src/claim.js';
 import { TASK_MOUNT, taskMountArgs, taskVolumeName } from '../../src/task-volume.js';
 import { claudeTurnsArgs } from '../../src/docker/docker-close-read.js';
@@ -344,7 +345,7 @@ describe("the board's environment", () => {
 
     // A run gets the model credential of its own executor type and none of the other's: the driver's own
     // names (RUNNER_ENV) and the claim's, on docker and (pod-spec.test.ts) kubernetes alike.
-    it('forwards no Claude-only credential to an opencode job, and no opencode-only one to a claude job', () => {
+    it('forwards no model name to an agent container, and no other executor’s credential', () => {
         const configured = loadDriverConfig({
             RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT',
         });
@@ -352,8 +353,15 @@ describe("the board's environment", () => {
             dockerArgs(configured, j, j === job ? { id: SESSION, resume: false } : null, {
                 envFile: '/tmp/env-file',
             }).filter((arg, i, all) => all[i - 1] === '-e' && !arg.includes('='));
-        expect(names(opencodeJob)).toEqual(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
+        expect(names(opencodeJob)).toEqual([]);
         expect(names(job)).toEqual([]);
+    });
+
+    it('keeps the driver model names for an opencode reviewer until it moves to the gateway', () => {
+        const configured = loadDriverConfig({ RUNNER_ENV: 'ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT' });
+        const argv = reviewerCreateArgs(configured, { ...opencodeJob, reviewerProfiles: ['security'] });
+        expect(argv).toEqual(expect.arrayContaining(['-e', 'ANTHROPIC_API_KEY']));
+        expect(argv).toEqual(expect.arrayContaining(['-e', 'OPENAI_API_KEY']));
     });
 
     it('writes no other executor’s credential or config into the claim env file', () => {
@@ -747,7 +755,7 @@ describe('an opencode runner', () => {
     // The claude pins hold unchanged, because nothing about the docker-level posture depends on
     // which CLI is behind the image: workspace, label, name, and credentials by name only.
     it('keeps every docker-level invariant', () => {
-        const line = oc({ RUNNER_ENV: 'ANTHROPIC_API_KEY' });
+        const line = oc({ RUNNER_ENV: 'MY_TOKEN' });
         expect(line).toEqual(
             expect.arrayContaining([
                 '--name',
@@ -759,9 +767,16 @@ describe('an opencode runner', () => {
                 ...taskMountArgs(job),
                 `WORKDIR=${TASK_MOUNT}`,
                 '-e',
-                'ANTHROPIC_API_KEY',
+                'MY_TOKEN',
             ])
         );
-        expect(line.some((arg) => arg.includes('ANTHROPIC_API_KEY='))).toBe(false);
+        expect(line.some((arg) => arg.includes('MY_TOKEN='))).toBe(false);
+    });
+
+    it('still forwards a driver name that is no model name to an opencode agent, by name only', () => {
+        const line = oc({ RUNNER_ENV: 'ANTHROPIC_API_KEY,KEEP_ME' });
+        expect(line).toEqual(expect.arrayContaining(['-e', 'KEEP_ME']));
+        expect(line).not.toContain('ANTHROPIC_API_KEY');
+        expect(line.some((arg) => arg.includes('KEEP_ME='))).toBe(false);
     });
 });
