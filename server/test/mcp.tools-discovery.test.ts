@@ -347,6 +347,15 @@ describe('list_repos', () => {
         expect(seen).toEqual(['acme/a', 'acme/b', 'acme/c', 'acme/d', 'acme/e']);
     });
 
+    it('reads every board page, past the first 100', async () => {
+        const repos = Array.from({ length: 150 }, (_, i) => ({ owner: 'acme', name: `r${String(i).padStart(3, '0')}` }));
+        const { data } = await call(await boot({ repos }), 'alice', 'list_repos', { limit: 500 });
+        expect(data.repos).toHaveLength(150);
+        expect(data.repos[0].repo).toBe('acme/r000');
+        expect(data.repos[149].repo).toBe('acme/r149');
+        expect(data.cursor).toBeNull();
+    });
+
     it('keeps a cached list beside its refresh error as stale, never a clean success', async () => {
         const url = await boot({ repoError: 'rate limited' });
         const { data, isError } = await call(url, 'alice', 'list_repos');

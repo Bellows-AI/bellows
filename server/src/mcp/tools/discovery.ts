@@ -13,6 +13,7 @@ const ReposSchema = z.object({
             pushedAt: z.string().nullable(),
         })
     ),
+    cursor: z.string().nullable(),
     meta: z.object({ fetchedAt: z.string().nullable(), error: z.string().nullable() }),
 });
 
@@ -40,16 +41,30 @@ export const listRepos = defineTool({
         fetchedAt: z.string().nullable(),
     }),
     async run(args, ctx) {
-        const judged = judge(await ctx.fetch({ method: 'GET', url: '/api/repos' }), ReposSchema);
-        if (!judged.ok) return judged.tagged;
-        const rows = judged.data.repos.map((r) => ({
-            repo: `${r.owner}/${r.name}`,
-            private: r.private,
-            defaultBranch: r.defaultBranch,
-            pushedAt: r.pushedAt,
-        }));
-        const { page, cursor } = pageOf(rows, (row) => row.repo, args);
-        const { error, fetchedAt } = judged.data.meta;
+        // The board answers one page at a time; the tool pages the whole list itself, so it reads every board page.
+        type Row = { repo: string; private: boolean; defaultBranch: string | null; pushedAt: string | null };
+        const rows = new Map<string, Row>();
+        let meta: { fetchedAt: string | null; error: string | null } | null = null;
+        const seen = new Set<string>();
+        let url = '/api/repos';
+        for (;;) {
+            const judged = judge(await ctx.fetch({ method: 'GET', url }), ReposSchema);
+            if (!judged.ok) return judged.tagged;
+            for (const r of judged.data.repos) {
+                const repo = `${r.owner}/${r.name}`;
+                rows.set(repo, { repo, private: r.private, defaultBranch: r.defaultBranch, pushedAt: r.pushedAt });
+            }
+            meta = meta === null ? judged.data.meta : { ...meta, error: meta.error ?? judged.data.meta.error };
+            const next = judged.data.cursor;
+            if (next === null) break;
+            if (seen.has(next)) {
+                return { outcome: 'inconclusive', result: inconclusive('the board repeated a repository page cursor') };
+            }
+            seen.add(next);
+            url = `/api/repos?cursor=${encodeURIComponent(next)}`;
+        }
+        const { page, cursor } = pageOf([...rows.values()], (row) => row.repo, args);
+        const { error, fetchedAt } = meta;
         const stale = error !== null;
         return {
             outcome: 'ok',
