@@ -75,6 +75,8 @@ const run = (command: string, args: string[], env: Record<string, string>, stdin
         const child = execFile(command, args, { env }, (error, stdout, stderr) =>
             resolve({ stdout, stderr, code: error ? ((error.code as number | undefined) ?? 1) : 0 })
         );
+        // The child may exit before its input is written; that EPIPE is not a failure of the run.
+        child.stdin?.on('error', () => undefined);
         child.stdin?.end(stdin ?? '');
     });
 
@@ -83,6 +85,13 @@ const helperRun = (home: string, args: string[], stdin?: string) =>
 
 const gitGet = (home: string, protocol: string, host: string) =>
     helperRun(home, ['git', 'get'], `protocol=${protocol}\nhost=${host}\n\n`);
+
+describe('the test run helper', () => {
+    it('survives a child that exits before its input is written', async () => {
+        const exited = await run(process.execPath, ['-e', ''], envOf(newHome()), 'x'.repeat(4 * 1024 * 1024));
+        expect(exited.code).toBe(0);
+    });
+});
 
 describe('the runner git credential helper for the gateway', () => {
     it('answers the gateway token for the gateway origin and nothing else', async () => {
