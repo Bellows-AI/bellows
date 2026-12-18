@@ -47,6 +47,7 @@
         "driver/test/k8s-lane.test.ts",
         "driver/test/k8s-ops-spans.test.ts",
         "driver/test/k8s/services.test.ts",
+        "driver/test/lane-git-origin.test.ts",
         "driver/test/lane-last-attempt.test.ts",
         "driver/test/lane-lib.test.ts",
         "driver/test/lane-pipefail.test.ts",

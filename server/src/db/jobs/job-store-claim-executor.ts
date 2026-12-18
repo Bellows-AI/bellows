@@ -517,7 +517,7 @@ export interface ClaimExecutorRow {
 /**
  * What the runner is handed (docs/gateway-model.md): an OpenCode claim with its provider keys routed through the gateway
  * relay (`routeOpenCodeClaim`). The resolution itself keeps the keys, because the gateway re-runs it on each request.
- * A review claim does not pass here, and neither does a refused or a Claude Code one.
+ * A review claim passes here too (`reviewClaim`); a refused or a Claude Code one comes back unchanged.
  */
 export function routeExecutorThroughGateway(executor: ResolvedClaimExecutor): ResolvedClaimExecutor {
     if (executor.executorType !== OPENCODE || executor.executorRefusal !== null || executor.claimEnv === undefined) {
@@ -531,7 +531,7 @@ export function routeExecutorThroughGateway(executor: ResolvedClaimExecutor): Re
 }
 
 /**
- * The executor a non-review claim is built from: the resolution, then the routing. One function, so that
+ * The executor a claim is built from: the resolution, then the routing. One function, so that
  * `job-store-claim.ts` swaps one identifier and adds no line.
  */
 export async function routedClaimExecutor(

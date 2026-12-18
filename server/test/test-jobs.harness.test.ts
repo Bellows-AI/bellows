@@ -24,9 +24,9 @@ describe('the test-jobs harness', () => {
         // A fixed host port: native Linux docker re-allocates an ephemeral one on every network connect or
         // disconnect (the compose-driver phase does both), leaving the boards' PLAN_BASE on a dead port.
         expect(SCRIPT).toContain('ORIGIN_PORT=$((PORT + 6))');
-        expect(SCRIPT.slice(origin, origin + 120)).toContain('-p "127.0.0.1:$ORIGIN_PORT:9418"');
-        expect(SCRIPT).not.toContain('127.0.0.1::9418');
-        expect(SCRIPT).toContain('docker port "$ORIGIN_NAME" 9418/tcp');
+        expect(SCRIPT.slice(origin, origin + 120)).toContain('-p "127.0.0.1:$ORIGIN_PORT:8080"');
+        expect(SCRIPT).not.toContain('127.0.0.1::8080');
+        expect(SCRIPT).toContain('docker port "$ORIGIN_NAME" 8080/tcp');
         expect(origin).toBeLessThan(SCRIPT.indexOf('\nstart_open_board\n'));
         expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(6);
         // The agent-action board (the sixth) is a second AUTH_MODE=github board on its own port, on the same origin.
@@ -35,6 +35,62 @@ describe('the test-jobs harness', () => {
         expect(agentBoard).toContain('REPO_CLONE_BASE="$PLAN_BASE"');
         expect(SCRIPT).not.toContain('ORG_WORKSPACE_ROOT');
         expect(SCRIPT).not.toContain('.origins');
+    });
+
+    it('serves the smoke origin over smart HTTP behind a gateway the lane starts', () => {
+        const driverLanes = ['run-deadline', 'orphan-reaper']
+            .map((n) => readLaneScript(`scripts/lanes/jobs/${n}.sh`))
+            .join('\n');
+        expect(driverLanes.match(/GATEWAY_URL=/g)).toHaveLength(3);
+        expect(SCRIPT).toContain('"127.0.0.1:$ORIGIN_PORT:8080"');
+        expect(SCRIPT).toContain('lane-git-origin.mjs');
+        expect(SCRIPT).not.toContain('git daemon');
+        expect(SCRIPT).not.toContain('9418');
+        expect(SCRIPT).toContain('CLONE_BASE="https://github.com"');
+        expect(SCRIPT).toContain('PLAN_BASE="http://127.0.0.1:');
+        expect(SCRIPT.indexOf('node server/dist/gateway/index.js')).toBeGreaterThan(-1);
+        expect(SCRIPT.indexOf('\nstart_gateway\n')).toBeLessThan(SCRIPT.indexOf('\nstart_driver "'));
+        expect(SCRIPT).toContain('GITHUB_API_URL="http://127.0.0.1:$ORIGIN_PORT"');
+        expect(SCRIPT).toContain('GATEWAY_GIT_BASE_URL="http://127.0.0.1:$ORIGIN_PORT"');
+        expect(SCRIPT).toContain('update organization set installation_id = 4242');
+        expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(6);
+        // Every lane driver that clones through the supervisor's rewrite is told the gateway.
+        const lines = SCRIPT.split('\n');
+        lines.forEach((line, i) => {
+            if (!line.includes('REPO_CLONE_BASE="$CLONE_BASE"')) return;
+            expect(lines.slice(i, i + 5).join('\n'), line).toContain('GATEWAY_URL=');
+        });
+    });
+
+    it('asserts the publish push went through the gateway', () => {
+        const kill = readLaneScript('scripts/lanes/jobs/driver-kill.sh');
+        expect(kill).toContain("'k5: the publish push reached the origin through the gateway'");
+        expect(kill).toContain('POST /factory-smoke/demo.git/git-receive-pack minted');
+        expect(kill).toContain('.lane-origin.log');
+        expect(kill).toContain('k5_minted_before');
+        expect(kill).toContain("*[!0-9]* | '') k5_minted='?' ;;");
+        expect(readLaneScript('scripts/lanes/jobs/compose-driver.sh')).toContain(
+            '-e GATEWAY_URL="http://host.docker.internal:$GATEWAY_PORT"'
+        );
+    });
+
+    it('wires the kind origin and publish check through the gateway', () => {
+        const [k8s, takeover, services] = [
+            'scripts/test-k8s.sh',
+            'scripts/lanes/k8s/takeover.sh',
+            'scripts/lanes/k8s/services.sh',
+        ].map((path) => readFileSync(join(ROOT, path), 'utf8'));
+        for (const text of [k8s, takeover, services]) {
+            expect(text).not.toContain('9418');
+            expect(text).not.toContain('git daemon');
+        }
+        expect(k8s).toContain('exec node /usr/local/bin/lane-git-origin.mjs --root /origins --port 8080');
+        expect(k8s).toContain('gateway.gitBaseUrl=http://$RELEASE-origin:8080');
+        expect(k8s).toContain('update organization set installation_id = 4242');
+        expect(k8s).not.toContain('origin-egress');
+        expect(takeover).toContain("'t5: the publish push reached the origin through the gateway'");
+        expect(takeover).toContain('POST /factory-smoke/demo.git/git-receive-pack minted');
+        expect(takeover).toContain("*[!0-9]* | '') t5_minted='?' ;;");
     });
 
     it('pins the open board mode instead of inheriting a developer or compose auth mode', () => {

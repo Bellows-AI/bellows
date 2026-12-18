@@ -44,7 +44,7 @@ commit_plan() { # commit_plan <label> <.bellows.yaml contents, empty to remove i
     reach="$(printf '%s\n' "$LANE_REACH" | base64 | tr -d '\n')"
     leave="$(printf '%s\n' "$LANE_LEAVE" | base64 | tr -d '\n')"
     # One line, no double quotes or backslashes: it is interpolated into the JSON override below.
-    script="set -e; rm -rf /tmp/plan; git clone -q git://$RELEASE-origin:9418/$SMOKE_REPO.git /tmp/plan;
+    script="set -e; rm -rf /tmp/plan; git clone -q http://$RELEASE-origin:8080/$SMOKE_REPO.git /tmp/plan;
 echo $plan | base64 -d > /tmp/plan/.bellows.yaml;
 [ -s /tmp/plan/.bellows.yaml ] || rm -f /tmp/plan/.bellows.yaml;
 mkdir -p /tmp/plan/lane; echo $reach | base64 -d > /tmp/plan/lane/reach.sh; echo $leave | base64 -d > /tmp/plan/lane/leave.sh;
@@ -76,7 +76,7 @@ begin_phase services
 # --- Declared services and gates in the task pod -----------------------------------
 #
 # The first lane with a `.bellows.yaml` plan. The offline board reads a plan at claim time from the
-# origin over git (REPO_CLONE_BASE; server/src/workspace/local-origin-plan.ts), so `commit_plan`
+# origin over HTTP (REPO_CLONE_BASE; server/src/workspace/local-origin-plan.ts), so `commit_plan`
 # commits the file — and the lane's gate scripts under lane/ — to the member's origin. The services are native
 # sidecars of the task pod, named on its loopback by hostAliases: the agent (the stub's
 # `factory-stub-services`) and the gate container (lane/reach.sh, the stub image as the gate image)

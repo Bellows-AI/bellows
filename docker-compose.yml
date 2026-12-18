@@ -255,7 +255,6 @@ services:
             # docs/jobs.md before setting it.
             RUNNER_SKIP_PERMISSIONS: ${RUNNER_SKIP_PERMISSIONS:-}
             # Forwarded to the runner by NAME, so the value never appears in a `docker run` argv.
-            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
             ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
         extra_hosts:
             # Inert in this stack — JOB_BOARD_URL above names the dashboard — but it lets an
