@@ -272,6 +272,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/conclusion', 'worker'],
     ['/api/jobs/:id/phase-checkpoint', 'worker'],
     ['/api/jobs/:id/phase-checkpoints', 'worker'],
+    ['/api/jobs/:id/start-revision', 'worker'],
     // The gate-run record: the driver's own writes and its one read, under the lease.
     ['/api/jobs/:id/gate-run', 'worker'],
     ['/api/jobs/:id/gate-runs', 'worker'],
