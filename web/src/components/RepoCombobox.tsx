@@ -22,7 +22,11 @@ function useRepoRows(query: string, open: boolean, isLocked: ((name: string) => 
     const notes: SearchNote[] = [];
     if (list.loadingMore) notes.push({ key: 'more', text: 'Loading more…', tone: 'status' });
     if (list.total !== null && list.matched !== null && list.repos.length > 0) {
-        notes.push({ key: 'count', text: repoCountNote(list.repos.length, list.total, list.matched, query), tone: 'status' });
+        notes.push({
+            key: 'count',
+            text: repoCountNote(list.repos.length, list.total, list.matched, query),
+            tone: 'status',
+        });
     }
     if (list.error !== null) notes.push({ key: 'error', text: list.error, tone: 'alert' });
     const after: SearchRow[] =
@@ -75,7 +79,11 @@ export function RepoCombobox({
             fullLabel={value === '' ? empty : value}
             value={value}
             options={rows.options}
-            before={allLabel === undefined ? undefined : (q) => (q.trim() === '' ? [{ value: '', label: allLabel, highlight: false }] : [])}
+            before={
+                allLabel === undefined
+                    ? undefined
+                    : (q) => (q.trim() === '' ? [{ value: '', label: allLabel, highlight: false }] : [])
+            }
             after={rows.after}
             notes={rows.notes}
             emptyText={rows.emptyText}
