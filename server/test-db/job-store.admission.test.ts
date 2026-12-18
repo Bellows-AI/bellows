@@ -49,6 +49,12 @@ const queued = (org: string, repo: string | null = REPO_X, olderByMinutes = 0) =
 const runningUnslotted = (org: string, repo: string | null = REPO_X) =>
     craft(org, { repo, status: 'running', lease: 'live', startedMinutesAgo: 1 });
 
+/** Marks a crafted row as a replay. */
+const asReplay = async (id: string): Promise<string> => {
+    await sql`update job set is_replay = true where id = ${id}`;
+    return id;
+};
+
 const runningCount = async (where = sql`true`): Promise<number> => {
     const [row] = await sql<{ n: number }[]>`
         select count(*)::int as n from job where status = 'running' and review_of is null and ${where}
@@ -198,6 +204,23 @@ describe.skipIf(!enabled)('shared admission budgets', () => {
         const id = await queued(ORG_A, REPO_Y);
 
         expect((await a.claim('w1', LEASE_SECONDS))?.id).toBe(id);
+    });
+
+    it('a running replay holds an org slot like any other running row', async () => {
+        const a = storeFor(ORG_A, { org: 1 });
+        await asReplay(await runningUnslotted(ORG_A));
+        await queued(ORG_A, REPO_Y);
+
+        expect(await a.claim('w1', LEASE_SECONDS)).toBeNull();
+    });
+
+    it('a claimed replay takes a slot and the next claim in the org waits', async () => {
+        const a = storeFor(ORG_A, { org: 1 });
+        const replayId = await asReplay(await queued(ORG_A, REPO_X, 2));
+        await queued(ORG_A, REPO_Y, 1);
+
+        expect((await a.claim('w1', LEASE_SECONDS))?.id).toBe(replayId);
+        expect(await a.claim('w2', LEASE_SECONDS)).toBeNull();
     });
 
     it('a handed-over row frees its slot and is offered ahead of older queued work', async () => {
