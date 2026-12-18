@@ -153,6 +153,16 @@ the real value. Environment variables no longer carry a key: Bellows refuses a m
 endpoint name there, so connect a provider in **Settings → Providers and executors**.
 
 <Note>
+An OpenCode provider's key goes in its `options.apiKey`, which the gateway routes. A task is refused
+before the agent starts, with a message naming the provider and the setting, if a key sits anywhere
+else: a model's own `options.apiKey`, or a header under the provider's `options.headers` or a
+model's `options.headers`. Only headers known to carry no credential are accepted: `Accept`,
+`Anthropic-Beta`, `Anthropic-Version`, `Content-Type`, `HTTP-Referer`, `OpenAI-Organization`,
+`OpenAI-Project`, `User-Agent` and `X-Title`. Remove any other header, and move the key to
+`options.apiKey`.
+</Note>
+
+<Note>
 On Bellows Cloud, a configuration can't point the deployment's model credential at another host.
 `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` under `env`, or an OpenCode provider's `baseURL`, is
 refused on save with `CREDENTIAL_REDIRECT_REFUSED` unless your own key is set with it:
