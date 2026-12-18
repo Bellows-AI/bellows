@@ -591,6 +591,10 @@ function stubStore(
             stub.recordsRead.push([...jobIds]);
             return options.records ?? { gateRuns: [], reusedGates: [], prOperations: [], toolEvents: [] };
         },
+        async recordStartRevision() {
+            boom();
+            return { result: 'ok' };
+        },
         async list(filter) {
             boom();
             stub.listed.push(filter);
