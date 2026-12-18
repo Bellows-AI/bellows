@@ -480,4 +480,26 @@ describe('the test-jobs harness', () => {
         const phase = SCRIPT.slice(SCRIPT.indexOf('begin_phase review'), SCRIPT.indexOf('begin_phase workflows'));
         expect(phase).toMatch(/verdict":"clean'\n\n[^\n]*\nwrite_bellows ''\nstop_driver\nfi/);
     });
+
+    // Every org a phase mints needs the lane's installation, or the gateway git route answers 409 for its checkout.
+    it('gives every lane-created organization the installation through one helper', () => {
+        expect(SCRIPT).toMatch(/\ngive_org_installation\(\) \{ # give_org_installation <org>/);
+        for (const file of ['capacity', 'pinned-skills', 'agent-action', 'mcp']) {
+            const text = readLaneScript(`scripts/lanes/jobs/${file}.sh`);
+            expect(text, file).toContain('give_org_installation ');
+        }
+        expect(SCRIPT.match(/update organization set installation_id/g)).toHaveLength(1);
+    });
+
+    // The gateway and the board run on the host, which a macOS host cannot resolve host.docker.internal for.
+    it('dials host-side URLs through LANE_HOST, keeping host.docker.internal for containers', () => {
+        const storedModelUrl = /lane_(?:store_executors|connection_id|opencode_config)[^\n]*host\.docker\.internal/;
+        for (const file of ['question-round-trip', 'pinned-skills', 'finish-gate', 'claude-gateway', 'agent-action']) {
+            expect(readLaneScript(`scripts/lanes/jobs/${file}.sh`), file).not.toMatch(storedModelUrl);
+        }
+        expect(SCRIPT).not.toContain("LANE_IDLE_MODEL_URL='http://host.docker.internal");
+        const gateway = readLaneScript('scripts/lanes/jobs/claude-gateway.sh');
+        expect(gateway).not.toContain("require('dns').lookup");
+        expect(gateway).toContain('http://$LANE_HOST:$cg_fake_port');
+    });
 });

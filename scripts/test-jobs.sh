@@ -1195,14 +1195,17 @@ default/????????-????-????-????-????????????) ;;
     exit 1
     ;;
 esac
-give_org_installation() { # the gateway reads the installation per request, so the id may follow the board's boot
-    compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_STOP=1 -c \
-        "update organization set installation_id = 4242 where id = '$member_org'" >/dev/null 2>&1 || {
-        echo 'test-jobs: could not give the stand-in organization an installation id'
-        exit 1
+give_org_installation() { # give_org_installation <org> [psql argv...] -> the gateway reads the installation per request, so the id may follow the board's boot; every org a phase mints calls this
+    local org="$1"
+    shift
+    [ $# -gt 0 ] || set -- compose exec -T postgres psql -U factory -d "$DB"
+    "$@" -q -v ON_ERROR_STOP=1 -c \
+        "update organization set installation_id = 4242 where id = '$org'" >/dev/null 2>&1 || {
+        echo "test-jobs: could not give organization $org an installation id"
+        return 1
     }
 }
-give_org_installation
+give_org_installation "$member_org" || exit 1
 member_seeded="$(compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_STOP=1 -c \
     "insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
      values ('$member_org', 'claude-code', 'test-jobs-fixture', '$SMOKE_REPO', 'main', now(), now())
@@ -1212,7 +1215,7 @@ member_seeded="$(compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERRO
 }
 # Every executor selects a provider connection (scripts/lane-lib.sh). This one points at no listening
 # endpoint: the phases that make a model call store their own executors aimed at their scripted endpoint.
-LANE_IDLE_MODEL_URL='http://host.docker.internal:9'
+LANE_IDLE_MODEL_URL="http://$LANE_HOST:9"
 lane_idle_connection="$(lane_connection_id "$LANE_IDLE_MODEL_URL" 2>&1)" || {
     echo "test-jobs: could not create the lane's provider connection: $lane_idle_connection"
     exit 1

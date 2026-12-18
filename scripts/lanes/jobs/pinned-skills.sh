@@ -73,6 +73,7 @@ SQL
         printf '%s' "$out"
         return 1
     }
+    give_org_installation "$PS_ORG" || return 1
     printf '%s' "$token"
 }
 
@@ -93,9 +94,9 @@ ps_endpoint() { # ps_endpoint <name> <org skill, workspace skills, helper probes
 
 ps_point() { # ps_point <claude|opencode> <member token> <port> -> that member's runs reach the scripted model on <port>
     if [ "$1" = opencode ]; then
-        AUTH_HEADER="Bearer $2" lane_store_executors personal "http://host.docker.internal:$3/v1" opencode "$(lane_opencode_config "http://host.docker.internal:$3/v1")" >/dev/null
+        AUTH_HEADER="Bearer $2" lane_store_executors personal "http://$LANE_HOST:$3/v1" opencode "$(lane_opencode_config "http://$LANE_HOST:$3/v1")" >/dev/null
     else
-        AUTH_HEADER="Bearer $2" lane_store_executors personal "http://host.docker.internal:$3" opencode >/dev/null
+        AUTH_HEADER="Bearer $2" lane_store_executors personal "http://$LANE_HOST:$3" opencode >/dev/null
     fi
 }
 
