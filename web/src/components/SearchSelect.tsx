@@ -127,6 +127,12 @@ function SearchOption({
 /** The chip's skin: the composer's frameless `chip`, the `form` field (framed like a text field, full width), or the inbox toolbar's `quiet` trigger. */
 export type SearchVariant = 'chip' | 'form' | 'quiet';
 
+/** The enabled row `step` places from the active one, clamped to the list's ends; undefined when none is enabled. */
+function steppedIndex(rows: readonly SearchRow[], active: number, step: number): number | undefined {
+    const enabled = rows.flatMap((row, index) => (row.disabled === true ? [] : [index]));
+    return enabled[Math.min(Math.max(enabled.indexOf(active) + step, 0), enabled.length - 1)];
+}
+
 /** The chip: glyph, value, ▾. Its name is "Field: value"; the value is always its text. */
 function SearchTrigger({
     triggerRef,
@@ -426,9 +432,7 @@ export function SearchSelect({
     };
 
     const move = (step: number) => {
-        const enabled = rows.flatMap((row, index) => (row.disabled === true ? [] : [index]));
-        const at = enabled.indexOf(activeIndex);
-        const next = enabled[Math.min(Math.max(at + step, 0), enabled.length - 1)];
+        const next = steppedIndex(rows, activeIndex, step);
         if (next !== undefined) setActive(next);
     };
 
@@ -452,7 +456,6 @@ export function SearchSelect({
         e.preventDefault();
         setOpen(true, seed);
     };
-
     return (
         <>
             <SearchTrigger

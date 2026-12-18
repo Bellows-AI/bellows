@@ -468,7 +468,7 @@ describe('the agent form', () => {
         await user.click(screen.getByRole('button', { name: 'Save agent' }));
         await screen.findByRole('heading', { name: 'Agents' });
         const post = calls.find((call) => call.method === 'POST' && call.url === '/api/agents');
-        expect((post?.body as { repos: string[] }).repos).toEqual(['acme/web']);
+        expect(post?.body).toMatchObject({ repos: ['acme/web'] });
     });
 
     it('disables Add repository at the limit and says why', async () => {
