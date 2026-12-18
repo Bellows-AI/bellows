@@ -36,9 +36,9 @@ ARG TARGETARCH
 
 # The docker CLI alone, from the static bundle (the daemon is the class's sidecar). A newer CLI
 # negotiates the API version down to the sidecar's.
-ARG DOCKER_VERSION=29.10.0
-ARG DOCKER_SHA256_amd64=7c1ebadc65c716cdc6d35fc78759ed0e4317debf43c21dd12f066f2006999def
-ARG DOCKER_SHA256_arm64=6e5159e8b5615e0c0c2954a2a1a2a12bc65f5d9b603595dba24a10cb367408cd
+ARG DOCKER_VERSION=29.10.2
+ARG DOCKER_SHA256_amd64=6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9
+ARG DOCKER_SHA256_arm64=99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f
 RUN case "$TARGETARCH" in amd64) sha="$DOCKER_SHA256_amd64" arch=x86_64 ;; arm64) sha="$DOCKER_SHA256_arm64" arch=aarch64 ;; *) echo "no docker for $TARGETARCH" >&2; exit 1 ;; esac \
     && curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/docker.tgz \
         "https://download.docker.com/linux/static/stable/${arch}/docker-${DOCKER_VERSION}.tgz" \
