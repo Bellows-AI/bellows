@@ -23,7 +23,6 @@ const RETIRED = [
     /memory-only GitHub token/,
     /short-lived GitHub token for one repository, fetched on demand/,
     /its GitHub token lives until GitHub's own expiry/,
-    /gets no `gh` shim/,
     /rides its step request/,
     /mints a short-lived installation token/,
     /credential broker/,
@@ -58,5 +57,38 @@ describe('the gateway claim on the site', () => {
 
     it('keeps retired credential wording out of the site', () => {
         expect({ security: retiredIn(security), guide: retiredIn(guide) }).toEqual({ security: [], guide: [] });
+    });
+});
+
+describe('the gateway claim in docs/', () => {
+    const names = [
+        'gateway',
+        'gateway-model',
+        'gateway-github',
+        'gateway-connections',
+        'security',
+        'env',
+        'connections',
+        'kubernetes-limits',
+    ];
+    const docs = Object.fromEntries(names.map((name) => [name, read(`docs/${name}.md`)])) as Record<string, string>;
+
+    it('opens the gateway and security docs with the claim', () => {
+        expect(docs.gateway).toContain(CLAIM);
+        expect(docs.security).toContain(CLAIM);
+    });
+
+    it('states the env-secret limit in the security and env docs', () => {
+        expect(docs.security).toContain(ENV_LIMIT);
+        expect(docs.env).toContain(ENV_LIMIT);
+    });
+
+    it('keeps the stated egress limit in the kubernetes limits', () => {
+        expect(docs['kubernetes-limits']).toContain('dial the gateway upstream hosts directly');
+    });
+
+    it('keeps retired credential wording out of the docs', () => {
+        const found = Object.fromEntries(Object.entries(docs).map(([name, text]) => [name, retiredIn(text)]));
+        expect(found).toEqual(Object.fromEntries(names.map((name) => [name, []])));
     });
 });

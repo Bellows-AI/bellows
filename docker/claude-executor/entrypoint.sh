@@ -185,7 +185,7 @@ CLAUDE_JSON="$CLAUDE_CONFIG_DIR/.claude.json" node -e "
 " "$WORKDIR" "$TRUST_MAIN" || echo "claude-executor: could not record workspace trust in .claude.json" >&2
 
 # Jira (docs/connections.md): no Jira variable rides this container. The jira skill's helper asks the
-# board's credential broker for the task's managed connection; a JIRA_API the claim env carried is dropped.
+# board's credential gateway for the task's managed connection; a JIRA_API the claim env carried is dropped.
 unset JIRA_API
 
 # The model is reached through the credential gateway (docs/gateway-model.md): the supervisor's answer names its URL, and

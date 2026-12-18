@@ -127,7 +127,7 @@ async function rig(options: RigOptions = {}) {
     };
 }
 
-describe.skipIf(!enabled)('the managed-connection broker — on a real attempt', () => {
+describe.skipIf(!enabled)('the managed-connection gateway — on a real attempt', () => {
     // a lapsed lease or the pair one claim back, on a task that still runs, is transient.
     it('answers 503 LEASE_PENDING to a lapsed or superseded pair on the list route', async () => {
         const r = await rig();
