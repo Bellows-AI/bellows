@@ -52,7 +52,7 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT.indexOf('\nstart_gateway\n')).toBeLessThan(SCRIPT.indexOf('\nstart_driver "'));
         expect(SCRIPT).toContain('GITHUB_API_URL="http://127.0.0.1:$ORIGIN_PORT"');
         expect(SCRIPT).toContain('GATEWAY_GIT_BASE_URL="http://127.0.0.1:$ORIGIN_PORT"');
-        expect(SCRIPT).toContain('update organization set installation_id = 4242');
+        expect(SCRIPT).toContain('update organization set installation_id = 10000000000 + abs(hashtext(id)::bigint)');
         expect(SCRIPT.match(/REPO_CLONE_BASE="\$PLAN_BASE"/g)).toHaveLength(6);
         // Every lane driver that clones through the supervisor's rewrite is told the gateway.
         const lines = SCRIPT.split('\n');

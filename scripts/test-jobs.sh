@@ -1195,12 +1195,12 @@ default/????????-????-????-????-????????????) ;;
     exit 1
     ;;
 esac
-give_org_installation() { # give_org_installation <org> [psql argv...] -> the gateway reads the installation per request, so the id may follow the board's boot; every org a phase mints calls this
+give_org_installation() { # give_org_installation <org> [psql argv...] -> the gateway reads the installation per request, so the id may follow the board's boot; every org a phase mints calls this; the id is derived from the org (installation_id is unique), above any real one, and the lane's origin mints for any numeric id
     local org="$1"
     shift
     [ $# -gt 0 ] || set -- compose exec -T postgres psql -U factory -d "$DB"
     "$@" -q -v ON_ERROR_STOP=1 -c \
-        "update organization set installation_id = 4242 where id = '$org'" >/dev/null 2>&1 || {
+        "update organization set installation_id = 10000000000 + abs(hashtext(id)::bigint) where id = '$org'" >/dev/null 2>&1 || {
         echo "test-jobs: could not give organization $org an installation id"
         return 1
     }
