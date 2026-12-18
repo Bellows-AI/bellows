@@ -20,7 +20,6 @@ import type { FinishPassWrite, GateRunRecord, GateRunWrite, RecordedPass } from 
 import type { PrOperationWrite } from '../../src/board/board-pr-operations.js';
 import type { CheckpointPhase, PhaseCheckpoint } from '../../src/board/board-phase-checkpoints.js';
 import { type DriverConfig, loadDriverConfig } from '../../src/config.js';
-import type { GateTokenRelay } from '../../src/gate-token-control.js';
 import type { ConnectionRelay } from '../../src/connection-control.js';
 import type { CheckpointRelay, ExportRelay } from '../../src/export-control.js';
 import type { ReviewControl } from '../../src/supervisor/supervised-steps.js';
@@ -125,8 +124,6 @@ export interface BoardStub extends Board {
     connectionAsks: { id: string; provider: string; target?: string }[];
     beats: number;
     gatesReported: { id: string; results: Parameters<Board['gates']>[1] }[];
-    /** Every GitHub credential ask the loop made, by job id (docs/connections.md). */
-    githubAsks: string[];
     reclaimGrants: Reclaim[];
     reclaimAcks: string[];
     /** The token every ack rode under, in ack order. */
@@ -178,9 +175,6 @@ export function stubBoard(
         failAckReclaimTimes?: number;
         /** The board's answer to a reclaim renew; held when absent. */
         renewReclaim?: (id: string, token: string, signal?: AbortSignal) => Promise<ReclaimRenewal>;
-        githubToken?: string | null;
-        /** Answers shifted per GitHub token ask, falling back to `githubToken`. */
-        githubTokens?: (string | null)[];
         /** The board's answer to a question report; held when absent. */
         questionVerdict?: QuestionVerdict;
         /** Every artifact call throws, as a board that is down does; a number: only the first N calls do. */
@@ -220,7 +214,6 @@ export function stubBoard(
     const queue = [...jobs];
     const reclaimQueue = options.reclaims ? [...options.reclaims] : [];
     let ackFailures = options.failAckReclaimTimes ?? 0;
-    const githubTokenQueue = options.githubTokens ? [...options.githubTokens] : [];
 
     let artifactCalls = 0;
     const artifactsAreDown = (): boolean =>
@@ -245,7 +238,6 @@ export function stubBoard(
         connectionAsks: [],
         beats: 0,
         gatesReported: [],
-        githubAsks: [],
         reclaimGrants: [],
         reclaimAcks: [],
         reclaimAckTokens: [],
@@ -360,17 +352,6 @@ export function stubBoard(
         async renewReclaim(id, token, signal) {
             board.reclaimRenewals.push({ id, token });
             return options.renewReclaim ? options.renewReclaim(id, token, signal) : 'held';
-        },
-        async githubCredential(claimed) {
-            board.githubAsks.push(claimed.id);
-            const queued = githubTokenQueue.shift();
-            return queued === undefined ? (options.githubToken ?? null) : queued;
-        },
-        async githubGrant(claimed) {
-            board.githubAsks.push(claimed.id);
-            const queued = githubTokenQueue.shift();
-            const token = queued === undefined ? (options.githubToken ?? null) : queued;
-            return token === null ? { kind: 'refused' } : { kind: 'token', token, expiresAt: null };
         },
         async phaseCheckpoint(claimed, checkpoint) {
             board.phaseCheckpointsWritten.push({
@@ -511,9 +492,8 @@ export function stubRunner(
     finished: string[];
     samples: number;
     published: BoardJob[];
-    githubTokens: (string | undefined)[];
-    /** The GitHub token each sync was handed. */
-    syncTokens: (string | undefined)[];
+    /** The id of each job a sync ran for. */
+    syncs: string[];
     publishOptions: (PublishOptions | undefined)[];
     restartedServices: string[];
     synced: BoardJob[];
@@ -562,8 +542,7 @@ export function stubRunner(
         },
         samples: 0,
         published: [] as BoardJob[],
-        githubTokens: [] as (string | undefined)[],
-        syncTokens: [] as (string | undefined)[],
+        syncs: [] as string[],
         publishOptions: [] as (PublishOptions | undefined)[],
         synced: [] as BoardJob[],
         reclaimed: [] as BoardJob[],
@@ -583,9 +562,8 @@ export function stubRunner(
         async kill(killedJob: BoardJob) {
             runner.killed.push(killedJob.id);
         },
-        async publishGit(publishedJob: BoardJob, githubToken?: string, publishOptions?: PublishOptions) {
+        async publishGit(publishedJob: BoardJob, publishOptions?: PublishOptions) {
             runner.published.push(publishedJob);
-            runner.githubTokens.push(githubToken);
             runner.publishOptions.push(publishOptions);
             return (
                 publishQueue.shift() ??
@@ -602,14 +580,9 @@ export function stubRunner(
                 }
             );
         },
-        async syncCheckout(
-            syncedJob: BoardJob,
-            _signal?: AbortSignal,
-            _session?: RunSession | null,
-            githubToken?: string
-        ) {
+        async syncCheckout(syncedJob: BoardJob, _signal?: AbortSignal, _session?: RunSession | null) {
             runner.synced.push(syncedJob);
-            runner.syncTokens.push(githubToken);
+            runner.syncs.push(syncedJob.id);
             if (syncError) throw syncError;
             return sync ?? { ok: true, reason: null };
         },
@@ -920,10 +893,6 @@ export function stubGateStack(
             attachConnection: (token: string, connection: ConnectionRelay) => {
                 const control = stack.controls.get(token);
                 if (control) control.connecting.relay = connection;
-            },
-            attachGateToken: (token: string, gateToken: GateTokenRelay) => {
-                const control = stack.controls.get(token);
-                if (control) control.gateToken.relay = gateToken;
             },
             attachGateRun: () => {},
             attachTools: () => {},

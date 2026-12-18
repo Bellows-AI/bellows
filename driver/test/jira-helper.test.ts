@@ -1,34 +1,24 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeBoard, type Json, listen, type Receipt, readBody, send } from './fixtures/helper-board.js';
+import { fakeGateway, GATEWAY_TOKEN } from './fixtures/helper-gateway.js';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
 /**
  * The runner's Jira helper (docs/connections.md): the real helper against a fake board (the connection list, the
- * credential broker, the operation receipts as a state machine with the board's transition rules) and a fake Jira
+ * credential gateway, the operation receipts as a state machine with the board's transition rules) and a fake Jira
  * (a node http server on 127.0.0.1). Only the two network edges are fake; the broker is injected except where the
  * real library's renewal is the point.
  */
 
 const HELPER = join(ROOT, 'docker/skills/factory-jira/jira.cjs');
-const BROKER = join(ROOT, 'docker/executor-common/credential-broker.cjs');
 /** The one board-call path, injected from the repo as the image bakes it at /usr/local/bin/board-call.cjs. */
 const BOARD_CALL = join(ROOT, 'docker/executor-common/board-call.cjs');
 const require_ = createRequire(import.meta.url);
 
-interface Result {
-    ok: boolean;
-    token?: string;
-    expiresAt?: string | null;
-    scopes?: string[];
-    resource?: unknown;
-    reason?: string;
-}
 type Asked =
     | { kind: 'answer'; answer: 'bound' | 'unavailable' | 'waiting' }
     | { kind: 'absent' | 'refused' | 'inconclusive' };
@@ -38,10 +28,9 @@ interface Deps {
     fetch: typeof fetch;
     sleep: (ms: number) => Promise<void>;
     pair: (env: Record<string, string | undefined>) => Promise<{ jobId: string; leaseToken: string }>;
-    /** The helper's one budget is handed to the broker, never a fresh deadline. */
-    credential: (id: string, budget: unknown) => Promise<Result>;
+    /** The gateway pair the supervisor relays, or null. */
+    gateway: () => Promise<{ url: string; token: string } | null>;
     ask: (provider: string, remainingMs: number, target?: string) => Promise<Asked>;
-    eraseCredential: (id: string) => void;
     readFile: (path: string) => string;
     stdout: (text: string) => void;
     stderr: (text: string) => void;
@@ -50,12 +39,14 @@ interface Deps {
 }
 const helper = require_(HELPER) as {
     run: (argv: string[], deps: Deps) => Promise<number>;
+    REQUIRED_SCOPES: Record<string, readonly string[]>;
 };
 
 const JOB = '11111111-1111-4111-8111-111111111111';
 const LEASE = '22222222-2222-4222-8222-222222222222';
 const CONN_A = '33333333-3333-4333-8333-333333333333';
 const CONN_B = '44444444-4444-4444-8444-444444444444';
+const ISSUE = 'ABC-1';
 const CLOUD = 'cloud-a';
 const CLOUD_B = 'cloud-b';
 const ME = 'stub-account-a';
@@ -148,7 +139,9 @@ interface Scenario {
     board: ReturnType<typeof fakeBoard>['state'];
     jiraUrl: string;
     boardUrl: string;
-    ask: { count: number; scopes: string[]; erased: number };
+    /** The fake gateway's state and the grant it enforces. */
+    gateway: ReturnType<typeof fakeGateway>['state'];
+    grant: { scopes: string[] };
     /** The providers the helper asked the board's runtime requirement for, in order. */
     asks: string[];
     /** The target each ask carried (undefined when it carried none). */
@@ -158,10 +151,8 @@ interface Scenario {
 }
 
 const servers: Server[] = [];
-const dirs: string[] = [];
 afterEach(() => {
     for (const server of servers.splice(0)) server.close();
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function scenario(
@@ -171,9 +162,9 @@ async function scenario(
         deadlineMs?: number;
         /** What each runtime ask answers, in order; the last repeats. No proxy (`absent`) when empty. */
         asked?: Asked[];
-        /** The broker's refusal for the first credential asks, before it issues. */
+        /** The gateway answers INTEGRATION_REQUIRED to the first N requests. */
         brokerRefusals?: number;
-        /** The broker refuses this connection (needs the user) for its first `times` credential asks. */
+        /** The gateway answers INTEGRATION_REQUIRED to the first `times` requests naming this connection. */
         refuse?: { id: string; times: number };
     } = {}
 ): Promise<Scenario> {
@@ -190,7 +181,6 @@ async function scenario(
     const shape = options.connections ?? 'one';
     const asks: string[] = [];
     const askTargets: (string | undefined)[] = [];
-    const refused: Record<string, number> = {};
     const connections = () =>
         shape === 'none' || (shape === 'bound-after-ask' && asks.length === 0)
             ? []
@@ -204,20 +194,20 @@ async function scenario(
                         { ...entry(CONN_B, 'org-b', 'b-workspace', 'linear'), apiBase: `${jiraUrl}/graphql` },
                     ]
                   : [entry(CONN_A, CLOUD, 'a.example.net')];
-    const brokerBase = Date.now();
-    const board = fakeBoard(connections, {
-        job: JOB,
-        lease: LEASE,
-        issue: () => ({
-            token: TOKEN,
-            expiresAt: new Date(brokerBase + 3600_000).toISOString(),
-            scopes: WRITE_SCOPES,
-            resource: CLOUD,
-        }),
-    });
+    const board = fakeBoard(connections, { job: JOB, lease: LEASE });
     const boardUrl = await listen(board.server);
-    servers.push(jira.server, board.server);
-    const ask = { count: 0, scopes: options.scopes ?? WRITE_SCOPES, erased: 0 };
+    const grant = { scopes: options.scopes ?? WRITE_SCOPES };
+    const gateway = fakeGateway({
+        provider: 'jira',
+        upstream: jiraUrl,
+        providerToken: TOKEN,
+        grantedScopes: () => grant.scopes,
+        requiredScopes: helper.REQUIRED_SCOPES,
+    });
+    const gatewayUrl = await listen(gateway.server);
+    gateway.state.integrationRequired = options.brokerRefusals ?? 0;
+    if (options.refuse) gateway.state.refuseConnection.set(options.refuse.id, options.refuse.times);
+    servers.push(jira.server, board.server, gateway.server);
     const run: Scenario['run'] = async (argv, overrides = {}) => {
         let out = '';
         let err = '';
@@ -227,23 +217,12 @@ async function scenario(
             fetch: globalThis.fetch,
             sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
             pair: async () => ({ jobId: JOB, leaseToken: LEASE }),
-            credential: async (id, _budget) => {
-                ask.count++;
-                if (options.refuse?.id === id) {
-                    refused[id] = (refused[id] ?? 0) + 1;
-                    if (refused[id] <= options.refuse.times) return { ok: false, reason: 'integration_required' };
-                }
-                if (ask.count <= (options.brokerRefusals ?? 0)) return { ok: false, reason: 'integration_required' };
-                return { ok: true, token: TOKEN, expiresAt: null, scopes: ask.scopes, resource: CLOUD };
-            },
+            gateway: async () => ({ url: gatewayUrl, token: GATEWAY_TOKEN }),
             ask: async (provider, _remainingMs, target) => {
                 asks.push(provider);
                 askTargets.push(target);
                 const scripted = options.asked ?? [{ kind: 'absent' }];
                 return scripted[Math.min(asks.length - 1, scripted.length - 1)] as Asked;
-            },
-            eraseCredential: () => {
-                ask.erased++;
             },
             readFile: () => '',
             stdout: (text) => {
@@ -264,7 +243,8 @@ async function scenario(
         board: board.state,
         jiraUrl,
         boardUrl,
-        ask,
+        gateway: gateway.state,
+        grant,
         asks,
         askTargets,
         run,
@@ -278,12 +258,22 @@ const DEFAULT_KEY = sha(`${CONN_A}|ABC-1|${BODY}`);
 const jiraPath = (suffix: string) => `/ex/jira/${CLOUD}/rest/api/3${suffix}`;
 
 describe('reading', () => {
-    it('60: issue prints the issue JSON, dispatches the real URL, and never the token', async () => {
+    it('60: issue prints the issue JSON through the gateway with the gateway token and no provider token', async () => {
         const s = await scenario();
-        const { code, out, err } = await s.run(['issue', 'ABC-1', '--fields', 'summary,status']);
+        const { code, out, err } = await s.run(['issue', ISSUE, '--fields', 'summary,status']);
         expect(code).toBe(0);
-        expect(JSON.parse(out)).toMatchObject({ key: 'ABC-1' });
-        expect(s.jira.calls.map((c) => c.url)).toEqual([jiraPath('/issue/ABC-1?fields=summary%2Cstatus')]);
+        expect(JSON.parse(out)).toMatchObject({ key: ISSUE });
+        expect(s.gateway.calls).toEqual([
+            {
+                method: 'GET',
+                path: jiraPath(`/issue/${ISSUE}?fields=summary%2Cstatus`),
+                connectionId: CONN_A,
+                operation: 'getIssue',
+                token: GATEWAY_TOKEN,
+                authorization: null,
+            },
+        ]);
+        expect(s.jira.calls.map((c) => c.url)).toEqual([jiraPath(`/issue/${ISSUE}?fields=summary%2Cstatus`)]);
         expect(s.jira.calls[0]?.auth).toBe(`Bearer ${TOKEN}`);
         expect(out + err).not.toContain(TOKEN);
     });
@@ -532,6 +522,10 @@ describe('add-comment', () => {
         });
         expect(s.jira.posts).toBe(0);
         expect(s.receipts()).toHaveLength(0);
+        expect(s.gateway.calls.map((c) => [c.method, c.operation, c.path])).toEqual([
+            ['GET', 'addComment', jiraPath('/myself')],
+        ]);
+        expect(s.jira.calls).toHaveLength(0);
     });
 
     it('65: begin, dispatched, POST with the bellows-operation property, succeeded; a rerun posts nothing', async () => {
@@ -690,14 +684,13 @@ describe('add-comment', () => {
 });
 
 describe('Jira answers and the deadline', () => {
-    it('71: a 401 erases, re-asks the broker once and retries once; a second 401 is exit 1', async () => {
+    it('71: a provider 401 is retried once through the gateway and a second 401 is exit 1', async () => {
         const s = await scenario();
         s.jira.rejectTokens.add(TOKEN);
-        const { code, err } = await s.run(['issue', 'ABC-1']);
+        const { code, err } = await s.run(['issue', ISSUE]);
         expect(code).toBe(1);
         expect(err).toContain('credential rejected');
-        expect(s.ask.count).toBe(2);
-        expect(s.ask.erased).toBe(1);
+        expect(s.gateway.calls).toHaveLength(2);
         expect(s.jira.calls).toHaveLength(2);
     });
 
@@ -715,36 +708,27 @@ describe('Jira answers and the deadline', () => {
         expect(missing.err.toLowerCase()).not.toContain('reconnect');
     });
 
-    it('73: a cached token past expiry minus the skew is re-asked of the broker (real broker library)', async () => {
-        const broker = require_(BROKER) as {
-            connectionCredential: (id: string, deps: unknown) => Promise<Result>;
-            RENEW_SKEW_MS: number;
-        };
+    it('no gateway answer is retried inside the deadline and ends no_gateway', async () => {
+        const s = await scenario({ deadlineMs: 600 });
+        const started = Date.now();
+        const result = await s.run(['issue', ISSUE], { gateway: async () => null });
+        expect(result.code).toBe(1);
+        expect(JSON.parse(result.out.trim().split('\n').pop() ?? '{}')).toEqual({
+            outcome: 'unavailable',
+            reason: 'no_gateway',
+        });
+        expect(Date.now() - started).toBeLessThan(3000);
+        expect(s.jira.calls).toHaveLength(0);
+    });
+
+    it('a write the gateway refused before the provider is retried and posts once', async () => {
         const s = await scenario();
-        const dir = mkdtempSync(join(tmpdir(), 'jira-helper-cache-'));
-        dirs.push(dir);
-        const clock = { t: Date.now() };
-        const overrides: Partial<Deps> = {
-            now: () => clock.t,
-            credential: (id, budget) =>
-                broker.connectionCredential(id, {
-                    env: { FACTORY_STATS_URL: s.boardUrl },
-                    dir,
-                    now: () => clock.t,
-                    fetch: globalThis.fetch,
-                    sleep: async () => undefined,
-                    signal: (ms: number) => AbortSignal.timeout(ms),
-                    stderr: () => undefined,
-                    pair: async () => ({ jobId: JOB, leaseToken: LEASE }),
-                    budget,
-                }),
-        };
-        expect((await s.run(['issue', 'ABC-1'], overrides)).code).toBe(0);
-        expect((await s.run(['issue', 'ABC-1'], overrides)).code).toBe(0);
-        expect(s.board.brokerAsks).toBe(1);
-        clock.t += 3600_000 - broker.RENEW_SKEW_MS + 1000;
-        expect((await s.run(['issue', 'ABC-1'], overrides)).code).toBe(0);
-        expect(s.board.brokerAsks).toBe(2);
+        s.gateway.unavailableWrites = 2;
+        const { code, out } = await s.run(comment());
+        expect(code).toBe(0);
+        expect(JSON.parse(out)).toEqual({ commentId: '100' });
+        expect(s.jira.posts).toBe(1);
+        expect(s.receipts()[0]?.status).toBe('succeeded');
     });
 
     it('74: a Jira that never answers ends the call at the one wall-clock deadline', async () => {
@@ -759,10 +743,10 @@ describe('Jira answers and the deadline', () => {
 
 /*
  * A takeover window: the board answers the pair the task held 503 LEASE_PENDING until the new lease reaches this
- * container (a kubernetes Secret refresh, observed 60-90 s). The helper's one budget extends once to 120 s from its
- * start, shared with the broker. A clock the test owns: every sleep advances it; the board is real HTTP.
+ * container (a kubernetes Secret refresh, observed 60-90 s), and the gateway answers the superseded token the same
+ * way. The helper's one budget extends once to 120 s from its start. A clock the test owns: every sleep advances it.
  */
-describe('a takeover window: LEASE_PENDING from the board', () => {
+describe('a takeover window: LEASE_PENDING from the board and the gateway', () => {
     const OLD = '55555555-5555-4555-8555-555555555555';
     const WINDOW_MS = 120_000;
     const virtual = (moveAtMs: number | null) => {
@@ -781,51 +765,48 @@ describe('a takeover window: LEASE_PENDING from the board', () => {
         };
         return { clock, overrides, elapsed: () => clock.t - clock.start };
     };
+    const lastOutcome = (out: string) => JSON.parse(out.trim().split('\n').pop() ?? '{}') as Json;
 
     it('a board call answered LEASE_PENDING past the 60 s budget succeeds once the pair moves', async () => {
         const s = await scenario({ deadlineMs: 60_000 });
         s.board.supersededLease = OLD;
         const v = virtual(75_000);
-        let handed: { start: number; end: number } | null = null;
-        const result = await s.run(['issue', 'ABC-1'], {
-            ...v.overrides,
-            credential: async (_id, budget) => {
-                handed = budget as { start: number; end: number };
-                return { ok: true, token: TOKEN, expiresAt: null, scopes: WRITE_SCOPES, resource: CLOUD };
-            },
-        });
+        const result = await s.run(['issue', ISSUE], v.overrides);
         expect(result.code, result.out + result.err).toBe(0);
         expect(v.elapsed()).toBeGreaterThanOrEqual(75_000);
         expect(v.elapsed()).toBeLessThan(WINDOW_MS);
         expect(v.clock.reads).toBeGreaterThan(2);
-        // The broker spends from the same, extended ceiling: never a fresh deadline of its own.
-        expect(handed).not.toBeNull();
-        expect(handed!.end - handed!.start).toBe(WINDOW_MS);
     });
 
-    it("pending past the window ends 'unavailable' / lease_pending, retryable, never board_refused", async () => {
+    it("a board call pending past the window ends 'unavailable' / lease_pending, retryable, never board_refused", async () => {
         const s = await scenario({ deadlineMs: 60_000 });
         s.board.supersededLease = OLD;
         const v = virtual(null);
-        const result = await s.run(['issue', 'ABC-1'], v.overrides);
+        const result = await s.run(['issue', ISSUE], v.overrides);
         expect(result.code).toBe(1);
-        expect(JSON.parse(result.out.trim().split('\n').pop() ?? '{}')).toEqual({
-            outcome: 'unavailable',
-            reason: 'lease_pending',
-            retryable: true,
-        });
+        expect(lastOutcome(result.out)).toEqual({ outcome: 'unavailable', reason: 'lease_pending', retryable: true });
         expect(result.err).toContain('retry the step shortly');
         expect(v.elapsed()).toBeGreaterThan(60_000);
         expect(v.elapsed()).toBeLessThanOrEqual(WINDOW_MS);
-        // The broker's own pending verdict maps the same way.
-        const viaBroker = await (await scenario()).run(['issue', 'ABC-1'], {
-            credential: async () => ({ ok: false, reason: 'pending' }),
-        });
-        expect(viaBroker.code).toBe(1);
-        expect(JSON.parse(viaBroker.out.trim().split('\n').pop() ?? '{}')).toMatchObject({
-            outcome: 'unavailable',
-            reason: 'lease_pending',
-            retryable: true,
-        });
+    });
+
+    it('a gateway answering LEASE_PENDING is waited out inside the 120 s window and ends lease_pending when it never stops', async () => {
+        const s = await scenario({ deadlineMs: 60_000 });
+        s.gateway.pending = 75;
+        const waited = virtual(0);
+        const done = await s.run(['issue', ISSUE], waited.overrides);
+        expect(done.code, done.out + done.err).toBe(0);
+        expect(waited.elapsed()).toBeGreaterThanOrEqual(75_000);
+        expect(waited.elapsed()).toBeLessThan(WINDOW_MS);
+
+        const never = await scenario({ deadlineMs: 60_000 });
+        never.gateway.pending = Number.MAX_SAFE_INTEGER;
+        const v = virtual(0);
+        const result = await never.run(['issue', ISSUE], v.overrides);
+        expect(result.code).toBe(1);
+        expect(lastOutcome(result.out)).toEqual({ outcome: 'unavailable', reason: 'lease_pending', retryable: true });
+        expect(result.err).toContain('retry the step shortly');
+        expect(v.elapsed()).toBeGreaterThan(60_000);
+        expect(v.elapsed()).toBeLessThanOrEqual(WINDOW_MS);
     });
 });

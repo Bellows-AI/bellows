@@ -1,7 +1,9 @@
 import {
     credentialRedirectMessage,
     type DeploymentMode,
+    MODEL_RELAY_API_KEY,
     missingProviderSecretMessage,
+    modelRouteBaseUrl,
     STORED_CREDENTIAL_PREFIX,
 } from '@factory-ai/core/contract';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -13,6 +15,7 @@ import { reviewRefOf, reviewMethods } from '../src/db/jobs/job-store-reviews.js'
 import { createProviderConnectionStore } from '../src/db/provider-connection-store.js';
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
+import { resolvedForClaim } from './gateway-resolution.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { TEST_CONNECTION_KEY, testConnection } from './fixtures-provider-connections.js';
@@ -168,10 +171,10 @@ describe.skipIf(!enabled)('cloud mode: a member key anywhere in the merged env l
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(claim?.env).toMatchObject({ [BASE_URL]: URL, ANTHROPIC_API_KEY: KEY });
+        expect(claim?.env).toMatchObject({ [BASE_URL]: URL, ANTHROPIC_API_KEY: '' });
     });
 
-    it('opencode: a provider baseURL beside its own apiKey travels with the key resolved', async () => {
+    it('opencode: a provider baseURL beside its own apiKey goes through the relay with the placeholder key', async () => {
         const { executors, jobs } = stores(ORG, 'cloud');
         const config = { provider: { gateway: { options: { baseURL: URL, apiKey: KEY } } } };
         await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'opencode', config }]);
@@ -179,7 +182,12 @@ describe.skipIf(!enabled)('cloud mode: a member key anywhere in the merged env l
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
-        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject(config);
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')).toMatchObject({
+            provider: {
+                gateway: { options: { baseURL: modelRouteBaseUrl('gateway'), apiKey: MODEL_RELAY_API_KEY } },
+            },
+        });
+        expect(JSON.stringify(claim?.env)).not.toContain(KEY);
         expect(JSON.stringify(claim)).not.toContain(STORED_CREDENTIAL_PREFIX);
     });
 });
@@ -287,7 +295,7 @@ describe.skipIf(!enabled)('a member redirect never carries the platform Anthropi
         ]);
         await task(jobs);
 
-        expect((await jobs.claim('w1', LEASE_SECONDS))?.env?.ANTHROPIC_API_KEY).toBe(KEY);
+        expect((await jobs.claim('w1', LEASE_SECONDS))?.env?.ANTHROPIC_API_KEY).toBe('');
     });
 });
 
@@ -379,7 +387,9 @@ describe.skipIf(!enabled)('Claude Code takes its model credentials from one scop
         await task(jobs);
 
         const claim = await jobs.claim('w1', LEASE_SECONDS);
-        expect(claim?.env).toMatchObject({ ANTHROPIC_API_KEY: TEAM_KEY, OPENROUTER_API_KEY: OPENROUTER_KEY });
+        expect(claim?.env).toMatchObject({ ANTHROPIC_API_KEY: '', OPENROUTER_API_KEY: '' });
+        expect(JSON.stringify(claim?.env)).not.toContain(TEAM_KEY);
+        expect(JSON.stringify(claim?.env)).not.toContain(OPENROUTER_KEY);
     });
 
     it('a repo-scope key overrides the workspace provider', async () => {
@@ -420,9 +430,11 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null') as {
             provider: { 'vllm-internal': { options: { apiKey: string } } };
         } | null;
-    /** The resolved key the rendered provider block carries, asserted so a null config names itself. */
-    const gatewayKey = (claim: Claim | null | undefined, want: string) => {
-        const options = endpoint(claim)?.provider['vllm-internal']?.options;
+    /** The resolved key the rendered provider block carries, read from the gateway's resolution (the claim holds the relay). */
+    const gatewayKey = async (claim: Claim | null | undefined, want: string) => {
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+        const options = (JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? 'null') as ReturnType<typeof endpoint>)
+            ?.provider['vllm-internal']?.options;
         expect(options?.apiKey).toBe(want);
     };
 
@@ -437,8 +449,27 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
         const options = endpoint(claim)?.provider['vllm-internal']?.options;
-        expect(options).toEqual({ baseURL: 'https://vllm.internal/v1', apiKey: 'sk-org-gateway' });
+        expect(options).toEqual({ baseURL: modelRouteBaseUrl('vllm-internal'), apiKey: MODEL_RELAY_API_KEY });
+        // The org secret itself still travels under its own name (a member env secret); the rendered config holds none.
+        expect(claim?.env?.OPENCODE_CONFIG_CONTENT).not.toContain('sk-org-gateway');
         expect(JSON.stringify(claim)).not.toContain('{env:');
+    });
+
+    it('an org secret value is written into the rendered provider config, as the gateway resolves it', async () => {
+        const { executors, env, jobs } = stores(ORG, 'cloud');
+        await executors.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'opencode', config: gateway(`{env:${GATEWAY_KEY}}`) },
+        ]);
+        await env.replaceOrg('env-admin', [{ name: GATEWAY_KEY, value: 'sk-org-gateway', isSecret: true }]);
+        await task(jobs);
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+        const options = (JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? 'null') as ReturnType<typeof endpoint>)
+            ?.provider['vllm-internal']?.options;
+        expect(options).toEqual({ baseURL: 'https://vllm.internal/v1', apiKey: 'sk-org-gateway' });
+        expect(JSON.stringify(resolved)).not.toContain('{env:');
     });
 
     it('the higher scope wins the name: workspace over organization, repository over workspace', async () => {
@@ -448,17 +479,17 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         ]);
         await env.replaceOrg('env-admin', [{ name: GATEWAY_KEY, value: 'org-value', isSecret: false }]);
         await task(jobs);
-        gatewayKey(await jobs.claim('w1', LEASE_SECONDS), 'org-value');
+        await gatewayKey(await jobs.claim('w1', LEASE_SECONDS), 'org-value');
 
         await env.replaceWorkspace(ALICE, [{ name: GATEWAY_KEY, value: 'member-value', isSecret: false }]);
         await task(jobs);
-        gatewayKey(await jobs.claim('w2', LEASE_SECONDS), 'member-value');
+        await gatewayKey(await jobs.claim('w2', LEASE_SECONDS), 'member-value');
 
         await env.replaceRepo('env-admin', 'acme', 'web', [
             { name: GATEWAY_KEY, value: 'repo-value', isSecret: false },
         ]);
         await task(jobs, 'acme/web');
-        gatewayKey(await jobs.claim('w3', LEASE_SECONDS), 'repo-value');
+        await gatewayKey(await jobs.claim('w3', LEASE_SECONDS), 'repo-value');
     });
 
     it('rotating the org secret applies to the next claim with no profile edit', async () => {
@@ -468,11 +499,11 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         ]);
         await env.replaceOrg('env-admin', [{ name: GATEWAY_KEY, value: 'first-value', isSecret: true }]);
         await task(jobs);
-        gatewayKey(await jobs.claim('w1', LEASE_SECONDS), 'first-value');
+        await gatewayKey(await jobs.claim('w1', LEASE_SECONDS), 'first-value');
 
         await env.replaceOrg('env-admin', [{ name: GATEWAY_KEY, value: 'rotated-value', isSecret: true }]);
         await task(jobs);
-        gatewayKey(await jobs.claim('w2', LEASE_SECONDS), 'rotated-value');
+        await gatewayKey(await jobs.claim('w2', LEASE_SECONDS), 'rotated-value');
     });
 
     it('a name no scope holds fails the task before the agent starts, naming the secret — the deployment key included', async () => {
@@ -535,6 +566,50 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         const claim = await jobs.claim('w1', LEASE_SECONDS);
         expect(claim?.executorRefusal).toBeNull();
         expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
+            provider: { gateway: { options: { apiKey: MODEL_RELAY_API_KEY } } },
+            model: 'gateway/sonnet',
+        });
+    });
+
+    it('an OpenCode review claim goes through the relay and carries no key', async () => {
+        const { executors, jobs } = stores(ORG, 'self-hosted');
+        const config = {
+            provider: {
+                gateway: { options: { apiKey: 'sk-direct-key-0001', baseURL: 'https://gw.example.test/v1' } },
+            },
+            model: 'gateway/m',
+        };
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'opencode', config }]);
+        await task(jobs, 'acme/api');
+        const caller = (await jobs.claim('w1', LEASE_SECONDS)) as Claim;
+        const review = await jobs.requestReview(caller.id, caller.leaseToken, {
+            key: 'sec-1',
+            profile: 'sec',
+            revision: 'h:1',
+            ref: reviewRefOf(caller.id, 'sec-1'),
+        });
+        const claim = 'claim' in review ? review.claim : undefined;
+        expect(claim?.executorRefusal).toBeNull();
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null').provider.gateway.options).toEqual({
+            apiKey: 'gateway',
+            baseURL: 'http://127.0.0.1:18788/openai/gateway',
+        });
+        expect(JSON.stringify(claim)).not.toContain('sk-direct-key-0001');
+    });
+
+    it('a reference on a provider without a baseURL resolves in the gateway resolution too', async () => {
+        const { executors, env, jobs } = stores(ORG, 'self-hosted');
+        const builtin = { provider: { gateway: { options: { apiKey: '{env:MY_KEY}' } } }, model: 'gateway/sonnet' };
+        await executors.replace(ALICE, [
+            { providerConnectionId: conn, name: 'main', type: 'opencode', config: builtin },
+        ]);
+        await env.replaceWorkspace(ALICE, [{ name: 'MY_KEY', value: 'sk-member', isSecret: false }]);
+        await task(jobs);
+
+        const claim = await jobs.claim('w1', LEASE_SECONDS);
+        expect(claim?.executorRefusal).toBeNull();
+        const resolved = (await resolvedForClaim(sql, testSecretStore(sql), ORG, claim)).claimEnv;
+        expect(JSON.parse(resolved?.OPENCODE_CONFIG_CONTENT ?? 'null')).toMatchObject({
             provider: { gateway: { options: { apiKey: 'sk-member' } } },
             model: 'gateway/sonnet',
         });

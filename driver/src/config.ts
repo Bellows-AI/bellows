@@ -166,6 +166,8 @@ export interface DriverConfig {
      * gate that hangs, which reads as a broken test rather than as configuration.
      */
     gateAdvertiseUrl: string | null;
+    /** The credential gateway's base URL as a runner reaches it (GATEWAY_URL; docs/gateway.md); null when no gateway is deployed. */
+    gatewayUrl: string | null;
     /**
      * A file the driver touches on a fixed interval (DRIVER_HEARTBEAT_FILE), so a liveness probe
      * can tell a live process from one whose event loop is wedged — the driver serves no HTTP of
@@ -272,6 +274,18 @@ const DAYS_PER_WEEK = 7;
 const DAYS_PER_YEAR = 365;
 /** Names the runner never takes from the driver's env: its GitHub token is the board's to mint and renew. */
 const RUNNER_ENV_REFUSED = ['GITHUB_TOKEN', 'GH_TOKEN'];
+/**
+ * Model credentials are the gateway's (docs/gateway-model.md): a runner never holds one, so RUNNER_ENV never forwards one.
+ * A copy of `MODEL_CREDENTIAL_NAMES` in core/src/model-providers.ts, pinned by core/test/driver-model-names.test.ts.
+ */
+const RUNNER_ENV_REFUSED_MODEL = [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+];
 /** The driver's own secrets: a runner never holds the credential the board authenticates the driver by. */
 const DRIVER_OWN_SECRETS = ['DRIVER_CREDENTIAL', 'DRIVER_CREDENTIAL_FILE'];
 /** The driver's own telemetry settings (an exporter header may carry a backend token) are not a runner's to inherit. */
@@ -279,9 +293,12 @@ const RUNNER_ENV_REFUSED_PREFIX = 'OTEL_';
 
 /** RUNNER_ENV's names, refusing the ones a forwarded value would shadow the runner's own credential with. */
 function runnerPassEnv(raw: string | undefined): string[] {
-    const names = nameList(text(raw, 'RUNNER_ENV', DEFAULTS.passEnv));
+    const names = nameList(raw);
     const refused = names.find((name) => RUNNER_ENV_REFUSED.includes(name));
     if (refused) throw new Error(`RUNNER_ENV must not name ${refused}: the runner's GitHub token comes from the board`);
+    const model = names.find((name) => RUNNER_ENV_REFUSED_MODEL.includes(name));
+    if (model)
+        throw new Error(`RUNNER_ENV must not name ${model}: a model credential is the gateway's, never a runner's`);
     const own = names.find((name) => DRIVER_OWN_SECRETS.includes(name));
     if (own) throw new Error(`RUNNER_ENV must not name ${own}: it is the driver's own secret`);
     const telemetry = names.find((name) => name.startsWith(RUNNER_ENV_REFUSED_PREFIX));
@@ -354,7 +371,7 @@ const DEFAULTS = {
     leaseSeconds: 300,
     jobTimeoutMs: DEFAULT_JOB_TIMEOUT_MS,
     otelEndpoint: 'http://collector:4318',
-    passEnv: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY',
+    passEnv: '',
 } as const;
 
 function int(raw: string | undefined, label: string, fallback: number, bounds: { min: number; max: number }): number {
@@ -469,6 +486,14 @@ function loadOrphanBound(env: NodeJS.ProcessEnv, leaseSeconds: number): { orphan
     return { orphanMinMs, stepWaitMs };
 }
 
+/** GATEWAY_URL: the credential gateway's base URL as a runner reaches it, trailing slashes removed; null when unset. */
+function gatewayUrlOf(env: NodeJS.ProcessEnv): string | null {
+    const url = (env.GATEWAY_URL ?? '').trim().replace(/\/+$/, '');
+    if (url === '') return null;
+    assertHttpUrl(url, 'GATEWAY_URL');
+    return url;
+}
+
 export function loadDriverConfig(env: NodeJS.ProcessEnv): DriverConfig {
     const boardUrl = text(env.JOB_BOARD_URL, 'JOB_BOARD_URL', DEFAULTS.boardUrl).replace(/\/+$/, '');
     assertHttpUrl(boardUrl, 'JOB_BOARD_URL');
@@ -554,6 +579,7 @@ export function loadDriverConfig(env: NodeJS.ProcessEnv): DriverConfig {
         runnerDoNotDisrupt: flag(env.RUNNER_DO_NOT_DISRUPT),
         gateListenHost: gateHost,
         gateAdvertiseUrl: (env.GATE_ADVERTISE_URL ?? '').trim() || null,
+        gatewayUrl: gatewayUrlOf(env),
         heartbeatFile: optionalText(env.DRIVER_HEARTBEAT_FILE),
         gateTimeoutMs: int(env.GATE_TIMEOUT_MS, 'GATE_TIMEOUT_MS', DEFAULT_GATE_TIMEOUT_MS, {
             min: MIN_GATE_TIMEOUT_MS,

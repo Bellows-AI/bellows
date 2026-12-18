@@ -13,3 +13,14 @@ describe('the telemetry export headers are reserved', () => {
         expect(isReservedEnvName(name)).toBe(true);
     });
 });
+
+describe('the review gateway pair is reserved at the board', () => {
+    it.each(['FACTORY_REVIEW_GATEWAY_URL', 'FACTORY_REVIEW_GATEWAY_TOKEN'])('%s', (name) => {
+        expect(isReservedEnvName(name)).toBe(true);
+    });
+});
+
+it('reserves the gateway pair names a github step is handed', () => {
+    expect(isReservedEnvName('FACTORY_GH_GATEWAY_URL')).toBe(true);
+    expect(isReservedEnvName('FACTORY_GH_GATEWAY_TOKEN')).toBe(true);
+});

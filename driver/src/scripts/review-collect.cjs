@@ -5,13 +5,13 @@
  * The deterministic review COLLECTION: every supported feedback surface of a pull request in one
  * bounded, versioned JSON verdict — the state future review reconciliation reads, and the reply
  * planner validates against. One execFileSync per gh call, direct argv only: no shell, no
- * interpolation, no value can become a command. The credential rides gh's own env (GH_TOKEN or
- * GITHUB_TOKEN) and never appears in argv, in an error, or on stdout.
+ * interpolation, no value can become a command. The credential is the gateway pair `gh` reads from its own env
+ * (FACTORY_GH_GATEWAY_TOKEN) and never appears in argv, in an error, or on stdout.
  *
  * Environment:
  *   REPO  owner/name of the repository;
  *   PR    the pull request number;
- *   GH_TOKEN or GITHUB_TOKEN — required before any spawn (a tokenless gh would sit on an auth
+ *   FACTORY_GH_GATEWAY_TOKEN — required before any spawn (a tokenless gh would sit on an auth
  *         prompt instead of failing).
  *
  * The verdict is ONE JSON line: {version, schema, ref, general, reviews, inline, threads,
@@ -385,8 +385,8 @@ function boundOutput(out, ref) {
 function collect() {
     const ref = validateRef(process.env.REPO, process.env.PR);
     if (!ref) return refusal('invalid REPO/PR: expected owner/name and a pull request number', null);
-    if (!(process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim()) {
-        return refusal('missing credential: GH_TOKEN or GITHUB_TOKEN must be set', ref);
+    if (!(process.env.FACTORY_GH_GATEWAY_TOKEN || '').trim()) {
+        return refusal('missing credential: FACTORY_GH_GATEWAY_TOKEN must be set', ref);
     }
 
     /** @type {Truncation} */

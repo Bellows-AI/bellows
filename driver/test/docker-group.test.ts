@@ -242,10 +242,9 @@ describe('the reviewer container', () => {
         }
     });
 
-    // The model credentials ride as the agent's do — each passEnv name read from the driver's own
-    // environment — and nothing else: no claim env file, no attempt or publish token, no helper.
-    it('carries its home and the model credential names, never a value, a token or an env file', () => {
-        expect(pairs('-e')).toEqual([`HOME=${REVIEWER_HOME}`, ...config.passEnv]);
+    // The driver's own model names are the gateway's: the reviewer receives only its home.
+    it('carries its home and no model credential name, never a value, a token or an env file', () => {
+        expect(pairs('-e')).toEqual([`HOME=${REVIEWER_HOME}`]);
         expect(argv).not.toContain('--env-file');
         expect(argv.join(' ')).not.toMatch(/tok-|CRED_HELPER|BELLOWS_CONTROL|SUPERVISOR_|GITHUB_TOKEN/);
     });

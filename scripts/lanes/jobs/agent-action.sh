@@ -73,6 +73,7 @@ with u as (
 insert into access_token (org_id, kind, user_id, created_by, label, token_hash)
 select :'org', 'personal', u.id, u.id, 'test-jobs', decode(:'hash', 'hex') from u;
 SQL
+    give_org_installation "$AGENT_ORG" >/dev/null || return 1
     printf '%s' "$token"
 }
 agent_rows() { # agent_rows -> how many invocations this run's keys hold
@@ -93,7 +94,7 @@ else
     ok 'agent-action: the board came up'
     AGENT_ADMIN="$(agent_admin_token)"
     agent_setup_failure=''
-    agent_conn="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" lane_connection_id "http://host.docker.internal:9" org 2>&1)"
+    agent_conn="$(AUTH_HEADER="Bearer $AGENT_ADMIN" BASE="$AGENT_BASE" lane_connection_id "http://$LANE_HOST:9" org 2>&1)"
     lane_is_uuid "$agent_conn" || agent_setup_failure="org connection: ${agent_conn:0:200}"
     if [ -z "$agent_setup_failure" ]; then
         # The agent resolves an ORGANIZATION executor: saved through the org route, not the member's workspace list.

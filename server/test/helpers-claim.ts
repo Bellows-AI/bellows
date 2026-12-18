@@ -8,6 +8,7 @@ export const makeClaim = (overrides: Partial<Claim> & Pick<Claim, 'id' | 'comman
     lastAttempt: false,
     claimSeq: 1,
     ingestToken: '33333333-3333-4333-8333-333333333333',
+    gatewayToken: 'gwt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     leaseExpiresAt: '2026-08-21T12:05:00.000Z',
     executorType: null,
     executorRefusal: null,

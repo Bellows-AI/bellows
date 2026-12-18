@@ -74,7 +74,7 @@ The render refuses to start without them, and names the missing value. With `sec
 
 ### Model credentials
 
-The agent needs a model credential. The chart forwards the names in `runner.env` (default `CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY`) to runners by reference. Put the values in `runner.credentials`, or in your own Secret named by `runner.credentialsExistingSecret` with one key per name. The value never appears in a pod spec.
+Runners hold no model credential: the gateway does. Set the platform credentials in `gateway.credentials`, or name your own Secret in `gateway.credentialsExistingSecret`. `runner.env` forwards other driver variables to runners by reference and refuses every model credential name.
 
 ### Secret store
 
@@ -117,8 +117,8 @@ By default the chart creates its Secrets from your values. For production, creat
   <Step title="Create the secret-store Secret">
     Set `secretStore.existingSecret` to its name. It holds `operation-key`, `fingerprint-key`, and with the `database` backend also `data-keys`. `secretStore.activeKeyId` is not secret and always comes from values.
   </Step>
-  <Step title="Create the runner credentials Secret">
-    Set `runner.credentialsExistingSecret`. One key per name in `runner.env`.
+  <Step title="Create the gateway credentials Secret">
+    Set `gateway.credentialsExistingSecret`. One key per platform credential (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`).
   </Step>
 </Steps>
 
@@ -318,8 +318,9 @@ The local profile keeps artifacts in the dashboard pod (`artifacts.backend: file
       backend: database
       existingSecret: bellows-secret-store
       activeKeyId: k1
+    gateway:
+      credentialsExistingSecret: bellows-gateway-credentials
     runner:
-      credentialsExistingSecret: bellows-runner-credentials
       classes:
         standard:
           nodeSelector:
@@ -462,6 +463,7 @@ The chart refuses to render, or silently ignores a value, in these cases:
 
 - `secret.jobBoardToken` and `telemetry.ingestToken` no longer exist and are ignored. The driver authenticates with its own credential: set `driver.credential.value`, or `driver.credential.existingSecret` with `driver.credential.sha256`. The render fails without one.
 - `runner.runtimeClassName`, `runner.nodeSelector`, `runner.tolerations`, `runner.affinity`, `runner.resources` and `runner.gateResources` are retired, and the render fails if any of them is present, even empty. Move each into `runner.classes.<name>`, as in the production example above, and set `runner.defaultClass` if you name more than one class.
+- An existing `runner.credentials.<MODEL_NAME>` or a model name in `runner.env` now fails `helm upgrade` (`charts/factory/templates/validate.yaml`). Move it to `gateway.credentials`.
 - On Docker Compose, `JOB_BOARD_TOKEN` is ignored. Set `DRIVER_CREDENTIAL` (or `DRIVER_CREDENTIAL_FILE`) and `DRIVER_CREDENTIAL_SHA256`.
 
 ## Roll back

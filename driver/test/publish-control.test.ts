@@ -174,97 +174,71 @@ describe('the control server: POST /publish', () => {
 
 describe('the publish relay: what an attempt may publish', () => {
     interface Calls {
-        asks: number;
-        published: { token: string | undefined; options: PublishOptions | undefined }[];
+        published: { options: PublishOptions | undefined }[];
     }
     const relayFor = (
         over: {
             job?: Partial<BoardJob>;
             publishGit?: LoopRuntime['runner']['publishGit'];
-            token?: string | null;
-            /** Tokens shifted per ask, then `token`. */
-            tokens?: (string | null)[];
             /** Results shifted per publish, then LANDED. */
             publishes?: PublishResult[];
-        } = {},
-        onAsk: () => void = () => {}
+        } = {}
     ) => {
-        const calls: Calls = { asks: 0, published: [] };
-        const tokens = [...(over.tokens ?? [])];
+        const calls: Calls = { published: [] };
         const publishes = [...(over.publishes ?? [])];
         const state = newJobState();
         const runner = {
             publishGit:
                 over.publishGit ??
-                (async (_job: BoardJob, token?: string, options?: PublishOptions) => {
-                    calls.published.push({ token, options });
+                (async (_job: BoardJob, options?: PublishOptions) => {
+                    calls.published.push({ options });
                     return publishes.shift() ?? LANDED;
                 }),
         };
         const rt = {
             runner,
-            board: {
-                githubCredential: async () => {
-                    calls.asks += 1;
-                    onAsk();
-                    const queued = tokens.shift();
-                    if (queued !== undefined) return queued;
-                    return 'token' in over ? over.token : 'ghs_fresh';
-                },
-            },
             log: () => {},
             sleep: async () => {},
         } as unknown as LoopRuntime;
         return { relay: createPublishRelay(rt, { ...JOB, ...over.job }, state), state, calls };
     };
 
-    it("publishes a draft with the board's minted token and remembers what landed", async () => {
+    it('publishes a draft and remembers what landed', async () => {
         const { relay, state, calls } = relayFor();
         await expect(relay.publish()).resolves.toEqual(LANDED);
-        expect(calls.published).toEqual([
-            { token: 'ghs_fresh', options: { draft: true, recordPrOperation: expect.any(Function) } },
-        ]);
+        expect(calls.published).toEqual([{ options: { draft: true, recordPrOperation: expect.any(Function) } }]);
         expect(state.draftPublication).toEqual(LANDED);
     });
 
-    it('publishes without a token when the board issues none', async () => {
-        const { relay, calls } = relayFor({ token: null });
-        await relay.publish();
-        expect(calls.published[0]?.token).toBeUndefined();
-    });
-
-    it('retries a draft whose token GitHub rejected, with a new token', async () => {
+    it('retries a draft whose credential GitHub rejected', async () => {
         const rejected = publishFailed(
             "git push: remote: Invalid username or token.\nfatal: Authentication failed for 'x'",
             'denied'
         );
-        const { relay, state, calls } = relayFor({ tokens: ['ghs_a', 'ghs_b'], publishes: [rejected] });
+        const { relay, state, calls } = relayFor({ publishes: [rejected] });
         await expect(relay.publish()).resolves.toEqual(LANDED);
-        expect(calls.asks).toBe(2);
-        expect(calls.published.map((c) => c.token)).toEqual(['ghs_a', 'ghs_b']);
+        expect(calls.published).toHaveLength(2);
         for (const c of calls.published) {
-            expect(c.options).toEqual({ draft: true, recordPrOperation: expect.any(Function) });
+            expect(c.options).toMatchObject({ draft: true, recordPrOperation: expect.any(Function) });
         }
         expect(state.draftPublication).toEqual(LANDED);
     });
 
     it('publishes nothing more once the attempt is gone between tries', async () => {
         const rejected = publishFailed('gh pr create: HTTP 502: Bad Gateway', 'transport');
-        const gonePublish = async (_job: BoardJob, token?: string, options?: PublishOptions) => {
-            calls.published.push({ token, options });
+        const gonePublish = async (_job: BoardJob, options?: PublishOptions) => {
+            calls.published.push({ options });
             recordEnding(state, 'lost');
             return rejected;
         };
         const { relay, state, calls } = relayFor({ publishGit: gonePublish });
         await expect(relay.publish()).resolves.toBe('gone');
         expect(calls.published).toHaveLength(1);
-        expect(calls.asks).toBe(1);
     });
 
     it('is the board’s on a workflow task whose publication belongs to another step', async () => {
         const { relay, calls } = relayFor({ job: { publish: false } });
         await expect(relay.publish()).resolves.toBe('forbidden');
-        expect(calls.asks).toBe(0);
         expect(calls.published).toEqual([]);
     });
 
@@ -276,21 +250,9 @@ describe('the publish relay: what an attempt may publish', () => {
             else if (flag === 'finished') transition(state, 'ended');
             else recordEnding(state, flag === 'stopped' ? 'stop' : flag);
             await expect(relay.publish()).resolves.toBe('gone');
-            expect(calls.asks).toBe(0);
             expect(calls.published).toEqual([]);
         }
     );
-
-    it('publishes nothing when the lease is lost while the credential is asked for', async () => {
-        const holder: { state?: ReturnType<typeof newJobState> } = {};
-        const made = relayFor({}, () => {
-            if (holder.state) recordEnding(holder.state, 'lost');
-        });
-        holder.state = made.state;
-        await expect(made.relay.publish()).resolves.toBe('gone');
-        expect(made.calls.published).toEqual([]);
-        expect(made.state.draftPublication).toBeNull();
-    });
 
     it('answers a publish that throws as a failure, and keeps no draft', async () => {
         const { relay, state } = relayFor({
@@ -310,12 +272,11 @@ describe('the publish relay: what an attempt may publish', () => {
     });
 
     describe('under a configured evidence policy', () => {
-        it('refuses a draft when gates are required — an ad-hoc run is not evidence — before any credential is asked', async () => {
+        it('refuses a draft when gates are required — an ad-hoc run is not evidence', async () => {
             const { relay, calls } = relayFor({ job: { policy: { gates: true } } });
             await expect(relay.publish()).resolves.toEqual({
                 refused: 'declared gates are required but none ran over this work',
             });
-            expect(calls.asks).toBe(0);
             expect(calls.published).toEqual([]);
         });
 
@@ -335,10 +296,7 @@ describe('the publish relay: what an attempt may publish', () => {
             });
             await relay.publish();
             expect(calls.published).toEqual([
-                {
-                    token: 'ghs_fresh',
-                    options: { draft: true, revision: 'r1', recordPrOperation: expect.any(Function) },
-                },
+                { options: { draft: true, revision: 'r1', recordPrOperation: expect.any(Function) } },
             ]);
         });
     });
@@ -358,12 +316,11 @@ describe('a revision-bound publish across retries', () => {
         const rt = {
             runner: {
                 probeGateTree: async () => (probes.length > 1 ? probes.shift() : probes[0]),
-                publishGit: async (_job: BoardJob, _token?: string, options?: PublishOptions) => {
+                publishGit: async (_job: BoardJob, options?: PublishOptions) => {
                     revisions.push(options?.revision);
                     return publishes.shift() ?? LANDED;
                 },
             },
-            board: { githubCredential: async () => 'ghs' },
             log: () => {},
             sleep: async () => {},
         } as unknown as LoopRuntime;
@@ -406,7 +363,6 @@ describe('a revision-bound publish across retries', () => {
                 },
                 publishGit: async () => LANDED,
             },
-            board: { githubCredential: async () => 'ghs' },
             log: () => {},
             sleep: async () => {},
         } as unknown as LoopRuntime;

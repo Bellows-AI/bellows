@@ -4,7 +4,7 @@
 // of the whole tree's commit (against what the remote already had), then the OpenCode snapshot. The
 // driver serves the stream's chunks over the control channel; this script reads each one (its sha256
 // checked against the board's pointer), then:
-//   1. shallow-clones the remote like the startup sync (50 commits of the default branch, no tags), then fetches the claim's base and the checkpoint's branch (under the claim's credential helper);
+//   1. shallow-clones the remote like the startup sync (50 commits of the default branch, no tags), then fetches the claim's base and the checkpoint's branch;
 //   2. fetches every commit the BUNDLE itself says it needs and the clone lacks — a prerequisite the
 //      remote no longer has (a force-push, a deleted branch) is `checkpoint_unrestorable`;
 //   3. unbundles, puts the branch the checkpoint recorded (the task branch if the header's is invalid) on the
@@ -35,7 +35,6 @@
 //   RESTORE_URL / RESTORE_TOKEN — the control endpoint serving the chunks, and its bearer (the supervisor adds them);
 //   SESSIONS_DIR  — optional: where the Claude session files go (`<transcript dir>/projects/<working dir>`);
 //   OPENCODE_DB   — optional: where the OpenCode session database goes;
-//   CRED_HELPER   — optional: the git credential-helper program (the token itself is in the environment).
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -67,7 +66,6 @@ const remote = /** @type {string} */ (process.env.REMOTE);
 const branch = process.env.BRANCH;
 const url = process.env.RESTORE_URL;
 const token = process.env.RESTORE_TOKEN;
-const credHelper = process.env.CRED_HELPER;
 const sessionsDir = /** @type {string} */ (process.env.SESSIONS_DIR);
 const opencodeDb = /** @type {string} */ (process.env.OPENCODE_DB);
 const baseBranch = process.env.BASE_BRANCH || '';
@@ -102,9 +100,6 @@ const exists = (p) => {
     }
 };
 
-/** @param {string[]} args */
-const withCredentials = (args) =>
-    credHelper ? ['-c', 'credential.helper=' + credHelper, '-c', 'http.followRedirects=initial', ...args] : args;
 // `offline`: a read that must never lazily fetch a partial clone's missing object (it asks whether one is there).
 /**
  * @param {string} cwd
@@ -115,7 +110,7 @@ const withCredentials = (args) =>
  */
 const git = (cwd, args, input, offline = false) =>
     /** @type {string} */ (
-        execFileSync('git', withCredentials(args), {
+        execFileSync('git', args, {
             cwd,
             encoding: 'utf8',
             env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(offline ? { GIT_NO_LAZY_FETCH: '1' } : {}) },
@@ -399,14 +394,6 @@ const missingOf = (repo, shas) => {
         .map((line) => line.split(' ')[0].replace(/\^\{commit\}$/, ''));
 };
 
-const assertCredentialedOrigin = () => {
-    if (credHelper && !remote.startsWith('https://')) {
-        throw new Error(
-            'the credentialed clone and fetch refuse origin ' + remote + ': only an https origin may use it'
-        );
-    }
-};
-
 /**
  * @param {string} repo
  * @param {string[]} shas
@@ -633,7 +620,6 @@ const sessionsOnly = async () => {
 const main = async () => {
     if (!checkout) return sessionsOnly();
     if (exists(path.join(checkout, '.git'))) return { ok: true, reason: null, restored: false };
-    assertCredentialedOrigin();
     if (exists(checkout))
         throw new Error('the checkout path exists and holds something the restore did not create: ' + checkout);
     const work = path.join(path.dirname(checkout), '.' + path.basename(checkout) + '.restore');

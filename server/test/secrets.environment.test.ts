@@ -59,13 +59,14 @@ describe('the secret-store keys stay in the dashboard process', () => {
         expect(mentions(scripts('web/package.json'))).toEqual([]);
     });
 
-    it('docker compose gives the dashboard the file and every other service nothing', () => {
+    it('docker compose gives the dashboard and the gateway the file and every other service nothing', () => {
         const compose = read('docker-compose.yml');
         const dashboard = composeService('dashboard');
         expect(dashboard).toMatch(/env_file:[\s\S]*secrets\.env/);
+        expect(composeService('gateway')).toMatch(/env_file:[\s\S]*secrets\.env/);
         for (const other of compose.matchAll(/^ {4}([a-z][a-z0-9-]*):\s*$/gm)) {
             const name = other[1] as string;
-            if (name === 'dashboard') continue;
+            if (name === 'dashboard' || name === 'gateway') continue;
             const service = composeService(name);
             expect(service, name).not.toContain('SECRETS_');
             expect(service, name).not.toMatch(/secrets\.env|SECRETS_ENV_FILE/);
@@ -93,7 +94,13 @@ describe('the secret-store keys stay in the dashboard process', () => {
             for (const i of carriers) {
                 const launch = lines.slice(i, i + 8).join('\n');
                 const defines = /SECRET_STORE_ENV=\(|>"\$SECRETS_ENV_FILE_PATH"/.test(lines[i] ?? '');
-                expect(defines || /server\/dist\/offline(-mint)?\.js/.test(launch), `line ${i + 1}`).toBe(true);
+                expect(
+                    defines ||
+                        /server\/dist\/(offline(-mint)?|gateway\/index)\.js|scripts\/lane-seed-connection\.mjs/.test(
+                            launch
+                        ),
+                    `line ${i + 1}`
+                ).toBe(true);
             }
         });
 

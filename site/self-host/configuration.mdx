@@ -182,13 +182,34 @@ The driver reads only the environment. It has no database access and talks to th
 | `EXECUTOR` | | `docker` | `docker` or `kubernetes`. Any other value is fatal. |
 | `REPO_CLONE_BASE` | | `https://github.com` | Where checkouts are cloned from: `<base>/<owner>/<name>.git`. |
 
+### The credential gateway
+
+Runners hold only an attempt-scoped token, never an upstream key. The gateway is the process that holds the credentials. The Helm chart runs it by default (`gateway.enabled`, port `gateway.port`, 8081) and the compose stack has a `gateway` service. The driver learns where it is from `GATEWAY_URL`; the chart and compose set it.
+
+| Variable | Req | Default | Meaning |
+| --- | --- | --- | --- |
+| `GATEWAY_URL` | | unset | Driver setting: the gateway's `http` or `https` URL, trailing slashes removed. Unset means no gateway. |
+| `PORT` | | `8081` | Port the gateway process listens on. |
+| `HOST` | | `127.0.0.1` | Bind address of the gateway process. |
+| `DB_POOL_MAX` | | `10` | Maximum Postgres connections in each of the gateway's three pools, per replica. Helm: `gateway.dbConnections` is the total across replicas. |
+| `GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS` | | `60000` | Longest the gateway waits for an upstream's first response header. |
+| `GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS` | | `300000` | Longest the gateway waits through silence inside an upstream response body. |
+| `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. |
+| `ANTHROPIC_API_KEY` | | none | Gateway setting: the platform Anthropic API key the gateway adds to a Claude Code model call that has no stored key of its own, so a Claude Code agent runner never holds it. Docker Compose passes it from `.env`; Helm: `gateway.credentials.ANTHROPIC_API_KEY`, or a Secret of your own named by `gateway.credentialsExistingSecret`, read by the gateway container with `secretKeyRef`. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | | none | Gateway setting: the platform Claude subscription token, used the same way. Helm: `gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN`, or `gateway.credentialsExistingSecret`. The gateway also reads `DEPLOYMENT_MODE` and `CLOUD_SUBSCRIPTION_ORG_IDS`, which Compose and Helm (`deploymentMode`, `dashboard.cloudSubscriptionOrgIds`) copy from the board. |
+| `GITHUB_APP_ID` | | unset | The GitHub App the gateway mints installation tokens with for git; the same value as the board's. Set none of the three App variables and the gateway serves no git; set only some and it refuses to start. Helm and compose pass the board's settings. |
+| `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
+| `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
+
+- The gateway also needs the Jira and Linear OAuth client settings (`ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`) with the same values as the dashboard; the Helm chart and the compose file pass them for you.
+
 ### Executor images and runner environment
 
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
 | `CLAUDE_EXECUTOR_IMAGE` | | `claude-executor` | Image for Claude Code tasks. |
 | `OPENCODE_EXECUTOR_IMAGE` | | `opencode-executor` | Image for OpenCode tasks. |
-| `RUNNER_ENV` | | `CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY` | Names of driver environment variables forwarded to runners. Values never appear in a command line. Must not name `GITHUB_TOKEN`, `GH_TOKEN`, `DRIVER_CREDENTIAL`, `DRIVER_CREDENTIAL_FILE` or any `OTEL_*` variable. |
+| `RUNNER_ENV` | | none | Names of driver environment variables forwarded to runners. Values never appear in a command line. Must not name a model credential (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`), `GITHUB_TOKEN`, `GH_TOKEN`, `DRIVER_CREDENTIAL`, `DRIVER_CREDENTIAL_FILE` or any `OTEL_*` variable. |
 | `RUNNER_SKIP_PERMISSIONS` | | off | Adds `--dangerously-skip-permissions`. Without it most headless jobs stall at a permission prompt. With it the agent runs anything inside the runner. |
 | `RUNNER_SERVICES` | | on | Starts the [services](/guides/services) a repo declares. `0` or `false` disables. |
 | `RUNNER_OTEL_ENDPOINT` | | `http://collector:4318` | OTLP endpoint given to runners. |
@@ -264,7 +285,7 @@ Used only with `EXECUTOR=kubernetes`. The Helm chart sets them. See [Kubernetes]
 | `TASK_VOLUME_STORAGE_CLASS` | | cluster default | Storage class for task volumes. |
 | `TASK_VOLUME_ACCESS_MODE` | | `ReadWriteOncePod` | Access mode of task volumes. |
 | `TASK_VOLUME_SIZE` | | `20Gi` | Size of a task volume. |
-| `RUNNER_CREDENTIALS_SECRET` | | none | Secret holding one key per `RUNNER_ENV` name. |
+| `RUNNER_CREDENTIALS_SECRET` | | none | Secret holding one key per `RUNNER_ENV` name. Never a model credential. |
 | `RUNNER_IMAGE_PULL_POLICY` | | `IfNotPresent` | `Always`, `IfNotPresent` or `Never`. |
 | `RUNNER_IMAGE_PULL_SECRETS` | | none | Comma-separated image pull Secret names for every pod. |
 | `RUNNER_DO_NOT_DISRUPT` | | off | Marks pods so Karpenter and cluster-autoscaler do not evict them. Spot interruptions and manual drains still do. |

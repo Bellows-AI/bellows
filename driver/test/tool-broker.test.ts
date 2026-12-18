@@ -296,6 +296,8 @@ describe('the tool broker', () => {
             'BELLOWS_FINISH_RETRY_MS',
             'BELLOWS_CONTROL_URL',
             'BELLOWS_CONTROL_TOKEN',
+            'FACTORY_REVIEW_GATEWAY_URL',
+            'FACTORY_REVIEW_GATEWAY_TOKEN',
             'OPENCODE_CONFIG',
             'OPENCODE_CONFIG_CONTENT',
             'CLAUDE_CODE_CONFIG_CONTENT',
@@ -375,8 +377,7 @@ describe('the tool broker', () => {
             'docker/executor-common/connection-ask.cjs',
             'docker/executor-common/attempt-pair.cjs',
             'docker/executor-common/board-call.cjs',
-            'docker/executor-common/github-credential.cjs',
-            'docker/executor-common/credential-broker.cjs',
+            'docker/executor-common/gh-relay.cjs',
             'docker/executor-common/gh-wrapper.sh',
         ];
         const readBy = (file: string): string[] => {

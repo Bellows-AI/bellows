@@ -30,6 +30,12 @@ const dashboardBlock = between('\n    dashboard:', '\n    driver:');
 const driverBlock = between('\n    driver:', '\n    postgres:');
 
 describe('the compose driver service', () => {
+    it('hands the driver no model credential', () => {
+        expect(driverBlock).not.toContain('ANTHROPIC_API_KEY');
+        expect(driverBlock).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(driverBlock).not.toContain('OPENAI_API_KEY');
+    });
+
     it('runs the working tree, not a baked dist', () => {
         expect(driverBlock).toContain('dockerfile: docker/driver.Dockerfile');
         // NOT the default (last) stage — the same comment the dashboard's build carries.
@@ -145,6 +151,9 @@ type ComposeService = {
     ports?: string[];
     volumes?: string[];
     environment?: Record<string, string>;
+    build?: { target?: string };
+    command?: string;
+    healthcheck?: { test?: string[] };
 };
 const services = (parse(compose) as { services: Record<string, ComposeService> }).services;
 const service = (name: string): ComposeService => {
@@ -152,7 +161,7 @@ const service = (name: string): ComposeService => {
     if (found === undefined) throw new Error(`no compose service ${name}`);
     return found;
 };
-const OPS_SERVICES = ['dashboard', 'driver', 'ops-collector', 'lgtm'];
+const OPS_SERVICES = ['dashboard', 'driver', 'gateway', 'ops-collector', 'lgtm'];
 
 describe('the compose ops collector', () => {
     it("mounts the chart's config and joins only the ops network", () => {
@@ -171,7 +180,7 @@ describe('the compose ops collector', () => {
     });
 
     it('lets the board and the driver reach the ops network and keep the default one', () => {
-        for (const name of ['dashboard', 'driver']) {
+        for (const name of ['dashboard', 'driver', 'gateway']) {
             expect(service(name).networks, name).toEqual(['default', 'ops']);
             expect(service(name).environment?.OTEL_EXPORTER_OTLP_ENDPOINT, name).toBe(
                 '$' + '{OTEL_EXPORTER_OTLP_ENDPOINT:-}'
@@ -192,5 +201,74 @@ describe('the compose ops collector', () => {
         expect(lgtm.image).toMatch(/^grafana\/otel-lgtm:(?!latest$)\S+$/);
         expect(lgtm.profiles).toEqual(['observability']);
         expect(lgtm.ports?.every((port) => port.startsWith('127.0.0.1:'))).toBe(true);
+    });
+});
+
+describe('the compose gateway service', () => {
+    it('runs the gateway from the working tree beside the dashboard, and points the driver at it', () => {
+        const gateway = service('gateway');
+        expect(gateway.build?.target).toBe('dev');
+        expect(gateway.command).toContain('dev:gateway');
+        expect(gateway.ports).toEqual(['127.0.0.1:8081:8081']);
+        expect(gateway.networks).toEqual(['default', 'ops']);
+        expect(gateway.environment).toMatchObject({
+            PORT: '8081',
+            HOST: '0.0.0.0',
+            OTEL_SERVICE_NAME: 'bellows-gateway',
+        });
+        const dashboardVolumes = service('dashboard').volumes ?? [];
+        for (const volume of dashboardVolumes.filter((v) => v.startsWith('.:/app') || v.includes('node_modules'))) {
+            expect(gateway.volumes, volume).toContain(volume);
+        }
+        expect(gateway.healthcheck?.test?.join(' ')).toContain('/healthz');
+        expect(service('driver').environment?.GATEWAY_URL).toBe(
+            '$' + '{GATEWAY_URL:-http://host.docker.internal:8081}'
+        );
+        // A service marker inside either sliced block would give the dashboard or driver assertions the gateway's lines.
+        expect(dashboardBlock).not.toContain('\n    gateway:');
+        expect(driverBlock).not.toContain('\n    gateway:');
+    });
+
+    it('feeds the platform model credentials to the gateway, not the driver', () => {
+        const gateway = service('gateway').environment ?? {};
+        for (const name of [
+            'ANTHROPIC_API_KEY',
+            'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
+            'DEPLOYMENT_MODE',
+            'CLOUD_SUBSCRIPTION_ORG_IDS',
+        ]) {
+            expect(gateway[name], name).toBe('$' + `{${name}:-}`);
+        }
+        const driver = service('driver').environment ?? {};
+        for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY']) {
+            expect(driver[name], name).toBeUndefined();
+        }
+    });
+});
+
+describe('the compose gateway service GitHub App settings', () => {
+    it('passes the GitHub App settings to the gateway service', () => {
+        const names = Object.keys(service('gateway').environment ?? {});
+        expect(names).toEqual(
+            expect.arrayContaining(['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'])
+        );
+    });
+});
+
+describe('the compose gateway service environment', () => {
+    it('passes the outbound OAuth client settings to the gateway', () => {
+        const services = (parse(compose) as { services: Record<string, { environment?: Record<string, string> }> })
+            .services;
+        const environment = services.gateway?.environment ?? {};
+        for (const name of [
+            'ATLASSIAN_CLIENT_ID',
+            'ATLASSIAN_CLIENT_SECRET',
+            'LINEAR_CLIENT_ID',
+            'LINEAR_CLIENT_SECRET',
+        ]) {
+            expect(environment[name]).toBe(`\${${name}:-}`);
+        }
     });
 });

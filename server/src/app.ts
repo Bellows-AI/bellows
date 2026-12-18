@@ -37,7 +37,6 @@ import type { DestroyRevokedSecret } from './routes/connections.js';
 import type { ConnectionListing } from './routes/connection-credential.js';
 import type { OperationReceipts } from './db/operation-receipts.js';
 import type { ProviderKeys } from './provider-keys/verify.js';
-import type { GithubMint, GithubRevoke } from './routes/github-credential.js';
 import { createConnectorRegistry, type ConnectorRegistry } from './notifications/connector.js';
 import type { CommercePlanWriter } from './db/commerce-plan-writer.js';
 import type { SecretStore } from './secrets/secret-store.js';
@@ -91,10 +90,8 @@ export interface AppDeps {
     /** Per-driver credentials: the worker routes resolve `drv_` tokens through it; the operator issues them. */
     driverCredentials?: DriverCredentialStore | undefined;
     /**
-     * The runner credential routes' per-call check (`createAttemptOfLease`); the GitHub route exists
-     * exactly when it does, and the managed-connection broker when `integrations` is present too.
-     * `githubMint` replaces the org's installation mint — the lanes'
-     * stand-in (`offline-mint.ts`) and the tests' seam; absent, each org's App installation mints.
+     * The runner credential routes' per-call check (`createAttemptOfLease`); the
+     * connection list exists when it is present and `connectionListing` is present too.
      */
     attemptOfLease?: AttemptOfLease | undefined;
     /** The revoke route's pair-only match (`createPairMatches`, no liveness); the route exists when it does. */
@@ -103,9 +100,9 @@ export interface AppDeps {
     operationReceipts?: OperationReceipts | undefined;
     /** The running agent's own title write; with `attemptOfLease` the route exists. */
     agentTitle?: AgentTitle | undefined;
-    /** The runner helper's connection list (`GET .../credentials/connections`); with `integrations` the route exists. */
+    /** The runner helper's connection list (`GET .../credentials/connections`); with `attemptOfLease` and this the route exists. */
     connectionListing?: ConnectionListing | undefined;
-    /** The outbound OAuth runtime whose per-org resolver the broker spends through. */
+    /** The outbound OAuth runtime: the person-facing connect routes run its flows. The gateway builds its own resolver (docs/gateway-connections.md). */
     integrations?:
         | (Pick<IntegrationRuntime, 'resolverOf'> &
               Partial<Pick<IntegrationRuntime, 'destroyRevokedSecret' | 'flowOf'>> & {
@@ -119,9 +116,6 @@ export interface AppDeps {
                   notConfiguredOf?: ((provider: string) => string) | undefined;
               })
         | undefined;
-    githubMint?: GithubMint | undefined;
-    /** Replaces the org's installation revoke, like `githubMint` (the lanes' stand-in, the tests' seam). */
-    githubRevoke?: GithubRevoke | undefined;
     /** The commerce service's plan push (095); the routes exist exactly when COMMERCE_ENABLED and this is present. */
     commercePlanWriter?: CommercePlanWriter | undefined;
     /** The delivery channels a subscription may name; absent means none, so every create is UNKNOWN_CONNECTOR. */
@@ -180,8 +174,6 @@ export async function buildApp({
     driverCredentials,
     attemptOfLease,
     integrations,
-    githubMint,
-    githubRevoke,
     pairMatches,
     operationReceipts,
     agentTitle,
@@ -232,15 +224,12 @@ export async function buildApp({
     await registerEnvArea(app, { config, orgs });
     await registerConnectionsArea(app, { orgs, integrations, destroyRevokedSecret });
     await registerRunnerCredentialsArea(app, {
-        orgs,
         attemptOfLease,
         pairMatches,
         operationReceipts,
         agentTitle,
         connectionListing,
         integrations,
-        githubMint,
-        githubRevoke,
     });
     await registerWorkspaceArea(app, { config, orgs });
     await registerCommerceArea(app, { config, orgs, commercePlanWriter });

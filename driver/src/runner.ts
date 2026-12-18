@@ -404,12 +404,11 @@ export interface Runner {
      * one), commit, push, and a PR. The deterministic end of a task — a succeeded verdict may not
      * describe work that exists only in a local checkout. The loop decides WHEN this is called (a
      * succeeded run, gates passed, and nothing else); a publish that cannot happen answers the
-     * refusal in the result. `githubToken` is the board's token minted for this push
-     * (docs/connections.md); both transports lay it into the publish steps' env the same way
-     * (`supervisedStepRunner`), so neither can drift. `draft` opens a NEW pull request as a draft
+     * refusal in the result. The push and the PR carry no credential of their own: the
+     * supervisor gives the publish step the gateway pair. `draft` opens a NEW pull request as a draft
      * (the agent's mid-run publish); an existing PR is reused whatever its state.
      */
-    publishGit(job: BoardJob, githubToken?: string, options?: PublishOptions): Promise<PublishResult>;
+    publishGit(job: BoardJob, options?: PublishOptions): Promise<PublishResult>;
     /**
      * The task tree's fingerprint now (`probeTreeFingerprint`): the probe step over the same
      * transport `publishGit` uses, read only after a declared gate failed. Null is unknown.
@@ -458,15 +457,8 @@ export interface Runner {
      * throwing; the loop turns that into the verdict. An aborted `signal` (the attempt's stand-down) detaches the docker client only: a
      * sync writes the worktree, so it is never killed mid-write, and kubernetes does not take the signal
      * at all — the abandoned sync finishes and `releaseAbandonedSync` hands its claim back.
-     * `githubToken` is the board's token minted for the starting claim's fetch; absent, the fetch
-     * runs unauthenticated.
      */
-    syncCheckout(
-        job: BoardJob,
-        signal?: AbortSignal,
-        session?: RunSession | null,
-        githubToken?: string
-    ): Promise<SyncResult>;
+    syncCheckout(job: BoardJob, signal?: AbortSignal, session?: RunSession | null): Promise<SyncResult>;
     /**
      * Ends the attempt's task group: the supervisor that ran the sync, serves the
      * probe, the helpers and the publish, and held the agent. The group exists from the attempt's
@@ -511,10 +503,8 @@ export interface Runner {
     dockerdRestarts?(job: BoardJob, signal: AbortSignal): Promise<Read<DaemonState>>;
     /**
      * Runs one declared block-helper step: an allowlisted, board-owned script an
-     * expanded workflow `block` node names to run before or after its agent turn. `call.token` is a
-     * fresh GitHub installation token, minted by the loop immediately before a github-writing
-     * helper (`plan.githubWriting`); a read-only helper gets none and the transport runs it with
-     * the claim env untouched. A job with no `helperPlans` never calls it. An aborted `call.signal` (the
+     * expanded workflow `block` node names to run before or after its agent turn. A github-writing helper (`plan.githubWriting`) runs as a `github` step: the supervisor adds the gateway pair to
+     * its environment; a read-only helper gets neither. A job with no `helperPlans` never calls it. An aborted `call.signal` (the
      * attempt's stand-down) ends a kubernetes helper's poll and reaps its Job; on docker it
      * detaches the client and the container is removed by name, a github-writing one included.
      * `call.effectId` names the call's logical effect across claims (`helperEffectId`). A

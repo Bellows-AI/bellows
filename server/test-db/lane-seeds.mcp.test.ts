@@ -52,3 +52,34 @@ describe.skipIf(!enabled)('the mcp phase seed — database', () => {
         expect(await seededRepos()).toContain(SMOKE_REPO);
     });
 });
+
+/**
+ * give_org_installation (scripts/test-jobs.sh) gives every lane-created organization an installation id, and
+ * organization_installation_uk makes that id unique. Its SQL is read from the script and run for two organizations,
+ * so a shared constant (the second update fails) is caught here instead of in the lane's setup.
+ */
+const installationSql =
+    /"(update organization set installation_id = [^"]*where id = '\$org')"/.exec(
+        readFileSync(new URL('../../scripts/test-jobs.sh', import.meta.url), 'utf8')
+    )?.[1] ?? '';
+
+describe('give_org_installation — script', () => {
+    it('carries one update statement keyed by the org', () => {
+        expect(installationSql).toContain("'$org'");
+    });
+});
+
+describe.skipIf(!enabled)('give_org_installation — database', () => {
+    it('gives two organizations distinct installation ids', async () => {
+        const orgs = [`lane-inst-a-${Date.now()}`, `lane-inst-b-${Date.now()}`];
+        for (const org of orgs) {
+            await db.sql`insert into organization (id, name) values (${org}, ${org})`;
+            await db.sql.unsafe(installationSql.replaceAll('$org', org));
+        }
+        const rows = await db.sql<{ installation_id: string | null }[]>`
+            select installation_id from organization where id in ${db.sql(orgs)}`;
+        const ids = rows.map((r) => r.installation_id);
+        expect(ids.every((id) => id !== null)).toBe(true);
+        expect(new Set(ids).size).toBe(2);
+    });
+});

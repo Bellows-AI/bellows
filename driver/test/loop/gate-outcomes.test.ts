@@ -10,13 +10,8 @@ import { drive, gatedJob, job, ok, stubBoard, stubGateStack, stubRunner } from '
  */
 describe('the gate environment’s GitHub token (docs/connections.md)', () => {
     // A gate holds no token of its own: it asks for one through its mailbox when git or gh needs it.
-    it('is a gate environment that carries no GitHub token, the sync’s ask the only start-time mint', async () => {
+    it('is a gate environment that carries no GitHub token', async () => {
         const board = stubBoard([{ ...gatedJob(1), publish: false }]);
-        let minted = 0;
-        board.board.githubCredential = async () => {
-            minted += 1;
-            return `ghs_${minted}`;
-        };
         const runner = stubRunner(async () => ok());
         const { gates, stack } = stubGateStack();
 
@@ -26,7 +21,6 @@ describe('the gate environment’s GitHub token (docs/connections.md)', () => {
         for (const body of stack.envBodies) expect(body).not.toMatch(/GITHUB_TOKEN|GH_TOKEN/);
         // The gate server's own pair is the agent's: no gate run's body carries it.
         for (const body of stack.envBodies) expect(body).not.toMatch(/BELLOWS_GATE_(URL|TOKEN)/);
-        expect(minted).toBe(1);
         expect(stack.ran.names).toEqual(['test', 'lint']);
     });
 });

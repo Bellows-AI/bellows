@@ -16,6 +16,7 @@
  *   POST /gate/finish    the finish pass (factory-finish.cjs): the declared gates, held until they answer; a 502 when
  *                        the relay hung up on it (its own wall-clock bound, or a lost holder)
  *   GET  /review/<key>   that review's result
+ *   GET  /gateway        the gateway URL and token (gateway-client.cjs)
  *
  * Listens on /run/factory-control/control.sock, in a directory of the CLI uid's group, so a tool —
  * group 1000 — reaches it and reads nothing else of the CLI's. Reads FACTORY_CTL_OUT. Status and
@@ -39,6 +40,8 @@ const TOOLS_CALL_PATH = '/tools/call';
 const FINISH_PATH = '/gate/finish';
 /** The supervisor's answer to which lease pair the agent holds now (`relayRequest`): read by `attempt-pair.cjs`. */
 const ATTEMPT_PATH = '/attempt';
+/** The supervisor's answer to which gateway URL and token the agent holds now: read by `gateway-client.cjs`. */
+const GATEWAY_PATH = '/gateway';
 const REVIEW_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 /** Far past any publish or review request; the board bounds its own bodies too. */
 const BODY_LIMIT_BYTES = 1024 * 1024;
@@ -46,9 +49,9 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
 
-/** Whether this method and path is one of the eight the skills and helpers call. */
+/** Whether this method and path is one of the nine the skills and helpers call. */
 function allowed(method, url) {
-    if (method === 'GET' && (url === ATTEMPT_PATH || url === TOOLS_PATH)) return true;
+    if (method === 'GET' && (url === ATTEMPT_PATH || url === TOOLS_PATH || url === GATEWAY_PATH)) return true;
     if (method === 'POST' && [PUBLISH_PATH, REVIEW_PATH, CONNECTION_PATH, TOOLS_CALL_PATH, FINISH_PATH].includes(url)) return true;
     if (method !== 'GET' || !url.startsWith(`${REVIEW_PATH}/`)) return false;
     return REVIEW_KEY.test(url.slice(REVIEW_PATH.length + 1));
@@ -103,7 +106,11 @@ function viaRelay(deps, req, body, abort) {
 
 async function forward(deps, req, res) {
     const url = req.url ?? '';
-    if (!allowed(req.method, url)) return answer(res, HTTP_NOT_FOUND, '{"error":"not a control route"}\n');
+    if (!allowed(req.method, url)) {
+        // Drain what the client is still sending, so the 404 reaches it instead of a write error.
+        req.resume();
+        return answer(res, HTTP_NOT_FOUND, '{"error":"not a control route"}\n');
+    }
     const body = req.method === 'POST' ? await readBody(req) : null;
     if (req.method === 'POST' && body === null) return answer(res, HTTP_TOO_LARGE, '{"error":"too large"}\n');
     const abort = new AbortController();

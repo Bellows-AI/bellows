@@ -999,6 +999,12 @@
         margin: 0 auto 0 0;
     }
 
+    .env-box > .env-hint {
+        border-bottom: 1px solid var(--line);
+        margin: 0;
+        padding: var(--space-2) var(--space-4);
+    }
+
     .env-search {
         width: 220px;
     }

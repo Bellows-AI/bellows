@@ -68,7 +68,7 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
         expect(result.stdout).toContain(
-            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|drain|replicas|bench]'
+            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
         );
     });
 
@@ -525,7 +525,7 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
         expect(script).not.toMatch(/selected_phase drain/);
         expect(script).toMatch(
-            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|drain\|replicas\|bench\)/
+            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|credential-canary\|drain\|replicas\|bench\|claude-gateway\|opencode-gateway\)/
         );
     });
 
@@ -668,6 +668,46 @@ describe('kind lane compressed timers and stall evidence (issue #829)', () => {
     });
 });
 
+describe('kind lane gateway-era assertions', () => {
+    const script = readLaneScript('scripts/test-k8s.sh');
+    const capacity = readLaneScript('scripts/lanes/k8s/capacity.sh');
+    const smoke = script.slice(
+        script.indexOf('# --- A selected provider connection'),
+        script.indexOf('# --- The agent')
+    );
+
+    it('expects no model credential in the connection task pod and the connection key at the scripted model', () => {
+        expect(smoke).not.toContain('"model-env key=$CONNECTION_KEY"');
+        expect(smoke).not.toContain("'base= bearer='");
+        expect(smoke).toContain("'model-env key=unset '");
+        expect(smoke).toContain('factory-stub-gateway-call');
+        expect(smoke).toContain('authSeen');
+    });
+
+    it('mints the probe attempt token with the board helper and gives the attempt a member as owner', () => {
+        expect(script).toContain('mintGatewayToken');
+        expect(script).toContain('./server/dist/db/gateway-token.js');
+        expect(script).not.toContain('createHmac');
+        expect(script).toContain('execution_user_id');
+        expect(script).toContain('org_membership');
+    });
+
+    it('probes token validity on a path under no registered route, so route resolution cannot change the answer', () => {
+        const probe = script.slice(
+            script.indexOf("GATEWAY_PROBE_JS='"),
+            script.indexOf('if selected_phase smoke; then\n    gw_org')
+        );
+        expect(probe).toContain('/lane-no-route/x');
+        expect(probe).not.toContain('/anthropic/');
+    });
+
+    it('waits for a confirmed owner of the first heavy task instead of one snapshot', () => {
+        expect(capacity).toContain('cap_owner_wait()');
+        expect(capacity).toMatch(/h1_owner="\$\(cap_owner_wait "\$h1"\)"/);
+        expect(capacity).not.toContain('h1_owner="$(cap_owner_of');
+    });
+});
+
 describe('kind lane capacity phase (issue #831)', () => {
     const script = readLaneScript('scripts/test-k8s.sh');
     const cleanup = script.slice(script.indexOf('cleanup() {'), script.indexOf('trap cleanup EXIT'));
@@ -790,7 +830,7 @@ describe('kind lane bench phase (issue #831)', () => {
     it('offers the phase in --help and says it is left out of all', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
-        expect(result.stdout).toContain('|drain|replicas|bench]');
+        expect(result.stdout).toContain('|drain|replicas|bench|claude-gateway|opencode-gateway]');
         expect(result.stdout).toMatch(/leaves out drain and replicas .* and bench/);
     });
 
@@ -881,8 +921,10 @@ describe('kind lane observability phase', () => {
 
     it('is a valid --phase, sourced between mcp and bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
-        expect(result.stdout).toContain('|mcp|agent-action|observability|drain|replicas|bench]');
-        expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|]*\)/);
+        expect(result.stdout).toContain(
+            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
+        );
+        expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|-]*\)/);
         const mcp = raw.indexOf('. "$REPO/scripts/lanes/k8s/mcp.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
         const bench = raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"');
@@ -997,5 +1039,47 @@ describe('kind lane observability phase', () => {
         expect(netpol).toMatch(/denied[\s\S]*unrelated[\s\S]*IP_OPS/);
         expect(netpol.slice(apply)).toMatch(/reaches dashboard "\$IP_OPS" 4318/);
         expect(netpol.slice(apply)).toMatch(/reaches unrelated "\$IP_OPS" 4318/);
+    });
+});
+
+describe('kind lane credential-canary phase', () => {
+    const script = readLaneScript('scripts/test-k8s.sh');
+    const raw = readRepoFile('scripts/test-k8s.sh');
+    const phase = script.slice(script.indexOf('if selected_phase credential-canary; then'));
+
+    it('is a valid --phase, listed after observability and sourced once, after bench', async () => {
+        const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
+        expect(result.stdout).toContain(
+            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
+        );
+        expect(raw.match(/scripts\/lanes\/k8s\/credential-canary\.sh/g)).toHaveLength(1);
+        expect(raw.indexOf('. "$REPO/scripts/lanes/k8s/credential-canary.sh"')).toBeGreaterThan(
+            raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"')
+        );
+    });
+
+    it('plants no model credential into a Secret, probes the agent, reviewer and gate, and judges through the module', () => {
+        expect(phase).not.toContain('kubectl patch secret');
+        expect(phase).not.toContain('CANARY_SECRET');
+        expect(phase).not.toContain('anthropic-api-key');
+        expect(phase).toContain('CANARY_SURFACES=env,proc-environ,file');
+        for (const target of ['agent 1000 claude/agent', 'reviewer 1002 claude/reviewer', 'gate - claude/gate']) {
+            expect(phase).toContain(target);
+        }
+        expect(phase).toContain('scripts/credential-canary.mjs verdict');
+        expect(phase).toContain('the canary fails a canary planted where the ratchet does not list it');
+        expect(phase).toContain('GitHub App');
+    });
+
+    it('bounds every kubectl call and puts the plan back after the run', () => {
+        const calls = phase
+            .replace(/\\\n\s*/g, ' ')
+            .split('\n')
+            .filter((line) => !/^\s*(#|bad |ok )/.test(line))
+            .filter((line) => /\bkubectl (exec|get|patch|delete|create)\b/.test(line));
+        expect(calls.length).toBeGreaterThan(0);
+        for (const line of calls) expect(line, line).toMatch(/bounded|--request-timeout/);
+        expect(phase.indexOf('canary_cleanup\nfi')).toBeGreaterThan(phase.indexOf('\ncanary_run\n'));
+        expect(phase).toContain("commit_plan canary-restore ''");
     });
 });

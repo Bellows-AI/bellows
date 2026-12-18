@@ -1,0 +1,20 @@
+{{- if .Values.gateway.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+    name: {{ include "factory.fullname" . }}-gateway
+    labels:
+        {{- include "factory.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+spec:
+    # ClusterIP: runner pods and the driver reach the gateway in-cluster by this name; the gateway NetworkPolicy
+    # admits runner pods alone.
+    type: ClusterIP
+    ports:
+        - name: http
+          port: {{ .Values.gateway.port }}
+          targetPort: http
+    selector:
+        {{- include "factory.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+{{- end }}

@@ -5,10 +5,8 @@
 #   docker run ... -e WORKDIR=/workspace/server opencode-executor run '...'
 set -eu
 
-# The GitHub helper beside this script (/usr/local/bin in the image), resolved before any `cd`.
-GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"
-# The agent's GitHub token is that helper's alone, renewed ahead of expiry: a value injected into
-# this container would shadow it in gh and git, and outlive its hour.
+GIT_GATEWAY_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/git-gateway-credential.cjs"
+# No GitHub token rides this container: a value injected into it would shadow the gateway in gh and git.
 unset GITHUB_TOKEN GH_TOKEN
 # The branch reporter beside it, resolved the same way.
 BRANCH_REPORTER="$(cd "$(dirname "$0")" && pwd)/branch-reporter.cjs"
@@ -49,21 +47,12 @@ if [ -e "$WORKDIR/.git" ]; then
     git config --global --add safe.directory "$WORKDIR" 2>/dev/null || true
 fi
 
-# GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
-# for github.com, and the helper obtains the attempt's token from the board with the attempt pair,
-# caches it on the memory-backed /run/factory-credentials and renews it ahead of expiry; gh is the
-# wrapper over the same helper. Only the helper's path lands in the git config, never a token.
-if [ -n "${FACTORY_STATS_URL:-}" ] && [ -n "${RUNNER_JOB_ID:-}" ] && [ -n "${RUNNER_LEASE_TOKEN:-}" ]; then
-    git config --global credential.https://github.com.helper "!node '$GITHUB_CREDENTIAL' git" \
-        2>/dev/null || echo "opencode-executor: could not configure the git credential helper" >&2
-fi
-
 # The tool uid shares node's group and the tree's umask, and reads this file through its own:
 # readable, never writable, by the commands the agent runs.
 if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
 
 # Jira (docs/connections.md): no Jira variable rides this container. The jira skill's helper asks the
-# board's credential broker for the task's managed connection; a JIRA_API the claim env carried is dropped.
+# board's credential gateway for the task's managed connection; a JIRA_API the claim env carried is dropped.
 unset JIRA_API
 
 # The baked policy is root-owned: the global copy under $HOME/.config/opencode
@@ -302,12 +291,13 @@ REPORTER_PID=''
 WATCHER_PID=''
 CTL_PID=''
 PROXY_PID=''
+RELAY_PID=''
 FINISH_PID=''
 TERM_PENDING=''
 on_term() {
     TERM_PENDING=1
     # shellcheck disable=SC2086 # deliberately unquoted: an unset pid must vanish, not empty-arg
-    kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID $FINISH_PID 2>/dev/null || true
+    kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID $RELAY_PID $FINISH_PID 2>/dev/null || true
 }
 trap on_term TERM INT
 
@@ -337,6 +327,28 @@ stop_helper() {
 if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
     node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
     PROXY_PID=$!
+    # The model relay (docs/gateway-model.md): the loopback endpoint the claim's provider config names, forwarding each
+    # model call to the gateway with the attempt's current token. The CLI starts only once it accepts connections.
+    node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 &
+    RELAY_PID=$!
+    relay_up=''
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+        if node -e 'require("node:net").connect(18788, "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(1))' 2>/dev/null; then
+            relay_up=1
+            break
+        fi
+        sleep 0.2
+    done
+    [ -n "$relay_up" ] || echo "opencode-executor: the model relay is not accepting connections" >&2
+fi
+
+# Git over HTTPS (docs/gateway-github.md): no GitHub token reaches this container. git's github.com is rewritten to the
+# credential gateway and authenticates with the attempt's gateway token, read from the supervisor through the
+# proxy just started; the helper writes that into the global git config. gh keeps the board-issued token until
+# it moves to the gateway too.
+if [ -n "${PROXY_PID:-}" ]; then
+    node "$GIT_GATEWAY_CREDENTIAL" configure || echo "opencode-executor: could not configure git for the credential gateway; git runs without a credential" >&2
+    if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
 fi
 
 node --disable-warning=ExperimentalWarning /usr/local/bin/branch-reporter.cjs >/dev/null 2>&1 &
@@ -391,7 +403,7 @@ WATCHER_PID=$!
 
 if [ -n "$TERM_PENDING" ]; then
     # shellcheck disable=SC2086 # same reason as on_term
-    kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID 2>/dev/null || true
+    kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID $RELAY_PID 2>/dev/null || true
 fi
 
 set +e
@@ -462,7 +474,7 @@ while [ "$STATUS" -eq 0 ] && [ -z "$TERM_PENDING" ] && [ ! -e "$FACTORY_STOP_MAR
     WATCHER_PID=$!
     if [ -n "$TERM_PENDING" ]; then
         # shellcheck disable=SC2086 # same reason as on_term
-        kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID 2>/dev/null || true
+        kill -TERM $CLI_PID $REPORTER_PID $WATCHER_PID $CTL_PID $PROXY_PID $RELAY_PID 2>/dev/null || true
     fi
     while :; do
         wait "$CLI_PID"
@@ -493,6 +505,7 @@ stop_helper "$REPORTER_PID"
 stop_helper "$WATCHER_PID"
 stop_helper "$CTL_PID"
 stop_helper "$PROXY_PID"
+stop_helper "$RELAY_PID"
 node --disable-warning=ExperimentalWarning /usr/local/bin/branch-reporter.cjs --once >/dev/null 2>&1 || true
 # The supervisor's word that the agent is over, written last and atomically: the exit status the
 # runtime reports is still the verdict, this only lets the supervisor start finalizing at once.
@@ -500,7 +513,4 @@ if [ -n "${FACTORY_CTL_OUT:-}" ]; then
     printf '%s\n' "$STATUS" > "$FACTORY_CTL_OUT/agent.exit.tmp" 2>/dev/null \
         && mv "$FACTORY_CTL_OUT/agent.exit.tmp" "$FACTORY_CTL_OUT/agent.exit" 2>/dev/null || true
 fi
-# The cached GitHub token goes with the run; the memory-backed mount goes with the container. The
-# tool uid owns the cache (git and gh run as it), so the clear runs through the tool shell too.
-"${SHELL:-/bin/sh}" -c 'node "$1" clear' clear "$GITHUB_CREDENTIAL" 2>/dev/null || true
 exit "$STATUS"

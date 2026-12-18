@@ -1383,13 +1383,27 @@ describe('POST /api/jobs/claim', () => {
     });
 
     // The claim's env is the board's business, resolved in the store, and the route must not
-    // reshape it — the driver forwards exactly what it is handed.
+    // reshape it — the driver forwards exactly what it is handed. The route reshapes only a Claude Code claim that
+    // carries a gateway token (`withoutModelRoute`).
     it('passes a resolved environment through verbatim', async () => {
         const withEnv: Claim = { ...claim, env: { CORE: 'value', SECRET: 'value' } };
         const instance = await harnessWith(stubStore({ claim: withEnv }));
         const response = await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
         expect(response.statusCode).toBe(200);
         expect(response.json().env).toEqual({ CORE: 'value', SECRET: 'value' });
+    });
+
+    it('hands a Claude Code claim no model credential or endpoint', async () => {
+        const withEnv: Claim = {
+            ...claim,
+            executorType: 'claude-code',
+            gatewayToken: 'gwt_x',
+            env: { ANTHROPIC_API_KEY: 'sk-conn', KEEP: '1' },
+        };
+        const instance = await harnessWith(stubStore({ claim: withEnv }));
+        const response = await post(instance, '/api/jobs/claim', { worker: 'w1', leaseSeconds: 300 });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().env).toEqual({ KEEP: '1' });
     });
 
     // Same rule for the gate declaration: read in the store, relayed untouched. The driver
@@ -4449,6 +4463,32 @@ describe('POST /api/jobs/:id/review (issue #549)', () => {
         });
     });
 
+    it('hands a Claude Code review claim no model credential or endpoint', async () => {
+        const claim = {
+            id: REVIEW.id,
+            leaseToken: 'lease-of-the-review',
+            executorType: 'claude-code',
+            gatewayToken: 'gwt_x',
+            env: { ANTHROPIC_API_KEY: 'sk-conn', ANTHROPIC_BASE_URL: 'https://proxy.example', KEEP: '1' },
+        } as unknown as Claim;
+        const instance = await harnessWith(stubStore({ reviewRequest: { result: 'created', review: REVIEW, claim } }));
+        const response = await post(instance, REVIEW_URL, REVIEW_REQUEST);
+        expect(response.json().claim.env).toEqual({ KEEP: '1' });
+    });
+
+    it('leaves an OpenCode review claim as the store built it', async () => {
+        const claim = {
+            id: REVIEW.id,
+            leaseToken: 'lease-of-the-review',
+            executorType: 'opencode',
+            gatewayToken: 'gwt_x',
+            env: { ANTHROPIC_API_KEY: 'sk-x' },
+        } as unknown as Claim;
+        const instance = await harnessWith(stubStore({ reviewRequest: { result: 'created', review: REVIEW, claim } }));
+        const response = await post(instance, REVIEW_URL, REVIEW_REQUEST);
+        expect(response.json().claim.env).toEqual({ ANTHROPIC_API_KEY: 'sk-x' });
+    });
+
     it.each([
         ['an empty key', { key: '' }],
         ['a key with a bad character', { key: 'a b' }],
@@ -4499,6 +4539,19 @@ describe('POST /api/jobs/:id/review-read (issue #549)', () => {
         const response = await post(instance, REVIEW_READ_URL, { leaseToken: TOKEN, key: 'security-1' });
         expect(response.statusCode).toBe(200);
         expect(response.json()).toMatchObject({ key: 'security-1', claim: { id: REVIEW.id } });
+    });
+
+    it('hands a re-leased Claude Code review claim no model credential or endpoint', async () => {
+        const claim = {
+            id: REVIEW.id,
+            leaseToken: 'lease-of-the-review',
+            executorType: 'claude-code',
+            gatewayToken: 'gwt_x',
+            env: { ANTHROPIC_API_KEY: 'sk-conn', ANTHROPIC_BASE_URL: 'https://proxy.example', KEEP: '1' },
+        } as unknown as Claim;
+        const instance = await harnessWith(stubStore({ reviewRead: { result: 'ok', review: REVIEW, claim } }));
+        const response = await post(instance, REVIEW_READ_URL, { leaseToken: TOKEN, key: 'security-1' });
+        expect(response.json().claim.env).toEqual({ KEEP: '1' });
     });
 
     it.each([

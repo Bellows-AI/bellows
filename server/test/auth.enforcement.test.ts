@@ -321,13 +321,9 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The Jira proxy is gone: nothing under /connectors/ takes the attempt pair any more, so the path is an
     // unmatched person-side URL like any other and answers 404 unauthenticated-or-not.
     ['/api/jobs/:id/connectors/jira/rest/api/3/myself', 'user'],
-    // The runner's GitHub credential (docs/connections.md): the same class — the attempt's pair in
-    // every mode, asked by the runner's helper and the driver's supervised steps alike.
-    ['/api/jobs/:id/credentials/github', 'connector'],
-    // Revoking that token at the end of the attempt: the same class, and a pair-only match on the board.
-    ['/api/jobs/:id/credentials/github/revoke', 'connector'],
-    // The managed-connection broker: the same class, one segment deeper.
-    ['/api/jobs/:id/credentials/connections/:connectionId', 'connector'],
+    // The runner's GitHub credential routes are gone (the gateway holds the token): both paths are unmatched person-side URLs.
+    ['/api/jobs/:id/credentials/github', 'user'],
+    ['/api/jobs/:id/credentials/github/revoke', 'user'],
     // The runner seam: the helper's connection list and its durable operation receipts, the same class.
     ['/api/jobs/:id/credentials/connections', 'connector'],
     ['/api/jobs/:id/operations', 'connector'],

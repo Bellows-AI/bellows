@@ -9,7 +9,7 @@ import { guard } from '../error-handler.js';
 /**
  * Managed connector connections: which Jira sites an org's tasks may reach, and as whom. This file is who may list or
  * delete one; a connection is made by the OAuth authorization flow (`integrations.ts`), what a task may do with it is
- * the broker's (`connection-credential.ts`), and the token is never in a response.
+ * the gateway's (docs/gateway-connections.md), and the token is never in a response.
  */
 
 const HTTP_OK = 200;

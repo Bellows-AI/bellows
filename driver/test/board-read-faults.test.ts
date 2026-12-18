@@ -78,11 +78,6 @@ describe.each(FAULTS)('%s answering a board call', (_name, respond) => {
         );
         await expect(board.finalizeArtifact(job, streamRef, manifest)).rejects.toBeInstanceOf(BoardUncodedAnswerError);
     });
-
-    it('the github credential ask is unanswered, never refused', async () => {
-        const grant = await board.githubGrant(job, AbortSignal.timeout(300));
-        expect(grant.kind).toBe('unanswered');
-    });
 });
 
 describe('the board answering with its own code', () => {
@@ -98,14 +93,10 @@ describe('the board answering with its own code', () => {
         expect(await removed.gateRun(job, gateRun)).toBe('lost');
     });
 
-    it('a coded refusal is still the github ask refused; 408 and 425 are never', async () => {
-        const refused = boardAnswering(() => json(403, { error: 'no', code: 'CONNECTION_NOT_AUTHORIZED' }));
-        const noApp = boardAnswering(() => json(409, { error: 'no app', code: 'GITHUB_UNAVAILABLE' }));
-        expect((await refused.githubGrant(job, AbortSignal.timeout(300))).kind).toBe('refused');
-        expect((await noApp.githubGrant(job, AbortSignal.timeout(300))).kind).toBe('refused');
+    it('a coded 408 or 425 is no verdict: heartbeat rejects, never answers lost or removed', async () => {
         for (const status of [408, 425]) {
             const board = boardAnswering(() => json(status, { error: 'later', code: 'X' }));
-            expect((await board.githubGrant(job, AbortSignal.timeout(300))).kind).toBe('unanswered');
+            await expect(board.heartbeat(job)).rejects.toThrow(new RegExp(String(status)));
         }
     });
 });

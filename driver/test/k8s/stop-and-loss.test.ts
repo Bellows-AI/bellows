@@ -207,7 +207,7 @@ describe('a Stop on kubernetes (issue #427)', () => {
         };
         const r = runner(request);
         const helperPlan: HelperPlan = { helperId: 'noop', phase: 'pre', input: null, githubWriting: true };
-        const running = r.runHelper(helperJob, helperPlan, { token: 'ghs_fresh' });
+        const running = r.runHelper(helperJob, helperPlan);
         try {
             while (helperName === null) await new Promise((resolve) => setTimeout(resolve, 1));
             await r.kill(helperJob); // the heartbeat's Stop

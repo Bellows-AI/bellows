@@ -5,10 +5,9 @@
 #   docker run ... -e WORKDIR=/workspace/server claude-executor -p '...'
 set -eu
 
-# The GitHub helper beside this script (/usr/local/bin in the image), resolved before any `cd`.
-GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"
-# The agent's GitHub token is that helper's alone, renewed ahead of expiry: a value injected into
-# this container would shadow it in gh and git, and outlive its hour.
+GIT_GATEWAY_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/git-gateway-credential.cjs"
+GATEWAY_CLIENT="$(cd "$(dirname "$0")" && pwd)/gateway-client.cjs"
+# No GitHub token rides this container: a value injected into it would shadow the gateway in gh and git.
 unset GITHUB_TOKEN GH_TOKEN
 
 # The task supervisor releases the agent. The group exists from the attempt's first
@@ -160,15 +159,6 @@ fi
 WORKTREE_ROOT="$(env -i PATH="$PATH" HOME="$HOME" git -C "$WORKDIR" rev-parse --show-toplevel 2>/dev/null || true)"
 env -i PATH="$PATH" node "$(dirname "$0")/repo-skills.cjs" "$WORKDIR" "$WORKTREE_ROOT" "$CLAUDE_CONFIG_DIR" "$HIDDEN_VIEW" /tmp/.factory-repo-skills >/dev/null || exit 78
 
-# GitHub (docs/connections.md): no token rides this container's env. git asks the image's helper
-# for github.com, and the helper obtains the attempt's token from the board with the attempt pair,
-# caches it on the memory-backed /run/factory-credentials and renews it ahead of expiry; gh is the
-# wrapper over the same helper. Only the helper's path lands in the git config, never a token.
-if [ -n "${FACTORY_STATS_URL:-}" ] && [ -n "${RUNNER_JOB_ID:-}" ] && [ -n "${RUNNER_LEASE_TOKEN:-}" ]; then
-    git config --global credential.https://github.com.helper "!node '$GITHUB_CREDENTIAL' git" \
-        2>/dev/null || echo "claude-executor: could not configure the git credential helper" >&2
-fi
-
 # The tool uid shares node's group and the tree's umask, and reads this file through its own:
 # readable, never writable, by the commands the agent runs.
 if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
@@ -195,8 +185,44 @@ CLAUDE_JSON="$CLAUDE_CONFIG_DIR/.claude.json" node -e "
 " "$WORKDIR" "$TRUST_MAIN" || echo "claude-executor: could not record workspace trust in .claude.json" >&2
 
 # Jira (docs/connections.md): no Jira variable rides this container. The jira skill's helper asks the
-# board's credential broker for the task's managed connection; a JIRA_API the claim env carried is dropped.
+# board's credential gateway for the task's managed connection; a JIRA_API the claim env carried is dropped.
 unset JIRA_API
+
+PROXY_PID=''
+# The run-control proxy: the agent's tools run as their own uid and hold no run-control
+# token. The proxy serves the two routes the baked skills call on a socket a tool can reach and
+# forwards them to the supervisor's relay socket in FACTORY_CTL_OUT, where the supervisor attaches
+# the agent's token; no token is ever in this shell's environment. A sibling like the
+# reporter, stdio discarded.
+if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
+    node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
+    PROXY_PID=$!
+    # The gateway query below dials the proxy's socket: wait, bounded, until it accepts a connection.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+        if node -e 'require("node:net").connect(process.argv[1]).on("connect", () => process.exit(0)).on("error", () => process.exit(1))' "${FACTORY_CONTROL_SOCKET:-/run/factory-control/control.sock}" 2>/dev/null; then
+            break
+        fi
+        sleep 0.2
+    done
+fi
+
+# The model is reached through the credential gateway (docs/gateway-model.md): the supervisor's answer names its URL, and
+# the token is the helper's alone, read again on every call. A name below in the environment or in the member's
+# config would send the run around it, so none survives. A container the driver started (RUNNER_JOB_ID) with no
+# gateway has no model credential at all and ends here; an image run by hand keeps whatever it was given.
+# gateway-wire:begin
+FACTORY_GATEWAY_URL=""
+if GATEWAY_ANSWER="$(node "$GATEWAY_CLIENT" url 2>/dev/null)" && [ -n "$GATEWAY_ANSWER" ]; then
+    FACTORY_GATEWAY_URL="$GATEWAY_ANSWER"
+    unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN OPENROUTER_API_KEY \
+        OPENROUTER_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY \
+        ANTHROPIC_BEDROCK_BASE_URL ANTHROPIC_VERTEX_BASE_URL
+elif [ -n "${RUNNER_JOB_ID:-}" ]; then
+    echo "claude-executor: no credential gateway answered: set GATEWAY_URL on the driver and deploy the gateway" >&2
+    exit 78
+fi
+export FACTORY_GATEWAY_URL
+# gateway-wire:end
 
 # The member's own executor config — model, env vars, permission allowlist — synthesized by the
 # board from their `claude-code` executor row (server/src/db/jobs/job-store.ts) and delivered as
@@ -230,6 +256,13 @@ if [ -f "$SETTINGS" ]; then
         const { env: memberEnv, ...rest } = member;
         Object.assign(c, rest);
         c.env = { ...bakedEnv, ...(memberEnv && typeof memberEnv === 'object' ? memberEnv : {}) };
+        const gatewayUrl = process.env.FACTORY_GATEWAY_URL;
+        if (gatewayUrl) {
+            for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENROUTER_API_KEY', 'OPENROUTER_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BEDROCK_BASE_URL', 'ANTHROPIC_VERTEX_BASE_URL']) delete c.env[name];
+            c.apiKeyHelper = 'node /usr/local/bin/gateway-client.cjs token';
+            c.env.ANTHROPIC_BASE_URL = gatewayUrl.replace(/\/+$/, '') + '/anthropic';
+            c.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS = '60000';
+        }
         fs.writeFileSync(f, JSON.stringify(c, null, 4) + '\n');
     " || echo "claude-executor: could not merge CLAUDE_CODE_CONFIG_CONTENT into settings.json" >&2
 fi
@@ -283,7 +316,6 @@ CLI_PID=''
 REPORTER_PID=''
 PROGRESS_PID=''
 CTL_PID=''
-PROXY_PID=''
 TERM_PENDING=''
 on_term() {
     TERM_PENDING=1
@@ -310,14 +342,13 @@ stop_helper() {
     wait "$_guard" 2>/dev/null || true
 }
 
-# The run-control proxy: the agent's tools run as their own uid and hold no run-control
-# token. The proxy serves the two routes the baked skills call on a socket a tool can reach and
-# forwards them to the supervisor's relay socket in FACTORY_CTL_OUT, where the supervisor attaches
-# the agent's token; no token is ever in this shell's environment. A sibling like the
-# reporter, stdio discarded.
-if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
-    node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
-    PROXY_PID=$!
+# Git over HTTPS (docs/gateway-github.md): no GitHub token reaches this container. git's github.com is rewritten to the
+# credential gateway and authenticates with the attempt's gateway token, read from the supervisor through the
+# proxy just started; the helper writes that into the global git config. gh keeps the board-issued token until
+# it moves to the gateway too.
+if [ -n "${PROXY_PID:-}" ]; then
+    node "$GIT_GATEWAY_CREDENTIAL" configure || echo "claude-executor: could not configure git for the credential gateway; git runs without a credential" >&2
+    if [ -f "$HOME/.gitconfig" ]; then chmod 0644 "$HOME/.gitconfig" 2>/dev/null || true; fi
 fi
 
 node --disable-warning=ExperimentalWarning /usr/local/bin/branch-reporter.cjs >/dev/null 2>&1 &
@@ -391,7 +422,4 @@ if [ -n "${FACTORY_CTL_OUT:-}" ]; then
     printf '%s\n' "$STATUS" > "$FACTORY_CTL_OUT/agent.exit.tmp" 2>/dev/null \
         && mv "$FACTORY_CTL_OUT/agent.exit.tmp" "$FACTORY_CTL_OUT/agent.exit" 2>/dev/null || true
 fi
-# The cached GitHub token goes with the run; the memory-backed mount goes with the container. The
-# tool uid owns the cache (git and gh run as it), so the clear runs through the tool shell too.
-"${SHELL:-/bin/sh}" -c 'node "$1" clear' clear "$GITHUB_CREDENTIAL" 2>/dev/null || true
 exit "$STATUS"

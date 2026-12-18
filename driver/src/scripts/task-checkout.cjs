@@ -22,15 +22,6 @@
 //                 detached HEAD is a named refusal; one on any named branch, the task branch or one
 //                 the agent switched to, is continued there, as publish would. No credential helper is
 //                 needed, because nothing here talks to the remote.
-//   CRED_HELPER — optional, STARTING claims only: the git credential-helper program the clone and
-//                 the fetch run (`-c credential.helper=`), set only beside the GITHUB_TOKEN the
-//                 board minted for this sync (docs/connections.md). The token itself arrives only via
-//                 the environment, which git hands the helper it spawns. Absent: the clone and the
-//                 fetch run plain, which is what a public repo wants. When set, they run under two
-//                 credential-safety rules, because this helper is CONTEXT-FREE — it answers the
-//                 token to whatever host or transport asks: the remote must be an https URL, and
-//                 the fetch carries `-c http.followRedirects=initial`, which permits same-host
-//                 redirects only, never a hop to another host or scheme.
 //
 // REVIEW mode, set by REVIEW_REF: a named reviewer's claim. The review has no session
 // and no earlier tree, so its worktree is a linked worktree of the task's checkout:
@@ -57,7 +48,7 @@
 // is renamed into place: a kill leaves a build directory the next claim removes, never a half-made
 // tree. A git dir with a commit and no index is such a half-made tree of an older sync: removed and
 // built again when it holds nothing else, refused when it holds files. Every git command that talks to the
-// remote (clone, ls-remote, fetch and its deepening) runs under the credential helper, as do checkout and rebase. A path that holds something this sync did not create is REFUSED, never deleted: whatever uncommitted work sits there belongs to an agent
+// remote (clone, ls-remote, fetch and its deepening) goes through the credential gateway the supervisor configures. A path that holds something this sync did not create is REFUSED, never deleted: whatever uncommitted work sits there belongs to an agent
 // session. A remote with NO commits (a scaffolding task) has no origin/<default>: the tree starts
 // empty on an unborn task branch, and an existing tree is not rebased.
 const { execFileSync } = require('node:child_process');
@@ -88,10 +79,8 @@ const DEEPEN_ROUNDS = 6;
 const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
 /** @param {...string} a */
 const inw = (...a) => execFileSync('git', a, { cwd: wt, encoding: 'utf8' }).trim();
-// A command that can lazily fetch missing blobs of a partial clone (checkout, rebase, and the stash it
-// reapplies) talks to the remote like the clone and the fetch do, so it runs under the same helper.
 /** @param {...string} a */
-const inwFetching = (...a) => inw(...withCredentials(...a));
+const inwFetching = (...a) => inw(...a);
 /**
  * @param {any} e
  * @param {number} max
@@ -295,13 +284,6 @@ const missingIndex = () => {
     return !present(index);
 };
 
-/** The clone or the fetch, under the claim's credential helper when it carries a token. */
-/** @param {...string} args */
-const withCredentials = (...args) =>
-    process.env.CRED_HELPER
-        ? ['-c', 'credential.helper=' + process.env.CRED_HELPER, '-c', 'http.followRedirects=initial', ...args]
-        : args;
-
 /**
  * Git-ignores the `.factory/` state namespace (helper verdicts, review digests) in this clone:
  * `info/exclude` is where git reads it, found with `rev-parse --git-path`, never a `.git/info`
@@ -460,7 +442,7 @@ const defaultBranch = () => {
         return git('symbolic-ref', 'refs/remotes/origin/HEAD').replace('refs/remotes/origin/', '');
     } catch {
         try {
-            git(...withCredentials('remote', 'set-head', 'origin', '--auto'));
+            git('remote', 'set-head', 'origin', '--auto');
             return git('symbolic-ref', 'refs/remotes/origin/HEAD').replace('refs/remotes/origin/', '');
         } catch {
             return 'main';
@@ -468,27 +450,12 @@ const defaultBranch = () => {
     }
 };
 
-/** Refuses a credentialed fetch or clone over anything but an https origin. */
-/** @param {boolean} present */
-const assertCredentialedOrigin = (present) => {
-    if (!process.env.CRED_HELPER) return;
-    const origin = present ? git('remote', 'get-url', 'origin') : remote;
-    if (!origin.startsWith('https://')) {
-        refuse(
-            'the credentialed clone and fetch refuse origin ' +
-                origin +
-                ': the credential helper answers the token to whatever asks, so only an https origin may ' +
-                'use it'
-        );
-    }
-};
-
-/** Clones the remote default branch CLONE_DEPTH deep (single-branch, no tags, no checkout) into `dest`, under the claim's credential helper. */
+/** Clones the remote default branch CLONE_DEPTH deep (single-branch, no tags, no checkout) into `dest`. */
 /** @param {string} dest */
 const cloneInto = (dest) =>
     execFileSync(
         'git',
-        withCredentials(
+        [
             'clone',
             '--depth',
             String(CLONE_DEPTH),
@@ -501,8 +468,8 @@ const cloneInto = (dest) =>
             'origin',
             '--',
             remote,
-            dest
-        ),
+            dest,
+        ],
         { cwd: path.dirname(dest), encoding: 'utf8' }
     );
 
@@ -510,7 +477,7 @@ const cloneInto = (dest) =>
 const trackingSpec = (name) => '+refs/heads/' + name + ':refs/remotes/origin/' + name;
 
 /**
- * Whether the remote has branch `name`: one credentialed `ls-remote --exit-code`. Only git's exit 2 is a
+ * Whether the remote has branch `name`: one `ls-remote --exit-code`. Only git's exit 2 is a
  * confirmed "no"; an exit-0 answer must name exactly refs/heads/<name> with an object id. Anything else
  * (an empty or malformed answer, a transport failure) throws: an unconfirmed read never decides a branch
  * is absent, which would refuse a base as missing or start a resumed task without its pushed commits.
@@ -519,7 +486,7 @@ const trackingSpec = (name) => '+refs/heads/' + name + ':refs/remotes/origin/' +
 const remoteHasBranch = (name) => {
     let out;
     try {
-        out = git(...withCredentials('ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name));
+        out = git('ls-remote', '--exit-code', '--heads', 'origin', 'refs/heads/' + name);
     } catch (e) {
         if (e && /** @type {{status?: number}} */ (e).status === 2) return false;
         throw e;
@@ -552,7 +519,7 @@ const fetchTracked = (freshClone) => {
     const onRemote = names.filter((n) => remoteHasBranch(n));
     if (onRemote.length === 0) return;
     const depth = freshClone ? ['--depth', String(CLONE_DEPTH)] : [];
-    git(...withCredentials('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec)));
+    git('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec));
 };
 
 /** Whether HEAD and origin/<base> share a fetched commit; only git's exit 1 is "no". */
@@ -581,10 +548,10 @@ const ensureMergeBase = (base) => {
     let step = DEEPEN_FIRST;
     for (let round = 0; round < DEEPEN_ROUNDS; round += 1, step *= 2) {
         if (!isShallow() || meetsBase(base)) return;
-        git(...withCredentials('fetch', '--no-tags', '--deepen=' + step, 'origin', ...specs));
+        git('fetch', '--no-tags', '--deepen=' + step, 'origin', ...specs);
     }
     if (isShallow() && !meetsBase(base)) {
-        git(...withCredentials('fetch', '--no-tags', '--unshallow', 'origin', ...specs));
+        git('fetch', '--no-tags', '--unshallow', 'origin', ...specs);
     }
 };
 
@@ -693,7 +660,6 @@ const discardInterruptedTree = () => {
 /** A STARTING claim: build the tree when absent, fetch and rebase it when present. */
 const syncStarting = () => {
     const present = exists(wt + '/.git') && !discardInterruptedTree();
-    assertCredentialedOrigin(present);
     if (!present) return createTree();
     fetchTracked(false);
     excludeFactoryState();

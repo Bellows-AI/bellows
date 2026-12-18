@@ -417,9 +417,9 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
             return adopt(j, signal);
         };
         const sync = runner.syncCheckout.bind(runner);
-        runner.syncCheckout = async (j, signal, runSession, token) => {
+        runner.syncCheckout = async (j, signal, runSession) => {
             await hosted('sync');
-            return sync(j, signal, runSession, token);
+            return sync(j, signal, runSession);
         };
         runner.runHelper = async (_j, plan): Promise<HelperResult> => {
             const at = plan.phase === 'pre' ? 'pre-helpers' : 'post-helpers';
@@ -456,9 +456,9 @@ async function attempt(script: Script): Promise<Observed & { seams: Set<string> 
             return probeTree(j, signal);
         };
         const publishGit = runner.publishGit.bind(runner);
-        runner.publishGit = async (j, token, options) => {
+        runner.publishGit = async (j, options) => {
             await hosted('publish');
-            return publishGit(j, token, options);
+            return publishGit(j, options);
         };
         const finish = runner.finish.bind(runner);
         runner.finish = recorded(timeline, 'runner.finish', async (j: BoardJob) => {

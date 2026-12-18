@@ -111,23 +111,10 @@ describe('the gate shell', () => {
             });
         const HELPER = 'credential.https://github.com.helper';
 
-        it('puts the helper’s directory first on PATH and resets then sets git’s github.com helper', () => {
-            const { run, bin } = mailbox();
-            const ran = gateWith(`echo "$PATH"; git config --get-all ${HELPER}`, {
-                FACTORY_GATE_RUN: run,
-                FACTORY_GATE_BIN: bin,
-            });
-            const [path, reset, helper, ...rest] = ran.stdout.split('\n');
-            expect(path?.startsWith(`${bin}:`)).toBe(true);
-            expect(reset).toBe('');
-            expect(helper).toBe(`!FACTORY_GATE_MODE=credential /bin/sh '${bin}/gh'`);
-            expect(rest).toEqual(['']);
-        });
-
-        it('keeps the git config pairs the request env already set, appending its own after them', () => {
+        it('puts the helper’s directory first on PATH and leaves git’s config alone', () => {
             const { run, bin } = mailbox();
             const ran = gateWith(
-                'git config --get user.name; git config --get-all ' + HELPER + '; echo "$GIT_CONFIG_COUNT"',
+                `echo "$PATH"; git config --get user.name; git config --get-all ${HELPER}; echo "$GIT_CONFIG_COUNT"`,
                 {
                     FACTORY_GATE_RUN: run,
                     FACTORY_GATE_BIN: bin,
@@ -136,13 +123,9 @@ describe('the gate shell', () => {
                     GIT_CONFIG_VALUE_0: 'the gate',
                 }
             );
-            expect(ran.stdout.split('\n')).toEqual([
-                'the gate',
-                '',
-                `!FACTORY_GATE_MODE=credential /bin/sh '${bin}/gh'`,
-                '3',
-                '',
-            ]);
+            const [path, ...rest] = ran.stdout.split('\n');
+            expect(path?.startsWith(`${bin}:`)).toBe(true);
+            expect(rest).toEqual(['the gate', '1', '']);
         });
 
         it('leaves the environment alone without both variables and the asks directory', () => {

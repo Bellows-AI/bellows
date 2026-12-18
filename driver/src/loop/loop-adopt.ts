@@ -1,3 +1,4 @@
+import type { BoardJob } from '../board/board.js';
 import { raceStep } from './loop-attempt.js';
 import { isAgentless } from './loop-agentless.js';
 import { blockedHalt, faultHalt, releaseAbandonedAdoption } from './loop-fence.js';
@@ -82,6 +83,13 @@ class EarlierGroupEnded extends Error {}
  * never poll the new endpoint), when the claim adopts it once more as a finished runner. Until then the attempt owns nothing (`groupLease` unset, the group kept), so every way out of it
  * leaves the group to the next claim. No sync, setup or go order follows: the run carries on.
  */
+/** The new claim's gateway pair for the binding, when this claim has one. */
+function gatewayBinding(job: BoardJob): { gatewayToken?: string; gatewayUrl?: string } {
+    const gatewayToken = job.supervisorEnv?.[SUPERVISOR_ENV.gatewayToken];
+    const gatewayUrl = job.supervisorEnv?.[SUPERVISOR_ENV.gatewayUrl];
+    return gatewayToken && gatewayUrl ? { gatewayToken, gatewayUrl } : {};
+}
+
 async function takeOver(ctx: AttemptCtx, run: LiveRun): Promise<SetupConclusion | AdoptedRecord | null> {
     const { rt, job, state } = ctx;
     const leave = (why: string): SetupConclusion => ({
@@ -100,6 +108,7 @@ async function takeOver(ctx: AttemptCtx, run: LiveRun): Promise<SetupConclusion 
             agentToken: job.supervisorEnv?.[SUPERVISOR_ENV.agentToken] ?? '',
             exportToken: job.supervisorEnv?.[SUPERVISOR_ENV.exportToken] ?? '',
             leaseToken: job.leaseToken,
+            ...gatewayBinding(job),
         };
         const rebound = await raceStep(state.signal, rt.runner.rebind(run.prior, binding, state.signal));
         if (rebound === null) return STOOD_DOWN;

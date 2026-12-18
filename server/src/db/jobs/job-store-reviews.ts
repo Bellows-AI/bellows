@@ -15,7 +15,7 @@ import { readReviewEvidence } from './job-store-evidence.js';
 import { LEASE_EXPIRED_REASON } from './job-store-run-control.js';
 import { buildClaimResult } from './job-store-claim.js';
 import { withClaimAttachments } from './job-store-claim-row.js';
-import { recordRunModel, resolveClaimExecutor } from './job-store-claim-executor.js';
+import { recordRunModel, routedClaimExecutor } from './job-store-claim-executor.js';
 import { recordExecution } from './job-store-provenance.js';
 import { exists, workspacePathFor } from './job-store-rows.js';
 import { decideSkillVisibilityInTx, type HiddenSkill } from './job-store-skill-pin.js';
@@ -334,7 +334,7 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
         from job where org_id = ${orgId} and id = ${reviewId}
     `;
     const spec = row!.review_spec;
-    const executor = await resolveClaimExecutor(
+    const executor = await routedClaimExecutor(
         tx,
         {
             orgId,

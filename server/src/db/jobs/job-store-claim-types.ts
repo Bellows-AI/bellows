@@ -55,6 +55,8 @@ export interface Claim {
      * config. Unlike `leaseToken` no claim rotates it, so an adopted runner keeps exporting under it.
      */
     ingestToken: string;
+    /** The attempt's gateway token (docs/gateway.md): minted by this claim, shown once, never stored in the clear and never logged. A takeover claim gets a new one. */
+    gatewayToken: string;
     leaseExpiresAt: string;
     /**
      * The organization's key (`auth/org-key.ts`), the same on every claim of every row of the org whichever driver

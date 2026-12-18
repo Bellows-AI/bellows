@@ -15,13 +15,6 @@
 // the board's resolveClaimHelperPlans. No publication recorded for this thread is a hard
 // precondition failure: there is nothing here to reconcile.
 //
-// GITHUB_TOKEN, when present (this helper always declares githubWriting: true): the fresh
-// installation token the board mints for the loop immediately before a github-writing helper. The
-// credential-helper CODE is a literal copy of scripts/credential-helper.sh — CRED_HELPER is a
-// reserved claim env name the generic transport does not forward to a helper, and a script
-// content-passed into a container cannot require() a sibling file, so every consumer of this
-// pattern (this file, publish.ts's own CREDENTIAL_HELPER) carries its own copy.
-//
 // Verdicts, three shapes only — a "stale/refused" checkout state (wrong branch, no publication)
 // is instead an ok:false helper FAILURE: the row fails without ever spawning the agent, and the
 // next trigger of this block re-probes fresh, which is what the issue's "abort safely and
@@ -47,10 +40,6 @@ const ERROR_MAX_LENGTH = 200;
 // a script content-passed into a container cannot import them.
 const UP_TO_DATE_MARKER = 'MERGE-UP-TO-DATE';
 const REBASED_MARKER = 'MERGE-REBASED';
-
-// The exact snippet driver/src/scripts/credential-helper.sh carries, trimmed the same way
-// publish.ts's CREDENTIAL_HELPER is: git appends the credential operation to this value verbatim.
-const CREDENTIAL_HELPER = '! f(){ printf "username=x-access-token\\n"; printf "password=%s\\n" "$GITHUB_TOKEN"; }; f';
 
 /** @param {object} line */
 const emit = (line) => {
@@ -152,32 +141,14 @@ function ensureCleanCheckout(publication) {
 }
 
 /**
- * Fetches the PR's recorded base into origin/<base> by explicit refspec (a single-branch clone's configured refspec names only the default), authenticated when a token is available. { ok } or a refusal.
+ * Fetches the PR's recorded base into origin/<base> by explicit refspec (a single-branch clone's configured refspec names only the default). { ok } or a refusal.
  * @param {Publication} publication
  * @returns {{ ok: boolean }}
  */
 function fetchBase(publication) {
-    const token = process.env.GITHUB_TOKEN;
     try {
         const spec = '+refs/heads/' + publication.baseBranch + ':refs/remotes/origin/' + publication.baseBranch;
-        if (token) {
-            const origin = git('remote', 'get-url', 'origin');
-            if (!origin.startsWith('https://')) {
-                fail('auth_failed', 'the credentialed fetch refuses a non-https origin: ' + origin);
-                return { ok: false };
-            }
-            git(
-                '-c',
-                'credential.helper=' + CREDENTIAL_HELPER,
-                '-c',
-                'http.followRedirects=initial',
-                'fetch',
-                'origin',
-                spec
-            );
-        } else {
-            git('fetch', 'origin', spec);
-        }
+        git('fetch', 'origin', spec);
     } catch (e) {
         fail('auth_failed', 'could not fetch the pull request’s base: ' + errText(e));
         return { ok: false };

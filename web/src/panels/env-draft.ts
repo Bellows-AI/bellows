@@ -23,7 +23,9 @@ import {
     ENV_NAME,
     ENV_NAME_LIMIT,
     ENV_VALUE_LIMIT,
+    isModelEnvName,
     isReservedEnvName,
+    modelEnvNameMessage,
     MAX_ENV_VARS_PER_SCOPE,
 } from '@factory-ai/core/contract';
 import { parseEnvRaw, serializeEnv } from './env-raw.js';
@@ -121,12 +123,13 @@ export function countActive(rows: readonly EnvRowState[], isSecret: boolean): nu
 }
 
 /** The name-level rules: required, length, shape, reserved, unique within the active rows. */
-function nameErrors(name: string, nameCounts: ReadonlyMap<string, number>): string[] {
+function nameErrors(name: string, nameCounts: ReadonlyMap<string, number>, kept: boolean): string[] {
     if (name === '') return ['Name is required.'];
     const list: string[] = [];
     if (name.length > ENV_NAME_LIMIT) list.push(`Name exceeds ${ENV_NAME_LIMIT} characters.`);
     if (!ENV_NAME.test(name)) list.push(`"${name}" is not a legal environment variable name.`);
     if (isReservedEnvName(name)) list.push(`"${name}" is reserved by the runner.`);
+    if (isModelEnvName(name) && !kept) list.push(modelEnvNameMessage(name));
     if ((nameCounts.get(name) ?? 0) > 1) {
         list.push(`Duplicate name "${name}" — names must be unique in this scope.`);
     }
@@ -156,14 +159,17 @@ export interface RowFieldErrors {
  * their way out and a red error under a row the user is deleting reads as a second opinion they
  * did not ask for. Mirrors parseVars in server/src/routes/env.ts.
  */
-export function rowFieldErrors(rows: readonly EnvRowState[]): Map<string, RowFieldErrors> {
+export function rowFieldErrors(
+    rows: readonly EnvRowState[],
+    baseline: readonly EnvRowState[] = []
+): Map<string, RowFieldErrors> {
     const active = rows.filter((row) => !row.pendingRemove);
     const nameCounts = new Map<string, number>();
     for (const row of active) nameCounts.set(row.name.trim(), (nameCounts.get(row.name.trim()) ?? 0) + 1);
 
     const errors = new Map<string, RowFieldErrors>();
     for (const row of active) {
-        const name = nameErrors(row.name.trim(), nameCounts);
+        const name = nameErrors(row.name.trim(), nameCounts, rowChange(row, baseline) === null);
         const value = valueErrors(row);
         if (name.length > 0 || value.length > 0) errors.set(row.id, { name, value });
     }
@@ -221,9 +227,15 @@ export type RawApplyResult = { ok: true; rows: EnvRowState[] } | { ok: false; er
  * text returns its line-numbered errors and no rows — the caller keeps the draft it had, so a bad
  * edit can never overwrite a value. A pending-removed secret is not a name collision.
  */
-export function applyRawText(text: string, rows: readonly EnvRowState[], nextId: () => string): RawApplyResult {
+export function applyRawText(
+    text: string,
+    rows: readonly EnvRowState[],
+    nextId: () => string,
+    baseline: readonly EnvRowState[] = []
+): RawApplyResult {
     const secretNames = rows.filter((row) => row.isSecret && !row.pendingRemove).map((row) => row.name);
-    const result = parseEnvRaw(text, secretNames);
+    const stored = new Map(baseline.filter((row) => !row.isSecret).map((row) => [row.name, row.value ?? '']));
+    const result = parseEnvRaw(text, secretNames, stored);
     if (!result.ok) return result;
     const variables: EnvRowState[] = result.vars.map((row) => ({
         id: nextId(),

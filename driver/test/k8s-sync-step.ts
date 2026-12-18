@@ -12,8 +12,8 @@ import { type StepRequest, SUPERVISOR_ENV } from '../src/supervisor-contract.js'
  * group's creation touches. For the suites that pin what the startup sync CARRIES on both
  * executors — its env, never its argv — and need no more of the cluster than that.
  */
-export async function k8sSyncStep(job: BoardJob, githubToken?: string): Promise<StepRequest> {
-    const { steps } = await k8sSyncRun(job, { githubToken });
+export async function k8sSyncStep(job: BoardJob): Promise<StepRequest> {
+    const { steps } = await k8sSyncRun(job);
     const sync = steps.find((step) => step.kind === 'sync');
     if (!sync) throw new Error('the kubernetes runner submitted no sync step');
     return sync;
@@ -28,12 +28,10 @@ export async function k8sSyncStep(job: BoardJob, githubToken?: string): Promise<
 export async function k8sSyncRun(
     job: BoardJob,
     {
-        githubToken,
         answer = () => '{"ok":true,"reason":null}',
         volumes = [],
         checkpoints,
     }: {
-        githubToken?: string | undefined;
         answer?: (step: StepRequest) => string;
         volumes?: unknown[];
         checkpoints?: Pick<Board, 'checkpoint'>;
@@ -95,8 +93,7 @@ export async function k8sSyncRun(
             supervised,
             undefined,
             // The opencode runner refuses a minted session: its follow-ups resume the one they continue.
-            { id: '33333333-3333-4333-8333-333333333333', resume: job.executorType === 'opencode' },
-            githubToken
+            { id: '33333333-3333-4333-8333-333333333333', resume: job.executorType === 'opencode' }
         )
         .then(
             (value) => ({ value }),

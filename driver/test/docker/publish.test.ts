@@ -8,7 +8,6 @@ import { supervisorName } from '../../src/docker/docker-mailbox.js';
 import type { StepSink } from '../../src/step-control.js';
 import type { StepRequest } from '../../src/supervisor-contract.js';
 import {
-    CREDENTIAL_HELPER,
     gitProbeScript,
     isBranchName,
     parseGitState,
@@ -228,35 +227,24 @@ describe('publishing the produced work', () => {
         expect(d.calls.some((a) => a[0] === 'run')).toBe(false);
     });
 
-    // git reads no token from the environment, so a private-repo fetch needs the same token-backed
-    // helper the push uses. It rides CONDITIONALLY: only beside the token the board minted for this
-    // sync (docs/connections.md), because a public repo must keep its plain unauthenticated fetch
-    // (a helper answering an empty password would break it). The VALUE passed is helper CODE,
-    // never the credential — the token itself travels only in the step env, where the helper reads it.
-    it("hands the sync the credential-helper code only beside the board's minted token", async () => {
+    // The sync's git goes through the credential gateway, which the supervisor configures: the step carries
+    // neither a token nor credential-helper code, and a claim value under the reserved name is dropped.
+    it('hands the sync no GitHub token and no credential-helper code', async () => {
         const supervised = syncSteps();
         const d = labelDaemon();
         const runner = dockerRunner(d.exec, { steps: supervised.sink });
 
-        await runner.syncCheckout(repoJob, undefined, null, 't0k-3n');
-        const [withToken] = supervised.ofKind('sync');
-        expect(withToken?.env).toMatchObject({ CRED_HELPER: CREDENTIAL_HELPER, GITHUB_TOKEN: 't0k-3n' });
-        // The token itself rides the step, never argv — the step's or the daemon's.
-        expect(withToken?.argv.some((arg) => arg.includes('t0k-3n'))).toBe(false);
-        expect(d.calls.flat().some((arg) => arg.includes('t0k-3n'))).toBe(false);
-
-        // No minted token keeps the plain fetch — and a claim value under the reserved name is no
-        // token: it is dropped, never forwarded.
+        await runner.syncCheckout(repoJob, undefined, null);
         await runner.syncCheckout({ ...repoJob, env: { GITHUB_TOKEN: 'claim-pat', CORE_TOKEN: 'shh' } });
-        const plain = supervised.ofKind('sync')[1];
-        expect(plain?.env).not.toHaveProperty('CRED_HELPER');
-        expect(plain?.env).not.toHaveProperty('GITHUB_TOKEN');
-        expect(plain?.env).toMatchObject({ CORE_TOKEN: 'shh' });
-
-        // An EMPTY token is no token: the helper would answer an empty password and break the
-        // public-repo plain fetch it exists to preserve.
-        await runner.syncCheckout(repoJob, undefined, null, '');
-        expect(supervised.ofKind('sync')[2]?.env).not.toHaveProperty('CRED_HELPER');
+        const syncs = supervised.ofKind('sync');
+        for (const sync of syncs) {
+            for (const name of ['CRED_HELPER', 'GITHUB_TOKEN', 'GH_TOKEN']) {
+                expect(sync.env, name).not.toHaveProperty(name);
+            }
+            expect(sync.argv.some((arg) => arg.includes('claim-pat'))).toBe(false);
+        }
+        expect(syncs[1]?.env).toMatchObject({ CORE_TOKEN: 'shh' });
+        expect(d.calls.flat().some((arg) => arg.includes('claim-pat'))).toBe(false);
     });
 
     // A claim that CONTINUES a session — a follow-up — is mid-task, and git operations that touch
@@ -267,7 +255,7 @@ describe('publishing the produced work', () => {
         const supervised = syncSteps();
         const runner = dockerRunner(emptyDaemon, { steps: supervised.sink });
 
-        await runner.syncCheckout({ ...repoJob, followUp: true }, undefined, null, 't0k-3n');
+        await runner.syncCheckout({ ...repoJob, followUp: true }, undefined, null);
         const [follow] = supervised.ofKind('sync');
         expect(follow?.env).toMatchObject({ RESTORE: '1' });
         expect(follow?.env).not.toHaveProperty('GITHUB_TOKEN');
@@ -275,16 +263,16 @@ describe('publishing the produced work', () => {
 
         // A claim carrying a resume session (resumeSessionId without the followUp flag) is the
         // same mid-task hazard: the session's tree must not move under it either.
-        await runner.syncCheckout({ ...repoJob, resumeSessionId: SESSION }, undefined, null, 't0k-3n');
+        await runner.syncCheckout({ ...repoJob, resumeSessionId: SESSION }, undefined, null);
         const parked = supervised.ofKind('sync')[1];
         expect(parked?.env).toMatchObject({ RESTORE: '1' });
         expect(parked?.env).not.toHaveProperty('GITHUB_TOKEN');
 
-        // A starting claim beside a token keeps the sync shape: no RESTORE, the token on.
-        await runner.syncCheckout(repoJob, undefined, null, 't0k-3n');
+        // A starting claim keeps the sync shape: no RESTORE, and no token.
+        await runner.syncCheckout(repoJob, undefined, null);
         const fresh = supervised.ofKind('sync')[2];
         expect(fresh?.env).not.toHaveProperty('RESTORE');
-        expect(fresh?.env).toMatchObject({ GITHUB_TOKEN: 't0k-3n' });
+        expect(fresh?.env).not.toHaveProperty('GITHUB_TOKEN');
     });
 
     // The terminal reclaim: the thread's tree lives on its own task volume, which only the
@@ -516,19 +504,18 @@ describe('publishing the produced work', () => {
         expect(create).toEqual(expect.arrayContaining(taskMountArgs(job)));
     });
 
-    // The loop asks the board for a token right before the push (docs/connections.md); the env the
-    // steps ride must carry THAT credential, and a claim value under the reserved name never.
-    it("publishes with the board's minted token, never a claim value", async () => {
-        const { steps, docker, runner } = publishRunner(DIRTY_ON_MAIN);
-        const result = await runner.publishGit(ISSUE_JOB, 'ghs_fresh');
+    // The steps carry no GitHub token (the supervisor adds the gateway pair), and a claim value under
+    // a reserved name never rides along.
+    it('publishes with no GitHub token in any step env, and never a claim value', async () => {
+        const { steps, runner } = publishRunner(DIRTY_ON_MAIN);
+        const result = await runner.publishGit(ISSUE_JOB);
 
         expect(result.ok).toBe(true);
-        const credentialed = steps.steps().filter((step) => 'GITHUB_TOKEN' in step.env);
-        expect(credentialed.length).toBeGreaterThan(0);
-        for (const step of credentialed) expect(step.env.GITHUB_TOKEN).toBe('ghs_fresh');
+        for (const step of steps.steps()) {
+            expect(step.env.GITHUB_TOKEN).toBeUndefined();
+            expect(step.env.GH_TOKEN).toBeUndefined();
+        }
         expect(JSON.stringify(steps.steps())).not.toContain('t0k-3n');
-        // Credentials ride the step and nothing else: never the daemon's argv.
-        expect(docker.flat().join(' ')).not.toContain('ghs_fresh');
     });
 
     // Executor parity for the publish flag (docs/workflows.md): the flag is read in exactly ONE
@@ -547,7 +534,7 @@ describe('publishing the produced work', () => {
             trees,
         });
 
-        const result = await runner.publishGit(ISSUE_JOB, undefined, { revision: 'h:1' });
+        const result = await runner.publishGit(ISSUE_JOB, { revision: 'h:1' });
 
         expect(result).toMatchObject(published ? { ok: true, published } : { ok: false, stale: true });
         const argvs = steps.steps().map((step) => step.argv);
@@ -582,9 +569,6 @@ describe('publishing the produced work', () => {
         // publish".
         expect(gitProbeScript).toContain("'origin/' + out.defaultBranch + '..HEAD'");
         expect(gitProbeScript).not.toContain('@{u}');
-        // The helper reads the token from the container's environment — the env file's job —
-        // and the literal appears in no argv the publisher builds.
-        expect(CREDENTIAL_HELPER).toContain('$GITHUB_TOKEN');
     });
 
     it('parses the probe’s answer, defaulting anything missing', () => {
@@ -814,10 +798,10 @@ describe('publishing the produced work', () => {
     it('branches, commits, pushes and opens the PR — in that order', async () => {
         // The checkout sits on main with no fix branch yet: the plain switch refuses (no such
         // branch), and `-c` creates it — both calls are part of the expected shape.
-        const { steps, docker, runner } = publishRunner(DIRTY_ON_MAIN, {
+        const { steps, runner } = publishRunner(DIRTY_ON_MAIN, {
             fail: (a) => a.includes('switch') && !a.includes('-c'),
         });
-        const result = await runner.publishGit(ISSUE_JOB, 'ghs_minted');
+        const result = await runner.publishGit(ISSUE_JOB);
 
         expect(result).toEqual({
             ok: true,
@@ -854,10 +838,9 @@ describe('publishing the produced work', () => {
         // nowhere in what the daemon was asked.
         const pushStep = steps.steps().find((step) => step.argv.includes('push'))!;
         expect(pushStep.argv).toContain('--force-with-lease');
-        expect(pushStep.env).toMatchObject({ GITHUB_TOKEN: 'ghs_minted' });
+        expect(pushStep.env.GITHUB_TOKEN).toBeUndefined();
+        expect(pushStep.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(steps.steps())).not.toContain('t0k-3n');
-        expect(calls.flat().join(' ')).not.toContain('ghs_minted');
-        expect(docker.flat().join(' ')).not.toContain('ghs_minted');
         // A step's literal envs ride as env, and a step that needs no credential carries none.
         const summary = steps.steps().find((step) => step.argv.some((x) => x.includes('shortstat')))!;
         expect(summary.env).toEqual({
