@@ -54,12 +54,13 @@ const RECOVERY = ['node-disruption', 'driver-kill'];
 // [pattern, phases | FULL | NONE, reason]. First match wins, so a specific file precedes its directory.
 export const RULES = [
     // --- the shared fixture: every board phase builds on it -------------------------------------
-    [/^scripts\/(test-jobs\.sh|test-jobs-changed\.mjs|stub-agent\.sh|stub-runner\.Dockerfile|lane-gh\.sh|lane-lib\.sh|lane-api\.mjs|lane-connection\.mjs|lane-slow-jobs\.mjs)$/, FULL, 'lane harness and stub image'],
+    [/^scripts\/(test-jobs\.sh|test-jobs-changed\.mjs|stub-agent\.sh|stub-runner\.Dockerfile|lane-git-origin\.mjs|lane-gh\.sh|lane-lib\.sh|lane-api\.mjs|lane-connection\.mjs|lane-slow-jobs\.mjs)$/, FULL, 'lane harness and stub image'],
     // One file per phase (scripts/lanes/jobs): a phase file runs that phase; the fixture the services phases share runs them all.
     [/^scripts\/lanes\/jobs\/service-fixture\.sh$/, ['services', 'orphan-reaper', 'node-disruption'], 'the service fixture three phases build on'],
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
     [/^scripts\/lanes\/k8s\/[a-z-]+\.sh$/, NONE, 'kubernetes lane phases, covered by test:k8s'],
     [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway pod-loss case, covered by test:k8s'],
+    [/^scripts\/lane-opencode-call\.cjs$/, NONE, 'the kind lane stub client of the OpenCode gateway case, covered by test:k8s'],
     [/^scripts\/secrets-init\.mjs$/, NONE, 'writes secrets.env for a development checkout; pinned by server/test/secrets.environment.test.ts'],
     [/^scripts\/org-erasure\.mjs$/, NONE, 'an operator script over the board API; pinned by server/test-db/org-erasure-script.test.ts'],
     [/^scripts\/gate-pg-fast\.sh$/, NONE, "this repository's test:db gate postgres tuning; pinned by server/test/bellows.test.ts"],
@@ -136,7 +137,7 @@ export const RULES = [
     [/^driver\/src\/(services\/services|loop\/loop-services|services\/service-restart)\.ts$/, ['services', 'node-disruption'], 'service containers'],
     [/^driver\/src\/scripts\/service-generation-(bump|probe)\.sh$/, ['services'], 'service generation'],
     [/^driver\/src\/(reaper|transcript\/reaper-export|docker\/docker-reaper|docker\/docker-volume-export)\.ts$/, ['orphan-reaper', 'driver-kill', 'capacity'], 'container reaper'],
-    [/^driver\/src\/(review\/review|review\/review-[a-z-]+|runner-plan\/review-step|loop\/loop-review)\.ts$/, ['review'], 'reviewer'],
+    [/^driver\/src\/(review\/review|review\/review-[a-z-]+|runner-plan\/review-step|runner-plan\/review-gateway|loop\/loop-review)\.ts$/, ['review'], 'reviewer'],
     [/^driver\/src\/scripts\/(review-[a-z-]+\.(cjs|sh)|git-review-snapshot\.cjs)$/, ['review'], 'reviewer'],
     [/^driver\/src\/(connection-control|loop\/loop-connection)\.ts$/, ['driver', 'cooperative-stop'], 'runtime connection requirement'],
     [/^driver\/src\/(question-control|question-validation|loop\/loop-questions)\.ts$/, ['ask-user-question', 'question-round-trip'], 'questions'],

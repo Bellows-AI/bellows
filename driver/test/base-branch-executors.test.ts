@@ -239,7 +239,13 @@ function canaryEnvNames(platform: 'docker' | 'kubernetes', job: BoardJob): Recor
 /** The `env` exposure lines of one executor: each class whose env name a container of that role is created with. */
 function canaryEnvLines(platform: 'docker' | 'kubernetes', type: 'claude-code' | 'opencode'): string[] {
     const executor = type === 'opencode' ? 'opencode' : 'claude';
-    const names = canaryEnvNames(platform, { ...canaryJob, executorType: type });
+    // The board hands an OpenCode claim its model names empty: a blank name is no exposure, so the fixture omits them.
+    const claimed = canaryJob.env ?? {};
+    const env =
+        type === 'opencode'
+            ? Object.fromEntries(Object.entries(claimed).filter(([name]) => !CANARY_MODEL_NAMES.includes(name)))
+            : claimed;
+    const names = canaryEnvNames(platform, { ...canaryJob, env, executorType: type });
     const lines: string[] = [];
     for (const [cls, { env }] of Object.entries(canaryModule.CLASSES)) {
         for (const role of CANARY_ROLES) {
@@ -255,12 +261,13 @@ const canaryListedEnv = (executor: string): string[] =>
     CANARY_RATCHET.filter((line) => line.split(' ')[1] === 'env' && line.split(' ')[2]?.startsWith(`${executor}/`));
 
 describe('the exposures of today, from the driver container builders', () => {
-    it('gives the claude agent and reviewer their model credentials, and no tool or gate any', () => {
+    it('gives the claude agent its model credentials, and the reviewer, tools and gates none', () => {
         expect(canaryEnvLines('docker', 'claude-code')).toEqual(canaryListedEnv('claude'));
+        expect(canaryEnvLines('docker', 'claude-code').filter((line) => line.endsWith('/reviewer'))).toEqual([]);
     });
 
-    it('gives the opencode agent and reviewer their model credentials, and no tool or gate any', () => {
-        expect(canaryEnvLines('docker', 'opencode')).toEqual(canaryListedEnv('opencode'));
+    it('gives no role of the opencode executor a model credential', () => {
+        expect(canaryEnvLines('docker', 'opencode')).toEqual([]);
     });
 
     it('builds the same claude exposures on kubernetes as on docker', () => {

@@ -154,6 +154,10 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('runs the full lane for the smoke origin script', () => {
+        expect(classify(['scripts/lane-git-origin.mjs']).selected).toBe('full');
+    });
+
     it('runs the full lane for the board boot, the job and claim path, core and a migration', () => {
         for (const file of [
             'server/src/routes/jobs/jobs.ts',

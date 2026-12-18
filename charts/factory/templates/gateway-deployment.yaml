@@ -82,6 +82,14 @@ spec:
                       {{- include "factory.secretStoreEnv" . | nindent 22 }}
                       # The GitHub App the git route mints installation tokens with (same settings as the dashboard).
                       {{- include "factory.githubAppEnv" . | nindent 22 }}
+                      {{- with .Values.gateway.gitBaseUrl }}
+                      - name: GATEWAY_GIT_BASE_URL
+                        value: {{ . | quote }}
+                      {{- end }}
+                      {{- with .Values.gateway.githubApiUrl }}
+                      - name: GITHUB_API_URL
+                        value: {{ . | quote }}
+                      {{- end }}
                       {{- include "factory.integrationsEnv" . | nindent 22 }}
                       # The platform model credentials, by reference (docs/gateway-model.md). Optional, like every key but database-url: a
                       # Secret nothing creates (secret.create=false) or one missing a key must not keep the gateway pod from starting.

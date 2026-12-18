@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -265,5 +265,25 @@ describe('the ratchet after git moved to the gateway', () => {
         const lane = readRepoFile('scripts/lanes/jobs/credential-canary.sh');
         expect(lane).toContain("CANARY_HELPER='gh auth token'");
         expect(lane).not.toContain('github-credential');
+    });
+});
+
+describe('the ratchet after the Claude Code reviewer moved to the gateway', () => {
+    it('lists no model credential line for the Claude Code reviewer', () => {
+        const lines = readFileSync(new URL('../../scripts/credential-canary.ratchet', import.meta.url), 'utf8').split(
+            '\n'
+        );
+        const model =
+            /^(claude-oauth-token|anthropic-auth-token|anthropic-api-key|openrouter-api-key) \S+ claude\/reviewer$/;
+        expect(lines.filter((line) => model.test(line))).toEqual([]);
+    });
+});
+
+describe('the ratchet after the OpenCode reviewer moved to the gateway', () => {
+    it('lists no model credential line for the OpenCode reviewer', () => {
+        const lines = readRepoFile('scripts/credential-canary.ratchet').split('\n');
+        const model =
+            /^(anthropic-api-key|anthropic-auth-token|claude-oauth-token|openai-api-key|openai-compatible-api-key|openrouter-api-key|opencode-provider-key) \S+ opencode\/reviewer$/;
+        expect(lines.filter((line) => model.test(line))).toEqual([]);
     });
 });

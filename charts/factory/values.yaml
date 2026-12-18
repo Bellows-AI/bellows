@@ -30,6 +30,8 @@ podAnnotations: {}
 # The dashboard image, built from the `runtime` stage:
 #   docker build -f docker/Dockerfile --target runtime -t factory-ai:<tag> .
 dashboard:
+    # The offline entry reads each repo's plan over git from this origin (empty: none).
+    repoCloneBase: ''
     image:
         repository: factory-ai
         # Empty uses the chart's appVersion, so a chart version names the exact build it deploys
@@ -136,6 +138,9 @@ gateway:
     # Stateless apart from the token table, so any number of replicas, each rolled without downtime.
     replicas: 1
     port: 8081
+    # Empty: the gateway's default, https://github.com and the GitHub API; the kind lane points both at its origin.
+    gitBaseUrl: ''
+    githubApiUrl: ''
     # The database connections the gateway may hold across every replica: three pools (request, secrets, cross-org)
     # of dbConnections / (3 x replicas) apiece (DB_POOL_MAX); the render refuses fewer than 2 per pool. It holds
     # no migration connection. Keep it under the database's max_connections, less what else connects to it.
@@ -617,7 +622,7 @@ isolation:
 
 runner:
     # Names forwarded to the runner; the VALUES live in the Secret below, one key per name.
-    env: CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY
+    env: ANTHROPIC_API_KEY
     # Runner classes (RUNNER_CLASSES, one JSON env): where agent-written code lands and what it may
     # use. A claim names its class; one naming none runs in `defaultClass`, which must be declared.
     # Each class carries its own RuntimeClass, scheduling and resources, so two node pools or
@@ -729,5 +734,4 @@ runner:
     # credential never appears in the pod spec, which anyone who can `get pods` can read.
     credentialsExistingSecret: ''
     credentials:
-        CLAUDE_CODE_OAUTH_TOKEN: ''
         ANTHROPIC_API_KEY: ''

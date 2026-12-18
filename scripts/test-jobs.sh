@@ -172,13 +172,14 @@ IMAGE_KILL="factory-jobs-$RUN_ID-kill"
 IMAGE_ACC="factory-jobs-$RUN_ID-acceptance"
 # The finish-gate phase's real executor images with the lane's `gh` stand-in: <prefix>-claude, <prefix>-opencode.
 IMAGE_FINISH="factory-jobs-$RUN_ID-finish"
-# The smoke origin: a bare repository on a named volume, served by a git daemon on a
+# The smoke origin: a bare repository on a named volume, served over smart HTTP by scripts/lane-git-origin.mjs on a
 # network the runners join (RUNNER_NETWORK), because a runner clones its task's checkout onto its
-# own task volume and mounts nothing else. REPO_CLONE_BASE names the daemon.
+# own task volume and mounts nothing else. The drivers' REPO_CLONE_BASE is github.com: every clone and push
+# reaches the origin only through the gateway (GATEWAY_GIT_BASE_URL), never directly.
 ORIGIN_VOLUME="factory-jobs-$RUN_ID-origins"
 ORIGIN_NAME="factory-jobs-$RUN_ID-origin"
 NETWORK="factory-jobs-$RUN_ID-net"
-CLONE_BASE="git://$ORIGIN_NAME:9418"
+CLONE_BASE="https://github.com"
 COMPOSE_DRIVER="factory-jobs-$RUN_ID-compose-driver"
 # The compose phase pins its own project name, so the volumes and network its `run` creates can be
 # torn down by name without touching the stack services the script itself started (postgres).
@@ -1054,7 +1055,7 @@ echo 'building the stub runner images'
 # scripts/stub-agent.sh, beside ctl-agent.cjs, over the node-owned mailbox mount points: the task
 # supervisor's agent contract (driver/test/lane-stubs.test.ts), which the real entrypoints honor.
 cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \
-    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"
+    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"
 printf 'FROM %s\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","-c","echo $FACTORY_ENV_PROBE; echo $SECRET_PROBE; echo ${CLAUDE_CODE_CONFIG_CONTENT:-none}; skip=; line=; for a; do if [ -n \\"$skip\\" ]; then skip=; elif [ \\"$a\\" = --append-system-prompt ]; then skip=1; else line=\\"$line $a\\"; fi; done; echo \\"${line# }\\"; for last; do :; done; echo \\"$last\\"","sh"]\n' "$IMAGE_BASE" >"$work/Dockerfile.ok"
 printf 'FROM %s\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","-c","echo boom >&2; exit 3"]\n' "$IMAGE_BASE" >"$work/Dockerfile.fail"
 # Issue #814: an agent whose one tool signals everything its uid may, through the CLI's shell.
@@ -1073,7 +1074,7 @@ docker build -q -t "$IMAGE_BASE" -f "$work/stub-runner.Dockerfile" "$work" >/dev
 # Every board boots the OFFLINE entry (server/dist/offline.js) — the same server built with the
 # code-only no-fetch arm, which is what lets them run with no App credential at all and against a
 # disposable database name. It drives the whole lease protocol with no credential anywhere. It reads
-# each repo's .bellows.yaml at claim time from the smoke origin, over git, at $PLAN_BASE
+# each repo's .bellows.yaml at claim time from the smoke origin, over HTTP, at $PLAN_BASE
 # (REPO_CLONE_BASE; server/src/workspace/local-origin-plan.ts).
 
 start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until it is migrated
@@ -1101,7 +1102,14 @@ start_open_board() { # boots the AUTH_MODE=none board on $BASE and waits until i
 
 start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the board and waits until it is ready
     # The platform credentials are unset first: a real key in the invoking shell must never become the lane gateway's.
+    # The lanes hold no GitHub App: a generated key and the origin's stand-in mint take its place (docs/gateway-github.md).
+    openssl genrsa -out "$work/lane-app-key.pem" 2048 >/dev/null 2>&1 || {
+        echo 'test-jobs: could not generate the stand-in GitHub App key'
+        exit 1
+    }
     env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN "${SECRET_STORE_ENV[@]}" DATABASE_URL="$DATABASE_URL" PORT="$GATEWAY_PORT" HOST="$LANE_HOST" \
+        GITHUB_APP_ID=4242 GITHUB_APP_PRIVATE_KEY_FILE="$work/lane-app-key.pem" \
+        GITHUB_API_URL="http://127.0.0.1:$ORIGIN_PORT" GATEWAY_GIT_BASE_URL="http://127.0.0.1:$ORIGIN_PORT" \
         ${GATEWAY_EXTRA_ENV[@]+"${GATEWAY_EXTRA_ENV[@]}"} \
         node server/dist/gateway/index.js >>"$work/gateway.log" 2>&1 &
     gateway_pid=$!
@@ -1122,9 +1130,9 @@ start_gateway() { # boots the credential gateway on $GATEWAY_PORT beside the boa
 }
 
 # The origin: the bare repository `<owner>/<name>.git` on the origin volume, one commit on main, and
-# a git daemon on the runners' network that serves it and takes pushes (a publish pushes back to it).
-# The daemon is also published to loopback: the offline board runs on the host and reads each plan
-# from it. Uid 1000 owns the repository, as the user every runner and gate container writes as.
+# the lane origin on the runners' network that serves it over smart HTTP and takes pushes (a publish pushes back
+# to it through the gateway). The origin is also published to loopback: the offline board runs on the host, reads
+# each plan from it, and the host gateway forwards to it. Uid 1000 owns the repository, as the user every runner and gate container writes as.
 docker volume create "$ORIGIN_VOLUME" >/dev/null &&
     docker network create "$NETWORK" >/dev/null &&
     docker run --rm -u 0 -v "$ORIGIN_VOLUME:/origins" "$IMAGE_BASE" sh -c \
@@ -1135,15 +1143,14 @@ docker volume create "$ORIGIN_VOLUME" >/dev/null &&
         git init -q -b main /tmp/seed
         git -C /tmp/seed -c user.name=test-jobs -c user.email=test-jobs@localhost commit -q --allow-empty -m init
         git -C /tmp/seed push -q "/origins/$1.git" main' sh "$SMOKE_REPO" &&
-    docker run -d --name "$ORIGIN_NAME" --network "$NETWORK" -p "127.0.0.1:$ORIGIN_PORT:9418" -v "$ORIGIN_VOLUME:/origins" "$IMAGE_BASE" \
-        git daemon --reuseaddr --base-path=/origins --export-all --enable=receive-pack \
-        --listen=0.0.0.0 --port=9418 /origins >/dev/null || {
+    docker run -d --name "$ORIGIN_NAME" --network "$NETWORK" -p "127.0.0.1:$ORIGIN_PORT:8080" -v "$ORIGIN_VOLUME:/origins" "$IMAGE_BASE" \
+        node /usr/local/bin/lane-git-origin.mjs --root /origins --port 8080 >/dev/null || {
     echo 'test-jobs: could not serve the smoke origin'
     exit 1
 }
-PLAN_BASE="git://127.0.0.1:$(docker port "$ORIGIN_NAME" 9418/tcp | sed -n '1s/.*://p')"
+PLAN_BASE="http://127.0.0.1:$(docker port "$ORIGIN_NAME" 8080/tcp | sed -n '1s/.*://p')"
 case "$PLAN_BASE" in
-git://127.0.0.1:[0-9]*) ;;
+http://127.0.0.1:[0-9]*) ;;
 *)
     echo "test-jobs: the smoke origin published no loopback port: $PLAN_BASE"
     exit 1
@@ -1183,6 +1190,14 @@ default/????????-????-????-????-????????????) ;;
     exit 1
     ;;
 esac
+give_org_installation() { # the gateway reads the installation per request, so the id may follow the board's boot
+    compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_STOP=1 -c \
+        "update organization set installation_id = 4242 where id = '$member_org'" >/dev/null 2>&1 || {
+        echo 'test-jobs: could not give the stand-in organization an installation id'
+        exit 1
+    }
+}
+give_org_installation
 member_seeded="$(compose exec -T postgres psql -U factory -d "$DB" -q -v ON_ERROR_STOP=1 -c \
     "insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
      values ('$member_org', 'claude-code', 'test-jobs-fixture', '$SMOKE_REPO', 'main', now(), now())

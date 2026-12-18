@@ -20,6 +20,7 @@ import {
     worktreeBranch,
     checkoutDir,
 } from '../publish/publish.js';
+import { reviewGateway } from './review-gateway.js';
 import { reviewerPlan } from './runner-plan.js';
 import { OPENCODE_EXPORT_LIMIT, type RunSession } from '../runner.js';
 import {
@@ -130,11 +131,13 @@ export function reviewStepEnv(
     const worktree = reviewWorktreeDir(review);
     if (!clone || !worktree) return null;
     const plan = reviewerPlan(host.config, review, session);
+    const claimEnv = runnerClaimEnv(review);
     return {
         argv: plan.argv,
         env: {
             ...Object.fromEntries(plan.env),
-            ...runnerClaimEnv(review),
+            ...claimEnv,
+            ...reviewGateway(host.config, review, claimEnv).env,
             // The review row's OWN board identity (never the caller's): the branch reporter and the
             // usage attribution key on it, as for any run.
             FACTORY_STATS_URL: host.config.statsUrl,
@@ -293,6 +296,8 @@ export async function runReviewSteps(host: StepHost, toRun: ReviewRun, signal?: 
     const run = reviewStepEnv(host, review, session);
     const worktree = reviewWorktreeDir(review);
     if (!restoreEnv || !run || !worktree) return failed('the review has no repository to restore a worktree of');
+    const { refusal } = reviewGateway(host.config, review, runnerClaimEnv(review));
+    if (refusal !== null) return failed(refusal);
 
     // The reviewer's home on the volume, group-writable so the supervisor's uid can read and remove
     // what the review leaves. A no-op when the directory already exists (the kubelet's mount made it).
