@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isBranchName, READ_NOT_FOUND } from '@factory-ai/core/batch';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -17,12 +18,18 @@ const CURSOR_LIMIT = 512;
 export const REPO_PAGE_SIZE = 100;
 const REPO_QUERY_LIMIT = 200;
 
+/** `q` is a short digest of the trimmed query, so the cursor stays small however long the query is. */
 interface RepoCursor {
     q: string;
     o: number;
 }
 
-const encodeRepoCursor = (cursor: RepoCursor): string => Buffer.from(JSON.stringify(cursor)).toString('base64url');
+const DIGEST_HEX_LENGTH = 16;
+const queryDigest = (query: string): string =>
+    createHash('sha256').update(query).digest('hex').slice(0, DIGEST_HEX_LENGTH);
+
+const encodeRepoCursor = (query: string, offset: number): string =>
+    Buffer.from(JSON.stringify({ q: queryDigest(query), o: offset } satisfies RepoCursor)).toString('base64url');
 
 /** The offset a cursor this board issued for `query` carries; null for anything else. */
 function decodeRepoCursor(raw: string, query: string): number | null {
@@ -30,7 +37,8 @@ function decodeRepoCursor(raw: string, query: string): number | null {
     try {
         const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<RepoCursor> | null;
         const offset = parsed?.o;
-        if (parsed?.q !== query || typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) return null;
+        if (parsed?.q !== queryDigest(query) || typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0)
+            return null;
         return offset;
     } catch {
         return null;
@@ -184,7 +192,7 @@ export const repoRoutes =
                     defaultBranch: repo.defaultBranch,
                     pushedAt: repo.pushedAt,
                 })),
-                cursor: end < matched.length ? encodeRepoCursor({ q: query, o: end }) : null,
+                cursor: end < matched.length ? encodeRepoCursor(query, end) : null,
                 total: list.length,
                 matched: matched.length,
                 installation,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildStatsApp } from './harness-settings.js';
 import type { GitHubAppClient, InstallationListing } from '../src/github/app-client.js';
@@ -32,7 +33,8 @@ const many = (n: number) =>
         })),
     });
 const names = (body: { repos: { owner: string; name: string }[] }) => body.repos.map((r) => `${r.owner}/${r.name}`);
-const cursorOf = (q: string, o: number) => Buffer.from(JSON.stringify({ q, o })).toString('base64url');
+const digestOf = (q: string) => createHash('sha256').update(q).digest('hex').slice(0, 16);
+const cursorOf = (q: string, o: number) => Buffer.from(JSON.stringify({ q: digestOf(q), o })).toString('base64url');
 
 /** An App client with no fetch behind it, so the suite stays offline. */
 function stubAppClient(behaviour: () => Promise<InstallationListing>): GitHubAppClient {
@@ -114,6 +116,34 @@ describe('GET /api/repos', () => {
         expect(names(body)).toEqual(['acme/web']);
         expect(body.matched).toBe(1);
         expect(body.total).toBe(2);
+    });
+
+    it('round-trips the cursor of a 200-character non-ASCII query to the next page', async () => {
+        const q = 'К'.repeat(200);
+        const { app } = await boot(
+            stubAppClient(async () =>
+                listing({
+                    repos: Array.from({ length: 150 }, (_, i) => ({
+                        owner: 'acme',
+                        name: `${q}${i}`,
+                        private: false,
+                        defaultBranch: 'main',
+                        pushedAt: null,
+                    })),
+                })
+            )
+        );
+        const first = (await app.inject({ method: 'GET', url: `/api/repos?q=${encodeURIComponent(q)}` })).json();
+        expect(first.repos).toHaveLength(100);
+        expect(first.cursor.length).toBeLessThanOrEqual(512);
+
+        const next = await app.inject({
+            method: 'GET',
+            url: `/api/repos?q=${encodeURIComponent(q)}&cursor=${encodeURIComponent(first.cursor)}`,
+        });
+        expect(next.statusCode).toBe(HTTP_OK);
+        expect(next.json().repos).toHaveLength(50);
+        expect(next.json().cursor).toBeNull();
     });
 
     it('refuses a q over 200 characters with 400 BAD_REPO_QUERY', async () => {
