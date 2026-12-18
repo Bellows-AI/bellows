@@ -505,10 +505,10 @@ describe.skipIf(!enabled)('replays', () => {
         await expect(
             cloud.createReplay({ source: source.id, requesterId: BOB.id, overrides: {} }, readersAnswering(null, null))
         ).rejects.toBeInstanceOf(OrgInactiveError);
-        const [{ n }] = await sql<{ n: number }[]>`
+        const [row] = await sql<{ n: number }[]>`
             select count(*)::int as n from job where org_id = ${SUSPENDED} and is_replay
         `;
-        expect(n).toBe(0);
+        expect(row!.n).toBe(0);
     });
 
     it('answers missing for an unknown source', async () => {
@@ -556,10 +556,11 @@ describe.skipIf(!enabled)('replays', () => {
 
     it('refuses a batch task root as the source', async () => {
         const source = await sourceRoot();
-        const [{ id: batchId }] = await sql<{ id: string }[]>`
+        const [batch] = await sql<{ id: string }[]>`
             insert into batch (org_id, plan_version, title, policy, concurrency)
             values (${REPLAY_ORG}, 1, 'b', 'human', 1) returning id
         `;
+        const batchId = batch!.id;
         await sql`
             insert into batch_stage (org_id, batch_id, key, position, policy)
             values (${REPLAY_ORG}, ${batchId}, 's', 0, 'human')

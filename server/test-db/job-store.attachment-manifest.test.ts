@@ -295,7 +295,7 @@ describe.runIf(enabled)('the review claim attachment manifest', () => {
 
 describe.runIf(enabled)('replay claim', () => {
     /** A claimed, finished root named 'work' that carried `files`, with its start recorded. */
-    const finishedSource = async (files: { id: string }[], baseBranch?: string) => {
+    const finishedSource = async (files: { id: string }[], baseBranch: string | null = null) => {
         const source = unwrap(
             await store.create('work', ALICE.id, {
                 repo: 'acme/web',
