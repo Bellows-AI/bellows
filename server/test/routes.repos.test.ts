@@ -21,6 +21,19 @@ function listing(overrides: Partial<InstallationListing> = {}): InstallationList
     };
 }
 
+const many = (n: number) =>
+    listing({
+        repos: Array.from({ length: n }, (_, i) => ({
+            owner: 'acme',
+            name: `r${String(i).padStart(3, '0')}`,
+            private: false,
+            defaultBranch: 'main',
+            pushedAt: null,
+        })),
+    });
+const names = (body: { repos: { owner: string; name: string }[] }) => body.repos.map((r) => `${r.owner}/${r.name}`);
+const cursorOf = (q: string, o: number) => Buffer.from(JSON.stringify({ q, o })).toString('base64url');
+
 /** An App client with no fetch behind it, so the suite stays offline. */
 function stubAppClient(behaviour: () => Promise<InstallationListing>): GitHubAppClient {
     return listingClient(behaviour);
@@ -48,6 +61,82 @@ describe('GET /api/repos', () => {
         ]);
         expect(body.installation).toEqual({ id: '4242', account: 'acme', repositorySelection: 'selected' });
         expect(body.meta.error).toBeNull();
+    });
+
+    it('pages the tracked list by 100 with a cursor and the totals', async () => {
+        const { app } = await boot(stubAppClient(async () => many(250)));
+        const page1 = (await app.inject({ method: 'GET', url: '/api/repos' })).json();
+        const page2 = (
+            await app.inject({ method: 'GET', url: `/api/repos?cursor=${encodeURIComponent(page1.cursor)}` })
+        ).json();
+        const page3 = (
+            await app.inject({ method: 'GET', url: `/api/repos?cursor=${encodeURIComponent(page2.cursor)}` })
+        ).json();
+
+        expect([page1.repos.length, page2.repos.length, page3.repos.length]).toEqual([100, 100, 50]);
+        expect(names(page1)[0]).toBe('acme/r000');
+        expect(names(page3)[0]).toBe('acme/r200');
+        for (const page of [page1, page2, page3]) {
+            expect(page.total).toBe(250);
+            expect(page.matched).toBe(250);
+        }
+        expect(page3.cursor).toBeNull();
+    });
+
+    it('orders by last push, newest first, never-pushed last', async () => {
+        const repo = (name: string, pushedAt: string | null) => ({
+            owner: 'acme',
+            name,
+            private: false,
+            defaultBranch: 'main',
+            pushedAt,
+        });
+        const { app } = await boot(
+            stubAppClient(async () =>
+                listing({
+                    repos: [
+                        repo('old', '2026-01-01T00:00:00.000Z'),
+                        repo('never', null),
+                        repo('new', '2026-03-01T00:00:00.000Z'),
+                    ],
+                })
+            )
+        );
+        const body = (await app.inject({ method: 'GET', url: '/api/repos' })).json();
+
+        expect(names(body)).toEqual(['acme/new', 'acme/old', 'acme/never']);
+    });
+
+    it('searches owner/name case-insensitively anywhere in the name', async () => {
+        const { app } = await boot(stubAppClient(async () => listing()));
+        const body = (await app.inject({ method: 'GET', url: '/api/repos?q=%20EB%20' })).json();
+
+        expect(names(body)).toEqual(['acme/web']);
+        expect(body.matched).toBe(1);
+        expect(body.total).toBe(2);
+    });
+
+    it('refuses a q over 200 characters with 400 BAD_REPO_QUERY', async () => {
+        const { app } = await boot(stubAppClient(async () => listing()));
+        const response = await app.inject({ method: 'GET', url: `/api/repos?q=${'a'.repeat(201)}` });
+
+        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(response.json().code).toBe('BAD_REPO_QUERY');
+    });
+
+    it('refuses a cursor it did not issue for this query with 400 BAD_REPO_CURSOR', async () => {
+        const { app } = await boot(stubAppClient(async () => many(250)));
+        const { cursor } = (await app.inject({ method: 'GET', url: '/api/repos?q=r' })).json();
+
+        for (const url of [
+            '/api/repos?cursor=garbage',
+            `/api/repos?q=web&cursor=${encodeURIComponent(cursor)}`,
+            `/api/repos?cursor=${cursorOf('', -1)}`,
+        ]) {
+            const response = await app.inject({ method: 'GET', url });
+            expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
+            expect(response.json().code).toBe('BAD_REPO_CURSOR');
+        }
     });
 
     it('answers 200 with an empty list when no App client was built', async () => {

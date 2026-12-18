@@ -3,7 +3,7 @@ import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { orgOf } from '../auth/plugin.js';
 import type { AppConfig } from '../config.js';
-import { BranchCursorError } from '../github/app-client.js';
+import { BranchCursorError, type InstallationRepo } from '../github/app-client.js';
 import { GitHubReadError } from '../github/pr-read.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad, checkReposVisible } from './helpers.js';
@@ -12,6 +12,40 @@ const HTTP_OK = 200;
 const HTTP_UNAVAILABLE = 503;
 const BRANCH_QUERY_LIMIT = 255;
 const CURSOR_LIMIT = 512;
+
+/** Rows per `/api/repos` page. */
+export const REPO_PAGE_SIZE = 100;
+const REPO_QUERY_LIMIT = 200;
+
+interface RepoCursor {
+    q: string;
+    o: number;
+}
+
+const encodeRepoCursor = (cursor: RepoCursor): string => Buffer.from(JSON.stringify(cursor)).toString('base64url');
+
+/** The offset a cursor this board issued for `query` carries; null for anything else. */
+function decodeRepoCursor(raw: string, query: string): number | null {
+    if (raw.length > CURSOR_LIMIT) return null;
+    try {
+        const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<RepoCursor> | null;
+        const offset = parsed?.o;
+        if (parsed?.q !== query || typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) return null;
+        return offset;
+    } catch {
+        return null;
+    }
+}
+
+/** Most recently pushed first, never-pushed last, then by name: where somebody's own repositories are. */
+function byRecency(a: InstallationRepo, b: InstallationRepo): number {
+    if (a.pushedAt !== b.pushedAt) {
+        if (a.pushedAt === null) return 1;
+        if (b.pushedAt === null) return -1;
+        return b.pushedAt.localeCompare(a.pushedAt);
+    }
+    return `${a.owner}/${a.name}`.localeCompare(`${b.owner}/${b.name}`);
+}
 
 export interface RepoRouteDeps {
     /** The per-org runtimes; the repo list a request touches is the caller's org's. */
@@ -94,11 +128,21 @@ function registerBranchRoute(app: FastifyInstance, orgs: OrgRegistry) {
  * *measured over*, while this is what a member could *choose to check out*. They come from the same
  * installation and could still diverge tomorrow, and conflating them would make the picker's
  * contents depend on a stats fetch having succeeded.
+ *
+ * One page of REPO_PAGE_SIZE, searched and ordered over the cached list; total counts the whole tracked list.
  */
 export const repoRoutes =
     ({ config: _config, orgs }: RepoRouteDeps): FastifyPluginAsync =>
     async (app) => {
-        app.get('/api/repos', async (request, reply) => {
+        app.get<{ Querystring: { q?: string; cursor?: string } }>('/api/repos', async (request, reply) => {
+            const query = (request.query.q ?? '').trim();
+            if (query.length > REPO_QUERY_LIMIT) {
+                return bad(reply, ERROR_CODES.BAD_REPO_QUERY, `q must be at most ${REPO_QUERY_LIMIT} characters`);
+            }
+            const offset = request.query.cursor === undefined ? 0 : decodeRepoCursor(request.query.cursor, query);
+            if (offset === null) {
+                return bad(reply, ERROR_CODES.BAD_REPO_CURSOR, 'cursor is not one this board issued for this query');
+            }
             const orgId = orgOf(request);
             const rt = await orgs.for(orgId);
             // Principal-carried org ids are FK-guaranteed, so null is a failed build, not a typo.
@@ -107,18 +151,27 @@ export const repoRoutes =
             const repos = rt.repos;
 
             const { repos: list, installation, error } = await repos.detail();
+            const needle = query.toLowerCase();
+            const matched = (
+                needle === '' ? [...list] : list.filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(needle))
+            ).sort(byRecency);
+            const end = offset + REPO_PAGE_SIZE;
+            const page = matched.slice(offset, end);
 
             // 200 with a named error and the last good list, never 503. Same rule /api/stats
             // follows: a failed refresh must keep the last good answer on screen and explain
             // itself, because an empty picker and an unreachable GitHub look identical otherwise.
             return reply.code(HTTP_OK).send({
-                repos: list.map((repo) => ({
+                repos: page.map((repo) => ({
                     owner: repo.owner,
                     name: repo.name,
                     private: repo.private,
                     defaultBranch: repo.defaultBranch,
                     pushedAt: repo.pushedAt,
                 })),
+                cursor: end < matched.length ? encodeRepoCursor({ q: query, o: end }) : null,
+                total: list.length,
+                matched: matched.length,
                 installation,
                 meta: {
                     fetchedAt: repos.fetchedAt() === null ? null : new Date(repos.fetchedAt()!).toISOString(),
