@@ -548,6 +548,12 @@ expect_field() { # expect_field <name> <json> <key> <want>
     if [ "$got" = "$4" ]; then ok "$1"; else bad "$1" "$3 wanted '$4', got '$got'"; fi
 }
 
+expect_json_field() { # expect_json_field <name> <json> <key> <want as JSON>: the field's JSON form, so an array or object is compared whole
+    local got
+    got="$(node -e 'try { process.stdout.write(JSON.stringify(JSON.parse(process.argv[1])[process.argv[2]])); } catch {}' "$2" "$3")"
+    if [ "$got" = "$4" ]; then ok "$1"; else bad "$1" "$3 wanted '$4', got '${got:-unread}'"; fi
+}
+
 create_job() { # create_job <command> [executor] [scope] -> id, recorded in $work/created-jobs for teardown
     local id payload
     # One node call builds the whole body. Two `$(node -e '…')` spliced into an escaped JSON string

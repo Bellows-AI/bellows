@@ -45,4 +45,21 @@ describe('the claude gateway phase', () => {
         expect(restore).toBeGreaterThan(-1);
         expect(restore).toBeLessThan(phase.indexOf('create_job'));
     });
+
+    it('compares authSeen as JSON, so a gateway token beside the stored key fails the check', () => {
+        expect(phase).toContain("expect_json_field 'claude: the upstream saw the stored key and no gateway token'");
+        expect(phase).toContain('authSeen \'["fake-key"]\'');
+    });
+});
+
+describe('the jobs lane scripts', () => {
+    it('never hand expect_field a JSON array or object literal: field renders those as plain text', () => {
+        expect(readLaneScript('scripts/test-jobs.sh')).not.toMatch(/\bexpect_field\b[^\n]*\s['"][[{]/);
+    });
+
+    it('defines expect_json_field over the JSON form of the field', () => {
+        const lane = readLaneScript('scripts/test-jobs.sh');
+        const def = lane.slice(lane.indexOf('expect_json_field() {'));
+        expect(def.slice(0, def.indexOf('\n}\n'))).toContain('JSON.stringify');
+    });
 });
