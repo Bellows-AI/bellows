@@ -344,6 +344,10 @@ const MODEL_ENDPOINT_NAMES: readonly string[] = [
 export const isModelEnvName = (name: string): boolean =>
     MODEL_CREDENTIAL_NAMES.includes(name) || MODEL_ENDPOINT_NAMES.includes(name);
 
+/** The refusal for a model credential or endpoint name in an env write: the server's wording, shared with the web editors. */
+export const modelEnvNameMessage = (name: string): string =>
+    `"${name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 

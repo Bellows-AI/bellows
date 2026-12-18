@@ -156,6 +156,7 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
     const rowsState = useEnvRows(vars, saveState.clearConfirmation);
     const textMode = useEnvTextMode({
         rows: rowsState.rows,
+        baseline: rowsState.baseline,
         setRows: rowsState.setRows,
         nextId: rowsState.nextId,
         clearConfirmation: saveState.clearConfirmation,
@@ -165,7 +166,7 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
     const [filter, setFilter] = useState('');
 
     const { rows, baseline, editing, reset } = rowsState;
-    const errors = useMemo(() => rowFieldErrors(rows), [rows]);
+    const errors = useMemo(() => rowFieldErrors(rows, baseline), [rows, baseline]);
     const scopeMsg = useMemo(() => scopeError(rows), [rows]);
     const rawMode = textMode.mode === 'env';
     const textBroken = rawMode && textMode.errors.length > 0;

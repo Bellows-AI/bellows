@@ -11,6 +11,7 @@ import {
     isCredentialRedirectMessage,
     isModelEnvName,
     isReservedEnvName,
+    modelEnvNameMessage,
     MAX_ENV_VARS_PER_SCOPE,
     redirectsPlatformCredential,
     STORED_CREDENTIAL_PREFIX,
@@ -88,7 +89,7 @@ function modelNameRefusal(
     if (!isModelEnvName(item.name)) return null;
     const row = stored.get(item.name);
     if (row && row.isSecret === item.isSecret && row.value === item.value) return null;
-    return `"${item.name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
+    return modelEnvNameMessage(item.name);
 }
 
 /** One entry's structural checks — split out of `parseVars` so each stays under the complexity cap. */
