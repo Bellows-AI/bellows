@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * The gateway claim as published (docs/gateway.md): the sentence, what it covers, the one exception
+ * (environment secrets) and the egress limit, in the site and in docs/. The editor note is pinned here too.
+ */
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const read = (file: string): string => readFileSync(`${repo}${file}`, 'utf8');
+const section = (text: string, from: string, to: string): string =>
+    text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from) + from.length));
+
+const CLAIM = 'Secrets are injected at the Gateway boundary. Agents get access, never keys.';
+const ENV_LIMIT =
+    'A secret saved in an environment scope is delivered to the task, and its code and the agent can read it.';
+const EDITOR_NOTE = "A secret's value reaches the task's code, and the agent can read it.";
+/** Wording of the token broker, the helper names and the limits the gateway retired. */
+const RETIRED = [
+    /credential-broker\.cjs/,
+    /github-credential\.cjs/,
+    /GitHub access and the credential broker/,
+    /memory-only GitHub token/,
+    /short-lived GitHub token for one repository, fetched on demand/,
+    /its GitHub token lives until GitHub's own expiry/,
+    /gets no `gh` shim/,
+    /rides its step request/,
+    /mints a short-lived installation token/,
+    /credential broker/,
+];
+const retiredIn = (text: string): string[] => RETIRED.filter((pattern) => pattern.test(text)).map(String);
+
+describe('the gateway claim on the site', () => {
+    const security = read('site/self-host/security.mdx');
+    const guide = read('site/guides/env-and-secrets.mdx');
+    const gateway = section(security, '## The gateway boundary', '## Secrets handling');
+
+    it('carries the claim sentence in the security page gateway section', () => {
+        expect(security).toContain('## The gateway boundary');
+        expect(gateway).toContain(CLAIM);
+    });
+
+    it('names what the claim covers and the env-secret limit in the site', () => {
+        for (const name of ['model providers', 'GitHub', 'Jira', 'Linear']) expect(gateway, name).toContain(name);
+        expect(gateway).toContain(ENV_LIMIT);
+        expect(security.slice(security.indexOf('## Known limits'))).toContain(ENV_LIMIT);
+        expect(guide).toContain(ENV_LIMIT);
+    });
+
+    it('keeps the stated egress limit on the security page', () => {
+        expect(security).toContain("call the gateway's upstream hosts directly");
+    });
+
+    it('pins the env editor note', () => {
+        const note = /export const ENV_SECRETS_NOTE = "([^"]+)";/.exec(read('web/src/panels/EnvVarsSection.tsx'));
+        expect(note?.[1]).toBe(EDITOR_NOTE);
+    });
+
+    it('keeps retired credential wording out of the site', () => {
+        expect({ security: retiredIn(security), guide: retiredIn(guide) }).toEqual({ security: [], guide: [] });
+    });
+});
