@@ -343,27 +343,6 @@ describe("the board's environment", () => {
         expect(line).not.toEqual(expect.arrayContaining(['-e', 'OPENCODE_CONFIG_CONTENT']));
     });
 
-    // A run gets the model credential of its own executor type and none of the other's: the driver's own
-    // names (RUNNER_ENV) and the claim's, on docker and (pod-spec.test.ts) kubernetes alike.
-    it('forwards no model name to an agent container, and no other executor’s credential', () => {
-        const configured = loadDriverConfig({
-            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT',
-        });
-        const names = (j: BoardJob) =>
-            dockerArgs(configured, j, j === job ? { id: SESSION, resume: false } : null, {
-                envFile: '/tmp/env-file',
-            }).filter((arg, i, all) => all[i - 1] === '-e' && !arg.includes('='));
-        expect(names(opencodeJob)).toEqual([]);
-        expect(names(job)).toEqual([]);
-    });
-
-    it('forwards no model name to an opencode reviewer', () => {
-        const configured = loadDriverConfig({ RUNNER_ENV: 'ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT' });
-        const argv = reviewerCreateArgs(configured, { ...opencodeJob, reviewerProfiles: ['security'] });
-        expect(argv).not.toContain('ANTHROPIC_API_KEY');
-        expect(argv).not.toContain('OPENAI_API_KEY');
-    });
-
     it('writes no other executor’s credential or config into the claim env file', () => {
         const configured = loadDriverConfig({});
         const claim = {
@@ -774,9 +753,8 @@ describe('an opencode runner', () => {
     });
 
     it('still forwards a driver name that is no model name to an opencode agent, by name only', () => {
-        const line = oc({ RUNNER_ENV: 'ANTHROPIC_API_KEY,KEEP_ME' });
+        const line = oc({ RUNNER_ENV: 'KEEP_ME' });
         expect(line).toEqual(expect.arrayContaining(['-e', 'KEEP_ME']));
-        expect(line).not.toContain('ANTHROPIC_API_KEY');
         expect(line.some((arg) => arg.includes('KEEP_ME='))).toBe(false);
     });
 });

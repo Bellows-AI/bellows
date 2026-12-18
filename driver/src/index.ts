@@ -49,14 +49,6 @@ if (config.heartbeatFile) {
     setInterval(beat, HEARTBEAT_INTERVAL_MS).unref();
 }
 
-const missing = config.passEnv.filter((name) => !process.env[name]);
-if (missing.length === config.passEnv.length) {
-    // Not fatal: an image with a login baked into a mounted volume needs none of these. Worth
-    // saying out loud, because the alternative first symptom is every job failing at the CLI's
-    // login prompt with an exit code and no explanation.
-    log.driver.warn(`none of ${config.passEnv.join(', ')} are set; runners will have no credential`);
-}
-
 // The instruments every call below reports into; shipped over OTLP when an endpoint is configured.
 const metrics = createDriverMetrics({ boardUrl: config.boardUrl });
 const board = createBoard({

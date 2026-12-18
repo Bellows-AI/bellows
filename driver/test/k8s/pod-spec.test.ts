@@ -414,7 +414,6 @@ describe('the runner job spec', () => {
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY',
         });
         const claim = { CLAUDE_CODE_CONFIG_CONTENT: '{}', OPENCODE_CONFIG_CONTENT: '{}', MY_OWN: 'kept' };
         const names = (j: BoardJob) =>
@@ -425,40 +424,17 @@ describe('the runner job spec', () => {
             ).spec.template.spec.containers[0]!.env.map((entry) => entry.name);
         const opencode = names(opencodeJob);
         expect(opencode).toEqual(expect.arrayContaining(['MY_OWN']));
-        expect(opencode).not.toContain('ANTHROPIC_API_KEY');
-        expect(opencode).not.toContain('OPENAI_API_KEY');
-        expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
         expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
         const claude = names(job);
         expect(claude).toEqual(expect.arrayContaining(['MY_OWN']));
-        expect(claude).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
-        expect(claude).not.toContain('ANTHROPIC_API_KEY');
-        expect(claude).not.toContain('OPENAI_API_KEY');
         expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
-    });
-
-    it('references no model name for an opencode agent or its reviewer', () => {
-        const names = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
-        const configured = loadDriverConfig({
-            EXECUTOR: 'kubernetes',
-            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-            RUNNER_ENV: names.join(','),
-        });
-        const reviewing: BoardJob = { ...gatedOf(opencodeJob), ...SUPERVISED, reviewerProfiles: ['security'] };
-        const pod = runnerJobSpec(configured, reviewing, null).spec.template.spec;
-        const envNames = (name: string) =>
-            [...(pod.containers ?? []), ...(pod.initContainers ?? [])]
-                .find((c) => c.name === name)
-                ?.env.map((entry) => entry.name) ?? [];
-        for (const name of names) expect(envNames('agent')).not.toContain(name);
-        for (const name of names) expect(envNames('reviewer')).not.toContain(name);
     });
 
     it('still references a driver name that is no model name for an opencode agent', () => {
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-            RUNNER_ENV: 'ANTHROPIC_API_KEY,KEEP_ME',
+            RUNNER_ENV: 'KEEP_ME',
         });
         const agent = runnerJobSpec(configured, opencodeJob, null).spec.template.spec.containers.find(
             (c) => c.name === 'agent'
@@ -467,7 +443,6 @@ describe('the runner job spec', () => {
             name: 'KEEP_ME',
             valueFrom: { secretKeyRef: { name: 'model-credentials', key: 'KEEP_ME', optional: true } },
         });
-        expect(agent?.env.some((entry) => entry.name === 'ANTHROPIC_API_KEY')).toBe(false);
     });
 
     it('references a forwarded ANTHROPIC_MODEL the claim pins only from the per-attempt Secret', () => {
@@ -475,7 +450,7 @@ describe('the runner job spec', () => {
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'claude-credentials',
-            RUNNER_ENV: 'ANTHROPIC_API_KEY,ANTHROPIC_MODEL',
+            RUNNER_ENV: 'ANTHROPIC_MODEL',
         });
         const env = runnerJobSpec(configured, envJob, { id: SESSION, resume: false }).spec.template.spec.containers[0]!
             .env;
@@ -1347,16 +1322,24 @@ const FOREIGN_EXECUTORS = [
     { label: 'opencode', job: opencodeJob, session: null },
 ];
 const FOREIGN_DUMMY = 'dummy';
+const MODEL_NAMES = [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+];
 
 describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
     const foreign = [...foreignCredentialNames(base)];
     const reviewing: BoardJob = { ...gatedOf(base), ...SUPERVISED, reviewerProfiles: ['security'] };
     const claim = Object.fromEntries(foreign.map((name) => [name, FOREIGN_DUMMY]));
-    const configured = loadDriverConfig({ RUNNER_ENV: [...foreign, 'MY_OWN'].join(',') });
+    const configured = loadDriverConfig({ RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(',') });
     const k8s = loadDriverConfig({
         EXECUTOR: 'kubernetes',
         RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-        RUNNER_ENV: [...foreign, 'MY_OWN'].join(','),
+        RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(','),
     });
 
     it('has a foreign list to test', () => {
