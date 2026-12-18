@@ -315,7 +315,8 @@
         "docker/executor-common/ctl-agent.cjs",
         "docker/skills/factory-task-title/task-title.cjs",
         "driver/test/fixtures/repo-files.ts",
-        "scripts/*"
+        "scripts/*",
+        "scripts/lanes/"
     ],
     "driver/test/loop-containment.test.ts": [
         "driver/test/fixtures/suspend-outage.ts"
