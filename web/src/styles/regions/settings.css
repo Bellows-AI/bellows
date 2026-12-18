@@ -446,6 +446,14 @@
         min-width: 12ch;
     }
 
+    .repo-list-end {
+        color: var(--ink-muted);
+        font-size: var(--text-sm);
+        min-height: 1px;
+        padding: var(--space-2) 0;
+        text-align: center;
+    }
+
     /* Identity and branch each sit beside their glyph; a long name wraps instead of widening the row. */
     .repo-name,
     .repo-branch {

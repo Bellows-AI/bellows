@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { SettingsRepositoriesPage } from '../src/pages/SettingsRepositoriesPage.js';
-import { inSettings, inShell, renderPage, stubFetch } from './dom.js';
+import { inSettings, inShell, renderPage, stubFetch, stubIntersectionObserver } from './dom.js';
 import { boardHandler, installationRepo, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
@@ -64,5 +64,88 @@ describe('the repositories page', () => {
         await user.click(screen.getAllByRole('button', { name: 'Configure' })[1]!);
         // The edits live in the draft the settings area guards: switching must not lose them silently.
         expect(await screen.findByText('Discard unsaved changes?')).toBeTruthy();
+    });
+
+    it('lists the tracked repositories with their branch and a Configure action, and nothing to select', async () => {
+        stubFetch(
+            boardHandler(
+                settingsBoard({
+                    installationRepos: [
+                        { ...installationRepo('acme', 'web'), defaultBranch: 'main' },
+                        { ...installationRepo('acme', 'api'), defaultBranch: 'main' },
+                    ],
+                })
+            )
+        );
+        renderPageAt('/settings/repos');
+        await screen.findByText('acme/api');
+        const html = document.body.innerHTML;
+        expect(html).toContain('acme/web');
+        expect(html).toContain('>main<');
+        expect(html.match(/<button[^>]*>Configure<svg/g)?.length).toBe(2);
+        for (const gone of [
+            'type="checkbox"',
+            'Save selection',
+            'Selection limited to',
+            'Checkout status',
+            'Selection summary',
+            'ORG_WORKSPACE_ROOT',
+            'Not checked out',
+            'Enable ',
+        ]) {
+            expect(html, gone).not.toContain(gone);
+        }
+    });
+
+    it('names a failed read, rather than stating the list is empty', async () => {
+        stubFetch((call) =>
+            call.url.split('?')[0] === '/api/repos'
+                ? { status: 503, body: { error: 'Request failed' } }
+                : boardHandler(settingsBoard())(call)
+        );
+        renderPageAt('/settings/repos');
+        await screen.findByText(/^Could not reach GitHub: /);
+        expect(document.body.textContent).not.toContain('not installed on any repositories');
+    });
+
+    describe('over a board paged two rows at a time', () => {
+        const paged = () =>
+            stubFetch(
+                boardHandler(
+                    settingsBoard({
+                        repoPageSize: 2,
+                        installationRepos: [
+                            installationRepo('acme', 'web'),
+                            installationRepo('acme', 'api'),
+                            installationRepo('other', 'tool'),
+                        ],
+                    })
+                )
+            );
+        const rows = () => document.querySelectorAll('.repo-table tbody tr');
+
+        it('loads the next page when the end of the list scrolls into view', async () => {
+            const io = stubIntersectionObserver();
+            const calls = paged();
+            renderPageAt('/settings/repos');
+            await waitFor(() => expect(rows()).toHaveLength(2));
+            await screen.findByText('2 of 3 shown');
+            act(() => io.reachEnd());
+            await waitFor(() => expect(rows()).toHaveLength(3));
+            await screen.findByText('3 of 3 shown');
+            expect(calls.some((call) => call.url.includes('cursor=2'))).toBe(true);
+        });
+
+        it('searches on the server and counts the matches', async () => {
+            const user = userEvent.setup();
+            const calls = paged();
+            renderPageAt('/settings/repos');
+            await waitFor(() => expect(rows()).toHaveLength(2));
+            await user.type(screen.getByLabelText('Search repositories'), 'tool');
+            await waitFor(() => expect(rows()).toHaveLength(1));
+            expect(rows()[0]?.textContent).toContain('other/tool');
+            await screen.findByText('1 match · 1 shown');
+            expect(calls.some((call) => call.url === '/api/repos?q=tool')).toBe(true);
+        });
     });
 });
