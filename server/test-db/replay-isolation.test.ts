@@ -35,7 +35,16 @@ import { readersAnswering, recordStart, SHA_A, unwrap } from './replay-fixtures.
 import { createWorld } from './usage-world.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, mergeMethods, questionMethods, readMethods, replayMethods, titleMethods, workerMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        mergeMethods,
+        questionMethods,
+        readMethods,
+        replayMethods,
+        titleMethods,
+        workerMethods
+    );
 
 /**
  * Replays are invisible to what an organization measures, owes and is told (docs/commerce.md, docs/metrics.md,
@@ -230,7 +239,10 @@ describe.runIf(enabled)('replay isolation', () => {
                 readGlobalReconciliation(tx, new Date('2026-09-20T00:00:00Z'))
             );
         const before = await snapshot();
-        for (const [label, tokens, replay] of [['normal', 100, false], ['replay', 700, true]] as const) {
+        for (const [label, tokens, replay] of [
+            ['normal', 100, false],
+            ['replay', 700, true],
+        ] as const) {
             const session = w.marker(label);
             const root = await w.job({ org: ORG });
             await w.execution({
@@ -300,7 +312,10 @@ describe.runIf(enabled)('replay isolation', () => {
         const before = await tokensUsed(sql, ORG);
         const replaySession = randomUUID();
         const normalSession = randomUUID();
-        for (const [session, replay] of [[replaySession, true], [normalSession, false]] as const) {
+        for (const [session, replay] of [
+            [replaySession, true],
+            [normalSession, false],
+        ] as const) {
             const jobId = randomUUID();
             await execution(jobId, replay);
             await sql`
@@ -352,7 +367,10 @@ describe.runIf(enabled)('replay isolation', () => {
         await recordStart(sql, ORG, source, SHA_A);
         await report([tokenRow(randomUUID(), 5)]);
         await expect(created()).rejects.toBeInstanceOf(PlanLimitError);
-        const result = await store.createReplay({ source, requesterId: MEMBER.id, overrides: {} }, readersAnswering(null, null));
+        const result = await store.createReplay(
+            { source, requesterId: MEMBER.id, overrides: {} },
+            readersAnswering(null, null)
+        );
         expect(result).toMatchObject({ result: 'created' });
     });
 
@@ -371,13 +389,19 @@ describe.runIf(enabled)('replay isolation', () => {
         await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replay, 8);
         const result = await storeOf().closeMergedPr(BATCH_REPO, 8, randomUUID());
         expect(result.closedRoots).toBe(0);
-        const [row] = await sql<{ done_at: Date | null }[]>`select done_at from job where org_id = ${ORG} and id = ${replay}`;
+        const [row] = await sql<
+            { done_at: Date | null }[]
+        >`select done_at from job where org_id = ${ORG} and id = ${replay}`;
         expect(row!.done_at).toBeNull();
     });
 
     it('a batch task cannot own a replay root', async () => {
         const batches = createBatchStore({ sql, orgId: ORG, stop: async () => ({ result: 'ok' }) as never });
-        const batchId = await startBatch(batches, batchPlan('replay guard', [{ key: 's1', tasks: [prTask('t1')] }]), MEMBER.id);
+        const batchId = await startBatch(
+            batches,
+            batchPlan('replay guard', [{ key: 's1', tasks: [prTask('t1')] }]),
+            MEMBER.id
+        );
         const replay = await crafted({}, true);
         await expect(
             sql`update batch_task set root_job_id = ${replay} where org_id = ${ORG} and batch_id = ${batchId}`
@@ -395,7 +419,9 @@ describe.runIf(enabled)('replay isolation', () => {
         for (const root of [replay, normal]) {
             await sql.begin((tx) => applyMergeClosureIfMerged(tx, ctx, { repo: BATCH_REPO, prNumber: 9 }, root));
         }
-        const rows = await sql<{ root_job_id: string }[]>`select root_job_id from job_merge_close where org_id = ${ORG}`;
+        const rows = await sql<
+            { root_job_id: string }[]
+        >`select root_job_id from job_merge_close where org_id = ${ORG}`;
         expect(rows.map((r) => r.root_job_id)).toEqual([normal]);
     });
 

@@ -126,12 +126,11 @@ export async function overStorageAllowance(
     sql: Sql,
     orgId: string,
     defaults: PlanLimits,
-    size: number,
-    rootJobId: string
+    chunk: { size: number; rootJobId: string }
 ): Promise<boolean> {
     const { storageBytes } = await planLimits(sql, orgId, defaults);
-    if (storageBytes === undefined || (await isReplayRoot(sql, orgId, rootJobId))) return false;
-    return (await storageUsed(sql, orgId)) + size > storageBytes;
+    if (storageBytes === undefined || (await isReplayRoot(sql, orgId, chunk.rootJobId))) return false;
+    return (await storageUsed(sql, orgId)) + chunk.size > storageBytes;
 }
 
 /**
