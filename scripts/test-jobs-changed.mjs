@@ -139,7 +139,7 @@ export const RULES = [
     [/^driver\/src\/(services\/services|loop\/loop-services|services\/service-restart)\.ts$/, ['services', 'node-disruption'], 'service containers'],
     [/^driver\/src\/scripts\/service-generation-(bump|probe)\.sh$/, ['services'], 'service generation'],
     [/^driver\/src\/(reaper|transcript\/reaper-export|docker\/docker-reaper|docker\/docker-volume-export)\.ts$/, ['orphan-reaper', 'driver-kill', 'capacity'], 'container reaper'],
-    [/^driver\/src\/(review\/review|review\/review-[a-z-]+|runner-plan\/review-step|loop\/loop-review)\.ts$/, ['review'], 'reviewer'],
+    [/^driver\/src\/(review\/review|review\/review-[a-z-]+|runner-plan\/review-step|runner-plan\/review-gateway|loop\/loop-review)\.ts$/, ['review'], 'reviewer'],
     [/^driver\/src\/scripts\/(review-[a-z-]+\.(cjs|sh)|git-review-snapshot\.cjs)$/, ['review'], 'reviewer'],
     [/^driver\/src\/(connection-control|loop\/loop-connection)\.ts$/, ['driver', 'cooperative-stop'], 'runtime connection requirement'],
     [/^driver\/src\/(question-control|question-validation|loop\/loop-questions)\.ts$/, ['ask-user-question', 'question-round-trip'], 'questions'],

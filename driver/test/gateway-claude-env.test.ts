@@ -22,17 +22,12 @@ const secretNames = (env: { name: string; valueFrom?: { secretKeyRef?: { name: s
     (env ?? []).filter((e) => e.valueFrom?.secretKeyRef?.name === SECRET).map((e) => e.name);
 
 describe('the driver-forwarded Claude Code model names', () => {
-    it("drops the model names from an agent's forwarded RUNNER_ENV and keeps them for a reviewer", () => {
+    it("drops the Claude Code model names for both roles, and an OpenCode agent's, and keeps an OpenCode reviewer's", () => {
         const config = loadDriverConfig({
             RUNNER_ENV: 'ANTHROPIC_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,KEEP_ME',
         });
         expect(passEnvFor(config, job, 'agent')).toEqual(['KEEP_ME']);
-        expect(passEnvFor(config, job, 'reviewer')).toEqual([
-            'ANTHROPIC_API_KEY',
-            'CLAUDE_CODE_OAUTH_TOKEN',
-            'ANTHROPIC_BASE_URL',
-            'KEEP_ME',
-        ]);
+        expect(passEnvFor(config, job, 'reviewer')).toEqual(['KEEP_ME']);
         expect(passEnvFor(config, opencodeJob, 'agent')).toEqual(['ANTHROPIC_BASE_URL', 'KEEP_ME']);
         expect(passEnvFor(config, opencodeJob, 'reviewer')).toEqual([
             'ANTHROPIC_API_KEY',
@@ -61,13 +56,19 @@ describe('the driver-forwarded Claude Code model names', () => {
         expect(secretNames(agentOf({ ...opencodeJob, ...SUPERVISED })?.env)).toEqual(['KEEP_ME']);
     });
 
-    it('keeps the driver model names for a Claude Code reviewer until it moves to the gateway', () => {
+    it('forwards no Claude Code model name to the reviewer container', () => {
         const argv = reviewerCreateArgs(dockerConfigured, { ...job, reviewerProfiles: ['security'] });
-        expect(dockerNames(argv)).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']));
+        const names = dockerNames(argv);
+        expect(names).toContain('KEEP_ME');
+        expect(names).not.toContain('ANTHROPIC_API_KEY');
+        expect(names).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
 
         const reviewing: BoardJob = { ...gatedOf(job), ...SUPERVISED, reviewerProfiles: ['security'] };
         const pod = runnerJobSpec(configured, reviewing, SESSION_REF).spec.template.spec;
         const reviewer = pod?.initContainers?.find((c) => c.name === 'reviewer');
-        expect(secretNames(reviewer?.env)).toEqual(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'KEEP_ME']);
+        const reviewerNames = secretNames(reviewer?.env);
+        expect(reviewerNames).toContain('KEEP_ME');
+        expect(reviewerNames).not.toContain('ANTHROPIC_API_KEY');
+        expect(reviewerNames).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
     });
 });

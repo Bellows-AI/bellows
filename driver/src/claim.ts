@@ -172,6 +172,12 @@ export const CREDENTIAL_CACHE_SIZE = { k8s: '1Mi', docker: '1m' } as const;
 export const CONTROL_URL_ENV = 'BELLOWS_CONTROL_URL';
 export const CONTROL_TOKEN_ENV = 'BELLOWS_CONTROL_TOKEN';
 /**
+ * The gateway pair of ONE review step (docs/gateway-model.md): the driver names it in that step's env, `gateway-client.cjs`
+ * answers it, and `factory-tool.cjs` withholds it from a tool. `core/test/tool-broker-credentials.test.ts` pins the spelling.
+ */
+export const REVIEW_GATEWAY_URL_ENV = 'FACTORY_REVIEW_GATEWAY_URL';
+export const REVIEW_GATEWAY_TOKEN_ENV = 'FACTORY_REVIEW_GATEWAY_TOKEN';
+/**
  * Set to `1` by the runner plan for a takeover or handover: the session it resumes may
  * never have been written, and the runner may start it anew. Never for a follow-up.
  */
@@ -219,6 +225,8 @@ export const RESERVED_ENV_NAMES = [
     'FACTORY_GH_GATEWAY_TOKEN',
     SUPERVISOR_ENV.gatewayToken,
     SUPERVISOR_ENV.gatewayUrl,
+    REVIEW_GATEWAY_URL_ENV,
+    REVIEW_GATEWAY_TOKEN_ENV,
     'CRED_HELPER',
     'RESTORE',
     'REVIEW_REF',
@@ -404,11 +412,10 @@ export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): rea
 /** The container a name is forwarded to: the agent, or the reviewer sidecar. */
 export type ContainerRole = 'agent' | 'reviewer';
 
-/** The model names the gateway holds for an agent container of this executor; a reviewer keeps receiving them until it moves too. */
+/** The model names the gateway holds for a container of this executor: Claude Code's for the agent and the reviewer, OpenCode's for the agent only until its reviewer moves too. */
 const gatewayHeldNames = (job: Pick<BoardJob, 'executorType'>, role: ContainerRole): readonly string[] => {
-    if (role !== 'agent') return [];
-    if (job.executorType === OPENCODE) return OPENCODE_KEYS;
-    return job.executorType === CLAUDE_CODE ? CLAUDE_GATEWAY_NAMES : [];
+    if (job.executorType === CLAUDE_CODE) return CLAUDE_GATEWAY_NAMES;
+    return role === 'agent' && job.executorType === OPENCODE ? OPENCODE_KEYS : [];
 };
 
 /**

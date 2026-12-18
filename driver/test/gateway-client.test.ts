@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
@@ -78,5 +79,33 @@ describe('the gateway client', () => {
         }
         const missing = join(tmpdir(), 'no-such-gateway-relay.sock');
         expect(await client.currentGateway(ENV, { socket: missing, deadlineMs: 500 })).toBeNull();
+    });
+});
+
+describe('the pair a review step names', () => {
+    const nobody = { socket: join(tmpdir(), 'no-gateway-listens-here.sock'), deadlineMs: 500 };
+    const named = { FACTORY_REVIEW_GATEWAY_URL: 'http://gateway:8081', FACTORY_REVIEW_GATEWAY_TOKEN: 'gwt_review' };
+
+    it("answers the review step's own pair from its two names, and from nothing else", async () => {
+        expect(await client.currentGateway(named, nobody)).toEqual({ url: 'http://gateway:8081', token: 'gwt_review' });
+        const refused = [
+            { FACTORY_REVIEW_GATEWAY_URL: named.FACTORY_REVIEW_GATEWAY_URL },
+            { FACTORY_REVIEW_GATEWAY_TOKEN: named.FACTORY_REVIEW_GATEWAY_TOKEN },
+            { ...named, FACTORY_REVIEW_GATEWAY_TOKEN: 'two words' },
+            { ...named, FACTORY_REVIEW_GATEWAY_URL: 'ftp://gateway' },
+            {
+                SUPERVISOR_GATEWAY_TOKEN: 'gwt_a',
+                FACTORY_GATEWAY_TOKEN: 'gwt_b',
+                FACTORY_GATEWAY_URL: 'http://gateway:8081',
+            },
+        ];
+        for (const env of refused) expect(await client.currentGateway(env, nobody)).toBeNull();
+    });
+
+    it("prints the review step's token and URL as a command", async () => {
+        const run = (field: string) =>
+            promisify(execFile)('node', [MODULE, field], { env: { ...process.env, ...named } });
+        expect((await run('token')).stdout).toBe('gwt_review\n');
+        expect((await run('url')).stdout).toBe('http://gateway:8081\n');
     });
 });
