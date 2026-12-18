@@ -348,7 +348,10 @@ describe('list_repos', () => {
     });
 
     it('reads every board page, past the first 100', async () => {
-        const repos = Array.from({ length: 150 }, (_, i) => ({ owner: 'acme', name: `r${String(i).padStart(3, '0')}` }));
+        const repos = Array.from({ length: 150 }, (_, i) => ({
+            owner: 'acme',
+            name: `r${String(i).padStart(3, '0')}`,
+        }));
         const { data } = await call(await boot({ repos }), 'alice', 'list_repos', { limit: 500 });
         expect(data.repos).toHaveLength(150);
         expect(data.repos[0].repo).toBe('acme/r000');
