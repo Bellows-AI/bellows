@@ -241,4 +241,34 @@ describe.runIf(enabled)('replay isolation', () => {
         expect((after.total.input ?? 0) - (before.total.input ?? 0)).toBe(100);
         expect(after.unowned.input ?? 0).toBe(before.unowned.input ?? 0);
     });
+
+    it('the task list holds no replay', async () => {
+        const w = createWorld(sql);
+        const normal = await w.job({ org: ORG, status: 'queued' });
+        const replay = await w.job({ org: ORG, status: 'queued' });
+        await markReplay(replay);
+        const { navigation, page } = await storeOf().listTasks({ state: 'running', sort: 'newest', limit: 30 });
+        expect(page.items.map((i) => i.id)).toEqual([normal]);
+        expect(navigation.counts.running).toBe(1);
+    });
+
+    it('the terminal job list holds no replay', async () => {
+        const w = createWorld(sql);
+        const normal = await w.job({ org: ORG });
+        const replay = await w.job({ org: ORG });
+        await markReplay(replay);
+        const ids = (await storeOf().list({ status: 'terminal', limit: 50 })).map((j) => j.id);
+        expect(ids).toContain(normal);
+        expect(ids).not.toContain(replay);
+    });
+
+    it('the job list holds no replay and no reviewer row', async () => {
+        const w = createWorld(sql);
+        const normal = await w.job({ org: ORG });
+        await w.job({ org: ORG, reviewOf: normal });
+        const replay = await w.job({ org: ORG });
+        await markReplay(replay);
+        const ids = (await storeOf().list({ limit: 50 })).map((j) => j.id);
+        expect(ids).toEqual([normal]);
+    });
 });

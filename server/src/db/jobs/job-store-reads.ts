@@ -642,7 +642,7 @@ export async function listJobs(ctx: JobStoreContext, filter: ListFilter): Promis
                        max(finished_at) as finished_at
                 from job
                 -- A named-profile review is its caller's evidence, not a task.
-                where org_id = ${orgId} and review_of is null
+                where org_id = ${orgId} and review_of is null and not is_replay
                 group by root_job_id
                 having count(*) filter (
                     where not ${terminalFragment(sql)}
@@ -717,7 +717,7 @@ export async function listJobs(ctx: JobStoreContext, filter: ListFilter): Promis
                ${threadTitleColumnsFragment(sql)}
                ${authorColumns}
         from job ${authorJoin}
-        where org_id = ${orgId} ${
+        where job.org_id = ${orgId} and job.review_of is null and not job.is_replay ${
             // The terminal set is the branch above; this query is the per-run lists.
             status ? sql`and status = ${status}` : sql``
         }
@@ -759,7 +759,7 @@ export async function listTasksOf(ctx: JobStoreContext, filters: TaskListFilters
             from job
             -- A named-profile review is a thread of its own, linked to its caller: it is
             -- the caller's evidence, not a task a member queued, so it is not a row of this list.
-            where org_id = ${orgId} and review_of is null
+            where org_id = ${orgId} and review_of is null and not is_replay
             order by root_job_id, created_at desc, id desc
         ),
         task as (
