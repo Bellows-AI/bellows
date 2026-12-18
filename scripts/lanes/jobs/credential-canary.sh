@@ -55,7 +55,7 @@ console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool:
     local run=(docker run --rm --name "$cname" --add-host host.docker.internal:host-gateway "${CANARY_FLAGS[@]}")
     lane_timed "$name" setup lane_group_up "$name" "$image" "$host"
     run+=(-v "$dir:/workspace" -v "$PWD/scripts/credential-canary.mjs:/probe/credential-canary.mjs:ro"
-        -v "$canaries:/probe/canaries.json:ro" --tmpfs /run/factory-credentials:mode=1777
+        -v "$canaries:/probe/canaries.json:ro"
         -e WORKDIR=/workspace -e "FACTORY_STATS_URL=http://host.docker.internal:$board_port"
         -e RUNNER_JOB_ID=00000000-0000-4000-8000-000000000001 -e RUNNER_LEASE_TOKEN=lane-lease)
     while IFS= read -r word; do run+=(-e "$word"); done < <(node scripts/credential-canary.mjs env "$cli" "$canaries")
