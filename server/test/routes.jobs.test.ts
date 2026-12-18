@@ -393,6 +393,10 @@ function stubStore(
             stub.asked.push({ id, ...ask });
             return options.ask ?? { result: 'created', question: QUESTION };
         },
+        async createReplay() {
+            boom();
+            return { result: 'missing' };
+        },
         async requestReview(id, _token, request) {
             boom();
             stub.reviewRequests.push({ id, request });

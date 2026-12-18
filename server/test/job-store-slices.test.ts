@@ -12,6 +12,7 @@ import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision
 import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
+import type { JobReplayStore } from '../src/db/jobs/job-store-replays.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
 import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
 import type { AgentThreadStore } from '../src/db/agents/agent-thread.js';
@@ -34,6 +35,7 @@ type Slices =
     | JobQuestionStore
     | JobReadStore
     | JobReclaimStore
+    | JobReplayStore
     | JobReviewStore
     | JobTitleStore
     | AgentInvokeStore
@@ -66,6 +68,7 @@ type Disjoint = [
     Expect<Alone<JobQuestionStore>>,
     Expect<Alone<JobReadStore>>,
     Expect<Alone<JobReclaimStore>>,
+    Expect<Alone<JobReplayStore>>,
     Expect<Alone<JobReviewStore>>,
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,
@@ -99,10 +102,11 @@ describe('JobStore concerns', () => {
                 JobQuestionStore,
                 JobReadStore,
                 JobReclaimStore,
+                JobReplayStore,
                 JobReviewStore,
                 JobWorkerStore,
                 PhaseCheckpointStore,
-            ] = [store, store, store, store, store, store, store, store, store, store, store];
+            ] = [store, store, store, store, store, store, store, store, store, store, store, store];
             void slices;
             questionsOnly(store);
         };

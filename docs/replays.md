@@ -1,0 +1,21 @@
+# Replays
+
+A replay is a root job row that re-runs a source task's root turn from the same git state; this page covers the row and the store that creates it.
+
+| Concern | Code | Test |
+| --- | --- | --- |
+| The replay columns, check, FK and the `is_replay` trigger | `server/migrations/189_job_replay.sql` | `server/test-db/job-store.phase-checkpoints.test.ts` |
+| `createReplay`, source validity, copy and overrides | `server/src/db/jobs/job-store-replays.ts` | `server/test-db/job-store.phase-checkpoints.test.ts` |
+| `resolveReplayStart` order and `ReplayStartReaders` | `server/src/db/jobs/job-store-replays.ts` | `server/test-db/job-store.phase-checkpoints.test.ts` |
+| The insert point (`replayInsert` argument of `insertJobInTx`) | `server/src/db/jobs/job-store-thread-actions.ts` | `server/test-db/job-store.phase-checkpoints.test.ts` |
+| The source's files in a replay claim | `server/src/db/jobs/job-store-attachments.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
+| Reviewers spawned by a replay | `server/src/db/jobs/job-store-reviews.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
+| `ReplayOverrides` and the refusal codes | `core/src/replay.ts`, `core/src/error-codes/replays.ts` | `core/test/error-codes.test.ts` |
+
+## Invariants
+
+- `is_replay` survives the source's deletion (`server/test-db/job-store.phase-checkpoints.test.ts`).
+- Every thread row of a replay carries `is_replay`, set by the insert trigger (`server/migrations/189_job_replay.sql`).
+- A store method, function or column never says bare `replay` or `replayed`: that word is idempotent request replay (`server/src/db/jobs/job-store-idempotency.ts`).
+- A reader that rejects or answers a malformed revision makes `createReplay` throw, never refuse (`server/test-db/job-store.phase-checkpoints.test.ts`).
+- A replay binds no connection, and `createReplay` passes no queued cap or token allowance (`server/test-db/job-store.phase-checkpoints.test.ts`).

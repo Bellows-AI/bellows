@@ -41,7 +41,7 @@ import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
 import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';
-import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
+import type { CreatedRef, CreateTarget, ReplayInsert } from './job-store-action-types.js';
 import { PlanLimitError } from '../plan-limits.js';
 import { refuseOverTokens } from '../plan-allowances.js';
 import { refuseInactiveOrg } from '../org-status.js';
@@ -56,8 +56,14 @@ const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(va
  */
 function gateFixRoundsFragment(
     tx: TransactionSql,
-    { orgId, createdBy, target }: { orgId: string; createdBy: string | null; target: CreateTarget }
+    {
+        orgId,
+        createdBy,
+        target,
+        frozen,
+    }: { orgId: string; createdBy: string | null; target: CreateTarget; frozen: number | null }
 ) {
+    if (frozen !== null) return tx`${frozen}::integer`;
     const scope = target.executorScope ?? USER_SCOPE;
     const owner = scope === ORG_SCOPE ? null : createdBy;
     if (target.executor === null || (scope !== ORG_SCOPE && owner === null))
@@ -99,6 +105,18 @@ export function executionUserOf(
     return bot ?? createdBy;
 }
 
+/** The five replay column values of one root insert: an ordinary row's defaults when no replay is named. */
+function replayColumns(insert: ReplayInsert | undefined) {
+    return {
+        isReplay: insert !== undefined,
+        of: insert?.of ?? null,
+        overrides: insert?.overrides ?? {},
+        startRevision: insert?.startRevision ?? null,
+        startExact: insert?.startExact ?? null,
+        gateFixRounds: insert?.gateFixRounds ?? null,
+    };
+}
+
 /**
  * The create's body (`createTitledJob`'s), for a caller that already holds a transaction: the batch scheduler creates
  * a task's root in the same transaction that records the decision to. `queuedCap` is the org plan's queued limit
@@ -116,6 +134,7 @@ export async function insertJobInTx(
         queuedCap,
         tokenAllowance,
         deploymentMode,
+        replayInsert,
     }: {
         command: string;
         /** The actor: who asked. */
@@ -126,6 +145,8 @@ export async function insertJobInTx(
         queuedCap?: number | undefined;
         tokenAllowance?: number | undefined;
         deploymentMode?: DeploymentMode | undefined;
+        /** Set only by `createReplay`: marks the row a replay and skips connection binding. */
+        replayInsert?: ReplayInsert | undefined;
     }
 ): Promise<CreatedRef> {
     const { sql, orgId } = ctx;
@@ -147,12 +168,14 @@ export async function insertJobInTx(
     // validated launch values beside it (030). The mode (051) is decided here, once: no
     // named workflow is objective, and the thread inherits it.
     const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
+    const replayValues = replayColumns(replayInsert);
     const rows = await tx<{ id: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot
+                agent_id, agent_snapshot,
+                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -166,13 +189,18 @@ export async function insertJobInTx(
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
-                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
+                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
+                   ${replayValues.isReplay},
+                   ${replayValues.of}::uuid,
+                   ${sql.json(replayValues.overrides as never)}::jsonb,
+                   ${replayValues.startRevision}::text,
+                   ${replayValues.startExact}::boolean
             from (select gen_random_uuid() as x) s
             returning id
         `;
-    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
+    if (replayInsert === undefined) await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
