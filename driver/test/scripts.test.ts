@@ -27,6 +27,7 @@ import {
     bindingWriteScript,
     checkpointRestoreScript,
     checkpointScript,
+    replayDiffScript,
     gitHardenScript,
     claudeTurnsScript,
     gateGithubScript,
@@ -70,6 +71,7 @@ const FILES: [string, 'node' | 'sh'][] = [
     ['supervisor.cjs', 'node'],
     ['git-harden.cjs', 'node'],
     ['checkpoint.cjs', 'node'],
+    ['replay-diff.cjs', 'node'],
     ['checkpoint-restore.cjs', 'node'],
     ['attachment-fetch.cjs', 'node'],
     ['attachment-extract.cjs', 'node'],
@@ -142,6 +144,7 @@ describe('the container scripts', () => {
         expect(opencodeReadoutScript).toBe(readFileSync(pathOf('opencode-readout.cjs'), 'utf8'));
         expect(claudeTurnsScript).toBe(readFileSync(pathOf('claude-turns.cjs'), 'utf8'));
         expect(checkpointScript).toBe(readFileSync(pathOf('checkpoint.cjs'), 'utf8'));
+        expect(replayDiffScript).toBe(readFileSync(pathOf('replay-diff.cjs'), 'utf8'));
         expect(gitHardenScript).toBe(readFileSync(pathOf('git-harden.cjs'), 'utf8'));
         expect(checkpointRestoreScript).toBe(readFileSync(pathOf('checkpoint-restore.cjs'), 'utf8'));
         expect(attachmentFetchScript).toBe(readFileSync(pathOf('attachment-fetch.cjs'), 'utf8'));
