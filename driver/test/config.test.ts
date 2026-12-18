@@ -34,7 +34,7 @@ describe('the driver config: basics', () => {
             jobTimeoutMs: 28_800_000,
             skipPermissions: false,
         });
-        expect(config.passEnv).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+        expect(config.passEnv).toEqual(['ANTHROPIC_API_KEY']);
     });
 
     it('trims the trailing slash, so a board url pastes in either form', () => {

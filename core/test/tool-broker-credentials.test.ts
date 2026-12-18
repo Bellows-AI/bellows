@@ -61,6 +61,18 @@ describe('the driver’s per-executor credential key sets', () => {
         );
     });
 
+    it('keeps the review gateway names the same in the driver and the runner', () => {
+        for (const path of [
+            'driver/src/claim.ts',
+            'docker/executor-common/gateway-client.cjs',
+            'docker/executor-common/factory-tool.cjs',
+        ]) {
+            const text = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+            expect(text).toContain('FACTORY_REVIEW_GATEWAY_URL');
+            expect(text).toContain('FACTORY_REVIEW_GATEWAY_TOKEN');
+        }
+    });
+
     it('keeps one list of Claude Code gateway-routed names across core, the driver and the entrypoint', () => {
         const driverText = readFileSync(new URL('../../driver/src/claim.ts', import.meta.url), 'utf8');
         const entrypoint = readFileSync(new URL('../../docker/claude-executor/entrypoint.sh', import.meta.url), 'utf8');

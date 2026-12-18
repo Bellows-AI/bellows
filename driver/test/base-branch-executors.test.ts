@@ -261,8 +261,9 @@ const canaryListedEnv = (executor: string): string[] =>
     CANARY_RATCHET.filter((line) => line.split(' ')[1] === 'env' && line.split(' ')[2]?.startsWith(`${executor}/`));
 
 describe('the exposures of today, from the driver container builders', () => {
-    it('gives the claude agent and reviewer their model credentials, and no tool or gate any', () => {
+    it('gives the claude agent its model credentials, and the reviewer, tools and gates none', () => {
         expect(canaryEnvLines('docker', 'claude-code')).toEqual(canaryListedEnv('claude'));
+        expect(canaryEnvLines('docker', 'claude-code').filter((line) => line.endsWith('/reviewer'))).toEqual([]);
     });
 
     it('gives the opencode reviewer its model credentials, and the agent, tools and gates none', () => {

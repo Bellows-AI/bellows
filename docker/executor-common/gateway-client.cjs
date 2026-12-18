@@ -3,7 +3,7 @@
 /**
  * The gateway pair a runner presents to the credential gateway: its URL and the attempt's token. A takeover gives
  * the attempt a new token, so the pair is asked of the supervisor on every call (`GET /gateway` of the agent's
- * control socket, `answerGateway` of driver/src/scripts/supervisor.cjs) and never taken from the environment.
+ * control socket, `answerGateway` of driver/src/scripts/supervisor.cjs) and never taken from the environment, but for the pair a review step names for itself (below).
  *
  * Only a 200 carrying a well-formed pair counts; anything else — 404, an error, a hang-up, a cut-off or oversize
  * body, a missing socket, the deadline — is no answer. This never decides that an attempt has no gateway: the
@@ -74,9 +74,22 @@ function relayedGateway(socketPath, deadlineMs) {
     });
 }
 
+/** The names the driver gives a review step's own pair under (`REVIEW_GATEWAY_URL_ENV`, `REVIEW_GATEWAY_TOKEN_ENV` of the driver's claim module). */
+const REVIEW_URL_ENV = 'FACTORY_REVIEW_GATEWAY_URL';
+const REVIEW_TOKEN_ENV = 'FACTORY_REVIEW_GATEWAY_TOKEN';
+
+/**
+ * A review step has no control socket and its token is fixed for the step: a re-leased review is a new step with a new
+ * token. Only both names, both well formed, count.
+ */
+const reviewGateway = (env) => parsedPair(JSON.stringify({ url: env[REVIEW_URL_ENV], token: env[REVIEW_TOKEN_ENV] }));
+
 /** The pair to present now, or null. Read on every call, never cached. */
-const currentGateway = (env, options = {}) =>
-    relayedGateway(options.socket ?? env.FACTORY_CONTROL_SOCKET ?? SOCKET, options.deadlineMs ?? DEADLINE_MS);
+const currentGateway = (env, options = {}) => {
+    const review = reviewGateway(env);
+    if (review !== null) return Promise.resolve(review);
+    return relayedGateway(options.socket ?? env.FACTORY_CONTROL_SOCKET ?? SOCKET, options.deadlineMs ?? DEADLINE_MS);
+};
 
 if (require.main === module) {
     const field = process.argv[2];

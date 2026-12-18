@@ -296,6 +296,8 @@ describe('the tool broker', () => {
             'BELLOWS_FINISH_RETRY_MS',
             'BELLOWS_CONTROL_URL',
             'BELLOWS_CONTROL_TOKEN',
+            'FACTORY_REVIEW_GATEWAY_URL',
+            'FACTORY_REVIEW_GATEWAY_TOKEN',
             'OPENCODE_CONFIG',
             'OPENCODE_CONFIG_CONTENT',
             'CLAUDE_CODE_CONFIG_CONTENT',
