@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { ReviewClaim } from '../src/board/board.js';
+import type { BoardJob, ReviewClaim } from '../src/board/board.js';
 import { RESERVED_ENV_NAMES } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
-import { reviewStepEnv } from '../src/runner-plan/review-step.js';
+import { reviewStepEnv, runReviewSteps } from '../src/runner-plan/review-step.js';
+import type { StepSink } from '../src/step-control.js';
+import { SUPERVISOR_ENV, type StepRequest } from '../src/supervisor-contract.js';
 
 const ROOT = '55555555-5555-4555-8555-555555555555';
 const USER = '44444444-4444-4444-8444-444444444444';
@@ -56,5 +58,107 @@ describe('the review step gateway pair', () => {
         expect(RESERVED_ENV_NAMES).toEqual(
             expect.arrayContaining(['FACTORY_REVIEW_GATEWAY_URL', 'FACTORY_REVIEW_GATEWAY_TOKEN'])
         );
+    });
+});
+
+describe('an OpenCode review step', () => {
+    const CONFIG = JSON.stringify({
+        provider: {
+            gw: {
+                npm: '@ai-sdk/openai-compatible',
+                options: { apiKey: 'gateway', baseURL: 'http://127.0.0.1:18788/openai/gw', timeout: 600000 },
+                models: { m: {} },
+            },
+            local: { options: { baseURL: 'http://models.example.test/v1' } },
+        },
+        model: 'gw/m',
+    });
+    const opencode = {
+        ...claude,
+        executorType: 'opencode',
+        env: { OPENCODE_CONFIG_CONTENT: CONFIG },
+    } as unknown as ReviewClaim;
+    const submitted = (answer = { exitCode: 0, stdout: '', stderr: '', timedOut: false }) => {
+        const steps: StepRequest[] = [];
+        const sink = {
+            submit: async (_token: string, step: StepRequest) => {
+                steps.push(step);
+                return answer;
+            },
+            cancel: () => undefined,
+        } as unknown as StepSink;
+        return { steps, sink };
+    };
+    const caller = {
+        ...opencode,
+        id: '77777777-7777-4777-8777-777777777777',
+        supervisorEnv: { [SUPERVISOR_ENV.controlToken]: 'ctl-token' },
+    } as unknown as BoardJob;
+    const withConfig = (content: unknown) =>
+        ({ ...opencode, env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(content) } }) as unknown as ReviewClaim;
+
+    it("points an OpenCode review's routed providers at the gateway under the review's token", () => {
+        const step = reviewStepEnv({ config: config(GATEWAY) }, opencode, null);
+        const parsed = JSON.parse(step?.env.OPENCODE_CONFIG_CONTENT as string);
+        expect(parsed.provider.gw.options).toEqual({
+            apiKey: 'gwt_review',
+            baseURL: 'http://gateway:8081/openai/gw',
+            timeout: 600000,
+        });
+        expect(parsed.provider.local).toEqual({ options: { baseURL: 'http://models.example.test/v1' } });
+        expect(step?.env).not.toHaveProperty('FACTORY_REVIEW_GATEWAY_URL');
+        expect(step?.env).not.toHaveProperty('FACTORY_REVIEW_GATEWAY_TOKEN');
+    });
+
+    it('refuses an OpenCode review routed through the relay when it has no gateway pair, before any step', async () => {
+        const noToken = { ...opencode, gatewayToken: undefined } as unknown as ReviewClaim;
+        for (const [gatewayUrl, review] of [
+            [null, opencode],
+            [GATEWAY, noToken],
+        ] as const) {
+            const { steps, sink } = submitted();
+            const result = await runReviewSteps(
+                { config: config(gatewayUrl), sink },
+                { caller, review, session: null }
+            );
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain('set GATEWAY_URL on the driver');
+            expect(steps).toEqual([]);
+        }
+    });
+
+    it('leaves an OpenCode review with no routed provider alone, with or without a gateway', async () => {
+        const local = withConfig({ provider: { local: { options: { baseURL: 'http://models.example.test/v1' } } } });
+        for (const gatewayUrl of [null, GATEWAY]) {
+            const step = reviewStepEnv({ config: config(gatewayUrl) }, local, null);
+            expect(JSON.parse(step?.env.OPENCODE_CONFIG_CONTENT as string).provider.local).toEqual({
+                options: { baseURL: 'http://models.example.test/v1' },
+            });
+        }
+        const { sink } = submitted({
+            exitCode: 0,
+            stdout: '{"ok":false,"reason":"gone"}',
+            stderr: '',
+            timedOut: false,
+        });
+        const result = await runReviewSteps({ config: config(null), sink }, { caller, review: local, session: null });
+        expect(result.stderr).not.toContain('GATEWAY_URL');
+    });
+
+    it('refuses an OpenCode review block that names the relay with another spelling or a mismatched id', async () => {
+        const spellings = [
+            'http://127.0.0.1:18788/openai/../anthropic',
+            'http://127.0.0.1:18788/openai/other',
+            'http://localhost:18788/openai/gw',
+            'http://127.0.0.1:18788/anthropic/gw',
+        ];
+        for (const baseURL of spellings) {
+            const review = withConfig({ provider: { gw: { options: { apiKey: 'gateway', baseURL } } } });
+            const { steps, sink } = submitted();
+            const result = await runReviewSteps({ config: config(GATEWAY), sink }, { caller, review, session: null });
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain('unsupported URL');
+            expect(steps).toEqual([]);
+        }
     });
 });

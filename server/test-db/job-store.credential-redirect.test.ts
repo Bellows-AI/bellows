@@ -571,6 +571,32 @@ describe.skipIf(!enabled)('a custom provider key that names a secret resolves at
         });
     });
 
+    it('an OpenCode review claim goes through the relay and carries no key', async () => {
+        const { executors, jobs } = stores(ORG, 'self-hosted');
+        const config = {
+            provider: {
+                gateway: { options: { apiKey: 'sk-direct-key-0001', baseURL: 'https://gw.example.test/v1' } },
+            },
+            model: 'gateway/m',
+        };
+        await executors.replace(ALICE, [{ providerConnectionId: conn, name: 'main', type: 'opencode', config }]);
+        await task(jobs, 'acme/api');
+        const caller = (await jobs.claim('w1', LEASE_SECONDS)) as Claim;
+        const review = await jobs.requestReview(caller.id, caller.leaseToken, {
+            key: 'sec-1',
+            profile: 'sec',
+            revision: 'h:1',
+            ref: reviewRefOf(caller.id, 'sec-1'),
+        });
+        const claim = 'claim' in review ? review.claim : undefined;
+        expect(claim?.executorRefusal).toBeNull();
+        expect(JSON.parse(claim?.env?.OPENCODE_CONFIG_CONTENT ?? 'null').provider.gateway.options).toEqual({
+            apiKey: 'gateway',
+            baseURL: 'http://127.0.0.1:18788/openai/gateway',
+        });
+        expect(JSON.stringify(claim)).not.toContain('sk-direct-key-0001');
+    });
+
     it('a reference on a provider without a baseURL resolves in the gateway resolution too', async () => {
         const { executors, env, jobs } = stores(ORG, 'self-hosted');
         const builtin = { provider: { gateway: { options: { apiKey: '{env:MY_KEY}' } } }, model: 'gateway/sonnet' };

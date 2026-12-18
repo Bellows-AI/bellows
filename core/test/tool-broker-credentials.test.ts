@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
+import { MODEL_ROUTE_SLUG, modelRouteBaseUrl } from '../src/gateway-model-route.js';
 import { CLAUDE_GATEWAY_NAMES, MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
@@ -95,5 +96,11 @@ describe('the driver’s per-executor credential key sets', () => {
                 'ANTHROPIC_VERTEX_BASE_URL',
             ].sort()
         );
+    });
+
+    it("keeps the routed relay prefix the same in core and in the driver's review gateway", () => {
+        const text = readFileSync(new URL('../../driver/src/runner-plan/review-gateway.ts', import.meta.url), 'utf8');
+        expect(text).toContain(`'${modelRouteBaseUrl('x').slice(0, -1)}'`);
+        expect(text).toContain(MODEL_ROUTE_SLUG.toString());
     });
 });

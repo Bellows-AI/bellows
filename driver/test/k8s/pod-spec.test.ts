@@ -437,7 +437,7 @@ describe('the runner job spec', () => {
         expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
     });
 
-    it('references no model name for an opencode agent, and still references them for its reviewer', () => {
+    it('references no model name for an opencode agent or its reviewer', () => {
         const names = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
@@ -451,7 +451,7 @@ describe('the runner job spec', () => {
                 .find((c) => c.name === name)
                 ?.env.map((entry) => entry.name) ?? [];
         for (const name of names) expect(envNames('agent')).not.toContain(name);
-        expect(envNames('reviewer')).toEqual(expect.arrayContaining(names));
+        for (const name of names) expect(envNames('reviewer')).not.toContain(name);
     });
 
     it('still references a driver name that is no model name for an opencode agent', () => {

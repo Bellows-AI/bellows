@@ -35,7 +35,6 @@ import {
     CREDENTIAL_CACHE_SIZE,
     opencodeDbPath,
     passEnvFor,
-    type ContainerRole,
     runnerClaimEnv,
     runWorkingDir,
     transcriptDir,
@@ -195,18 +194,17 @@ export interface RunnerJobSpec {
 
 /**
  * The model credentials by reference: each `passEnv` name read from the bring-your-own credentials
- * Secret. The agent container (a Claude Code agent's model names excepted) and the reviewer sidecar carry this and no other Secret. A name in
+ * Secret. The agent container and the reviewer sidecar carry this and no other Secret. A name in
  * `claimed` is skipped: the claim's own value (empty included) wins, as docker drops it from `-e`.
  */
 export function credentialsSecretEnv(
     config: DriverConfig,
     job: BoardJob,
-    claimed: Readonly<Record<string, string>>,
-    role: ContainerRole
+    claimed: Readonly<Record<string, string>>
 ): EnvVar[] {
     const env: EnvVar[] = [];
     if (config.credentialsSecret) {
-        for (const name of passEnvFor(config, job, role).filter((n) => !Object.hasOwn(claimed, n))) {
+        for (const name of passEnvFor(config, job).filter((n) => !Object.hasOwn(claimed, n))) {
             env.push({
                 name,
                 valueFrom: {
@@ -242,7 +240,7 @@ function runnerCredentialEnv(config: DriverConfig, job: BoardJob): EnvVar[] {
     // this attempt's own lease token, so a missing key is a bug and must fail loud
     // (CreateContainerConfigError) rather than start the pod silently without its env.
     const secretEnv = runnerClaimEnv(job);
-    const env: EnvVar[] = credentialsSecretEnv(config, job, secretEnv, 'agent');
+    const env: EnvVar[] = credentialsSecretEnv(config, job, secretEnv);
     for (const name of Object.keys(secretEnv)) {
         env.push({ name, valueFrom: { secretKeyRef: { name: secretName(job), key: name } } });
     }
@@ -514,7 +512,7 @@ function reviewerSidecar(config: DriverConfig, job: BoardJob): RunnerPodContaine
         ...agentLaunchHardeningField(),
         command: reviewerLaunchArgv(),
         workingDir: MAILBOXES.review.path,
-        env: [{ name: 'HOME', value: REVIEWER_HOME }, ...credentialsSecretEnv(config, job, {}, 'reviewer')],
+        env: [{ name: 'HOME', value: REVIEWER_HOME }, ...credentialsSecretEnv(config, job, {})],
         volumeMounts: [
             taskMount({ readOnly: true }),
             mailboxMount(MAILBOXES.review, 'rw'),

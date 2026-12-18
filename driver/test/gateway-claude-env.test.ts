@@ -22,18 +22,12 @@ const secretNames = (env: { name: string; valueFrom?: { secretKeyRef?: { name: s
     (env ?? []).filter((e) => e.valueFrom?.secretKeyRef?.name === SECRET).map((e) => e.name);
 
 describe('the driver-forwarded Claude Code model names', () => {
-    it("drops the Claude Code model names for both roles, and an OpenCode agent's, and keeps an OpenCode reviewer's", () => {
+    it('drops the model names of both executors from the forwarded RUNNER_ENV, for every container', () => {
         const config = loadDriverConfig({
             RUNNER_ENV: 'ANTHROPIC_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,KEEP_ME',
         });
-        expect(passEnvFor(config, job, 'agent')).toEqual(['KEEP_ME']);
-        expect(passEnvFor(config, job, 'reviewer')).toEqual(['KEEP_ME']);
-        expect(passEnvFor(config, opencodeJob, 'agent')).toEqual(['ANTHROPIC_BASE_URL', 'KEEP_ME']);
-        expect(passEnvFor(config, opencodeJob, 'reviewer')).toEqual([
-            'ANTHROPIC_API_KEY',
-            'ANTHROPIC_BASE_URL',
-            'KEEP_ME',
-        ]);
+        expect(passEnvFor(config, job)).toEqual(['KEEP_ME']);
+        expect(passEnvFor(config, opencodeJob)).toEqual(['ANTHROPIC_BASE_URL', 'KEEP_ME']);
     });
 
     it('names no model credential in the docker argv or the pod env of an agent container', () => {
@@ -71,4 +65,52 @@ describe('the driver-forwarded Claude Code model names', () => {
         expect(reviewerNames).not.toContain('ANTHROPIC_API_KEY');
         expect(reviewerNames).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
     });
+});
+
+const MODEL_NAMES = [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENROUTER_API_KEY',
+    'OPENAI_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+];
+const sessionOf = (of: BoardJob) => (of.executorType === 'opencode' ? null : SESSION_REF);
+const FORWARDED = [...MODEL_NAMES, 'KEEP_ME'].join(',');
+
+describe('no container the driver starts receives a model name', () => {
+    it.each([job, opencodeJob])(
+        'docker: no agent or reviewer container receives a model name, for either executor',
+        (of) => {
+            const config = loadDriverConfig({ RUNNER_ENV: FORWARDED });
+            const argvs = [
+                dockerArgs(config, of, sessionOf(of), { envFile: '/tmp/env-file' }),
+                reviewerCreateArgs(config, { ...of, reviewerProfiles: ['security'] }),
+            ];
+            for (const argv of argvs) {
+                const names = dockerNames(argv);
+                expect(names.filter((name) => MODEL_NAMES.includes(name))).toEqual([]);
+                expect(names).toContain('KEEP_ME');
+            }
+        }
+    );
+
+    it.each([job, opencodeJob])(
+        'kubernetes: no agent or reviewer container references a model name, for either executor',
+        (of) => {
+            const config = loadDriverConfig({
+                EXECUTOR: 'kubernetes',
+                RUNNER_CREDENTIALS_SECRET: SECRET,
+                RUNNER_ENV: FORWARDED,
+            });
+            const reviewing: BoardJob = { ...gatedOf(of), ...SUPERVISED, reviewerProfiles: ['security'] };
+            const pod = runnerJobSpec(config, reviewing, sessionOf(of)).spec.template.spec;
+            const agent = secretNames(pod?.containers.find((c) => c.name === 'agent')?.env);
+            const reviewer = secretNames(pod?.initContainers?.find((c) => c.name === 'reviewer')?.env);
+            for (const names of [agent, reviewer]) {
+                expect(names.filter((name) => MODEL_NAMES.includes(name))).toEqual([]);
+                expect(names).toContain('KEEP_ME');
+            }
+        }
+    );
 });
