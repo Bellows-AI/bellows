@@ -28,6 +28,7 @@ import { admissionMethods } from './job-store-admission.js';
 import { workerMethods } from './job-store-worker.js';
 import { connectionMethods } from './job-store-connections.js';
 import { questionMethods } from './job-store-questions.js';
+import { replayMethods } from './job-store-replays.js';
 import { reviewMethods } from './job-store-reviews.js';
 import { conclusionMethods } from './job-store-conclusions.js';
 import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
@@ -80,6 +81,7 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...connectionMethods(ctx),
         ...questionMethods(ctx),
         ...reviewMethods(ctx),
+        ...replayMethods(ctx),
         ...conclusionMethods(ctx),
         ...phaseCheckpointMethods(ctx),
         ...startRevisionMethods(ctx),

@@ -8,7 +8,7 @@ import type { IdempotencyInput } from './job-store-idempotency.js';
 import type { SuspendResult } from './job-store-job-types.js';
 import type { JobStore } from './job-store-types.js';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
-import type { ExecutorScope } from '@factory-ai/core/contract';
+import type { ExecutorScope, ReplayOverrides } from '@factory-ai/core/contract';
 import type { JobStatus } from './job-store-job-types.js';
 import type { AgentSnapshot } from '../agents/agent-store.js';
 
@@ -330,6 +330,14 @@ export interface JobActionStore {
 }
 
 export type CreateTarget = Parameters<JobStore['create']>[2];
+
+/** The replay columns of one root insert (`insertJobInTx`): the source, what the request changed, the resolved start. */
+export interface ReplayInsert {
+    of: string;
+    overrides: ReplayOverrides;
+    startRevision: string;
+    startExact: boolean;
+}
 
 /** A created row's id; `replayed` when a repeated idempotent request found it already made. */
 export type CreatedRef = { id: string; replayed?: boolean };

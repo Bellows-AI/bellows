@@ -41,7 +41,7 @@ import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
 import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';
-import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
+import type { CreatedRef, CreateTarget, ReplayInsert } from './job-store-action-types.js';
 import { PlanLimitError } from '../plan-limits.js';
 import { refuseOverTokens } from '../plan-allowances.js';
 import { refuseInactiveOrg } from '../org-status.js';
@@ -116,6 +116,7 @@ export async function insertJobInTx(
         queuedCap,
         tokenAllowance,
         deploymentMode,
+        replayInsert,
     }: {
         command: string;
         /** The actor: who asked. */
@@ -126,6 +127,8 @@ export async function insertJobInTx(
         queuedCap?: number | undefined;
         tokenAllowance?: number | undefined;
         deploymentMode?: DeploymentMode | undefined;
+        /** Set only by `createReplay`: marks the row a replay and skips connection binding. */
+        replayInsert?: ReplayInsert | undefined;
     }
 ): Promise<CreatedRef> {
     const { sql, orgId } = ctx;
@@ -152,7 +155,8 @@ export async function insertJobInTx(
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot
+                agent_id, agent_snapshot,
+                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -168,11 +172,16 @@ export async function insertJobInTx(
                    ${target.agentModel ?? null},
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
                    ${target.agent?.id ?? null}::uuid,
-                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
+                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
+                   ${replayInsert !== undefined},
+                   ${replayInsert?.of ?? null}::uuid,
+                   ${sql.json((replayInsert?.overrides ?? {}) as never)}::jsonb,
+                   ${replayInsert?.startRevision ?? null}::text,
+                   ${replayInsert?.startExact ?? null}::boolean
             from (select gen_random_uuid() as x) s
             returning id
         `;
-    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
+    if (replayInsert === undefined) await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });
