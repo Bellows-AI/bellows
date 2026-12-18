@@ -12,6 +12,7 @@
  * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
  * - `job-store-conclusions.ts` — the staged final envelope and the board's commit of it (076).
  * - `job-store-phase-checkpoints.ts` — the post-run phase outcomes an adopter resumes from (080).
+ * - `job-store-start-revision.ts` — the start commit of a thread root, written once under the lease (188).
  * - `job-store-thread-actions.ts` — member actions on a thread: create, follow up, retry, done, reopen, remove, and
  *   the wait-control pair; `job-store-run-control.ts` — stop, suspend, interrupt.
  * - `job-store-questions.ts` — the agent's questions (050): ask, expire, answer, and their reads.
@@ -30,6 +31,7 @@ import { questionMethods } from './job-store-questions.js';
 import { reviewMethods } from './job-store-reviews.js';
 import { conclusionMethods } from './job-store-conclusions.js';
 import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
+import { startRevisionMethods } from './job-store-start-revision.js';
 import { gateRunMethods } from './job-store-gate-runs.js';
 import { finishPassMethods } from './job-store-finish-passes.js';
 import { prOperationMethods } from './job-store-pr-operations.js';
@@ -80,6 +82,7 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...reviewMethods(ctx),
         ...conclusionMethods(ctx),
         ...phaseCheckpointMethods(ctx),
+        ...startRevisionMethods(ctx),
         ...gateRunMethods(ctx),
         ...finishPassMethods(ctx),
         ...prOperationMethods(ctx),

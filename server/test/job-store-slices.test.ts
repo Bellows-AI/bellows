@@ -8,6 +8,7 @@ import type { GateRunStore } from '../src/db/jobs/job-store-gate-runs.js';
 import type { PrOperationStore } from '../src/db/jobs/job-store-pr-operations.js';
 import type { TranscriptToolStore } from '../src/db/jobs/job-store-transcript-tools.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
+import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
 import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
@@ -39,6 +40,7 @@ type Slices =
     | AgentThreadStore
     | JobWorkerStore
     | PhaseCheckpointStore
+    | StartRevisionStore
     | GateRunStore
     | PrOperationStore
     | TranscriptToolStore;
@@ -68,6 +70,7 @@ type Disjoint = [
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,
     Expect<Alone<PhaseCheckpointStore>>,
+    Expect<Alone<StartRevisionStore>>,
 ];
 
 // A handler typed to one slice cannot reach another concern's methods.
