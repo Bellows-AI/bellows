@@ -375,7 +375,6 @@ describe('the tool broker', () => {
             'docker/executor-common/connection-ask.cjs',
             'docker/executor-common/attempt-pair.cjs',
             'docker/executor-common/board-call.cjs',
-            'docker/executor-common/credential-broker.cjs',
             'docker/executor-common/gh-relay.cjs',
             'docker/executor-common/gh-wrapper.sh',
         ];

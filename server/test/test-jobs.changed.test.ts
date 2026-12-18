@@ -423,14 +423,6 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
-    it('maps the runner broker client to both images’ phases', () => {
-        for (const file of ['credential-broker.cjs']) {
-            expect(classify([`docker/executor-common/${file}`]).selected).toEqual(
-                expect.arrayContaining(['cooperative-stop', 'tool-isolation', 'image-checks'])
-            );
-        }
-    });
-
     it('unions the phases of several files and ignores files no lane executes', () => {
         expect(
             classify(['driver/src/run-deadline.ts', 'driver/src/k8s/k8s-runner.ts', 'docs/jobs.md', 'web/src/App.tsx'])

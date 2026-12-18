@@ -110,14 +110,6 @@
         "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs"
     ],
-    "driver/test/credential-broker.test.ts": [
-        ".claude/skills/",
-        "docker/executor-common/*",
-        "docker/skills/",
-        "driver/src/",
-        "driver/test/fixtures/repo-files.ts",
-        "scripts/"
-    ],
     "driver/test/docker-read-faults.test.ts": [
         ".claude/skills/",
         "driver/src/",

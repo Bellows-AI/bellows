@@ -160,7 +160,6 @@ export const RULES = [
     [/^driver\/src\/scripts\/dockerd-start\.sh$/, NONE, 'the dockerd sidecar start script, kubernetes only'],
 
     // --- runner images ------------------------------------------------------------------------------
-    [/^docker\/executor-common\/credential-broker\.cjs$/, ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks'], 'the runner broker client, built into both images'],
     [/^docker\/(claude-executor|opencode-executor)\/(stop-hook\.cjs|stop-plugin\/.*)$/, ['cooperative-stop'], 'cooperative stop'],
     [/^docker\/(claude|opencode)-executor\/test\.sh$/, ['image-checks'], 'executor image checks'],
     [/^docker\/claude-executor\/(Dockerfile|entrypoint\.sh|claude-bridge\.cjs|claude-progress\.cjs|repo-skills\.cjs|turn-context-hook\.cjs|finish-hook\.cjs|managed-settings\.json|claude-home\/.*)$/, [...REAL, 'image-checks', 'claude-gateway'], 'claude-executor image'],
