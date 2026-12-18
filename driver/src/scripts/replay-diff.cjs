@@ -99,7 +99,8 @@ function main() {
         fs.closeSync(fd);
     }
     const patchBytes = fs.statSync(patchFile).size;
-    const header = (/** @type {string} */ patch) => `# replay-diff v1 start=${startSha} files=${files} patch=${patch}\n`;
+    const header = (/** @type {string} */ patch) =>
+        `# replay-diff v1 start=${startSha} files=${files} patch=${patch}\n`;
     const statText = stat ? `${stat}\n` : '';
     const whole = Buffer.byteLength(header('included')) + Buffer.byteLength(statText) + 1 + patchBytes;
     const file = path.join(outDir, 'replay-diff.txt');
