@@ -43,6 +43,9 @@ const repo = (name: string): InstallationRepo => ({
 /** The `/api/repos` answer the overview reads: the tracked list, and `meta.error` when GitHub failed. */
 const reposData = (names: string[] = [], error: string | null = null): ReposPayload => ({
     repos: names.map(repo),
+    cursor: null,
+    total: names.length,
+    matched: names.length,
     installation: null,
     meta: { fetchedAt: '2026-01-01T00:00:00Z', error },
 });

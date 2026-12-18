@@ -69,7 +69,7 @@ async function readPage(repo: string, query: string, cursor: string | null, sign
 }
 
 /** The value, after it has held still for `ms`; an empty value goes through at once. */
-function useDebounced(value: string, ms: number): string {
+export function useDebounced(value: string, ms: number): string {
     const [settled, setSettled] = useState(value);
     useEffect(() => {
         if (value === '' || ms === 0) {

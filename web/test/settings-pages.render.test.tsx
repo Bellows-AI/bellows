@@ -371,6 +371,9 @@ describe('Settings repositories page', () => {
         loading: false,
         data: {
             repos: names.map((name) => tracked(name)),
+            cursor: null,
+            total: names.length,
+            matched: names.length,
             installation: { id: '1', account: 'acme', repositorySelection: 'all' },
             meta: { fetchedAt: '2026-09-01T00:00:00.000Z', error },
         },

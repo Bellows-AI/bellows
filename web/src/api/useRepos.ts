@@ -11,6 +11,12 @@ export interface InstallationRepo {
 
 export interface ReposPayload {
     repos: InstallationRepo[];
+    /** The next page's position; null on the last page. */
+    cursor: string | null;
+    /** Every tracked repository, whatever the search. */
+    total: number;
+    /** The tracked repositories the search matched. */
+    matched: number;
     installation: { id: string; account: string | null; repositorySelection: 'all' | 'selected' | null } | null;
     meta: {
         fetchedAt: string | null;
@@ -27,20 +33,21 @@ export interface UseRepos {
     refresh: () => void;
 }
 
-/** What a page lists as tracked: a confirmed list, or unknown with the reason (null while loading). */
-export function trackedRepos(read: Pick<UseRepos, 'data' | 'error'>): {
-    repos: { owner: string; name: string }[] | null;
-    error: string | null;
-} {
-    if (read.data === null) return { repos: null, error: read.error };
+export type TrackedRepos =
+    | { repos: null; total: null; error: string | null }
+    | { repos: { owner: string; name: string }[]; total: number; error: null };
+
+/** What a page lists as tracked: the confirmed first page and the whole count, or unknown with the reason. */
+export function trackedRepos(read: Pick<UseRepos, 'data' | 'error'>): TrackedRepos {
+    if (read.data === null) return { repos: null, total: null, error: read.error };
     if (read.data.repos.length === 0 && read.data.meta.error !== null) {
-        return { repos: null, error: read.data.meta.error };
+        return { repos: null, total: null, error: read.data.meta.error };
     }
-    return { repos: read.data.repos.map(({ owner, name }) => ({ owner, name })), error: null };
+    return { repos: read.data.repos.map(({ owner, name }) => ({ owner, name })), total: read.data.total, error: null };
 }
 
 /**
- * The installation's repositories, fetched once.
+ * The first page of the installation's repositories and the whole count, fetched once.
  *
  * No polling, unlike `useWorkspace`: the answer changes when a human installs the App on another
  * repository, which is not something worth asking about every two seconds while somebody stares at

@@ -246,6 +246,9 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
     if (method === 'GET' && path === '/api/repos') {
         return {
             repos: board.installationRepos,
+            cursor: null,
+            total: board.installationRepos.length,
+            matched: board.installationRepos.length,
             installation: { id: '1', account: 'Bellows-AI', repositorySelection: 'all' },
             meta: { fetchedAt: AT, error: null },
         };
