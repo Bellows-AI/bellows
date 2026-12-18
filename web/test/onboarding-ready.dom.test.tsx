@@ -88,6 +88,9 @@ function board({
             if (repos) return repos();
             return {
                 repos: [repo('web'), repo('api')],
+                cursor: null,
+                total: 2,
+                matched: 2,
                 installation: { id: '1', account: 'acme', repositorySelection: 'all' },
                 meta: { fetchedAt: CREATED, error: null },
             };
@@ -297,6 +300,9 @@ describe('the Ready step', () => {
 describe('the Ready summary on a read it could not confirm', () => {
     const listing = (names: string[], error: string | null) => ({
         repos: names.map(repo),
+        cursor: null,
+        total: names.length,
+        matched: names.length,
         installation: { id: '1', account: 'acme', repositorySelection: 'selected' },
         meta: { fetchedAt: CREATED, error },
     });

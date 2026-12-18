@@ -178,15 +178,16 @@ export interface RepoOption {
     name: string;
 }
 
-/**
- * Whether the draft's repository can run a task: `none` is a confirmed empty tracked list,
- * `unselected` a choice that is empty or no longer tracked.
- */
 export type RepoReadiness = 'ready' | 'none' | 'unselected';
 
+/**
+ * Whether the draft's repository can run a task: `none` is a confirmed empty tracked list (an empty
+ * first page), `unselected` no choice. A choice is `ready`: the picker offers only tracked repositories,
+ * and the board refuses any other with 400 UNKNOWN_REPO.
+ */
 export function repoReadiness(repo: string, repos: readonly RepoOption[]): RepoReadiness {
     if (repos.length === 0) return 'none';
-    return repos.some(({ owner, name }) => `${owner}/${name}` === repo) ? 'ready' : 'unselected';
+    return repo === '' ? 'unselected' : 'ready';
 }
 
 /** The one reason Start is dark, in precedence order: in flight, executor, prompt, length, repository, workflow list, workflow params. */
@@ -422,8 +423,8 @@ export function restoredDraftNotices(
         restored.executor !== '' &&
         !selectionExists(lists.executors, { name: restored.executor, scope: restored.executorScope });
     if (choseExecutor) notices.push(executorUnavailableNotice(restored.executor, lists.defaultExecutor));
-    const repoKept =
-        restored.repo === '' || lists.repos.some(({ owner, name }) => `${owner}/${name}` === restored.repo);
+    // The list is paged: a choice off the first page is not a deselection; only an empty tracked list is.
+    const repoKept = restored.repo === '' || lists.repos.length > 0;
     if (!repoKept) {
         const next = firstRepo(lists.repos);
         notices.push(
