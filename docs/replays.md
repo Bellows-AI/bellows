@@ -11,6 +11,7 @@ A replay is a root job row that re-runs a source task's root turn from the same 
 | The source's files in a replay claim | `server/src/db/jobs/job-store-attachments.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
 | Reviewers spawned by a replay | `server/src/db/jobs/job-store-reviews.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
 | `ReplayOverrides` and the refusal codes | `core/src/replay.ts`, `core/src/error-codes/replays.ts` | `core/test/error-codes.test.ts` |
+| Replay diff at finalize: a claim with `replayStartRevision` uploads the `replay-diff` stream (header, `--stat`, patch of the tree against its start commit; above 512 KiB the patch is dropped, `truncated` `replay_diff_cap`) | `driver/src/scripts/replay-diff.cjs`, `driver/src/scripts/supervisor.cjs` (`replayDiffStage`), `driver/src/supervisor/supervisor-plan.ts` | `driver/test/scripts-replay-diff.test.ts`, `driver/test/supervisor-replay-diff.test.ts`, `driver/test/supervisor-plan-replay-diff.test.ts` |
 
 ## Invariants
 
