@@ -336,7 +336,7 @@ export function createArtifactStore(options: ArtifactStoreOptions): ArtifactStor
             if (Number(org!.bytes) + length > orgQuota) return ARTIFACT_CAUSE.orgQuota;
         }
         // Unserialized: the chunks in flight at once may pass the plan's storage allowance (docs/commerce.md).
-        if (await overStorageAllowance(sql, orgId, options.planDefaults ?? {}, length)) return ARTIFACT_CAUSE.orgQuota;
+        if (await overStorageAllowance(sql, orgId, options.planDefaults ?? {}, length, ref.root)) return ARTIFACT_CAUSE.orgQuota;
         return null;
     }
 

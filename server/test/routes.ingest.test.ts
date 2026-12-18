@@ -31,6 +31,7 @@ interface Recorded {
 interface StoreStub extends TelemetryStore {
     metrics: MetricRow[];
     metricOrgs: string[];
+    metricAttempts: (string | null | undefined)[];
     branches: Recorded[];
     claimants: { claimant: SessionClaimant; sessionIds: string[] }[];
 }
@@ -39,12 +40,14 @@ function stubStore(options: { fail?: boolean; foreign?: readonly string[]; owner
     const stub: StoreStub = {
         metrics: [],
         metricOrgs: [],
+        metricAttempts: [],
         branches: [],
         claimants: [],
-        async insertMetrics(rows, orgId) {
+        async insertMetrics(rows, orgId, attemptJobId) {
             if (options.fail) throw storeOutage('database is down');
             stub.metrics.push(...rows);
             stub.metricOrgs.push(...rows.map(() => orgId));
+            stub.metricAttempts.push(attemptJobId);
             return rows.length;
         },
         async claimSessions(claimant, sessionIds) {
@@ -252,6 +255,13 @@ describe('POST /api/otlp/v1/metrics', () => {
             expect(store.claimants).toEqual([
                 { claimant: { orgId: CREDENTIAL_ORG, jobId: JOB_ID }, sessionIds: ['s1'] },
             ]);
+        });
+
+        it('hands the credential’s attempt to the store with the points', async () => {
+            const store = stubStore();
+            const res = await postExport(await githubHarnessWith(store), ['s1']);
+            expect(res.statusCode).toBe(HTTP_OK);
+            expect(store.metricAttempts).toEqual([JOB_ID]);
         });
 
         it('refuses a point whose session belongs to another attempt or organization, keeping the rest', async () => {

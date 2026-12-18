@@ -86,6 +86,21 @@ const pushPlan = (limits: { tokens?: number; storageBytes?: number; queued?: num
             ${limits.queued ?? null}, ${limits.wallSeconds ?? null})
 `;
 
+const tokenRow = (session: string, value: number): MetricRow => ({
+    agent: 'claude-code',
+    metric: 'claude_code.token.usage',
+    field: 'tokens_input',
+    sessionId: session,
+    value,
+    temporality: 'delta',
+    startTime: null,
+    time: new Date().toISOString(),
+    attrs: { type: 'input', series: randomUUID() },
+});
+
+const report = (rows: MetricRow[], attempt: string | null = null) =>
+    createPostgresStore({ sql }).insertMetrics(rows, ORG, attempt);
+
 describe.runIf(enabled)('replay isolation', () => {
     it('a claim records is_replay on its job_execution row', async () => {
         const store = storeOf();
@@ -270,5 +285,74 @@ describe.runIf(enabled)('replay isolation', () => {
         await markReplay(replay);
         const ids = (await storeOf().list({ limit: 50 })).map((j) => j.id);
         expect(ids).toEqual([normal]);
+    });
+
+    it('a replay attempt adds no token to the allowance', async () => {
+        const before = await tokensUsed(sql, ORG);
+        const replay = await crafted({ status: 'running' }, true);
+        await report([tokenRow(randomUUID(), 500)], replay);
+        expect(await tokensUsed(sql, ORG)).toBe(before);
+        await report([tokenRow(randomUUID(), 40)], null);
+        expect(await tokensUsed(sql, ORG)).toBe(before + 40);
+    });
+
+    it('a replay-bound session adds no token to the allowance', async () => {
+        const before = await tokensUsed(sql, ORG);
+        const replaySession = randomUUID();
+        const normalSession = randomUUID();
+        for (const [session, replay] of [[replaySession, true], [normalSession, false]] as const) {
+            const jobId = randomUUID();
+            await execution(jobId, replay);
+            await sql`
+                insert into job_execution_session (org_id, job_id, claim_seq, session_id, origin)
+                values (${ORG}, ${jobId}, 1, ${session}, 'reported')
+            `;
+        }
+        await report([tokenRow(replaySession, 700), tokenRow(normalSession, 30)]);
+        expect(await tokensUsed(sql, ORG)).toBe(before + 30);
+    });
+
+    it('a replay log chunk is neither refused nor counted against the storage allowance', async () => {
+        const artifacts = createArtifactStore({ sql, orgId: ORG, ready: Promise.resolve(), objects, prefix: 'test/' });
+        const ref = (root: string) => ({
+            member: randomUUID(),
+            root,
+            job: randomUUID(),
+            claimSeq: 1,
+            executor: 'claude-code',
+            session: randomUUID(),
+            stream: 'raw',
+        });
+        const bytes = (n: number) => new TextEncoder().encode('x'.repeat(n));
+        await pushPlan({ storageBytes: 100 });
+        const replayRoot = await crafted({}, true);
+        expect(await artifacts.putChunk(ref(randomUUID()), 0, bytes(90))).toMatchObject({ result: 'stored' });
+        // A normal 20-byte chunk would pass 100 bytes; the replay's is stored.
+        expect(await artifacts.putChunk(ref(replayRoot), 0, bytes(20))).toMatchObject({ result: 'stored' });
+        expect(await artifacts.putChunk(ref(randomUUID()), 0, bytes(5))).toMatchObject({ result: 'stored' });
+        expect(await storageUsed(sql, ORG)).toBe(95);
+        expect(await artifacts.putChunk(ref(randomUUID()), 0, bytes(20))).toEqual({
+            result: 'refused',
+            cause: ARTIFACT_CAUSE.orgQuota,
+        });
+    });
+
+    it('a queued replay does not count against the queued cap', async () => {
+        await pushPlan({ queued: 1 });
+        const replay = await created();
+        await markReplay(replay);
+        await expect(created()).resolves.toEqual(expect.any(String));
+        await expect(created()).rejects.toBeInstanceOf(PlanLimitError);
+    });
+
+    it('createReplay is not refused at the token allowance or the queued cap', async () => {
+        await pushPlan({ tokens: 1, queued: 1 });
+        const store = storeOf();
+        const source = await created();
+        await recordStart(sql, ORG, source, SHA_A);
+        await report([tokenRow(randomUUID(), 5)]);
+        await expect(created()).rejects.toBeInstanceOf(PlanLimitError);
+        const result = await store.createReplay({ source, requesterId: MEMBER.id, overrides: {} }, readersAnswering(null, null));
+        expect(result).toMatchObject({ result: 'created' });
     });
 });

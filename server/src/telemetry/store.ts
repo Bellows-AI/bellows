@@ -23,7 +23,7 @@ export interface SessionClaimant {
 }
 
 export interface TelemetryStore {
-    insertMetrics(rows: MetricRow[], orgId: string): Promise<number>;
+    insertMetrics(rows: MetricRow[], orgId: string, attemptJobId?: string | null): Promise<number>;
     recordBranch(report: SessionBranchReport, orgId: string): Promise<void>;
     /**
      * The ids among `sessionIds` the claimant may not write. An attempt may write a session bound to it
@@ -47,7 +47,7 @@ export interface TelemetryStore {
  */
 export function createPostgresStore({ sql: pool }: { sql: Sql }): TelemetryStore {
     return {
-        async insertMetrics(rows, orgId) {
+        async insertMetrics(rows, orgId, attemptJobId = null) {
             const sql = orgSql(pool, orgId);
             if (!rows.length) return 0;
 
@@ -72,9 +72,9 @@ export function createPostgresStore({ sql: pool }: { sql: Sql }): TelemetryStore
                 const inserted = await tx<InsertedPoint[]>`
                     insert into metric_point ${tx(payload)}
                     on conflict do nothing
-                    returning org_id, field, temporality, value
+                    returning org_id, field, session_id, temporality, value
                 `;
-                await recordTokenUsage(tx, inserted);
+                await recordTokenUsage(tx, inserted, attemptJobId);
                 return inserted.length;
             });
         },

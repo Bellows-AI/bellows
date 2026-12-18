@@ -91,7 +91,7 @@ export const ingestRoutes =
                 const sessionIds = rows.flatMap((row) => (row.sessionId === null ? [] : [row.sessionId]));
                 const foreign = await store.claimSessions(claimant, sessionIds);
                 kept = rows.filter((row) => row.sessionId === null || !foreign.has(row.sessionId));
-                await store.insertMetrics(kept, claimant.orgId);
+                await store.insertMetrics(kept, claimant.orgId, claimant.jobId);
             } catch (e) {
                 // 5xx is the ONE signal that means "resend". Reserve it for a genuine
                 // write failure, which is exactly the case a retry can fix.
