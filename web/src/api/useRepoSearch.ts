@@ -88,7 +88,8 @@ export function useRepoSearch(query: string, enabled: boolean): UseRepoSearch {
     const settled = useDebounced(query.trim(), REPO_SEARCH_DEBOUNCE_MS);
     const [held, setHeld] = useState<Held>(() => fresh(settled));
     const [attempt, setAttempt] = useState(0);
-    const more = useRef<AbortController | null>(null);
+    // The next-page read in flight. A ref, not state: two calls before a re-render must see one flight.
+    const flight = useRef<AbortController | null>(null);
     const current = useRef(settled);
     current.current = settled;
 
@@ -107,18 +108,21 @@ export function useRepoSearch(query: string, enabled: boolean): UseRepoSearch {
         );
         return () => {
             controller.abort();
-            more.current?.abort();
+            flight.current?.abort();
+            flight.current = null;
         };
     }, [enabled, settled, attempt]);
 
     const loadMore = useCallback(() => {
+        if (flight.current !== null) return;
         const { cursor, loadingMore, status, key } = held;
         if (!enabled || status !== 'ready' || cursor === null || loadingMore || key !== current.current) return;
         const controller = new AbortController();
-        more.current = controller;
+        flight.current = controller;
         setHeld((h) => (h.key === key ? { ...h, loadingMore: true, error: null, moreFailed: false } : h));
         readPage(key, cursor, controller.signal).then(
             (page) => {
+                if (flight.current === controller) flight.current = null;
                 if (controller.signal.aborted || current.current !== key) return;
                 setHeld((h) => {
                     if (h.key !== key) return h;
@@ -129,6 +133,7 @@ export function useRepoSearch(query: string, enabled: boolean): UseRepoSearch {
                 });
             },
             (e: unknown) => {
+                if (flight.current === controller) flight.current = null;
                 if (controller.signal.aborted || current.current !== key) return;
                 setHeld((h) =>
                     h.key !== key ? h : { ...h, loadingMore: false, error: (e as Error).message, moreFailed: true }

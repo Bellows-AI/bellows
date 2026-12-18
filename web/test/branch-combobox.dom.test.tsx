@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { useBranches } from '../src/api/useBranches.js';
 import { BranchCombobox } from '../src/components/BranchCombobox.js';
 import { type FetchCall, stubFetch } from './dom.js';
 
@@ -170,5 +171,30 @@ describe('the base-branch picker', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         expect(screen.queryByRole('option', { name: 'stale-a' })).toBeNull();
         expect(screen.getByRole('option', { name: 'ab-branch' })).toBeTruthy();
+    });
+
+    it('sends ONE request for overlapping loadMore calls and appends the page once', async () => {
+        let release: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        const calls = stubFetch(({ url }) => {
+            if (!url.startsWith(BRANCHES_URL)) return;
+            return queryOf({ url } as FetchCall).get('cursor') === 'c1' ? held : page(['a', 'b'], 'c1');
+        });
+        const { result } = renderHook(() => useBranches(REPO, '', true));
+        await waitFor(() => expect(result.current.status).toBe('ready'));
+
+        act(() => {
+            result.current.loadMore();
+            result.current.loadMore();
+        });
+        const more = () => listCalls(calls).filter((c) => queryOf(c).get('cursor') === 'c1');
+        expect(more()).toHaveLength(1);
+
+        await act(async () => release(page(['b', 'c'])));
+        await waitFor(() => expect(result.current.branches).toHaveLength(3));
+        expect(result.current.branches).toEqual(['a', 'b', 'c']);
+        expect(more()).toHaveLength(1);
     });
 });

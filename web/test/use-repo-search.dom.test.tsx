@@ -86,4 +86,68 @@ describe('useRepoSearch', () => {
 
         expect(calls.some((c) => c.url === '/api/repos?cursor=c1')).toBe(false);
     });
+
+    it('sends ONE request for overlapping loadMore calls and appends the page once', async () => {
+        let release: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        const calls = stubFetch(({ url }) => {
+            if (url === '/api/repos') return page(['a', 'b'], 'c1', 4);
+            if (url === '/api/repos?cursor=c1') return held;
+        });
+        const { result } = renderHook(() => useRepoSearch('', true));
+        await waitFor(() => expect(result.current.status).toBe('ready'));
+
+        act(() => {
+            result.current.loadMore();
+            result.current.loadMore();
+        });
+        expect(calls.filter((c) => c.url === '/api/repos?cursor=c1')).toHaveLength(1);
+
+        await act(async () => release(page(['b', 'c'], null, 4)));
+        await waitFor(() => expect(result.current.repos).toHaveLength(3));
+        expect(names(result.current.repos)).toEqual(['acme/a', 'acme/b', 'acme/c']);
+        expect(calls.filter((c) => c.url === '/api/repos?cursor=c1')).toHaveLength(1);
+    });
+
+    it('appends nothing when it is disabled mid-flight', async () => {
+        let release: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        stubFetch(({ url }) => {
+            if (url === '/api/repos') return page(['a'], 'c1', 2);
+            if (url === '/api/repos?cursor=c1') return held;
+        });
+        const { result, rerender } = renderHook(({ on }) => useRepoSearch('', on), { initialProps: { on: true } });
+        await waitFor(() => expect(result.current.status).toBe('ready'));
+        act(() => result.current.loadMore());
+
+        rerender({ on: false });
+        await act(async () => release(page(['b'], null, 2)));
+
+        expect(names(result.current.repos)).toEqual(['acme/a']);
+    });
+
+    it('appends nothing from the old query when the query changes mid-flight', async () => {
+        let release: (reply: unknown) => void = () => undefined;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        stubFetch(({ url }) => {
+            if (url === '/api/repos') return page(['a'], 'c1', 3);
+            if (url === '/api/repos?cursor=c1') return held;
+            if (url === '/api/repos?q=web') return page(['web'], null, 3, 1);
+        });
+        const { result, rerender } = renderHook(({ q }) => useRepoSearch(q, true), { initialProps: { q: '' } });
+        await waitFor(() => expect(result.current.status).toBe('ready'));
+        act(() => result.current.loadMore());
+
+        rerender({ q: 'web' });
+        await waitFor(() => expect(names(result.current.repos)).toEqual(['acme/web']));
+        await act(async () => release(page(['stale'], null, 3)));
+
+        expect(names(result.current.repos)).toEqual(['acme/web']);
+    });
 });
