@@ -48,6 +48,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
             attachmentDraftTtlHours: 24,
         },
         admission: {},
+        replayMaxActivePerOrg: 2,
         runnerClasses: [],
         planDefaults: {},
         integrations: { callbackOrigin: null, jira: null, linear: null },
