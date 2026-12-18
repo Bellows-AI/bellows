@@ -463,6 +463,7 @@ The chart refuses to render, or silently ignores a value, in these cases:
 
 - `secret.jobBoardToken` and `telemetry.ingestToken` no longer exist and are ignored. The driver authenticates with its own credential: set `driver.credential.value`, or `driver.credential.existingSecret` with `driver.credential.sha256`. The render fails without one.
 - `runner.runtimeClassName`, `runner.nodeSelector`, `runner.tolerations`, `runner.affinity`, `runner.resources` and `runner.gateResources` are retired, and the render fails if any of them is present, even empty. Move each into `runner.classes.<name>`, as in the production example above, and set `runner.defaultClass` if you name more than one class.
+- An existing `runner.credentials.<MODEL_NAME>` or a model name in `runner.env` now fails `helm upgrade` (`charts/factory/templates/validate.yaml`). Move it to `gateway.credentials`.
 - On Docker Compose, `JOB_BOARD_TOKEN` is ignored. Set `DRIVER_CREDENTIAL` (or `DRIVER_CREDENTIAL_FILE`) and `DRIVER_CREDENTIAL_SHA256`.
 
 ## Roll back
