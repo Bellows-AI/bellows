@@ -13,6 +13,9 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
 const HTTP_ERROR_FLOOR = 400;
+const WRITE_FAILED_CODE = 'EPIPE';
+const BODY_NOT_ACCEPTED_MESSAGE = 'The upstream did not accept the request body.';
+const UNREACHABLE_MESSAGE = 'The upstream could not be reached.';
 /** The most of an upstream error body the gateway reads to scrub it. */
 export const ERROR_BODY_MAX_BYTES = 1_048_576;
 
@@ -65,6 +68,12 @@ async function readCapped(stream: Readable, max: number): Promise<string | null>
     }
     return Buffer.concat(chunks).toString('utf8');
 }
+
+/** A write that failed mid-body: the upstream closed first, and its answer, if any, is gone with the socket. */
+const unavailableMessage = (error: unknown): string =>
+    (error as { cause?: { code?: unknown } } | null)?.cause?.code === WRITE_FAILED_CODE
+        ? BODY_NOT_ACCEPTED_MESSAGE
+        : UNREACHABLE_MESSAGE;
 
 function callUpstream(
     request: FastifyRequest,
@@ -149,7 +158,7 @@ export async function relay(
             signal: controller.signal,
             fetchImpl: options.fetchImpl,
         });
-    } catch {
+    } catch (error) {
         const refused = guard?.refusal();
         if (refused) return failure(reply, refused.status, refused.code, refused.message);
         return timedOut
@@ -159,7 +168,7 @@ export async function relay(
                   GATEWAY_ERROR.upstreamTimeout,
                   'The upstream did not answer in time.'
               )
-            : failure(reply, HTTP_BAD_GATEWAY, GATEWAY_ERROR.upstreamUnavailable, 'The upstream could not be reached.');
+            : failure(reply, HTTP_BAD_GATEWAY, GATEWAY_ERROR.upstreamUnavailable, unavailableMessage(error));
     } finally {
         clearTimeout(timer);
     }

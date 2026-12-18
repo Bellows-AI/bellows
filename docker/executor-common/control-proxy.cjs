@@ -106,7 +106,11 @@ function viaRelay(deps, req, body, abort) {
 
 async function forward(deps, req, res) {
     const url = req.url ?? '';
-    if (!allowed(req.method, url)) return answer(res, HTTP_NOT_FOUND, '{"error":"not a control route"}\n');
+    if (!allowed(req.method, url)) {
+        // Drain what the client is still sending, so the 404 reaches it instead of a write error.
+        req.resume();
+        return answer(res, HTTP_NOT_FOUND, '{"error":"not a control route"}\n');
+    }
     const body = req.method === 'POST' ? await readBody(req) : null;
     if (req.method === 'POST' && body === null) return answer(res, HTTP_TOO_LARGE, '{"error":"too large"}\n');
     const abort = new AbortController();
