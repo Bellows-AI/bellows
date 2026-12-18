@@ -337,6 +337,8 @@ export interface ReplayInsert {
     overrides: ReplayOverrides;
     startRevision: string;
     startExact: boolean;
+    /** The source root's frozen `gate_fix_rounds`, copied as stored, never re-read from the requester's profile. */
+    gateFixRounds: number;
 }
 
 /** A created row's id; `replayed` when a repeated idempotent request found it already made. */

@@ -309,7 +309,7 @@ describe.runIf(enabled)('replay claim', () => {
         return source;
     };
 
-    const replayOf = async (source: { id: string }) => {
+    const startReplayOf = async (source: { id: string }) => {
         const result = await store.createReplay(
             { source: source.id, requesterId: BOB.id, overrides: {} },
             readersAnswering(null, null)
@@ -335,9 +335,9 @@ describe.runIf(enabled)('replay claim', () => {
 
     it('claims as an ordinary queued root, run as the requester', async () => {
         const source = await finishedSource([], 'release');
-        const replay = await replayOf(source);
+        const replayRoot = await startReplayOf(source);
         const claim = await claimNext();
-        expect(claim.id).toBe(replay.id);
+        expect(claim.id).toBe(replayRoot.id);
         expect(claim.rootJobId).toBe(claim.id);
         expect(claim.command).toBe('work');
         expect(claim.baseBranch).toBe('release');
@@ -349,7 +349,7 @@ describe.runIf(enabled)('replay claim', () => {
     it('hands a replay claim the source root files', async () => {
         const [f1, f2] = [await file('one.txt'), await file('two.txt')];
         const source = await finishedSource([f1, f2]);
-        await replayOf(source);
+        await startReplayOf(source);
         const claim = await claimNext();
         expect(claim.attachments).toEqual([manifest(source.id, f1), manifest(source.id, f2)]);
         await finish(claim);
@@ -360,7 +360,7 @@ describe.runIf(enabled)('replay claim', () => {
         const source = await finishedSource([f1]);
         await followUp(source.id, [f2]);
         await finish(await claimNext());
-        await replayOf(source);
+        await startReplayOf(source);
         const claim = await claimNext();
         expect(claim.attachments).toEqual([manifest(source.id, f1)]);
         await finish(claim);
@@ -369,7 +369,7 @@ describe.runIf(enabled)('replay claim', () => {
     it('hands a review of a replay the same set', async () => {
         const f1 = await file('one.txt');
         const source = await finishedSource([f1]);
-        await replayOf(source);
+        await startReplayOf(source);
         const claim = await claimNext();
         const review = await reviewOf(claim.id, claim, 'k1');
         expect(review.attachments).toEqual([manifest(source.id, f1)]);
@@ -379,7 +379,7 @@ describe.runIf(enabled)('replay claim', () => {
 
     it('hands a replay of a task without files an empty manifest', async () => {
         const source = await finishedSource([]);
-        await replayOf(source);
+        await startReplayOf(source);
         const claim = await claimNext();
         expect(claim.attachments).toEqual([]);
         await finish(claim);
@@ -387,7 +387,7 @@ describe.runIf(enabled)('replay claim', () => {
 
     it('a reviewer a replay spawns is a replay, an ordinary reviewer is not', async () => {
         const source = await finishedSource([]);
-        await replayOf(source);
+        await startReplayOf(source);
         const replayClaim = await claimNext();
         const replayReview = await reviewOf(replayClaim.id, replayClaim, 'k1');
         await store.complete(replayReview.id, replayReview.leaseToken, {

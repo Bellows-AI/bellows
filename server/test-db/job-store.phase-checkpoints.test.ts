@@ -301,13 +301,13 @@ describe.skipIf(!enabled)('the start commit on the root row', () => {
 
 describe.skipIf(!enabled)('replay row', () => {
     /** One root row by direct insert; `extra` adds columns the replay shape needs. */
-    const rootRow = async (flags: { replay?: boolean; of?: string } = {}): Promise<string> => {
+    const rootRow = async (flags: { isReplay?: boolean; of?: string } = {}): Promise<string> => {
         const id = randomUUID();
         await sql`
             insert into job (org_id, id, command, root_job_id, created_by, execution_user_id, is_replay,
                              replay_of, replay_start_revision, replay_start_exact)
-            values (${REPLAY_ORG}, ${id}, 'work', ${id}, ${ALICE.id}, ${ALICE.id}, ${flags.replay ?? false},
-                    ${flags.of ?? null}, ${flags.replay ? SHA_A : null}, ${flags.replay ? true : null})
+            values (${REPLAY_ORG}, ${id}, 'work', ${id}, ${ALICE.id}, ${ALICE.id}, ${flags.isReplay ?? false},
+                    ${flags.of ?? null}, ${flags.isReplay ? SHA_A : null}, ${flags.isReplay ? true : null})
         `;
         return id;
     };
@@ -348,16 +348,16 @@ describe.skipIf(!enabled)('replay row', () => {
 
     it('keeps is_replay and nulls replay_of when the source is deleted', async () => {
         const source = await rootRow();
-        const replay = await rootRow({ replay: true, of: source });
+        const replayRow = await rootRow({ isReplay: true, of: source });
         await sql`delete from job where org_id = ${REPLAY_ORG} and id = ${source}`;
         const [r] = await sql`
-            select is_replay, replay_of, replay_start_revision from job where org_id = ${REPLAY_ORG} and id = ${replay}
+            select is_replay, replay_of, replay_start_revision from job where org_id = ${REPLAY_ORG} and id = ${replayRow}
         `;
         expect(r).toEqual({ is_replay: true, replay_of: null, replay_start_revision: SHA_A });
     });
 
     it('rows added to a replay thread are replays, rows of an ordinary thread are not', async () => {
-        const replayRoot = await rootRow({ replay: true });
+        const replayRoot = await rootRow({ isReplay: true });
         const ordinaryRoot = await rootRow();
         const replayMember = await memberRow(replayRoot);
         const ordinaryMember = await memberRow(ordinaryRoot);
@@ -371,7 +371,7 @@ describe.skipIf(!enabled)('replay row', () => {
 });
 
 describe.skipIf(!enabled)('replays', () => {
-    const replays = () => jobStoreOf({ sql, orgId: REPLAY_ORG });
+    const replayStore = () => jobStoreOf({ sql, orgId: REPLAY_ORG });
 
     /** A source root created as ALICE with every copied input set; `recorded` false leaves its start unrecorded. */
     const sourceRoot = async (overrides: Record<string, unknown> = {}, recorded = true, orgId = REPLAY_ORG) => {
@@ -397,7 +397,7 @@ describe.skipIf(!enabled)('replays', () => {
         overrides = {},
         readers = readersAnswering(null, null)
     ) => {
-        const result = await replays().createReplay({ source, requesterId: requester, overrides }, readers);
+        const result = await replayStore().createReplay({ source, requesterId: requester, overrides }, readers);
         if (result.result !== 'created') throw new Error(`not created: ${JSON.stringify(result)}`);
         return result;
     };
@@ -443,6 +443,16 @@ describe.skipIf(!enabled)('replays', () => {
         });
     });
 
+    it('copies the source root frozen gate_fix_rounds instead of recomputing it from the requester profile', async () => {
+        const source = await sourceRoot();
+        await sql`update job set gate_fix_rounds = 7 where org_id = ${REPLAY_ORG} and id = ${source.id}`;
+        const result = await created(source.id);
+        const [row] = await sql<{ gate_fix_rounds: number }[]>`
+            select gate_fix_rounds from job where org_id = ${REPLAY_ORG} and id = ${result.id}
+        `;
+        expect(row!.gate_fix_rounds).toBe(7);
+    });
+
     it('applies the overrides over the copied values', async () => {
         const source = await sourceRoot();
         const overrides = { prompt: 'do it differently', model: 'model-b', skills: ['other-skill'], executor: 'slow' };
@@ -465,7 +475,7 @@ describe.skipIf(!enabled)('replays', () => {
 
     it('binds no connection and records no requirement', async () => {
         await oauthConnection(sql, REPLAY_ORG, BOB.id);
-        const ordinary = unwrapRef(await replays().create('x', BOB.id, { repo: null, executor: null }));
+        const ordinary = unwrapRef(await replayStore().create('x', BOB.id, { repo: null, executor: null }));
         expect(await bindingsOf(sql, REPLAY_ORG, ordinary.id)).toHaveLength(1);
         const source = await sourceRoot();
         const result = await created(source.id);
@@ -513,7 +523,7 @@ describe.skipIf(!enabled)('replays', () => {
 
     it('answers missing for an unknown source', async () => {
         expect(
-            await replays().createReplay(
+            await replayStore().createReplay(
                 { source: randomUUID(), requesterId: BOB.id, overrides: {} },
                 readersAnswering(null, null)
             )
@@ -522,14 +532,17 @@ describe.skipIf(!enabled)('replays', () => {
 
     const refusedInvalid = async (source: string) => {
         expect(
-            await replays().createReplay({ source, requesterId: BOB.id, overrides: {} }, readersAnswering(null, null))
+            await replayStore().createReplay(
+                { source, requesterId: BOB.id, overrides: {} },
+                readersAnswering(null, null)
+            )
         ).toEqual({ result: 'refused', code: 'REPLAY_SOURCE_INVALID' });
         expect(await replayCountOf(source)).toBe(0);
     };
 
     it('refuses a replay as the source', async () => {
-        const replay = await created((await sourceRoot()).id);
-        await refusedInvalid(replay.id);
+        const replayRow = await created((await sourceRoot()).id);
+        await refusedInvalid(replayRow.id);
     });
 
     it('refuses a reviewer row as the source', async () => {
@@ -545,7 +558,7 @@ describe.skipIf(!enabled)('replays', () => {
     });
 
     it('refuses a non-root row as the source', async () => {
-        const on = replays();
+        const on = replayStore();
         const root = await sourceRoot();
         const claim = (await on.claim(WORKER, LEASE_SECONDS))!;
         expect(claim.id).toBe(root.id);
@@ -607,7 +620,7 @@ describe.skipIf(!enabled)('replays', () => {
     it('refuses when no start commit is derivable', async () => {
         const source = await sourceRoot({}, false);
         expect(
-            await replays().createReplay(
+            await replayStore().createReplay(
                 { source: source.id, requesterId: BOB.id, overrides: {} },
                 readersAnswering(null, null)
             )
@@ -620,7 +633,7 @@ describe.skipIf(!enabled)('replays', () => {
         const readers = readersAnswering(null, null);
         readers.checkpointBase.mockRejectedValue(new Error('object store down'));
         await expect(
-            replays().createReplay({ source: source.id, requesterId: BOB.id, overrides: {} }, readers)
+            replayStore().createReplay({ source: source.id, requesterId: BOB.id, overrides: {} }, readers)
         ).rejects.toThrow('object store down');
         expect(await replayCountOf(source.id)).toBe(0);
     });
@@ -628,7 +641,7 @@ describe.skipIf(!enabled)('replays', () => {
     it('rejects a malformed reader answer instead of refusing', async () => {
         const source = await sourceRoot({}, false);
         await expect(
-            replays().createReplay(
+            replayStore().createReplay(
                 { source: source.id, requesterId: BOB.id, overrides: {} },
                 readersAnswering('not-a-sha', null)
             )

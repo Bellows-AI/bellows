@@ -78,6 +78,7 @@ interface SourceRow {
     workflow_snapshot: WorkflowDefinition | null;
     workflow_params: ParamValues | null;
     start_revision: string | null;
+    gate_fix_rounds: number;
 }
 
 const REVISION = /^[0-9a-f]{40,64}$/;
@@ -118,7 +119,7 @@ async function readSource(tx: TransactionSql, orgId: string, id: string): Promis
     const [row] = await tx<SourceRow[]>`
         select id, root_job_id, review_of, is_replay, repo, command, executor, executor_scope, agent_model, skills,
                base_branch, mode, workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params,
-               start_revision
+               start_revision, gate_fix_rounds
         from job where org_id = ${orgId} and id = ${id} for share
     `;
     if (!row) return 'missing';
@@ -189,6 +190,7 @@ export async function createReplayFor(
                 overrides: request.overrides,
                 startRevision: start.revision,
                 startExact: start.exact,
+                gateFixRounds: held.gate_fix_rounds,
             },
         });
     });

@@ -56,8 +56,14 @@ const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(va
  */
 function gateFixRoundsFragment(
     tx: TransactionSql,
-    { orgId, createdBy, target }: { orgId: string; createdBy: string | null; target: CreateTarget }
+    {
+        orgId,
+        createdBy,
+        target,
+        frozen,
+    }: { orgId: string; createdBy: string | null; target: CreateTarget; frozen: number | null }
 ) {
+    if (frozen !== null) return tx`${frozen}::integer`;
     const scope = target.executorScope ?? USER_SCOPE;
     const owner = scope === ORG_SCOPE ? null : createdBy;
     if (target.executor === null || (scope !== ORG_SCOPE && owner === null))
@@ -107,6 +113,7 @@ function replayColumns(insert: ReplayInsert | undefined) {
         overrides: insert?.overrides ?? {},
         startRevision: insert?.startRevision ?? null,
         startExact: insert?.startExact ?? null,
+        gateFixRounds: insert?.gateFixRounds ?? null,
     };
 }
 
@@ -161,7 +168,7 @@ export async function insertJobInTx(
     // validated launch values beside it (030). The mode (051) is decided here, once: no
     // named workflow is objective, and the thread inherits it.
     const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
-    const replay = replayColumns(replayInsert);
+    const replayValues = replayColumns(replayInsert);
     const rows = await tx<{ id: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
@@ -182,14 +189,14 @@ export async function insertJobInTx(
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
-                   ${replay.isReplay},
-                   ${replay.of}::uuid,
-                   ${sql.json(replay.overrides as never)}::jsonb,
-                   ${replay.startRevision}::text,
-                   ${replay.startExact}::boolean
+                   ${replayValues.isReplay},
+                   ${replayValues.of}::uuid,
+                   ${sql.json(replayValues.overrides as never)}::jsonb,
+                   ${replayValues.startRevision}::text,
+                   ${replayValues.startExact}::boolean
             from (select gen_random_uuid() as x) s
             returning id
         `;
