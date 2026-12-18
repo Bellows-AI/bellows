@@ -188,6 +188,24 @@ CLAUDE_JSON="$CLAUDE_CONFIG_DIR/.claude.json" node -e "
 # board's credential gateway for the task's managed connection; a JIRA_API the claim env carried is dropped.
 unset JIRA_API
 
+PROXY_PID=''
+# The run-control proxy: the agent's tools run as their own uid and hold no run-control
+# token. The proxy serves the two routes the baked skills call on a socket a tool can reach and
+# forwards them to the supervisor's relay socket in FACTORY_CTL_OUT, where the supervisor attaches
+# the agent's token; no token is ever in this shell's environment. A sibling like the
+# reporter, stdio discarded.
+if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
+    node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
+    PROXY_PID=$!
+    # The gateway query below dials the proxy's socket: wait, bounded, until it accepts a connection.
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+        if node -e 'require("node:net").connect(process.argv[1]).on("connect", () => process.exit(0)).on("error", () => process.exit(1))' "${FACTORY_CONTROL_SOCKET:-/run/factory-control/control.sock}" 2>/dev/null; then
+            break
+        fi
+        sleep 0.2
+    done
+fi
+
 # The model is reached through the credential gateway (docs/gateway-model.md): the supervisor's answer names its URL, and
 # the token is the helper's alone, read again on every call. A name below in the environment or in the member's
 # config would send the run around it, so none survives. A container the driver started (RUNNER_JOB_ID) with no
@@ -298,7 +316,6 @@ CLI_PID=''
 REPORTER_PID=''
 PROGRESS_PID=''
 CTL_PID=''
-PROXY_PID=''
 TERM_PENDING=''
 on_term() {
     TERM_PENDING=1
@@ -324,16 +341,6 @@ stop_helper() {
     kill -KILL "$_guard" 2>/dev/null || true
     wait "$_guard" 2>/dev/null || true
 }
-
-# The run-control proxy: the agent's tools run as their own uid and hold no run-control
-# token. The proxy serves the two routes the baked skills call on a socket a tool can reach and
-# forwards them to the supervisor's relay socket in FACTORY_CTL_OUT, where the supervisor attaches
-# the agent's token; no token is ever in this shell's environment. A sibling like the
-# reporter, stdio discarded.
-if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
-    node /usr/local/bin/control-proxy.cjs >/dev/null 2>&1 &
-    PROXY_PID=$!
-fi
 
 # Git over HTTPS (docs/gateway-github.md): no GitHub token reaches this container. git's github.com is rewritten to the
 # credential gateway and authenticates with the attempt's gateway token, read from the supervisor through the
