@@ -3,17 +3,28 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
-import { testOrg } from './fixtures-accounts.js';
+import { testOrg, testUser } from './fixtures-accounts.js';
+import { SHA_A, unwrap as unwrapRef } from './replay-fixtures.js';
 import { craftJob, expireLease } from './fixtures-jobs.js';
 import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { phaseCheckpointMethods } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
+import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
+import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, phaseCheckpointMethods, startRevisionMethods, titleMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        phaseCheckpointMethods,
+        startRevisionMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods
+    );
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -26,7 +37,11 @@ const ORG = testOrg();
 const OTHER_ORG = testOrg();
 const WORKER = 'driver-1';
 const LEASE_SECONDS = 300;
-const db = useTestDb({ max: 4, orgs: [ORG, OTHER_ORG] });
+const REPLAY_ORG = testOrg();
+const SUSPENDED = testOrg();
+const ALICE = testUser('replay-alice');
+const BOB = testUser('replay-bob');
+const db = useTestDb({ max: 8, orgs: [ORG, OTHER_ORG, REPLAY_ORG, SUSPENDED], users: [ALICE, BOB] });
 
 let sql: Sql;
 let store: JobSlices;
@@ -275,5 +290,76 @@ describe.skipIf(!enabled)('the start commit on the root row', () => {
         expect(await store.recordStartRevision(randomUUID(), randomUUID(), { head: HEAD, base: BASE })).toEqual({
             result: 'missing',
         });
+    });
+});
+
+describe.skipIf(!enabled)('replay row', () => {
+    /** One root row by direct insert; `extra` adds columns the replay shape needs. */
+    const rootRow = async (flags: { replay?: boolean; of?: string } = {}): Promise<string> => {
+        const id = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, created_by, execution_user_id, is_replay,
+                             replay_of, replay_start_revision, replay_start_exact)
+            values (${REPLAY_ORG}, ${id}, 'work', ${id}, ${ALICE.id}, ${ALICE.id}, ${flags.replay ?? false},
+                    ${flags.of ?? null}, ${flags.replay ? SHA_A : null}, ${flags.replay ? true : null})
+        `;
+        return id;
+    };
+
+    const memberRow = async (root: string): Promise<string> => {
+        const id = randomUUID();
+        await sql`
+            insert into job (org_id, id, command, root_job_id, parent_job_id, created_by, execution_user_id)
+            values (${REPLAY_ORG}, ${id}, 'work', ${root}, ${root}, ${ALICE.id}, ${ALICE.id})
+        `;
+        return id;
+    };
+
+    it('defaults an ordinary row to not a replay', async () => {
+        const row = unwrapRef(
+            await jobStoreOf({ sql, orgId: REPLAY_ORG }).create('work', ALICE.id, { repo: null, executor: null })
+        );
+        const [r] = await sql`
+            select is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
+            from job where org_id = ${REPLAY_ORG} and id = ${row.id}
+        `;
+        expect(r).toEqual({
+            is_replay: false,
+            replay_of: null,
+            replay_overrides: {},
+            replay_start_revision: null,
+            replay_start_exact: null,
+        });
+    });
+
+    it('refuses a replay_of on a row that is not a replay', async () => {
+        const a = await rootRow();
+        const b = await rootRow();
+        await expect(sql`update job set replay_of = ${a} where org_id = ${REPLAY_ORG} and id = ${b}`).rejects.toThrow(
+            /job_replay_ck/
+        );
+    });
+
+    it('keeps is_replay and nulls replay_of when the source is deleted', async () => {
+        const source = await rootRow();
+        const replay = await rootRow({ replay: true, of: source });
+        await sql`delete from job where org_id = ${REPLAY_ORG} and id = ${source}`;
+        const [r] = await sql`
+            select is_replay, replay_of, replay_start_revision from job where org_id = ${REPLAY_ORG} and id = ${replay}
+        `;
+        expect(r).toEqual({ is_replay: true, replay_of: null, replay_start_revision: SHA_A });
+    });
+
+    it('rows added to a replay thread are replays, rows of an ordinary thread are not', async () => {
+        const replayRoot = await rootRow({ replay: true });
+        const ordinaryRoot = await rootRow();
+        const replayMember = await memberRow(replayRoot);
+        const ordinaryMember = await memberRow(ordinaryRoot);
+        const rows = await sql<{ id: string; is_replay: boolean }[]>`
+            select id, is_replay from job where org_id = ${REPLAY_ORG} and id in ${sql([replayMember, ordinaryMember])}
+        `;
+        const flag = (id: string) => rows.find((r) => r.id === id)?.is_replay;
+        expect(flag(replayMember)).toBe(true);
+        expect(flag(ordinaryMember)).toBe(false);
     });
 });
