@@ -32,7 +32,10 @@ describe.each(RUNS)('a $label run holds no model credential', ({ base, session }
     });
 
     it('names none in the kubernetes agent and reviewer containers', () => {
-        const configured = loadDriverConfig({ EXECUTOR: 'kubernetes', RUNNER_CREDENTIALS_SECRET: 'runner-credentials' });
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'runner-credentials',
+        });
         const pod = JSON.stringify(runnerJobSpec(configured, reviewing, session).spec.template.spec);
         for (const name of MODEL_NAMES) expect(pod).not.toContain(name);
     });

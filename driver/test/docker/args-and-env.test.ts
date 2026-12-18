@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../../src/board/board.js';
 import { loadDriverConfig } from '../../src/config.js';
 import { containerName, dockerArgs, opencodeSessionReadoutArgs } from '../../src/docker/docker.js';
-import { reviewerCreateArgs } from '../../src/docker/docker-group.js';
 import { claimEnv, envFileBody, transcriptDir } from '../../src/claim.js';
 import { TASK_MOUNT, taskMountArgs, taskVolumeName } from '../../src/task-volume.js';
 import { claudeTurnsArgs } from '../../src/docker/docker-close-read.js';

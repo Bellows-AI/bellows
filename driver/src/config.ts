@@ -297,7 +297,8 @@ function runnerPassEnv(raw: string | undefined): string[] {
     const refused = names.find((name) => RUNNER_ENV_REFUSED.includes(name));
     if (refused) throw new Error(`RUNNER_ENV must not name ${refused}: the runner's GitHub token comes from the board`);
     const model = names.find((name) => RUNNER_ENV_REFUSED_MODEL.includes(name));
-    if (model) throw new Error(`RUNNER_ENV must not name ${model}: a model credential is the gateway's, never a runner's`);
+    if (model)
+        throw new Error(`RUNNER_ENV must not name ${model}: a model credential is the gateway's, never a runner's`);
     const own = names.find((name) => DRIVER_OWN_SECRETS.includes(name));
     if (own) throw new Error(`RUNNER_ENV must not name ${own}: it is the driver's own secret`);
     const telemetry = names.find((name) => name.startsWith(RUNNER_ENV_REFUSED_PREFIX));

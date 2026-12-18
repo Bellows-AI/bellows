@@ -1335,7 +1335,9 @@ describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
     const foreign = [...foreignCredentialNames(base)];
     const reviewing: BoardJob = { ...gatedOf(base), ...SUPERVISED, reviewerProfiles: ['security'] };
     const claim = Object.fromEntries(foreign.map((name) => [name, FOREIGN_DUMMY]));
-    const configured = loadDriverConfig({ RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(',') });
+    const configured = loadDriverConfig({
+        RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(','),
+    });
     const k8s = loadDriverConfig({
         EXECUTOR: 'kubernetes',
         RUNNER_CREDENTIALS_SECRET: 'model-credentials',
