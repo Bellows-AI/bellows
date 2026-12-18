@@ -227,6 +227,21 @@ test.describe('inline variables editor', () => {
         expect(problems.join('\n')).toBe('');
     });
 
+    test('a model credential name is refused in the raw text before saving, with the server wording', async ({
+        page,
+    }) => {
+        await open(page);
+        await clearScope(page);
+
+        const editor = editorOf(page);
+        await editor.getByRole('button', { name: 'Raw editor' }).click();
+        await editor.getByLabel('Variables as .env text').fill('ANTHROPIC_API_KEY=k');
+        await expect(editor.getByRole('alert')).toContainText(
+            '"ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection'
+        );
+        await expect(editor.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    });
+
     test('Escape cancels a fresh row, and Discard resets a dirty draft without asking', async ({ page }) => {
         const problems = watchConsole(page);
         await open(page);
