@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
 import type { GatewayRoute } from '../src/gateway/gateway-route.js';
@@ -57,8 +57,11 @@ describe('gateway pipeline', () => {
         expect(await response.text()).toContain('could not be reached');
     });
 
-    it('answers 502 saying the body was not accepted when the upstream closes mid-body', async () => {
-        const sockets = new Set<import('node:net').Socket>();
+    it.each([
+        ['destroys the socket', (socket: Socket) => socket.destroy()],
+        ['resets the connection', (socket: Socket) => socket.resetAndDestroy()],
+    ])('answers 502 saying the body was not accepted when the upstream %s mid-body', async (_how, close) => {
+        const sockets = new Set<Socket>();
         const server = createServer((socket) => {
             sockets.add(socket);
             socket.on('error', () => {});
@@ -67,9 +70,9 @@ describe('gateway pipeline', () => {
                 if (answered) return;
                 answered = true;
                 const text = '{"error":{"message":"early"}}';
-                socket.end(
+                socket.write(
                     `HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: ${text.length}\r\nconnection: close\r\n\r\n${text}`,
-                    () => socket.destroy()
+                    () => close(socket)
                 );
             });
         });
@@ -82,6 +85,8 @@ describe('gateway pipeline', () => {
         });
         const { port } = server.address() as AddressInfo;
         const harness = await gateway({ routes: [testRoute('anthropic', `http://127.0.0.1:${port}`)] });
+        // The gateway answers before the client finished uploading: drop that connection so teardown cannot wait on it.
+        track({ close: async () => harness.app.server.closeAllConnections() });
         const response = await fetch(`${harness.url}/anthropic/v1/messages`, {
             method: 'POST',
             headers: { ...TOKEN_HEADER, 'content-type': 'application/octet-stream' },

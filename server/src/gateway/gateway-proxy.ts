@@ -13,7 +13,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_GATEWAY_TIMEOUT = 504;
 const HTTP_ERROR_FLOOR = 400;
-const WRITE_FAILED_CODE = 'EPIPE';
 const BODY_NOT_ACCEPTED_MESSAGE = 'The upstream did not accept the request body.';
 const UNREACHABLE_MESSAGE = 'The upstream could not be reached.';
 /** The most of an upstream error body the gateway reads to scrub it. */
@@ -69,11 +68,26 @@ async function readCapped(stream: Readable, max: number): Promise<string | null>
     return Buffer.concat(chunks).toString('utf8');
 }
 
-/** A write that failed mid-body: the upstream closed first, and its answer, if any, is gone with the socket. */
-const unavailableMessage = (error: unknown): string =>
-    (error as { cause?: { code?: unknown } } | null)?.cause?.code === WRITE_FAILED_CODE
-        ? BODY_NOT_ACCEPTED_MESSAGE
-        : UNREACHABLE_MESSAGE;
+/** Transmission state of one upstream call: whether a request body is being sent to it. */
+interface Transmission {
+    hasBody: boolean;
+}
+
+const CONNECT_PHASE_SYSCALLS = new Set(['connect', 'getaddrinfo']);
+const CONNECT_TIMEOUT_CODE = 'UND_ERR_CONNECT_TIMEOUT';
+
+/** Whether the failure came from establishing the connection, before anything could have been sent. */
+const failedConnecting = (error: unknown): boolean => {
+    const cause = (error as { cause?: { code?: unknown; syscall?: unknown } } | null)?.cause;
+    return CONNECT_PHASE_SYSCALLS.has(String(cause?.syscall)) || cause?.code === CONNECT_TIMEOUT_CODE;
+};
+
+/**
+ * A failure once connected, with a request body in flight, is a mid-body close whatever its code (EPIPE, ECONNRESET,
+ * a socket closed): the upstream's answer, if any, is gone with the socket. Otherwise it never connected.
+ */
+const unavailableMessage = (transmission: Transmission, error: unknown): string =>
+    transmission.hasBody && !failedConnecting(error) ? BODY_NOT_ACCEPTED_MESSAGE : UNREACHABLE_MESSAGE;
 
 function callUpstream(
     request: FastifyRequest,
@@ -147,6 +161,7 @@ export async function relay(
     }, options.headersTimeoutMs);
     let response: Response;
     let guard: BodyGuard | undefined;
+    const transmission: Transmission = { hasBody: false };
     try {
         guard = upstream.guardBody?.();
         const source = request.body as Readable | undefined;
@@ -154,6 +169,7 @@ export async function relay(
             return failure(reply, HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'The push body is missing.');
         }
         const body = guard && source ? pipeline(source, guard.stream, () => {}) : source;
+        transmission.hasBody = body !== undefined && request.method !== 'GET' && request.method !== 'HEAD';
         response = await callUpstream(request, upstream, body, {
             signal: controller.signal,
             fetchImpl: options.fetchImpl,
@@ -168,7 +184,12 @@ export async function relay(
                   GATEWAY_ERROR.upstreamTimeout,
                   'The upstream did not answer in time.'
               )
-            : failure(reply, HTTP_BAD_GATEWAY, GATEWAY_ERROR.upstreamUnavailable, unavailableMessage(error));
+            : failure(
+                  reply,
+                  HTTP_BAD_GATEWAY,
+                  GATEWAY_ERROR.upstreamUnavailable,
+                  unavailableMessage(transmission, error)
+              );
     } finally {
         clearTimeout(timer);
     }
