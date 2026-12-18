@@ -63,15 +63,19 @@ describe('the gh wrapper in both images', () => {
         expect(dockerfile).toMatch(/chmod 0755 \/usr\/local\/bin\/gh /);
     });
 
-    it('runs gh direct when a token is set and through the relay otherwise', async () => {
+    it('always runs gh through the relay unless one is already around it', async () => {
         const wrapper = read('docker/executor-common/gh-wrapper.sh');
         expect(wrapper).toMatch(
-            /^if \[ -n "\$\{GH_TOKEN:-\}" \] \|\| \[ -n "\$\{GITHUB_TOKEN:-\}" \]; then\n {4}exec \/usr\/local\/libexec\/gh "\$@"\nfi\n/m
+            /^if \[ -n "\$\{GH_ENTERPRISE_TOKEN:-\}" \]; then\n {4}exec \/usr\/local\/libexec\/gh "\$@"\nfi\n/m
         );
         expect(wrapper.trimEnd().split('\n').at(-1)).toBe(
             'exec node /usr/local/bin/gh-relay.cjs /usr/local/libexec/gh "$@"'
         );
-        expect(wrapper).not.toContain('github-credential');
+        const code = wrapper
+            .split('\n')
+            .filter((line) => !line.startsWith('#'))
+            .join('\n');
+        for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'github-credential']) expect(code).not.toContain(name);
         // POSIX sh: the images ship dash.
         await expect(run('sh', ['-n', join(ROOT, 'docker/executor-common/gh-wrapper.sh')])).resolves.toBeDefined();
     });
@@ -147,10 +151,10 @@ describe('the token cache and the runner env, on both executors', () => {
 });
 
 describe('the stated limit of a gate environment’s token', () => {
-    it('is in docs/connections.md: no GitHub token in a gate env, gh through the mailbox, git through the gateway', () => {
+    it('is in docs/connections.md: no GitHub token in a gate env, gh through the relay with the gateway pair, git through the gateway', () => {
         const docs = readFileSync(join(ROOT, 'docs/connections.md'), 'utf8').replace(/\s+/g, ' ');
         expect(docs).toContain(
-            "A gate gets no `GITHUB_TOKEN`/`GH_TOKEN` in its env: gh gets a token through the gate helper, git goes through the gateway with the attempt's gateway token in the request env (`GIT_CONFIG_*`), and a gate script reading `$GITHUB_TOKEN` itself gets nothing."
+            "A gate gets no `GITHUB_TOKEN`/`GH_TOKEN` in its env: gh runs through the relay with the attempt's gateway pair, git goes through the gateway with the attempt's gateway token in the request env (`GIT_CONFIG_*`), and a gate script reading `$GITHUB_TOKEN` itself gets nothing."
         );
         expect(docs).toContain(
             'A gate asks through its mailbox, answered only while its step runs under the live lease; an unanswered ask is no verdict, never an empty token.'

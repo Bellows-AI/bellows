@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gateGithubScript } from '../src/container-scripts.js';
 
@@ -26,7 +26,9 @@ afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const TOKEN = 'ghs_helper_token';
+const PAIR_TOKEN = `gwt_${'F'.repeat(43)}`;
+const PAIR_URL = 'http://gateway.test:8081';
+const NODE_DIR = dirname(process.execPath);
 
 function rig() {
     const dir = mkdtempSync(join(tmpdir(), 'gate-github-'));
@@ -57,7 +59,9 @@ function rig() {
         writeFileSync(join(real, 'gh'), `#!/bin/sh\n${body}\n`);
         chmodSync(join(real, 'gh'), 0o755);
     };
-    return { dir, run, bin, real, asked, supervisor, fakeGh };
+    /** Stages the supervisor's relay in the request, as `postGateRequest` does. */
+    const relay = (body: string) => writeFileSync(join(run, 'gh-relay.cjs'), body);
+    return { dir, run, bin, real, asked, supervisor, fakeGh, relay };
 }
 
 interface Ran {
@@ -97,24 +101,58 @@ describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
     describe('as the gh shim', () => {
         const shim = (r: ReturnType<typeof rig>, args: string[], extra: Record<string, string> = {}) =>
             exec(shell, [join(r.bin, 'gh'), ...args], {
-                PATH: `${r.bin}:${r.real}:/usr/bin:/bin`,
+                PATH: `${r.bin}:${r.real}:${NODE_DIR}:/usr/bin:/bin`,
                 FACTORY_GATE_RUN: r.run,
+                FACTORY_GATE_ASK_SECONDS: '2',
                 ...extra,
             });
 
-        it('runs the image’s gh with the granted token, which wins over an inherited one, its argv and exit status kept', async () => {
+        it('runs the real gh through the staged relay with the granted pair, never a token, its argv kept', async () => {
             const r = rig();
-            r.supervisor(() => `token ${TOKEN}\n`);
-            r.fakeGh('echo "token=$GH_TOKEN args=$*"; exit 5');
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
+            r.fakeGh('echo "the real gh"');
+            r.relay(
+                "console.log([process.argv[2], ...process.argv.slice(3)].join(' ')); console.log(process.env.FACTORY_GH_GATEWAY_URL); console.log(process.env.FACTORY_GH_GATEWAY_TOKEN); console.log(String(process.env.GH_TOKEN), String(process.env.GITHUB_TOKEN));"
+            );
             const ran = await shim(r, ['pr', 'view'], { GITHUB_TOKEN: 'ghs_inherited', GH_TOKEN: 'ghs_inherited_too' });
-            expect(ran.status).toBe(5);
-            expect(ran.stdout).toBe(`token=${TOKEN} args=pr view\n`);
+            expect(ran.status, 'gateway').toBe(0);
+            expect(ran.stdout.split('\n')).toEqual([
+                `${r.real}/gh pr view`,
+                PAIR_URL,
+                PAIR_TOKEN,
+                'undefined undefined',
+                '',
+            ]);
             expect(ran.stderr).toBe('');
+        });
+
+        it("keeps the relay's exit status", async () => {
+            const r = rig();
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
+            r.fakeGh('echo "the real gh"');
+            r.relay('process.exit(5);');
+            const ran = await shim(r, ['pr', 'view']);
+            expect(ran.status, 'gateway').toBe(5);
+        });
+
+        it('runs gh with no credential and says so when the gate has no relay or no node', async () => {
+            const r = rig();
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
+            r.fakeGh('echo "token=[$GH_TOKEN]"');
+            const noRelay = await shim(r, [], { GH_TOKEN: '' });
+            expect(noRelay.stdout, 'gateway').toBe('token=[]\n');
+            expect(noRelay.stderr.trim().split('\n')).toHaveLength(1);
+            expect(noRelay.stderr).toContain('no relay');
+            r.relay('process.exit(5);');
+            const noNode = await shim(r, [], { PATH: `${r.bin}:${r.real}` });
+            expect(noNode.stdout).toBe('token=[]\n');
+            expect(noNode.stderr.trim().split('\n')).toHaveLength(1);
+            expect(noNode.stderr).toContain('no node');
         });
 
         it('skips its own directory on PATH to find the real gh, so it never recurses into itself', async () => {
             const r = rig();
-            r.supervisor(() => `token ${TOKEN}\n`);
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
             r.fakeGh('echo "the real gh"');
             const ran = await shim(r, []);
             expect(ran.stdout).toBe('the real gh\n');
@@ -135,14 +173,15 @@ describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
             const r = rig();
             r.supervisor((n) => {
                 setTimeout(() => {
-                    writeFileSync(join(r.run, 'answers', `${n}.tmp`), `token ${TOKEN}\n`);
+                    writeFileSync(join(r.run, 'answers', `${n}.tmp`), `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
                     renameSync(join(r.run, 'answers', `${n}.tmp`), join(r.run, 'answers', n));
                 }, 400);
                 return 'garbage\n';
             });
+            r.relay('console.log(process.env.FACTORY_GH_GATEWAY_TOKEN);');
             r.fakeGh('echo "token=[$GH_TOKEN]"');
             const ran = await shim(r, [], { FACTORY_GATE_ASK_SECONDS: '5' });
-            expect(ran.stdout).toBe(`token=[${TOKEN}]\n`);
+            expect(ran.stdout).toBe(`${PAIR_TOKEN}\n`);
             expect(ran.stderr).toBe('');
         });
 
@@ -161,7 +200,7 @@ describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
 
         it('consumes the answer and leaves no staging file in the mailbox', async () => {
             const r = rig();
-            r.supervisor(() => `token ${TOKEN}\n`);
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
             r.fakeGh('echo "token=[$GH_TOKEN]"');
             await shim(r, []);
             expect(readdirSync(join(r.run, 'answers'))).toEqual([]);
@@ -170,7 +209,7 @@ describe.each(SHELLS)('the gate GitHub helper under %s', (shell) => {
 
         it('answers 127 when the image has no gh of its own', async () => {
             const r = rig();
-            r.supervisor(() => `token ${TOKEN}\n`);
+            r.supervisor(() => `gateway ${PAIR_TOKEN} ${PAIR_URL}\n`);
             // No system dirs on PATH: a CI host may ship its own gh in /usr/bin.
             const ran = await shim(r, [], { PATH: `${r.bin}:${r.real}` });
             expect(ran.status).toBe(127);
