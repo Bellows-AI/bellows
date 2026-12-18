@@ -14,6 +14,7 @@ import {
 } from '@factory-ai/core/batch';
 import { EXECUTOR_SCOPES, USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
 import { Children, isValidElement, useId, useState, type ReactNode } from 'react';
+import { StateNote } from '../components/StateNote.js';
 import { useRepoSearch } from '../api/useRepoSearch.js';
 import {
     addStage,
@@ -377,6 +378,14 @@ export function BatchEditor(props: EditorProps) {
                         return <option key={name} value={name} />;
                     })}
                 </datalist>
+                {found.status === 'error' ? (
+                    <StateNote state="error">
+                        Repositories could not be searched: {found.error}{' '}
+                        <button type="button" onClick={found.retry}>
+                            Retry
+                        </button>
+                    </StateNote>
+                ) : null}
                 {plan.targets.map((target, index) => (
                     <div key={target.key} className="batch-form">
                         <Field label={`Repository (${target.key})`}>

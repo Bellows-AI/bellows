@@ -40,4 +40,28 @@ describe('the batch editor', () => {
         );
         expect(calls.some((call) => call.url === '/api/repos?q=wid')).toBe(true);
     });
+
+    it('names a failed repository search with Retry, keeps the field usable, and Retry asks again', async () => {
+        let healthy = false;
+        const calls = stubFetch(({ url }) => {
+            if (url === '/api/repos?q=wid')
+                return healthy ? page(['acme/widgets']) : { status: 503, body: { error: 'Down' } };
+            if (url.split('?')[0] === '/api/repos') return page(['acme/web', 'acme/widgets']);
+        });
+        const user = userEvent.setup();
+        const { container } = renderAt(<Harness />);
+        const field = screen.getByLabelText('Repository (main)') as HTMLInputElement;
+        await user.type(field, 'wid');
+        const note = await screen.findByRole('alert');
+        expect(note.textContent).toMatch(/^Repositories could not be searched: /);
+        expect(container.querySelectorAll('datalist option')).toHaveLength(0);
+        expect(field.value).toBe('wid');
+        const asked = () => calls.filter((call) => call.url === '/api/repos?q=wid').length;
+        const before = asked();
+        healthy = true;
+        await user.click(screen.getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(asked()).toBeGreaterThan(before));
+        await waitFor(() => expect(container.querySelectorAll('datalist option')).toHaveLength(1));
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
 });
