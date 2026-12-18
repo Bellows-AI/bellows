@@ -721,7 +721,7 @@ type BrokerResult = { ok: boolean; token?: string; reason?: string };
 const credentialBroker = requireRunner(join(REPO_ROOT, 'docker/executor-common/credential-broker.cjs')) as {
     obtain: (deps: unknown, key: string) => Promise<BrokerResult>;
     defaultDeps: (env: Record<string, string>) => Record<string, unknown>;
-    GITHUB_KEY: string;
+    connectionKey: (id: string) => string;
 };
 const { createBudget } = requireRunner(join(REPO_ROOT, 'docker/executor-common/board-call.cjs')) as {
     createBudget: (options: { now: () => number; baseMs: number; pendingWindowMs?: number }) => unknown;
@@ -769,7 +769,7 @@ function credentialCall(s: Sim, g: Group, t: Timing) {
     };
     const started = Date.now();
     const done = credentialBroker
-        .obtain(deps, credentialBroker.GITHUB_KEY)
+        .obtain(deps, credentialBroker.connectionKey('takeover'))
         .then((result) => ({ result, elapsed: Date.now() - started }));
     return { done, tries, stderr, baseMs, windowMs };
 }

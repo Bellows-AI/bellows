@@ -313,12 +313,6 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()"]
 │       │       • (onSend) ["anonymous()"]
-│       ├── /credentials/github (POST)
-│       │   • (onRequest) ["anonymous()"]
-│       │   • (onSend) ["anonymous()"]
-│       │   └── /revoke (POST)
-│       │       • (onRequest) ["anonymous()"]
-│       │       • (onSend) ["anonymous()"]
 │       ├── /credentials/connections (GET)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]

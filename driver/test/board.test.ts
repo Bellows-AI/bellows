@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createBoard, type VerdictEvidence } from '../src/board/board.js';
 import { BoardHttpError } from '../src/board/board-retry.js';
+import { endpointOf } from '../src/driver-metrics.js';
 import { COMPLETE_BODY_LIMIT_BYTES } from '../src/verdict-budget.js';
 import { boardJob } from './fixtures/board-job.js';
 
@@ -357,116 +358,6 @@ describe('the claim’s skill pin', () => {
         const job = await claimWith({ skillPin });
         expect(typeof job?.skillPinUnreadable).toBe('string');
         expect(job).not.toHaveProperty('skillPin');
-    });
-});
-
-describe('asking for the attempt’s GitHub token (docs/connections.md)', () => {
-    const job = boardJob();
-
-    it('asks the credential endpoint with the attempt pair, never the driver credential', async () => {
-        const { calls, fetch } = recorder(() =>
-            Response.json({ token: 'ghs_fresh', expiresAt: '2026-10-16T13:00:00.000Z' }, { status: 200 })
-        );
-        const board = boardOn(fetch, 'fwt_abc');
-
-        const token = await board.githubCredential(job);
-
-        expect(calls[0]!.url).toBe('http://board/api/jobs/job-1/credentials/github');
-        expect(calls[0]!.headers).toEqual({ 'x-factory-job-id': 'job-1', 'x-factory-job-lease-token': 'token-1' });
-        expect(calls[0]!.headers.authorization).toBeUndefined();
-        expect(token).toBe('ghs_fresh');
-    });
-
-    it('answers null when the board has no App, refuses the attempt, or fails', async () => {
-        const noApp = recorder(() => Response.json({ code: 'GITHUB_UNAVAILABLE' }, { status: 409 }));
-        expect(await boardOn(noApp.fetch).githubCredential(job)).toBeNull();
-
-        const refused = recorder(() => Response.json({ code: 'CONNECTION_NOT_AUTHORIZED' }, { status: 403 }));
-        expect(await boardOn(refused.fetch).githubCredential(job)).toBeNull();
-
-        const empty = recorder(() => Response.json({ token: '' }, { status: 200 }));
-        expect(await boardOn(empty.fetch).githubCredential(job)).toBeNull();
-
-        const broken = recorder(() => {
-            throw new Error('board unreachable');
-        });
-        expect(await boardOn(broken.fetch).githubCredential(job)).toBeNull();
-    });
-
-    // A push with no token is a lost PR on a private repository: a transient board failure is retried.
-    it('retries a failed request, a 5xx and a 429 a bounded number of times before it answers null', async () => {
-        let n = 0;
-        const flaky = recorder(() => {
-            n += 1;
-            if (n === 1) throw new Error('board unreachable');
-            if (n === 2) return Response.json({}, { status: 502 });
-            return Response.json({ token: 'ghs_after_retry' }, { status: 200 });
-        });
-        expect(await boardOn(flaky.fetch).githubCredential(job)).toBe('ghs_after_retry');
-        expect(flaky.calls).toHaveLength(3);
-
-        const busy = recorder(() => Response.json({}, { status: 429 }));
-        expect(await boardOn(busy.fetch).githubCredential(job)).toBeNull();
-        expect(busy.calls).toHaveLength(3);
-    });
-
-    it('githubGrant answers the token with its expiry, and a confirmed no as refused', async () => {
-        const granted = recorder(() =>
-            Response.json({ token: 'ghs_fresh', expiresAt: '2026-10-16T13:00:00.000Z' }, { status: 200 })
-        );
-        expect(await boardOn(granted.fetch).githubGrant(job, AbortSignal.timeout(5_000))).toEqual({
-            kind: 'token',
-            token: 'ghs_fresh',
-            expiresAt: '2026-10-16T13:00:00.000Z',
-        });
-        const noExpiry = recorder(() => Response.json({ token: 'ghs_x' }, { status: 200 }));
-        expect(await boardOn(noExpiry.fetch).githubGrant(job, AbortSignal.timeout(5_000))).toEqual({
-            kind: 'token',
-            token: 'ghs_x',
-            expiresAt: null,
-        });
-        for (const status of [403, 409]) {
-            const answered = recorder(() => Response.json({ code: 'CONNECTION_NOT_AUTHORIZED' }, { status }));
-            expect(await boardOn(answered.fetch).githubGrant(job, AbortSignal.timeout(5_000))).toEqual({
-                kind: 'refused',
-            });
-            expect(answered.calls).toHaveLength(1);
-        }
-    });
-
-    it('githubGrant retries a board that did not answer until its deadline, then is unanswered, never refused', async () => {
-        for (const respond of [
-            () => Response.json({}, { status: 503 }),
-            () => Response.json({}, { status: 429 }),
-            () => Response.json({ token: '' }, { status: 200 }),
-            () => new Response('not json', { status: 200 }),
-        ]) {
-            const busy = recorder(respond);
-            const started = Date.now();
-            expect(await boardOn(busy.fetch).githubGrant(job, AbortSignal.timeout(900))).toEqual({
-                kind: 'unanswered',
-            });
-            expect(Date.now() - started).toBeLessThan(2_500);
-            expect(busy.calls.length).toBeGreaterThan(1);
-        }
-        const down = recorder(() => {
-            throw new Error('board unreachable');
-        });
-        expect(await boardOn(down.fetch).githubGrant(job, AbortSignal.timeout(600))).toEqual({ kind: 'unanswered' });
-    });
-
-    it('githubGrant stops asking at once for a signal that is already aborted', async () => {
-        const never = recorder(() => Response.json({ token: 'ghs_x' }, { status: 200 }));
-        expect(await boardOn(never.fetch).githubGrant(job, AbortSignal.abort())).toEqual({ kind: 'unanswered' });
-        expect(never.calls).toHaveLength(0);
-    });
-
-    it('never retries an answer: a refused attempt or no App is asked once', async () => {
-        for (const status of [403, 409]) {
-            const answered = recorder(() => Response.json({ code: 'CONNECTION_NOT_AUTHORIZED' }, { status }));
-            expect(await boardOn(answered.fetch).githubCredential(job)).toBeNull();
-            expect(answered.calls).toHaveLength(1);
-        }
     });
 });
 
@@ -1279,5 +1170,16 @@ describe('the phase checkpoints (issue #829)', () => {
         expect(
             await boardOn(failing).phaseCheckpoint(job, { runClaimSeq: 2, phase: 'gates', tree: null, result: {} })
         ).toBe('rejected');
+    });
+});
+
+describe('the driver’s GitHub credential surface', () => {
+    it('has no GitHub token client', () => {
+        expect(existsSync(new URL('../src/board/github-credential-call.ts', import.meta.url))).toBe(false);
+        const source = readFileSync(new URL('../src/board/board.ts', import.meta.url), 'utf8');
+        for (const name of ['githubCredential', 'githubGrant', 'GithubGrant', 'credentials/github']) {
+            expect(source).not.toContain(name);
+        }
+        expect(endpointOf('http://board/api/jobs/job-1/credentials/github', 'http://board')).toBe('other');
     });
 });

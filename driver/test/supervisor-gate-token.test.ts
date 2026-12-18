@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { gateGithubScript, gateShellScript } from '../src/container-scripts.js';
-import { GATE_FILES, GATE_TOKEN_PATH, MAILBOX_FILES, MAILBOXES } from '../src/supervisor-contract.js';
+import { GATE_FILES, MAILBOX_FILES, MAILBOXES } from '../src/supervisor-contract.js';
 import { withoutGateEnv } from './fixtures/gate-env.js';
 import { liveSupervisors, stopSupervisors, superviseTracked } from './fixtures/supervisor-tracker.js';
 
@@ -120,7 +120,7 @@ const readBody = (request: IncomingMessage): Promise<string> =>
         request.on('end', () => resolve(text));
     });
 
-/** The driver's run-control endpoint, and a `/gate-token` that records the ask and answers 404: nothing asks it now. */
+/** The driver's run-control endpoint. */
 async function startDriver() {
     const waiting = new Map<string, { promise: Promise<StepAnswer>; resolve: (answer: StepAnswer) => void }>();
     /** The answer of a step as an event: resolved by the POST /step/<id> handler, whenever it comes. */
@@ -139,7 +139,6 @@ async function startDriver() {
         queue: [] as unknown[],
         waiter,
         answerBodies: [] as string[],
-        asks: [] as { step: string; authorization: string }[],
         timeline: [] as string[],
     };
     const mark = (event: string) => driver.timeline.push(`${Math.round(performance.now())}ms ${event}`);
@@ -172,12 +171,6 @@ async function startDriver() {
             if (request.method === 'POST' && url === '/report') {
                 await readBody(request);
                 return send(200, {});
-            }
-            if (request.method === 'POST' && url === GATE_TOKEN_PATH) {
-                const body = JSON.parse(await readBody(request)) as { step: string };
-                mark('POST /gate-token received');
-                driver.asks.push({ step: body.step, authorization: request.headers.authorization ?? '' });
-                return send(404, {});
             }
             return send(404, {});
         })();
@@ -368,7 +361,6 @@ describe('a gate asks for the gateway pair through its mailbox', () => {
         gate.order('gate-1', 'chmod 555 "$FACTORY_GATE_RUN/answers"; gh; exit 0');
         try {
             const answer = await gate.answerOf('gate-1');
-            expect(driver.asks, 'gateway').toEqual([]);
             expect(gate.logs.join('\n')).toContain('ask not answered: EACCES');
             expect(answer.exitCode).toBeNull();
             expect(answer.tokenAskUnanswered).toBe(true);
@@ -465,7 +457,6 @@ describe('a step and a gate reach git through the gateway', () => {
             url: '/git/github.com/octo/repo.git/info/refs?service=git-upload-pack',
             authorization: `Basic ${BASIC}`,
         });
-        expect(driver.asks).toEqual([]);
     });
 
     it('redacts the gateway token and its Basic form from a gate result', async () => {
@@ -506,7 +497,6 @@ describe('a step and a gate reach git through the gateway', () => {
         expect(asked[0]?.authorization).toBe(`Basic ${BASIC}`);
         expect(other.seen.length).toBeGreaterThanOrEqual(1);
         expect(other.seen.filter((r) => r.authorization !== undefined)).toEqual([]);
-        expect(driver.asks).toEqual([]);
     });
 
     it('gives a gate the gateway git settings after the request’s own config pairs', async () => {

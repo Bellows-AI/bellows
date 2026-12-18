@@ -81,7 +81,6 @@ const JOB_ACTIONS = [
     'gate-log',
     'artifact/chunk',
     'artifact/manifest',
-    'credentials/github',
     'done',
 ];
 const ENDPOINTS: readonly (readonly string[])[] = [

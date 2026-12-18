@@ -167,7 +167,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'server/src/stats-service.ts',
             'server/src/notifications/delivery-loop.ts',
             'server/src/notifications/outbox-store.ts',
-            'server/src/routes/github-credential.ts',
             'server/src/skill-catalog.ts',
             'server/src/db/skill-store.ts',
             'server/src/integrations/credential-resolver.ts',
@@ -317,13 +316,6 @@ describe('test-jobs --changed path-to-phase map', () => {
     it('maps GitHub sign-in to the phases that boot an AUTH_MODE=github board, and the credential CLI to nothing', () => {
         expect(classify(['server/src/auth/github.ts']).selected).toEqual(['capacity', 'auth', 'pinned-skills', 'mcp']);
         expect(classify(['server/src/auth/driver-credential-cli.ts']).selected).toEqual([]);
-    });
-
-    // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
-    it('runs the full lane for the driver GitHub token ask every task makes', () => {
-        for (const file of ['driver/src/board/github-credential-call.ts', 'driver/src/loop/loop-github.ts']) {
-            expect(classify([file]).selected, file).toBe('full');
-        }
     });
 
     it('runs the credential canary for a Jira or Linear helper change, since it probes their memory', () => {

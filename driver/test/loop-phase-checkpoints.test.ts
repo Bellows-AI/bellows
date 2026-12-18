@@ -25,7 +25,6 @@ const deadMongo: DeadService = {
     reason: 'Error',
     logTail: 'killed',
 };
-const GITHUB_TOKEN = 'ghs_stubbed_installation_token';
 const GATEWAY_TOKEN = 'gwt_' + 'K'.repeat(43);
 
 const postPlan: HelperPlan = { helperId: 'notify', phase: 'post', input: null, githubWriting: false };
@@ -109,7 +108,6 @@ async function run(scene: Scene = {}) {
         ...(scene.policy ? { policy: scene.policy } : {}),
     } as BoardJob;
     const board = stubBoard([claimed], {
-        githubToken: GITHUB_TOKEN,
         phaseCheckpoints: scene.checkpoints ?? null,
         gateRuns: scene.gateRuns ?? null,
         phaseCheckpointWrite: scene.write ?? 'ok',
@@ -282,7 +280,6 @@ describe('resuming an adopted run from its phase checkpoints', () => {
 
         expect(gatesRan(r)).toBe(false);
         expect(r.helperRuns).toEqual([]);
-        expect(r.board.githubAsks).toEqual([]);
         expect(r.runner.published).toEqual([]);
         expect(r.board.phaseCheckpointsWritten).toEqual([]);
         expect(r.board.completed[0]).toMatchObject({
