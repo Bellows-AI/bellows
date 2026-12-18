@@ -1,0 +1,155 @@
+{{/*
+The credential gateway (docs/gateway.md): the dashboard's image running `server/dist/gateway/index.js`. It holds
+the upstream credentials and adds them to a request on a task's behalf; runners reach it through its Service and
+hold only an attempt-scoped token. It is stateless apart from the token table, so it rolls (maxUnavailable 0)
+instead of being replaced like the dashboard. Its secret-store wiring mirrors the dashboard's through the shared
+helpers in _helpers.tpl, so the two containers cannot drift.
+*/}}
+{{- if .Values.gateway.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: {{ include "factory.fullname" . }}-gateway
+    labels:
+        {{- include "factory.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+spec:
+    replicas: {{ .Values.gateway.replicas }}
+    strategy:
+        type: RollingUpdate
+        rollingUpdate:
+            maxSurge: 1
+            maxUnavailable: 0
+    selector:
+        matchLabels:
+            {{- include "factory.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: gateway
+    template:
+        metadata:
+            labels:
+                {{- include "factory.labels" . | nindent 16 }}
+                app.kubernetes.io/component: gateway
+            annotations:
+                {{- include "factory.secretChecksum" . | nindent 16 }}
+        spec:
+            {{- /* The server's own 10 s close deadline, then slack. */}}
+            terminationGracePeriodSeconds: 25
+            serviceAccountName: {{ include "factory.fullname" . }}-gateway
+            # The gateway calls no Kubernetes API; a mounted token would only be something to steal.
+            automountServiceAccountToken: false
+            securityContext:
+                # The runtime image's `node` user.
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                seccompProfile:
+                    type: RuntimeDefault
+            {{- include "factory.podScheduling" . | nindent 12 }}
+            containers:
+                - name: gateway
+                  image: {{ include "factory.image" (list . .Values.dashboard.image) }}
+                  imagePullPolicy: {{ .Values.dashboard.imagePullPolicy }}
+                  args: ['node', 'server/dist/gateway/index.js']
+                  ports:
+                      - name: http
+                        containerPort: {{ .Values.gateway.port }}
+                  env:
+                      # The gateway's own OTEL export, to the ops collector. Unset, no SDK starts.
+                      {{- include "factory.otelEnv" . | nindent 22 }}
+                      - name: PORT
+                        value: {{ .Values.gateway.port | quote }}
+                      - name: HOST
+                        value: 0.0.0.0
+                      # Each replica's three pools share gateway.dbConnections (templates/validate.yaml); no migration connection.
+                      - name: DB_POOL_MAX
+                        value: {{ div (int64 .Values.gateway.dbConnections) (mul 3 (int64 .Values.gateway.replicas)) | quote }}
+                      - name: GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS
+                        value: {{ .Values.gateway.upstreamHeadersTimeoutMs | quote }}
+                      - name: GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS
+                        value: {{ .Values.gateway.upstreamIdleTimeoutMs | quote }}
+                      - name: DATABASE_URL
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.secretName" . }}
+                                key: database-url
+                      # The request role's own login (docs/row-level-security.md); absent, the owner's takes the role.
+                      - name: DATABASE_REQUEST_URL
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.secretName" . }}
+                                key: database-request-url
+                                optional: true
+                      {{- include "factory.secretStoreEnv" . | nindent 22 }}
+                      # The GitHub App the git route mints installation tokens with (same settings as the dashboard).
+                      {{- include "factory.githubAppEnv" . | nindent 22 }}
+                      {{- with .Values.gateway.gitBaseUrl }}
+                      - name: GATEWAY_GIT_BASE_URL
+                        value: {{ . | quote }}
+                      {{- end }}
+                      {{- with .Values.gateway.githubApiUrl }}
+                      - name: GITHUB_API_URL
+                        value: {{ . | quote }}
+                      {{- end }}
+                      {{- include "factory.integrationsEnv" . | nindent 22 }}
+                      # The platform model credentials, by reference (docs/gateway-model.md). Optional, like every key but database-url: a
+                      # Secret nothing creates (secret.create=false) or one missing a key must not keep the gateway pod from starting.
+                      - name: ANTHROPIC_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: ANTHROPIC_API_KEY
+                                optional: true
+                      - name: CLAUDE_CODE_OAUTH_TOKEN
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: CLAUDE_CODE_OAUTH_TOKEN
+                                optional: true
+                      - name: OPENAI_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: OPENAI_API_KEY
+                                optional: true
+                      - name: OPENROUTER_API_KEY
+                        valueFrom:
+                            secretKeyRef:
+                                name: {{ include "factory.gatewayCredentialsSecretName" . }}
+                                key: OPENROUTER_API_KEY
+                                optional: true
+                      - name: DEPLOYMENT_MODE
+                        value: {{ .Values.deploymentMode | quote }}
+                      - name: CLOUD_SUBSCRIPTION_ORG_IDS
+                        value: {{ .Values.dashboard.cloudSubscriptionOrgIds | quote }}
+                  {{- with .Values.gateway.resources }}
+                  resources:
+                      {{- toYaml . | nindent 22 }}
+                  {{- end }}
+                  {{- include "factory.containerSecurityContext" . | nindent 18 }}
+                  # /readyz is 503 until the board's migrations created gateway_token, so a pod whose schema
+                  # never arrived is never Ready and restarts after the startup budget; /healthz touches nothing.
+                  startupProbe:
+                      httpGet:
+                          path: /readyz
+                          port: http
+                      periodSeconds: 5
+                      failureThreshold: 30
+                  readinessProbe:
+                      httpGet:
+                          path: /readyz
+                          port: http
+                      periodSeconds: 10
+                  livenessProbe:
+                      httpGet:
+                          path: /healthz
+                          port: http
+                      periodSeconds: 30
+                  volumeMounts:
+                      - name: tmp
+                        mountPath: /tmp
+                      {{- include "factory.secretStoreVolumeMounts" . | nindent 22 }}
+            volumes:
+                - name: tmp
+                  emptyDir: {}
+                {{- include "factory.secretStoreVolumes" . | nindent 16 }}
+{{- end }}

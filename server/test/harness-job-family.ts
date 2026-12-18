@@ -23,8 +23,6 @@ export type JobFamilyAppDeps = BaseAppDeps &
         | 'agentTitle'
         | 'connectionListing'
         | 'integrations'
-        | 'githubMint'
-        | 'githubRevoke'
     >;
 
 export async function buildJobFamilyApp(deps: JobFamilyAppDeps): Promise<FastifyInstance> {

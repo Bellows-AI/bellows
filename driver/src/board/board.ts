@@ -10,7 +10,6 @@ import { claimOf, parseClaim } from './board-claim.js';
 import { type ClaimSkills, skillCalls } from './board-skills.js';
 import { type CheckpointRead, checkpointCalls, type TranscriptRef, type TranscriptStream } from './board-checkpoint.js';
 import { BoardHttpError, uncodedAnswer } from './board-retry.js';
-import { type GithubGrant, githubCredentialCall } from './github-credential-call.js';
 import { type Reclaim, reclaimCalls } from './reclaim-calls.js';
 import { recordCalls, type RecordBoard } from './board-pr-operations.js';
 import { phaseCheckpointCalls, type PhaseCheckpointBoard } from './board-phase-checkpoints.js';
@@ -25,29 +24,10 @@ import { logger } from '../log.js';
 import type { ClaimPollOutcome } from '../driver-metrics.js';
 import { markIdlePoll, markUnconfirmedPoll } from '../lifecycle-span.js';
 import { isThreadFacts, type BoardThreadFacts } from './board-thread-facts.js';
+import type { ServiceStatus } from './board-service-status.js';
 
 export type { BoardThreadFacts };
-
-/**
- * One declared service of the attempt's `.bellows.yaml`, as the platform reports it right now:
- * the declared name (the DNS name inside the job), the image, and a lowercase state word —
- * docker's container State, or the pod phase under kubernetes. Platform-native on purpose:
- * `restarting` and `pending` carry real, platform-specific meaning the panel renders verbatim.
- */
-export interface ServiceStatus {
-    name: string;
-    image: string;
-    state: string;
-    /**
-     * Why a dead service died, read once when the sampler first sees it dead: the
-     * exit code, the platform's word for the ending, its last log lines, and the fix a known
-     * signature points at. Absent while the service lives.
-     */
-    exitCode?: number | null;
-    reason?: string | null;
-    logTail?: string;
-    hint?: string;
-}
+export type { ServiceStatus };
 
 /**
  * One gate a checkout's `.bellows.yaml` declares; `timeoutMinutes` is its own budget, else GATE_TIMEOUT_MS.
@@ -94,6 +74,7 @@ export interface BoardJob extends ClaimSkills {
      * config (telemetry-config.ts). No claim rotates it, so an adopted runner's file stays valid.
      */
     ingestToken: string;
+    /** The attempt's gateway token (docs/gateway.md): delivered to the task supervisor only, never in the claim env; absent from a claim of a board that predates it. */ gatewayToken?: string;
     leaseExpiresAt: string;
     /**
      * The board's key for this row's organization, the same on every claim of it whichever driver holds it: it keys
@@ -643,17 +624,6 @@ export interface Board extends PhaseCheckpointBoard, RecordBoard {
      * run); a report made before the spawn leaves the launch undecided. The job's agent rides along.
      */
     session(job: BoardJob, sessionId: string | null, observed?: boolean): Promise<LeaseState>;
-    /**
-     * A GitHub token for this attempt, minted now by the board's credential endpoint
-     * (`POST /api/jobs/:id/credentials/github`, docs/connections.md) — asked right before each
-     * supervised step that reaches GitHub (the sync's fetch, a publish, a github-writing helper)
-     * and at gate start, so no step runs on an hour-old token. The attempt pair is its credential,
-     * never the driver credential. Null — no App installation (409), a refused attempt, a failed ask —
-     * runs the step without one; the step then fails honestly on a private repository.
-     */
-    githubCredential(job: BoardJob): Promise<string | null>;
-    /** The same ask answered as what the board said (token and expiry, `refused`, or `unanswered` at `signal`'s deadline). */
-    githubGrant(job: BoardJob, signal: AbortSignal): Promise<GithubGrant>;
     /** Parks the job: its container is gone, but it is not finished and keeps its session. */
     suspend(job: BoardJob): Promise<LeaseState>;
     /**
@@ -981,7 +951,6 @@ export function createBoard({
         ...checkpointCalls(post),
         ...attachmentCalls(post),
         ...skillCalls(post),
-        ...githubCredentialCall({ url, fetch }),
         ...connectionCalls(post),
 
         ...reclaimCalls(post, leaseSeconds),

@@ -1,6 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    copyFileSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,7 +31,7 @@ const COPY = 'COPY ctl-agent.cjs stub-agent.sh /usr/local/bin/\n';
 const ENTRY = 'ENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh",';
 const STAGE =
     'cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh docker/executor-common/factory-tool.cjs \\\n' +
-    '    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/stub-runner.Dockerfile "$work/"';
+    '    docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"';
 const BASE = read('scripts/stub-runner.Dockerfile');
 
 /** The one printf line that writes `target`. */
@@ -53,6 +62,11 @@ describe('the lane stub executor images', () => {
         expect(BASE.trimEnd().endsWith('USER node')).toBe(true);
     });
 
+    it('stages the lane origin script into the stub image build context', () => {
+        expect(BASE).toContain('COPY lane-git-origin.mjs /usr/local/bin/lane-git-origin.mjs\n');
+        expect(BASE).toContain('test -x "$(git --exec-path)/git-http-backend"');
+    });
+
     it('test-jobs: every executor stub builds on that base and starts through factory-launch and stub-agent.sh', () => {
         const script = readLaneScript('scripts/test-jobs.sh');
         expect(script).toContain(STAGE);
@@ -67,16 +81,6 @@ describe('the lane stub executor images', () => {
         ]) {
             expect(dockerfile(script, target)).toContain(ENTRY);
         }
-        // The credential helper requires attempt-pair.cjs beside it: copying one without the other fails at require.
-        expect(script).toContain(
-            'cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs "$work/github/"'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY attempt-pair.cjs /usr/local/bin/attempt-pair.cjs\\n'
-        );
-        expect(dockerfile(script, '"$work/github/Dockerfile"')).toContain(
-            'COPY credential-broker.cjs /usr/local/bin/credential-broker.cjs\\n'
-        );
         // The acceptance phase runs the kind lane's own stub, so both lanes answer the same words.
         expect(script).toContain('cp scripts/k8s-stub.sh "$work/acc/stub.sh"');
         // The service stub is no agent: no supervisor watches it.
@@ -89,15 +93,16 @@ describe('the lane stub executor images', () => {
         const line = dockerfile(script, '"$work/stub.Dockerfile"');
         expect(line).toContain(`${ENTRY}"sh","/stub.sh"]`);
         expect(script).toContain(
-            'cp docker/executor-common/github-credential.cjs docker/executor-common/credential-broker.cjs docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
+            'cp docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
         );
         expect(line).toContain(
-            'COPY github-credential.cjs credential-broker.cjs attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs /usr/local/bin/\\n'
+            'COPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs model-relay.cjs lane-opencode-call.cjs /usr/local/bin/\\n'
         );
         // the stub's title branch calls the baked helper.
         expect(read('scripts/k8s-stub.sh')).toMatch(
             /\*factory-stub-title\*\)[\s\S]*node \/usr\/local\/bin\/task-title\.cjs/
         );
+        expect(read('scripts/k8s-stub.sh')).not.toContain('factory-stub-github');
         expect(script.indexOf(STAGE)).toBeLessThan(script.indexOf('-f "$work/stub-runner.Dockerfile"'));
         expect(script.indexOf('-f "$work/stub-runner.Dockerfile"')).toBeLessThan(
             script.indexOf('-f "$work/stub.Dockerfile"')
@@ -114,7 +119,6 @@ describe('the lane stub executor images', () => {
         };
         const local = /require\(\s*'(?:\.\/|\/usr\/local\/bin\/)([\w.-]+\.cjs)'\s*\)/g;
         for (const [lane, needle] of [
-            ['scripts/lanes/jobs/github-credential.sh', '"$work/github/"'],
             ['scripts/test-k8s.sh', 'docker/skills/factory-task-title/task-title.cjs'],
         ] as const) {
             const sources = copied(readLaneScript(lane), needle);
@@ -236,9 +240,9 @@ describe('test-jobs: every host listener a container dials binds LANE_HOST', () 
         }
     });
 
-    it('the boards on $PORT and $MINT_PORT, which containers dial through host.docker.internal, bind LANE_HOST', () => {
+    it('the board on $PORT, which containers dial through host.docker.internal, binds LANE_HOST', () => {
         const boards = launches(lane, /node server\/dist\/offline[\w-]*\.js/);
-        for (const port of ['PORT="$PORT"', 'PORT="$MINT_PORT"']) {
+        for (const port of ['PORT="$PORT"']) {
             const on = boards.filter((b) => b.includes(port));
             expect(on.length, port).toBeGreaterThan(0);
             for (const board of on) expect(board).toContain(BOARD_BIND);
@@ -432,6 +436,46 @@ describe('the kind recovery stub barrier', () => {
         });
         expect(await child.exited).toBe(0);
         expect(child.stdout()).toContain('model-env key=lane-key base= bearer=unset\n');
+    });
+
+    it('counts the probe keys its env and its files carry', async () => {
+        const box = sandbox();
+        const scan = join(box.outDir, 'scan');
+        mkdirSync(scan);
+        writeFileSync(join(scan, 'leak.txt'), 'lane-probe-key-executor');
+        const child = run(box.wrapper, ['sh', join(ROOT, 'scripts/k8s-stub.sh'), 'prompt factory-stub-key-scan'], {
+            ANTHROPIC_API_KEY: 'fake-key',
+            FACTORY_STUB_SCAN_DIRS: scan,
+        });
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('key-scan env=1 files=1\n');
+    });
+
+    it('reports no probe key when none is present', async () => {
+        const box = sandbox();
+        const scan = join(box.outDir, 'scan');
+        mkdirSync(scan);
+        const child = run(box.wrapper, ['sh', join(ROOT, 'scripts/k8s-stub.sh'), 'prompt factory-stub-key-scan'], {
+            FACTORY_STUB_SCAN_DIRS: scan,
+        });
+        expect(await child.exited).toBe(0);
+        expect(child.stdout()).toContain('key-scan env=0 files=0\n');
+    });
+
+    it('test-k8s: the stub image bakes the model relay and the OpenCode call client', () => {
+        const script = readLaneScript('scripts/test-k8s.sh');
+        expect(script).toContain('cp docker/executor-common/model-relay.cjs scripts/lane-opencode-call.cjs "$work/"');
+        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain('model-relay.cjs lane-opencode-call.cjs');
+        expect(read('scripts/k8s-stub.sh')).toMatch(
+            /\*factory-stub-opencode-gateway\*\)[\s\S]*model-relay\.cjs[\s\S]*lane-opencode-call\.cjs/
+        );
+    });
+
+    it('the stub starts the model relay with the supervisor socket a control proxy would give it', () => {
+        // The stub image runs no control-proxy, so the relay falls back to a socket nothing creates and answers 503.
+        expect(read('scripts/k8s-stub.sh')).toMatch(
+            /FACTORY_CONTROL_SOCKET="\$FACTORY_CTL_OUT\/control\.sock" node \/usr\/local\/bin\/model-relay\.cjs &/
+        );
     });
 
     // Issue #829: an agent that only leaves its ready file, so a lane counts its runs without holding it.
@@ -918,5 +962,65 @@ describe('scripts/k8s-stub.sh factory-stub-sleep (issue #831)', () => {
         const { run } = sleepRun('factory-stub-sleep-');
         expect(run.status).toBe(1);
         expect(run.stdout).not.toContain('slept in');
+    });
+});
+
+describe('lane scripts and model credentials', () => {
+    // The driver imports nothing from core, so this copy is pinned to core's list (`isModelEnvName`) below.
+    const MODEL_ENV_NAMES = [
+        'ANTHROPIC_API_KEY',
+        'ANTHROPIC_AUTH_TOKEN',
+        'CLAUDE_CODE_OAUTH_TOKEN',
+        'OPENAI_API_KEY',
+        'OPENROUTER_API_KEY',
+        'OPENAI_COMPATIBLE_API_KEY',
+        'ANTHROPIC_BASE_URL',
+        'OPENAI_BASE_URL',
+        'OPENROUTER_BASE_URL',
+        'ANTHROPIC_BEDROCK_BASE_URL',
+        'ANTHROPIC_VERTEX_BASE_URL',
+        'CLAUDE_CODE_USE_BEDROCK',
+        'CLAUDE_CODE_USE_VERTEX',
+        'CLAUDE_CODE_USE_FOUNDRY',
+    ];
+
+    /** Every shell statement that mentions `/api/env/`: from the match to the first newline outside quotes and not continued. */
+    const envStatements = (text: string): string[] => {
+        const found: string[] = [];
+        for (let at = text.indexOf('/api/env/'); at !== -1; at = text.indexOf('/api/env/', at + 1)) {
+            let quote = '';
+            let end = at;
+            for (; end < text.length; end += 1) {
+                const ch = text[end];
+                if (ch === '\\') end += 1;
+                else if (quote) quote = ch === quote ? '' : quote;
+                else if (ch === "'" || ch === '"') quote = ch;
+                else if (ch === '\n') break;
+            }
+            found.push(text.slice(at, end));
+        }
+        return found;
+    };
+
+    it('lists the names core refuses in env writes', () => {
+        const core = read('core/test/model-env-names.test.ts');
+        expect([...core.matchAll(/'([A-Z][A-Z_]+)',/g)].map((m) => m[1])).toEqual(MODEL_ENV_NAMES);
+    });
+
+    it('finds a statement whose name sits on a later line', () => {
+        const text = 'api PUT /api/env/org "{\\"vars\\":[\n{\\"name\\":\\"OPENROUTER_BASE_URL\\"}]}"\necho ok\n';
+        expect(envStatements(text).join('\n')).toContain('OPENROUTER_BASE_URL');
+    });
+
+    it('never PUT a model credential or endpoint name to /api/env/', () => {
+        const lanes = join(ROOT, 'scripts/lanes');
+        const files = (readdirSync(lanes, { recursive: true }) as string[]).filter((f) => f.endsWith('.sh'));
+        expect(files.length).toBeGreaterThan(0);
+        const offenders = files.filter((f) =>
+            envStatements(readFileSync(join(lanes, f), 'utf8')).some((statement) =>
+                MODEL_ENV_NAMES.some((name) => statement.includes(name))
+            )
+        );
+        expect(offenders).toEqual([]);
     });
 });

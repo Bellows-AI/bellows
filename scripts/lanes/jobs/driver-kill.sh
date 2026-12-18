@@ -40,7 +40,7 @@ dk_settled() { # dk_settled <name> <job id> -> the checks every case shares once
 }
 
 # The origin's plan is restored at the end, and its push log is started here: the hook counts the ref
-# updates the git daemon receives. The gh stand-in's own state is per task, in /task/.lane-gh.
+# updates the lane origin receives. The gh stand-in's own state is per task, in /task/.lane-gh.
 dk_plan_saved="$work/driver-kill.plan"
 lane_origin lane_run '
     if git -C "$1" cat-file -e main:.bellows.yaml 2>/dev/null; then git -C "$1" show main:.bellows.yaml; fi' \
@@ -192,6 +192,7 @@ stop_driver
 n="$RUN_ID-k5"
 write_bellows "$(dk_plan count "$MK echo x >>$D/$n.gate.count")"
 k5_pushes="$(lane_origin lane_count "$DK_ORIGIN/lane-pushes.log")"
+k5_minted_before="$(lane_origin lane_run 'grep -c "^POST /factory-smoke/demo.git/git-receive-pack minted$" .lane-origin.log || true' 2>/dev/null)"
 k5_prs=0 # the stand-in's PR list is the task's own, born with its volume
 disruption_driver
 k5="$(create_job "$MK mkdir -p $LANE_GH_DIR && : >$LANE_GH_DIR/lane-gh-hold && cd \"\$WORKDIR\" && echo x >lane-change && git add lane-change && git -c user.name=lane -c user.email=lane@localhost commit -q -m lane-commit && echo x >>$D/$n.agent.count && echo \"ran in \$HOSTNAME\"")"
@@ -210,6 +211,12 @@ case "$k5_prs$k5_prs_now" in *'?'*) k5_opened='?' ;; *) k5_opened=$((k5_prs_now 
 # counts updates; the PR count below is the check against a duplicate publication.
 [ "$k5_pushed" = 1 ] && ok 'k5: the branch ref is updated once' || bad 'k5: the branch ref is updated once' "ref updates added: $k5_pushed"
 [ "$k5_opened" = 1 ] && ok 'k5: one PR is opened' || bad 'k5: one PR is opened' "PRs added: $k5_opened"
+k5_minted_now="$(lane_origin lane_run 'grep -c "^POST /factory-smoke/demo.git/git-receive-pack minted$" .lane-origin.log || true' 2>/dev/null)"
+case "$k5_minted_before$k5_minted_now" in *[!0-9]* | '') k5_minted='?' ;; *) k5_minted=$((k5_minted_now - k5_minted_before)) ;; esac
+case "$k5_minted" in
+'' | *[!0-9]* | 0) bad 'k5: the publish push reached the origin through the gateway' "minted receive-pack lines: '${k5_minted:-?}'" ;;
+*) ok 'k5: the publish push reached the origin through the gateway' ;;
+esac
 dk_count 'k5: the gates ran once' "$LANE_DIR/$n.gate.count" 1
 dk_count 'k5: the agent ran once' "$LANE_DIR/$n.agent.count" 1
 dk_log "$k5" "$TOOK_OVER" && ok 'k5: the next driver takes over the group whose agent exited' ||

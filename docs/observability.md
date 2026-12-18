@@ -11,6 +11,7 @@ runners' executors emit, and the metrics instruments, are in [telemetry.md](tele
 | No repository or branch name in a log call | every `logger(...)` call in `server/src` | `server/test/log.content.test.ts` |
 | `console` banned in `server/src`, except the three operator-facing CLIs | `biome.json` | `core/test/biome.test.ts` |
 | SDK start, the logs endpoint variable, the SDK's own diagnostics (stdout, one line a minute) | `server/src/otel.ts`, `server/src/otel-register.ts` | `server/test/otel.test.ts` |
+| The gateway process: own service name `bellows-gateway`, the board's logger and redaction, probes `/healthz` and `/readyz` | `server/src/gateway/gateway-otel-register.ts`, `server/src/gateway/gateway-config.ts` | `server/test/gateway.config.test.ts` |
 | URL scrubbing on spans: server spans keep the route pattern, client spans keep `scheme://host` | `server/src/otel-scrub.ts` | `server/test/otel.scrub.test.ts` |
 | Driver: the same logger, redaction, `errorClass`/`describeError` and client-span URL scrubber, copied (the driver imports nothing from the server) | `driver/src/log.ts`, `driver/src/otel.ts`, `driver/src/otel-scrub.ts` | `driver/test/log.test.ts`, `driver/test/otel.test.ts`, `driver/test/otel.scrub.test.ts` |
 | Driver log content: no interpolated error message, tool output, token, repository or branch in any log call | every log seam in `driver/src` | `driver/test/log.content.test.ts` |

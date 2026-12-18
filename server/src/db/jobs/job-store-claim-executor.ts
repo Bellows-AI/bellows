@@ -33,6 +33,7 @@ import {
     OPENCODE,
     redirectsPlatformCredential,
     referencedNames,
+    routeOpenCodeClaim,
     subscriptionTokenAllowed,
     RUNNER_MANAGED_KEYS,
     type SelectedConnection,
@@ -511,6 +512,32 @@ export interface ClaimExecutorRow {
     repo: string | null;
     executor: string | null;
     executor_scope: string | null;
+}
+
+/**
+ * What the runner is handed (docs/gateway-model.md): an OpenCode claim with its provider keys routed through the gateway
+ * relay (`routeOpenCodeClaim`). The resolution itself keeps the keys, because the gateway re-runs it on each request.
+ * A review claim passes here too (`reviewClaim`); a refused or a Claude Code one comes back unchanged.
+ */
+export function routeExecutorThroughGateway(executor: ResolvedClaimExecutor): ResolvedClaimExecutor {
+    if (executor.executorType !== OPENCODE || executor.executorRefusal !== null || executor.claimEnv === undefined) {
+        return executor;
+    }
+    const routed = routeOpenCodeClaim(executor.claimEnv);
+    if ('refusal' in routed) {
+        return { ...executor, claimEnv: undefined, executorRefusal: routed.refusal, runModel: null };
+    }
+    return { ...executor, claimEnv: routed.claimEnv };
+}
+
+/**
+ * The executor a claim is built from: the resolution, then the routing. One function, so that
+ * `job-store-claim.ts` swaps one identifier and adds no line.
+ */
+export async function routedClaimExecutor(
+    ...args: Parameters<typeof resolveClaimExecutor>
+): Promise<ResolvedClaimExecutor> {
+    return routeExecutorThroughGateway(await resolveClaimExecutor(...args));
 }
 
 /**

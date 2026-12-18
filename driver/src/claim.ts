@@ -158,19 +158,15 @@ export function workspacePath(job: Pick<BoardJob, 'id' | 'workspacePath'>): stri
     return path;
 }
 
-/**
- * The agent container's memory-backed credential cache (docs/connections.md): the executor
- * images' broker client writes only here (`CACHE_DIR` in each image's credential-broker.cjs), and both
- * executors mount it in the agent container alone — docker a `--tmpfs`, kubernetes an
- * `emptyDir: {medium: Memory}` — so a cached credential never reaches a disk or the task volume.
- */
-export const CREDENTIAL_CACHE_DIR = '/run/factory-credentials';
-/** The cache's ceiling, one small JSON file: the kubernetes quantity and the docker tmpfs size. */
-export const CREDENTIAL_CACHE_SIZE = { k8s: '1Mi', docker: '1m' } as const;
-
 /** The env names the loop mints for a launched attempt's run-control channel. */
 export const CONTROL_URL_ENV = 'BELLOWS_CONTROL_URL';
 export const CONTROL_TOKEN_ENV = 'BELLOWS_CONTROL_TOKEN';
+/**
+ * The gateway pair of ONE review step (docs/gateway-model.md): the driver names it in that step's env, `gateway-client.cjs`
+ * answers it, and `factory-tool.cjs` withholds it from a tool. `core/test/tool-broker-credentials.test.ts` pins the spelling.
+ */
+export const REVIEW_GATEWAY_URL_ENV = 'FACTORY_REVIEW_GATEWAY_URL';
+export const REVIEW_GATEWAY_TOKEN_ENV = 'FACTORY_REVIEW_GATEWAY_TOKEN';
 /**
  * Set to `1` by the runner plan for a takeover or handover: the session it resumes may
  * never have been written, and the runner may start it anew. Never for a follow-up.
@@ -215,6 +211,12 @@ export const RESERVED_ENV_NAMES = [
     SUPERVISOR_ENV.controlToken,
     SUPERVISOR_ENV.agentToken,
     SUPERVISOR_ENV.exportToken,
+    'FACTORY_GH_GATEWAY_URL',
+    'FACTORY_GH_GATEWAY_TOKEN',
+    SUPERVISOR_ENV.gatewayToken,
+    SUPERVISOR_ENV.gatewayUrl,
+    REVIEW_GATEWAY_URL_ENV,
+    REVIEW_GATEWAY_TOKEN_ENV,
     'CRED_HELPER',
     'RESTORE',
     'REVIEW_REF',
@@ -383,7 +385,11 @@ const OPENCODE_ONLY_ENV = [...OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includ
 export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
     job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
 
-/** The driver's own credential names (`RUNNER_ENV`) this job's executor can use: what docker `-e` and the k8s Secret reference carry. */
+/**
+ * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in a container it starts: what docker
+ * `-e` and the kubernetes Secret reference carry. The model names are the gateway's (docs/gateway-model.md), for the agent
+ * and the reviewer alike.
+ */
 export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
     const foreign = foreignCredentialNames(job);
     return config.passEnv.filter((name) => !foreign.includes(name));

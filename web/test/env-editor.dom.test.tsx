@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EnvSaveResult } from '../src/api/useEnv.js';
 import { UnsavedChangesProvider } from '../src/components/UnsavedChangesDialog.js';
 import type { GuardApi, UnsavedDraft } from '../src/components/UnsavedChangesDialog.js';
-import { EnvVarsSection } from '../src/panels/EnvVarsSection.js';
+import { ENV_SECRETS_NOTE, EnvVarsSection } from '../src/panels/EnvVarsSection.js';
 import type { EnvPayloadRow } from '../src/panels/env-draft.js';
 import './dom.js';
 
@@ -115,6 +115,15 @@ describe('the rows and tabs', () => {
         expect(count('Variables')).toBe('3');
         await user.click(screen.getByRole('button', { name: 'Remove EMPTY' }));
         expect(count('Variables')).toBe('2');
+    });
+
+    it('says on the Secrets tab, and only there, that the task and the agent can read a secret', async () => {
+        const { user } = setup();
+        expect(screen.queryByText(ENV_SECRETS_NOTE)).toBeNull();
+        await user.click(tab('Secrets'));
+        expect(screen.getByText(ENV_SECRETS_NOTE).isConnected).toBe(true);
+        await user.click(tab('Variables'));
+        expect(screen.queryByText(ENV_SECRETS_NOTE)).toBeNull();
     });
 
     it('switches tabs on click and on the arrow keys, showing that tab’s rows and head', async () => {
@@ -545,6 +554,17 @@ describe('the raw .env text', () => {
         await toList(user);
         expect(screen.queryByRole('img', { name: /not saved/ })).toBeNull();
         expect(screen.getAllByText(/^Updated /)).toHaveLength(3);
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('refuses a model credential name in the raw text, as the server words it', async () => {
+        const { user, onSave } = setup();
+        await toRaw(user);
+        await user.type(textarea(), '\nANTHROPIC_API_KEY=k');
+        expect(screen.getByRole('alert').textContent).toContain(
+            'line 4: "ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection'
+        );
+        expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
         expect(onSave).not.toHaveBeenCalled();
     });
 

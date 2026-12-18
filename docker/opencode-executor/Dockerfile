@@ -224,18 +224,19 @@ COPY otel-credential.cjs /usr/local/bin/otel-credential.cjs
 # boundary. Root-owned like the other baked plugins, so the agent cannot edit the plugin out of its
 # own run.
 COPY --from=common ctl-agent.cjs /usr/local/bin/ctl-agent.cjs
-# The runner's GitHub token (docs/connections.md): the helper git's credential.helper and the gh
-# wrapper ask, which renews from the board; the real gh sits in /usr/local/libexec behind it.
-COPY --from=common github-credential.cjs /usr/local/bin/github-credential.cjs
-COPY --from=common credential-broker.cjs /usr/local/bin/credential-broker.cjs
+# gh runs through gh-relay.cjs to the gateway (docs/connections.md); the real gh sits in /usr/local/libexec behind it.
+# Git itself goes through the credential gateway: git-gateway-credential.cjs is its credential helper (docs/gateway-github.md).
+COPY --from=common git-gateway-credential.cjs /usr/local/bin/git-gateway-credential.cjs
+COPY --from=common gh-relay.cjs /usr/local/bin/gh-relay.cjs
 COPY --from=common board-call.cjs /usr/local/bin/board-call.cjs
 COPY --from=common attempt-pair.cjs /usr/local/bin/attempt-pair.cjs
+COPY --from=common gateway-client.cjs /usr/local/bin/gateway-client.cjs
 COPY --from=common connection-ask.cjs /usr/local/bin/connection-ask.cjs
 COPY --from=common skill-view.cjs /usr/local/bin/skill-view.cjs
 COPY --from=common skill-agents.cjs /usr/local/bin/skill-agents.cjs
 COPY --from=common gh-wrapper.sh /usr/local/bin/gh
 COPY stop-plugin/ /usr/local/lib/node_modules/factory-stop-plugin/
-RUN chmod 0755 /usr/local/bin/gh /usr/local/bin/github-credential.cjs /usr/local/bin/credential-broker.cjs /usr/local/bin/board-call.cjs /usr/local/bin/attempt-pair.cjs /usr/local/bin/connection-ask.cjs /usr/local/bin/skill-view.cjs /usr/local/bin/skill-agents.cjs /usr/local/bin/opencode-executor /usr/local/bin/branch-reporter.cjs /usr/local/bin/rate-limit-watch.cjs /usr/local/bin/auth-refusal-tail.cjs /usr/local/bin/otel-credential.cjs /usr/local/bin/ctl-agent.cjs
+RUN chmod 0755 /usr/local/bin/gh /usr/local/bin/gh-relay.cjs /usr/local/bin/git-gateway-credential.cjs /usr/local/bin/board-call.cjs /usr/local/bin/attempt-pair.cjs /usr/local/bin/gateway-client.cjs /usr/local/bin/connection-ask.cjs /usr/local/bin/skill-view.cjs /usr/local/bin/skill-agents.cjs /usr/local/bin/opencode-executor /usr/local/bin/branch-reporter.cjs /usr/local/bin/rate-limit-watch.cjs /usr/local/bin/auth-refusal-tail.cjs /usr/local/bin/otel-credential.cjs /usr/local/bin/ctl-agent.cjs
 # The agent's tools run as their own uid (issue #814). factory-launch, the ENTRYPOINT below, starts
 # the tool broker as root and drops to node for the CLI, whose shell (CLAUDE_CODE_SHELL, SHELL) asks
 # the broker to run each command as factory-tool, 1001 in node's group. Only node is in
@@ -261,6 +262,7 @@ COPY --from=common factory-launch.sh /usr/local/bin/factory-launch
 COPY --from=common factory-tool.cjs /usr/local/lib/factory-tool/factory-tool.cjs
 COPY --from=common tool-bash.sh /usr/local/libexec/factory-tool/bash
 COPY --from=common control-proxy.cjs /usr/local/bin/control-proxy.cjs
+COPY --from=common model-relay.cjs /usr/local/bin/model-relay.cjs
 # The skills' gate-server and run-control calls (issue #1061): fixed-destination commands the managed
 # allowlist can name, root-owned so the agent cannot rewrite where they go.
 COPY --from=common factory-gate.cjs /usr/local/bin/factory-gate
@@ -270,7 +272,7 @@ COPY --from=common control-call.cjs /usr/local/bin/control-call.cjs
 # The finish pass's caller (docs/jobs.md): asks the driver whether the agent may stop. Beside the
 # transport it requires; run by the image itself, never named in the agent's allowlist.
 COPY --from=common factory-finish.cjs /usr/local/bin/factory-finish.cjs
-RUN chmod 0755 /usr/local/bin/factory-launch /usr/local/libexec/factory-tool/bash /usr/local/bin/control-proxy.cjs /usr/local/bin/factory-gate /usr/local/bin/factory-control /usr/local/bin/factory-exec /usr/local/bin/control-call.cjs /usr/local/bin/factory-finish.cjs
+RUN chmod 0755 /usr/local/bin/factory-launch /usr/local/libexec/factory-tool/bash /usr/local/bin/control-proxy.cjs /usr/local/bin/model-relay.cjs /usr/local/bin/factory-gate /usr/local/bin/factory-control /usr/local/bin/factory-exec /usr/local/bin/control-call.cjs /usr/local/bin/factory-finish.cjs
 # The task supervisor's mailbox mount points (driver/src/supervisor-contract.ts). Baked and node-
 # owned so a docker volume mounted over them inherits the owner and mode — the agent's two closed to
 # the tool uid (issue #814); a kubernetes emptyDir is made sticky by the tool broker instead.

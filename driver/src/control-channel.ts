@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CONNECTION_BODY_LIMIT, CONNECTION_PATH, type ConnectionRelay, serveConnection } from './connection-control.js';
-import { GATE_TOKEN_BODY_LIMIT, type GateTokenRelay, serveGateToken } from './gate-token-control.js';
 import { CONTENT_TYPE_HEADER, OCTET_STREAM_CONTENT_TYPE, readBody, respondJson } from './http.js';
 import { PUBLISH_BODY_LIMIT, type PublishRelay, servePublish } from './publish/publish-control.js';
 import {
@@ -18,7 +17,7 @@ import { UUID } from './task-volume.js';
 import { type GateRunDoor, isToolRoute, serveToolRoute } from './tool-control.js';
 import type { ToolSpec } from './tools.js';
 import { createStepBroker, serveReport, serveStepPoll, serveStepResult, type StepBroker } from './step-control.js';
-import { GATE_TOKEN_PATH, REPORT_PATH, STEP_PATH } from './supervisor-contract.js';
+import { REPORT_PATH, STEP_PATH } from './supervisor-contract.js';
 import { REVIEW_BODY_LIMIT, type ReviewRelay, serveReviewRead, serveReviewRequest } from './review/review-control.js';
 import {
     cancelPendingQuestions,
@@ -40,7 +39,7 @@ import {
  *  - the SUPERVISOR token — held by the task supervisor alone — reads the run's stop and kill orders
  *    (`GET /control`), relays the agent's questions (`POST /question`, `GET /question/:id`) and pulls
  *    and answers the supervised steps (`/step`, `POST /report`), and reads the task's input files
- *    (`GET /input/<delivery>/<id>`), and relays a running gate step's GitHub token ask (`POST /gate-token`);
+ *    (`GET /input/<delivery>/<id>`);
  *  - the EXPORTER token — all the transcript exporter holds — carries the transcript chunks
  *    (`/export`) and nothing else;
  *  - the AGENT token — all the agent container holds — reaches only the draft publication
@@ -62,7 +61,7 @@ export const QUESTION_PATH = '/question';
 export const REVIEW_PATH = '/review';
 /** The agent's finish pass before it stops: `POST /gate/finish`, every declared gate under the run's round cap. */
 export const FINISH_PATH = '/gate/finish';
-export { CONNECTION_PATH, GATE_TOKEN_PATH };
+export { CONNECTION_PATH };
 export { LEGACY_GATE_RUN_PATH, TOOLS_CALL_PATH, TOOLS_PATH, type GateRunDoor } from './tool-control.js';
 
 const HTTP_OK = 200;
@@ -129,8 +128,6 @@ export interface ControlChannel {
     attachCheckpoint(token: string, checkpoint: CheckpointRelay): void;
     /** Gives an open token the relay of its agent's connection ask: `/connection` answers 503 until then. */
     attachConnection(token: string, connection: ConnectionRelay): void;
-    /** Gives an open token the relay of its supervisor's gate token ask: `/gate-token` answers 503 until then. */
-    attachGateToken(token: string, gateToken: GateTokenRelay): void;
     /**
      * Gives an open token the door of its agent's tool calls (`POST /tools/call`): 503 retryable until then, so a call
      * asked for in the takeover window, before the new holder registers its gate claim, is retried and never read as
@@ -183,7 +180,6 @@ type Route =
     | 'control'
     | 'export'
     | 'finish'
-    | 'gate-token'
     | 'input'
     | 'publish'
     | 'question'
@@ -211,7 +207,6 @@ function stepRouteOf(request: IncomingMessage, url: string): 'step' | 'report' |
 const POST_ROUTES = new Map<string, Route>([
     [PUBLISH_PATH, 'publish'],
     [CONNECTION_PATH, 'connection'],
-    [GATE_TOKEN_PATH, 'gate-token'],
     [FINISH_PATH, 'finish'],
 ]);
 
@@ -236,15 +231,7 @@ const RELAY_ROUTES: readonly Route[] = ['checkpoint', 'export', 'finish', 'input
 const isRelayRoute = (route: Route): route is RelayRoute => RELAY_ROUTES.includes(route);
 
 /** The routes each token opens: the supervisor's, the exporter's one and the agent's four. */
-const SUPERVISOR_ROUTES: readonly Route[] = [
-    'checkpoint',
-    'control',
-    'gate-token',
-    'input',
-    'question',
-    'report',
-    'step',
-];
+const SUPERVISOR_ROUTES: readonly Route[] = ['checkpoint', 'control', 'input', 'question', 'report', 'step'];
 const EXPORTER_ROUTES: readonly Route[] = ['export'];
 const AGENT_ROUTES: readonly Route[] = ['connection', 'finish', 'publish', 'review', 'tools'];
 
@@ -324,28 +311,6 @@ const serveDraftPublish = (control: ControlEntry, request: IncomingMessage, stal
 /** `POST /connection`: the provider the agent's helper needs, relayed to the board. */
 const serveConnectionAsk = (control: ControlEntry, request: IncomingMessage, stale: Stale) =>
     afterBody(request, CONNECTION_BODY_LIMIT, stale, (raw) => serveConnection(control.connecting, raw));
-
-/** `POST /gate-token`: a running gate step's token ask, answered only while the supervisor still holds that step. */
-const serveGateTokenAsk = (
-    control: ControlEntry,
-    call: { request: IncomingMessage; reply: ServerResponse; stale: Stale },
-    steps: StepBroker,
-    token: string
-) =>
-    afterBody(call.request, GATE_TOKEN_BODY_LIMIT, call.stale, (raw) => {
-        // The supervisor hanging up ends the board call; the request's own close fires once its body is read.
-        const gone = new AbortController();
-        // A token in the body: no cache keeps it.
-        call.reply.setHeader('cache-control', 'no-store');
-        call.reply.once('close', () => {
-            if (!call.reply.writableFinished) gone.abort();
-        });
-        return serveGateToken(control.gateToken, raw, {
-            holds: (step) => steps.holdsGate(token, step),
-            open: () => call.stale() === null,
-            signal: gone.signal,
-        });
-    });
 
 /** An attempt's gate door and tool manifest; the entry is dropped with the attempt, and both with it. */
 const gateDoors = new WeakMap<ControlEntry, GateRunDoor>();
@@ -463,18 +428,11 @@ const relayAttachers = (
     controls: Map<string, ControlEntry>
 ): Pick<
     ControlChannel,
-    | 'attachExporter'
-    | 'attachCheckpoint'
-    | 'attachConnection'
-    | 'attachGateToken'
-    | 'attachGateRun'
-    | 'attachFinish'
-    | 'attachTools'
+    'attachExporter' | 'attachCheckpoint' | 'attachConnection' | 'attachGateRun' | 'attachFinish' | 'attachTools'
 > => ({
     attachExporter: (token, exporter) => attachRelay(controls.get(token)?.exporting, exporter),
     attachCheckpoint: (token, checkpoint) => attachRelay(controls.get(token)?.checkpointing, checkpoint),
     attachConnection: (token, connection) => attachRelay(controls.get(token)?.connecting, connection),
-    attachGateToken: (token, gateToken) => attachRelay(controls.get(token)?.gateToken, gateToken),
     attachGateRun(token, door) {
         const control = controls.get(token);
         if (control) gateDoors.set(control, door);
@@ -613,8 +571,6 @@ export function createControlChannel(steps: StepBroker = createStepBroker()): Co
             const serveRoute = {
                 publish: serveDraftPublish,
                 connection: serveConnectionAsk,
-                'gate-token': (entry: ControlEntry, req: IncomingMessage, isStale: Stale) =>
-                    serveGateTokenAsk(entry, { request: req, reply, stale: isStale }, steps, auth),
                 review: serveReview,
                 question: serveQuestion,
                 step: serveStep,
@@ -634,24 +590,16 @@ export const attachersOf = ({
     attachExporter,
     attachCheckpoint,
     attachConnection,
-    attachGateToken,
     attachInputs,
     attachFinish,
     attachTools,
 }: ControlChannel): Pick<
     ControlChannel,
-    | 'attachExporter'
-    | 'attachCheckpoint'
-    | 'attachConnection'
-    | 'attachGateToken'
-    | 'attachInputs'
-    | 'attachFinish'
-    | 'attachTools'
+    'attachExporter' | 'attachCheckpoint' | 'attachConnection' | 'attachInputs' | 'attachFinish' | 'attachTools'
 > => ({
     attachExporter,
     attachCheckpoint,
     attachConnection,
-    attachGateToken,
     attachInputs,
     attachFinish,
     attachTools,

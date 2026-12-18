@@ -71,8 +71,8 @@ guide asks apps not to store them). The Integrations page shows the site host as
 
 ## Limits
 
-- The token reaches every site the account can reach; naming a site narrows what Bellows records, not what the token
-  can do (`docs/connections.md`, "Stated limits").
+- The token reaches every site the account can reach. Only the gateway holds it, and it sends a task's requests to
+  the bound site alone (`docs/connections.md`, "Stated limits").
 - One Atlassian account connects to one Bellows organization.
 - Atlassian has no token revocation endpoint: Disconnect destroys Bellows' copy, and the account's authorization is
   removed in the Atlassian account settings.

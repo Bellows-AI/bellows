@@ -275,6 +275,18 @@ function connectionNames(provider: ModelProvider, agentType: ExecutorType): stri
 }
 
 /**
+ * Every name a gateway route replaces for a Claude Code agent run: the credentials and the endpoint it reads, the
+ * provider-routing selectors that would send it around the gateway, and the OpenRouter endpoint. The driver
+ * (`driver/src/claim.ts`) and the entrypoint (`docker/claude-executor/entrypoint.sh`) keep copies;
+ * `core/test/tool-broker-credentials.test.ts` pins the three together.
+ */
+export const CLAUDE_GATEWAY_NAMES: readonly string[] = [
+    ...CLAUDE_CODE_CREDENTIAL_NAMES,
+    ...CLAUDE_ROUTING_NAMES,
+    'OPENROUTER_BASE_URL',
+];
+
+/**
  * The selected connection as the highest scope of a claim's env: every name it replaces is dropped from the
  * ambient env — a lower scope's custom endpoint or competing key never rides beside the connection's key — and its
  * key (and endpoint, when it has one) is set. `blanks` are the dropped names the connection does not set: the claim
@@ -319,6 +331,22 @@ export const MODEL_KEYS: Readonly<Record<ExecutorType, readonly string[]>> = {
 export const MODEL_CREDENTIAL_NAMES: readonly string[] = [
     ...new Set([...Object.values(MODEL_KEYS).flat(), ...Object.values(PROVIDER_ENV)]),
 ];
+
+/** Every model endpoint name: each provider's base URL variable plus Claude Code's cloud-routing selectors. */
+const MODEL_ENDPOINT_NAMES: readonly string[] = [
+    ...new Set([
+        ...Object.values(PROVIDER_BASE_URL_ENV).filter((name): name is string => name !== null),
+        ...CLAUDE_ROUTING_NAMES,
+    ]),
+];
+
+/** Whether an environment variable name carries a model credential or endpoint: the gateway's and a provider connection's, never a member variable's. */
+export const isModelEnvName = (name: string): boolean =>
+    MODEL_CREDENTIAL_NAMES.includes(name) || MODEL_ENDPOINT_NAMES.includes(name);
+
+/** The refusal for a model credential or endpoint name in an env write: the server's wording, shared with the web editors. */
+export const modelEnvNameMessage = (name: string): string =>
+    `"${name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);

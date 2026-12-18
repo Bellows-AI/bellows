@@ -145,9 +145,9 @@ describe('the docker run arguments', () => {
     // read the value from the driver's environment, where `-e NAME=value` would publish it to every
     // `ps` on the host.
     it('names credentials without ever putting their values on the command line', () => {
-        const line = args({ RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN' });
-        expect(line).toEqual(expect.arrayContaining(['-e', 'CLAUDE_CODE_OAUTH_TOKEN']));
-        expect(line.some((arg) => arg.includes('CLAUDE_CODE_OAUTH_TOKEN='))).toBe(false);
+        const line = args({ RUNNER_ENV: 'MY_TOKEN' });
+        expect(line).toEqual(expect.arrayContaining(['-e', 'MY_TOKEN']));
+        expect(line.some((arg) => arg.includes('MY_TOKEN='))).toBe(false);
     });
 
     it('labels the container so an orphan can be found after the driver dies', () => {
@@ -290,50 +290,45 @@ describe("the board's environment", () => {
     it('lets a claim name with an EMPTY value win over the driver’s forwarded one', () => {
         // A claim that points Claude Code at another host blanks ANTHROPIC_API_KEY so the
         // deployment's own key from RUNNER_ENV can never follow it there.
-        const configured = loadDriverConfig({ RUNNER_ENV: 'ANTHROPIC_API_KEY' });
-        const blanked: BoardJob = { ...job, env: { ANTHROPIC_AUTH_TOKEN: 'member', ANTHROPIC_API_KEY: '' } };
+        const configured = loadDriverConfig({ RUNNER_ENV: 'MY_KEY' });
+        const blanked: BoardJob = { ...job, env: { MY_AUTH: 'member', MY_KEY: '' } };
         const line = dockerArgs(configured, blanked, { id: SESSION, resume: false }, { envFile: '/tmp/env-file' });
-        expect(line).not.toContain('ANTHROPIC_API_KEY');
-        expect(envFileBody(blanked, configured).split('\n')).toContain('ANTHROPIC_API_KEY=');
+        expect(line).not.toContain('MY_KEY');
+        expect(envFileBody(blanked, configured).split('\n')).toContain('MY_KEY=');
     });
 
     it('suppresses every provider endpoint and key the driver forwards that a selected connection replaced', () => {
         // A connection on its provider's default endpoint: the claim carries its key and BLANKS the names it
         // replaced, so a RUNNER_ENV endpoint or token never rides beside the connection's key.
         const configured = loadDriverConfig({
-            RUNNER_ENV: 'ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,OPENROUTER_API_KEY,KEEP_ME',
+            RUNNER_ENV: 'MY_ENDPOINT,MY_AUTH,MY_PROVIDER_KEY,KEEP_ME',
         });
         const selected: BoardJob = {
             ...job,
             env: {
-                ANTHROPIC_API_KEY: 'connection-key',
-                ANTHROPIC_BASE_URL: '',
-                ANTHROPIC_AUTH_TOKEN: '',
-                OPENROUTER_API_KEY: '',
+                MY_KEY: 'connection-key',
+                MY_ENDPOINT: '',
+                MY_AUTH: '',
+                MY_PROVIDER_KEY: '',
             },
         };
         const line = dockerArgs(configured, selected, { id: SESSION, resume: false }, { envFile: '/tmp/env-file' });
         expect(line).toEqual(expect.arrayContaining(['-e', 'KEEP_ME']));
-        for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'OPENROUTER_API_KEY']) {
+        for (const name of ['MY_ENDPOINT', 'MY_AUTH', 'MY_PROVIDER_KEY']) {
             expect(line).not.toContain(name);
         }
         const body = envFileBody(selected, configured).split('\n');
         expect(body).toEqual(
-            expect.arrayContaining([
-                'ANTHROPIC_API_KEY=connection-key',
-                'ANTHROPIC_BASE_URL=',
-                'ANTHROPIC_AUTH_TOKEN=',
-                'OPENROUTER_API_KEY=',
-            ])
+            expect.arrayContaining(['MY_KEY=connection-key', 'MY_ENDPOINT=', 'MY_AUTH=', 'MY_PROVIDER_KEY='])
         );
     });
 
     it('lets the model a claim pins win over an ANTHROPIC_MODEL the driver forwards, not only a credential', () => {
-        const configured = loadDriverConfig({ RUNNER_ENV: 'ANTHROPIC_API_KEY,ANTHROPIC_MODEL' });
+        const configured = loadDriverConfig({ RUNNER_ENV: 'MY_TOKEN,ANTHROPIC_MODEL' });
         const pinned: BoardJob = { ...job, env: { ANTHROPIC_MODEL: 'P' } };
         const line = dockerArgs(configured, pinned, { id: SESSION, resume: false }, { envFile: '/tmp/env-file' });
         expect(line).not.toContain('ANTHROPIC_MODEL');
-        expect(line).toContain('ANTHROPIC_API_KEY');
+        expect(line).toContain('MY_TOKEN');
         expect(envFileBody(pinned, configured).split('\n')).toContain('ANTHROPIC_MODEL=P');
     });
 
@@ -345,20 +340,6 @@ describe("the board's environment", () => {
         const configured = loadDriverConfig({ RUNNER_ENV: 'OPENCODE_CONFIG_CONTENT' });
         const line = dockerArgs(configured, opencodeJob, null, { envFile: '/tmp/env-file' });
         expect(line).not.toEqual(expect.arrayContaining(['-e', 'OPENCODE_CONFIG_CONTENT']));
-    });
-
-    // A run gets the model credential of its own executor type and none of the other's: the driver's own
-    // names (RUNNER_ENV) and the claim's, on docker and (pod-spec.test.ts) kubernetes alike.
-    it('forwards no Claude-only credential to an opencode job, and no opencode-only one to a claude job', () => {
-        const configured = loadDriverConfig({
-            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY,OPENCODE_CONFIG_CONTENT',
-        });
-        const names = (j: BoardJob) =>
-            dockerArgs(configured, j, j === job ? { id: SESSION, resume: false } : null, {
-                envFile: '/tmp/env-file',
-            }).filter((arg, i, all) => all[i - 1] === '-e' && !arg.includes('='));
-        expect(names(opencodeJob)).toEqual(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
-        expect(names(job)).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']);
     });
 
     it('writes no other executor’s credential or config into the claim env file', () => {
@@ -752,7 +733,7 @@ describe('an opencode runner', () => {
     // The claude pins hold unchanged, because nothing about the docker-level posture depends on
     // which CLI is behind the image: workspace, label, name, and credentials by name only.
     it('keeps every docker-level invariant', () => {
-        const line = oc({ RUNNER_ENV: 'ANTHROPIC_API_KEY' });
+        const line = oc({ RUNNER_ENV: 'MY_TOKEN' });
         expect(line).toEqual(
             expect.arrayContaining([
                 '--name',
@@ -764,9 +745,15 @@ describe('an opencode runner', () => {
                 ...taskMountArgs(job),
                 `WORKDIR=${TASK_MOUNT}`,
                 '-e',
-                'ANTHROPIC_API_KEY',
+                'MY_TOKEN',
             ])
         );
-        expect(line.some((arg) => arg.includes('ANTHROPIC_API_KEY='))).toBe(false);
+        expect(line.some((arg) => arg.includes('MY_TOKEN='))).toBe(false);
+    });
+
+    it('still forwards a driver name that is no model name to an opencode agent, by name only', () => {
+        const line = oc({ RUNNER_ENV: 'KEEP_ME' });
+        expect(line).toEqual(expect.arrayContaining(['-e', 'KEEP_ME']));
+        expect(line.some((arg) => arg.includes('KEEP_ME='))).toBe(false);
     });
 });

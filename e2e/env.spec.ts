@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { ENV_SECRETS_NOTE } from '../web/src/panels/EnvVarsSection.js';
 import { FORBIDDEN, watchConsole } from './page-health.js';
 
 const SHOTS = 'artifacts/ui';
@@ -87,6 +88,19 @@ test.describe('inline variables editor', () => {
         for (const token of FORBIDDEN) expect(reposText, `repos section contains ${token}`).not.toContain(token);
         await page.screenshot({ path: `${SHOTS}/settings-repos.png`, fullPage: true });
 
+        expect(problems.join('\n')).toBe('');
+    });
+
+    test('the Secrets tab says the values reach the task and the agent can read them', async ({ page }) => {
+        const problems = watchConsole(page);
+        await open(page);
+        const editor = editorOf(page);
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toHaveCount(0);
+        await editor.getByRole('tab', { name: /^Secrets/ }).click();
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toBeVisible();
+        await page.screenshot({ path: `${SHOTS}/settings-env-secrets-note.png`, fullPage: true });
+        await editor.getByRole('tab', { name: /^Variables/ }).click();
+        await expect(editor.getByText(ENV_SECRETS_NOTE)).toHaveCount(0);
         expect(problems.join('\n')).toBe('');
     });
 
@@ -211,6 +225,21 @@ test.describe('inline variables editor', () => {
         await expect(editor.getByRole('alert')).toHaveCount(0);
         await expect(editor.getByRole('button', { name: 'Save changes' })).toBeEnabled();
         expect(problems.join('\n')).toBe('');
+    });
+
+    test('a model credential name is refused in the raw text before saving, with the server wording', async ({
+        page,
+    }) => {
+        await open(page);
+        await clearScope(page);
+
+        const editor = editorOf(page);
+        await editor.getByRole('button', { name: 'Raw editor' }).click();
+        await editor.getByLabel('Variables as .env text').fill('ANTHROPIC_API_KEY=k');
+        await expect(editor.getByRole('alert')).toContainText(
+            '"ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection'
+        );
+        await expect(editor.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     });
 
     test('Escape cancels a fresh row, and Discard resets a dirty draft without asking', async ({ page }) => {

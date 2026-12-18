@@ -284,16 +284,19 @@ describe('the runner job spec', () => {
     // already holds. A literal `value:` would put the credential in the pod spec, which anyone who
     // can `get pods` can read — the same audience every `ps` on the host has.
     it('names credentials by secretKeyRef, never by value', () => {
-        const container = spec({ RUNNER_CREDENTIALS_SECRET: 'claude-credentials' }).spec.template.spec.containers[0]!;
+        const container = spec({
+            RUNNER_CREDENTIALS_SECRET: 'claude-credentials',
+            RUNNER_ENV: 'MY_TOKEN,MY_OTHER_TOKEN',
+        }).spec.template.spec.containers[0]!;
         expect(container.env).toContainEqual({
-            name: 'CLAUDE_CODE_OAUTH_TOKEN',
+            name: 'MY_TOKEN',
             valueFrom: {
-                secretKeyRef: { name: 'claude-credentials', key: 'CLAUDE_CODE_OAUTH_TOKEN', optional: true },
+                secretKeyRef: { name: 'claude-credentials', key: 'MY_TOKEN', optional: true },
             },
         });
         expect(container.env).toContainEqual({
-            name: 'ANTHROPIC_API_KEY',
-            valueFrom: { secretKeyRef: { name: 'claude-credentials', key: 'ANTHROPIC_API_KEY', optional: true } },
+            name: 'MY_OTHER_TOKEN',
+            valueFrom: { secretKeyRef: { name: 'claude-credentials', key: 'MY_OTHER_TOKEN', optional: true } },
         });
         // WORKDIR, the OTLP endpoint, the board URL, the transcript store and the npm notice
         // switch are the only literal values a runner env carries, none of them secrets — the
@@ -337,23 +340,24 @@ describe('the runner job spec', () => {
     // per-attempt Secret — an empty claim value included, which is how a claim blanks the
     // deployment's own key.
     it('references a credentials name the claim carries only from the per-attempt Secret', () => {
-        const envJob: BoardJob = { ...job, env: { ANTHROPIC_AUTH_TOKEN: 'member', ANTHROPIC_API_KEY: '' } };
+        const envJob: BoardJob = { ...job, env: { MY_AUTH: 'member', MY_KEY: '' } };
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'claude-credentials',
+            RUNNER_ENV: 'MY_KEY,MY_CREDENTIAL',
         });
         const env = runnerJobSpec(configured, envJob, { id: SESSION, resume: false }).spec.template.spec.containers[0]!
             .env;
-        expect(env.filter((entry) => entry.name === 'ANTHROPIC_API_KEY')).toEqual([
+        expect(env.filter((entry) => entry.name === 'MY_KEY')).toEqual([
             {
-                name: 'ANTHROPIC_API_KEY',
-                valueFrom: { secretKeyRef: { name: secretName(envJob), key: 'ANTHROPIC_API_KEY' } },
+                name: 'MY_KEY',
+                valueFrom: { secretKeyRef: { name: secretName(envJob), key: 'MY_KEY' } },
             },
         ]);
         expect(env).toContainEqual({
-            name: 'CLAUDE_CODE_OAUTH_TOKEN',
+            name: 'MY_CREDENTIAL',
             valueFrom: {
-                secretKeyRef: { name: 'claude-credentials', key: 'CLAUDE_CODE_OAUTH_TOKEN', optional: true },
+                secretKeyRef: { name: 'claude-credentials', key: 'MY_CREDENTIAL', optional: true },
             },
         });
     });
@@ -364,20 +368,20 @@ describe('the runner job spec', () => {
         const envJob: BoardJob = {
             ...job,
             env: {
-                ANTHROPIC_API_KEY: 'connection-key',
-                ANTHROPIC_BASE_URL: '',
-                ANTHROPIC_AUTH_TOKEN: '',
-                OPENROUTER_API_KEY: '',
+                MY_KEY: 'connection-key',
+                MY_ENDPOINT: '',
+                MY_AUTH: '',
+                MY_PROVIDER_KEY: '',
             },
         };
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'claude-credentials',
-            RUNNER_ENV: 'ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,OPENROUTER_API_KEY',
+            RUNNER_ENV: 'MY_ENDPOINT,MY_AUTH,MY_PROVIDER_KEY',
         });
         const env = runnerJobSpec(configured, envJob, { id: SESSION, resume: false }).spec.template.spec.containers[0]!
             .env;
-        for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'OPENROUTER_API_KEY']) {
+        for (const name of ['MY_KEY', 'MY_ENDPOINT', 'MY_AUTH', 'MY_PROVIDER_KEY']) {
             expect(env.filter((entry) => entry.name === name)).toEqual([
                 { name, valueFrom: { secretKeyRef: { name: secretName(envJob), key: name } } },
             ]);
@@ -410,7 +414,6 @@ describe('the runner job spec', () => {
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-            RUNNER_ENV: 'CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_API_KEY,OPENAI_API_KEY',
         });
         const claim = { CLAUDE_CODE_CONFIG_CONTENT: '{}', OPENCODE_CONFIG_CONTENT: '{}', MY_OWN: 'kept' };
         const names = (j: BoardJob) =>
@@ -420,13 +423,26 @@ describe('the runner job spec', () => {
                 j === job ? { id: SESSION, resume: false } : null
             ).spec.template.spec.containers[0]!.env.map((entry) => entry.name);
         const opencode = names(opencodeJob);
-        expect(opencode).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'MY_OWN']));
-        expect(opencode).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(opencode).toEqual(expect.arrayContaining(['MY_OWN']));
         expect(opencode).not.toContain('CLAUDE_CODE_CONFIG_CONTENT');
         const claude = names(job);
-        expect(claude).toEqual(expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'MY_OWN']));
-        expect(claude).not.toContain('OPENAI_API_KEY');
+        expect(claude).toEqual(expect.arrayContaining(['MY_OWN']));
         expect(claude).not.toContain('OPENCODE_CONFIG_CONTENT');
+    });
+
+    it('still references a driver name that is no model name for an opencode agent', () => {
+        const configured = loadDriverConfig({
+            EXECUTOR: 'kubernetes',
+            RUNNER_CREDENTIALS_SECRET: 'model-credentials',
+            RUNNER_ENV: 'KEEP_ME',
+        });
+        const agent = runnerJobSpec(configured, opencodeJob, null).spec.template.spec.containers.find(
+            (c) => c.name === 'agent'
+        );
+        expect(agent?.env).toContainEqual({
+            name: 'KEEP_ME',
+            valueFrom: { secretKeyRef: { name: 'model-credentials', key: 'KEEP_ME', optional: true } },
+        });
     });
 
     it('references a forwarded ANTHROPIC_MODEL the claim pins only from the per-attempt Secret', () => {
@@ -434,7 +450,7 @@ describe('the runner job spec', () => {
         const configured = loadDriverConfig({
             EXECUTOR: 'kubernetes',
             RUNNER_CREDENTIALS_SECRET: 'claude-credentials',
-            RUNNER_ENV: 'ANTHROPIC_API_KEY,ANTHROPIC_MODEL',
+            RUNNER_ENV: 'ANTHROPIC_MODEL',
         });
         const env = runnerJobSpec(configured, envJob, { id: SESSION, resume: false }).spec.template.spec.containers[0]!
             .env;
@@ -1306,16 +1322,26 @@ const FOREIGN_EXECUTORS = [
     { label: 'opencode', job: opencodeJob, session: null },
 ];
 const FOREIGN_DUMMY = 'dummy';
+const MODEL_NAMES = [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'OPENAI_COMPATIBLE_API_KEY',
+];
 
 describe.each(FOREIGN_EXECUTORS)('a $label run', ({ job: base, session }) => {
     const foreign = [...foreignCredentialNames(base)];
     const reviewing: BoardJob = { ...gatedOf(base), ...SUPERVISED, reviewerProfiles: ['security'] };
     const claim = Object.fromEntries(foreign.map((name) => [name, FOREIGN_DUMMY]));
-    const configured = loadDriverConfig({ RUNNER_ENV: [...foreign, 'MY_OWN'].join(',') });
+    const configured = loadDriverConfig({
+        RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(','),
+    });
     const k8s = loadDriverConfig({
         EXECUTOR: 'kubernetes',
         RUNNER_CREDENTIALS_SECRET: 'model-credentials',
-        RUNNER_ENV: [...foreign, 'MY_OWN'].join(','),
+        RUNNER_ENV: [...foreign.filter((name) => !MODEL_NAMES.includes(name)), 'MY_OWN'].join(','),
     });
 
     it('has a foreign list to test', () => {

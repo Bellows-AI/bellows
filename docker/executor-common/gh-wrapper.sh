@@ -1,15 +1,11 @@
 #!/bin/sh
-# gh, behind the runner's GitHub helper (docs/connections.md): the real binary is
-# /usr/local/libexec/gh, and this wrapper stands at /usr/local/bin/gh so every `gh …` the agent
-# runs — and every allowlist and guard that matches it — is unchanged. With no token in the
-# environment it asks github-credential.cjs, which renews ahead of expiry, and hands gh the answer
-# as GH_TOKEN for this one call. A token already set (a supervised step's own) is gh's to use.
+# gh, behind the runner's GitHub relay (docs/gateway-github.md): the real binary is /usr/local/libexec/gh and this
+# wrapper stands at /usr/local/bin/gh, so every `gh …` the agent runs — and every allowlist and guard that matches
+# it — is unchanged. Every call goes through gh-relay.cjs, which forwards it to the gateway with the attempt's pair
+# and drops any GH_TOKEN or GITHUB_TOKEN. One already inside a relay (GH_ENTERPRISE_TOKEN is the relay's own
+# placeholder: a gate's shim runs the relay around this wrapper) runs gh directly.
 # One file, built into both executor images (driver/test/executor-images.test.ts).
-if [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
-    if GH_TOKEN="$(node /usr/local/bin/github-credential.cjs token)"; then
-        export GH_TOKEN
-    else
-        unset GH_TOKEN
-    fi
+if [ -n "${GH_ENTERPRISE_TOKEN:-}" ]; then
+    exec /usr/local/libexec/gh "$@"
 fi
-exec /usr/local/libexec/gh "$@"
+exec node /usr/local/bin/gh-relay.cjs /usr/local/libexec/gh "$@"

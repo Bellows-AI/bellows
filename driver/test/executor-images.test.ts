@@ -1,6 +1,4 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import {
     chmodSync,
     copyFileSync,
@@ -22,7 +20,6 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TOOL_UID } from '../src/claim.js';
 import { FALLBACK_GIT_IDENTITY } from '../src/git-identity.js';
-import { withoutGateEnv } from './fixtures/gate-env.js';
 import { trackedFilesContaining } from './fixtures/tracked-files.js';
 import { REPO_ROOT as ROOT, readRepoFile as read } from './fixtures/repo-files.js';
 
@@ -41,6 +38,11 @@ const stagedEntrypoint = (executorDir: string): string => {
                 if (entry.isFile()) copyFileSync(join(ROOT, dir, entry.name), join(staged, entry.name));
             }
         }
+        // The real helper would read a supervisor socket: this one answers a gateway URL, as a driven run needs.
+        writeFileSync(
+            join(staged, 'gateway-client.cjs'),
+            "process.stdout.write(process.argv[2] === 'url' ? 'http://gateway.test:8081' : '');\nprocess.exit(process.argv[2] === 'url' ? 0 : 1);\n"
+        );
         STAGED.set(executorDir, staged);
         process.on('exit', () => rmSync(staged!, { recursive: true, force: true }));
     }
@@ -669,61 +671,27 @@ describe('the entrypoint Jira variables', () => {
 describe('the entrypoint git credential', () => {
     const ENTRYPOINTS = ['docker/claude-executor/entrypoint.sh', 'docker/opencode-executor/entrypoint.sh'];
     const PAIR = { RUNNER_JOB_ID: '11111111-1111-4111-8111-111111111111', RUNNER_LEASE_TOKEN: 'lease-pair' };
-    /**
-     * Asks git for a github.com credential as `git push` would, in the agent's environment (the
-     * helper reads the pair at call time); the host's system helpers stay out.
-     */
-    const fill = (home: string, env: Record<string, string>) =>
-        new Promise<string>((resolve, reject) => {
-            const child = spawn('git', ['credential', 'fill'], {
-                env: {
-                    ...withoutGateEnv(process.env),
-                    ...env,
-                    HOME: home,
-                    GIT_CONFIG_NOSYSTEM: '1',
-                    GIT_TERMINAL_PROMPT: '0',
-                },
-            });
-            let out = '';
-            child.stdout.on('data', (chunk: Buffer) => {
-                out += chunk.toString();
-            });
-            child.on('error', reject);
-            child.on('exit', () => resolve(out));
-            child.stdin.end('protocol=https\nhost=github.com\n\n');
-        });
-
     it.each(ENTRYPOINTS)(
-        '%s answers github.com through the helper, from the board, and stores no token',
+        "%s writes no github.com credential helper: git is the gateway helper's",
         async (entrypoint) => {
-            let asks = 0;
-            const board = createServer((request, response) => {
-                asks += 1;
-                request.resume();
-                response.writeHead(200, { 'content-type': 'application/json' });
-                response.end(
-                    JSON.stringify({
-                        token: `ghs_entrypoint_${asks}`,
-                        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-                    })
-                );
-            });
-            await new Promise<void>((resolve) => board.listen(0, '127.0.0.1', resolve));
             const sandbox = makeSandbox();
             try {
-                const url = `http://127.0.0.1:${(board.address() as AddressInfo).port}`;
-                const child = runEntrypoint(entrypoint, sandbox, { FACTORY_STATS_URL: url, ...PAIR });
+                const child = runEntrypoint(entrypoint, sandbox, { FACTORY_STATS_URL: 'http://127.0.0.1:9', ...PAIR });
                 expect(await whenExited(child, EXIT_TIMEOUT_MS)).toBe(0);
-                const home = sandbox.env.HOME!;
-                expect(await fill(home, { FACTORY_STATS_URL: url, ...PAIR })).toMatch(
-                    /username=x-access-token\npassword=ghs_entrypoint_\d+\n/
+                const gitconfig = join(sandbox.env.HOME!, '.gitconfig');
+                if (existsSync(gitconfig)) {
+                    const config = readFileSync(gitconfig, 'utf8');
+                    expect(config).not.toContain('credential "https://github.com"');
+                    expect(config).not.toContain('github-credential.cjs');
+                    expect(config).not.toMatch(/gh[sp]_|gwt_/);
+                }
+                const script = read(entrypoint);
+                expect(script).toContain(
+                    'GIT_GATEWAY_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/git-gateway-credential.cjs"'
                 );
-                const gitconfig = readFileSync(join(home, '.gitconfig'), 'utf8');
-                expect(gitconfig).toContain('github-credential.cjs');
-                expect(gitconfig).not.toContain('ghs_entrypoint');
+                expect(script).toContain('configure');
             } finally {
                 sandbox.cleanup();
-                await new Promise((resolve) => board.close(resolve));
             }
         },
         CASE_TIMEOUT_MS
@@ -745,14 +713,10 @@ describe('the entrypoint git credential', () => {
         CASE_TIMEOUT_MS
     );
 
-    it.each(ENTRYPOINTS)('%s clears the cached token as the run ends', (entrypoint) => {
-        const entry = read(entrypoint);
-        expect(entry).toContain('GITHUB_CREDENTIAL="$(cd "$(dirname "$0")" && pwd)/github-credential.cjs"');
-        // As the tool uid, which owns the cache: through the tool shell.
-        expect(entry).toMatch(
-            /"\$\{SHELL:-\/bin\/sh\}" -c 'node "\$1" clear' clear "\$GITHUB_CREDENTIAL" 2>\/dev\/null \|\| true\nexit "\$STATUS"\n$/
-        );
-        expect(entry).not.toContain('$GITHUB_TOKEN');
+    it.each(ENTRYPOINTS)("%s ends with the agent's exit status and no cache clear", (entrypoint) => {
+        expect(read(entrypoint)).toMatch(/\n\nexit "\$STATUS"\n$|\nexit "\$STATUS"\n$/);
+        expect(read(entrypoint)).not.toContain('node "$1" clear');
+        expect(read(entrypoint)).not.toContain('$GITHUB_TOKEN');
     });
 });
 
@@ -1392,14 +1356,10 @@ describe('the shared executor skills', () => {
         }
     });
 
-    it('ships the credential broker client one shared file, root-owned and executable, in both images', () => {
-        expect(read('docker/executor-common/credential-broker.cjs').length).toBeGreaterThan(0);
-        for (const image of ['claude', 'opencode']) {
-            const dockerfile = read(`docker/${image}-executor/Dockerfile`);
-            expect(dockerfile, image).toContain(
-                'COPY --from=common credential-broker.cjs /usr/local/bin/credential-broker.cjs'
-            );
-            expect(dockerfile, image).toMatch(/chmod 0755 [^\n]*\/usr\/local\/bin\/credential-broker\.cjs/);
+    it('ships no credential broker client', () => {
+        expect(existsSync(join(ROOT, 'docker/executor-common/credential-broker.cjs'))).toBe(false);
+        for (const image of ['claude-executor', 'opencode-executor']) {
+            expect(read(`docker/${image}/Dockerfile`), image).not.toContain('credential-broker');
         }
     });
 
@@ -2386,6 +2346,11 @@ describe('the entrypoints under the tool uid (issue #814)', () => {
         async (entrypoint) => {
             const sandbox = makeSandbox();
             try {
+                // The entrypoint writes no git config of its own: `configure` does, once the gateway answers.
+                // A config the umask left group-writable stands in for it.
+                const gitconfig = join(sandbox.env.HOME!, '.gitconfig');
+                writeFileSync(gitconfig, '[user]\n\tname = runner\n');
+                chmodSync(gitconfig, 0o664);
                 const child = runShared(entrypoint, sandbox, {
                     FACTORY_STATS_URL: 'http://127.0.0.1:9',
                     RUNNER_JOB_ID: '11111111-1111-4111-8111-111111111111',

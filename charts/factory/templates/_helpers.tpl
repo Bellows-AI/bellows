@@ -116,9 +116,14 @@ out of every `kubectl get pods -o yaml` — so only this name is wired through.
 {{- default (printf "%s-runner-credentials" (include "factory.fullname" .)) .Values.runner.credentialsExistingSecret -}}
 {{- end -}}
 
+{{/* The gateway's platform model credentials Secret: its own, never the runner's. */}}
+{{- define "factory.gatewayCredentialsSecretName" -}}
+{{- default (printf "%s-gateway-credentials" (include "factory.fullname" .)) .Values.gateway.credentialsExistingSecret -}}
+{{- end -}}
+
 {{/* Whether the driver is handed a runner credentials Secret at all. */}}
 {{- define "factory.runnerSecretEnabled" -}}
-{{- if or .Values.runner.credentialsExistingSecret .Values.secret.create }}true{{ end -}}
+{{- if or .Values.runner.credentialsExistingSecret (and .Values.secret.create (trim .Values.runner.env)) }}true{{ end -}}
 {{- end -}}
 
 {{/*
@@ -239,4 +244,134 @@ securityContext:
     readOnlyRootFilesystem: true
     capabilities:
         drop: ['ALL']
+{{- end -}}
+
+{{/* The secret store environment of a container that holds it (docs/secrets.md).
+Usage: include "factory.secretStoreEnv" . | nindent 22 */}}
+{{- define "factory.secretStoreEnv" -}}
+# The secret store (docs/secrets.md): this container only, none optional — a
+# dashboard that cannot decrypt must not come up. The backend, the active key id
+# and the provider settings are not secret. Required on `dashboard.offline` too.
+# The data keys exist in database mode alone; an external backend has none.
+- name: SECRETS_BACKEND
+  value: {{ .Values.secretStore.backend | quote }}
+{{- if eq .Values.secretStore.backend "database" }}
+- name: SECRETS_DATA_KEYS
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretStoreSecretName" . }}
+          key: data-keys
+- name: SECRETS_ACTIVE_KEY_ID
+  value: {{ .Values.secretStore.activeKeyId | quote }}
+{{- end }}
+- name: SECRETS_OPERATION_KEY
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretStoreSecretName" . }}
+          key: operation-key
+- name: SECRETS_FINGERPRINT_KEY
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretStoreSecretName" . }}
+          key: fingerprint-key
+{{- if eq .Values.secretStore.backend "aws" }}
+- name: SECRETS_AWS_REGION
+  value: {{ .Values.secretStore.aws.region | quote }}
+- name: SECRETS_AWS_PREFIX
+  value: {{ .Values.secretStore.aws.prefix | quote }}
+{{- end }}
+{{- if eq .Values.secretStore.backend "vault" }}
+- name: SECRETS_VAULT_ADDR
+  value: {{ .Values.secretStore.vault.addr | quote }}
+- name: SECRETS_VAULT_MOUNT
+  value: {{ .Values.secretStore.vault.mount | quote }}
+- name: SECRETS_VAULT_PREFIX
+  value: {{ .Values.secretStore.vault.prefix | quote }}
+- name: SECRETS_VAULT_AUTH
+  value: kubernetes
+- name: SECRETS_VAULT_ROLE
+  value: {{ .Values.secretStore.vault.role | quote }}
+- name: SECRETS_VAULT_TOKEN_FILE
+  value: /var/run/secrets/vault/token
+{{- end }}
+{{- if eq .Values.secretStore.backend "gcp" }}
+- name: SECRETS_GCP_PROJECT
+  value: {{ .Values.secretStore.gcp.project | quote }}
+{{- with .Values.secretStore.gcp.prefix }}
+- name: SECRETS_GCP_PREFIX
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.secretStore.gcp.location }}
+- name: SECRETS_GCP_LOCATION
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.secretStore.gcp.kmsKey }}
+- name: SECRETS_GCP_KMS_KEY
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The Vault login token mount of a container that holds the secret store.
+Usage: include "factory.secretStoreVolumeMounts" . | nindent 22 */}}
+{{- define "factory.secretStoreVolumeMounts" -}}
+{{- if eq .Values.secretStore.backend "vault" }}
+# The Vault login token: this container only, never `wait-for-database`.
+- name: vault-token
+  mountPath: /var/run/secrets/vault
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{/* The Vault login token volume of a pod that holds the secret store.
+Usage: include "factory.secretStoreVolumes" . | nindent 16 */}}
+{{- define "factory.secretStoreVolumes" -}}
+{{- if eq .Values.secretStore.backend "vault" }}
+# A service-account token minted for Vault alone (audience secretStore.vault.audience), rotated by
+# the kubelet; the server re-reads it on every login. Mode 0444: the container runs as uid 1000
+# and this pod sets no group ownership, so the default root-only mode would leave it unreadable.
+- name: vault-token
+  projected:
+      defaultMode: 292
+      sources:
+          - serviceAccountToken:
+                audience: {{ .Values.secretStore.vault.audience | quote }}
+                expirationSeconds: 3600
+                path: token
+{{- end }}
+{{- end -}}
+
+{{/* The outbound OAuth client settings the dashboard and the gateway both read (docs/connections.md). Usage: include "factory.integrationsEnv" . | nindent 22 */}}
+{{- define "factory.integrationsEnv" -}}
+# Jira Cloud OAuth (docs/connections.md); both empty, Jira is unconfigured.
+- name: ATLASSIAN_CLIENT_ID
+  value: {{ .Values.integrations.jira.clientId | quote }}
+- name: ATLASSIAN_CLIENT_SECRET
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: atlassian-client-secret
+          optional: true
+# Linear OAuth (docs/connections.md); both empty, Linear is unconfigured.
+- name: LINEAR_CLIENT_ID
+  value: {{ .Values.integrations.linear.clientId | quote }}
+- name: LINEAR_CLIENT_SECRET
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: linear-client-secret
+          optional: true
+{{- end }}
+
+{{/* The GitHub App settings of a container that mints or reads with the App.
+Usage: include "factory.githubAppEnv" . | nindent 22 */}}
+{{- define "factory.githubAppEnv" -}}
+- name: GITHUB_APP_ID
+  value: {{ .Values.github.appId | quote }}
+- name: GITHUB_APP_PRIVATE_KEY
+  valueFrom:
+      secretKeyRef:
+          name: {{ include "factory.secretName" . }}
+          key: github-app-private-key
+          optional: true
 {{- end -}}

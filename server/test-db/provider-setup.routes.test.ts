@@ -8,6 +8,7 @@ import { type AuthStore, createAuthStore } from '../src/auth/store.js';
 import { createOrgRegistry, type OrgRegistry } from '../src/orgs.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
 import { testSecretStore } from './env-secrets-harness.js';
+import { resolvedForClaim } from './gateway-resolution.js';
 import { randomGithubId, testOrg } from './fixtures-accounts.js';
 import { useTestDb } from './harness.js';
 
@@ -360,7 +361,10 @@ describe.skipIf(!enabled)('the provider setup routes', () => {
         await launch(admin, { executor: 'Claude', executorScope: 'org' });
         const claims = [await claim('w1'), await claim('w2')];
         const byType = (type: string) => claims.find((c) => c?.executorType === type);
-        expect(byType('opencode')?.env?.OPENAI_API_KEY).toBe(KEY_B);
+        expect(byType('opencode')?.env?.OPENAI_API_KEY).toBe('');
+        expect(
+            (await resolvedForClaim(sql, testSecretStore(sql), org, byType('opencode'))).claimEnv?.OPENAI_API_KEY
+        ).toBe(KEY_B);
         expect(byType('claude-code')?.env?.ANTHROPIC_API_KEY).toBe(KEY_A);
         expect(first.json.executorId).not.toBe(second.json.executorId);
 

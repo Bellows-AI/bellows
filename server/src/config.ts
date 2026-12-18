@@ -260,7 +260,10 @@ function loadOperatorGithubIds(raw: string | undefined, deploymentMode: Deployme
 const ORG_ID = /^\S+$/;
 
 /** A malformed list refuses a cloud boot without echoing any id; a self-hosted board ignores the list, so never refuses. */
-function loadCloudSubscriptionOrgIds(raw: string | undefined, deploymentMode: DeploymentMode): ReadonlySet<string> {
+export function loadCloudSubscriptionOrgIds(
+    raw: string | undefined,
+    deploymentMode: DeploymentMode
+): ReadonlySet<string> {
     if (raw === undefined || raw.trim() === '') return new Set();
     const ids = raw.split(',').map((part) => part.trim());
     if (ids.every((id) => ORG_ID.test(id))) return new Set(ids);
@@ -283,7 +286,7 @@ function loadProviderCheckAllowedHosts(raw: string | undefined, deploymentMode: 
     );
 }
 
-function loadDeploymentMode(raw: string | undefined): DeploymentMode {
+export function loadDeploymentMode(raw: string | undefined): DeploymentMode {
     if (raw === undefined) return SELF_HOSTED;
     if ((DEPLOYMENT_MODES as readonly string[]).includes(raw)) return raw as DeploymentMode;
     throw new Error(`DEPLOYMENT_MODE must be "self-hosted" or "cloud", got "${raw}"`);
@@ -309,7 +312,7 @@ function databaseName(url: string): string | null {
 }
 
 /** Trimmed, empty meaning unset. A second database would put requests where the migrations never ran. */
-function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): string | null {
+export function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): string | null {
     const url = env.DATABASE_REQUEST_URL?.trim() || null;
     if (url !== null && databaseName(url) !== databaseName(databaseUrl)) {
         throw new Error(
@@ -319,7 +322,7 @@ function loadDatabaseRequestUrl(env: NodeJS.ProcessEnv, databaseUrl: string): st
     return url;
 }
 
-function int(raw: string | undefined, fallback: number, label: string): number {
+export function int(raw: string | undefined, fallback: number, label: string): number {
     if (raw === undefined || raw === '') return fallback;
     const value = Number(raw);
     if (!Number.isInteger(value) || value <= 0) {
@@ -377,7 +380,7 @@ const DEFAULT_DB_POOL_MAX = 50;
  * GITHUB_APP_PRIVATE_KEY_FILE is resolved by resolveConfig, so this validator never learns that a
  * file exists — the same rule that keeps `loadConfig({})` meaning one thing on every machine.
  */
-function loadGitHub(env: NodeJS.ProcessEnv): Extract<GitHubConfig, { mode: 'app' }> {
+export function loadGitHub(env: NodeJS.ProcessEnv): Extract<GitHubConfig, { mode: 'app' }> {
     // Named individually rather than as "the App is incomplete": the operator has one key to fix
     // and should not have to diff the example file to find out which.
     const appId = env.GITHUB_APP_ID?.trim();
@@ -778,6 +781,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
     });
 }
 
+/** `env` with `GITHUB_APP_PRIVATE_KEY` filled from `GITHUB_APP_PRIVATE_KEY_FILE` when only the file is named. */
+export function envWithPrivateKey(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const path = env.GITHUB_APP_PRIVATE_KEY_FILE?.trim();
+    if (!path || env.GITHUB_APP_PRIVATE_KEY) return env;
+    try {
+        return { ...env, GITHUB_APP_PRIVATE_KEY: readFileSync(path, 'utf8').trim() };
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        throw new Error(
+            `GITHUB_APP_PRIVATE_KEY_FILE points at ${path}, which could not be read (${code ?? 'unknown error'})`
+        );
+    }
+}
+
 /**
  * The entry point every process uses. Environment only: there is no config file, so what reaches
  * the validator is the process environment.
@@ -796,15 +813,6 @@ export function resolveConfig(options: { env?: NodeJS.ProcessEnv; github?: GitHu
     readonly config: AppConfig;
 } {
     const env = options.env ?? process.env;
-    const path = env.GITHUB_APP_PRIVATE_KEY_FILE?.trim();
     if (options.github) return { config: loadConfig(env, options.github) };
-    if (!path || env.GITHUB_APP_PRIVATE_KEY) return { config: loadConfig(env) };
-    try {
-        return { config: loadConfig({ ...env, GITHUB_APP_PRIVATE_KEY: readFileSync(path, 'utf8').trim() }) };
-    } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        throw new Error(
-            `GITHUB_APP_PRIVATE_KEY_FILE points at ${path}, which could not be read (${code ?? 'unknown error'})`
-        );
-    }
+    return { config: loadConfig(envWithPrivateKey(env)) };
 }

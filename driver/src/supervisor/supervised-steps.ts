@@ -19,7 +19,6 @@ import { parseLastJsonLine } from '../json-parse.js';
 import { type Bound, pollFor, type Sleep, timeLeft } from '../poll.js';
 import {
     baseBranchOf,
-    CREDENTIAL_HELPER,
     probeNoChange,
     probeGateTree,
     probeTreeFingerprint,
@@ -47,7 +46,7 @@ import { SUPERVISOR_ENV, type StepKind, type StepRequest, type StepResult } from
  * runs each as a child process of its own container, in the executor image, over the task volume it
  * mounts. Nothing here creates a Job or a container.
  *
- * Credentials ride the step and nothing else: the claim env (and the board's GitHub token) is the
+ * Credentials ride the step and nothing else: the claim env is the
  * step's own environment, delivered to the supervisor over its authenticated control channel — the
  * agent container has no route to it and its spec names no such value.
  */
@@ -88,14 +87,10 @@ export function controlTokenOf(job: BoardJob): string {
 }
 
 /**
- * The claim env as a step's environment, with the board's GitHub token for this step laid over it
- * as `GITHUB_TOKEN` when the loop got one (docs/connections.md). The claim env itself never carries
- * one: the name is reserved, so `claimEnv` drops any a board sent.
+ * The claim env as a step's environment. It never carries a GitHub value: the names are reserved, so `claimEnv`
+ * drops any a board sent.
  */
-export const claimStepEnv = (job: BoardJob, githubToken?: string): Record<string, string> => ({
-    ...claimEnv(job),
-    ...(githubToken ? { GITHUB_TOKEN: githubToken } : {}),
-});
+export const claimStepEnv = (job: BoardJob): Record<string, string> => claimEnv(job);
 
 const slug = (label: string): string => label.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -193,6 +188,7 @@ export const stepRequest = (
         timeoutMs: number;
         parallel?: true;
         tokenless?: true;
+        github?: true;
     }
 ): StepRequest => ({
     id: `${kind}-${attemptKey(job)}-${parts.id}`,
@@ -205,6 +201,7 @@ export const stepRequest = (
     timeoutMs: parts.timeoutMs,
     ...(parts.parallel ? { parallel: true as const } : {}),
     ...(parts.tokenless ? { tokenless: true as const } : {}),
+    ...(parts.github ? { github: true as const } : {}),
 });
 
 /**
@@ -222,7 +219,6 @@ export function supervisedStepRunner(
     job: BoardJob,
     options: {
         kind: 'publish' | 'probe' | 'snapshot' | 'helper';
-        githubToken?: string | undefined;
         signal?: AbortSignal | undefined;
     }
 ): RunPublishStep {
@@ -241,10 +237,11 @@ export function supervisedStepRunner(
                 cwd: publish.inRepo ? repo : null,
                 // The literals are paths and code; the claim env only for a step that reads it.
                 env: {
-                    ...(publish.env ? claimStepEnv(job, options.githubToken) : {}),
+                    ...(publish.env ? claimStepEnv(job) : {}),
                     ...(publish.envLiterals ?? {}),
                 },
                 timeoutMs: PUBLISH_STEP_TIMEOUT_MS,
+                ...(options.kind === 'publish' ? { github: true as const } : {}),
             }),
             options.signal
         );
@@ -255,12 +252,12 @@ export function supervisedStepRunner(
 
 /**
  * The startup sync (or, for a claim that continues a session, the restore) as one supervised step:
- * a starting claim gets fetch + create-or-rebase, with the board's GitHub token for the fetch when
- * the loop got one; a continuing claim gets RESTORE=1 and no env at all — nothing that touches the
+ * a starting claim gets fetch + create-or-rebase, with no GitHub token (git reaches the remote through
+ * the credential gateway, which the supervisor configures); a continuing claim gets RESTORE=1 and no env at all — nothing that touches the
  * remote. The step is never abandoned mid-write: a stand-down kills the group instead,
  * which rejects it.
  */
-export async function runSyncStep(host: StepHost, job: BoardJob, githubToken?: string): Promise<SyncResult> {
+export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncResult> {
     const { config } = host;
     const checkout = checkoutDir(job);
     const remote = remoteUrl(config, job);
@@ -275,17 +272,13 @@ export async function runSyncStep(host: StepHost, job: BoardJob, githubToken?: s
             id: '1',
             argv: ['node', '-e', taskCheckoutScript],
             env: {
-                ...(restore ? {} : claimStepEnv(job, githubToken)),
+                ...(restore ? {} : claimStepEnv(job)),
                 CHECKOUT: checkout,
                 REMOTE: remote,
                 BRANCH: worktreeBranch(job),
                 // Restore mode: the script's "keep the tree as the task left it, remote untouched" switch.
                 ...(restore ? { RESTORE: '1' } : {}),
                 ...(base ? { BASE_BRANCH: base } : {}),
-                // The fetch's credential helper CODE, only beside a token: a public repo with none
-                // keeps its plain unauthenticated fetch, which a helper answering an empty password
-                // would break. The token itself is the step env above.
-                ...(!restore && githubToken ? { CRED_HELPER: CREDENTIAL_HELPER } : {}),
             },
             timeoutMs: SYNC_DEADLINE_MS,
         })
@@ -332,8 +325,7 @@ export async function runReadoutStep(
 
 /**
  * One block-helper step: an allowlisted, board-owned script, run in the task worktree
- * with its bounded input as a literal. Only a github-writing helper gets the claim env, with the
- * fresh token the loop minted laid over it; an unknown id fails before anything is submitted. A
+ * with its bounded input as a literal. Only a github-writing helper gets the claim env; an unknown id fails before anything is submitted. A
  * receipted helper given its effect runs bracketed by its receipt (`helper-receipts.ts`, issue
  * #826). A lost supervisor is thrown (`stepLost`): no verdict on the helper, the attempt's loss.
  */
@@ -341,7 +333,7 @@ export async function runHelperStep(
     host: StepHost,
     job: BoardJob,
     plan: HelperPlan,
-    { token, signal, effectId }: HelperCall = {}
+    { signal, effectId }: HelperCall = {}
 ): Promise<HelperResult> {
     const descriptor = lookupHelper(plan.helperId);
     if (!descriptor) {
@@ -355,7 +347,7 @@ export async function runHelperStep(
     // The receipt's MAC key, the claim's organization key: the same on the claim that adopts this one. With
     // none, a receipt anyone could forge is never kept at all.
     const key = orgKeyOf(job);
-    const run = () => submitHelper(host, job, { plan, descriptor }, { token, signal });
+    const run = () => submitHelper(host, job, { plan, descriptor }, { signal });
     if (!descriptor.receipted || !effectId || !worktree || !key) return run();
     const ledger = supervisedStepRunner(host, job, { kind: 'helper', signal });
     return withHelperReceipt(ledger, { worktree, key, effectId }, run);
@@ -365,7 +357,7 @@ async function submitHelper(
     host: StepHost,
     job: BoardJob,
     { plan, descriptor }: { plan: HelperPlan; descriptor: HelperDescriptor },
-    { token, signal }: HelperCall
+    { signal }: HelperCall
 ): Promise<HelperResult> {
     try {
         const result = await submitStep(
@@ -376,10 +368,11 @@ async function submitHelper(
                 argv: ['node', '-e', descriptor.scriptBody],
                 cwd: checkoutDir(job),
                 env: {
-                    ...(plan.githubWriting ? claimStepEnv(job, token) : {}),
+                    ...(plan.githubWriting ? claimStepEnv(job) : {}),
                     HELPER_INPUT: helperInputValue(plan),
                 },
                 timeoutMs: HELPER_TIMEOUT_MS,
+                ...(plan.githubWriting ? { github: true as const } : {}),
             }),
             signal
         );
@@ -528,11 +521,11 @@ export function supervisedStepMembers(
     groups: SupervisedGroups
 ): Pick<Runner, 'publishGit' | 'probeTree' | 'probeGateTree' | 'probeNoChange' | 'snapshotTree' | 'runHelper'> {
     return {
-        publishGit: async (job, githubToken, options) =>
+        publishGit: async (job, options) =>
             publishCheckout(
                 job,
                 options,
-                supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'publish', githubToken })
+                supervisedStepRunner(await stepHostFor(groups, job), job, { kind: 'publish' })
             ),
         probeTree: async (job, signal) =>
             probeTreeFingerprint(

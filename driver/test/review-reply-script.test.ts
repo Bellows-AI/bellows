@@ -231,10 +231,14 @@ describe('the review reply script: malformed plans and credentials', () => {
 
     it('refuses a missing credential before spawning gh', async () => {
         const plan = replyPlan([replyTarget({ id: '401', kind: 'general', reply: 'hi' })]);
-        const { stdout, args } = await runScript('review-reply.cjs', { ...base, REPLY_PLAN: plan }, { token: false });
+        const { stdout, args } = await runScript(
+            'review-reply.cjs',
+            { ...base, REPLY_PLAN: plan, GH_TOKEN: 'legacy-token', GITHUB_TOKEN: 'legacy-token' },
+            { token: false }
+        );
         expect(JSON.parse(stdout.trim())).toMatchObject({
             ok: false,
-            error: expect.stringContaining('missing credential'),
+            error: 'missing credential: FACTORY_GH_GATEWAY_TOKEN must be set',
         });
         expect(args).toEqual([]);
     });

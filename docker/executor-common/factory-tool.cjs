@@ -78,6 +78,8 @@ const RUNNER_INTERNAL = [
     'FACTORY_WORKSPACE_SKILLS',
     'FACTORY_OTEL_COPY',
     'FACTORY_STATS_TOKEN',
+    // The credential gateway's URL (claude-executor entrypoint): a tool has no model access, so it learns no route to one.
+    'FACTORY_GATEWAY_URL',
     // The session handed to the reporter and the bridge, the finish retry window, the board relay's own pair. The gate
     // pair (BELLOWS_GATE_URL, BELLOWS_GATE_TOKEN) is NOT here: a tool reaches the gate server with it (#1018).
     'BELLOWS_SESSION_ID',
@@ -85,6 +87,9 @@ const RUNNER_INTERNAL = [
     'BELLOWS_FINISH_RETRY_MS',
     'BELLOWS_CONTROL_URL',
     'BELLOWS_CONTROL_TOKEN',
+    // The review step's own gateway pair: only the agent CLI's apiKeyHelper reads it.
+    'FACTORY_REVIEW_GATEWAY_URL',
+    'FACTORY_REVIEW_GATEWAY_TOKEN',
     // Every model credential, whichever executor it is for: only the agent CLI needs one, and repository code a
     // tool runs (a test, a postinstall script) must not read it. A copy of MODEL_CREDENTIAL_NAMES in
     // core/src/model-providers.ts, pinned by core/test/tool-broker-credentials.test.ts.

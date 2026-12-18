@@ -9,7 +9,7 @@ const PUSH: PublishStep = { label: 'git push', entrypoint: 'git', args: ['push']
 
 /** The commit the publish validated and records: HEAD, unless a test says something moved it. */
 const SHA = 'a'.repeat(40);
-const LEASE = { branch: BRANCH, credentialHelper: 'helper', sha: SHA };
+const LEASE = { branch: BRANCH, sha: SHA };
 
 /**
  * A scripted transport: `push` answers the pushes in order, `behind` answers the rev-list count,
@@ -17,8 +17,10 @@ const LEASE = { branch: BRANCH, credentialHelper: 'helper', sha: SHA };
  */
 const transport = (opts: { pushes: (string | null)[]; behind?: string; head?: string }) => {
     const labels: string[] = [];
+    const steps: PublishStep[] = [];
     const pushes = [...opts.pushes];
     const run = async (s: PublishStep): Promise<{ stdout: string }> => {
+        steps.push(s);
         labels.push(s.label);
         if (s.label === 'git push') {
             const failure = pushes.shift();
@@ -29,10 +31,20 @@ const transport = (opts: { pushes: (string | null)[]; behind?: string; head?: st
         if (s.label === 'git rev-list') return { stdout: `${opts.behind ?? '0'}\n` };
         return { stdout: '' };
     };
-    return { run, labels };
+    return { run, labels, steps };
 };
 
 describe('pushWithLease (issue #500)', () => {
+    it('fetches the tracking ref with no credential helper', async () => {
+        const t = transport({ pushes: [STALE, null], behind: '0' });
+        await pushWithLease(t.run, PUSH, LEASE);
+        expect(t.steps.find((s) => s.label === 'git fetch')?.args).toEqual([
+            'fetch',
+            'origin',
+            `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`,
+        ]);
+    });
+
     it('pushes once when the lease holds', async () => {
         const t = transport({ pushes: [null] });
         await pushWithLease(t.run, PUSH, LEASE);

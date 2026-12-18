@@ -56,11 +56,14 @@ export type { ConnectionCredential, ModelProvider, NamedConnectionCredential } f
 export {
     applyConnectionLayer,
     CLAUDE_CODE_CREDENTIAL_NAMES,
+    CLAUDE_GATEWAY_NAMES,
     claimCredentialEnv,
     claudeCodeCredentialScope,
     currentProvider,
     hasModelKey,
     inferProvider,
+    isModelEnvName,
+    modelEnvNameMessage,
     isModelProvider,
     missingProviderSecretMessage,
     MODEL_PROVIDERS,
@@ -87,6 +90,19 @@ export {
     isExecutorProvider,
 } from '../executor-providers.js';
 export { customProviderId, OPENAI_COMPATIBLE_NPM } from '../openai-compatible.js';
+export {
+    isPlatformModelProvider,
+    MODEL_RELAY_API_KEY,
+    MODEL_RELAY_ORIGIN,
+    MODEL_RELAY_PORT,
+    MODEL_ROUTE_ID,
+    MODEL_ROUTE_SLUG,
+    modelRouteBaseUrl,
+    modelRouteSlugMessage,
+    PLATFORM_MODEL_ENV,
+    routeOpenCodeClaim,
+} from '../gateway-model-route.js';
+export type { PlatformModelProvider } from '../gateway-model-route.js';
 export type {
     ConnectionRefusalReason,
     CantRun,

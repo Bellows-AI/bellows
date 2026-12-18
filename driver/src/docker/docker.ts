@@ -13,17 +13,7 @@ import { type DriverConfig, executorImage } from '../config.js';
 import { cpuQuantityToCores, memoryQuantityToBytes } from '../quantities.js';
 import { jobClassOf, type RunnerResources } from '../runner-classes.js';
 import type { BoardJob } from '../board/board.js';
-import {
-    UUID,
-    TOOL_UID,
-    AGENT_LAUNCH_CAPS,
-    CREDENTIAL_CACHE_DIR,
-    CREDENTIAL_CACHE_SIZE,
-    opencodeDbPath,
-    runWorkingDir,
-    passEnvFor,
-    runnerClaimEnv,
-} from '../claim.js';
+import { UUID, AGENT_LAUNCH_CAPS, opencodeDbPath, runWorkingDir, passEnvFor, runnerClaimEnv } from '../claim.js';
 import { opencodeReadoutScript } from '../container-scripts.js';
 import { parseLastJsonLine } from '../json-parse.js';
 import type { ServiceStatus } from '../board/board.js';
@@ -341,11 +331,6 @@ export function dockerArgs(
         // kill order — it cannot forge them) and `out` (its questions and heartbeat). Nothing of the
         // supervisor's own state, the exporter's mailbox or the control credential is mounted or set.
         ...agentMailboxArgs(job),
-        // The GitHub helper's token cache, in memory and the agent's own (docs/connections.md):
-        // never on the task volume, gone with the container.
-        '--tmpfs',
-        // The tool uid's: git and gh run as it.
-        `${CREDENTIAL_CACHE_DIR}:rw,noexec,nosuid,size=${CREDENTIAL_CACHE_SIZE.docker},mode=0700,uid=${TOOL_UID}`,
     ];
 
     // Issue #360 on this side too: the configured requests/limits as resource flags, before the

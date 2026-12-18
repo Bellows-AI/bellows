@@ -395,11 +395,23 @@ describe('the images ship the cooperative Stop', () => {
         expect(entrypoint).toContain('$CTL_PID');
     });
 
+    it('the opencode entrypoint runs the model relay for the whole run', () => {
+        const dockerfile = read('docker/opencode-executor/Dockerfile');
+        expect(dockerfile).toContain('COPY --from=common model-relay.cjs /usr/local/bin/model-relay.cjs');
+        expect(dockerfile).toMatch(/RUN chmod 0755 [^\n]*\/usr\/local\/bin\/model-relay\.cjs/);
+        const entrypoint = read('docker/opencode-executor/entrypoint.sh');
+        expect(entrypoint).toContain('    node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 &\n    RELAY_PID=$!');
+        expect(entrypoint).toContain('stop_helper "$RELAY_PID"');
+        const terms = entrypoint.split('\n').filter((line) => line.includes('kill -TERM $CLI_PID'));
+        expect(terms.length).toBeGreaterThanOrEqual(3);
+        for (const line of terms) expect(line).toContain('$PROXY_PID $RELAY_PID');
+    });
+
     // #829: a helper TERMed between its fork and exec swallows the signal, so no helper is reaped by
     // a bare `wait` — the behaviour is pinned on the lane stub in lane-stubs.test.ts.
     it.each([
         ['claude', ['REPORTER_PID', 'CTL_PID', 'PROXY_PID', 'PROGRESS_PID']],
-        ['opencode', ['REPORTER_PID', 'WATCHER_PID', 'CTL_PID', 'PROXY_PID']],
+        ['opencode', ['REPORTER_PID', 'WATCHER_PID', 'CTL_PID', 'PROXY_PID', 'RELAY_PID']],
     ])('the %s entrypoint stops every helper through the TERM-again guard', (name, helpers) => {
         const entrypoint = read(`docker/${name}-executor/entrypoint.sh`);
         expect(entrypoint).toContain('kill -KILL "$1" 2>/dev/null');

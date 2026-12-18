@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
+import { MODEL_ROUTE_SLUG, modelRouteBaseUrl } from '../src/gateway-model-route.js';
+import { CLAUDE_GATEWAY_NAMES, MODEL_CREDENTIAL_NAMES, MODEL_KEYS } from '../src/model-providers.js';
 
 const broker = createRequire(import.meta.url)('../../docker/executor-common/factory-tool.cjs') as {
     RUNNER_INTERNAL: string[];
@@ -59,5 +60,45 @@ describe('the driver’s per-executor credential key sets', () => {
         expect(claim).toContain(
             "OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'"
         );
+    });
+
+    it('keeps the review gateway names the same in the driver and the runner', () => {
+        for (const path of [
+            'driver/src/claim.ts',
+            'docker/executor-common/gateway-client.cjs',
+            'docker/executor-common/factory-tool.cjs',
+        ]) {
+            const text = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+            expect(text).toContain('FACTORY_REVIEW_GATEWAY_URL');
+            expect(text).toContain('FACTORY_REVIEW_GATEWAY_TOKEN');
+        }
+    });
+
+    it('keeps one list of Claude Code gateway-routed names across core and the entrypoint', () => {
+        const entrypoint = readFileSync(new URL('../../docker/claude-executor/entrypoint.sh', import.meta.url), 'utf8');
+        for (const name of CLAUDE_GATEWAY_NAMES) {
+            expect(entrypoint).toContain(name);
+        }
+        expect([...CLAUDE_GATEWAY_NAMES].sort()).toEqual(
+            [
+                'ANTHROPIC_API_KEY',
+                'ANTHROPIC_AUTH_TOKEN',
+                'ANTHROPIC_BASE_URL',
+                'CLAUDE_CODE_OAUTH_TOKEN',
+                'OPENROUTER_API_KEY',
+                'OPENROUTER_BASE_URL',
+                'CLAUDE_CODE_USE_BEDROCK',
+                'CLAUDE_CODE_USE_VERTEX',
+                'CLAUDE_CODE_USE_FOUNDRY',
+                'ANTHROPIC_BEDROCK_BASE_URL',
+                'ANTHROPIC_VERTEX_BASE_URL',
+            ].sort()
+        );
+    });
+
+    it("keeps the routed relay prefix the same in core and in the driver's review gateway", () => {
+        const text = readFileSync(new URL('../../driver/src/runner-plan/review-gateway.ts', import.meta.url), 'utf8');
+        expect(text).toContain(`'${modelRouteBaseUrl('x').slice(0, -1)}'`);
+        expect(text).toContain(MODEL_ROUTE_SLUG.toString());
     });
 });

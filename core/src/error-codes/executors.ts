@@ -15,4 +15,6 @@ export const EXECUTORS_ERROR_CODES = {
     NO_MODEL: 'NO_MODEL',
     TOO_MANY_EXECUTORS: 'TOO_MANY_EXECUTORS',
     UNKNOWN_EXECUTOR: 'UNKNOWN_EXECUTOR',
+    /** The gateway's model route names no provider the attempt can reach. */
+    UNKNOWN_MODEL_ROUTE: 'UNKNOWN_MODEL_ROUTE',
 } as const;

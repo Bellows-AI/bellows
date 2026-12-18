@@ -23,7 +23,9 @@ import {
     ENV_NAME,
     ENV_NAME_LIMIT,
     ENV_VALUE_LIMIT,
+    isModelEnvName,
     isReservedEnvName,
+    modelEnvNameMessage,
     MAX_ENV_VARS_PER_SCOPE,
 } from '@factory-ai/core/contract';
 
@@ -46,8 +48,18 @@ function startsWithQuote(value: string): boolean {
     return value[0] === '"' || value[0] === "'";
 }
 
+/** The value as the parser will store it: one matched pair of surrounding quotes stripped. */
+const unquoted = (value: string): string => (isQuotePair(value) ? value.slice(1, -1) : value);
+
 /** One line's parse: `null` for a skipped blank/comment line, otherwise the pair or the error. */
 type LineParseResult = { ok: true; name: string; value: string } | { ok: false; error: string };
+
+/** Why the runner claims `name`, or null: a reserved name, or a model name that is not a stored row kept as it is. */
+function reservedRefusal(name: string, value: string, stored: ReadonlyMap<string, string>): string | null {
+    if (isReservedEnvName(name)) return `"${name}" is reserved by the runner`;
+    if (isModelEnvName(name) && stored.get(name) !== unquoted(value)) return modelEnvNameMessage(name);
+    return null;
+}
 
 /**
  * One line of the raw editor's text, checked in the server's own order: shape, name, value,
@@ -57,7 +69,12 @@ type LineParseResult = { ok: true; name: string; value: string } | { ok: false; 
 function parseEnvLine(
     rawLine: string,
     lineNo: number,
-    context: { secrets: ReadonlySet<string>; firstSeen: ReadonlyMap<string, number>; activeCount: number }
+    context: {
+        secrets: ReadonlySet<string>;
+        firstSeen: ReadonlyMap<string, number>;
+        activeCount: number;
+        stored: ReadonlyMap<string, string>;
+    }
 ): LineParseResult | null {
     const line = rawLine.trim();
     if (line === '' || line.startsWith('#')) return null;
@@ -72,9 +89,8 @@ function parseEnvLine(
     }
     if (name.length > ENV_NAME_LIMIT)
         return { ok: false, error: `line ${lineNo}: name exceeds ${ENV_NAME_LIMIT} characters` };
-    if (isReservedEnvName(name)) {
-        return { ok: false, error: `line ${lineNo}: "${name}" is reserved by the runner` };
-    }
+    const reserved = reservedRefusal(name, value, context.stored);
+    if (reserved !== null) return { ok: false, error: `line ${lineNo}: ${reserved}` };
     if (startsWithQuote(value)) {
         // A value that opens a quote must close it, with the same quote, as its last character —
         // anything else (unterminated, mismatched, text after the closing quote) would parse to
@@ -122,7 +138,11 @@ function parseEnvLine(
  * one `line N: …` message per offending line and nothing is applied. The cap counts the scope's
  * secrets plus every parsed name.
  */
-export function parseEnvRaw(text: string, secretNames: readonly string[]): EnvRawResult {
+export function parseEnvRaw(
+    text: string,
+    secretNames: readonly string[],
+    stored: ReadonlyMap<string, string> = new Map()
+): EnvRawResult {
     const secrets = new Set(secretNames);
 
     const errors: string[] = [];
@@ -132,7 +152,7 @@ export function parseEnvRaw(text: string, secretNames: readonly string[]): EnvRa
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
     for (const [index, rawLine] of lines.entries()) {
         const lineNo = index + 1;
-        const result = parseEnvLine(rawLine, lineNo, { secrets, firstSeen, activeCount: pairs.length });
+        const result = parseEnvLine(rawLine, lineNo, { secrets, firstSeen, activeCount: pairs.length, stored });
         if (result === null) continue;
         if (!result.ok) {
             errors.push(result.error);

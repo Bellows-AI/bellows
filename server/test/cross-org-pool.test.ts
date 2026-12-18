@@ -36,6 +36,11 @@ const CROSS_ORG_CALLS = {
         'gives the executors of every org saved before connections were required one, or a suspension',
 } as const;
 
+/** Each call `crossOrg` is passed to in gateway/gateway-main.ts, and why it reads across organizations. */
+const GATEWAY_CROSS_ORG_CALLS = {
+    createAttemptOfGatewayToken: 'a gateway token resolves to its attempt and org',
+} as const;
+
 /** The callee of each call `crossOrg` reaches as an argument, or inside one (spread, property, object). */
 function calleesOf(file: string, text: string, name = 'crossOrg'): string[] {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -95,12 +100,20 @@ describe('the cross-org pool', () => {
             'db/migrate.ts',
             'db/org-sql.ts',
             'db/pool.ts',
+            'gateway/gateway-main.ts',
             'main.ts',
         ]);
     });
 
     it('is listed, call for call, in docs/row-level-security.md', () => {
         const doc = readFileSync(new URL('../../docs/row-level-security.md', import.meta.url), 'utf8');
-        expect(Object.keys(CROSS_ORG_CALLS).filter((name) => !doc.includes(`\`${name}\``))).toEqual([]);
+        const listed = [...Object.keys(CROSS_ORG_CALLS), ...Object.keys(GATEWAY_CROSS_ORG_CALLS)];
+        expect(listed.filter((name) => !doc.includes(`\`${name}\``))).toEqual([]);
+    });
+
+    it('is built once in the gateway and handed only to the token lookup', () => {
+        const text = read('gateway/gateway-main.ts');
+        expect(text.match(/crossOrgPool\(/g)).toHaveLength(1);
+        expect([...new Set(calleesOf('gateway/gateway-main.ts', text))]).toEqual(Object.keys(GATEWAY_CROSS_ORG_CALLS));
     });
 });

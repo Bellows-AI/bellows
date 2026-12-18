@@ -110,13 +110,6 @@
         "docker/claude-executor/repo-skills.cjs",
         "docker/claude-executor/stop-hook.cjs"
     ],
-    "driver/test/credential-broker.test.ts": [
-        ".claude/skills/",
-        "docker/executor-common/*",
-        "driver/src/",
-        "driver/test/fixtures/repo-files.ts",
-        "scripts/"
-    ],
     "driver/test/docker-read-faults.test.ts": [
         ".claude/skills/",
         "driver/src/",
@@ -236,6 +229,15 @@
         "driver/src/supervisor-contract.ts",
         "scripts/"
     ],
+    "driver/test/gateway-client.test.ts": [
+        "docker/executor-common/*",
+        "driver/test/fixtures/repo-files.ts"
+    ],
+    "driver/test/gh-relay.test.ts": ["docker/executor-common/", "driver/test/fixtures/repo-files.ts"],
+    "driver/test/git-gateway-credential.test.ts": [
+        "docker/executor-common/*",
+        "driver/test/fixtures/repo-files.ts"
+    ],
     "driver/test/git-harden.test.ts": [
         "driver/src/scripts/*",
         "driver/test/fixtures/git-worktree-support.ts"
@@ -246,7 +248,9 @@
         "docs/connections.md",
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
-        "scripts/"
+        "driver/test/tool-broker.test.ts",
+        "scripts/",
+        "site/self-host/security.mdx"
     ],
     "driver/test/helper-receipts.test.ts": [
         ".claude/skills/",
@@ -261,6 +265,7 @@
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/run-async.ts",
         "scripts/*",
+        "scripts/lanes/k8s/capacity.sh",
         "scripts/lanes/k8s/replicas.sh"
     ],
     "driver/test/k8s-ops-spans.test.ts": [
@@ -273,6 +278,10 @@
         "driver/test/fixtures/k8s-apiserver.ts",
         "driver/test/fixtures/k8s-suite.ts",
         "scripts/"
+    ],
+    "driver/test/lane-git-origin.test.ts": [
+        "driver/test/fixtures/repo-files.ts",
+        "scripts/lane-git-origin.mjs"
     ],
     "driver/test/lane-last-attempt.test.ts": [
         "driver/test/fixtures/repo-files.ts",
@@ -298,10 +307,11 @@
     ],
     "driver/test/lane-stubs.test.ts": [
         "docker/executor-common/ctl-agent.cjs",
+        "core/test/model-env-names.test.ts",
         "docker/skills/factory-task-title/task-title.cjs",
         "driver/test/fixtures/repo-files.ts",
         "scripts/*",
-        "scripts/lanes/jobs/github-credential.sh"
+        "scripts/lanes/"
     ],
     "driver/test/loop-containment.test.ts": [
         "driver/test/fixtures/suspend-outage.ts"
@@ -351,6 +361,7 @@
         "docker/executor-common/control-proxy.cjs",
         "docker/executor-common/factory-finish.cjs",
         "docker/executor-common/factory-tool.cjs",
+        "docker/executor-common/gateway-client.cjs",
         "docker/executor-common/tool-bash.sh"
     ],
     "driver/test/review-collect-script.test.ts": [
@@ -438,11 +449,6 @@
         "scripts/"
     ],
     "driver/test/scripts-claude-turns.test.ts": [
-        "driver/src/scripts/",
-        "driver/test/fixtures/git-worktree-support.ts",
-        "driver/test/fixtures/scripts-support.ts"
-    ],
-    "driver/test/scripts-credential-helper.test.ts": [
         "driver/src/scripts/",
         "driver/test/fixtures/git-worktree-support.ts",
         "driver/test/fixtures/scripts-support.ts"
@@ -649,6 +655,15 @@
         "scripts/",
         "server/test/fixtures/gate-script.ts"
     ],
+    "server/test/gateway.git-real.test.ts": [
+        "core/src/",
+        "core/test/fixtures/telemetry-usage.json",
+        "docker/skills/",
+        "server/src/",
+        "server/test/helpers-gateway.ts",
+        "server/test/helpers-git-http.ts",
+        "server/test/helpers-log.ts"
+    ],
     "server/test/lane-capacity-samples.test.ts": [
         "scripts/lane-capacity-samples.mjs"
     ],
@@ -673,10 +688,10 @@
         "docker/opencode-executor/*",
         "plugins/dev-toolkit/",
         "docker/skills/factory-jira/SKILL.md",
+        "docker/skills/factory-jira/jira.cjs",
         "docker/skills/factory-linear/linear.cjs",
         "docs/executor-testing.md",
         "docs/jobs.md",
-        "driver/src/board/github-credential-call.ts",
         "driver/src/k8s/k8s-gate.ts",
         "driver/src/k8s/k8s-runner.ts",
         "driver/src/loop/",
@@ -688,6 +703,8 @@
         "e2e/mcp-connect.spec.ts",
         "e2e/stub-idp.mjs",
         "scripts/*",
+        "scripts/lanes/jobs/claude-gateway.sh",
+        "scripts/lanes/jobs/credential-canary.sh",
         "scripts/lanes/jobs/finish-gate.sh",
         "server/migrations/006_jobs.sql",
         "server/migrations/168_executor_provider_connection.sql",
@@ -715,6 +732,7 @@
         "server/test-db/token-reconciliation.test.ts"
     ],
     "server/test/test-jobs.phases.test.ts": [
+        ".github/workflows/lanes-nightly.yml",
         "scripts/*",
         "scripts/lanes/",
         "scripts/lanes/jobs/",

@@ -202,6 +202,8 @@ services:
             # The driver's own telemetry, to the ops collector. Never forwarded to a runner.
             OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
             JOB_BOARD_URL: http://dashboard:8080
+            # The credential gateway as a runner container reaches it: the published loopback port through the host (Docker Desktop). On a native Linux daemon set GATEWAY_URL to an address the runner containers reach (docs/gateway.md).
+            GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:8081}
             # This driver's own credential (drv_…), whose SHA-256 the dashboard above records; the
             # dashboard never sees it. A rotation is a new .env value and `docker compose up -d driver`
             # inside the old credential's overlap window: the drain hands running tasks over and the
@@ -252,9 +254,6 @@ services:
             # without asking; off, most jobs stall at a permission prompt nobody can answer. Read
             # docs/jobs.md before setting it.
             RUNNER_SKIP_PERMISSIONS: ${RUNNER_SKIP_PERMISSIONS:-}
-            # Forwarded to the runner by NAME, so the value never appears in a `docker run` argv.
-            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-            ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
         extra_hosts:
             # Inert in this stack — JOB_BOARD_URL above names the dashboard — but it lets an
             # override aim the driver at a board on the host, which is how scripts/test-jobs.sh
@@ -313,6 +312,68 @@ services:
             timeout: 5s
             retries: 10
             start_period: 10s
+
+    # The credential gateway (docs/gateway.md): the working tree through the dev image, beside the dashboard. Its
+    # environment is this block plus the secret-store env file (the keys), and it waits for the dashboard's build of
+    # core/dist.
+    gateway:
+        stop_grace_period: 15s
+        build:
+            context: .
+            dockerfile: docker/Dockerfile
+            target: dev
+        # core/dist comes from the dashboard's `npm run dev`; the gateway starts when it exists.
+        command: sh -c 'until [ -f core/dist/entries/contract.js ]; do sleep 2; done; npm run dev:gateway -w server'
+        ports:
+            - '127.0.0.1:8081:8081'
+        env_file:
+            - path: ${SECRETS_ENV_FILE:-secrets.env}
+              required: true
+        networks: [default, ops]
+        environment:
+            OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+            OTEL_SERVICE_NAME: bellows-gateway
+            DATABASE_URL: postgres://factory:factory@postgres:5432/factory_dev
+            HOST: 0.0.0.0
+            PORT: '8081'
+            GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+            GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+            GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}
+            # The platform model credentials live here, not in a runner (docs/gateway-model.md).
+            ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+            CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+            OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+            OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+            DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-}
+            CLOUD_SUBSCRIPTION_ORG_IDS: ${CLOUD_SUBSCRIPTION_ORG_IDS:-}
+            # The outbound OAuth clients the gateway refreshes provider tokens with (the dashboard's own values).
+            ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+            ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+            LINEAR_CLIENT_ID: ${LINEAR_CLIENT_ID:-}
+            LINEAR_CLIENT_SECRET: ${LINEAR_CLIENT_SECRET:-}
+        volumes:
+            - .:/app
+            - node-modules:/app/node_modules
+            - core-node-modules:/app/core/node_modules
+            - server-node-modules:/app/server/node_modules
+            - web-node-modules:/app/web/node_modules
+            - driver-node-modules:/app/driver/node_modules
+        depends_on:
+            postgres:
+                condition: service_healthy
+        restart: 'no'
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'node',
+                    '-e',
+                    "fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+                ]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 180s
 
     # An AWS-compatible emulator (moto server) for developing against the aws secret-store backend (docs/secrets.md);
     # opt-in, so a plain `docker compose up` never starts it: `docker compose --profile secrets-aws up -d moto`.

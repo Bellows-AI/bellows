@@ -29,7 +29,8 @@
 // that landed never runs again, a call already taken is answered as it ended and never runs twice,
 // and only a new call of an effect that has not landed runs. The step environment (the claim env, a
 // publish token) reaches only these child processes; the agent container has no route to the
-// endpoint and no copy of it.
+// endpoint and no copy of it. The followed gateway pair adds git's gateway settings to every step and gate (not a
+// tokenless exec or a review).
 //
 // Once the agent is over and the exporter drained, the report goes to the driver under one id,
 // redelivered until acknowledged and kept on the supervisor's own volume. It says whether the group
@@ -48,6 +49,7 @@
 //                               an attempt with none, which then has no Stop, questions or exporter.
 //   SUPERVISOR_AGENT_TOKEN    — the agent's token on the driver; the agent relay attaches it (absent: no agent relay).
 //   SUPERVISOR_EXPORT_TOKEN   — the exporter's token on the driver; the export relay attaches it (absent: no export relay).
+//   SUPERVISOR_GATEWAY_URL / SUPERVISOR_GATEWAY_TOKEN — the credential gateway's URL and the attempt's token on it; GET /gateway on the agent relay answers them (absent: 404).
 //   SUPERVISOR_RELAY_TIMEOUT_MS — how long one relayed request may take, end to end (default 900000).
 //   SUPERVISOR_FINISH_RELAY_TIMEOUT_MS — how long one relayed finish pass (`POST /gate/finish`) may take: every declared
 //                               gate's deadline and the pass's own work; absent or not a positive number: the relay bound above.
@@ -77,7 +79,8 @@
 //   SUPERVISOR_REVIEWER       — `1` when a reviewer container serves the review mailbox; absent, a review step is refused.
 //   SUPERVISOR_GATE_LOST_MS   — a gate loop heartbeat older than this is a lost gate container (default 30000).
 //   SUPERVISOR_GATE_CANCEL_MS — how long a cancelled gate may take to answer (default 10000).
-//   SUPERVISOR_GATE_ASK_MS    — how long one GitHub token ask of a running gate is retried before `none unanswered` (default 40000).
+//   SUPERVISOR_GH_RELAY_FILE   — the `gh-relay.cjs` staged into each gate request (default /usr/local/bin/gh-relay.cjs); absent or unreadable, none is staged.
+//   SUPERVISOR_GATEWAY_CLIENT_FILE — the `gateway-client.cjs` the relay loads, staged beside it (default /usr/local/bin/gateway-client.cjs).
 //
 // Exit status: 0 finalized, 124 finalized after the run budget ended the agent, 70 the supervisor
 // itself failed, 75 the driver was lost before the agent was released (nothing ran to adopt). The
@@ -101,7 +104,7 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ body?: any, bytes?: Uint8Array, holdMs?: number, abort?: AbortSignal | null, onContact?: (() => void) | null }} CallOptions */
 /** @typedef {'gate' | 'review'} LaneKind */
 /** @typedef {'sync' | 'reclaim' | 'probe' | 'snapshot' | 'publish' | 'helper' | 'gate' | 'review' | 'restart' | 'go' | 'finish'} StepKind */
-/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean }} SpawnSpec */
+/** @typedef {{ argv: string[], cwd?: string, env?: Record<string, string>, timeoutMs: number, parallel?: boolean, tokenless?: true, github?: true }} SpawnSpec */
 /** @typedef {SpawnSpec & { id: string, invocation: string, kind: StepKind }} Step */
 /** @typedef {Step & { kind: LaneKind }} GateStep */
 /** @typedef {{ sections: Record<string, unknown>, resources: string }} GateReportFiles */
@@ -109,12 +112,11 @@ const { pipeline, Transform } = require('node:stream');
 /** @typedef {{ result: StepResult, interrupted: boolean, tokens?: string[] }} Outcome */
 /** @typedef {{ state: string, result?: StepResult }} Call */
 /** @typedef {{ id: string, kind: string, effect: StepResult | null, invocations: Record<string, Call> }} Entry */
-/** @typedef {{ token?: string, none?: string }} GateAnswer */
-/** @typedef {{ token: string, expiresAt: number | null }} Grant */
-/** @typedef {{ startedAt: number, why: string | null, stoppedAt: number, over: boolean, abort: AbortController, asking: Promise<GateAnswer> | null, cache: Grant | null, tokens: Set<string>, answering: Set<string>, unanswered: boolean, readFailed: boolean }} Flight */
+/** @typedef {{ token?: string, url?: string, none?: string }} GateAnswer */
+/** @typedef {{ startedAt: number, why: string | null, stoppedAt: number, over: boolean, abort: AbortController, tokens: Set<string>, unanswered: boolean, readFailed: boolean }} Flight */
 /** @typedef {{ exitCode: number | null, how: string }} AgentEnd */
 /** @typedef {{ outcome: string, cause: string | null }} Intent */
-/** @typedef {{ claimSeq: number | null, url: string | null, token: string | null, agentToken: string | null, exportToken: string | null, leaseToken: string | null }} Binding */
+/** @typedef {{ claimSeq: number | null, url: string | null, token: string | null, agentToken: string | null, exportToken: string | null, leaseToken: string | null, gatewayToken: string | null, gatewayUrl: string | null }} Binding */
 /** @typedef {{ server: import('node:http').Server | null, active: number }} Relay */
 /** @typedef {{ turn: Promise<any>, calls: Map<string, Promise<StepResult>>, cancels: Set<string>, answers: Set<Promise<void>>, inFlight: number, stopped: boolean }} Lane */
 /** @typedef {{ id: string, outcome: string | null, cause: string | null, agentExit: number | null, agentEnd: string, drained: boolean }} Report */
@@ -147,6 +149,7 @@ const { pipeline, Transform } = require('node:stream');
  * @property {boolean} finishRequested
  * @property {number} contactedAt
  * @property {Binding} binding
+ * @property {Set<string>} [gatewayServed] every gateway token and Basic value handed to a step or gate, for redaction
  * @property {number} bindingGen
  * @property {AbortController} bindingAbort
  * @property {string | null} refusedBinding
@@ -253,7 +256,13 @@ const REPORT_STRING_FLOOR = 64;
 /** The most the loop's resource samples answer: their tail, which holds the end sample. */
 const REPORT_RESOURCES_LIMIT = 32_768;
 /** A gate request's GitHub token mailbox (`GATE_ASK_FILES` of supervisor-contract.ts; scripts/gate-github.sh spells the same). */
-const GATE_ASK_FILES = { asks: 'asks', answers: 'answers', bin: 'bin' };
+const GATE_ASK_FILES = {
+    asks: 'asks',
+    answers: 'answers',
+    bin: 'bin',
+    relay: 'gh-relay.cjs',
+    gatewayClient: 'gateway-client.cjs',
+};
 /** A name `sh` can export: the gate loop applies the env with `export "$line"`. */
 const GATE_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** How much of a refused env name its refusal quotes. */
@@ -295,15 +304,11 @@ const HTTP_OK = 200;
 const HTTP_MULTIPLE_CHOICES = 300;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_UNAVAILABLE = 503;
 const HTTP_SERVER_ERROR = 500;
-/** The driver's final answers to a gate token ask (gate-token-control.ts): it does not hold the step, or the caller is not the supervisor. */
-const GATE_TOKEN_REFUSALS = [HTTP_BAD_REQUEST, HTTP_UNAUTHORIZED, HTTP_FORBIDDEN, HTTP_CONFLICT];
 const REQUEST_TIMEOUT_MS = 10_000;
 const REPORT_PREFIX = 'FACTORY_SUPERVISOR_REPORT ';
 /** Logged once when the agent is released: the evidence a newer claim reads to take a running agent over. */
@@ -311,8 +316,6 @@ const RELEASED_LINE = 'supervisor: released the agent';
 /** Logged once when the group stops serving the driver's steps: a newer claim reads its absence as "still serving". */
 const SERVED_LINE = 'supervisor: stopped serving the steps';
 const STEP_PATH = '/step';
-/** The driver route a gate's GitHub token ask is relayed to (`GATE_TOKEN_PATH` of supervisor-contract.ts). */
-const GATE_TOKEN_PATH = '/gate-token';
 const REPORT_PATH = '/report';
 
 const DEFAULT_CONTROL_MS = 5000;
@@ -328,10 +331,6 @@ const CHECKPOINT_CHUNK_BYTES = 1_048_576;
 const CHECKPOINT_UPLOAD_FAILED = 'upload_failed';
 const DEFAULT_GATE_LOST_MS = 30_000;
 const DEFAULT_GATE_CANCEL_MS = 10_000;
-/** One gate token ask, every try and backoff of it: under the helper's 60s wait, over the driver's 30s budget. */
-const DEFAULT_GATE_ASK_MS = 40_000;
-/** A token this close to its expiry is renewed, not served from the gate run's cache. */
-const GATE_RENEW_SKEW_MS = 300_000;
 /** The only ask names the supervisor answers: the helper's pid. A dot-prefixed name is its staging file. */
 const GATE_ASK_NAME = /^[0-9]{1,10}$/;
 /** A relayed publish waits for the whole answer (a supervised step allows 600s): this is that and headroom. */
@@ -478,6 +477,8 @@ function settingsOf(env) {
         // The tokens the relays attach: the agent and the exporter hold none, only this supervisor does.
         agentToken: env.SUPERVISOR_AGENT_TOKEN || null,
         exportToken: env.SUPERVISOR_EXPORT_TOKEN || null,
+        gatewayUrl: env.SUPERVISOR_GATEWAY_URL || null,
+        gatewayToken: env.SUPERVISOR_GATEWAY_TOKEN || null,
         relayMs: positive(env, 'SUPERVISOR_RELAY_TIMEOUT_MS', DEFAULT_RELAY_MS),
         // A gate run outlasts any other relayed call: it may run as long as the run's own budget, which caps every gate's deadline.
         gateRelayMs: positive(
@@ -515,7 +516,8 @@ function settingsOf(env) {
         review: env.SUPERVISOR_REVIEWER === '1',
         gateLostMs: positive(env, 'SUPERVISOR_GATE_LOST_MS', DEFAULT_GATE_LOST_MS),
         gateCancelMs: positive(env, 'SUPERVISOR_GATE_CANCEL_MS', DEFAULT_GATE_CANCEL_MS),
-        gateAskMs: positive(env, 'SUPERVISOR_GATE_ASK_MS', DEFAULT_GATE_ASK_MS),
+        ghRelayFile: env.SUPERVISOR_GH_RELAY_FILE || '/usr/local/bin/gh-relay.cjs',
+        gatewayClientFile: env.SUPERVISOR_GATEWAY_CLIENT_FILE || '/usr/local/bin/gateway-client.cjs',
         // A step's children get the image's environment and the step's own: never the supervisor's credential.
         childEnv: Object.fromEntries(
             Object.entries({ ...process.env, ...env }).filter(([name]) => !name.startsWith('SUPERVISOR_'))
@@ -628,6 +630,8 @@ function newRun(settings, now, log) {
             token: settings.token,
             agentToken: settings.agentToken,
             exportToken: settings.exportToken,
+            gatewayToken: settings.gatewayToken,
+            gatewayUrl: settings.gatewayUrl,
             // Known only once a newer holder names it: the first claim's helpers hold their own pair.
             leaseToken: null,
         },
@@ -699,6 +703,25 @@ const orphaned = (run) =>
         run.now() - run.contactedAt > (waitsForHolder(run) ? run.settings.takeoverMs : run.settings.orphanMs));
 
 /**
+ * The gateway pair a binding names: both fields well formed, or neither (no pair). Null when only one is named or
+ * either is malformed, so the binding is not followed.
+ * @param {any} named
+ * @returns {{ gatewayToken: string | null, gatewayUrl: string | null } | null}
+ */
+function gatewayOf(named) {
+    if (named.gatewayToken === undefined && named.gatewayUrl === undefined)
+        return { gatewayToken: null, gatewayUrl: null };
+    if (typeof named.gatewayToken !== 'string' || !/^\S{1,256}$/.test(named.gatewayToken)) return null;
+    if (typeof named.gatewayUrl !== 'string') return null;
+    try {
+        if (!['http:', 'https:'].includes(new URL(named.gatewayUrl).protocol)) return null;
+    } catch {
+        return null;
+    }
+    return { gatewayToken: named.gatewayToken, gatewayUrl: named.gatewayUrl };
+}
+
+/**
  * A binding file's text as a binding strictly newer than `claimSeq`; null for anything else.
  * @param {string} text
  * @param {number} claimSeq
@@ -722,6 +745,8 @@ function newerBinding(text, claimSeq) {
     } catch {
         return null;
     }
+    const gateway = gatewayOf(named);
+    if (gateway === null) return null;
     return {
         claimSeq: named.claimSeq,
         url: named.url,
@@ -729,6 +754,7 @@ function newerBinding(text, claimSeq) {
         agentToken: named.agentToken,
         exportToken: named.exportToken,
         leaseToken: named.leaseToken,
+        ...gateway,
     };
 }
 
@@ -876,12 +902,54 @@ function gitShimOf(settings) {
 }
 
 /**
+ * The git settings that send github.com through the credential gateway and authenticate there, numbered after the
+ * `GIT_CONFIG_*` pairs `env` already holds (git reads them in order, and the request's own survive). Nothing when the
+ * followed binding holds no pair. The values are remembered in `run.gatewayServed` for the redaction of a gate's result.
+ * @param {Run} run
+ * @param {Record<string, string | undefined>} env
+ * @returns {Record<string, string>}
+ */
+function gatewayGitEnv(run, env) {
+    const { gatewayToken, gatewayUrl } = run.binding ?? {};
+    if (!gatewayToken || !gatewayUrl) return {};
+    const prefix = `${gatewayUrl.replace(/\/+$/, '')}/git/github.com/`;
+    const own = Number(env.GIT_CONFIG_COUNT);
+    const first = Number.isInteger(own) && own >= 0 ? own : 0;
+    const basic = Buffer.from(`x-access-token:${gatewayToken}`).toString('base64');
+    run.gatewayServed ??= new Set();
+    run.gatewayServed.add(gatewayToken).add(basic);
+    return {
+        GIT_CONFIG_COUNT: String(first + 2),
+        [`GIT_CONFIG_KEY_${first}`]: `url.${prefix}.insteadOf`,
+        [`GIT_CONFIG_VALUE_${first}`]: 'https://github.com/',
+        [`GIT_CONFIG_KEY_${first + 1}`]: `http.${prefix}.extraHeader`,
+        [`GIT_CONFIG_VALUE_${first + 1}`]: `Authorization: Basic ${basic}`,
+    };
+}
+
+/**
+ * The pair `gh` forwards with in a github step: the followed binding's gateway URL (no trailing slash) and token,
+ * read now and never kept. Nothing when the step is not a github step or the binding holds no pair.
+ * @param {Run} run
+ * @param {SpawnSpec} step
+ * @returns {Record<string, string>}
+ */
+function gatewayGhEnv(run, step) {
+    const { gatewayToken, gatewayUrl } = run.binding ?? {};
+    if (!step.github || !gatewayToken || !gatewayUrl) return {};
+    run.gatewayServed ??= new Set();
+    run.gatewayServed.add(gatewayToken);
+    return { FACTORY_GH_GATEWAY_URL: gatewayUrl.replace(/\/+$/, ''), FACTORY_GH_GATEWAY_TOKEN: gatewayToken };
+}
+
+/**
  * A step's environment: the image's, the step's own, and the hardened git first on PATH.
  * @param {Run} run
  * @param {SpawnSpec} step
  */
 function stepEnv(run, step) {
-    const env = { ...run.settings.childEnv, ...step.env, ...controlFeed(run, step) };
+    const own = { ...run.settings.childEnv, ...step.env, ...controlFeed(run, step) };
+    const env = step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own), ...gatewayGhEnv(run, step) };
     const shim = gitShimOf(run.settings);
     if (!shim) return env;
     return {
@@ -1300,6 +1368,27 @@ const gateDirs = (run) =>
     });
 
 /**
+ * Copies the supervisor's own `gh-relay.cjs` and the `gateway-client.cjs` it loads into a gate request, where the
+ * gate's `gh` shim finds them. When either cannot be read neither is staged and the shim says so: the gate's `gh`
+ * then runs with no GitHub credential.
+ * @param {Run} run
+ * @param {string} staged
+ */
+function stageGhRelay(run, staged) {
+    const files = [
+        [run.settings.ghRelayFile, GATE_ASK_FILES.relay],
+        [run.settings.gatewayClientFile, GATE_ASK_FILES.gatewayClient],
+    ];
+    try {
+        for (const [from, name] of files) fs.copyFileSync(from, path.join(staged, name));
+    } catch (error) {
+        for (const [, name] of files) fs.rmSync(path.join(staged, name), { force: true });
+        const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+        if (code !== 'ENOENT') run.log(`supervisor: no gh relay staged: ${code}`);
+    }
+}
+
+/**
  * Stages the request whole and renames it into `requests/`: the loop never sees half of one.
  * @param {Run} run
  * @param {GateStep} step
@@ -1316,12 +1405,15 @@ function postGateRequest(run, step, name) {
     if (!reviewing) {
         for (const name of [GATE_ASK_FILES.asks, GATE_ASK_FILES.answers]) fs.mkdirSync(path.join(staged, name));
     }
+    if (!reviewing && !step.tokenless) stageGhRelay(run, staged);
     fs.writeFileSync(path.join(staged, GATE_FILES.command), laneCommand(step));
     fs.writeFileSync(path.join(staged, GATE_FILES.cwd), /** @type {string} */ (step.cwd));
     // The loop takes this request beside a running one only when both carry this marker: it is the loop, not
     // this supervisor's memory, that keeps two serial gates from sharing a worktree after a supervisor restart.
     if (isAlongside(run, step)) fs.writeFileSync(path.join(staged, GATE_FILES.parallel), '');
-    const env = Object.entries(step.env ?? {}).map(([n, v]) => `${n}=${v}\n`);
+    const own = step.env ?? {};
+    const given = reviewing || step.tokenless ? own : { ...own, ...gatewayGitEnv(run, own) };
+    const env = Object.entries(given).map(([n, v]) => `${n}=${v}\n`);
     fs.writeFileSync(path.join(staged, GATE_FILES.env), env.join(''), {
         mode: reviewing ? REVIEW_ENV_MODE : GATE_ENV_MODE,
     });
@@ -1366,15 +1458,14 @@ function stoppedGateResult(why, step, output) {
 }
 
 /**
- * A gate run that asked for a GitHub token and never got an answer — one that went unanswered, was in
- * flight when the gate was stopped, or is still pending when the gate ends: whatever the gate then exited
+ * A gate run whose ask the supervisor could not answer (the answer file could not be written): whatever the gate then exited
  * with, it ran without a token it needed. No verdict, the next claim reruns it (the driver reads the flag).
  * @param {Flight} flight
  * @param {string} output
  * @returns {Outcome | null}
  */
 function unansweredGateResult(flight, output) {
-    if (!flight.unanswered && !flight.asking) return null;
+    if (!flight.unanswered) return null;
     const result = stepResult(null, output, 'a GitHub token ask went unanswered: no verdict');
     return { result: { ...result, tokenAskUnanswered: true }, interrupted: false };
 }
@@ -1470,9 +1561,6 @@ function gateTick(run, step, flight) {
     if (!flight.why) {
         flight.why = gateStopReason(run, step, flight.startedAt);
         flight.stoppedAt = run.now();
-        // Decided at the stop, not at the settle: an ask the driver answers during the cancel grace never
-        // reaches the gate, so a gate stopped with an ask in flight ran without its answer.
-        if (flight.why && flight.asking) flight.unanswered = true;
         // Withdrawn before the loop took it: it never ran, and answers at once.
         if (flight.why && cancelGate(run, step.kind, step.id)) return stoppedGateResult(flight.why, step, '');
     }
@@ -1483,114 +1571,54 @@ function gateTick(run, step, flight) {
 }
 
 /**
- * Whether an ask stops trying, unanswered: the run settled or was stopped (the stop already marked an ask
- * in flight, `gateTick`), or the ask's own deadline passed, which marks the run here.
- * @param {Run} run
- * @param {Flight} flight
- * @param {number} left
- * @returns {boolean}
- */
-function gateAskEnded(run, flight, left) {
-    if (flight.over || flight.why || run.stop.signal.aborted) return true;
-    if (left > 0) return false;
-    flight.unanswered = true;
-    return true;
-}
-
-/**
- * One GitHub token ask of a running gate, tried against the driver until the absolute per-ask deadline
- * (`gateAskMs`): a token is cached on the gate run's `flight` while it is not near its expiry, a refusal
- * (the driver does not hold the step) is final, and anything unconfirmed — no answer, a 5xx, a malformed
- * body — is retried, then `unanswered`, which taints the run: no verdict. Never an empty token.
+ * The answer to one ask of a running gate: the gateway pair this supervisor follows now (`run.binding`, so a
+ * takeover's new pair reaches the next ask), a refusal for an agent's exec (`tokenless`), or none when it holds no
+ * pair. The token is remembered on the `flight`, so the gate's output and ledger are redacted of it.
  * @param {Run} run
  * @param {GateStep} step
  * @param {Flight} flight
- * @returns {Promise<GateAnswer>}
+ * @returns {GateAnswer}
  */
-async function fetchGateToken(run, step, flight) {
-    const deadline = run.now() + run.settings.gateAskMs;
-    for (;;) {
-        const left = deadline - run.now();
-        if (gateAskEnded(run, flight, left)) return { none: 'unanswered' };
-        const answer = await ask(run, 'POST', GATE_TOKEN_PATH, {
-            body: { step: step.id },
-            holdMs: left,
-            abort: AbortSignal.any([flight.abort.signal, AbortSignal.timeout(left)]),
-        });
-        const grant = grantOf(answer);
-        if (grant) {
-            flight.tokens.add(grant.token);
-            flight.cache = grant.expiresAt === null ? null : grant;
-            return { token: grant.token };
-        }
-        if (answer && GATE_TOKEN_REFUSALS.includes(answer.status)) return { none: 'refused' };
-        await sleep(run.settings.tickMs, run);
-    }
+function gateAnswer(run, step, flight) {
+    if (step.tokenless) return { none: 'refused' };
+    const { gatewayToken, gatewayUrl } = run.binding;
+    if (!gatewayToken || !gatewayUrl) return { none: 'no_gateway' };
+    flight.tokens.add(gatewayToken);
+    return { token: gatewayToken, url: gatewayUrl };
 }
 
 /**
- * The driver's grant in an answer — a token with no whitespace, and when it expires or null — or null: never an empty token.
- * @param {Answer | null} answer
- * @returns {Grant | null}
- */
-function grantOf(answer) {
-    const { token, expiresAt } = answer?.json ?? {};
-    if (answer?.status !== HTTP_OK || typeof token !== 'string' || !/^\S+$/.test(token)) return null;
-    const expires = typeof expiresAt === 'string' ? Date.parse(expiresAt) : Number.NaN;
-    return { token, expiresAt: Number.isFinite(expires) ? expires : null };
-}
-
-/**
- * The token for an ask: the cache while it is fresh, else the one driver call every concurrent ask shares.
- * @param {Run} run
- * @param {GateStep} step
- * @param {Flight} flight
- * @returns {Promise<GateAnswer>}
- */
-function gateToken(run, step, flight) {
-    const cached = flight.cache;
-    if (cached && run.now() < /** @type {number} */ (cached.expiresAt) - GATE_RENEW_SKEW_MS)
-        return Promise.resolve({ token: cached.token });
-    flight.asking ??= fetchGateToken(run, step, flight).finally(() => {
-        flight.asking = null;
-    });
-    return flight.asking;
-}
-
-/**
- * Answers one ask of the running gate, unless the gate was stopped, rebound or ended meanwhile: then nobody asked.
+ * Answers one ask of the running gate, unless the gate was stopped or ended meanwhile: then nobody asked. An answer
+ * that cannot be written leaves the ask in place and taints the run (`unanswered`: no verdict), never a failed gate.
  * @param {Run} run
  * @param {GateStep} step
  * @param {Flight} flight
  * @param {string} name
- * @returns {Promise<void>}
  */
-async function answerGateAsk(run, step, flight, name) {
-    const gen = run.bindingGen;
+function answerGateAsk(run, step, flight, name) {
     const running = path.join(run.file.gate.running, step.id);
-    const got = await gateToken(run, step, flight);
-    if (flight.over || flight.why || run.bindingGen !== gen || !fs.existsSync(running)) return;
+    if (flight.over || flight.why || !fs.existsSync(running)) return;
+    const got = gateAnswer(run, step, flight);
     const answers = path.join(running, GATE_ASK_FILES.answers);
     const staged = path.join(answers, `${name}.tmp`);
     try {
-        fs.writeFileSync(staged, got.token ? `token ${got.token}\n` : `none ${got.none}\n`, { mode: GATE_ENV_MODE });
+        fs.writeFileSync(staged, got.token ? `gateway ${got.token} ${got.url}\n` : `none ${got.none}\n`, {
+            mode: GATE_ENV_MODE,
+        });
         fs.renameSync(staged, path.join(answers, name));
         fs.rmSync(path.join(running, GATE_ASK_FILES.asks, name), { force: true });
     } catch (error) {
-        // The request ended under the write: nobody is left to read the answer. Anything else is logged once.
+        // The request ended under the write: nobody is left to read the answer. Anything else is no verdict.
         fs.rmSync(staged, { force: true });
-        if (
-            /** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT' &&
-            /** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOTDIR'
-        )
-            run.log(
-                `supervisor: gate ${step.id} ask not answered: ${/** @type {NodeJS.ErrnoException} */ (error).code}`
-            );
+        const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return;
+        if (!flight.unanswered) run.log(`supervisor: gate ${step.id} ask not answered: ${code}`);
+        flight.unanswered = true;
     }
 }
 
 /**
- * The asks of one running gate, once a tick: `running/<id>/asks/<pid>` is answered with a token or a
+ * The asks of one running gate, once a tick: `running/<id>/asks/<pid>` is answered with the gateway pair or a
  * reason. Only a request the loop took is served (a request still in `requests/` ran nothing), and only
  * while the gate is not being stopped. A directory that cannot be read is skipped this tick, never read as
  * "no asks"; a dot-prefixed name is the helper's staging file, left alone; any other name is not an ask.
@@ -1618,15 +1646,12 @@ function serveGateAsks(run, step, flight) {
         return;
     }
     for (const name of names) {
-        if (name.startsWith('.') || flight.answering.has(name)) continue;
+        if (name.startsWith('.')) continue;
         if (!GATE_ASK_NAME.test(name)) {
             fs.rmSync(path.join(dir, name), { recursive: true, force: true });
             continue;
         }
-        flight.answering.add(name);
-        answerGateAsk(run, step, flight, name)
-            .catch((error) => run.log(`supervisor: gate ${step.id} ask failed: ${error?.message ?? error}`))
-            .finally(() => flight.answering.delete(name));
+        answerGateAsk(run, step, flight, name);
     }
 }
 
@@ -1634,7 +1659,7 @@ function serveGateAsks(run, step, flight) {
  * One gate, through the gate mailbox: the request posted, then read every tick until the loop
  * answers. A stop (the driver's cancel, the group's end, the deadline) cancels it and waits at most
  * `gateCancelMs` for the loop's answer. A loop silent past `gateLostMs` is a lost gate container.
- * The gate's token asks are answered on the way; `flight` holds their cache and every token handed
+ * The gate's token asks are answered on the way; `flight` holds every token handed
  * out, which the answer is redacted of, and is dropped when the gate is settled.
  * @param {Run} run
  * @param {GateStep} step
@@ -1649,10 +1674,7 @@ async function execGate(run, step) {
         stoppedAt: 0,
         over: false,
         abort: new AbortController(),
-        asking: null,
-        cache: null,
         tokens: new Set(),
-        answering: new Set(),
         unanswered: false,
         readFailed: false,
     };
@@ -1825,18 +1847,24 @@ async function runCall(run, entry, step) {
 }
 
 /**
- * A gate or review step's result with its injected GitHub token values replaced in every text it carries —
- * stdout, stderr, the failure lines and the report — since the command may echo them, and what the ledger
- * keeps and the driver is answered must never hold one. The one choke point of both executors.
+ * A step's result with its injected token values replaced in every text it carries — stdout, stderr, the
+ * failure lines and the report — since the command may echo them, and what the ledger keeps and the driver is
+ * answered must never hold one. A lane step also redacts its own GitHub env tokens; every step kind redacts the
+ * served and gateway tokens. The one choke point of both executors.
  * @param {Step} step
  * @param {StepResult} result
  * @param {string[]} [served]
+ * @param {Run | null} [run] its gateway token and Basic value are redacted too
  * @returns {StepResult}
  */
-function redactedResult(step, result, served = []) {
-    if (!LANES.includes(/** @type {LaneKind} */ (step.kind))) return result;
+function redactedResult(step, result, served = [], run = null) {
+    const lane = LANES.includes(/** @type {LaneKind} */ (step.kind));
     const secrets = /** @type {string[]} */ (
-        [...['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]), ...served].filter((value) => value)
+        [
+            ...(lane ? ['GITHUB_TOKEN', 'GH_TOKEN'].map((name) => step.env?.[name]) : []),
+            ...served,
+            ...(run?.gatewayServed ?? []),
+        ].filter((value) => value)
     );
     if (secrets.length === 0) return result;
     /** @param {string} text */
@@ -1864,7 +1892,7 @@ function redactedResult(step, result, served = []) {
  */
 function settleCall(run, entry, step, outcome) {
     const { interrupted } = outcome;
-    const result = redactedResult(step, outcome.result, outcome.tokens);
+    const result = redactedResult(step, outcome.result, outcome.tokens, run);
     if (interrupted) {
         recordCall(run, entry, step.invocation, { state: 'interrupted', result });
         return result;
@@ -2607,6 +2635,36 @@ function answerAttempt(run, request, response) {
 }
 
 /**
+ * The gateway pair of the holder this supervisor follows, for the agent's helpers: never forwarded, never logged.
+ * No pair known is a 404.
+ * @param {Run} run
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ */
+function answerGateway(run, request, response) {
+    const { gatewayToken, gatewayUrl } = run.binding;
+    if (!gatewayToken || !gatewayUrl) return refuse(request, response, HTTP_NOT_FOUND);
+    response.writeHead(HTTP_OK, { 'cache-control': 'no-store' });
+    response.end(JSON.stringify({ url: gatewayUrl, token: gatewayToken }));
+}
+
+/**
+ * The agent's GET routes answered from this supervisor's own state, never forwarded: `/attempt` and `/gateway`.
+ * @param {Run} run
+ * @param {string} role
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ * @returns {boolean} whether the request was answered
+ */
+function answeredHere(run, role, request, response) {
+    if (role !== 'agent' || request.method !== 'GET') return false;
+    if (request.url === '/attempt') answerAttempt(run, request, response);
+    else if (request.url === '/gateway') answerGateway(run, request, response);
+    else return false;
+    return true;
+}
+
+/**
  * One relayed request: streamed through, fenced by the binding generation it started under.
  * @param {Run} run
  * @param {string} role
@@ -2614,8 +2672,7 @@ function answerAttempt(run, request, response) {
  * @param {import('node:http').ServerResponse} response
  */
 function relayRequest(run, role, request, response) {
-    if (role === 'agent' && request.method === 'GET' && request.url === '/attempt')
-        return answerAttempt(run, request, response);
+    if (answeredHere(run, role, request, response)) return;
     const spec = RELAYS[role];
     const state = run.relays[role];
     const route = relayRouteOf(spec, request);
@@ -2986,7 +3043,7 @@ module.exports = {
     GATE_FILES,
     GATE_ASK_FILES,
     GATE_REPORT_FILES,
-    GATE_TOKEN_PATH,
+    gateAnswer,
     GATE_LOST_MS: DEFAULT_GATE_LOST_MS,
     GATE_CANCEL_MS: DEFAULT_GATE_CANCEL_MS,
     createMachine,

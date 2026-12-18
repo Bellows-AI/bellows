@@ -560,15 +560,6 @@
 │       │   └── /chunk (POST)
 │       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│       ├── /credentials/github (POST)
-│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│       │   └── /revoke (POST)
-│       │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
-│       │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
-│       ├── /credentials/connections/:connectionId (POST)
-│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
-│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /done (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

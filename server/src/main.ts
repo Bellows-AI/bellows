@@ -29,7 +29,6 @@ import { type ArtifactBackend, createArtifactBackend, prepareArtifactBackend } f
 import { admissionOccupancy } from './db/jobs/job-store-admission.js';
 import { createServerMetrics, type ServerMetrics } from './metrics.js';
 import { createOrgRegistry, type OrgRegistry } from './orgs.js';
-import type { GithubMint, GithubRevoke } from './routes/github-credential.js';
 import { INVOKE_CHECKS } from './routes/agent-invoke.js';
 import { migrate } from './db/migrate.js';
 import { recheckAccounts, startAccountRecheck } from './integrations/account-recheck.js';
@@ -249,8 +248,6 @@ function startRecovery({
 
 interface StartOptions {
     github?: GitHubConfig;
-    githubMint?: GithubMint;
-    githubRevoke?: GithubRevoke;
 }
 
 const artifactsLog = logger('artifacts');
@@ -280,8 +277,7 @@ function appIdentity(config: AppConfig): Partial<Pick<AppDeps, 'appSlug' | 'gitI
 /**
  * The whole wiring, from config to `listen`. Every entry is this function plus one decision about
  * GitHub: `index.ts` reads the environment, which can only ever produce the App; `offline.ts`
- * passes the code-only `none` arm for the harnesses that run with no credential and no network, and
- * `offline-mint.ts` adds the lanes' stand-in runner-token mint to it.
+ * passes the code-only `none` arm for the harnesses that run with no credential and no network.
  */
 export async function start(options: StartOptions = {}): Promise<{ close(): Promise<void> }> {
     const stops = createStopRegistry();
@@ -438,7 +434,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         orgOfJob: createOrgOfJob(crossOrg),
         orgOfReclaim: createOrgOfReclaim(crossOrg),
         driverCredentials,
-        ...runnerCredentialDeps({ sql, ready }, crossOrg, options, registry.apiBaseOf),
+        ...runnerCredentialDeps({ sql, ready }, crossOrg, registry.apiBaseOf),
         commercePlanWriter: commercePlanWriter({ sql, ready }),
         identity,
         ...appIdentity(config),

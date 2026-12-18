@@ -154,6 +154,10 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('runs the full lane for the smoke origin script', () => {
+        expect(classify(['scripts/lane-git-origin.mjs']).selected).toBe('full');
+    });
+
     it('runs the full lane for the board boot, the job and claim path, core and a migration', () => {
         for (const file of [
             'server/src/routes/jobs/jobs.ts',
@@ -163,7 +167,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'server/src/stats-service.ts',
             'server/src/notifications/delivery-loop.ts',
             'server/src/notifications/outbox-store.ts',
-            'server/src/routes/github-credential.ts',
             'server/src/skill-catalog.ts',
             'server/src/db/skill-store.ts',
             'server/src/integrations/credential-resolver.ts',
@@ -193,7 +196,8 @@ describe('test-jobs --changed path-to-phase map', () => {
     // Registration runs at boot; only a handler body runs per request. A route file whose plugin body calls something
     // besides declaring routes is full, unless its plugin is registered only behind a flag one phase sets.
     it('runs the full lane for every route file that does work at registration', () => {
-        const flagged = /^server\/src\/(routes\/oauth[a-z-]*|mcp\/routes)\.ts$/; // registered only with MCP_ENABLED (app.ts)
+        // Registered only with MCP_ENABLED (app.ts); the gateway app is its own process, never on the board's app.
+        const flagged = /^server\/src\/(routes\/oauth[a-z-]*|mcp\/routes|gateway\/gateway-app)\.ts$/;
         const working = registerTimeWork();
         expect(working).toContain('server/src/routes/skills.ts');
         for (const file of working.filter((f) => !flagged.test(f)))
@@ -230,6 +234,16 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('maps the credential canary module, its ratchet and its phase file to the credential-canary phase', () => {
+        for (const file of [
+            'scripts/credential-canary.mjs',
+            'scripts/credential-canary.ratchet',
+            'scripts/lanes/jobs/credential-canary.sh',
+        ]) {
+            expect(classify([file]).selected, file).toEqual(['credential-canary']);
+        }
+    });
+
     it('maps the stored-skill bundle and zip readers to the pinned-skills phase alone', () => {
         expect(classify(['server/src/skills/skill-bundle.ts']).selected).toEqual(['pinned-skills']);
         expect(classify(['server/src/skills/skill-zip.ts']).selected).toEqual(['pinned-skills']);
@@ -239,7 +253,6 @@ describe('test-jobs --changed path-to-phase map', () => {
     // grants and integrations themselves run at boot (integration recovery), so only the connection store stays narrow.
     it('maps the connection store to the phases that seed and bind a connection', () => {
         expect(classify(['server/src/db/connection-store.ts']).selected).toEqual([
-            'github-credential',
             'question-round-trip',
             'pinned-skills',
         ]);
@@ -252,7 +265,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'tool-isolation',
             'question-round-trip',
         ]);
-        expect(classify(['server/src/offline-mint.ts']).selected).toEqual(['github-credential']);
     });
 
     it('maps an agent route or the pinned Action ref to the agent-action phase', () => {
@@ -306,20 +318,25 @@ describe('test-jobs --changed path-to-phase map', () => {
         expect(classify(['server/src/auth/driver-credential-cli.ts']).selected).toEqual([]);
     });
 
-    // The driver asks the board for a GitHub token before every sync, publish and gate (driver/src/board/board.ts).
-    it('runs the full lane for the driver GitHub token ask every task makes', () => {
-        for (const file of [
-            'driver/src/board/github-credential-call.ts',
-            'driver/src/loop/loop-github.ts',
-            'driver/src/scripts/credential-helper.sh',
-        ]) {
-            expect(classify([file]).selected, file).toBe('full');
+    it('runs the credential canary for a Jira or Linear helper change, since it probes their memory', () => {
+        for (const file of ['docker/skills/factory-jira/jira.cjs', 'docker/skills/factory-linear/linear.cjs']) {
+            expect(classify([file]).selected, file).toContain('credential-canary');
         }
     });
 
     it('runs the connection round trip for a tracker helper or skill change', () => {
         for (const file of ['docker/skills/factory-linear/linear.cjs', 'docker/skills/factory-jira/SKILL.md']) {
             expect(classify([file]).selected).toContain('question-round-trip');
+        }
+    });
+
+    it('runs the connection round trip for the gateway tracker routes and the lane tracker scripts', () => {
+        for (const file of [
+            'server/src/gateway/routes/connection-route.ts',
+            'scripts/fake-tracker-endpoint.mjs',
+            'scripts/lane-seed-connection.mjs',
+        ]) {
+            expect(classify([file]).selected, file).toContain('question-round-trip');
         }
     });
 
@@ -377,6 +394,35 @@ describe('test-jobs --changed path-to-phase map', () => {
         }
     });
 
+    it('selects claude-gateway for the model route and the Claude entrypoint', () => {
+        for (const file of [
+            'server/src/gateway/routes/anthropic.ts',
+            'server/src/gateway/index.ts',
+            'scripts/lanes/jobs/claude-gateway.sh',
+        ]) {
+            expect(classify([file]).selected, file).toEqual(['claude-gateway']);
+        }
+        const entrypoint = classify(['docker/claude-executor/entrypoint.sh']).selected;
+        expect(entrypoint).toContain('claude-gateway');
+        // Additive: everything the Claude entrypoint selected before still runs.
+        expect(entrypoint).toEqual(
+            expect.arrayContaining([
+                'cooperative-stop',
+                'tool-isolation',
+                'credential-canary',
+                'ask-user-question',
+                'question-round-trip',
+                'finish-gate',
+                'repo-skills',
+                'pinned-skills',
+                'image-checks',
+            ])
+        );
+        expect(classify(['scripts/fake-model-endpoint.mjs']).selected).toEqual(
+            expect.arrayContaining(['repo-skills', 'finish-gate', 'claude-gateway'])
+        );
+    });
+
     it('runs the finish-gate phase for every file the in-run finish pass crosses', () => {
         for (const file of [
             'scripts/lanes/jobs/finish-gate.sh',
@@ -388,14 +434,6 @@ describe('test-jobs --changed path-to-phase map', () => {
             'driver/src/loop/loop-finish.ts',
         ]) {
             expect(classify([file]).selected, file).toContain('finish-gate');
-        }
-    });
-
-    it('maps the GitHub credential helpers to its phase and to both images’ phases', () => {
-        for (const file of ['github-credential.cjs', 'credential-broker.cjs']) {
-            expect(classify([`docker/executor-common/${file}`]).selected).toEqual(
-                expect.arrayContaining(['github-credential', 'cooperative-stop', 'tool-isolation', 'image-checks'])
-            );
         }
     });
 

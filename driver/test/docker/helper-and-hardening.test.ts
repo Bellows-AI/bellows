@@ -88,7 +88,6 @@ describe('the block-helper transport (issue #207)', () => {
         const { supervised, runner } = helperRunner(receiptedAnswer);
         const keyed = { ...repoJob, orgKey: 'org-key' };
         await runner.runHelper(keyed, plan({ helperId: REVIEW_REPLY_PROBE_ID, githubWriting: true }), {
-            token: 'fresh-install-token',
             effectId: 'effect-1',
         });
         expect(receiptOrder(supervised.steps())).toEqual(['read', 'started', 'helper', 'done']);
@@ -177,26 +176,26 @@ describe('the block-helper transport (issue #207)', () => {
         expect(result).toMatchObject({ ok: false, reason: 'runner_error' });
     });
 
-    it('carries a fresh token in the step env, only for a github-writing helper', async () => {
+    it('carries no GitHub token in a github-writing helper’s step env, and marks it a github step', async () => {
         const { supervised, runner } = helperRunner();
-        const result = await runner.runHelper(repoJob, plan({ githubWriting: true }), {
-            token: 'fresh-install-token',
-        });
+        const result = await runner.runHelper(repoJob, plan({ githubWriting: true }));
 
         expect(result).toEqual({ ok: true, output: { echoed: true } });
         const [step] = supervised.ofKind('helper');
-        // The minted token is the step's GitHub credential; a claim value under the name never is.
-        expect(step?.env).toMatchObject({ GITHUB_TOKEN: 'fresh-install-token' });
+        // The gateway pair is the supervisor's to add; a claim value under the name never rides along.
+        expect(step?.env.GITHUB_TOKEN).toBeUndefined();
+        expect(step?.env.GH_TOKEN).toBeUndefined();
+        expect(step?.github).toBe(true);
         expect(JSON.stringify(step)).not.toContain('claim-token');
     });
 
-    it('never puts the token in the daemon’s argv or the step’s — only in the step env', async () => {
+    it('never puts a claim token in the daemon’s argv or the helper step’s', async () => {
         const { docker, supervised, runner } = helperRunner();
-        await runner.runHelper(repoJob, plan({ githubWriting: true }), { token: 'super-secret-token' });
-        expect(docker.flat().some((a) => a.includes('super-secret-token'))).toBe(false);
+        await runner.runHelper(repoJob, plan({ githubWriting: true }));
+        expect(docker.flat().some((a) => a.includes('claim-token'))).toBe(false);
         const [step] = supervised.ofKind('helper');
-        expect(step?.argv.some((a) => a.includes('super-secret-token'))).toBe(false);
-        expect(step?.env.GITHUB_TOKEN).toBe('super-secret-token');
+        expect(step?.argv.some((a) => a.includes('claim-token'))).toBe(false);
+        expect(step?.env.GITHUB_TOKEN).toBeUndefined();
     });
 
     it('maps any other failure to runner_error, using the tool own output', async () => {

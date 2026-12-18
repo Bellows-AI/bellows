@@ -47,12 +47,10 @@ export interface HelperPlan {
 }
 
 /**
- * What one helper run carries beyond its plan, as the transports take it: the fresh GitHub token a
- * github-writing helper runs with, the attempt's stand-down signal that cancels it, and
- * the logical effect it performs — the same on every claim of the job (`helperEffectId`).
+ * What one helper run carries beyond its plan, as the transports take it: the attempt's stand-down signal that
+ * cancels it, and the logical effect it performs — the same on every claim of the job (`helperEffectId`).
  */
 export interface HelperCall {
-    token?: string | undefined;
     signal?: AbortSignal | undefined;
     effectId?: string | undefined;
 }

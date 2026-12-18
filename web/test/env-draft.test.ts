@@ -105,6 +105,21 @@ describe('row validation — the server rules, mirrored for early feedback', () 
         expect(loader.get('LD_PRELOAD')?.name[0]).toMatch(/reserved by the runner/);
     });
 
+    it('refuses a model credential name unless it is an unchanged stored row', () => {
+        const message =
+            '"ANTHROPIC_API_KEY" is reserved by the runner: the model credential and endpoint come from a provider connection';
+        const added = rowFieldErrors([{ ...storedVar('ANTHROPIC_API_KEY', 'k', 'r1'), isNew: true }], []);
+        expect(added.get('r1')?.name).toContain(message);
+        const kept = [storedVar('ANTHROPIC_API_KEY', 'k')];
+        expect(rowFieldErrors(kept, kept).size).toBe(0);
+        const changed = rowFieldErrors([storedVar('ANTHROPIC_API_KEY', 'other')], kept);
+        expect(changed.get('ANTHROPIC_API_KEY')?.name).toContain(message);
+        const secret = [storedSecret('OPENAI_API_KEY')];
+        expect(rowFieldErrors(secret, secret).size).toBe(0);
+        const replaced = rowFieldErrors([{ ...storedSecret('OPENAI_API_KEY'), value: 'sk' }], secret);
+        expect(replaced.get('OPENAI_API_KEY')?.name[0]).toMatch(/"OPENAI_API_KEY" is reserved by the runner: /);
+    });
+
     it('flags every member of a duplicate pair, on the trimmed name', () => {
         const errors = rowFieldErrors([storedVar('A', '1', 'r1'), storedVar('A', '2', 'r2')]);
         expect(errors.get('r1')?.name[0]).toMatch(/Duplicate name "A"/);

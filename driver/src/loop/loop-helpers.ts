@@ -2,7 +2,6 @@ import type { FailureKind } from '../board/board.js';
 import { helperEffectId } from '../supervisor/helper-receipts.js';
 import type { HelperFailureReport, HelperPlan, HelperResult, InvokeChild } from '../supervisor/helpers.js';
 import { formatConcludeOutput, runHelperPlan } from '../supervisor/helpers.js';
-import { askGithubToken } from './loop-github.js';
 import { down, raceStep } from './loop-attempt.js';
 import { supervisorLossFlag } from './loop-fence.js';
 import { helperCauseOf } from './loop-ledger.js';
@@ -45,14 +44,11 @@ export async function preHelperStep(ctx: AttemptCtx): Promise<SetupConclusion | 
     const invokeChild =
         (planIndex: number): InvokeChild =>
         async (childPlan, childIndex) => {
-            const token = childPlan.githubWriting
-                ? ((await askGithubToken(rt, job, `the helper ${childPlan.helperId}`)) ?? undefined)
-                : undefined;
             if (down(state)) return null;
             const effectId = helperEffectId(job, childPlan, planIndex, childIndex);
             const resultOut = await raceStep(
                 state.signal,
-                runner.runHelper(job, childPlan, { token, signal: state.signal, effectId })
+                runner.runHelper(job, childPlan, { signal: state.signal, effectId })
             );
             return resultOut === null || down(state) ? null : resultOut.value;
         };
@@ -115,12 +111,8 @@ export async function runPostHelperPhase(
         (planIndex: number): InvokeChild =>
         async (childPlan, childIndex) => {
             if (down(state)) return null;
-            const token = childPlan.githubWriting
-                ? ((await askGithubToken(rt, job, `the helper ${childPlan.helperId}`)) ?? undefined)
-                : undefined;
-            if (down(state)) return null;
             const effectId = helperEffectId(job, childPlan, planIndex, childIndex);
-            return runner.runHelper(job, childPlan, { token, signal: state.signal, effectId });
+            return runner.runHelper(job, childPlan, { signal: state.signal, effectId });
         };
 
     for (const [planIndex, plan] of plans.entries()) {

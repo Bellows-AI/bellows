@@ -15,7 +15,6 @@ import { PHASES } from './test-jobs-changed.mjs';
 const PHASE_SECONDS = {
     board: 15,
     driver: 69,
-    'github-credential': 22,
     services: 18,
     'orphan-reaper': 18,
     'node-disruption': 102,
@@ -29,6 +28,7 @@ const PHASE_SECONDS = {
     auth: 4,
     'cooperative-stop': 79,
     'tool-isolation': 84,
+    'credential-canary': 120,
     'image-checks': 60,
     'ask-user-question': 35,
     'question-round-trip': 67,
@@ -37,6 +37,7 @@ const PHASE_SECONDS = {
     'pinned-skills': 150,
     mcp: 40,
     'agent-action': 120,
+    'claude-gateway': 90,
 };
 // What one group spends before its first phase: Postgres database, stub images, board boot.
 const GROUP_OVERHEAD_SECONDS = 10;
@@ -44,10 +45,10 @@ const GROUP_OVERHEAD_SECONDS = 10;
 export const GROUPS = [
     { name: 'disruption', phases: ['node-disruption', 'driver-kill'] },
     { name: 'engine', phases: ['workflows', 'compose-driver', 'acceptance'] },
-    { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'image-checks', 'repo-skills'] },
-    { name: 'core', phases: ['board', 'driver', 'github-credential', 'services', 'orphan-reaper', 'auth', 'mcp', 'agent-action'] },
+    { name: 'cli-stop', phases: ['cooperative-stop', 'tool-isolation', 'credential-canary', 'image-checks', 'repo-skills'] },
+    { name: 'core', phases: ['board', 'driver', 'services', 'orphan-reaper', 'auth', 'mcp', 'agent-action'] },
     { name: 'guards', phases: ['run-deadline', 'capacity', 'review'] },
-    { name: 'cli-ask', phases: ['ask-user-question', 'question-round-trip', 'finish-gate', 'pinned-skills'] },
+    { name: 'cli-ask', phases: ['ask-user-question', 'question-round-trip', 'finish-gate', 'pinned-skills', 'claude-gateway'] },
 ];
 
 /** The slots for `selected` phases (all of PHASES when null): `[{ groups: [{ name, phases }], seconds }]`. */

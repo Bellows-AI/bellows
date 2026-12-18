@@ -34,7 +34,7 @@ describe('the driver config: basics', () => {
             jobTimeoutMs: 28_800_000,
             skipPermissions: false,
         });
-        expect(config.passEnv).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+        expect(config.passEnv).toEqual([]);
     });
 
     it('trims the trailing slash, so a board url pastes in either form', () => {
@@ -905,6 +905,21 @@ describe('the driver config: no service search domain (#773)', () => {
                 expect(() => loadDriverConfig({ RUNNER_ENV: `A,${name}` })).toThrow(`RUNNER_ENV must not name ${name}`);
             }
         );
+
+        it.each([
+            'ANTHROPIC_API_KEY',
+            'ANTHROPIC_AUTH_TOKEN',
+            'CLAUDE_CODE_OAUTH_TOKEN',
+            'OPENAI_API_KEY',
+            'OPENROUTER_API_KEY',
+            'OPENAI_COMPATIBLE_API_KEY',
+        ])('refuses %s in RUNNER_ENV: a runner never holds a model credential', (name) => {
+            expect(() => loadDriverConfig({ RUNNER_ENV: `A,${name}` })).toThrow(`RUNNER_ENV must not name ${name}`);
+        });
+
+        it('forwards no driver environment variable to runners by default', () => {
+            expect(loadDriverConfig({}).passEnv).toEqual([]);
+        });
 
         it('reads no JOB_BOARD_TOKEN', () => {
             expect(loadDriverConfig({ JOB_BOARD_TOKEN: CREDENTIAL }).boardCredential).toBe('');

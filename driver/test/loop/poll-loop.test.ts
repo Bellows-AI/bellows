@@ -381,7 +381,6 @@ describe('the poll loop', () => {
         await drive({ ...board, runner });
 
         expect(runner.published).toHaveLength(0);
-        expect(board.board.githubAsks).toHaveLength(0);
         // The run itself still succeeded — the work stays on the task branch in the worktree.
         expect(board.board.completed[0]?.status).toBe('succeeded');
     });
@@ -426,56 +425,34 @@ describe('the poll loop', () => {
         expect(board.board.completed[0]?.status).toBe('succeeded');
     });
 
-    // The claim carries no GitHub token (docs/connections.md): the loop asks the board for one
-    // right before the push, so a run that outlived any earlier token still publishes.
-    it("publishes with the board's token minted for the push", async () => {
+    // The claim carries no GitHub token and the loop asks the board for none: the publish step runs
+    // `gh` through the gateway pair the supervisor hands it (`supervisedStepRunner`).
+    it('publishes asking the board for no token', async () => {
         const claimed = { ...job(1), env: { CORE: 'claim-value' } };
-        const board = stubBoard([claimed], { githubToken: 'ghs_fresh' });
+        const board = stubBoard([claimed]);
         const runner = stubRunner(async () => ok());
 
         await drive({ ...board, runner });
 
-        expect(board.board.githubAsks).toEqual([job(1).id]);
-        // The credential rides the runner call; laying it into the publish steps' env is the
-        // transport's job (`supervisedStepRunner`), pinned by the supervised-steps suite.
-        expect(runner.githubTokens).toEqual(['ghs_fresh']);
+        expect(runner.published).toHaveLength(1);
     });
 
-    it('publishes without a token, and says so, when the board issues none', async () => {
-        const board = stubBoard([job(1)]);
-        const runner = stubRunner(async () => ok());
-        const logs: string[] = [];
-
-        await drive({ ...board, runner, log: (m) => logs.push(m) });
-
-        expect(board.board.githubAsks).toEqual([job(1).id]);
-        expect(runner.githubTokens).toEqual([undefined]);
-        // Null is both the board's "no App installation" and every failure shape: the degradation
-        // says itself either way.
-        expect(logs.some((m) => m.includes('the board issued no GitHub token for the publish'))).toBe(true);
-    });
-
-    it("hands a starting claim's sync a token minted for it, and asks nothing for a restore", async () => {
+    it('syncs without asking the board for a GitHub token, for a starting claim and a restore alike', async () => {
         const repoJob = { ...job(1), repo: 'Bellows-AI/bellows', publish: false };
-        const board = stubBoard([repoJob], { githubToken: 'ghs_sync' });
+        const board = stubBoard([repoJob]);
         const runner = stubRunner(async () => ok());
 
         await drive({ ...board, runner });
 
-        expect(runner.syncTokens).toEqual(['ghs_sync']);
-        expect(board.board.githubAsks).toEqual([job(1).id]);
+        expect(runner.syncs).toEqual([job(1).id]);
 
-        // A follow-up restores its tree: nothing touches the remote, so nothing is asked.
-        const restoring = stubBoard(
-            [{ ...job(2, 'session-x'), repo: 'Bellows-AI/bellows', followUp: true, publish: false }],
-            {
-                githubToken: 'ghs_unused',
-            }
-        );
+        // A follow-up restores its tree: nothing is asked for it either.
+        const restoring = stubBoard([
+            { ...job(2, 'session-x'), repo: 'Bellows-AI/bellows', followUp: true, publish: false },
+        ]);
         const restoreRunner = stubRunner(async () => ok());
         await drive({ ...restoring, runner: restoreRunner });
-        expect(restoreRunner.syncTokens).toEqual([undefined]);
-        expect(restoring.board.githubAsks).toEqual([]);
+        expect(restoreRunner.syncs).toHaveLength(1);
     });
 
     // Only a succeeded run publishes: a failed or truncated run's tree may be mid-thought, and

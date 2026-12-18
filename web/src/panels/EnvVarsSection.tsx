@@ -42,6 +42,9 @@ export interface EnvVarsSectionProps {
 /** What a member reads beside an organization-wide scope: the server refuses their write. */
 export const ENV_ADMIN_NOTE = "These values are managed by your organization's admins.";
 
+/** What the Secrets tab says: the gateway claim (docs/gateway.md) does not cover a secret saved here. */
+export const ENV_SECRETS_NOTE = "A secret's value reaches the task's code, and the agent can read it.";
+
 /** Variables | Secrets as the shared `.tabs` strip: count, an unsaved marker, arrow keys move. */
 function EnvTabs({
     uid,
@@ -153,6 +156,7 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
     const rowsState = useEnvRows(vars, saveState.clearConfirmation);
     const textMode = useEnvTextMode({
         rows: rowsState.rows,
+        baseline: rowsState.baseline,
         setRows: rowsState.setRows,
         nextId: rowsState.nextId,
         clearConfirmation: saveState.clearConfirmation,
@@ -162,7 +166,7 @@ function useEnvEditor({ vars, onSave, draftId, draftLabel, readOnly = false }: E
     const [filter, setFilter] = useState('');
 
     const { rows, baseline, editing, reset } = rowsState;
-    const errors = useMemo(() => rowFieldErrors(rows), [rows]);
+    const errors = useMemo(() => rowFieldErrors(rows, baseline), [rows, baseline]);
     const scopeMsg = useMemo(() => scopeError(rows), [rows]);
     const rawMode = textMode.mode === 'env';
     const textBroken = rawMode && textMode.errors.length > 0;
@@ -403,6 +407,7 @@ export function EnvVarsSection(props: EnvVarsSectionProps) {
             />
             <div className="env-box" role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${editor.tab}`}>
                 <EnvBoxHead editor={editor} />
+                {editor.tab === 'secrets' ? <p className="muted env-hint">{ENV_SECRETS_NOTE}</p> : null}
                 <EnvBoxBody uid={uid} editor={editor} />
             </div>
             <EnvSaveBar editor={editor} />

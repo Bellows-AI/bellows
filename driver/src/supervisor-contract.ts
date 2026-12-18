@@ -120,9 +120,16 @@ export const GATE_REPORT_FILES = { dir: 'report', resources: 'resources' } as co
  * A gate request's GitHub token mailbox, beside `GATE_FILES` (`GATE_ASK_FILES` of supervisor.cjs, the
  * names `scripts/gate-github.sh` and `scripts/gate-loop.sh` spell): the supervisor makes `asks/` and
  * `answers/` in the request, the helper writes `asks/<pid>` and reads `answers/<pid>`, and the loop
- * installs the helper at `bin/gh`. A review has none of it.
+ * installs the helper at `bin/gh`. `relay` and `gatewayClient` are the supervisor's own `gh-relay.cjs` and the
+ * `gateway-client.cjs` it loads, staged for a non-review gate whose `gh` runs through it. A review has none of it.
  */
-export const GATE_ASK_FILES = { asks: 'asks', answers: 'answers', bin: 'bin' } as const;
+export const GATE_ASK_FILES = {
+    asks: 'asks',
+    answers: 'answers',
+    bin: 'bin',
+    relay: 'gh-relay.cjs',
+    gatewayClient: 'gateway-client.cjs',
+} as const;
 /** The review mailbox's layout is the gate mailbox's (`scripts/review-loop.sh` spells the same names). */
 export const REVIEW_FILES = GATE_FILES;
 /** How long a cancelled or timed-out gate may take to answer before the supervisor answers for it. */
@@ -264,8 +271,10 @@ export interface StepRequest {
     timeoutMs: number;
     /** A `gate` step only: it runs beside the other parallel gates instead of waiting its turn in the gate lane. */
     parallel?: true;
-    /** A `gate` step only: an agent's exec, whose GitHub token ask the driver refuses (`StepBroker.holdsGate`). */
+    /** A `gate` step only: an agent's exec, whose gate ask the supervisor refuses (`none refused`). */
     tokenless?: true;
+    /** A `publish` or `helper` step that runs `gh`: the supervisor adds the gateway pair to its environment (`FACTORY_GH_GATEWAY_URL`, `FACTORY_GH_GATEWAY_TOKEN`). */
+    github?: true;
 }
 
 /** What the supervisor answers a step with. `replayed` marks an answer read back from its ledger. */
@@ -350,8 +359,6 @@ export function finalReportOf(log: string): FinalReport | null {
 /** The routes a supervisor reaches the driver's control endpoint by, beside `GET /control`. */
 export const STEP_PATH = '/step';
 export const REPORT_PATH = '/report';
-/** `POST /gate-token {step}`: a running gate step's GitHub token ask, relayed by the supervisor. */
-export const GATE_TOKEN_PATH = '/gate-token';
 
 /**
  * How long past its own timeout the driver waits for a step's answer before it counts the answer
@@ -445,6 +452,8 @@ export const SUPERVISOR_ENV = {
     controlToken: 'SUPERVISOR_CONTROL_TOKEN',
     agentToken: 'SUPERVISOR_AGENT_TOKEN',
     exportToken: 'SUPERVISOR_EXPORT_TOKEN',
+    gatewayToken: 'SUPERVISOR_GATEWAY_TOKEN',
+    gatewayUrl: 'SUPERVISOR_GATEWAY_URL',
     controlMs: 'SUPERVISOR_CONTROL_MS',
     deadlineMs: 'SUPERVISOR_DEADLINE_MS',
     drainMs: 'SUPERVISOR_DRAIN_MS',
@@ -484,6 +493,9 @@ export interface SupervisorBinding {
     exportToken: string;
     /** The claim's lease token: the agent's helpers read it from the supervisor, never from an env fixed at creation. */
     leaseToken: string;
+    /** The gateway pair of this claim: the agent's helpers read it from the supervisor, never from an env fixed at creation. Both or neither. */
+    gatewayToken?: string;
+    gatewayUrl?: string;
 }
 
 /** The names that carry the run-control credentials: only the supervisor container receives one. */
@@ -492,6 +504,7 @@ export const SUPERVISOR_CREDENTIAL_NAMES: readonly string[] = [
     SUPERVISOR_ENV.controlToken,
     SUPERVISOR_ENV.agentToken,
     SUPERVISOR_ENV.exportToken,
+    SUPERVISOR_ENV.gatewayToken,
 ];
 
 /** The container names of a run's pod, and the docker group's name suffixes. */

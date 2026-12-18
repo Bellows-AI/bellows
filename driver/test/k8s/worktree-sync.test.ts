@@ -16,7 +16,7 @@ import { jobsPath, runnerJobName, type runnerJobSpec, secretName } from '../../s
 import { jobPath } from '../../src/k8s/k8s-auxspec.js';
 import type { Call } from '../fixtures/k8s-apiserver.js';
 import { StartupRefused } from '../../src/startup-cause.js';
-import { CREDENTIAL_HELPER, gitProbeScript, taskCheckoutScript } from '../../src/publish/publish.js';
+import { gitProbeScript, taskCheckoutScript } from '../../src/publish/publish.js';
 import { TASK_MOUNT, TASK_ROOT_LABEL, taskVolumeName } from '../../src/task-volume.js';
 import {
     SUPERVISED,
@@ -60,8 +60,8 @@ describe('the worktree sync', () => {
         steps.submitted.find((s) => s.kind === 'sync')!;
     const syncing = (stdout: string) => fakeSteps((step) => (step.kind === 'sync' ? stepOk(stdout) : stepOk()));
     const SESSION_OF = { id: SESSION, resume: false };
-    const sync = (j: BoardJob, steps = fakeSteps(), request = fakeRequest().request, githubToken?: string) =>
-        runner(request, {}, undefined, steps.sink).syncCheckout(j, undefined, SESSION_OF, githubToken);
+    const sync = (j: BoardJob, steps = fakeSteps(), request = fakeRequest().request) =>
+        runner(request, {}, undefined, steps.sink).syncCheckout(j, undefined, SESSION_OF);
     const deletedGroup = (calls: Call[], j: BoardJob, propagation: string) =>
         calls.findIndex(
             (call) =>
@@ -208,28 +208,17 @@ describe('the worktree sync', () => {
         );
     });
 
-    // The sync's fetch needs a credential helper to read the token git never reads from the
-    // environment — but only beside the token the board minted for it (docs/connections.md): a
-    // public repo must keep its plain unauthenticated fetch. What travels as the literal is helper
-    // CODE, never the credential value — the token is the step's env alone.
-    it("passes the sync the credential-helper code only beside the board's minted token", async () => {
-        const withToken = fakeSteps();
-        await sync(repoJob, withToken, undefined, 'ghs_minted');
-        expect(syncOf(withToken).env.CRED_HELPER).toBe(CREDENTIAL_HELPER);
-        expect(syncOf(withToken).env.GITHUB_TOKEN).toBe('ghs_minted');
-        expect(syncOf(withToken).env.CRED_HELPER).not.toContain('ghs_minted');
-
-        // A claim value under the reserved name is no token: dropped, never forwarded, no helper.
-        const noToken = fakeSteps();
-        await sync({ ...repoJob, env: { GITHUB_TOKEN: 't0k-3n', CORE_TOKEN: 'shh' } }, noToken);
-        expect(syncOf(noToken).env).not.toHaveProperty('CRED_HELPER');
-        expect(JSON.stringify(syncOf(noToken))).not.toContain('t0k-3n');
-
-        // An EMPTY token is no token: the helper would answer an empty password and break the
-        // public-repo plain fetch it exists to preserve.
-        const emptyToken = fakeSteps();
-        await sync(repoJob, emptyToken, undefined, '');
-        expect(syncOf(emptyToken).env).not.toHaveProperty('CRED_HELPER');
+    // The sync's git goes through the credential gateway, which the supervisor configures: the step carries no
+    // token and no credential-helper code, whatever the claim's own env holds under the reserved names.
+    it('passes the sync no GitHub token and no credential-helper code', async () => {
+        for (const j of [repoJob, { ...repoJob, env: { GITHUB_TOKEN: 't0k-3n', CORE_TOKEN: 'shh' } }]) {
+            const steps = fakeSteps();
+            await sync(j, steps);
+            for (const name of ['CRED_HELPER', 'GITHUB_TOKEN', 'GH_TOKEN']) {
+                expect(syncOf(steps).env, name).not.toHaveProperty(name);
+            }
+            expect(JSON.stringify(syncOf(steps))).not.toContain('t0k-3n');
+        }
     });
 
     // A claim that CONTINUES a session — a follow-up, or a parked job resumed — is mid-task, and
@@ -257,20 +246,20 @@ describe('the worktree sync', () => {
                     : undefined
             ).request;
         const followUp = fakeSteps();
-        await sync({ ...repoJob, followUp: true }, followUp, held(), 't0k-3n');
+        await sync({ ...repoJob, followUp: true }, followUp, held());
         expect(syncOf(followUp).env.RESTORE).toBe('1');
         expect(syncOf(followUp).env).not.toHaveProperty('CRED_HELPER');
         expect(JSON.stringify(syncOf(followUp))).not.toContain('t0k-3n');
 
         // A parked job resumed (resumeSessionId without followUp) is the same mid-task hazard.
         const parked = fakeSteps();
-        await sync({ ...repoJob, resumeSessionId: SESSION }, parked, held(), 't0k-3n');
+        await sync({ ...repoJob, resumeSessionId: SESSION }, parked, held());
         expect(syncOf(parked).env.RESTORE).toBe('1');
         expect(JSON.stringify(syncOf(parked))).not.toContain('t0k-3n');
 
-        // A starting claim — even with a token — carries no RESTORE.
+        // A starting claim carries no RESTORE.
         const fresh = fakeSteps();
-        await sync(repoJob, fresh, undefined, 't0k-3n');
+        await sync(repoJob, fresh);
         expect(syncOf(fresh).env).not.toHaveProperty('RESTORE');
     });
 
@@ -878,7 +867,7 @@ describe('publishing the produced work', () => {
             GIT_AUTHOR_EMAIL: 'bellows@users.noreply.invalid',
         });
         const push = commands.find((argv) => argv.includes('push'));
-        expect(push!.join(' ')).toContain('credential.helper=');
+        expect(push!.join(' ')).not.toContain('credential.helper');
         expect(push).toContain('--force-with-lease');
         // The summarizer is one step like every other: node over the worktree, the
         // BASE ref and the backstop commit's subject as literal envs, and no credential — local
@@ -899,13 +888,14 @@ describe('publishing the produced work', () => {
         expect(JSON.stringify(commands)).not.toContain('t0k-3n');
     });
 
-    it('hands the claim env and the minted token to the steps that read them, and to no other', async () => {
+    it('hands the claim env to the steps that read it and never a GitHub token', async () => {
         const steps = scripted();
-        await publishing(steps).publishGit(ISSUE_JOB, 'ghs_minted');
+        await publishing(steps).publishGit(ISSUE_JOB);
 
         const sent = publishStepsOf(steps);
         const push = sent.find((step) => step.argv.includes('push'))!;
-        expect(push.env.GITHUB_TOKEN).toBe('ghs_minted');
+        expect(push.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push.env.GH_TOKEN).toBeUndefined();
         const add = sent.find((step) => step.argv.includes('add'))!;
         expect(add.env).not.toHaveProperty('GITHUB_TOKEN');
         expect(add.cwd).toBe(WT);
@@ -915,18 +905,18 @@ describe('publishing the produced work', () => {
         expect(probe.env).toEqual({ REPO: WT });
     });
 
-    // The loop asks the board for a token right before the push (docs/connections.md); the step
-    // must carry THAT credential, and a claim value under the reserved name never. Neither reaches
-    // an object the cluster stores for the step.
-    it("publishes with the board's minted token in the step env, never a claim value", async () => {
+    // The step carries no GitHub token, and a claim value under the reserved name never rides along.
+    // Neither reaches an object the cluster stores for the step.
+    it('publishes with no GitHub token in the step env, never a claim value', async () => {
         const steps = scripted();
         const { request, calls } = fakeRequest();
-        await publishing(steps, request).publishGit(ISSUE_JOB, 'ghs_fresh');
+        await publishing(steps, request).publishGit(ISSUE_JOB);
 
         const push = publishStepsOf(steps).find((step) => step.argv.includes('push'))!;
-        expect(push.env.GITHUB_TOKEN).toBe('ghs_fresh');
+        expect(push.env.GITHUB_TOKEN).toBeUndefined();
+        expect(push.env.GH_TOKEN).toBeUndefined();
         expect(JSON.stringify(publishStepsOf(steps))).not.toContain('t0k-3n');
-        expect(JSON.stringify(calls.map((call) => call.body))).not.toContain('ghs_fresh');
+        expect(JSON.stringify(calls.map((call) => call.body))).not.toContain('t0k-3n');
     });
 
     // The post-gate tree read: the publish's probe step alone, with no claim env.
@@ -1061,7 +1051,7 @@ describe('publishing the produced work', () => {
             },
         });
 
-        const result = await publishing(steps).publishGit(ISSUE_JOB, undefined, { revision: 'h:1' });
+        const result = await publishing(steps).publishGit(ISSUE_JOB, { revision: 'h:1' });
 
         expect(result).toMatchObject(published ? { ok: true, published } : { ok: false, stale: true });
         const argvs = publishStepsOf(steps).map((step) => step.argv);
@@ -1078,6 +1068,6 @@ describe('publishing the produced work', () => {
                 throw new StepChannelClosed('the answer');
             },
         });
-        await expect(publishing(steps).publishGit(ISSUE_JOB, 'ghs_fresh')).rejects.toBeInstanceOf(StepChannelClosed);
+        await expect(publishing(steps).publishGit(ISSUE_JOB)).rejects.toBeInstanceOf(StepChannelClosed);
     });
 });
