@@ -95,6 +95,9 @@ console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool:
         case "$verdict_name" in *helper-memory*) detail="$detail: $(tail -3 "$dir/probe-memory.err" 2>/dev/null)" ;; esac
         if [ "$mark" = ok ]; then ok "$cli: $verdict_name"; else bad "$cli: $verdict_name" "$detail"; fi
     done <<<"$verdicts"
+    verdicts="$(node scripts/credential-canary.mjs ratchet 2>&1)" || verdicts="bad"$'\t'"the canary ratchet is empty"$'\t'"$verdicts"
+    IFS=$'\t' read -r mark verdict_name detail <<<"$verdicts"
+    if [ "$mark" = ok ]; then ok "$cli: $verdict_name"; else bad "$cli: $verdict_name" "$detail"; fi
 }
 
 claude_canary_lanes() { canary_lane claude; }
