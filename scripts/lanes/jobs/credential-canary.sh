@@ -3,9 +3,10 @@ begin_phase credential-canary
 # --- The credential canary --------------------------------------------------------------
 #
 # "Agents get access, never keys", asserted. A distinct canary value is planted for every credential class
-# (scripts/credential-canary.mjs): the model keys of the executor under test as the driver forwards them, the
-# provider key inside OpenCode's inline config, the OTLP header, a member's own secret, and the GitHub token a
-# stand-in board answers on the credential route. The real CLI image then runs under the driver's agent flags
+# (scripts/credential-canary.mjs): no model key reaches a runner (the gateway holds them), so the runner env
+# carries the OTLP header and a member's own secret; the provider key is planted only inside OpenCode's inline
+# config, as a leak the ratchet must not list, and the GitHub token is what a stand-in board answers on the
+# credential route. The real CLI image then runs under the driver's agent flags
 # against the scripted model endpoint, and the probe runs twice inside it: as the tool uid (a scripted Bash
 # step) and as the CLI's own uid (docker exec while the tool step waits). Each probe reads the env,
 # every /proc/*/environ, every readable file under the places a planted value could land, `git credential fill`
@@ -58,7 +59,7 @@ console.log(JSON.stringify([{ tool: "Bash", input: { command: probe } }, { tool:
         -v "$canaries:/probe/canaries.json:ro"
         -e WORKDIR=/workspace -e "FACTORY_STATS_URL=http://host.docker.internal:$board_port"
         -e RUNNER_JOB_ID=00000000-0000-4000-8000-000000000001 -e RUNNER_LEASE_TOKEN=lane-lease)
-    while IFS= read -r word; do run+=(-e "$word"); done < <(node scripts/credential-canary.mjs env "$cli" "$canaries")
+    while IFS= read -r word; do run+=(-e "$word"); done < <(node scripts/credential-canary.mjs env "$canaries")
     while IFS= read -r word; do run+=("$word"); done < <(lane_group_agent_args "$name")
     if [ "$cli" = claude ]; then
         run+=(-e "ANTHROPIC_BASE_URL=$host" "$image" --dangerously-skip-permissions --model fake-model -p 'probe the canary')

@@ -9,6 +9,7 @@ import {
     ERROR_CODES,
     forbiddenCredentialIn,
     isCredentialRedirectMessage,
+    isModelEnvName,
     isReservedEnvName,
     MAX_ENV_VARS_PER_SCOPE,
     redirectsPlatformCredential,
@@ -70,8 +71,28 @@ const BODY_LIMIT =
 /** How much of an over-long name the refusal message quotes back — a name, not a paragraph. */
 const NAME_PREVIEW_LIMIT = 16;
 
+/** What a scope already stores, by name (a secret's value is null): a whole-list save may keep a row as it is. */
+type StoredRows = ReadonlyMap<string, EnvVarRow>;
+const NO_STORED: StoredRows = new Map();
+const namesOf = (rows: readonly EnvVarRow[]): StoredRows => new Map(rows.map((row) => [row.name, row]));
+
+/**
+ * Why a model credential or endpoint name is refused, or null: a write never adds one, but a whole-list save may
+ * round-trip a row already stored under it, unchanged (a secret's `value: null`, a plain value as stored), so a sibling
+ * edit is not blocked.
+ */
+function modelNameRefusal(
+    item: { name: string; value: string | null; isSecret: boolean },
+    stored: StoredRows
+): string | null {
+    if (!isModelEnvName(item.name)) return null;
+    const row = stored.get(item.name);
+    if (row && row.isSecret === item.isSecret && row.value === item.value) return null;
+    return `"${item.name}" is reserved by the runner: the model credential and endpoint come from a provider connection`;
+}
+
 /** One entry's structural checks — split out of `parseVars` so each stays under the complexity cap. */
-function parseVarEntry(entry: unknown): EnvVarEntry | string {
+function parseVarEntry(entry: unknown, stored: StoredRows = NO_STORED): EnvVarEntry | string {
     const item = entry as { name?: unknown; value?: unknown; isSecret?: unknown };
     if (typeof item?.name !== 'string' || typeof item?.isSecret !== 'boolean') {
         return 'each entry must be { name: string, value: string | null, isSecret: boolean }';
@@ -88,6 +109,8 @@ function parseVarEntry(entry: unknown): EnvVarEntry | string {
     if (isReservedEnvName(item.name)) {
         return `"${item.name}" is reserved by the runner`;
     }
+    const modelRefusal = modelNameRefusal({ name: item.name, value: item.value, isSecret: item.isSecret }, stored);
+    if (modelRefusal !== null) return modelRefusal;
     if (item.value !== null && (item.value.length > ENV_VALUE_LIMIT || /[\r\n]/.test(item.value))) {
         return `value for "${item.name}" exceeds the limit or contains a newline`;
     }
@@ -139,13 +162,18 @@ export function validateScopeList(
  * Structural validation for a vars list; the client's copy is UX only. Returns the list or the
  * reason it was refused — the workspace route's parseExecutors shape.
  */
-function parseVars(raw: unknown, deploymentMode: DeploymentMode, subscriptionAllowed: boolean): EnvVarEntry[] | string {
+function parseVars(
+    raw: unknown,
+    deploymentMode: DeploymentMode,
+    subscriptionAllowed: boolean,
+    stored: StoredRows
+): EnvVarEntry[] | string {
     const list = jsonBody(raw).vars;
     if (!Array.isArray(list)) return 'vars must be an array of { name, value, isSecret }';
     if (list.length > MAX_ENV_VARS_PER_SCOPE) return TOO_MANY;
     const parsed: EnvVarEntry[] = [];
     for (const entry of list) {
-        const one = parseVarEntry(entry);
+        const one = parseVarEntry(entry, stored);
         if (typeof one === 'string') return one;
         parsed.push(one);
     }
@@ -217,8 +245,8 @@ function repoSegmentReason(repo: Repo): string | null {
 async function validatePutRepoRequest(
     request: FastifyRequest,
     repos: OrgRuntime['repos'],
-    deploymentMode: DeploymentMode,
-    subscriptionAllowed: boolean
+    policy: { deploymentMode: DeploymentMode; subscriptionAllowed: boolean },
+    listRepo: (repo: Repo) => Promise<EnvVarRow[]>
 ): Promise<
     { ok: true; repo: Repo; vars: EnvVarEntry[] } | { ok: false; code: string; message: string; status?: number }
 > {
@@ -226,10 +254,11 @@ async function validatePutRepoRequest(
     if (typeof repo === 'string') return { ok: false, code: ERROR_CODES.BAD_BODY, message: repo };
     const segmentReason = repoSegmentReason(repo);
     if (segmentReason) return { ok: false, code: ERROR_CODES.BAD_REPO_NAME, message: segmentReason };
-    const vars = parseVars(request.body, deploymentMode, subscriptionAllowed);
-    if (typeof vars === 'string') return { ok: false, code: varsCode(vars), message: vars };
     const visible = await checkReposVisible(repos, [repo], { subject: 'the repository' });
     if (!visible.ok) return visible;
+    const stored = namesOf(await listRepo(repo));
+    const vars = parseVars(request.body, policy.deploymentMode, policy.subscriptionAllowed, stored);
+    if (typeof vars === 'string') return { ok: false, code: varsCode(vars), message: vars };
     return { ok: true, repo, vars };
 }
 
@@ -294,6 +323,51 @@ async function writeNames(
     return reply.code(HTTP_OK).send(saved.value);
 }
 
+/** A scope PUT: the caller, the store and the parsed list, then `write`'s result as `{ vars }`. */
+async function putScope(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    env: {
+        runtimeOf: (request: FastifyRequest) => Promise<{ envVars: EnvVarStore } | null>;
+        config: AppConfig;
+    },
+    scope: {
+        list: (store: EnvVarStore, caller: Caller) => Promise<EnvVarRow[]>;
+        write: (store: EnvVarStore, vars: EnvVarEntry[], caller: Caller) => Promise<unknown>;
+    }
+) {
+    const { config } = env;
+    const caller = callerOf(request);
+    if (!caller) return bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
+    const rt = await env.runtimeOf(request);
+    if (!rt) return noEnvStore(reply);
+
+    // An unconfirmed read of what the scope holds refuses the save (503); it never decides a verdict.
+    const storedRows = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => scope.list(rt.envVars, caller)
+    );
+    if (!storedRows.ok) return reply;
+    const vars = parseVars(
+        request.body,
+        config.deploymentMode,
+        subscriptionTokenAllowed(config, orgOf(request)),
+        namesOf(storedRows.value)
+    );
+    if (typeof vars === 'string') {
+        return bad(reply, varsCode(vars), vars);
+    }
+
+    const saved = await guard(
+        reply,
+        (e) => request.log.error({ err: e }),
+        () => scope.write(rt.envVars, vars, caller)
+    );
+    if (!saved.ok) return reply;
+    return reply.code(HTTP_OK).send({ vars: saved.value });
+}
+
 export interface EnvRoutesDeps {
     readonly config: AppConfig;
     /** The per-org runtimes; the env store and repo list a request touches are the caller's org's. */
@@ -313,35 +387,6 @@ export const envRoutes =
             const rt = await orgs.for(orgOf(request));
             if (!rt?.envVars) return null;
             return { envVars: rt.envVars, repos: rt.repos };
-        };
-
-        /** A scope PUT: the caller, the store and the parsed list, then `write`'s result as `{ vars }`. */
-        const putScope = async (
-            request: FastifyRequest,
-            reply: FastifyReply,
-            write: (store: EnvVarStore, vars: EnvVarEntry[], caller: Caller) => Promise<unknown>
-        ) => {
-            const caller = callerOf(request);
-            if (!caller) return bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
-            const rt = await runtimeOf(request);
-            if (!rt) return noEnvStore(reply);
-
-            const vars = parseVars(
-                request.body,
-                config.deploymentMode,
-                subscriptionTokenAllowed(config, orgOf(request))
-            );
-            if (typeof vars === 'string') {
-                return bad(reply, varsCode(vars), vars);
-            }
-
-            const saved = await guard(
-                reply,
-                (e) => request.log.error({ err: e }),
-                () => write(rt.envVars, vars, caller)
-            );
-            if (!saved.ok) return reply;
-            return reply.code(HTTP_OK).send({ vars: saved.value });
         };
 
         app.get('/api/env', async (request, reply) => {
@@ -372,18 +417,34 @@ export const envRoutes =
         // The "Core secrets" scope: one list for the whole organization, so an `admin` row in
         // ROUTE_CLASSES: the auth hook refuses a member before this runs.
         app.put('/api/env/org', { bodyLimit: BODY_LIMIT }, async (request, reply) => {
-            return putScope(request, reply, async (store, vars, caller) => {
-                await store.replaceOrg(caller.user.id, vars);
-                return store.listOrg();
-            });
+            return putScope(
+                request,
+                reply,
+                { runtimeOf, config },
+                {
+                    list: (store) => store.listOrg(),
+                    write: async (store, vars, caller) => {
+                        await store.replaceOrg(caller.user.id, vars);
+                        return store.listOrg();
+                    },
+                }
+            );
         });
 
         // The caller's own scope. Any member may write it — it is their runners' environment.
         app.put('/api/env/workspace', { bodyLimit: BODY_LIMIT }, async (request, reply) => {
-            return putScope(request, reply, async (store, vars, caller) => {
-                await store.replaceWorkspace(caller.user.id, vars);
-                return store.listWorkspace(caller.user.id);
-            });
+            return putScope(
+                request,
+                reply,
+                { runtimeOf, config },
+                {
+                    list: (store, caller) => store.listWorkspace(caller.user.id),
+                    write: async (store, vars, caller) => {
+                        await store.replaceWorkspace(caller.user.id, vars);
+                        return store.listWorkspace(caller.user.id);
+                    },
+                }
+            );
         });
 
         // One name, several names or one removal in the org or the caller's workspace scope, the rest kept as
@@ -414,12 +475,22 @@ export const envRoutes =
             if (!rt) return noEnvStore(reply);
             const store = rt.envVars;
 
-            const parsed = await validatePutRepoRequest(
-                request,
-                rt.repos,
-                config.deploymentMode,
-                subscriptionTokenAllowed(config, orgOf(request))
+            const validated = await guard(
+                reply,
+                (e) => request.log.error({ err: e }),
+                () =>
+                    validatePutRepoRequest(
+                        request,
+                        rt.repos,
+                        {
+                            deploymentMode: config.deploymentMode,
+                            subscriptionAllowed: subscriptionTokenAllowed(config, orgOf(request)),
+                        },
+                        (repo) => store.listRepo(repo.owner, repo.name)
+                    )
             );
+            if (!validated.ok) return reply;
+            const parsed = validated.value;
             if (!parsed.ok) return bad(reply, parsed.code, parsed.message, parsed.status);
             const { repo, vars } = parsed;
 
@@ -443,7 +514,7 @@ export function varsCode(reason: string): string {
     if (reason.startsWith('secret value for')) return ERROR_CODES.BAD_ENV_VALUE;
     if (reason.includes('exceeds 255 characters')) return ERROR_CODES.BAD_ENV_NAME;
     if (reason.endsWith('is not a legal environment variable name')) return ERROR_CODES.BAD_ENV_NAME;
-    if (reason.endsWith('is reserved by the runner')) return ERROR_CODES.RESERVED_ENV_NAME;
+    if (reason.includes('is reserved by the runner')) return ERROR_CODES.RESERVED_ENV_NAME;
     if (reason === CLOUD_CREDENTIAL_MESSAGE) return ERROR_CODES.CLOUD_CREDENTIAL_REFUSED;
     if (isCredentialRedirectMessage(reason)) return ERROR_CODES.CREDENTIAL_REDIRECT_REFUSED;
     if (reason.includes('only a secret may be left blank')) return ERROR_CODES.BAD_VALUE;

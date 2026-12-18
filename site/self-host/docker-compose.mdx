@@ -54,7 +54,7 @@ The repository ships a `docker-compose.yml` that starts the board, the driver, P
     | `DRIVER_CREDENTIAL` | The driver's own credential. Only the driver reads it. |
     | `DRIVER_CREDENTIAL_SHA256` | Its SHA-256. The board records it as the first driver credential and never sees the credential. Compose refuses to start without it. |
     | `PUBLIC_URL` | `http://127.0.0.1:5173` for a local trial. |
-    | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | The model credential. The driver passes both names to runners by name. |
+    | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | The model credential. The gateway reads it from the compose environment and holds it; no runner receives it. |
 
     Compose reads `.env` on its own. See [Configuration](/self-host/configuration) for every variable.
   </Step>

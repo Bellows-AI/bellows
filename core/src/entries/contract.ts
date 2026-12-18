@@ -62,6 +62,7 @@ export {
     currentProvider,
     hasModelKey,
     inferProvider,
+    isModelEnvName,
     isModelProvider,
     missingProviderSecretMessage,
     MODEL_PROVIDERS,

@@ -30,6 +30,12 @@ const dashboardBlock = between('\n    dashboard:', '\n    driver:');
 const driverBlock = between('\n    driver:', '\n    postgres:');
 
 describe('the compose driver service', () => {
+    it('hands the driver no model credential', () => {
+        expect(driverBlock).not.toContain('ANTHROPIC_API_KEY');
+        expect(driverBlock).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
+        expect(driverBlock).not.toContain('OPENAI_API_KEY');
+    });
+
     it('runs the working tree, not a baked dist', () => {
         expect(driverBlock).toContain('dockerfile: docker/driver.Dockerfile');
         // NOT the default (last) stage — the same comment the dashboard's build carries.
@@ -235,9 +241,10 @@ describe('the compose gateway service', () => {
         ]) {
             expect(gateway[name], name).toBe('$' + `{${name}:-}`);
         }
-        // A Claude Code agent claim carries no model credential name; the driver keeps the names only
-        // for the reviewer and OpenCode until their own switch-overs.
-        expect(service('driver').environment?.ANTHROPIC_API_KEY).toBe('$' + '{ANTHROPIC_API_KEY:-}');
+        const driver = service('driver').environment ?? {};
+        for (const name of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY']) {
+            expect(driver[name], name).toBeUndefined();
+        }
     });
 });
 

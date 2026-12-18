@@ -95,7 +95,6 @@ ps_point() { # ps_point <claude|opencode> <member token> <port> -> that member's
     if [ "$1" = opencode ]; then
         AUTH_HEADER="Bearer $2" lane_store_executors personal "http://host.docker.internal:$3/v1" opencode "$(lane_opencode_config "http://host.docker.internal:$3/v1")" >/dev/null
     else
-        AUTH_HEADER="Bearer $ps_admin" api PUT /api/env/org "{\"vars\":[{\"name\":\"ANTHROPIC_API_KEY\",\"value\":\"fake-key\",\"isSecret\":true},{\"name\":\"ANTHROPIC_BASE_URL\",\"value\":\"http://host.docker.internal:$3\",\"isSecret\":false}]}" >/dev/null
         AUTH_HEADER="Bearer $2" lane_store_executors personal "http://host.docker.internal:$3" opencode >/dev/null
     fi
 }

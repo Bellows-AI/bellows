@@ -7,7 +7,7 @@
 
 import type { DriverConfig } from './config.js';
 import type { BoardJob } from './board/board.js';
-import { CLAUDE_CODE, OPENCODE } from './executors.js';
+import { OPENCODE } from './executors.js';
 import { gitIdentityEnv } from './git-identity.js';
 import { opencodeConfigContent } from './master-prompt.js';
 import { WORKSPACE_PATH, baseBranchOf, checkoutDir } from './publish/publish.js';
@@ -381,29 +381,9 @@ export function claimEnv(job: BoardJob): Record<string, string> {
 const CLAUDE_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENROUTER_API_KEY'];
 const OPENCODE_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'OPENAI_COMPATIBLE_API_KEY'];
 const CLAUDE_ONLY_ENV = [...CLAUDE_KEYS.filter((name) => !OPENCODE_KEYS.includes(name)), 'CLAUDE_CODE_CONFIG_CONTENT'];
-/** A copy of core's `CLAUDE_GATEWAY_NAMES`, pinned by `core/test/tool-broker-credentials.test.ts`: the names a gateway route replaces for a Claude Code agent run. */
-export const CLAUDE_GATEWAY_NAMES: readonly string[] = [
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_AUTH_TOKEN',
-    'ANTHROPIC_BASE_URL',
-    'CLAUDE_CODE_OAUTH_TOKEN',
-    'OPENROUTER_API_KEY',
-    'OPENROUTER_BASE_URL',
-    'CLAUDE_CODE_USE_BEDROCK',
-    'CLAUDE_CODE_USE_VERTEX',
-    'CLAUDE_CODE_USE_FOUNDRY',
-    'ANTHROPIC_BEDROCK_BASE_URL',
-    'ANTHROPIC_VERTEX_BASE_URL',
-];
 const OPENCODE_ONLY_ENV = [...OPENCODE_KEYS.filter((name) => !CLAUDE_KEYS.includes(name)), 'OPENCODE_CONFIG_CONTENT'];
 export const foreignCredentialNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] =>
     job.executorType === OPENCODE ? CLAUDE_ONLY_ENV : OPENCODE_ONLY_ENV;
-
-/** The model names a gateway route replaces for this executor: no container the driver starts receives one. */
-const gatewayRoutedNames = (job: Pick<BoardJob, 'executorType'>): readonly string[] => {
-    if (job.executorType === OPENCODE) return OPENCODE_KEYS;
-    return job.executorType === CLAUDE_CODE ? CLAUDE_GATEWAY_NAMES : [];
-};
 
 /**
  * The driver's own credential names (`RUNNER_ENV`) this job's executor can use in a container it starts: what docker
@@ -412,8 +392,7 @@ const gatewayRoutedNames = (job: Pick<BoardJob, 'executorType'>): readonly strin
  */
 export const passEnvFor = (config: Pick<DriverConfig, 'passEnv'>, job: Pick<BoardJob, 'executorType'>): string[] => {
     const foreign = foreignCredentialNames(job);
-    const routed = gatewayRoutedNames(job);
-    return config.passEnv.filter((name) => !foreign.includes(name) && !routed.includes(name));
+    return config.passEnv.filter((name) => !foreign.includes(name));
 };
 
 /**
