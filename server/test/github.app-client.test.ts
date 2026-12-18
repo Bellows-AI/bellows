@@ -109,6 +109,28 @@ describe('listRepositories', () => {
         expect(requests.every((p) => p.startsWith('/installation/repositories'))).toBe(true);
     });
 
+    it('reads a page without a repositories array, or without a count on a non-empty page, as malformed', async () => {
+        const read = (body: unknown) =>
+            createGitHubAppClient(
+                github,
+                tokens,
+                fetchScript([{ path: '/x', status: 200, body }], [])
+            ).listRepositories();
+
+        await expect(read({})).rejects.toMatchObject({ kind: 'binding' });
+        await expect(read({ repositories: null, total_count: 50 })).rejects.toMatchObject({ kind: 'binding' });
+        await expect(read({ repositories: [repo('acme', 'web')] })).rejects.toMatchObject({ kind: 'binding' });
+    });
+
+    it('ends the walk on a confirmed empty page', async () => {
+        const client = createGitHubAppClient(
+            github,
+            tokens,
+            fetchScript([{ path: '/x', status: 200, body: { repositories: [] } }], [])
+        );
+        expect((await client.listRepositories()).repos).toEqual([]);
+    });
+
     it('answers a null account when the installation spans several owners', async () => {
         // "The account this is installed on" is then not a single answer, and a first-repo guess
         // would be a wrong one.

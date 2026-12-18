@@ -1,4 +1,10 @@
-import { MERGE_ERR_NOT_SENT, MERGE_ERR_UNCERTAIN, READ_TRANSPORT, type PrFacts } from '@factory-ai/core/batch';
+import {
+    MERGE_ERR_NOT_SENT,
+    MERGE_ERR_UNCERTAIN,
+    READ_BINDING,
+    READ_TRANSPORT,
+    type PrFacts,
+} from '@factory-ai/core/batch';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
 import type { GitHubConfig, Repo } from '../config.js';
 import type { InstallationTokenProvider } from './app-token.js';
@@ -104,6 +110,30 @@ const RULES_TTL_MS = 300_000;
 /** How much of a failed response's body is worth quoting back in the thrown error. */
 const ERROR_DETAIL_LIMIT = 200;
 
+interface RepoPage {
+    total_count?: number;
+    repository_selection?: string;
+    repositories?: RepoPayload[];
+}
+
+type ConfirmedRepoPage = RepoPage & { repositories: RepoPayload[] };
+
+/**
+ * One installation page, confirmed: `repositories` must be an array, and a page that lists repositories
+ * must say how many there are. Anything else is a malformed read (so RepoSource keeps the last confirmed
+ * listing), never an end of the list.
+ */
+function confirmRepoPage(raw: unknown): ConfirmedRepoPage {
+    const body = raw as RepoPage | null;
+    if (!Array.isArray(body?.repositories)) {
+        throw new GitHubReadError('installation repositories answer has no repositories list', READ_BINDING);
+    }
+    if (body.repositories.length > 0 && typeof body.total_count !== 'number') {
+        throw new GitHubReadError('installation repositories answer has no total_count', READ_BINDING);
+    }
+    return body as ConfirmedRepoPage;
+}
+
 interface RepoPayload {
     name?: string;
     private?: boolean;
@@ -174,14 +204,8 @@ export function createGitHubAppClient(
         });
     };
 
-    interface RepoPage {
-        total_count?: number;
-        repository_selection?: string;
-        repositories?: RepoPayload[];
-    }
-
-    const fetchRepoPage = (page: number): Promise<RepoPage> =>
-        call(`/installation/repositories?per_page=${PAGE_SIZE}&page=${page}`) as Promise<RepoPage>;
+    const fetchRepoPage = async (page: number): Promise<ConfirmedRepoPage> =>
+        confirmRepoPage(await call(`/installation/repositories?per_page=${PAGE_SIZE}&page=${page}`));
 
     /**
      * Both conditions, not just the count: an empty page ends the walk even if total_count
@@ -199,7 +223,7 @@ export function createGitHubAppClient(
         for (let page = 1; ; page += 1) {
             const body = await fetchRepoPage(page);
             selection ??= body.repository_selection;
-            const batch = body.repositories ?? [];
+            const batch = body.repositories;
             for (const repo of batch) {
                 const parsed = toInstallationRepo(repo);
                 if (parsed) repos.push(parsed);
