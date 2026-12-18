@@ -44,7 +44,8 @@ export const listRepos = defineTool({
         // The board answers one page at a time; the tool pages the whole list itself, so it reads every board page.
         type Row = { repo: string; private: boolean; defaultBranch: string | null; pushedAt: string | null };
         const rows = new Map<string, Row>();
-        let meta: { fetchedAt: string | null; error: string | null } | null = null;
+        let fetchedAt: string | null = null;
+        let error: string | null = null;
         const seen = new Set<string>();
         let url = '/api/repos';
         for (;;) {
@@ -54,7 +55,8 @@ export const listRepos = defineTool({
                 const repo = `${r.owner}/${r.name}`;
                 rows.set(repo, { repo, private: r.private, defaultBranch: r.defaultBranch, pushedAt: r.pushedAt });
             }
-            meta = meta === null ? judged.data.meta : { ...meta, error: meta.error ?? judged.data.meta.error };
+            if (seen.size === 0) fetchedAt = judged.data.meta.fetchedAt;
+            error ??= judged.data.meta.error;
             const next = judged.data.cursor;
             if (next === null) break;
             if (seen.has(next)) {
@@ -64,7 +66,6 @@ export const listRepos = defineTool({
             url = `/api/repos?cursor=${encodeURIComponent(next)}`;
         }
         const { page, cursor } = pageOf([...rows.values()], (row) => row.repo, args);
-        const { error, fetchedAt } = meta;
         const stale = error !== null;
         return {
             outcome: 'ok',
