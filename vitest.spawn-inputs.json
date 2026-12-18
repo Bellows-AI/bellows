@@ -249,7 +249,8 @@
         "driver/src/",
         "driver/test/fixtures/repo-files.ts",
         "driver/test/tool-broker.test.ts",
-        "scripts/"
+        "scripts/",
+        "site/self-host/security.mdx"
     ],
     "driver/test/helper-receipts.test.ts": [
         ".claude/skills/",

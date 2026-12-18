@@ -31,8 +31,6 @@ import {
     REVIEWER_HOME,
     REVIEWER_TREE_DIR,
     REVIEWER_TREE_PATH,
-    CREDENTIAL_CACHE_DIR,
-    CREDENTIAL_CACHE_SIZE,
     opencodeDbPath,
     passEnvFor,
     runnerClaimEnv,
@@ -582,9 +580,6 @@ function exporterContainer(config: DriverConfig, job: BoardJob): RunnerPodContai
  * task worktree, the same tree the docker runner's WORKDIR names (`runWorkingDir`),
  * because the close-time readout scopes the session scrape by this exact string.
  */
-/** The agent's GitHub token cache volume (`CREDENTIAL_CACHE_DIR`). */
-const CREDENTIAL_CACHE_VOLUME = 'credential-cache';
-
 function agentPart(
     config: DriverConfig,
     job: BoardJob,
@@ -609,12 +604,7 @@ function agentPart(
     env.push(...agentMailboxEnv().map(([name, value]) => ({ name, value })));
     if (docker) env.push(...dockerClientEnv().map(([name, value]) => ({ name, value })));
     return {
-        // The GitHub helper's token cache, in memory and the agent's own (docs/connections.md):
-        // mounted in this container alone, never on the task volume, gone with the pod.
-        volumes: [
-            ...volumes,
-            { name: CREDENTIAL_CACHE_VOLUME, emptyDir: { medium: 'Memory', sizeLimit: CREDENTIAL_CACHE_SIZE.k8s } },
-        ],
+        volumes,
         container: {
             // A constant: a container name is a DNS LABEL (63 bytes), which rules out
             // containerName(job) (85) the same way it rules the Job's own name out of the raw form.
@@ -639,7 +629,6 @@ function agentPart(
                 ...mounts,
                 mailboxMount(MAILBOXES.in, 'ro'),
                 mailboxMount(MAILBOXES.out, 'rw'),
-                { name: CREDENTIAL_CACHE_VOLUME, mountPath: CREDENTIAL_CACHE_DIR },
                 ...(docker ? dockerClientMounts() : []),
             ],
         },

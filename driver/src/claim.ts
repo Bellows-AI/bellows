@@ -158,15 +158,6 @@ export function workspacePath(job: Pick<BoardJob, 'id' | 'workspacePath'>): stri
     return path;
 }
 
-/**
- * The agent container's memory-backed credential cache (docs/connections.md): no image writes it any more,
- * and both executors still mount it in the agent container alone — docker a `--tmpfs`, kubernetes an
- * `emptyDir: {medium: Memory}` — so a cached credential never reaches a disk or the task volume.
- */
-export const CREDENTIAL_CACHE_DIR = '/run/factory-credentials';
-/** The cache's ceiling, one small JSON file: the kubernetes quantity and the docker tmpfs size. */
-export const CREDENTIAL_CACHE_SIZE = { k8s: '1Mi', docker: '1m' } as const;
-
 /** The env names the loop mints for a launched attempt's run-control channel. */
 export const CONTROL_URL_ENV = 'BELLOWS_CONTROL_URL';
 export const CONTROL_TOKEN_ENV = 'BELLOWS_CONTROL_TOKEN';

@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
-import { envFileBody, CREDENTIAL_CACHE_DIR, runnerClaimEnv, TOOL_UID } from '../src/claim.js';
+import { envFileBody, runnerClaimEnv } from '../src/claim.js';
+import * as claim from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import { dockerArgs } from '../src/docker/docker.js';
 import { runnerJobSpec } from '../src/k8s/k8s-podspec.js';
-import { AGENT_CONTAINER } from '../src/supervisor-contract.js';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
 const JOB = '11111111-1111-4111-8111-111111111111';
@@ -67,7 +67,7 @@ describe('the gh wrapper in both images', () => {
     });
 });
 
-describe('the token cache and the runner env, on both executors', () => {
+describe('the runner env, on both executors', () => {
     const USER = '44444444-4444-4444-8444-444444444444';
     const MEMBER_TOKEN = 'ghp_member_value_never_forwarded';
     const runnerJob = {
@@ -100,28 +100,32 @@ describe('the token cache and the runner env, on both executors', () => {
     } as BoardJob;
     const SESSION = { id: '33333333-3333-4333-8333-333333333333', resume: false };
 
-    it('docker mounts a 0700 memory tmpfs over the cache in the agent container', () => {
+    it('docker carries no GitHub token and mounts no credential cache in the agent container', () => {
         const args = dockerArgs(loadDriverConfig({}), runnerJob, SESSION, { envFile: '/tmp/agent.env' });
-        const at = args.indexOf('--tmpfs');
-        // The tool uid's: git and gh run as it.
-        expect(args[at + 1]).toBe(`${CREDENTIAL_CACHE_DIR}:rw,noexec,nosuid,size=1m,mode=0700,uid=${TOOL_UID}`);
+        expect(args).not.toContain('--tmpfs');
+        expect(args.join(' ')).not.toContain('/run/factory-credentials');
         expect(args.join(' ')).not.toContain(MEMBER_TOKEN);
         expect(envFileBody(runnerJob, loadDriverConfig({}))).not.toMatch(/^(GITHUB_TOKEN|GH_TOKEN)=/m);
     });
 
-    it('kubernetes mounts a Memory emptyDir over the cache in the agent container alone', () => {
+    it('kubernetes carries no GitHub token and no credential cache volume or mount', () => {
         const spec = runnerJobSpec(loadDriverConfig({ EXECUTOR: 'kubernetes' }), runnerJob, SESSION).spec.template.spec;
-        expect(spec.volumes).toContainEqual({
-            name: 'credential-cache',
-            emptyDir: { medium: 'Memory', sizeLimit: '1Mi' },
-        });
-        const mounting = spec.containers
-            .filter((c) => c.volumeMounts.some((m) => m.mountPath === CREDENTIAL_CACHE_DIR))
-            .map((c) => c.name);
-        expect(mounting).toEqual([AGENT_CONTAINER]);
-        // No GitHub value rides the pod spec or the Secret's claim half.
+        expect(spec.volumes.map((volume) => volume.name)).not.toContain('credential-cache');
+        expect(JSON.stringify(spec)).not.toContain('/run/factory-credentials');
         expect(JSON.stringify(spec)).not.toContain(MEMBER_TOKEN);
         expect(runnerClaimEnv(runnerJob)).toEqual({ MEMBER_VAR: 'member' });
+    });
+
+    it('the driver exports no credential cache constant', () => {
+        expect(Object.keys(claim)).not.toContain('CREDENTIAL_CACHE_DIR');
+        expect(Object.keys(claim)).not.toContain('CREDENTIAL_CACHE_SIZE');
+    });
+
+    it('the docs name no credential cache', () => {
+        const docs = readFileSync(join(ROOT, 'docs/connections.md'), 'utf8');
+        expect(docs).not.toContain('CREDENTIAL_CACHE_DIR');
+        expect(docs).not.toContain('/run/factory-credentials');
+        expect(readFileSync(join(ROOT, 'site/self-host/security.mdx'), 'utf8')).not.toContain('token cache');
     });
 });
 
