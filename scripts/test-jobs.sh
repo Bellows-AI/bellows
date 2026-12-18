@@ -877,7 +877,8 @@ dk_count() { # dk_count <name> <path> <want> -> a check on one barrier counter, 
 
 lane_group_up() { # lane_group_up <name> <image> <control-url> [<gateway-url>] -> the group; a gateway URL adds the stand-in pair
     local name="$RUN_ID-$1" image="$2" url="$3" box pair=()
-    [ -n "${4:-}" ] && pair=(-e "SUPERVISOR_GATEWAY_URL=$4" -e SUPERVISOR_GATEWAY_TOKEN=lane-gateway-token)
+    # The agent token is what makes the supervisor serve the agent relay socket the entrypoint's gateway query dials.
+    [ -n "${4:-}" ] && pair=(-e "SUPERVISOR_GATEWAY_URL=$4" -e SUPERVISOR_GATEWAY_TOKEN=lane-gateway-token -e SUPERVISOR_AGENT_TOKEN=lane-agent-token)
     printf '%s\n' "$name" >"$work/$lane_worker_name.group"
     for box in in out export supervisor; do
         docker volume create "lane-$name-$box" >/dev/null
@@ -889,6 +890,13 @@ lane_group_up() { # lane_group_up <name> <image> <control-url> [<gateway-url>] -
         -e "SUPERVISOR_CONTROL_URL=$url" -e SUPERVISOR_CONTROL_TOKEN=lane \
         -e SUPERVISOR_CONTROL_MS=200 -e SUPERVISOR_TICK_MS=100 ${pair[@]+"${pair[@]}"} \
         --entrypoint node "$image" /supervisor.cjs >/dev/null
+    # The relay socket appears once the supervisor has started; the agent's entrypoint checks for it once, so wait here.
+    if [ -n "${4:-}" ]; then
+        for _ in $(seq 1 50); do
+            docker exec "lane-sup-$name" test -S /factory/out/agent/control.sock 2>/dev/null && break
+            sleep 0.2
+        done
+    fi
 }
 
 # opencode refuses a model id the live models.dev catalog marks deprecated, so the lane declares its

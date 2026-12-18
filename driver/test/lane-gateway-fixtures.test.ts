@@ -15,6 +15,12 @@ describe('the claude credential canary', () => {
         expect(canary).toMatch(/lane_group_up "\$name" "\$image" "\$host" (\$gateway|"\$gateway)/);
     });
 
+    it('gives that supervisor an agent token and waits for the agent relay socket before the agent starts', () => {
+        const up = lane.slice(lane.indexOf('lane_group_up() {'), lane.indexOf('lane_opencode_config() {'));
+        expect(up).toContain('SUPERVISOR_AGENT_TOKEN=lane-agent-token');
+        expect(up).toContain('test -S /factory/out/agent/control.sock');
+    });
+
     it('still runs with a job id, the gateway-wired settings it probes', () => {
         expect(canary).toContain('RUNNER_JOB_ID=');
     });
