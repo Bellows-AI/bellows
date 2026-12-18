@@ -58,7 +58,9 @@ you leave unset is inherited from the runner's default configuration.
 
 ### Where the key lives
 
-A provider holds the key, and an executor runs on a provider, so the key never sits in the executor itself. A key-shaped setting you add to the configuration JSON under **Advanced** is moved into the secret store: the configuration then shows `stored-credential:` followed by a reference. Leave that text as it is to keep the key, or replace it with a new one. The task's agent receives the real value when it starts.
+A provider holds the key, and an executor runs on a provider, so the key never sits in the executor itself. A key-shaped setting you add to the configuration JSON under **Advanced** is moved into the secret store: the configuration then shows `stored-credential:` followed by a reference. Leave that text as it is to keep the key, or replace it with a new one. A Claude Code agent receives the real value when it starts.
+
+An OpenCode agent never holds a provider key. A key from a provider, a `{provider:NAME}` reference or a key stored in the executor stays in Bellows, and the platform's gateway adds it to each model call, so printing the environment or the configuration inside a task shows only a placeholder. A key you reference with `{env:NAME}` is an environment variable and stays readable.
 
 You can name a secret instead of pasting a value, in any text setting of the configuration (a Claude
 Code `env` value, an OpenCode provider's `apiKey`): write exactly `{env:NAME}`, where `NAME` is a

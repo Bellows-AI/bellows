@@ -413,6 +413,7 @@ begin_phase takeover-publish
 n="$RELEASE-t5"
 commit_plan takeover-publish "$(tk_plan "echo x >>$TK_D$n.gate.count")" || bad 'the publish plan is committed' 'the plan pod did not commit'
 t5_pushes="$(tk_origin_count "$TK_REPO/lane-pushes.log")"
+t5_minted_before="$(tk_origin sh -c 'grep -c "^POST /factory-smoke/demo.git/git-receive-pack minted$" /origins/.lane-origin.log || true' 2>/dev/null)"
 t5_prs=0 # the stub gh's PR list is the task's own, born with its volume
 t5="$(queue_job "factory-stub-commit factory-stub-wait-$TK_D$n.agent")"
 tk_use "$t5"
@@ -450,6 +451,12 @@ else
     # The origin's post-receive hook logs ref updates: a no-op push of the same commit fires none, so this
     # counts updates; the PR count is the check against a duplicate publication.
     tk_check 't5: the branch ref is updated once' "$t5_pushed" 1
+    t5_minted_now="$(tk_origin sh -c 'grep -c "^POST /factory-smoke/demo.git/git-receive-pack minted$" /origins/.lane-origin.log || true' 2>/dev/null)"
+    case "$t5_minted_before$t5_minted_now" in *[!0-9]* | '') t5_minted='?' ;; *) t5_minted=$((t5_minted_now - t5_minted_before)) ;; esac
+    case "$t5_minted" in
+    '' | *[!0-9]* | 0) bad 't5: the publish push reached the origin through the gateway' "minted receive-pack lines: '${t5_minted:-?}'" ;;
+    *) ok 't5: the publish push reached the origin through the gateway' ;;
+    esac
     tk_check 't5: one PR is opened' "$t5_opened" 1
     tk_check 't5: the gate ran once' "$(tk_final tk_count "$TK_D$n.gate.count")" 1
     tk_check 't5: the agent ran once' "$(tk_final tk_ready "$TK_D$n.agent.ready-")" 1
