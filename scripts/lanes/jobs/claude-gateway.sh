@@ -53,7 +53,7 @@ else
     expect_contains 'claude: a task reaches the scripted model through the gateway with the stored key only' \
         "$(await_settled "$cg_id" 300)" succeeded
     cg_seen="$(cg_requests)"
-    expect_field 'claude: the upstream saw the stored key and no gateway token' "$cg_seen" authSeen '["fake-key"]'
+    expect_json_field 'claude: the upstream saw the stored key and no gateway token' "$cg_seen" authSeen '["fake-key"]'
     if node -e 'process.exit(JSON.parse(process.argv[1]).agentRequests >= 1 ? 0 : 1)' "$cg_seen" 2>/dev/null; then
         ok 'claude: the scripted model answered at least one agent request'
     else
