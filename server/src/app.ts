@@ -91,7 +91,7 @@ export interface AppDeps {
     driverCredentials?: DriverCredentialStore | undefined;
     /**
      * The runner credential routes' per-call check (`createAttemptOfLease`); the
-     * managed-connection broker exists when it is present and `integrations` is present too.
+     * connection list exists when it is present and `connectionListing` is present too.
      */
     attemptOfLease?: AttemptOfLease | undefined;
     /** The revoke route's pair-only match (`createPairMatches`, no liveness); the route exists when it does. */
@@ -100,9 +100,9 @@ export interface AppDeps {
     operationReceipts?: OperationReceipts | undefined;
     /** The running agent's own title write; with `attemptOfLease` the route exists. */
     agentTitle?: AgentTitle | undefined;
-    /** The runner helper's connection list (`GET .../credentials/connections`); with `integrations` the route exists. */
+    /** The runner helper's connection list (`GET .../credentials/connections`); with `attemptOfLease` and this the route exists. */
     connectionListing?: ConnectionListing | undefined;
-    /** The outbound OAuth runtime whose per-org resolver the broker spends through. */
+    /** The outbound OAuth runtime: the person-facing connect routes run its flows. The gateway builds its own resolver (docs/gateway-connections.md). */
     integrations?:
         | (Pick<IntegrationRuntime, 'resolverOf'> &
               Partial<Pick<IntegrationRuntime, 'destroyRevokedSecret' | 'flowOf'>> & {
