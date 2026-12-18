@@ -85,9 +85,9 @@ const values = {
     driver: {
         credential: { value: required.DRIVER_CREDENTIAL },
     },
-    // The model credential the real runner images need, into the chart's runner Secret. Optional:
-    // a board env var can carry it instead, and an unset one stays the chart's empty value.
-    runner: {
+    // The platform model credential the gateway holds (a runner holds none). Optional: a board env var can carry it
+    // instead, and an unset one stays the chart's empty value.
+    gateway: {
         credentials: {
             CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN?.trim() ?? '',
             ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY?.trim() ?? '',

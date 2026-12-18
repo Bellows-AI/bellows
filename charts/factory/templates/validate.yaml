@@ -394,3 +394,14 @@ it is never prefixed, always a full reference. */}}
 {{- end }}
 {{- end }}
 {{- end }}
+{{- $modelNames := list "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN" "CLAUDE_CODE_OAUTH_TOKEN" "OPENAI_API_KEY" "OPENROUTER_API_KEY" "OPENAI_COMPATIBLE_API_KEY" }}
+{{- range $name := splitList "," (toString .Values.runner.env) }}
+{{- if has (trim $name) $modelNames }}
+{{- fail (printf "runner.env names %s: a model credential is the gateway's, never a runner's (set gateway.credentials)" (trim $name)) }}
+{{- end }}
+{{- end }}
+{{- range $name := keys .Values.runner.credentials }}
+{{- if has $name $modelNames }}
+{{- fail (printf "runner.credentials holds %s: a model credential is the gateway's, never a runner's (set gateway.credentials)" $name) }}
+{{- end }}
+{{- end }}
