@@ -446,6 +446,14 @@
         min-width: 12ch;
     }
 
+    .repo-list-end {
+        color: var(--ink-muted);
+        font-size: var(--text-sm);
+        min-height: 1px;
+        padding: var(--space-2) 0;
+        text-align: center;
+    }
+
     /* Identity and branch each sit beside their glyph; a long name wraps instead of widening the row. */
     .repo-name,
     .repo-branch {
@@ -826,6 +834,34 @@
         max-height: 240px;
         overflow: auto;
         padding: var(--space-2) var(--space-3);
+    }
+
+    .agent-repo-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        list-style: none;
+        margin: 0 0 var(--space-2);
+        padding: 0;
+    }
+
+    /* The chip's remove button: the × alone, named by its aria-label, on a 24px target. */
+    .agent-repo-remove {
+        align-items: center;
+        border-radius: 50%;
+        display: inline-flex;
+        height: 24px;
+        justify-content: center;
+        margin-right: -8px;
+        width: 24px;
+    }
+
+    /* `.inbox-chip button` (primitives.css, same layer) sets min-height: 0; this selector outranks it. */
+    @media (max-width: 900px) {
+        .inbox-chip .agent-repo-remove {
+            min-height: var(--touch);
+            min-width: var(--touch);
+        }
     }
 
     .agent-preview {

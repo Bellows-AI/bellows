@@ -180,6 +180,11 @@ describe('deriveReadiness — repositories come from the tracked list', () => {
         expect(items.get('repositories')?.action).toEqual({ label: 'Review repositories', to: '/settings/repos' });
     });
 
+    it('counts every tracked repository, not the first page', () => {
+        const items = byId(...deriveReadiness(input({ repos: { data: { ...reposData(['web']), total: 250 } } })));
+        expect(items.get('repositories')?.status).toBe('250 repositories tracked');
+    });
+
     it('agrees the count for one repository', () => {
         const items = byId(...deriveReadiness(input({ repos: { data: reposData(['web']) } })));
         expect(items.get('repositories')?.status).toBe('1 repository tracked');

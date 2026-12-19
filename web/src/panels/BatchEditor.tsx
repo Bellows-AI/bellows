@@ -13,7 +13,9 @@ import {
     type BatchTask,
 } from '@factory-ai/core/batch';
 import { EXECUTOR_SCOPES, USER_SCOPE, type ExecutorScope } from '@factory-ai/core/contract';
-import { Children, isValidElement, useId, type ReactNode } from 'react';
+import { Children, isValidElement, useId, useState, type ReactNode } from 'react';
+import { StateNote } from '../components/StateNote.js';
+import { useRepoSearch } from '../api/useRepoSearch.js';
 import {
     addStage,
     addTask,
@@ -42,7 +44,6 @@ interface EditorProps {
     plan: BatchPlan;
     onChange: (plan: BatchPlan) => void;
     issues: BatchPlanIssue[];
-    repos: readonly string[];
     disabled: boolean;
 }
 
@@ -290,8 +291,10 @@ function StageEditor({ plan, stage, stageIndex, ...rest }: EditorProps & { stage
 }
 
 export function BatchEditor(props: EditorProps) {
-    const { plan, onChange, issues, repos, disabled } = props;
+    const { plan, onChange, issues, disabled } = props;
     const reposId = useId();
+    const [repoQuery, setRepoQuery] = useState('');
+    const found = useRepoSearch(repoQuery, true);
     return (
         <div className="batch-editor">
             <section className="panel" aria-labelledby="batch-settings-title">
@@ -370,10 +373,19 @@ export function BatchEditor(props: EditorProps) {
                     </Field>
                 </div>
                 <datalist id={reposId}>
-                    {repos.map((repo) => (
-                        <option key={repo} value={repo} />
-                    ))}
+                    {found.repos.map((repo) => {
+                        const name = `${repo.owner}/${repo.name}`;
+                        return <option key={name} value={name} />;
+                    })}
                 </datalist>
+                {found.status === 'error' ? (
+                    <StateNote state="error">
+                        Repositories could not be searched: {found.error}{' '}
+                        <button type="button" onClick={found.retry}>
+                            Retry
+                        </button>
+                    </StateNote>
+                ) : null}
                 {plan.targets.map((target, index) => (
                     <div key={target.key} className="batch-form">
                         <Field label={`Repository (${target.key})`}>
@@ -383,14 +395,16 @@ export function BatchEditor(props: EditorProps) {
                                 value={target.repo}
                                 placeholder="owner/name"
                                 disabled={disabled}
-                                onChange={(e) =>
+                                onFocus={(e) => setRepoQuery(e.target.value)}
+                                onChange={(e) => {
+                                    setRepoQuery(e.target.value);
                                     onChange({
                                         ...plan,
                                         targets: plan.targets.map((t, i) =>
                                             i === index ? { ...t, repo: e.target.value } : t
                                         ),
-                                    })
-                                }
+                                    });
+                                }}
                                 {...invalid(issues, `targets[${index}].repo`)}
                             />
                             <Problem issues={issues} path={`targets[${index}].repo`} />

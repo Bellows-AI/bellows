@@ -36,12 +36,11 @@ function reposRow(read: UseRepos): RowState {
         if (read.data === null && read.error === null) return CHECKING;
         return { detail: "Couldn't load repositories", lamp: 'idle', retry: read.refresh };
     }
-    const { repos, installation } = read.data;
+    const { installation } = read.data;
+    const total = tracked.total;
     const scope =
-        installation?.repositorySelection === 'all'
-            ? `all ${repos.length}, including future ones`
-            : `${repos.length} selected`;
-    return { detail: joined([installation?.account, scope]), lamp: repos.length > 0 ? 'ok' : 'wait' };
+        installation?.repositorySelection === 'all' ? `all ${total}, including future ones` : `${total} selected`;
+    return { detail: joined([installation?.account, scope]), lamp: total > 0 ? 'ok' : 'wait' };
 }
 
 const UNREAD = { detail: 'Could not check the provider.', lamp: 'idle' } as const;

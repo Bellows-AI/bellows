@@ -2,7 +2,6 @@ import { validateBatchPlan, type BatchPlan, type BatchPlanIssue } from '@factory
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { batchActions, newIdempotencyKey } from '../api/useBatches.js';
-import { useRepos } from '../api/useRepos.js';
 import { blankPlan, type BatchRecord } from '../batch-model.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { BatchEditor } from './BatchEditor.js';
@@ -49,7 +48,6 @@ async function persistDraft(plan: BatchPlan, record: BatchRecord | null): Promis
 
 export function BatchDraft({ record, onChanged }: { record: BatchRecord | null; onChanged: () => void }) {
     const navigate = useNavigate();
-    const repos = useRepos(true).data?.repos.map((repo) => `${repo.owner}/${repo.name}`) ?? [];
     const [plan, setPlan] = useState<BatchPlan>(() => record?.plan ?? blankPlan(''));
     const [issues, setIssues] = useState<BatchPlanIssue[]>([]);
     const [message, setMessage] = useState('');
@@ -140,7 +138,7 @@ export function BatchDraft({ record, onChanged }: { record: BatchRecord | null; 
                 </p>
             ) : null}
             {record && dirty ? <p className="muted">Unsaved changes — save before checking or starting.</p> : null}
-            <BatchEditor plan={plan} onChange={setPlan} issues={issues} repos={repos} disabled={busy} />
+            <BatchEditor plan={plan} onChange={setPlan} issues={issues} disabled={busy} />
             {saved ? <BatchPlanReview plan={saved} /> : null}
         </>
     );

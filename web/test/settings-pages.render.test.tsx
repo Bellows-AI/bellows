@@ -387,40 +387,13 @@ describe('Settings repositories page', () => {
         expectNoPlaceholder(html);
     });
 
-    it('lists the tracked repositories with their branch and a Configure action, and nothing to select', () => {
-        const html = render('/settings/repos', { repos: answered(['web', 'api']) });
-        expect(html).toContain('acme/web');
-        expect(html).toContain('acme/api');
-        expect(html).toContain('>main<');
-        expect(html.match(/<button[^>]*>Configure<svg/g)?.length).toBe(2);
-        for (const gone of [
-            'type="checkbox"',
-            'Save selection',
-            'Selection limited to',
-            'Checkout status',
-            'Selection summary',
-            'ORG_WORKSPACE_ROOT',
-            'Not checked out',
-            'Enable ',
-        ]) {
-            expect(html, gone).not.toContain(gone);
-        }
-    });
-
-    it('names a failed read, rather than stating the list is empty', () => {
-        const html = render('/settings/repos', { repos: { loading: false, error: 'Request failed (503)' } });
-        expect(html).toContain('Request failed (503)');
-        expect(html).not.toContain('not installed on any repositories');
-        expect(html).toMatch(/<p class="state-note error" role="alert">Could not reach GitHub: Request failed \(503\)/);
-    });
-
     it('does not depend on the workspace poll: a failed one is not the repositories page\u2019s error', () => {
         const html = render('/settings/repos', {
             workspace: { loading: false, error: 'The workspace request failed' },
             repos: answered(['web']),
         });
         expect(html).not.toContain('The workspace request failed');
-        expect(html).toContain('acme/web');
+        expect(html).toContain('aria-label="Tracked repositories"');
     });
 
     it('keeps no role-conditional sentence — the editor is every member\u2019s to edit (issue 180)', () => {

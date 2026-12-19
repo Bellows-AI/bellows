@@ -5,6 +5,7 @@ import { StateNote } from './StateNote.js';
 import { commitDate } from '../format.js';
 import { NOT_AVAILABLE, repoKey } from './repository-setup.js';
 import { ScrollRegion } from './ScrollRegion.js';
+import { useEndReached } from './use-end-reached.js';
 
 /**
  * The presentational halves of the repository page: the notices over the list, the searchable
@@ -69,9 +70,7 @@ export function RepositoryListNotices({ cachedError, fetchedAt, listNotice }: Re
 }
 
 export interface RepositorySetupListProps {
-    /** The full, recency-ordered tracked list. */
-    repos: readonly InstallationRepo[];
-    /** The searched subset, already filtered and ordered by the page. */
+    /** The rows the server search has loaded so far, in its order. */
     shown: readonly InstallationRepo[];
     search: string;
     onSearch: (query: string) => void;
@@ -79,6 +78,10 @@ export interface RepositorySetupListProps {
     onConfigure: (key: string) => void;
     /** A successful response arrived: only then may "no match" be stated. */
     loaded: boolean;
+    /** The count line beside the search; null before the search answered. */
+    countText: string | null;
+    /** The next page: the end sentinel and its failure. */
+    more: { hasMore: boolean; loadingMore: boolean; error: string | null; onEnd: () => void; onRetry: () => void };
 }
 
 /** One repository's row: identity, branch and Configure. */
@@ -114,9 +117,9 @@ function RepositoryRow({
 }
 
 /** The list's empty postures: no match for the query, or an installation that reports nothing. */
-function RepositoryListEmpty({ loaded, repos, search }: { loaded: boolean; repos: number; search: string }) {
+function RepositoryListEmpty({ loaded, search }: { loaded: boolean; search: string }) {
     if (!loaded) return null;
-    if (repos) return <StateNote state="empty">No repositories match “{search}”</StateNote>;
+    if (search.trim() !== '') return <StateNote state="empty">No repositories match “{search}”</StateNote>;
     return (
         <StateNote state="empty">
             This GitHub App is not installed on any repositories yet. Ask an administrator to update the installation on
@@ -126,14 +129,16 @@ function RepositoryListEmpty({ loaded, repos, search }: { loaded: boolean; repos
 }
 
 export function RepositorySetupList({
-    repos,
     shown,
     search,
     onSearch,
     configured,
     onConfigure,
     loaded,
+    countText,
+    more,
 }: RepositorySetupListProps) {
+    const endRef = useEndReached(more.onEnd, more.hasMore && !more.loadingMore && more.error === null);
     return (
         <section aria-label="Tracked repositories">
             <div className="repo-search">
@@ -156,33 +161,52 @@ export function RepositorySetupList({
                         Clear search
                     </button>
                 ) : null}
+                {countText === null ? null : (
+                    <span className="muted" role="status">
+                        {countText}
+                    </span>
+                )}
             </div>
             {shown.length ? (
-                <ScrollRegion className="table-wrap" aria-label="Repositories">
-                    <table className="data data-compact repo-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">Repository</th>
-                                <th scope="col">Branch</th>
-                                <th scope="col">
-                                    <span className="visually-hidden">Configure</span>
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {shown.map((repo) => (
-                                <RepositoryRow
-                                    key={repoKey(repo)}
-                                    repo={repo}
-                                    configured={configured}
-                                    onConfigure={onConfigure}
-                                />
-                            ))}
-                        </tbody>
-                    </table>
-                </ScrollRegion>
+                <>
+                    <ScrollRegion className="table-wrap" aria-label="Repositories">
+                        <table className="data data-compact repo-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Repository</th>
+                                    <th scope="col">Branch</th>
+                                    <th scope="col">
+                                        <span className="visually-hidden">Configure</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {shown.map((repo) => (
+                                    <RepositoryRow
+                                        key={repoKey(repo)}
+                                        repo={repo}
+                                        configured={configured}
+                                        onConfigure={onConfigure}
+                                    />
+                                ))}
+                            </tbody>
+                        </table>
+                    </ScrollRegion>
+                    {more.error !== null ? (
+                        <p className="repo-list-end" role="alert">
+                            Couldn’t load more: {more.error}{' '}
+                            <button type="button" onClick={more.onRetry}>
+                                Retry
+                            </button>
+                        </p>
+                    ) : more.hasMore ? (
+                        <div ref={endRef} className="repo-list-end" role="status">
+                            {more.loadingMore ? 'Loading more…' : null}
+                        </div>
+                    ) : null}
+                </>
             ) : (
-                <RepositoryListEmpty loaded={loaded} repos={repos.length} search={search} />
+                <RepositoryListEmpty loaded={loaded} search={search} />
             )}
         </section>
     );
