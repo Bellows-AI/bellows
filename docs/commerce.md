@@ -31,7 +31,7 @@ The wire shapes are `server/src/commerce/commerce-client.ts` (outbound) and `ser
 - **No cloud organization is unlimited**: cloud refuses to boot without every `PLAN_DEFAULT_MAX_*`, and the chart to render without them or the admission caps. An unreachable service changes nothing (the last push stands); a failed plan read fails that org's claim or create, never admits. `scripts/test-k8s.sh`.
 
 - **An allowance is read, never guessed**: a failed usage or bytes read fails the create or upload (5xx), never admits it and never refuses it as over. Tokens are a primary-key range over `org_token_usage`, never an aggregate over `metric_point`; storage uploads take turns on a per-org lock, so concurrent uploads never pass the allowance. Running tasks are never stopped for tokens. `server/src/db/plan-allowances.ts`, `server/test-db/plan-allowances.test.ts`.
-- **A replay is exempt.** Its tokens never enter the `org_token_usage` rollup (attempt or bound session), its log chunks are neither counted nor refused for the storage allowance, it is not counted at the queued cap, and its claims are not enqueued for billing (`job_execution.is_replay`); the wall-time stop and the admission slots still apply. `server/src/db/plan-allowances.ts`, `server/test-db/replay-isolation.test.ts`.
+- **A replay is exempt.** Its tokens never enter the `org_token_usage` rollup (attempt or bound session), its log chunks are neither counted nor refused for the storage allowance, it is not counted at the queued cap, and its claims are not enqueued for billing (`job_execution.is_replay`); the wall-time stop and the admission slots still apply. `server/src/db/plan-allowances.ts`, `server/test-db/job-store.phase-checkpoints.test.ts`.
 
 ## Stated limits
 
