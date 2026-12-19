@@ -17,7 +17,7 @@ import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { createOpenAiRoute, openaiRoute } from '../src/gateway/routes/openai.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS, GATEWAY_TEST_TOKEN } from '../test/helpers-gateway.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -31,7 +31,13 @@ import { jobSlices } from './job-slices.js';
  */
 const enabled = Boolean(process.env.DATABASE_URL);
 const LEASE_SECONDS = 300;
-const COMPLETIONS = { method: 'POST', path: '/openai/chat/completions', query: '', headers: {} };
+const COMPLETIONS = {
+    method: 'POST',
+    path: '/openai/chat/completions',
+    query: '',
+    headers: {},
+    gatewayToken: GATEWAY_TEST_TOKEN,
+};
 const REVIEWER: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
