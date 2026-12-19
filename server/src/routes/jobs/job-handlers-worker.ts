@@ -149,10 +149,11 @@ export async function refusedAsUnknownBranch(
 }
 
 /**
- * The create's target: no repository (a repository-free task, which takes no baseBranch), or a tracked repository whose `baseBranch` is well-formed and not
- * confirmed absent. Resolves to the validated branch (null when none was asked for), or undefined once a
- * refusal — `400 BAD_BASE_BRANCH` for the shape, `422 UNKNOWN_BASE_BRANCH` for a confirmed-absent
- * branch — has landed on `reply`.
+ * The create's target: no repository (a repository-free task, which takes no baseBranch or workflow), or a
+ * tracked repository whose `baseBranch` is well-formed and not confirmed absent. Resolves to the validated
+ * branch (null when none was asked for), or undefined once a refusal — `400 BAD_BASE_BRANCH` for the shape or
+ * a baseBranch without a repo, `400 BAD_WORKFLOW` for a workflow without a repo, `422 UNKNOWN_BASE_BRANCH` for a
+ * confirmed-absent branch — has landed on `reply`.
  */
 async function checkedTarget(
     orgs: OrgRegistry,

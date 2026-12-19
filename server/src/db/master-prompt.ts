@@ -86,7 +86,7 @@ const OBJECTIVE_RULES = `${RULES_HEAD}
 ${EXEC_RULE}
 ${RULES_TAIL}`;
 
-/** A repository-free turn: nothing is checked out, gated or published, so the push/PR/exec permissions do not apply. */
+/** A repository-free turn: nothing is checked out, gated or published, so push/PR/exec permissions do not apply. */
 const REPOLESS_RULES = `${RULES_HEAD}
 - This task has no repository: you work in an empty scratch directory, no gates are declared, and Factory publishes nothing — no branch, commit or pull request leaves this run.
 - Do not clone, push to or open a pull request on any repository from this run.
@@ -116,7 +116,10 @@ export interface MasterPromptClaimInput {
     skills?: readonly string[];
     /** The claimed row's own command: a `/name` token in it names a skill (the composer's slash menu). */
     command: string;
-    /** The thread has no repository (the root row's repo is null): no checkout, gates or publication. Absent is a repository-backed claim. */
+    /**
+     * The thread has no repository (the root row's repo is null): no checkout, gates or publication.
+     * Absent is a repository-backed claim.
+     */
     repoless?: boolean;
 }
 
