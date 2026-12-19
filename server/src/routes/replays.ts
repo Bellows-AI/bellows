@@ -128,32 +128,27 @@ const REFUSED_MESSAGE = {
         'Only the root turn of a task that is not itself a replay, a review or a batch task can be replayed',
 } as const;
 
+type OverrideCheck = { ok: true; value: unknown } | { ok: false; message: string };
+/** The overridable fields in the order they are checked, each with the refusal code of its validator. */
+const OVERRIDE_FIELDS: [name: string, code: string, validate: (raw: unknown) => OverrideCheck][] = [
+    ['executor', ERROR_CODES.BAD_EXECUTOR, validateExecutorField],
+    ['model', ERROR_CODES.BAD_BODY, validateModelField],
+    ['prompt', ERROR_CODES.BAD_COMMAND, validateCommandField],
+    ['skills', ERROR_CODES.BAD_SKILLS, validateSkillsField],
+];
+
 /** The body's overrides, each validated like the create route's field; null once a refusal is on `reply`. */
 function overridesOf(reply: FastifyReply, fields: Record<string, unknown>): ReplayOverrides | null {
     const overrides: Record<string, unknown> = {};
-    const refuse = (code: string, message: string): null => {
-        void bad(reply, code, message);
-        return null;
-    };
-    if (fields.executor !== undefined && fields.executor !== null) {
-        const executor = validateExecutorField(fields.executor);
-        if (!executor.ok) return refuse(ERROR_CODES.BAD_EXECUTOR, executor.message);
-        if (executor.value !== null) overrides.executor = executor.value;
-    }
-    if (fields.model !== undefined && fields.model !== null) {
-        const model = validateModelField(fields.model);
-        if (!model.ok) return refuse(ERROR_CODES.BAD_BODY, model.message);
-        if (model.value !== null) overrides.model = model.value;
-    }
-    if (fields.prompt !== undefined && fields.prompt !== null) {
-        const prompt = validateCommandField(fields.prompt);
-        if (!prompt.ok) return refuse(ERROR_CODES.BAD_COMMAND, prompt.message);
-        overrides.prompt = prompt.value;
-    }
-    if (fields.skills !== undefined && fields.skills !== null) {
-        const skills = validateSkillsField(fields.skills);
-        if (!skills.ok) return refuse(ERROR_CODES.BAD_SKILLS, skills.message);
-        overrides.skills = skills.value;
+    for (const [name, code, validate] of OVERRIDE_FIELDS) {
+        const raw = fields[name];
+        if (raw === undefined || raw === null) continue;
+        const checked = validate(raw);
+        if (!checked.ok) {
+            void bad(reply, code, checked.message);
+            return null;
+        }
+        if (checked.value !== null) overrides[name] = checked.value;
     }
     return overrides as ReplayOverrides;
 }
@@ -295,7 +290,9 @@ async function handleListReplays(orgs: OrgRegistry, request: FastifyRequest, rep
 
 export function replayRoutes(orgs: OrgRegistry): FastifyPluginAsync {
     return async (app: FastifyInstance) => {
-        app.post('/api/replays', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateReplay(orgs, request, reply));
+        app.post('/api/replays', { bodyLimit: BODY_LIMIT }, (request, reply) =>
+            handleCreateReplay(orgs, request, reply)
+        );
         app.get('/api/replays', (request, reply) => handleListReplays(orgs, request, reply));
         app.get('/api/replays/:id', (request, reply) => handleShowReplay(orgs, request, reply));
     };

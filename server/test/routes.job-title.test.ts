@@ -166,7 +166,7 @@ describe('replay routes', () => {
         ...over,
     });
 
-    it('answers the replay beside its source with each run\'s own tokens', async () => {
+    it("answers the replay beside its source with each run's own tokens", async () => {
         const { ids, facts } = activityWorld();
         const jobs = new Map<string, Job>([
             [
@@ -308,7 +308,10 @@ describe('replay routes', () => {
         }
     });
 
-    type CreateAnswer = { result: 'created'; id: string; startRevision: string; startExact: boolean } | { result: 'missing' } | { result: 'refused'; code: string };
+    type CreateAnswer =
+        | { result: 'created'; id: string; startRevision: string; startExact: boolean }
+        | { result: 'missing' }
+        | { result: 'refused'; code: string };
     interface CreateCall {
         request: Record<string, unknown>;
         readers: { checkpointBase: unknown; prMergeBase: unknown };
@@ -356,7 +359,13 @@ describe('replay routes', () => {
     it('queues a replay with the overrides and answers approximate for an inexact start', async () => {
         const { calls, slice } = createSlice(async () => created(false));
         const b = await bootSigned(slice);
-        const response = await post(b, { source: SOURCE, model: 'm1', prompt: 'do x', skills: ['a'], executor: 'fast' });
+        const response = await post(b, {
+            source: SOURCE,
+            model: 'm1',
+            prompt: 'do x',
+            skills: ['a'],
+            executor: 'fast',
+        });
         expect(response.statusCode).toBe(201);
         expect(response.json()).toEqual({ id: expect.any(String), status: 'queued', approximate: true });
         expect(calls).toHaveLength(1);

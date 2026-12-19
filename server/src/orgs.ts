@@ -229,8 +229,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
                 ? {
                       branchHead: (repo: string, branch: string) => client.readBranchHead(repo, branch),
                       prMergeBase: (repo: string, number: number) => client.readPrMergeBase(repo, number),
-                      listBranches: (repo: string, request: { query?: string; cursor?: string }) =>
-                          client.listBranches(repo, request),
+                      listBranches: (repo, request) => client.listBranches(repo, request),
                       repoSkills: (repo, branch, dirs, signal) => client.listRepoSkills(repo, branch, dirs, signal),
                   }
                 : {}),

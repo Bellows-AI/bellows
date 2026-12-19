@@ -408,7 +408,9 @@ describe('replay start readers', () => {
         await unreadable(checkpoint('{}'));
         await unreadable(checkpoint('{"base":7,"defaultBranch":"main","prerequisites":[]}'));
         await unreadable(
-            checkpoint('{"base":"main","defaultBranch":"main","prerequisites":[{"ref":"refs/remotes/origin/main","sha":null}]}')
+            checkpoint(
+                '{"base":"main","defaultBranch":"main","prerequisites":[{"ref":"refs/remotes/origin/main","sha":null}]}'
+            )
         );
         await unreadable(checkpoint('{"base":"main","defaultBranch":"main"}'));
         await unreadable([
@@ -426,7 +428,12 @@ describe('replay start readers', () => {
         const over = (read: ((repo: string, number: number) => Promise<string | null>) | undefined) =>
             replayStartReaders({
                 artifacts: undefined,
-                prMergeBase: read && ((repo, number) => (seen.push([repo, number]), read(repo, number))),
+                prMergeBase:
+                    read &&
+                    ((repo, number) => {
+                        seen.push([repo, number]);
+                        return read(repo, number);
+                    }),
             });
         await expect(over(async () => 'm1').prMergeBase(pr)).resolves.toBe('m1');
         await expect(over(async () => null).prMergeBase(pr)).resolves.toBeNull();

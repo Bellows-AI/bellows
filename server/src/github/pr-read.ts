@@ -356,12 +356,18 @@ export async function readPrMergeBase(call: ApiCall, repo: string, number: numbe
         const head = pull?.head?.sha;
         const base = pull?.base?.sha;
         if (typeof head !== 'string' || head === '' || typeof base !== 'string' || base === '') {
-            throw new GitHubReadError(`GET /repos/${repo}/pulls/${number} answered without head and base commits`, READ_BINDING);
+            throw new GitHubReadError(
+                `GET /repos/${repo}/pulls/${number} answered without head and base commits`,
+                READ_BINDING
+            );
         }
         const compare = (await call(`/repos/${repo}/compare/${base}...${head}`)) as ComparePayload;
         const sha = compare?.merge_base_commit?.sha;
         if (typeof sha !== 'string' || sha === '') {
-            throw new GitHubReadError(`GET /repos/${repo}/compare/${base}...${head} answered without a merge base`, READ_BINDING);
+            throw new GitHubReadError(
+                `GET /repos/${repo}/compare/${base}...${head} answered without a merge base`,
+                READ_BINDING
+            );
         }
         return sha;
     } catch (e) {

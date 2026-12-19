@@ -57,27 +57,42 @@ async function headerLineOf(artifacts: ArtifactStore, rootJobId: string): Promis
     throw new ReplayReadError('the checkpoint header is longer than the read bound');
 }
 
-async function checkpointBaseOf(artifacts: ArtifactStore, rootJobId: string): Promise<string | null> {
-    const line = await headerLineOf(artifacts, rootJobId);
-    if (line === null) return null;
+interface CheckpointHeader {
+    base?: unknown;
+    defaultBranch?: unknown;
+    prerequisites?: unknown;
+}
+
+/** The checkpoint header line as an object that names its base and default branch fields; anything else is unconfirmed. */
+function parseHeader(line: string): CheckpointHeader {
     let parsed: unknown;
     try {
         parsed = JSON.parse(line);
     } catch (e) {
         throw new ReplayReadError('the checkpoint header is not JSON', { cause: e });
     }
-    if (typeof parsed !== 'object' || parsed === null) throw new ReplayReadError('the checkpoint header is not an object');
-    const header = parsed as { base?: unknown; defaultBranch?: unknown; prerequisites?: unknown };
+    if (typeof parsed !== 'object' || parsed === null)
+        throw new ReplayReadError('the checkpoint header is not an object');
+    const header = parsed as CheckpointHeader;
     if (!('base' in header) || !('defaultBranch' in header)) {
         throw new ReplayReadError('the checkpoint header names no base and no default branch field');
     }
     for (const field of [header.base, header.defaultBranch]) {
-        if (field !== null && typeof field !== 'string') throw new ReplayReadError('the checkpoint header has a malformed branch field');
+        if (field !== null && typeof field !== 'string')
+            throw new ReplayReadError('the checkpoint header has a malformed branch field');
     }
+    return header;
+}
+
+async function checkpointBaseOf(artifacts: ArtifactStore, rootJobId: string): Promise<string | null> {
+    const line = await headerLineOf(artifacts, rootJobId);
+    if (line === null) return null;
+    const header = parseHeader(line);
     const base = typeof header.base === 'string' && header.base !== '' ? header.base : header.defaultBranch;
     if (typeof base !== 'string' || base === '') return null;
     if (!Array.isArray(header.prerequisites)) throw new ReplayReadError('the checkpoint header lists no prerequisites');
-    if (!header.prerequisites.every(isPrerequisite)) throw new ReplayReadError('the checkpoint header has a malformed prerequisite');
+    if (!header.prerequisites.every(isPrerequisite))
+        throw new ReplayReadError('the checkpoint header has a malformed prerequisite');
     const hit = header.prerequisites.find((p) => p.ref === `${REMOTE_REF_PREFIX}${base}`);
     return hit?.sha ?? null;
 }

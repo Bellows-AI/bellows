@@ -148,6 +148,10 @@ function pagedCaller(
     };
 }
 
+// A dropped connection or a token mint that failed is the provider being unreachable.
+const readError = (e: unknown): GitHubReadError =>
+    e instanceof GitHubReadError ? e : new GitHubReadError((e as Error).message, READ_TRANSPORT);
+
 export function createGitHubAppClient(
     github: Extract<GitHubConfig, { mode: 'app' }>,
     tokens: InstallationTokenProvider,
@@ -220,10 +224,6 @@ export function createGitHubAppClient(
 
     const listBranchPage = createBranchLister(callPage, github.apiUrl);
 
-    // A dropped connection or a token mint that failed is the provider being unreachable.
-    const readError = (e: unknown): GitHubReadError =>
-        e instanceof GitHubReadError ? e : new GitHubReadError((e as Error).message, READ_TRANSPORT);
-
     const merge = async (repo: string, number: number, request: { sha: string; method: string }) => {
         const path = `/repos/${repo}/pulls/${number}/merge`;
         // No token, no request: nothing can have been merged, unlike a request that was sent.
@@ -282,13 +282,10 @@ export function createGitHubAppClient(
             }
         },
 
-        async readPrMergeBase(repo, number) {
-            try {
-                return await readPrMergeBase(call, repo, number);
-            } catch (e) {
+        readPrMergeBase: (repo, number) =>
+            readPrMergeBase(call, repo, number).catch((e: unknown) => {
                 throw readError(e);
-            }
-        },
+            }),
 
         async readFileAtBranchTip(repo, branch, path) {
             try {
