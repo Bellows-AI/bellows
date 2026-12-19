@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,9 +39,18 @@ const scratch = () => {
     return dir;
 };
 
-/** A disposable repo root holding every anchor the valid fixture names: `src/export.ts`, `test/export.test.ts`. */
-const repoRoot = (extra: Record<string, string> = {}) => {
+const TYPESCRIPT_DIR = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+
+/**
+ * A disposable repo root holding every anchor the valid fixture names: `src/export.ts`, `test/export.test.ts`.
+ * It resolves `typescript` the way a real repository does (the ripple check parses with it).
+ */
+const repoRoot = (extra: Record<string, string> = {}, { typescript = true } = {}) => {
     const dir = scratch();
+    if (typescript) {
+        mkdirSync(join(dir, 'node_modules'), { recursive: true });
+        symlinkSync(TYPESCRIPT_DIR, join(dir, 'node_modules', 'typescript'), 'dir');
+    }
     mkdirSync(join(dir, 'src'), { recursive: true });
     mkdirSync(join(dir, 'test'), { recursive: true });
     writeFileSync(
@@ -512,16 +531,58 @@ describe('lint-spec.mjs', () => {
             expect(out.stdout).toContain('unverified: `src/other.ts`');
         });
 
+        it('never reports a type assertion, whatever the literal lacks', () => {
+            const out = run(
+                { 'src/use.ts': `${IMPORT}const a = {} as Config;\nconst b = <Config>{ name: 'a' };\n` },
+                configSpec(),
+                CONFIG_FILES
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('unverified: `src/use.ts`');
+        });
+
+        it('detects a method member added to an interface, and an optional method made required', () => {
+            const added = cfgSpec('export interface Config {\n    name: string;\n    close(): void;\n}');
+            const bad = run({ 'src/use.ts': lacking }, added, CONFIG_FILES);
+            expect(bad.status, bad.stdout).toBe(1);
+            expect(bad.stdout).toContain('`src/use.ts` constructs `Config`');
+            const ok = run({ 'src/use.ts': "const c: Config = { name: 'a', close() {} };\n" }, added, CONFIG_FILES);
+            expect(ok.status, ok.stdout).toBe(0);
+            const optional = {
+                'src/appconf.ts': 'export interface Config {\n    name: string;\n    close?(): void;\n}\n',
+            };
+            const made = run({ 'src/use.ts': lacking }, added, optional);
+            expect(made.status, made.stdout).toBe(1);
+            expect(made.stdout).toContain('`src/use.ts` constructs `Config`');
+        });
+
+        it('prints one unverified line and skips the check when typescript cannot be resolved', () => {
+            const out = lint(configSpec(), repoRoot({ ...CONFIG_FILES, 'src/use.ts': lacking }, { typescript: false }));
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout.match(/unverified: typescript could not be resolved/g)).toHaveLength(1);
+        });
+
+        it('does not treat a Config imported from another module as the changed one', () => {
+            const out = run(
+                { 'src/use.ts': "import type { Config } from './elsewhere.js';\nconst c: Config = { name: 'a' };\n" },
+                configSpec(),
+                CONFIG_FILES
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: `src/use.ts`');
+        });
+
         const FN = { 'src/fn.ts': 'export function build(a: string): void {}\n' };
         const fnSpec = (sig: string) => configSpec([], stepFor('src/fn.ts', 'build', sig), 'src/fn.ts');
 
-        it('reports a method call or a method declaration named like the function as unverified', () => {
+        it('reports a method call named like the function as unverified and ignores a method declaration', () => {
             const spec = fnSpec('export function build(a: string, b: number): void {}');
-            for (const code of ["api.build('x');\n", 'class K {\n    build(a: string) {}\n}\n']) {
-                const out = run({ 'src/call.ts': code }, spec, FN);
-                expect(out.status, out.stdout).toBe(0);
-                expect(out.stdout).toContain('unverified: `src/call.ts`');
-            }
+            const call = run({ 'src/call.ts': "api.build('x');\n" }, spec, FN);
+            expect(call.status, call.stdout).toBe(0);
+            expect(call.stdout).toContain('unverified: `src/call.ts`');
+            const decl = run({ 'src/call.ts': 'class K {\n    build(a: string) {}\n}\n' }, spec, FN);
+            expect(decl.status, decl.stdout).toBe(0);
+            expect(decl.stdout).not.toContain('unverified: `src/call.ts`');
         });
 
         it('counts a rest parameter as optional and a generic parameter as one', () => {

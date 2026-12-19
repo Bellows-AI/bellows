@@ -6,7 +6,8 @@
 // Prints one `ERROR line N: …` / `WARN line N: …` per finding, then a summary line.
 // Exit: 0 clean (warnings allowed), 1 errors found, 2 usage.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { createRequire } from 'node:module';
+import { join, posix, relative, resolve } from 'node:path';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
 const SECTIONS = [
@@ -380,271 +381,189 @@ const walkSources = (dir, out = []) => {
     }
     return out;
 };
-const braceBody = (src, from) => {
-    let depth = 0;
-    for (let k = from; k < src.length; k++) {
-        if (src[k] === '{') depth++;
-        else if (src[k] === '}' && --depth === 0) return src.slice(from + 1, k);
-    }
-    return null;
-};
-// Comments blanked to spaces (offsets and newlines kept), strings left alone.
-const blankComments = (src) => {
-    let out = '';
-    for (let k = 0; k < src.length; k++) {
-        const c = src[k];
-        if (c === "'" || c === '"' || c === '`') {
-            let e = k + 1;
-            for (; e < src.length && src[e] !== c; e++) if (src[e] === '\\') e++;
-            out += src.slice(k, e + 1);
-            k = e;
-        } else if (c === '/' && src[k + 1] === '/') {
-            let e = src.indexOf('\n', k);
-            if (e < 0) e = src.length;
-            out += ' '.repeat(e - k);
-            k = e - 1;
-        } else if (c === '/' && src[k + 1] === '*') {
-            let e = src.indexOf('*/', k + 2);
-            e = e < 0 ? src.length : e + 2;
-            out += src.slice(k, e).replace(/[^\n]/g, ' ');
-            k = e - 1;
-        } else out += c;
-    }
-    return out;
-};
-// Members of an interface or object type body: split at `;`, `,` and newlines outside any bracket.
-const splitMembers = (inner) => {
-    const parts = [];
-    let depth = 0;
-    let from = 0;
-    for (let k = 0; k < inner.length; k++) {
-        const c = inner[k];
-        if (c === "'" || c === '"' || c === '`') {
-            for (k++; k < inner.length && inner[k] !== c; k++) if (inner[k] === '\\') k++;
-        } else if ('([{'.includes(c)) depth++;
-        else if (')]}'.includes(c)) depth--;
-        else if (depth === 0 && (c === ';' || c === ',' || c === '\n')) {
-            parts.push(inner.slice(from, k));
-            from = k + 1;
+// The check parses TypeScript with the compiler API resolved from the repo under review, so the
+// plugin ships no parser of its own; syntax only, no program and no type-check.
+let tsLib;
+const loadTs = () => {
+    if (tsLib === undefined) {
+        try {
+            tsLib = createRequire(join(resolve(root), 'package.json'))('typescript');
+        } catch {
+            tsLib = null;
         }
     }
-    parts.push(inner.slice(from));
-    return parts;
+    return tsLib;
 };
-const interfaceFields = (source, name) => {
-    const src = blankComments(source);
-    const m = src.match(new RegExp(`(?:interface\\s+${name}\\b[^{]*|type\\s+${name}\\s*=\\s*)\\{`));
-    if (!m) return null;
-    const inner = braceBody(src, m.index + m[0].length - 1);
-    if (inner === null) return null;
+const parseTs = (ts, text, file) =>
+    ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.tsx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+const walkAst = (ts, node, visit) => {
+    visit(node);
+    ts.forEachChild(node, (c) => walkAst(ts, c, visit));
+};
+const nameText = (ts, n) =>
+    n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) ? n.text : null;
+const STRIP_EXT = /\.(?:[mc]?[jt]sx?)$/;
+const resolvesTo = (spec, rel, p) => {
+    if (!spec.startsWith('.')) return false;
+    const base = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(STRIP_EXT, '');
+    const target = p.replace(STRIP_EXT, '');
+    return base === target || `${base}/index` === target;
+};
+
+// Members of the interface or object type `name` in a file (declarations merged): a Map of member name
+// to whether it is required (properties and methods alike), and how many members have no readable name.
+const typeMembers = (ts, sf, name) => {
     const fields = new Map();
-    for (const part of splitMembers(inner)) {
-        const f = part.match(/^\s*(?:readonly\s+)?(\w+)(\?)?\s*:/);
-        if (f) fields.set(f[1], !f[2]);
-    }
-    return fields;
-};
-const FN_DECL = (name) => new RegExp(`function\\s+${name}\\s*(?:<[^(]*>)?\\(`, 'g');
-const requiredParams = (source, name) => {
-    const src = blankComments(source);
-    const m = src.match(FN_DECL(name));
-    if (!m) return null;
-    const at = src.search(FN_DECL(name));
-    const list = scanList(src, at + m[0].length);
-    if (!list) return null;
-    const merged = [];
-    let acc = null;
-    for (const part of list.parts) {
-        acc = acc === null ? part : `${acc},${part}`;
-        const open = (acc.match(/</g) ?? []).length - (acc.replace(/=>/g, '').match(/>/g) ?? []).length;
-        if (open <= 0) {
-            merged.push(acc);
-            acc = null;
+    let found = false;
+    let opaque = 0;
+    for (const st of sf.statements) {
+        let members = null;
+        if (ts.isInterfaceDeclaration(st) && st.name.text === name) members = st.members;
+        else if (ts.isTypeAliasDeclaration(st) && st.name.text === name && ts.isTypeLiteralNode(st.type)) members = st.type.members;
+        if (!members) continue;
+        found = true;
+        for (const m of members) {
+            const k = ts.isPropertySignature(m) || ts.isMethodSignature(m) ? nameText(ts, m.name) : null;
+            if (k === null) opaque++;
+            else fields.set(k, (fields.get(k) ?? false) || !m.questionToken);
         }
     }
-    if (acc !== null) return null;
-    return merged.filter((x) => {
-        const t = x.trim().replace(/\n/g, ' ');
-        return !(t.startsWith('...') || t.startsWith('this:') || /^[^:=]*\?\s*:/.test(t) || t.replace(/=>/g, '').includes('='));
-    }).length;
+    return found ? { fields, opaque } : null;
 };
-// Top-level comma-separated parts of the bracketed span that opens just before `start`, and where it
-// closes. Strings are skipped; `<>` is not a bracket here. null when the span never closes.
-const scanList = (src, start) => {
-    const parts = [];
-    let depth = 1;
-    let from = start;
-    for (let k = start; k < src.length; k++) {
-        const c = src[k];
-        if (c === "'" || c === '"' || c === '`') {
-            for (k++; k < src.length && src[k] !== c; k++) if (src[k] === '\\') k++;
-        } else if ('([{'.includes(c)) depth++;
-        else if (')]}'.includes(c)) {
-            if (--depth === 0) {
-                parts.push(src.slice(from, k));
-                return { parts: parts.filter((x) => x.trim()), end: k };
-            }
-        } else if (c === ',' && depth === 1) {
-            parts.push(src.slice(from, k));
-            from = k + 1;
-        }
-    }
-    return null;
-};
-// Whether the object literal whose `{` is at `open` carries every field: ok, break, or unknown
-// (a spread or computed key could supply the missing field).
-const judgeLiteral = (text, open, fields) => {
-    const list = scanList(text, open + 1);
-    if (!list) return 'unknown';
+const functionDecls = (ts, sf, name) => sf.statements.filter((st) => ts.isFunctionDeclaration(st) && st.name?.text === name);
+const requiredCount = (ts, fn) =>
+    fn.parameters.filter((x) => !x.questionToken && !x.initializer && !x.dotDotDotToken && !(ts.isIdentifier(x.name) && x.name.text === 'this')).length;
+const declaresName = (ts, sf, name) =>
+    sf.statements.some(
+        (st) =>
+            ((ts.isClassDeclaration(st) || ts.isEnumDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isFunctionDeclaration(st)) &&
+                st.name?.text === name) ||
+            (ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === name))
+    );
+
+// Whether an object literal carries every field: ok, break, or unknown (a spread or computed key could supply it).
+const judgeLiteral = (ts, lit, fields) => {
     const keys = new Set();
     let opaque = false;
-    for (const part of list.parts) {
-        const k = part.trim().match(/^(?:['"]?([\w$]+)['"]?)\s*(?::|\(|$)/);
-        if (k) keys.add(k[1]);
-        else opaque = true;
+    for (const prop of lit.properties) {
+        const k = ts.isSpreadAssignment(prop) || !prop.name || ts.isComputedPropertyName(prop.name) ? null : nameText(ts, prop.name);
+        if (k === null) opaque = true;
+        else keys.add(k);
     }
     if (fields.every((f) => keys.has(f))) return 'ok';
     return opaque ? 'unknown' : 'break';
 };
-// The `{` of the object literal that ends just before `end`, scanning backwards; null if none.
-const literalBefore = (text, end) => {
-    let k = end - 1;
-    while (k >= 0 && /\s/.test(text[k])) k--;
-    if (text[k] !== '}') return null;
-    let depth = 0;
-    for (; k >= 0; k--) {
-        if (text[k] === '}') depth++;
-        else if (text[k] === '{' && --depth === 0) return k;
-    }
-    return null;
+const unwrap = (ts, e) => {
+    let x = e;
+    while (x && ts.isParenthesizedExpression(x)) x = x.expression;
+    return x;
 };
-const CONTROL = new Set(['if', 'for', 'while', 'switch', 'catch', 'with']);
-// What the `{` at `k` opens: a control block (`ctl`), a function body (`fn`) or an object literal (`lit`).
-const blockKind = (text, k) => {
-    const before = text.slice(Math.max(0, k - 2000), k).trimEnd();
-    if (before.endsWith('=>')) return 'fn';
-    if (before.endsWith(')')) {
-        let depth = 0;
-        let j = before.length - 1;
-        for (; j >= 0; j--) {
-            if (before[j] === ')') depth++;
-            else if (before[j] === '(' && --depth === 0) break;
-        }
-        if (j < 0) return 'lit';
-        return CONTROL.has(before.slice(0, j).match(/([\w$]+)\s*$/)?.[1] ?? '') ? 'ctl' : 'fn';
-    }
-    return /\b(?:else|try|finally|do|catch)$/.test(before) ? 'ctl' : 'lit';
+const judgeExpr = (ts, e, fields) => {
+    const x = unwrap(ts, e);
+    return x && ts.isObjectLiteralExpression(x) ? judgeLiteral(ts, x, fields) : 'unknown';
 };
-// Offsets just after each `return` that belongs to the body itself: not inside a nested function or literal.
-const ownReturns = (text, from, end) => {
-    const stack = [];
-    const found = [];
-    for (let k = from; k < end; k++) {
-        const c = text[k];
-        if (c === "'" || c === '"' || c === '`') {
-            for (k++; k < end && text[k] !== c; k++) if (text[k] === '\\') k++;
-        } else if (c === '{') stack.push(blockKind(text, k));
-        else if (c === '}') stack.pop();
-        else if (c === 'r' && text.startsWith('return', k) && !/[\w$]/.test(text[k - 1] ?? ' ') && !/[\w$]/.test(text[k + 6] ?? ' ') && stack.every((x) => x === 'ctl'))
-            found.push(k + 6);
-    }
-    return found;
+const judgeArray = (ts, e, fields) => {
+    const x = unwrap(ts, e);
+    return x && ts.isArrayLiteralExpression(x) ? x.elements.map((el) => judgeExpr(ts, el, fields)) : ['unknown'];
 };
-const verdictOfReturn = (text, pos, fields) => {
-    const lit = text.slice(pos).match(/^\s*\(?\s*\{/);
-    return lit ? judgeLiteral(text, pos + lit[0].length - 1, fields) : 'unknown';
-};
-// Verdicts for every construction of the changed interface on one line, and whether a mention of it
-// stayed unaccounted for (a form this parser does not know).
-const interfaceVerdicts = (text, name, offset, line, fields) => {
+// Return expressions of a function body itself: nested functions and classes are other scopes.
+const ownReturns = (ts, body) => {
     const out = [];
-    const covered = new Set();
-    const at = (re, cb) => {
-        for (const m of line.matchAll(new RegExp(re.source, 'g'))) {
-            covered.add(m.index + m[0].indexOf(name));
-            cb(m);
-        }
+    const visit = (n) => {
+        if (ts.isReturnStatement(n)) out.push(n.expression);
+        else if (n === body || !(ts.isFunctionLike(n) || ts.isClassLike(n))) ts.forEachChild(n, visit);
     };
-    at(new RegExp(`:\\s*${name}\\s*=\\s*\\{`), (m) => out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields)));
-    at(new RegExp(`:\\s*${name}\\[\\]\\s*=\\s*\\[`), () => out.push('unknown'));
-    at(new RegExp(`<${name}>\\s*\\{`), (m) => out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields)));
-    at(new RegExp(`\\b(?:satisfies|as)\\s+${name}\\b`), (m) => {
-        const open = literalBefore(text, offset + m.index);
-        out.push(open === null ? 'unknown' : judgeLiteral(text, open, fields));
-    });
-    at(new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|(${name}\\[\\])|${name})\\s*(\\{|=>)`), (m) => {
-        const arrow = m[2] === '=>';
-        const bodyAt = offset + m.index + m[0].length;
-        if (m[1]) return out.push('unknown');
-        let from = bodyAt;
-        let end = null;
-        if (!arrow) end = scanList(text, bodyAt)?.end ?? null;
-        else {
-            const rest = text.slice(bodyAt);
-            const lit = rest.match(/^\s*\(\s*\{/);
-            if (lit) return out.push(judgeLiteral(text, bodyAt + lit[0].length - 1, fields));
-            const block = rest.match(/^\s*\{/);
-            if (block) {
-                from = bodyAt + block[0].length;
-                end = scanList(text, from)?.end ?? null;
+    visit(body);
+    return out;
+};
+const NAME_POSITION = (ts, n) => {
+    const par = n.parent;
+    if (ts.isImportSpecifier(par) || ts.isImportClause(par) || ts.isNamespaceImport(par) || ts.isExportSpecifier(par) || ts.isImportEqualsDeclaration(par)) return true;
+    if (ts.isPropertyAccessExpression(par)) return par.name === n;
+    return (
+        (ts.isPropertyAssignment(par) || ts.isPropertySignature(par) || ts.isMethodDeclaration(par) || ts.isMethodSignature(par) || ts.isPropertyDeclaration(par) || ts.isGetAccessor(par) || ts.isSetAccessor(par) || ts.isEnumMember(par)) &&
+        par.name === n
+    );
+};
+
+// 'site' when some construction certainly breaks, 'other' when one cannot be decided or a mention is of a
+// form this check does not know, 'none' when every mention is an import, a plain annotation or satisfied.
+const classify = (ts, text, rel, p, name, change) => {
+    const sf = parseTs(ts, text, rel);
+    if (declaresName(ts, sf, name)) return 'other';
+    const locals = new Set();
+    let foreign = false;
+    for (const st of sf.statements) {
+        if (!ts.isImportDeclaration(st) || !st.importClause || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+        const nb = st.importClause.namedBindings;
+        const names = nb && ts.isNamedImports(nb) ? nb.elements.filter((el) => (el.propertyName ?? el.name).text === name).map((el) => el.name.text) : [];
+        if (st.importClause.name?.text === name) foreign = true;
+        if (!names.length) continue;
+        if (resolvesTo(st.moduleSpecifier.text, rel, p)) for (const n of names) locals.add(n);
+        else foreign = true;
+    }
+    if (foreign) return 'other';
+    if (!locals.size) locals.add(name);
+    const refersTo = (t) => !!t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && locals.has(t.typeName.text);
+    const verdicts = [];
+    const consumed = new Set();
+    // A type that is the changed interface, an array of it, or (for a return type) a promise of it.
+    const shape = (t, promise) => {
+        if (refersTo(t)) return { id: t.typeName, array: false };
+        if (t && ts.isArrayTypeNode(t) && refersTo(t.elementType)) return { id: t.elementType.typeName, array: true };
+        if (promise && t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && t.typeName.text === 'Promise' && t.typeArguments?.length === 1)
+            return shape(t.typeArguments[0], false);
+        return null;
+    };
+    walkAst(ts, sf, (n) => {
+        if (change.fn) {
+            if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
+                const callee = unwrap(ts, n.expression);
+                if (ts.isPropertyAccessExpression(callee) && callee.name.text === name) verdicts.push('unknown');
+                else if (ts.isIdentifier(callee) && locals.has(callee.text)) {
+                    consumed.add(callee);
+                    const args = n.arguments ?? [];
+                    if (ts.isNewExpression(n) || args.some((x) => ts.isSpreadElement(x))) verdicts.push('unknown');
+                    else verdicts.push(args.length >= change.required ? 'ok' : 'break');
+                }
             }
+            return;
         }
-        if (end === null) return out.push('unknown');
-        const returns = ownReturns(text, from, end);
-        if (returns.length === 0) out.push('unknown');
-        for (const pos of returns) out.push(verdictOfReturn(text, pos, fields));
+        if (ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) || ts.isPropertySignature(n)) {
+            const sh = shape(n.type, false);
+            if (!sh) return;
+            consumed.add(sh.id);
+            if (ts.isPropertySignature(n) || !n.initializer) return;
+            if (sh.array) verdicts.push(...judgeArray(ts, n.initializer, change.fields));
+            else verdicts.push(judgeExpr(ts, n.initializer, change.fields));
+        } else if (ts.isSatisfiesExpression?.(n)) {
+            const sh = shape(n.type, false);
+            if (!sh) return;
+            consumed.add(sh.id);
+            verdicts.push(sh.array ? judgeArray(ts, n.expression, change.fields).find((v) => v !== 'ok') ?? 'ok' : judgeExpr(ts, n.expression, change.fields));
+        } else if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) {
+            // An assertion opts out of completeness: valid whatever the literal lacks.
+            const sh = shape(n.type, false);
+            if (sh) consumed.add(sh.id);
+        } else if (ts.isFunctionLike(n) && n.type && (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessor(n))) {
+            const sh = shape(n.type, true);
+            if (!sh) return;
+            consumed.add(sh.id);
+            if (!n.body) return;
+            const exprs = ts.isBlock(n.body) ? ownReturns(ts, n.body) : [n.body];
+            if (exprs.length === 0) verdicts.push('unknown');
+            for (const e of exprs) verdicts.push(...(sh.array ? judgeArray(ts, e, change.fields) : [judgeExpr(ts, e, change.fields)]));
+        }
     });
-    for (const m of line.matchAll(new RegExp(`:\\s*${name}(?:\\[\\])?\\s*(?=[,);]|$)`, 'g'))) covered.add(m.index + m[0].indexOf(name));
-    const other = [...line.matchAll(new RegExp(`\\b${name}\\b`, 'g'))].some((w) => !covered.has(w.index));
-    return { out, other };
-};
-const callVerdicts = (text, name, offset, line, required) => {
-    const out = [];
-    const covered = new Set();
-    for (const m of line.matchAll(new RegExp(`(?<!function\\s)\\b${name}\\(`, 'g'))) {
-        covered.add(m.index);
-        const list = scanList(text, offset + m.index + m[0].length);
-        const before = text.slice(0, offset + m.index);
-        const rest = list ? text.slice(list.end + 1) : '';
-        if (
-            !list ||
-            /\.\s*$/.test(before) ||
-            /\bnew\s+$/.test(before) ||
-            /^\s*(?:\{|:[^;=({]*\{)/.test(rest) ||
-            list.parts.some((x) => x.trim().startsWith('...'))
-        )
-            out.push('unknown');
-        else out.push(list.parts.length >= required ? 'ok' : 'break');
-    }
-    const other = [...line.matchAll(new RegExp(`\\b${name}\\b`, 'g'))].some((w) => !covered.has(w.index));
-    return { out, other };
-};
-// 'site' when some construction certainly breaks, 'other' when one cannot be decided or a mention is of
-// a form the parser does not know, 'none' when every mention is an import, a plain annotation or satisfied.
-const classify = (source, name, change) => {
-    const src = blankComments(source);
-    if (new RegExp(`\\b(?:interface|type|class|enum|function|const|let|var)\\s+${name}\\b`).test(src)) return 'other';
-    const word = new RegExp(`\\b${name}\\b`);
-    let verdicts = [];
     let other = false;
-    let inImport = false;
-    let offset = 0;
-    for (const line of src.split('\n')) {
-        const lineStart = offset;
-        offset += line.length + 1;
-        const importLike = inImport || /^\s*import\b/.test(line) || /^\s*export\b.*\bfrom\b/.test(line);
-        if (/^\s*import\b/.test(line) && !/\bfrom\b/.test(line)) inImport = true;
-        else if (inImport && /\bfrom\b/.test(line)) inImport = false;
-        if (!word.test(line) || importLike) continue;
-        const found = change.fn
-            ? callVerdicts(src, name, lineStart, line, change.required)
-            : interfaceVerdicts(src, name, lineStart, line, change.fields);
-        verdicts = verdicts.concat(found.out);
-        if (found.other) other = true;
-    }
+    walkAst(ts, sf, (n) => {
+        if (ts.isIdentifier(n) && locals.has(n.text) && !consumed.has(n) && !NAME_POSITION(ts, n)) other = true;
+    });
     if (verdicts.includes('break')) return 'site';
     return other || verdicts.includes('unknown') ? 'other' : 'none';
 };
+
+let tsMissing = false;
 lines.forEach((l, i) => {
     if (inCode[i] || sectionOf(i) !== 'Tasks') return;
     for (const m of l.matchAll(/`([^`\s]+)`\s*›\s*`(\w+)`/g)) {
@@ -659,24 +578,32 @@ lines.forEach((l, i) => {
         const snippet = block.join('\n');
         const src = readRepo(p);
         if (!src) continue;
+        const ts = loadTs();
+        if (!ts) {
+            if (!tsMissing)
+                unverified.push('unverified: typescript could not be resolved from the repo root — construction sites and call sites of changed signatures were not checked');
+            tsMissing = true;
+            continue;
+        }
+        const after = parseTs(ts, snippet, `snippet.${open[2]}`);
+        const before = parseTs(ts, src, p);
+        const afterType = typeMembers(ts, after, name);
+        const beforeType = typeMembers(ts, before, name);
         let change = null;
-        const after = interfaceFields(snippet, name);
-        const before = interfaceFields(src, name);
-        if (after && before) {
-            const added = [...after].filter(([f, req]) => req && before.get(f) !== true).map(([f]) => f);
+        if (afterType && beforeType) {
+            const added = [...afterType.fields].filter(([f, req]) => req && beforeType.fields.get(f) !== true).map(([f]) => f);
             if (added.length) change = { fn: false, fields: added, what: `required \`${added[0]}\` added` };
+            if (afterType.opaque > beforeType.opaque)
+                unverified.push(`unverified: \`${p}\` › \`${name}\` gains a member the lint cannot read — the reviewer checks its construction sites`);
         } else {
-            const overloads = Math.max(
-                (blankComments(src).match(FN_DECL(name)) ?? []).length,
-                (blankComments(snippet).match(FN_DECL(name)) ?? []).length
-            );
-            const a = requiredParams(snippet, name);
-            const b = requiredParams(src, name);
-            if (overloads > 1)
+            const fnsAfter = functionDecls(ts, after, name);
+            const fnsBefore = functionDecls(ts, before, name);
+            if (fnsAfter.length > 1 || fnsBefore.length > 1)
                 unverified.push(`unverified: \`${p}\` declares overloads of \`${name}\` — the reviewer checks its callers`);
-            else if (a !== null && b !== null) {
-                if (a > b) change = { fn: true, required: a, what: 'required parameter added' };
-            } else if (!after && new RegExp(`\\b(?:type|class|enum|const|let|var)\\s+${name}\\b`).test(snippet))
+            else if (fnsAfter.length === 1 && fnsBefore.length === 1) {
+                const a = requiredCount(ts, fnsAfter[0]);
+                if (a > requiredCount(ts, fnsBefore[0])) change = { fn: true, required: a, what: 'required parameter added' };
+            } else if (!afterType && declaresName(ts, after, name))
                 unverified.push(
                     `unverified: \`${p}\` › \`${name}\` changes in a form the lint cannot compare — the reviewer checks its construction sites and callers`
                 );
@@ -694,7 +621,7 @@ lines.forEach((l, i) => {
                 continue;
             }
             if (!new RegExp(`\\b${name}\\b`).test(text)) continue;
-            const kind = classify(text, name, change);
+            const kind = classify(ts, text, rel, p, name, change);
             if (kind === 'site') err(i + 1, `\`${rel}\` constructs \`${name}\` (${change.what}) but no task owns it`);
             else if (kind === 'other')
                 unverified.push(`unverified: \`${rel}\` mentions \`${name}\` in a form the lint cannot classify — the reviewer checks it`);

@@ -122,7 +122,9 @@ deleting a requirement or weakening a step to dodge the rule) and run again; rep
 Every `WARN` is resolved (anonymize) or kept with a one-line reason you give the user in Step 8.
 Exit 2 → you passed wrong arguments; fix the call. Every `unverified:` line is a form the lint
 could not classify (not an error): check it by hand against the code and list the file in `Owns:`
-when the change reaches it.
+when the change reaches it. The construction-site check parses with the `typescript` package resolved
+from ROOT; when ROOT has no installed dependencies it prints one `unverified:` line and skips, so
+install them in BASE first when the change adds a required field or parameter.
 
 ## Step 6 — Executability review (Codex, else a subagent)
 
