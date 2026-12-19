@@ -8,6 +8,8 @@ export interface OrchestrationWakeStore {
     deliver(maxParents: number): Promise<{ delivered: number; waiting: number; dropped: number }>;
 }
 
+type WakeRow = SettledChild & { childJobId: string; claimSeq: string };
+
 async function deliverParent(
     tx: TransactionSql,
     { orgId, parentRootId, githubApp }: { orgId: string; parentRootId: string; githubApp: boolean }
@@ -15,7 +17,7 @@ async function deliverParent(
     // Lock order root → thread → wakes, the order a thread removal takes (root, then the cascade to its wakes), so the
     // newest run read below cannot move under us. False: the root is gone, and its wakes went with it (FK cascade).
     if (!(await lockThreadRootInTx(tx, orgId, parentRootId))) return 'waiting';
-    const wakes = await tx<(SettledChild & { childJobId: string; claimSeq: string })[]>`
+    const wakes = await tx<WakeRow[]>`
         select w.child_job_id as "childJobId", w.claim_seq::text as "claimSeq", w.child_root_job_id as "rootJobId",
                w.status, r.repo, p.pr_url as "prUrl"
         from orchestration_wake w
@@ -40,7 +42,7 @@ async function deliverParent(
     // The root is locked and exists, so a thread with no run is a broken read, never a verdict: roll back, retry later.
     if (!parent) throw new Error('the parent thread answered no run: left pending');
     const settle = async (
-        rows: typeof wakes,
+        rows: readonly WakeRow[],
         state: 'delivered' | 'dropped',
         extra: { followUp?: string; reason?: string }
     ) => {
