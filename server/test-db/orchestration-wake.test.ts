@@ -7,6 +7,7 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
@@ -22,11 +23,13 @@ const db = useTestDb({ max: 8, orgs: [ORG], users: [USER] });
 
 let sql: Sql;
 let store: ReturnType<typeof jobStoreOf>;
+let wakes: ReturnType<typeof createOrchestrationWakeStore>;
 
 beforeAll(() => {
     if (!enabled) return;
     sql = db.sql;
     store = jobStoreOf({ sql, orgId: ORG });
+    wakes = createOrchestrationWakeStore({ sql, orgId: ORG, githubApp: false });
 });
 
 /** Claims the only queued row and completes it with `status`. */
@@ -69,5 +72,97 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         expect(rows[0]).toMatchObject({ child_job_id: c, parent_root_job_id: p, status: 'succeeded', state: 'pending' });
         const [all] = await sql<{ n: number }[]>`select count(*)::int as n from orchestration_wake where org_id = ${ORG}`;
         expect(all!.n).toBe(1);
+    });
+
+    const wakeRows = (p: string) => sql<{ state: string; reason: string | null; follow_up_job_id: string | null; tried_at: Date | null }[]>`
+        select state, reason, follow_up_job_id, tried_at from orchestration_wake
+        where org_id = ${ORG} and parent_root_job_id = ${p} order by created_at, child_job_id
+    `;
+    const followUpsOf = async (p: string) => (await store.thread(p))!.filter((j) => j.id !== p);
+
+    it('delivers one follow-up on an idle parent carrying every pending child', async () => {
+        const p = await create();
+        await settle(p, 'succeeded');
+        const c1 = await create(p);
+        const c2 = await create(p);
+        await settle(c1, 'failed');
+        await settle(c2, 'succeeded');
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+
+        const followUps = await followUpsOf(p);
+        expect(followUps).toHaveLength(1);
+        const [row] = await sql<{ command: string; created_by: string | null }[]>`
+            select command, created_by from job where org_id = ${ORG} and id = ${followUps[0]!.id}
+        `;
+        expect(row!.command).toContain(`- Task ${c1} (no repository): failed`);
+        expect(row!.command).toContain(`- Task ${c2} (no repository): succeeded`);
+        expect(row!.created_by).toBe(USER.id);
+        const states = await wakeRows(p);
+        expect(states.map((w) => [w.state, w.follow_up_job_id])).toEqual([
+            ['delivered', followUps[0]!.id],
+            ['delivered', followUps[0]!.id],
+        ]);
+    });
+
+    it('keeps a wake pending while the parent thread is busy, and delivers once it is idle', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        const busy = await store.createFollowUp(p, 'more', USER.id);
+        if (typeof busy === 'string') throw new Error(busy);
+
+        await wakes.deliver(25);
+        expect((await wakeRows(p))[0]!.state).toBe('pending');
+        expect(await followUpsOf(p)).toHaveLength(1);
+
+        await settle(busy.id, 'succeeded');
+        await wakes.deliver(25);
+        expect((await wakeRows(p))[0]!.state).toBe('delivered');
+        expect(await followUpsOf(p)).toHaveLength(2);
+    });
+
+    it('drops the wake of a parent marked done', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        await store.markDone(p, USER.id);
+
+        await wakes.deliver(25);
+        expect(await wakeRows(p)).toMatchObject([{ state: 'dropped', reason: 'task_done' }]);
+        expect(await followUpsOf(p)).toHaveLength(0);
+    });
+
+    it('never queues two follow-ups for one wake when two passes race', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        const other = createOrchestrationWakeStore({ sql, orgId: ORG, githubApp: false });
+
+        await Promise.all([wakes.deliver(25), other.deliver(25)]);
+        expect(await followUpsOf(p)).toHaveLength(1);
+        expect((await wakeRows(p))[0]!.state).toBe('delivered');
+    });
+
+    it('takes the least recently tried parent first, so a busy parent never starves an idle one', async () => {
+        const p1 = await create();
+        await settle(p1, 'succeeded');
+        const p2 = await create();
+        await settle(p2, 'succeeded');
+        const c1 = await create(p1);
+        await settle(c1, 'succeeded');
+        const c2 = await create(p2);
+        await settle(c2, 'succeeded');
+        await sql`
+            update orchestration_wake set created_at = now() - interval '1 minute'
+            where org_id = ${ORG} and parent_root_job_id = ${p1}
+        `;
+        const busy = await store.createFollowUp(p1, 'more', USER.id);
+        if (typeof busy === 'string') throw new Error(busy);
+
+        await wakes.deliver(1);
+        const [first] = await wakeRows(p1);
+        expect(first!.state).toBe('pending');
+        expect(first!.tried_at).not.toBeNull();
+
+        await wakes.deliver(1);
+        expect((await wakeRows(p2))[0]!.state).toBe('delivered');
     });
 });
