@@ -336,6 +336,8 @@ services:
             DATABASE_URL: postgres://factory:factory@postgres:5432/factory_dev
             HOST: 0.0.0.0
             PORT: '8081'
+            # The board's MCP endpoint the bellows route forwards a repository-free task to (docs/gateway.md).
+            GATEWAY_BOARD_URL: http://dashboard:8080
             GITHUB_APP_ID: ${GITHUB_APP_ID:-}
             GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
             GITHUB_APP_PRIVATE_KEY_FILE: ${GITHUB_APP_PRIVATE_KEY_FILE:-}

@@ -6,6 +6,7 @@ The board's MCP endpoint (`POST /api/mcp`): a stateless Streamable HTTP server w
 | --- | --- | --- |
 | Transport, hijack and stream, abort wiring, body limit, 2024-11-05 refusal | `server/src/mcp/routes.ts`, `server/src/mcp/pipe.ts` | `server/test/mcp.transport.test.ts` |
 | Origin/Host policy, the auth gate (`enforceMcp`), `MCP_ENABLED` | `server/src/mcp/origin.ts`, `server/src/auth/plugin.ts`, `server/src/config-mcp.ts` | `server/test/mcp.transport.test.ts`, `server/test/config.mcp.test.ts` |
+| The task principal: a repository-free attempt's `gwt_` resolves to its execution user with `factory:read`/`factory:write` and only the orchestration tools, before the Origin/Host check | `server/src/auth/task-caller.ts`, `server/src/auth/plugin.ts`, `server/src/mcp/registry.ts` | `server/test/mcp.task-principal.test.ts` |
 | The in-process caller: `app.inject` with the caller on the request class, one deadline, an abort signal | `server/src/mcp/bridge.ts`, `server/src/bridge-binding.ts` | `server/test/mcp.bridge.test.ts` |
 | Result mapping: 2xx data, board refusal with its own code, everything else `inconclusive` | `server/src/mcp/result.ts` | `server/test/mcp.result-mapping.test.ts` |
 | Adding a tool: `defineTool` in `server/src/mcp/tools/<name>.ts`, added to `TOOLS` in `registry.ts`; `routes` names each backing route, `output` is required, a destructive tool takes `DESTRUCTIVE` and `confirm: true` | `server/src/mcp/tool.ts`, `server/src/mcp/registry.ts` | `server/test/mcp.registry.test.ts` |

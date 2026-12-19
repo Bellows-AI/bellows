@@ -82,6 +82,9 @@ spec:
                       {{- include "factory.secretStoreEnv" . | nindent 22 }}
                       # The GitHub App the git route mints installation tokens with (same settings as the dashboard).
                       {{- include "factory.githubAppEnv" . | nindent 22 }}
+                      # The board's MCP endpoint the bellows route forwards a repository-free task to (docs/gateway.md).
+                      - name: GATEWAY_BOARD_URL
+                        value: http://{{ include "factory.fullname" . }}:{{ .Values.dashboard.port }}
                       {{- with .Values.gateway.gitBaseUrl }}
                       - name: GATEWAY_GIT_BASE_URL
                         value: {{ . | quote }}
