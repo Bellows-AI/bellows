@@ -46,6 +46,7 @@ const INFRASTRUCTURE: Record<string, RegExp[]> = {
         /^\.\/github\/(app-token|git-identity)\.js$/,
         /^\.\/integrations\//,
         /^\.\/notifications\/(delivery-loop|registry)\.js$/,
+        /^\.\/orchestration\/wake-loop\.js$/,
         /^\.\/provider-keys\/verify\.js$/,
         /^\.\/secrets\/(secret-backend|secret-collector)\.js$/,
         /^\.\/skills\/skill-collector\.js$/,

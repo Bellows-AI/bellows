@@ -52,6 +52,7 @@ import { startOrgPurge } from './db/org-purge.js';
 import { startOrgRetention } from './db/org-retention.js';
 import { startCommerceDelivery } from './commerce/commerce-loop.js';
 import { startAgentReplyDelivery } from './agent-replies/delivery-loop.js';
+import { startOrchestrationWakes } from './orchestration/wake-loop.js';
 import { startAgentTriggerRetry } from './agents/comment-trigger.js';
 import { startNotificationDelivery } from './notifications/delivery-loop.js';
 import { productionConnectors } from './notifications/registry.js';
@@ -91,6 +92,7 @@ function startDeliveries({
     });
     startAgentReplyDelivery({ publicUrl: config.integrations.callbackOrigin, orgs, metrics, ready, track });
     startAgentTriggerRetry({ orgs, checks: INVOKE_CHECKS, metrics, ready, track });
+    startOrchestrationWakes({ orgs, metrics, ready, track });
 }
 
 /**
