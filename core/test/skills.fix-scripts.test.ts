@@ -100,6 +100,23 @@ const until = async (check: () => boolean) => {
 const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
+    it('record the review in the PR body and the report', () => {
+        const practice = readFileSync(join(skill, 'practice.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const flat = (text: string) => text.replace(/\s+/g, ' ');
+        const from = (text: string, heading: string) => text.slice(text.indexOf(heading));
+        expect(flat(practice)).toContain('**Review is the one step that does not skip.**');
+        const gate = flat(from(practice, '## Local review gate'));
+        expect(gate).toContain('- Reviewer: <subagent type or CLI>');
+        expect(gate).toContain('## Review');
+        for (const phrase of ['"The diff is small"', '"the task said work directly"', 'no reviewer', 'review failed']) {
+            expect(flat(practice), phrase).toContain(phrase);
+        }
+        const ship = flat(from(fix, '## Phase 5 — Ship'));
+        expect(ship).toContain('`## Review` section');
+        expect(ship.indexOf('`## Review` section')).toBeLessThan(ship.indexOf('**Close line**'));
+    });
+
     it('route heavy commands and cleanup through these scripts', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`');

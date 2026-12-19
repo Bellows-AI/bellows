@@ -295,6 +295,7 @@ Then:
    `gh pr create --title "<short title>" --body <body> --base <default-branch>`
    Body must include: a summary of the root cause and the fix, the list of changes, the tests
    added and how they were verified, the "Decided on default" list when any fork took its default,
+   the `## Review` section (reviewer, rounds, findings, fixed, rejected and why),
    and the issue source's **Close line** on its own line so the issue closes on merge. End the body with whatever attribution the session or the user's instructions require, and with none when there is no such rule.
 6. Run the issue source's **After the PR** step with the PR URL.
 7. Leave the worktree in place — it holds the branch the PR is from. Report the PR URL and the
