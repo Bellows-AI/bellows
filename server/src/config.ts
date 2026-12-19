@@ -8,6 +8,7 @@ import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
+import { ORCHESTRATION_DEFAULTS, type OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
 
 export interface Repo {
     readonly owner: string;
@@ -170,6 +171,8 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
+    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); see db/jobs/job-store-orchestration.ts. */
+    readonly orchestration: OrchestrationLimits;
     /**
      * The plan limits an organization with no pushed plan gets, and each limit a push left null: the Free plan
      * (PLAN_DEFAULT_MAX_RUNNING, PLAN_DEFAULT_MAX_QUEUED, PLAN_DEFAULT_MAX_WALL_SECONDS, PLAN_DEFAULT_MAX_TOKENS,
@@ -334,6 +337,17 @@ export function int(raw: string | undefined, fallback: number, label: string): n
 /** A positive integer, or undefined when unset. */
 function optionalInt(raw: string | undefined, label: string): number | undefined {
     return raw === undefined || raw === '' ? undefined : int(raw, 0, label);
+}
+
+function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
+    return {
+        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_DEFAULTS.maxDepth, 'ORCHESTRATION_MAX_DEPTH'),
+        maxChildren: int(
+            env.ORCHESTRATION_MAX_CHILDREN,
+            ORCHESTRATION_DEFAULTS.maxChildren,
+            'ORCHESTRATION_MAX_CHILDREN'
+        ),
+    };
 }
 
 function loadAdmission(env: NodeJS.ProcessEnv): AppConfig['admission'] {
@@ -758,6 +772,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         webhookSecret,
         artifacts: loadArtifactsConfig(env),
         admission: loadAdmission(env),
+        orchestration: loadOrchestration(env),
         planDefaults: loadPlanDefaults(env, deploymentMode),
         integrations: {
             callbackOrigin: publicOriginOrNull(env, host, port)?.origin ?? null,

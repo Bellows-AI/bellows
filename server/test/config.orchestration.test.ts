@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.js';
+
+const BASE = { DATABASE_URL: 'postgres://factory:factory@127.0.0.1:5432/factory_dev' };
+const NONE = { mode: 'none' } as const;
+
+describe('orchestration caps', () => {
+    it('defaults to depth 1 and 10 children, and reads both variables', () => {
+        expect(loadConfig(BASE, NONE).orchestration).toEqual({ maxDepth: 1, maxChildren: 10 });
+        const env = { ...BASE, ORCHESTRATION_MAX_DEPTH: '3', ORCHESTRATION_MAX_CHILDREN: '25' };
+        expect(loadConfig(env, NONE).orchestration).toEqual({ maxDepth: 3, maxChildren: 25 });
+    });
+
+    it.each(['0', '-1', '2.5', 'many'])('refuses %s, naming the variable', (raw) => {
+        expect(() => loadConfig({ ...BASE, ORCHESTRATION_MAX_DEPTH: raw }, NONE)).toThrow(
+            /ORCHESTRATION_MAX_DEPTH must be a positive integer/
+        );
+    });
+});
