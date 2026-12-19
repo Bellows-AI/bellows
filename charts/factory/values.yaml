@@ -69,6 +69,10 @@ dashboard:
         maxRunning: ''
         maxRunningPerOrg: ''
         maxRunningPerRepo: ''
+    # How deep tasks started by tasks may nest and how many tasks one task may start; empty is the board default (1, 10).
+    orchestration:
+        maxDepth: ''
+        maxChildren: ''
     # The plan limits an org with no pushed plan gets, and each limit a push left null: the Free plan
     # (docs/commerce.md). Empty is unlimited; deploymentMode cloud refuses to render with any empty.
     planDefaults:

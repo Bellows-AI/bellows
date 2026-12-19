@@ -3,6 +3,7 @@ import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { refusedAsMissingModelKey, usableSelection } from './executor-usable.js';
@@ -62,6 +63,11 @@ import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
 import type { JobConclusionStore } from '../../db/jobs/job-store-conclusions.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
+
+/** The parent root a create records (188): the caller's own task when a task principal asks, else none. */
+export function orchestratorRootOf(caller: Caller | null | undefined): string | null {
+    return caller?.task?.rootJobId ?? null;
+}
 
 /**
  * A task runs against a repository: it must be one this board tracks (the org's repo list).
@@ -238,6 +244,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     // impersonation. Null only when the app was built with no auth store at all, which is the
     // route tests' configuration rather than a deployment's.
     const createdBy = callerOf(request)?.user.id ?? null;
+    const orchestratorRootJobId = orchestratorRootOf(callerOf(request));
 
     /*
      * The workflow the task walks (issue #543's launch contract): an explicit `workflow` name
@@ -306,6 +313,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 ...refs,
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
+                ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
             })
     );
     if (!created.ok) return reply;

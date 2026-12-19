@@ -136,6 +136,11 @@ spec:
                         value: {{ .Values.dashboard.admission.maxRunningPerOrg | quote }}
                       - name: ADMISSION_MAX_RUNNING_PER_REPO
                         value: {{ .Values.dashboard.admission.maxRunningPerRepo | quote }}
+                      # Orchestration caps (server/src/db/jobs/job-store-orchestration.ts); empty is the board default.
+                      - name: ORCHESTRATION_MAX_DEPTH
+                        value: {{ .Values.dashboard.orchestration.maxDepth | quote }}
+                      - name: ORCHESTRATION_MAX_CHILDREN
+                        value: {{ .Values.dashboard.orchestration.maxChildren | quote }}
                       # The runner classes, the same JSON the driver reads: the board offers their
                       # names (and docker flags) to an org executor profile and refuses any other
                       # class. The driver stays the authority on the rest of a class.

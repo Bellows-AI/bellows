@@ -7,6 +7,7 @@ import { canonical, IdempotencyKeyReusedError } from '../../db/jobs/job-store-id
 import type { IdempotentOperation } from '../../db/jobs/job-store-idempotency.js';
 import { bad } from '../helpers.js';
 import { guard } from '../../error-handler.js';
+import { OrchestrationLimitError } from '../../db/jobs/job-store-orchestration.js';
 import { PlanLimitError } from '../../db/plan-limits.js';
 import { OrgInactiveError } from '../../db/org-status.js';
 import { sendPlanLimit } from '../plan-limit.js';
@@ -102,6 +103,7 @@ export async function guardKeyed<T>(
             if (
                 error instanceof ConnectionRefusedError ||
                 error instanceof AttachmentRefusedError ||
+                error instanceof OrchestrationLimitError ||
                 error instanceof PlanLimitError ||
                 error instanceof OrgInactiveError
             ) {
@@ -117,6 +119,16 @@ export async function guardKeyed<T>(
     }
     if (result.value instanceof AttachmentRefusedError) {
         await refuseAttachments(reply, result.value);
+        return { ok: false };
+    }
+    if (result.value instanceof OrchestrationLimitError) {
+        const { limit, max } = result.value;
+        await reply.code(HTTP_CONFLICT).send({
+            error: result.value.message,
+            code: limit === 'depth' ? ERROR_CODES.ORCHESTRATION_DEPTH : ERROR_CODES.ORCHESTRATION_CHILDREN,
+            limit,
+            max,
+        });
         return { ok: false };
     }
     if (result.value instanceof PlanLimitError) {
