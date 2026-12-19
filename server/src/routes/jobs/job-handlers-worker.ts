@@ -3,6 +3,7 @@ import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { refusedAsMissingModelKey, usableSelection } from './executor-usable.js';
@@ -71,6 +72,11 @@ import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
  * (`checkReposVisible`). Follow-up and retry are not re-checked: they inherit the root's repo.
  * True when a refusal (or a failed read) has already landed on `reply`.
  */
+/** The parent root a create records (188): the caller's own task when a task principal asks, else none. */
+export function orchestratorRootOf(caller: Caller | null | undefined): string | null {
+    return caller?.task?.rootJobId ?? null;
+}
+
 export async function refusedAsUntracked(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -238,6 +244,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     // impersonation. Null only when the app was built with no auth store at all, which is the
     // route tests' configuration rather than a deployment's.
     const createdBy = callerOf(request)?.user.id ?? null;
+    const orchestratorRootJobId = orchestratorRootOf(callerOf(request));
 
     /*
      * The workflow the task walks (issue #543's launch contract): an explicit `workflow` name
@@ -306,6 +313,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 ...refs,
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
+                ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
             })
     );
     if (!created.ok) return reply;
