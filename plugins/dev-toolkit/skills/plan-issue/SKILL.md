@@ -129,6 +129,11 @@ The lint also runs ROOT's Biome plugins over every snippet and the reach budget 
 test file, as `.claude/spec-lint.json` names them; both resolve from ROOT's installed dependencies
 (same `unverified:` rule as `typescript`), and the reach check executes the graph script that file
 names, so run it only against a trusted checkout.
+The Impact check is a backstop for the common forms: the lint refuses a bare `none` and, from the
+`impact` rules in the same file, a `none` for user docs, a lane or a browser spec when a What Changes
+or Requirements sentence pairs a change verb with an interface object (a CLI name, a `SCREAMING_SNAKE`
+token, a quoted message, a limit with a number). It is not an exhaustive parser; Step 6 still owns
+unusual wording.
 
 ## Step 6 — Executability review (Codex, else a subagent)
 

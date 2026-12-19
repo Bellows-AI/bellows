@@ -5,7 +5,7 @@ The private helper `exportList` has a misleading name.
 
 ## What Changes
 
-- The export button writes an empty export file and shows "Exported 0 items" when the list is empty.
+- A private helper is renamed; no behaviour changes.
 
 ## Out of Scope
 
@@ -16,7 +16,7 @@ The private helper `exportList` has a misleading name.
 - Code: `src/export.ts`
 - Tests: `test/export.test.ts`
 - Docs: none — no doc covers export
-- User docs (`site/`): none — no user-visible change
+- User docs (`site/`): none — internal refactor
 - Owning doc row: none — no doc row covers export
 - Doc cap: none — no doc changes
 - Lanes: none — one package, no runtime change
@@ -38,13 +38,13 @@ The private helper `exportList` has a misleading name.
 
 ### Requirement: R1 — Export an empty list
 
-The system SHALL write an empty export file and show "Exported 0 items" when the list is empty.
+The system SHALL behave as before once the helper is renamed.
 
 #### Scenario: R1.S1 — Empty list exports
 
 - **GIVEN** the list has no items
 - **WHEN** the export button is clicked
-- **THEN** the file `out.csv` exists, is empty, and the status line reads "Exported 0 items"
+- **THEN** the file `out.csv` exists and is empty
 - **Test**: `test/export.test.ts` › `'exports an empty list'` (new)
 
 ## Decisions

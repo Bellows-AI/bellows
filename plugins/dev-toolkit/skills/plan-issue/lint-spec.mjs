@@ -671,6 +671,7 @@ lines.forEach((l, i) => {
 // the tools resolve from the repo under review and the reach check executes the graph script it names.
 const SNIPPET_DEADLINE_MS = 60_000;
 const CONFIG_REL = '.claude/spec-lint.json';
+const SITE_LISTS = ['verbs', 'outputVerbs', 'preserve', 'cli', 'keys', 'limitWords'];
 const SNIPPET_LANGS = 'ts|tsx|js|mjs|cjs';
 const REACH_SKIP_DIRS = new Set([...SKIP_DIRS, 'playwright-report', 'artifacts']);
 const snippets = [];
@@ -695,16 +696,23 @@ else {
         const rules = guard.impact;
         if (rules !== undefined) {
             if (rules === null || typeof rules !== 'object' || Array.isArray(rules)) throw new Error('impact is not an object');
-            for (const [key, field] of [['site', 'pattern'], ['lanes', 'owns']]) {
-                if (rules[key] === undefined) continue;
-                if (!Array.isArray(rules[key])) throw new Error(`impact.${key} is not an array`);
-                rules[key].forEach((r, k) => {
-                    if (typeof r?.[field] !== 'string') throw new Error(`impact.${key}[${k}].${field} is not a string`);
-                    if (typeof r[key === 'site' ? 'what' : 'line'] !== 'string') throw new Error(`impact.${key}[${k}] needs a ${key === 'site' ? 'what' : 'line'}`);
+            const site = rules.site;
+            if (site !== undefined) {
+                if (site === null || typeof site !== 'object' || Array.isArray(site)) throw new Error('impact.site is not an object');
+                for (const k of SITE_LISTS) {
+                    if (site[k] === undefined) continue;
+                    if (!Array.isArray(site[k]) || site[k].some((w) => typeof w !== 'string' || w === ''))
+                        throw new Error(`impact.site.${k} is not an array of non-empty strings`);
+                }
+            }
+            if (rules.lanes !== undefined) {
+                if (!Array.isArray(rules.lanes)) throw new Error('impact.lanes is not an array');
+                rules.lanes.forEach((r, k) => {
+                    if (typeof r?.owns !== 'string' || typeof r.line !== 'string') throw new Error(`impact.lanes[${k}] needs owns and line strings`);
                     try {
-                        new RegExp(r[field]);
+                        new RegExp(r.owns);
                     } catch (e) {
-                        throw new Error(`impact.${key}[${k}].${field} is not a regex: ${e.message}`);
+                        throw new Error(`impact.lanes[${k}].owns is not a regex: ${e.message}`);
                     }
                 });
             }
@@ -715,6 +723,45 @@ else {
     }
 }
 
+// A backstop for the common forms, not a parser: one sentence is a user-facing change when it holds a change verb
+// and an interface object and no preservation word. The word lists come from the repository's config.
+const escapeRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const inflect = (w) => {
+    const stem = w.endsWith('e') ? w.slice(0, -1) : w;
+    return `${escapeRe(w)}(?:s|es|ed|d|ing)?|${escapeRe(stem)}ing`;
+};
+const wordRe = (words, inflected) =>
+    words.length ? new RegExp(`\\b(?:${words.map((w) => (inflected ? inflect(w) : escapeRe(w))).join('|')})\\b`, 'i') : null;
+const SCREAMING = /`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`/;
+const userFacingChange = (cfg, rows) => {
+    const verb = wordRe(cfg.verbs ?? [], true);
+    const output = wordRe(cfg.outputVerbs ?? [], true);
+    const preserve = wordRe(cfg.preserve ?? [], false);
+    const limit = wordRe(cfg.limitWords ?? [], false);
+    const cli = (cfg.cli ?? []).length ? new RegExp(`\`(?:${cfg.cli.map(escapeRe).join('|')})\\b[^\`]*\``) : null;
+    const keys = cfg.keys ?? [];
+    for (const { l, i } of rows) {
+        for (const sentence of l.split(/(?<=[.!?;])\s+/)) {
+            if (!verb?.test(sentence) || preserve?.test(sentence)) continue;
+            let what = null;
+            let match = null;
+            const pick = (m, label) => {
+                if (m && !what) [what, match] = [label, m[0]];
+            };
+            pick(cli?.exec(sentence), 'a CLI command or flag');
+            pick(SCREAMING.exec(sentence), 'an env var or config key');
+            const key = keys.find((k) => sentence.includes(k));
+            if (key) pick([key], 'a config key or tool');
+            const tail = output ? sentence.slice(output.exec(sentence)?.index ?? sentence.length) : '';
+            pick(/'[^']+'|"[^"]+"|`[^`]* [^`]*`/.exec(tail), 'a user-visible message');
+            const lim = limit?.exec(sentence);
+            if (lim && /\d/.test(sentence)) pick(lim, 'a limit');
+            if (what) return { i, what, match };
+        }
+    }
+    return null;
+};
+
 // The repository's own impact rules: where the spec's change needs user docs or a lane, `none` is refused.
 if (guard?.impact) {
     const impactRow = (label) => body('Impact').find((x) => !x.code && x.l.startsWith(`- ${label}:`));
@@ -723,11 +770,8 @@ if (guard?.impact) {
         return row !== undefined && /^none\b/i.test(impactValue(row.l, label));
     };
     if (isNone(SITE_LINE)) {
-        for (const { pattern, what } of guard.impact.site ?? []) {
-            const re = new RegExp(pattern);
-            const hit = [...body('What Changes'), ...body('Requirements')].find((x) => !x.code && re.test(x.l));
-            if (hit) err(hit.i + 1, `the spec changes ${what} ("${hit.l.match(re)[0]}"); "User docs (site/): none" is refused`);
-        }
+        const hit = userFacingChange(guard.impact.site ?? {}, [...body('What Changes'), ...body('Requirements')].filter((x) => !x.code));
+        if (hit) err(hit.i + 1, `the spec changes ${hit.what} ("${hit.match}"); "User docs (site/): none" is refused`);
     }
     for (const { owns: pattern, line } of guard.impact.lanes ?? []) {
         const re = new RegExp(pattern);
