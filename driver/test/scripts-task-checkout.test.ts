@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SYNC_FAILURE_KINDS } from '../src/publish/publish.js';
-import { git, hasGit, SCRIPT_IDENTITY, setupWorktreeFixture } from './fixtures/git-worktree-support.js';
+import {
+    git,
+    hasGit,
+    importEmptyCommits,
+    runScript,
+    SCRIPT_IDENTITY,
+    setupWorktreeFixture,
+} from './fixtures/git-worktree-support.js';
 
 /**
  * The task checkout script against real git, offline: the clone, the retry, and the
@@ -272,5 +279,73 @@ describe.skipIf(!hasGit())('the task checkout script', () => {
 
             expect(fx.restore()).toMatchObject({ ok: true, reason: null, conflicts: ['README.md'] });
         });
+    });
+});
+
+describe.skipIf(!hasGit())('the task checkout script (START_REVISION)', () => {
+    const fx = setupWorktreeFixture();
+    const headOfOrigin = () => git(fx.work(), 'rev-parse', 'HEAD');
+    const syncAt = (sha: string) => runScript({ ...fx.syncEnv(), START_REVISION: sha });
+    const MISSING = '0123456789abcdef0123456789abcdef01234567';
+
+    it('creates the checkout at START_REVISION, not at the remote default', () => {
+        const start = headOfOrigin();
+        fx.pushToOrigin('NEWS.md', 'news\n', 'main moves on');
+
+        expect(syncAt(start)).toMatchObject({ ok: true, reason: null });
+
+        expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(start);
+        expect(git(fx.checkout(), 'branch', '--show-current')).toBe(fx.branch());
+        expect(existsSync(join(fx.checkout(), 'NEWS.md'))).toBe(false);
+    });
+
+    it('fetches a start revision older than the clone depth', () => {
+        const start = headOfOrigin();
+        importEmptyCommits(fx.work(), 'bulk', 60);
+        git(fx.work(), 'merge', '--ff-only', 'bulk');
+        git(fx.work(), 'branch', '-D', 'bulk');
+        git(fx.work(), 'push', 'origin', 'main');
+
+        expect(syncAt(start)).toMatchObject({ ok: true });
+        expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(start);
+    });
+
+    it('keeps a present tree whatever the remote did since', () => {
+        const start = headOfOrigin();
+        expect(syncAt(start)).toMatchObject({ ok: true });
+        fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
+        writeFileSync(join(fx.checkout(), 'SCRATCH.md'), 'mid-edit\n');
+        fx.pushToOrigin('NEWS.md', 'news\n', 'main moves on');
+        const before = git(fx.checkout(), 'rev-parse', 'HEAD');
+
+        expect(syncAt(start)).toMatchObject({ ok: true, reason: null });
+
+        expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(before);
+        expect(git(fx.checkout(), 'log', '--format=%s')).toContain('the task commit');
+        expect(readFileSync(join(fx.checkout(), 'SCRATCH.md'), 'utf8')).toBe('mid-edit\n');
+        expect(existsSync(join(fx.checkout(), 'NEWS.md'))).toBe(false);
+    });
+
+    it('refuses a start revision the remote lacks as missing_start_revision', () => {
+        const result = syncAt(MISSING);
+
+        expect(result).toMatchObject({ ok: false, kind: 'missing_start_revision' });
+        expect(result.reason).toContain(MISSING);
+        expect(existsSync(fx.checkout())).toBe(false);
+    });
+
+    it('refuses a malformed START_REVISION', () => {
+        expect(syncAt('main')).toMatchObject({ ok: false, kind: 'missing_start_revision' });
+        expect(existsSync(fx.checkout())).toBe(false);
+    });
+
+    it('starts at the revision although the claim base branch is gone', () => {
+        const start = headOfOrigin();
+
+        expect(runScript({ ...fx.syncEnv(), START_REVISION: start, BASE_BRANCH: 'deleted-batch' })).toMatchObject({
+            ok: true,
+            reason: null,
+        });
+        expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(start);
     });
 });

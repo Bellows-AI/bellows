@@ -66,8 +66,12 @@ export const gitRoute: GatewayRoute = {
             );
         }
         const pushing = call.service === 'git-receive-pack';
-        if (pushing && attempt.review) {
-            return refuse(HTTP_FORBIDDEN, ERROR_CODES.FORBIDDEN, 'A review may fetch but not push.');
+        if (pushing && (attempt.review || attempt.isReplay)) {
+            return refuse(
+                HTTP_FORBIDDEN,
+                ERROR_CODES.FORBIDDEN,
+                attempt.isReplay ? 'A replay may fetch but not push.' : 'A review may fetch but not push.'
+            );
         }
         if (pushing && call.endpoint === 'git-receive-pack' && request.headers['content-encoding']) {
             return refuse(HTTP_BAD_REQUEST, ERROR_CODES.BAD_BODY, 'A push body must not be compressed.');

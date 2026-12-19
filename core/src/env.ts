@@ -63,6 +63,7 @@ export const RESERVED_ENV_NAMES: readonly string[] = [
     'FACTORY_REVIEW_GATEWAY_TOKEN',
     'CRED_HELPER',
     'RESTORE',
+    'START_REVISION',
     'REVIEW_REF',
     'BASE_BRANCH',
     'BELLOWS_BASE_BRANCH',

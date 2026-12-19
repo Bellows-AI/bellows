@@ -93,6 +93,36 @@ describe('gateway github route', () => {
         expect(upstream.requests[0]?.headers.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
     });
 
+    it('refuses every write of a replay and never asks for a token', async () => {
+        const { gateway, upstream, mint } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+        for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+            const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls', { method, body: '{}' });
+            expect(response.status).toBe(HTTP_FORBIDDEN);
+            expect(await codeOf(response)).toBe('FORBIDDEN');
+        }
+        expect(upstream.requests).toEqual([]);
+        expect(mint).not.toHaveBeenCalled();
+    });
+
+    it('refuses GraphQL to a replay', async () => {
+        const { gateway, upstream } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+        const response = await call(gateway, '/api/graphql', {
+            method: 'POST',
+            body: '{"query":"{ viewer { login } }"}',
+        });
+        expect(response.status).toBe(HTTP_FORBIDDEN);
+        expect(await codeOf(response)).toBe('FORBIDDEN');
+        expect(upstream.requests).toEqual([]);
+    });
+
+    it('serves a REST read to a replay', async () => {
+        const { gateway, upstream } = await setup({ attempt: { ...ATTEMPT, isReplay: true } });
+        const response = await call(gateway, '/api/v3/repos/acme/widgets/pulls');
+        expect(response.status).toBe(HTTP_OK);
+        expect(upstream.requests).toHaveLength(1);
+        expect(upstream.requests[0]?.headers.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
+    });
+
     it('serves GraphQL and the meta probe', async () => {
         const { gateway, upstream } = await setup();
         const body = '{"query":"{viewer{login}}"}';
