@@ -2,7 +2,9 @@ import type { AttemptOfGatewayToken } from '../db/attempt-of-gateway-token.js';
 import type { AuthStore, Caller } from './store.js';
 
 /** What a task bearer resolves to: the principal, or why not. `pending` is a lease mid-takeover (503), never a refusal. */
-export type TaskCallerCheck = { ok: true; caller: Caller } | { ok: false; reason: 'unknown' | 'repo-bound' | 'pending' };
+export type TaskCallerCheck =
+    | { ok: true; caller: Caller }
+    | { ok: false; reason: 'unknown' | 'repo-bound' | 'pending' };
 export type TaskCallerOf = (token: string) => Promise<TaskCallerCheck>;
 
 /** The scopes a task principal holds: read and write, never more (route-class.ts). */

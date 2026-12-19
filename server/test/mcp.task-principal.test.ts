@@ -14,13 +14,7 @@ import { registerMiscArea } from '../src/areas/misc.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
 import { githubAuth, testConfig } from './helpers-config.js';
 import { forAreas, telemetryStoreStub } from './helpers-harness-area.js';
-import {
-    HTTP_FORBIDDEN,
-    HTTP_OK,
-    HTTP_SERVICE_UNAVAILABLE,
-    HTTP_UNAUTHORIZED,
-    trackApps,
-} from './helpers-http.js';
+import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED, trackApps } from './helpers-http.js';
 import { staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 
@@ -96,10 +90,7 @@ const initialize = {
 };
 
 /** A raw POST, so a test controls `Host`. */
-const post = (
-    port: number,
-    headers: Record<string, string>
-): Promise<{ status: number; text: string }> =>
+const post = (port: number, headers: Record<string, string>): Promise<{ status: number; text: string }> =>
     new Promise((resolve, reject) => {
         const req = httpRequest(
             {
@@ -107,7 +98,11 @@ const post = (
                 port,
                 path: '/api/mcp',
                 method: 'POST',
-                headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+                headers: {
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                    ...headers,
+                },
             },
             (res) => {
                 const chunks: Buffer[] = [];

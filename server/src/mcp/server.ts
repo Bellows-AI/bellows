@@ -33,6 +33,7 @@ export const callerOfAuthInfo = (info: AuthInfo | undefined): Caller | null => {
  */
 export function createBoardMcpServer(version: string, context: BoardMcpContext): McpServer {
     const server = new McpServer({ name: SERVER_NAME, version }, { capabilities: { tools: { listChanged: false } } });
-    if (context.tools) registerTools(server, context.caller, context.tools, toolsForCaller(context.caller, context.batches));
+    if (context.tools)
+        registerTools(server, context.caller, context.tools, toolsForCaller(context.caller, context.batches));
     return server;
 }
