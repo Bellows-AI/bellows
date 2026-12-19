@@ -205,6 +205,13 @@ lane_tree_check 'tree' "$R" "$1/before" "$s"`
 });
 
 describe('the replay lane helpers', () => {
+    const usageBlock = (input: number | null, extra: object = {}) => ({
+        state: 'unmeasured',
+        tokens: { input, output: 0 },
+        counts: { sessions: 0, runs: 0, tasks: 0 },
+        ...extra,
+    });
+
     it('lane_check and lane_atleast fail on an unconfirmed read and compare a confirmed one', async () => {
         const result = await lib(
             scratch(),
@@ -225,15 +232,47 @@ lane_atleast 'short' 0 1`
         for (const name of ['equal', 'enough']) expect(result.stdout, name).toContain(`ok   ${name}\n`);
     });
 
+    it('lane_usage_totals never accepts an unusable or stale snapshot', async () => {
+        const cases: [string, unknown, string][] = [
+            ['totals null', null, '2999-01-01T00:00:00.000Z'],
+            ['totals empty', {}, '2999-01-01T00:00:00.000Z'],
+            ['a non-numeric token field', usageBlock(null, { tokens: { input: 'x' } }), '2999-01-01T00:00:00.000Z'],
+            ['an unknown state', usageBlock(0, { state: 'bogus' }), '2999-01-01T00:00:00.000Z'],
+            ['missing counts', usageBlock(0, { counts: undefined }), '2999-01-01T00:00:00.000Z'],
+            ['a stale fetchedAt', usageBlock(0), '2000-01-01T00:00:00.000Z'],
+            ['a valid snapshot', usageBlock(0), '2999-01-01T00:00:00.000Z'],
+        ];
+        for (const [name, totals, fetchedAt] of cases) {
+            const server = createServer((_req, res) => {
+                res.setHeader('content-type', 'application/json');
+                res.end(JSON.stringify({ telemetry: { usage: { totals } }, meta: { fetchedAt } }));
+            });
+            await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+            const { port } = server.address() as { port: number };
+            try {
+                const result = await lib(
+                    scratch(),
+                    `lane_api_start
+BASE="http://127.0.0.1:${port}"
+out="$(lane_usage_totals 0.1 1)"
+echo "rc=$? out=$out"
+lane_api_stop`
+                );
+                const valid = name === 'a valid snapshot';
+                expect(result.stdout, name).toContain(valid ? `rc=0 out=${JSON.stringify(totals)}` : 'rc=1 out=\n');
+            } finally {
+                server.close();
+            }
+        }
+    });
+
     it('lane_data, lane_usage_totals and lane_allowance_sql read what the replay phases assert on', async () => {
         let reads = 0;
         const server = createServer((_req, res) => {
             reads += 1;
             const fetchedAt = reads < 3 ? '2000-01-01T00:00:00.000Z' : '2999-01-01T00:00:00.000Z';
             res.setHeader('content-type', 'application/json');
-            res.end(
-                JSON.stringify({ telemetry: { usage: { totals: { tokens: { input: reads } } } }, meta: { fetchedAt } })
-            );
+            res.end(JSON.stringify({ telemetry: { usage: { totals: usageBlock(reads) } }, meta: { fetchedAt } }));
         });
         await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
         const { port } = server.address() as { port: number };
@@ -257,7 +296,7 @@ lane_allowance_sql org-x`
             );
             const lines = result.stdout.split('\n');
             expect(lines.slice(0, 4)).toEqual(['abc', '0', '', '']);
-            expect(lines[4]).toBe('{"tokens":{"input":3}}');
+            expect(lines[4]).toBe(JSON.stringify(usageBlock(3)));
             expect(lines[5]!.split("'org-x'")).toHaveLength(6);
             expect(lines[5]).toContain('from org_token_usage');
             expect(lines[5]).toContain(

@@ -125,17 +125,25 @@ lane_data() { # lane_data <json> <dotted.path> -> the value at the path (the CLI
     node -e 'try { let v = JSON.parse(process.argv[1]); for (const k of process.argv[2].split(".")) v = v?.[k]; process.stdout.write(v === undefined || v === null ? "" : String(v)); } catch {}' "$1" "$2"
 }
 
-lane_usage_totals() { # lane_usage_totals [poll seconds] -> telemetry.usage.totals of a /api/stats snapshot fetched after this call began (the cache answers the old one first), as one JSON line; non-zero after 90 s
+lane_usage_totals() { # lane_usage_totals [poll seconds] [deadline seconds, default 90] -> telemetry.usage.totals of a /api/stats snapshot fetched after this call began (the cache answers the old one first), as one JSON line, only when it is a usable block (known state, numeric-or-null tokens, numeric counts); non-zero at the deadline
     local since out until
     since="$(node -e 'process.stdout.write(new Date().toISOString())')"
-    until=$(($(date +%s) + 90))
+    until=$(($(date +%s) + ${2:-90}))
     while [ "$(date +%s)" -lt "$until" ]; do
         out="$(api GET '/api/stats?range=all')"
         if [ "${out%%$'\t'*}" = 200 ]; then
             node -e '
 const p = JSON.parse(process.argv[1]);
 if (!(p.meta.fetchedAt > process.argv[2])) process.exit(3);
-process.stdout.write(JSON.stringify(p.telemetry.usage.totals));' "${out#*$'\t'}" "$since" 2>/dev/null && return 0
+const t = p.telemetry.usage.totals;
+// A usable block: a known state, per-type tokens each a finite number (zero counts) or null (unmeasured), finite counts.
+const num = (v) => typeof v === "number" && Number.isFinite(v);
+const obj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const tokens = obj(t) && obj(t.tokens) ? Object.values(t.tokens) : [];
+if (!obj(t) || !["measured", "unmeasured", "unavailable"].includes(t.state) || tokens.length === 0 ||
+    !tokens.every((v) => v === null || num(v)) || !obj(t.counts) ||
+    !["sessions", "runs", "tasks"].every((k) => num(t.counts[k]))) process.exit(4);
+process.stdout.write(JSON.stringify(t));' "${out#*$'\t'}" "$since" 2>/dev/null && return 0
         fi
         sleep "${1:-2}"
     done

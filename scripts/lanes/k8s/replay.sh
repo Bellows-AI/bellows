@@ -63,6 +63,12 @@ else
         rp_src_notes="$(rp_sql "select count(*) from notification_event where root_job_id = '$rp_src'")"
         rp_stats_before="$(rp_usage)"
         rp_allow_before="$(rp_sql "$(lane_allowance_sql "$rp_org")")"
+        lane_check 'replay: the usage totals were read (control)' "${rp_stats_before:+read}" read
+        case "$rp_allow_before" in
+        [0-9]*'|'[0-9]*) ok 'replay: the allowance was read (control)' ;;
+        *) bad 'replay: the allowance was read (control)' "unconfirmed read: '$rp_allow_before'" ;;
+        esac
+        lane_atleast 'replay: the org notification count was read (control)' "$rp_notes_before" 1
         case "$rp_pushes_start" in
         '' | *[!0-9]*) bad 'replay: the source pushed its branch (control)' "unconfirmed read: '$rp_pushes_start'" ;;
         *) lane_atleast 'replay: the source pushed its branch (control)' "$rp_pushes_before" "$((rp_pushes_start + 1))" ;;
