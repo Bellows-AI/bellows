@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { ATTACH_OPTION, attachedIds } from './attach.js';
 import { agentCommands } from './agent-commands.js';
 import { batchCommands } from './batch-commands.js';
+import { replayCommands } from './replay.js';
 import { operatorCommands } from './operator.js';
 import { createBoardClient, HTTP_OK, QUESTION_ANSWERED_CODE } from './board.js';
 import { TASK_LIST_OPTIONS, taskListFilters } from './tasks.js';
@@ -497,6 +498,7 @@ const COMMANDS: Record<string, (args: readonly string[], io: RunIo) => Promise<C
     ...authCommands,
     ...agentCommands(boardFor),
     ...batchCommands(boardFor),
+    ...replayCommands(boardFor, runWait),
     ...operatorCommands(boardFor),
     help: async () => ok({ usage: USAGE }, USAGE),
     version: async () => {

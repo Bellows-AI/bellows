@@ -123,6 +123,19 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | --- | --- |
 | `bellows job wait <id> [--timeout <seconds>]` | Wait for the run to finish. Default budget: 300 seconds. Leaving a wait, or interrupting the CLI, never stops the task. |
 
+### Replays
+
+A replay runs a task's first turn again from the same git state, with the same prompt unless you override it. It pushes nothing, opens no pull request and writes nothing to GitHub, Jira or Linear. It does not appear in the task list or the usage figures. Anyone who can read the source task can replay it; the replay runs as you.
+
+| Command | What it does |
+| --- | --- |
+| `bellows replay create <task> [--executor <name>] [--executor-scope user\|org] [--model <name>] [--prompt <text> \| --prompt-file <path>] [--skill <name>]... [--wait [--timeout <seconds>]]` | Replay the task's first turn. Each flag overrides the source's executor, model, prompt or skills. `--executor-scope` is the scope `--executor` names, `user` (the default) or `org`, as in `job create`. Prints the replay id; `(approximate start)` means the start commit was derived, not recorded. `--wait` waits like `job wait` and ends with its exit code. |
+| `bellows replay list [--source <task>] [--limit <n>]` | One row per replay, newest first. `--limit` is 1 to 100. |
+| `bellows replay show <id>` | The replay beside its source: status, wall time, agent turns, tokens, gate outcomes, diff stat and the source's pull request. |
+| `bellows replay diff <id>` | Print the replay's diff against its start commit. |
+
+A replay is a task of its own: `bellows job activity <id>`, `job streams`, `job read`, `job wait` and `job stop` take a replay id.
+
 ### Change a task
 
 | Command | What it does |
