@@ -216,7 +216,6 @@ describe('the composer launch triggers', () => {
         const urls: string[] = [];
         const { launches, router } = openComposer(reposReply([]), undefined, ({ url }) => {
             urls.push(url);
-            return undefined;
         });
         const prompt = await screen.findByLabelText('What should the agent do?');
         await user.click(await screen.findByRole('button', { name: /^Repository: / }));
