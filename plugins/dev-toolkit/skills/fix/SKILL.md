@@ -209,7 +209,10 @@ before the commit it tests is not evidence.
 In order:
 
 1. RED: write a test that reproduces the issue. Run it (in WORKTREE) and confirm it FAILS for the
-   expected reason — a setup error is not a red. Prefer an integration test — the real modules
+   expected reason — a setup error is not a red. **One failing test per input class.** List the
+   input classes the change touches (type variants, empty or absent, a boundary, state shared with
+   another caller, an upgrade of existing rows, the other executor) and write one failing test per
+   class that applies, or one line saying why a class does not; the implementer's brief carries the list. Prefer an integration test — the real modules
    together, only the outermost boundary faked, timers compressed — over a slow real lane: it
    runs in seconds, so it is where the fix is prototyped and debugged.
 2. GREEN: write the minimum implementation that makes it pass. No features beyond the issue, no
@@ -235,6 +238,7 @@ For each round, up to 10 (autonomous runs included):
 3. Triage its findings:
    - Blockers (bugs, broken error handling, missing coverage for the change, security issues):
      fix, re-run the focused suite, continue to the next round.
+   - **A fixed blocker lands with a test that fails before the fix.**
    - **Fix the class, not the line.** Name each accepted blocker's class (an unconfirmed read
      taken as empty, a signal that never reaches a delete, a missing counterpart, …) and fix every
      instance of it in the code the change adds or calls — search for them; the line the reviewer

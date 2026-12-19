@@ -186,7 +186,7 @@ else
     ok 'the runner pod to delete is running'
     await_blocked "$evicted_pod" "$evict_release" && ok 'the evicted agent is blocked at its barrier' || give_up
     deleted_at="$(date +%s)"
-    kubectl delete pod "$evicted_pod" -n "$NAMESPACE" --grace-period=5 --wait=false >/dev/null 2>&1
+    lane_kill_pod_hard "$evicted_pod"
     evicted_mid="$(await_brief "$evicted" "*|1|1|$POD_LOST*" 45)"
     took=$(($(date +%s) - deleted_at))
     case "$evicted_mid" in
@@ -400,7 +400,7 @@ else
     skills_ws_sha2="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).sha256))' "$skills_edit")"
     { [ -n "$skills_ws_sha2" ] && [ "$skills_ws_sha2" != "$skills_ws_sha" ]; } && ok 'the member publishes a new version of the workspace skill' ||
         bad 'the member publishes a new version of the workspace skill' "$skills_edit"
-    kubectl delete pod "$skills_pod" -n "$NAMESPACE" --grace-period=5 --wait=false >/dev/null 2>&1
+    lane_kill_pod_hard "$skills_pod"
     skills_mid="$(await_brief "$skills_job" "*|1|1|$POD_LOST*" 45)" &&
         ok 'a deleted runner pod is an interruption for a task with pinned skills' ||
         bad 'a deleted runner pod is an interruption for a task with pinned skills' "status|attempts|count|claimSeq|reason: $skills_mid"

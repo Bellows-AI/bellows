@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -1081,5 +1081,20 @@ describe('kind lane credential-canary phase', () => {
         for (const line of calls) expect(line, line).toMatch(/bounded|--request-timeout/);
         expect(phase.indexOf('canary_cleanup\nfi')).toBeGreaterThan(phase.indexOf('\ncanary_run\n'));
         expect(phase).toContain("commit_plan canary-restore ''");
+    });
+});
+
+describe('kind lane pod loss', () => {
+    it('no k8s lane loses a pod gracefully', () => {
+        const dir = join(REPO_ROOT, 'scripts/lanes/k8s');
+        const graceful = readdirSync(dir)
+            .filter((f) => f.endsWith('.sh'))
+            .flatMap((f) =>
+                readFileSync(join(dir, f), 'utf8')
+                    .split('\n')
+                    .filter((line) => /kubectl delete pod .*--grace-period=[1-9]/.test(line))
+                    .map((line) => `${f}: ${line.trim()}`)
+            );
+        expect(graceful).toEqual([]);
     });
 });

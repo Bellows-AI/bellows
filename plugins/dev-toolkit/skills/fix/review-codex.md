@@ -53,6 +53,7 @@ Per round, in WORKTREE:
    untracked files appear), then record BASE=`git merge-base HEAD origin/<default-branch>`.
 2. Run the code brief below.
 3. Triage as SKILL.md Phase 4 does: fix blockers and re-run the focused suite; nitpicks only if trivial.
+   **A fixed blocker lands with a test that fails before the fix.**
 4. A round with zero blockers ends the loop.
 
 After 2 rounds with blockers remaining: STOP, exactly as SKILL.md Phase 4 says. Phase 6's "one Phase 4
@@ -103,8 +104,8 @@ class. Confirm each fix holds and list any remaining instance of each class, or 
 Do not hunt for new problems.>
 
 Look for:
-- Correctness: a concrete input, state or ordering that makes the change misbehave or lose data.
-- Tests: does the new test fail on the pre-fix code and pin the issue's behavior?
+- Correctness: a concrete input, state or ordering that makes the change misbehave or lose data; name the concrete input that triggers each blocker.
+- Tests: does the new test fail on the pre-fix code and pin the issue's behavior; does the fixture reach the case (history depth, item count, OS paths), and can each control assertion fail?
 - Repo rules: anything AGENTS.md or the area's docs/ file explicitly forbids or requires.
 
 A blocker is a major issue only: a correctness or data-loss defect you can trigger with a concrete

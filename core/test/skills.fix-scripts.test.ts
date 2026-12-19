@@ -739,3 +739,18 @@ describe('cleanup.sh', () => {
         30_000
     );
 });
+
+describe('test-first per input class', () => {
+    it('test each input class first, and prove a fixed blocker red', () => {
+        const read = (f: string) => readFileSync(f, 'utf8');
+        expect(read(join(agents, 'implementer.md'))).toContain('one failing test per class that applies');
+        expect(read(join(skill, 'practice.md'))).toContain('**One failing test per input class.**');
+        expect(read(join(skill, 'SKILL.md'))).toContain('**One failing test per input class.**');
+        expect(read(join(skill, 'SKILL.md'))).toContain(
+            '**A fixed blocker lands with a test that fails before the fix.**'
+        );
+        expect(codex()).toContain('does the fixture reach the case');
+        expect(codex()).toContain('**A fixed blocker lands with a test that fails before the fix.**');
+        expect(read(join(agents, 'reviewer.md'))).toContain('can each control assertion fail');
+    });
+});
