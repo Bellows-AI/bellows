@@ -17,6 +17,8 @@ import type { FetchCall, FetchHandler, FetchReply } from './dom.js';
 export interface SettingsBoard {
     role: Role;
     installationRepos: InstallationRepo[];
+    /** Rows per `GET /api/repos` page. */
+    repoPageSize: number;
     executors: WorkspaceExecutorFull[];
     orgExecutors: (OrgExecutorFull & { suspended: boolean })[];
     /** The member's configured default executor (by id, either scope), and the organization's; null is none. */
@@ -52,6 +54,7 @@ export function settingsBoard(overrides: Partial<SettingsBoard> = {}): SettingsB
     return {
         role: ADMIN_ROLE,
         installationRepos: [],
+        repoPageSize: 100,
         executors: [],
         orgExecutors: [],
         myDefaultId: null,
@@ -244,8 +247,16 @@ function routes(board: SettingsBoard, { method, url, body }: FetchCall): FetchRe
     if (method === 'GET' && path === '/api/auth/me') return session(board);
     if (method === 'GET' && path === '/api/env') return { org: [], workspace: [], repos: [] };
     if (method === 'GET' && path === '/api/repos') {
+        const params = new URL(url, 'http://board.test').searchParams;
+        const needle = (params.get('q') ?? '').toLowerCase();
+        const matched = board.installationRepos.filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(needle));
+        const start = Number(params.get('cursor') ?? '0');
+        const end = start + board.repoPageSize;
         return {
-            repos: board.installationRepos,
+            repos: matched.slice(start, end),
+            cursor: end < matched.length ? String(end) : null,
+            total: board.installationRepos.length,
+            matched: matched.length,
             installation: { id: '1', account: 'Bellows-AI', repositorySelection: 'all' },
             meta: { fetchedAt: AT, error: null },
         };

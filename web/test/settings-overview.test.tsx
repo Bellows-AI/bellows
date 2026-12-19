@@ -43,6 +43,9 @@ const repo = (name: string): InstallationRepo => ({
 /** The `/api/repos` answer the overview reads: the tracked list, and `meta.error` when GitHub failed. */
 const reposData = (names: string[] = [], error: string | null = null): ReposPayload => ({
     repos: names.map(repo),
+    cursor: null,
+    total: names.length,
+    matched: names.length,
     installation: null,
     meta: { fetchedAt: '2026-01-01T00:00:00Z', error },
 });
@@ -175,6 +178,11 @@ describe('deriveReadiness — repositories come from the tracked list', () => {
         expect(items.get('repositories')?.status).toBe('2 repositories tracked');
         expect(items.get('repositories')?.tone).toBe('ok');
         expect(items.get('repositories')?.action).toEqual({ label: 'Review repositories', to: '/settings/repos' });
+    });
+
+    it('counts every tracked repository, not the first page', () => {
+        const items = byId(...deriveReadiness(input({ repos: { data: { ...reposData(['web']), total: 250 } } })));
+        expect(items.get('repositories')?.status).toBe('250 repositories tracked');
     });
 
     it('agrees the count for one repository', () => {

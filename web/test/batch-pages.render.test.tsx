@@ -193,7 +193,6 @@ describe('the draft editor', () => {
                 plan={blankPlan('acme/widgets')}
                 onChange={() => {}}
                 issues={checked.issues}
-                repos={[]}
                 disabled={false}
             />
         );
@@ -204,7 +203,7 @@ describe('the draft editor', () => {
     });
 
     it('groups stages as flat rows: only the batch settings is a panel, no card inside a card', () => {
-        const html = render(<BatchEditor plan={plan()} onChange={() => {}} issues={[]} repos={[]} disabled={false} />);
+        const html = render(<BatchEditor plan={plan()} onChange={() => {}} issues={[]} disabled={false} />);
         expect(html.match(/class="panel[" ]/g)).toHaveLength(1);
         expect(html).toMatch(/<section class="batch-stage" aria-label="Stage 1">/);
     });

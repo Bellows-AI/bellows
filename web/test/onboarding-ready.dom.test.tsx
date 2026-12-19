@@ -88,6 +88,9 @@ function board({
             if (repos) return repos();
             return {
                 repos: [repo('web'), repo('api')],
+                cursor: null,
+                total: 2,
+                matched: 2,
                 installation: { id: '1', account: 'acme', repositorySelection: 'all' },
                 meta: { fetchedAt: CREATED, error: null },
             };
@@ -297,8 +300,26 @@ describe('the Ready step', () => {
 describe('the Ready summary on a read it could not confirm', () => {
     const listing = (names: string[], error: string | null) => ({
         repos: names.map(repo),
+        cursor: null,
+        total: names.length,
+        matched: names.length,
         installation: { id: '1', account: 'acme', repositorySelection: 'selected' },
         meta: { fetchedAt: CREATED, error },
+    });
+
+    it('counts every tracked repository in the summary, not the first page', async () => {
+        board({
+            repos: () => ({
+                repos: [repo('web')],
+                cursor: 'c1',
+                total: 250,
+                matched: 250,
+                installation: { id: '1', account: 'acme', repositorySelection: 'all' },
+                meta: { fetchedAt: CREATED, error: null },
+            }),
+        });
+        renderPageAt('/onboarding/ready');
+        expect(await (await row('Repositories')).findByText('acme · all 250, including future ones')).toBeTruthy();
     });
 
     it('an empty listing that came with an error is not "0 selected": it says so, and Retry re-reads', async () => {

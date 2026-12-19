@@ -39,7 +39,7 @@ Select **New agent** and fill in the form:
 
 - **Name** and **Slug**. The slug is the agent's short address and follows the name until you edit it.
 - **Prompt template**. Write `{{param.name}}` where a declared parameter goes. Declare each parameter under **Parameters** with a type (string, integer, boolean or enum).
-- **Repositories**. The agent may use only the repositories you check; pick one as the default and, optionally, a base branch.
+- **Repositories**. The agent may use only the repositories you add: search for one with **Add repository**, remove one with its **×**, and add at most 20. Pick one as the default and, optionally, a base branch.
 - **Executor**, **Model** and **Skills**. The executor is an organization executor; its type decides the runtime, which the form shows read-only. Skills come from the built-ins and the default repository.
 - **Workflow** (optional). Appears when your organization has a workflow. Give each workflow parameter a value or a `{{param.name}}` placeholder.
 

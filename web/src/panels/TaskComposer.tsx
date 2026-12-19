@@ -9,6 +9,7 @@ import { type ComposerDraftInput, type ComposerDraftStore, TASK_SCOPE } from '..
 import { withDraftReturn } from '../components/DraftReturnBanner.js';
 import { BranchCombobox } from '../components/BranchCombobox.js';
 import { Icon } from '../components/Icon.js';
+import { RepoCombobox } from '../components/RepoCombobox.js';
 import { SearchSelect } from '../components/SearchSelect.js';
 import { ModelCombobox, useModelChoices, useStaleModelReset } from '../components/ModelCombobox.js';
 import { SlashSkillMenu, useSlashMenu } from '../components/SlashSkillMenu.js';
@@ -44,15 +45,11 @@ const skillExample = (): string => PROMPT_PLACEHOLDER;
 const READINESS_ID = 'composer-readiness';
 const BLOCKER_ID = 'composer-blocker';
 const PROMPT_ID = 'composer-prompt';
-const REPO_PLACEHOLDER = 'Select a repository';
 
 type Update = (patch: Partial<ComposerDraftInput>) => void;
 
 const REPO_HELP = 'The codebase the task runs in. The agent works on a copy of this repository.';
 const EXECUTOR_HELP = 'The configured agent environment that runs the task. Its type decides which runner is used.';
-
-/** The repository chip's short value: the name, with the owner left to the title and the list. */
-const shortRepo = (repo: string): string => repo.slice(repo.lastIndexOf('/') + 1);
 
 /** The empty workflow option: objective mode, the prompt runs as written. */
 const NO_WORKFLOW_LABEL = 'No workflow';
@@ -100,37 +97,25 @@ function ComposerModelChip({
  * blocker, said by the readiness banner; its trigger only wears the stop lamp's edge.
  */
 function ComposerContextRow({
-    repos,
     executors,
     workflows,
     state,
     update,
 }: {
-    repos: readonly RepoOption[];
     executors: readonly ComposerExecutorOption[];
     workflows: readonly ComposerWorkflowOption[] | null;
     state: ComposerDraftInput;
     update: Update;
 }) {
     const { repo, executor } = state;
-    const repoLabel = repo === '' ? REPO_PLACEHOLDER : repo;
     const executorLabel = executorLabelOf(executor);
     const executorMissing = executor === '';
     return (
         <div className="composer-context">
             <div className="composer-context-item">
                 {/* Reporting upward is the reporting effect's job — one path. */}
-                <SearchSelect
-                    field="Repository"
-                    icon="repo"
-                    valueLabel={repo === '' ? repoLabel : shortRepo(repo)}
-                    fullLabel={repoLabel}
+                <RepoCombobox
                     value={repo}
-                    options={repos.map(({ owner, name }) => ({
-                        value: `${owner}/${name}`,
-                        prefix: `${owner}/`,
-                        label: name,
-                    }))}
                     help={REPO_HELP}
                     onChange={(next) => update({ repo: next, repoTouched: true })}
                 />
@@ -559,13 +544,7 @@ export function TaskComposer({
                     files={files}
                     limits={limits}
                     controls={
-                        <ComposerContextRow
-                            repos={repos}
-                            executors={executors}
-                            workflows={workflows}
-                            state={state}
-                            update={update}
-                        />
+                        <ComposerContextRow executors={executors} workflows={workflows} state={state} update={update} />
                     }
                     send={launch.send}
                     status={launch.status}

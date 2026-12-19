@@ -139,7 +139,7 @@ function repositoriesItem(repos: ReadinessInput['repos']): ReadinessItem {
             action: null,
         };
     }
-    if (tracked.repos.length === 0) {
+    if (tracked.total === 0) {
         return {
             id: 'repositories',
             heading: 'Repositories',
@@ -152,7 +152,7 @@ function repositoriesItem(repos: ReadinessInput['repos']): ReadinessItem {
     return {
         id: 'repositories',
         heading: 'Repositories',
-        status: count(tracked.repos.length, 'repository tracked', 'repositories tracked'),
+        status: count(tracked.total, 'repository tracked', 'repositories tracked'),
         facts: [],
         tone: 'ok',
         action: REVIEW_REPOS,

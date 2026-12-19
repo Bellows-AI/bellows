@@ -128,13 +128,10 @@ function useListClamps(
         }
     }, [executorsLoaded, executors, defaultExecutor, executor, executorScope, update, onExecutorClamped]);
 
-    // Same for the repository: a deselection must not survive invisibly in the draft and stamp a
-    // task with a repository the member no longer works in. Clamp to what exists — the first
-    // repository, or none when the list is empty.
+    // A repository clears only when nothing is tracked: the list is paged, so a choice missing from
+    // the first page is not a deselection, and the board refuses an untracked one with 400 UNKNOWN_REPO.
     useEffect(() => {
-        if (repos !== null && repo !== '' && !repos.some(({ owner, name }) => `${owner}/${name}` === repo)) {
-            update({ repo: firstRepo(repos) });
-        }
+        if (repos !== null && repos.length === 0 && repo !== '') update({ repo: '' });
     }, [repos, repo, update]);
 
     // A repository change re-fetches the workflow list, and the hook answers null for the whole

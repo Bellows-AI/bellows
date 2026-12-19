@@ -109,6 +109,43 @@ export function stubFetch(handler: FetchHandler): FetchCall[] {
     return calls;
 }
 
+/** A controllable IntersectionObserver (jsdom has none): `reachEnd()` reports every observed node in view. */
+export function stubIntersectionObserver(): { reachEnd: () => void } {
+    const live = new Set<StubObserver>();
+    class StubObserver {
+        readonly nodes = new Set<Element>();
+        readonly callback: IntersectionObserverCallback;
+        constructor(callback: IntersectionObserverCallback) {
+            this.callback = callback;
+        }
+        observe(node: Element) {
+            this.nodes.add(node);
+            live.add(this);
+        }
+        unobserve(node: Element) {
+            this.nodes.delete(node);
+        }
+        disconnect() {
+            this.nodes.clear();
+            live.delete(this);
+        }
+        takeRecords() {
+            return [];
+        }
+    }
+    vi.stubGlobal('IntersectionObserver', StubObserver);
+    return {
+        reachEnd: () => {
+            for (const observer of [...live]) {
+                const entries = [...observer.nodes].map(
+                    (target) => ({ isIntersecting: true, target }) as unknown as IntersectionObserverEntry
+                );
+                if (entries.length > 0) observer.callback(entries, observer as unknown as IntersectionObserver);
+            }
+        },
+    };
+}
+
 function safeJson(raw: string): unknown {
     try {
         return JSON.parse(raw);

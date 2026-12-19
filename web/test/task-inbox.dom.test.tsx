@@ -60,6 +60,9 @@ const tasksAnswer: TaskListResponse = {
 
 const reposAnswer = {
     repos: [{ owner: 'acme', name: 'web', private: false, defaultBranch: 'main', pushedAt: null }],
+    cursor: null,
+    total: 1,
+    matched: 1,
     installation: null,
     meta: { fetchedAt: null, error: null },
 };
@@ -67,7 +70,7 @@ const reposAnswer = {
 function mount(path: string) {
     stubFetch(({ url }) => {
         if (url.startsWith('/api/tasks')) return tasksAnswer;
-        if (url === '/api/repos') return reposAnswer;
+        if (url.split('?')[0] === '/api/repos') return reposAnswer;
     });
     const view = renderPageAt(path);
     const params = () => new URLSearchParams(view.router.state.location.search);
@@ -77,17 +80,13 @@ function mount(path: string) {
 const toolbar = (container: HTMLElement) => within(container.querySelector<HTMLElement>('.inbox-toolbar')!);
 
 describe('the inbox toolbar', () => {
-    it('lists the tracked repositories plus a vanished filter, and applies a pick at once', async () => {
+    it('searches every tracked repository from the filter, keeps a vanished filter named, and applies a pick at once', async () => {
         const user = userEvent.setup();
         const { container, params } = mount('/tasks?repo=acme%2Fgone');
         await waitFor(() => expect(container.querySelectorAll('.inbox-row')).toHaveLength(2));
-        await user.click(toolbar(container).getByRole('button', { name: /^Repository:/ }));
+        await user.click(toolbar(container).getByRole('button', { name: 'Repository: acme/gone' }));
         await waitFor(() =>
-            expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-                'All repositories',
-                'acme/web',
-                'acme/gone',
-            ])
+            expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All repositories', 'acme/web'])
         );
         await user.click(screen.getByRole('option', { name: 'acme/web' }));
         await waitFor(() => expect(params().get('repo')).toBe('acme/web'));

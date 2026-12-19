@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, u
 import { createPortal } from 'react-dom';
 import { type AnchorSide, useSideAnchor } from '../anchor.js';
 import { Icon, type IconName } from './Icon.js';
+import { useEndReached } from './use-end-reached.js';
 
 /** One row of the open list. An `action` row runs and keeps the list open; any other commits `value`. */
 export interface SearchRow {
@@ -123,8 +124,14 @@ function SearchOption({
     );
 }
 
-/** The chip's skin: the composer's frameless `chip`, or the `form` field (framed like a text field, full width). */
-export type SearchVariant = 'chip' | 'form';
+/** The chip's skin: the composer's frameless `chip`, the `form` field (framed like a text field, full width), or the inbox toolbar's `quiet` trigger. */
+export type SearchVariant = 'chip' | 'form' | 'quiet';
+
+/** The enabled row `step` places from the active one, clamped to the list's ends; undefined when none is enabled. */
+function steppedIndex(rows: readonly SearchRow[], active: number, step: number): number | undefined {
+    const enabled = rows.flatMap((row, index) => (row.disabled === true ? [] : [index]));
+    return enabled[Math.min(Math.max(enabled.indexOf(active) + step, 0), enabled.length - 1)];
+}
 
 /** The chip: glyph, value, ▾. Its name is "Field: value"; the value is always its text. */
 function SearchTrigger({
@@ -137,6 +144,7 @@ function SearchTrigger({
     disabled,
     missing,
     variant,
+    applied,
     onClick,
     onKeyDown,
 }: {
@@ -149,12 +157,15 @@ function SearchTrigger({
     disabled: boolean;
     missing: boolean;
     variant: SearchVariant;
+    applied: boolean;
     onClick: () => void;
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
     const className = [
         'select-trigger',
         variant === 'form' ? 'in-form' : null,
+        variant === 'quiet' ? 'inbox-trigger' : null,
+        variant === 'quiet' && applied ? 'is-applied' : null,
         missing ? 'composer-trigger-missing' : null,
     ];
     return (
@@ -172,7 +183,7 @@ function SearchTrigger({
             onKeyDown={onKeyDown}
         >
             <Icon name={icon} />
-            <span className="composer-context-value">{text}</span>
+            <span className={variant === 'quiet' ? 'inbox-trigger-value' : 'composer-context-value'}>{text}</span>
         </button>
     );
 }
@@ -189,6 +200,7 @@ function SearchPanel({
     activeIndex,
     emptyText,
     notes,
+    onEndReached,
     searchRef,
     onQuery,
     onKeyDown,
@@ -205,12 +217,15 @@ function SearchPanel({
     activeIndex: number;
     emptyText: string;
     notes: readonly SearchNote[];
+    /** Called when the end of the open list scrolls into view; set, the list renders its sentinel. */
+    onEndReached: (() => void) | undefined;
     searchRef: RefObject<HTMLInputElement | null>;
     onQuery: (query: string) => void;
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
     onHover: (index: number) => void;
     onPick: (row: SearchRow) => void;
 }) {
+    const endRef = useEndReached(() => onEndReached?.(), onEndReached !== undefined);
     const header = (
         <div className="popover-head">
             <div className="popover-search">
@@ -269,6 +284,7 @@ function SearchPanel({
                     {note.text}
                 </p>
             ))}
+            {onEndReached === undefined ? null : <div ref={endRef} className="popover-sentinel" aria-hidden="true" />}
         </div>
     );
     return upward ? (
@@ -344,6 +360,7 @@ export function SearchSelect({
     onChange,
     onOpenChange,
     onQueryChange,
+    onEndReached,
 }: {
     field: string;
     icon: IconName;
@@ -369,6 +386,7 @@ export function SearchSelect({
     onChange: (value: string) => void;
     onOpenChange?: (open: boolean) => void;
     onQueryChange?: (query: string) => void;
+    onEndReached?: () => void;
 }) {
     const anchor = useSideAnchor(side ?? (variant === 'form' ? 'auto' : 'down'), 'start');
     const listId = useId();
@@ -414,9 +432,7 @@ export function SearchSelect({
     };
 
     const move = (step: number) => {
-        const enabled = rows.flatMap((row, index) => (row.disabled === true ? [] : [index]));
-        const at = enabled.indexOf(activeIndex);
-        const next = enabled[Math.min(Math.max(at + step, 0), enabled.length - 1)];
+        const next = steppedIndex(rows, activeIndex, step);
         if (next !== undefined) setActive(next);
     };
 
@@ -440,7 +456,6 @@ export function SearchSelect({
         e.preventDefault();
         setOpen(true, seed);
     };
-
     return (
         <>
             <SearchTrigger
@@ -456,6 +471,7 @@ export function SearchSelect({
                 disabled={disabled === true}
                 missing={missing === true}
                 variant={variant}
+                applied={value !== ''}
                 onClick={() => (open ? close(false) : setOpen(true))}
                 onKeyDown={onTriggerKey}
             />
@@ -483,6 +499,7 @@ export function SearchSelect({
                               activeIndex={activeIndex}
                               emptyText={emptyText}
                               notes={notes ?? []}
+                              onEndReached={onEndReached}
                               searchRef={search}
                               onQuery={setQuery}
                               onKeyDown={onSearchKey}

@@ -49,6 +49,9 @@ const tracked = (name = 'web') => ({
 
 const reposReply = (names: string[], error: string | null = null) => ({
     repos: names.map((name) => tracked(name)),
+    cursor: null,
+    total: names.length,
+    matched: names.length,
     installation: null,
     meta: { fetchedAt: CREATED, error },
 });
@@ -81,6 +84,7 @@ function openComposer(
         if (extra !== undefined) return extra;
         if (url === '/api/workspace') return workspace;
         if (url === '/api/repos') return reposAnswer;
+        if (url === '/api/repos?q=far') return { ...reposReply(['far']), total: 2 };
         // The held draft belongs to a session, so /api/auth/me must answer.
         if (url === '/api/auth/me') return OPEN_BOARD_SESSION;
         if (method === 'POST' && url === '/api/jobs') return launchReply;
@@ -221,6 +225,17 @@ describe('the composer launch triggers', () => {
         await user.click(await screen.findByRole('link', { name: 'Back to new task' }));
         const back = (await screen.findByLabelText('What should the agent do?')) as HTMLTextAreaElement;
         expect(back.value).toBe('fix the login crash');
+    });
+
+    it('picks a repository found by a board search, beyond the first page', async () => {
+        const user = userEvent.setup();
+        openComposer({ ...reposReply(['web']), total: 2 });
+        await user.click(await screen.findByRole('button', { name: 'Repository: acme/web' }));
+        await user.type(screen.getByRole('combobox', { name: 'Search repository' }), 'far');
+        await user.click(await screen.findByRole('option', { name: 'acme/far' }));
+
+        expect(await screen.findByRole('button', { name: 'Repository: acme/far' })).toBeTruthy();
+        expect(screen.queryByText('No repository selected')).toBeNull();
     });
 
     it('any tracked repository launches, with the chosen one on the request', async () => {
