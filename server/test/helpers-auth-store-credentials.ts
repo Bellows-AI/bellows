@@ -412,6 +412,9 @@ export function memoryAuthStore(): MemoryAuthStore {
     const state = createAuthState();
     return {
         ...membershipMethods(state),
+        async memberCaller(orgId, userId) {
+            return memberOf(state, userId, orgId);
+        },
         ...removalMethods(state),
         ...sessionMethods(state),
         ...accessTokenMethods(state),

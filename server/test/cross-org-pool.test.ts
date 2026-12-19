@@ -25,6 +25,8 @@ const CROSS_ORG_CALLS = {
     runnerCredentialDeps: 'carries the two lease lookups below',
     createAttemptOfLease: 'a lease token resolves to its attempt and org',
     createPairMatches: 'a lease pair is checked before its org is known',
+    createTaskCaller: 'carries the gateway token lookup below',
+    createAttemptOfGatewayToken: "a task's gateway token on the MCP endpoint resolves to its attempt and org",
     createIntegrationRuntime: 'the recovery of every org’s authorizations left mid-exchange',
     startCollectors: 'carries the sweeps below',
     startAttachmentSweep: 'deletes objects no row of any org references',
