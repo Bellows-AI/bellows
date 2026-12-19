@@ -265,6 +265,7 @@
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/run-async.ts",
         "scripts/*",
+        "scripts/lanes/k8s/",
         "scripts/lanes/k8s/capacity.sh",
         "scripts/lanes/k8s/replicas.sh"
     ],
