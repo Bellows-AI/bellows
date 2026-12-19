@@ -107,9 +107,19 @@ describe('opencodeAgentArgs', () => {
 });
 
 describe('opencodeConfigContent', () => {
+    it('adds the bellows MCP server to a repository-free opencode config only', () => {
+        const free = JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), repo: null }));
+        const backed = JSON.parse(opencodeConfigContent({ ...baseJob(PROMPT), repo: 'acme/web' }));
+        expect(free.mcp.bellows).toEqual({ type: 'remote', url: 'http://127.0.0.1:18788/bellows/mcp', enabled: true });
+        expect(backed.mcp?.bellows).toBeUndefined();
+    });
+
     it('carries only the reserved agent when the claim has no member config', () => {
         const merged = JSON.parse(opencodeConfigContent(baseJob(PROMPT)));
-        expect(merged).toEqual({ agent: { factory: { mode: 'primary', prompt: PROMPT, disable: false } } });
+        expect(merged).toEqual({
+            agent: { factory: { mode: 'primary', prompt: PROMPT, disable: false } },
+            mcp: { bellows: { type: 'remote', url: 'http://127.0.0.1:18788/bellows/mcp', enabled: true } },
+        });
     });
 
     it("keeps the member's model and other keys untouched", () => {
