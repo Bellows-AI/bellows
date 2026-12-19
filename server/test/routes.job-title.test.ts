@@ -10,6 +10,7 @@ import { stubTelemetryClient } from './helpers-telemetry.js';
 import { randomUUID } from 'node:crypto';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { ReplayMeta } from '../src/db/jobs/job-store-replay-reads.js';
+import { ReplayReadError } from '../src/routes/replay-start-readers.js';
 import { diffStatOf } from '../src/routes/replays.js';
 import { activityWorld } from './helpers-activity.js';
 import { buildJobsApp } from './harness-area.js';
@@ -305,5 +306,148 @@ describe('replay routes', () => {
             expect(response.statusCode).toBe(400);
             expect(response.json()).toMatchObject({ code });
         }
+    });
+
+    type CreateAnswer = { result: 'created'; id: string; startRevision: string; startExact: boolean } | { result: 'missing' } | { result: 'refused'; code: string };
+    interface CreateCall {
+        request: Record<string, unknown>;
+        readers: { checkpointBase: unknown; prMergeBase: unknown };
+    }
+    const SOURCE = randomUUID();
+    const created = (startExact: boolean): CreateAnswer => ({
+        result: 'created',
+        id: randomUUID(),
+        startRevision: 'abc123',
+        startExact,
+    });
+
+    function createSlice(answer: () => Promise<CreateAnswer>) {
+        const calls: CreateCall[] = [];
+        const slice: Slice = {
+            createReplay: async (request: CreateCall['request'], readers: CreateCall['readers']) => {
+                calls.push({ request, readers });
+                return await answer();
+            },
+        };
+        return { calls, slice };
+    }
+    const mustNotCall = async (): Promise<CreateAnswer> => {
+        throw new Error('must not be called');
+    };
+
+    async function bootAnon(slice: Slice) {
+        const config = testConfig();
+        const instance = await buildJobsApp({
+            config,
+            orgs: staticRegistry({ config, jobs: jobStoreSlice<JobStore>(slice), telemetry: stubTelemetryClient() }),
+        });
+        track(instance);
+        return { instance, cookie: '' };
+    }
+
+    const post = (b: { instance: FastifyInstance; cookie: string }, payload: unknown) =>
+        b.instance.inject({
+            method: 'POST',
+            url: '/api/replays',
+            payload: payload as object,
+            ...(b.cookie === '' ? {} : { headers: { cookie: b.cookie } }),
+        });
+
+    it('queues a replay with the overrides and answers approximate for an inexact start', async () => {
+        const { calls, slice } = createSlice(async () => created(false));
+        const b = await bootSigned(slice);
+        const response = await post(b, { source: SOURCE, model: 'm1', prompt: 'do x', skills: ['a'], executor: 'fast' });
+        expect(response.statusCode).toBe(201);
+        expect(response.json()).toEqual({ id: expect.any(String), status: 'queued', approximate: true });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.request).toEqual({
+            source: SOURCE,
+            requesterId: b.member.user.id,
+            overrides: { executor: 'fast', model: 'm1', prompt: 'do x', skills: ['a'] },
+        });
+        expect(typeof calls[0]!.readers.checkpointBase).toBe('function');
+        expect(typeof calls[0]!.readers.prMergeBase).toBe('function');
+    });
+
+    it('queues a replay with no overrides as an empty override set', async () => {
+        const { calls, slice } = createSlice(async () => created(true));
+        const b = await bootSigned(slice);
+        const response = await post(b, { source: SOURCE });
+        expect(response.statusCode).toBe(201);
+        expect(response.json()).toMatchObject({ approximate: false });
+        expect(calls[0]!.request).toMatchObject({ overrides: {} });
+    });
+
+    it('refuses a malformed body with its code and never calls createReplay', async () => {
+        const b = await bootSigned(createSlice(mustNotCall).slice);
+        for (const [payload, code] of [
+            [{}, 'BAD_ID'],
+            [{ source: 'x' }, 'BAD_ID'],
+            [{ source: SOURCE, prompt: '  ' }, 'BAD_COMMAND'],
+            [{ source: SOURCE, skills: 'a' }, 'BAD_SKILLS'],
+            [{ source: SOURCE, executor: 7 }, 'BAD_EXECUTOR'],
+            [{ source: SOURCE, model: '' }, 'BAD_BODY'],
+        ] as const) {
+            const response = await post(b, payload);
+            expect(response.statusCode).toBe(400);
+            expect(response.json()).toMatchObject({ code });
+        }
+    });
+
+    it('maps each createReplay answer and thrown refusal to its status and code', async () => {
+        let next: () => Promise<CreateAnswer> = async () => created(true);
+        const b = await bootSigned(createSlice(() => next()).slice);
+        const cases: [() => Promise<CreateAnswer>, number, string][] = [
+            [async () => ({ result: 'missing' }), 404, 'NOT_FOUND'],
+            [async () => ({ result: 'refused', code: 'REPLAY_SOURCE_UNAVAILABLE' }), 422, 'REPLAY_SOURCE_UNAVAILABLE'],
+            [async () => ({ result: 'refused', code: 'REPLAY_SOURCE_INVALID' }), 422, 'REPLAY_SOURCE_INVALID'],
+            [
+                async () => {
+                    throw Object.assign(new Error('replay limit reached: 2 active replays'), { code: 'REPLAY_LIMIT' });
+                },
+                429,
+                'REPLAY_LIMIT',
+            ],
+            [
+                async () => {
+                    throw new ReplayReadError('x');
+                },
+                503,
+                'UNAVAILABLE',
+            ],
+        ];
+        for (const [answer, status, code] of cases) {
+            next = answer;
+            const response = await post(b, { source: SOURCE });
+            expect(response.statusCode).toBe(status);
+            expect(response.json()).toMatchObject({ code });
+        }
+    });
+
+    it('passes the executor scope to createReplay and sends none when absent', async () => {
+        const { calls, slice } = createSlice(async () => created(true));
+        const b = await bootSigned(slice);
+        expect((await post(b, { source: SOURCE, executor: 'team-runner', executorScope: 'org' })).statusCode).toBe(201);
+        expect((await post(b, { source: SOURCE, executor: 'mine', executorScope: null })).statusCode).toBe(201);
+        expect(calls[0]!.request).toMatchObject({ overrides: { executor: 'team-runner' }, executorScope: 'org' });
+        expect(calls[1]!.request).toMatchObject({ overrides: { executor: 'mine' } });
+        expect('executorScope' in calls[1]!.request).toBe(false);
+    });
+
+    it('refuses an unknown executor scope and never calls createReplay', async () => {
+        const b = await bootSigned(createSlice(mustNotCall).slice);
+        const response = await post(b, { source: SOURCE, executor: 'x', executorScope: 'repo' });
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toMatchObject({
+            code: 'BAD_EXECUTOR_SCOPE',
+            error: 'executorScope must be one of: user, org',
+        });
+    });
+
+    it('refuses a request with no person behind it and never calls createReplay', async () => {
+        const b = await bootAnon(createSlice(mustNotCall).slice);
+        const response = await post(b, { source: SOURCE });
+        expect(response.statusCode).toBe(401);
+        expect(response.json()).toMatchObject({ code: 'UNAUTHENTICATED' });
     });
 });

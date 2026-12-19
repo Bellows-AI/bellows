@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { Tokens } from '@factory-ai/core/usage';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { orgOf } from '../auth/plugin.js';
+import { callerOf, orgOf } from '../auth/plugin.js';
 import { MAX_PAGE_BYTES, readPage } from '../db/artifact-read.js';
 import type { ArtifactStore } from '../db/artifact-store.js';
 import type { Job } from '../db/jobs/job-store-job-types.js';
@@ -11,9 +11,27 @@ import { guard } from '../error-handler.js';
 import { UUID } from '../identifiers.js';
 import type { OrgRegistry } from '../orgs.js';
 import { buildRunActivity } from '../telemetry/run-activity.js';
-import { bad } from './helpers.js';
+import type { JobStore } from '../db/jobs/job-store-types.js';
+import {
+    validateCommandField,
+    validateExecutorField,
+    validateExecutorScopeField,
+    validateModelField,
+    validateSkillsField,
+} from './jobs/job-field-validation.js';
+import { ReplayReadError, replayStartReaders } from './replay-start-readers.js';
+import { bad, body } from './helpers.js';
 import { storeFor, telemetryFor } from './jobs/job-context.js';
-import { HTTP_OK, noBoard, notFoundJob } from './jobs/job-limits.js';
+import {
+    BODY_LIMIT,
+    HTTP_CREATED,
+    HTTP_NOT_FOUND,
+    HTTP_OK,
+    HTTP_TOO_MANY_REQUESTS,
+    HTTP_UNAVAILABLE,
+    noBoard,
+    notFoundJob,
+} from './jobs/job-limits.js';
 import { resolveJobRoute } from './route-guards.js';
 
 /**
@@ -98,6 +116,133 @@ async function diffOf(artifacts: ArtifactStore | undefined, id: string): Promise
     return diffStatOf(text);
 }
 
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_UNPROCESSABLE = 422;
+type ReplayOverrides = Parameters<JobStore['createReplay']>[0]['overrides'];
+type ReplayScope = NonNullable<Parameters<JobStore['createReplay']>[0]['executorScope']>;
+type CreateAnswer = Awaited<ReturnType<JobStore['createReplay']>>;
+
+const REFUSED_MESSAGE = {
+    [ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE]: 'The source task has no recorded or derivable start commit',
+    [ERROR_CODES.REPLAY_SOURCE_INVALID]:
+        'Only the root turn of a task that is not itself a replay, a review or a batch task can be replayed',
+} as const;
+
+/** The body's overrides, each validated like the create route's field; null once a refusal is on `reply`. */
+function overridesOf(reply: FastifyReply, fields: Record<string, unknown>): ReplayOverrides | null {
+    const overrides: Record<string, unknown> = {};
+    const refuse = (code: string, message: string): null => {
+        void bad(reply, code, message);
+        return null;
+    };
+    if (fields.executor !== undefined && fields.executor !== null) {
+        const executor = validateExecutorField(fields.executor);
+        if (!executor.ok) return refuse(ERROR_CODES.BAD_EXECUTOR, executor.message);
+        if (executor.value !== null) overrides.executor = executor.value;
+    }
+    if (fields.model !== undefined && fields.model !== null) {
+        const model = validateModelField(fields.model);
+        if (!model.ok) return refuse(ERROR_CODES.BAD_BODY, model.message);
+        if (model.value !== null) overrides.model = model.value;
+    }
+    if (fields.prompt !== undefined && fields.prompt !== null) {
+        const prompt = validateCommandField(fields.prompt);
+        if (!prompt.ok) return refuse(ERROR_CODES.BAD_COMMAND, prompt.message);
+        overrides.prompt = prompt.value;
+    }
+    if (fields.skills !== undefined && fields.skills !== null) {
+        const skills = validateSkillsField(fields.skills);
+        if (!skills.ok) return refuse(ERROR_CODES.BAD_SKILLS, skills.message);
+        overrides.skills = skills.value;
+    }
+    return overrides as ReplayOverrides;
+}
+
+/**
+ * The scope an overridden executor is looked up in, validated like a task create's; undefined when none was
+ * sent, null once a refusal is on `reply`.
+ */
+function scopeOf(reply: FastifyReply, fields: Record<string, unknown>): ReplayScope | undefined | null {
+    if (fields.executorScope === undefined || fields.executorScope === null) return undefined;
+    const scope = validateExecutorScopeField(fields.executorScope);
+    if (!scope.ok) {
+        void bad(reply, ERROR_CODES.BAD_EXECUTOR_SCOPE, scope.message);
+        return null;
+    }
+    return scope.value;
+}
+
+type Attempt =
+    | { kind: 'answered'; answer: CreateAnswer }
+    | { kind: 'unconfirmed' }
+    | { kind: 'limit'; message: string };
+
+/** One `createReplay` call, with the two refusals it throws turned into values; any other throw propagates. */
+async function attempt(run: () => Promise<CreateAnswer>): Promise<Attempt> {
+    try {
+        return { kind: 'answered', answer: await run() };
+    } catch (e) {
+        if (e instanceof ReplayReadError) return { kind: 'unconfirmed' };
+        if (e instanceof Error && (e as { code?: unknown }).code === ERROR_CODES.REPLAY_LIMIT) {
+            return { kind: 'limit', message: e.message };
+        }
+        throw e;
+    }
+}
+
+async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const store = await storeFor<'createReplay'>(orgs, request);
+    if (!store) return noBoard(reply);
+    const caller = callerOf(request);
+    if (!caller) return bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
+    const fields = body(request.body);
+    const { source } = fields;
+    if (typeof source !== 'string' || !UUID.test(source)) {
+        return bad(reply, ERROR_CODES.BAD_ID, 'source must be a task id (uuid)');
+    }
+    const overrides = overridesOf(reply, fields);
+    if (!overrides) return reply;
+    const executorScope = scopeOf(reply, fields);
+    if (executorScope === null) return reply;
+    const runtime = await orgs.for(orgOf(request));
+    const readers = replayStartReaders({ artifacts: runtime?.artifacts, prMergeBase: runtime?.prMergeBase });
+    const tried = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'replay create failed'),
+        () =>
+            attempt(() =>
+                store.createReplay(
+                    {
+                        source,
+                        requesterId: caller.user.id,
+                        overrides,
+                        ...(executorScope === undefined ? {} : { executorScope }),
+                    },
+                    readers
+                )
+            )
+    );
+    if (!tried.ok) return reply;
+    const outcome = tried.value;
+    if (outcome.kind === 'unconfirmed') {
+        return bad(
+            reply,
+            ERROR_CODES.UNAVAILABLE,
+            "The source task's start commit could not be confirmed. Try again shortly.",
+            HTTP_UNAVAILABLE
+        );
+    }
+    if (outcome.kind === 'limit') {
+        return bad(reply, ERROR_CODES.REPLAY_LIMIT, outcome.message, HTTP_TOO_MANY_REQUESTS);
+    }
+    const { answer } = outcome;
+    if (answer.result === 'missing') return bad(reply, ERROR_CODES.NOT_FOUND, 'No such task', HTTP_NOT_FOUND);
+    if (answer.result === 'refused') {
+        return bad(reply, answer.code, REFUSED_MESSAGE[answer.code], HTTP_UNPROCESSABLE);
+    }
+    return reply.code(HTTP_CREATED).send({ id: answer.id, status: 'queued', approximate: !answer.startExact });
+}
+
 async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<'getReplayMeta' | 'get'>(orgs, request, reply);
     if (!route) return reply;
@@ -150,6 +295,7 @@ async function handleListReplays(orgs: OrgRegistry, request: FastifyRequest, rep
 
 export function replayRoutes(orgs: OrgRegistry): FastifyPluginAsync {
     return async (app: FastifyInstance) => {
+        app.post('/api/replays', { bodyLimit: BODY_LIMIT }, (request, reply) => handleCreateReplay(orgs, request, reply));
         app.get('/api/replays', (request, reply) => handleListReplays(orgs, request, reply));
         app.get('/api/replays/:id', (request, reply) => handleShowReplay(orgs, request, reply));
     };
