@@ -13,7 +13,6 @@ export type TaskCallerCheck =
     | { ok: false; reason: 'unknown' | 'repo-bound' | 'pending' };
 export type TaskCallerOf = (token: string) => Promise<TaskCallerCheck>;
 
-/** `Caller.task` (store.ts) marks a task principal: the attempt behind a repository-free task's gwt_ on the MCP endpoint. */
 /** The scopes a task principal holds: read and write, never more (route-class.ts). */
 export const TASK_SCOPES = ['factory:read', 'factory:write'] as const;
 

@@ -526,7 +526,7 @@ describe.skipIf(!enabled)('the local org (AUTH_MODE=none)', () => {
 
 describe.skipIf(!enabled)('memberCaller', () => {
     it('memberCaller answers the member in that org and null outside it', async () => {
-        const MEMBER_SEQ = 40;
+        const MEMBER_SEQ = 41;
         const caller = await member(MEMBER_SEQ, 'task-owner');
         const inside = await store.memberCaller(ORG, caller.user.id);
         expect(inside?.user.id).toBe(caller.user.id);
