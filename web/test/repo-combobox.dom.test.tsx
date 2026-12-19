@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RepoCombobox } from '../src/components/RepoCombobox.js';
+import { NO_REPO_CHOICE } from '../src/task-composer.js';
 import { stubFetch, stubIntersectionObserver } from './dom.js';
 
 /** The repository chip over a stubbed board: a count line, the next page at the end, a failure that says so. */
@@ -72,5 +73,24 @@ describe('the repository combobox', () => {
 
         await user.click(screen.getByRole('option', { name: 'Retry' }));
         await screen.findByRole('option', { name: 'acme/web' });
+    });
+
+    it('offers No repository above the list and names it when chosen', async () => {
+        stubFetch(({ url }) => {
+            if (url === '/api/repos') return page(['web'], null, 1);
+        });
+        const user = userEvent.setup();
+        const onChange = vi.fn();
+        const none = { value: NO_REPO_CHOICE, label: 'No repository' };
+        const { rerender } = render(<RepoCombobox value="" none={none} onChange={onChange} />);
+
+        await user.click(chip());
+        await screen.findByRole('option', { name: 'acme/web' });
+        expect(optionNames()[0]).toBe('No repository');
+        await user.click(screen.getByRole('option', { name: 'No repository' }));
+        expect(onChange).toHaveBeenCalledWith(NO_REPO_CHOICE);
+
+        rerender(<RepoCombobox value={NO_REPO_CHOICE} none={none} onChange={onChange} />);
+        expect(screen.getByRole('button', { name: 'Repository: No repository' })).toBeTruthy();
     });
 });
