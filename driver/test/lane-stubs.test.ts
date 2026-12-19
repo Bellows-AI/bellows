@@ -96,7 +96,7 @@ describe('the lane stub executor images', () => {
             'cp docker/executor-common/attempt-pair.cjs docker/executor-common/board-call.cjs docker/executor-common/connection-ask.cjs docker/executor-common/gateway-client.cjs docker/executor-common/skill-view.cjs docker/skills/factory-jira/jira.cjs docker/skills/factory-linear/linear.cjs docker/skills/factory-task-title/task-title.cjs "$work/"'
         );
         expect(line).toContain(
-            'COPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs model-relay.cjs lane-opencode-call.cjs /usr/local/bin/\\n'
+            'COPY attempt-pair.cjs board-call.cjs connection-ask.cjs skill-view.cjs jira.cjs linear.cjs task-title.cjs gateway-client.cjs lane-model-call.cjs fake-model-endpoint.mjs model-relay.cjs forward-rules.cjs lane-opencode-call.cjs /usr/local/bin/\\n'
         );
         // the stub's title branch calls the baked helper.
         expect(read('scripts/k8s-stub.sh')).toMatch(
@@ -464,8 +464,8 @@ describe('the kind recovery stub barrier', () => {
 
     it('test-k8s: the stub image bakes the model relay and the OpenCode call client', () => {
         const script = readLaneScript('scripts/test-k8s.sh');
-        expect(script).toContain('cp docker/executor-common/model-relay.cjs scripts/lane-opencode-call.cjs "$work/"');
-        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain('model-relay.cjs lane-opencode-call.cjs');
+        expect(script).toContain('cp docker/executor-common/model-relay.cjs docker/executor-common/forward-rules.cjs scripts/lane-opencode-call.cjs "$work/"');
+        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain('model-relay.cjs forward-rules.cjs lane-opencode-call.cjs');
         expect(read('scripts/k8s-stub.sh')).toMatch(
             /\*factory-stub-opencode-gateway\*\)[\s\S]*model-relay\.cjs[\s\S]*lane-opencode-call\.cjs/
         );

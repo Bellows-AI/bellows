@@ -12,12 +12,12 @@
 const http = require('node:http');
 const https = require('node:https');
 const { currentGateway } = require('./gateway-client.cjs');
+const { TOKEN_HEADER, climbs, forwardedHeaders } = require('./forward-rules.cjs');
 
 /** `MODEL_RELAY_PORT` of core/src/gateway-model-route.ts; driver/test/model-relay.test.ts pins the two together. */
 const PORT = 18788;
 const HOST = '127.0.0.1';
 const PREFIX = '/openai/';
-const TOKEN_HEADER = 'x-factory-gateway-token';
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -25,11 +25,6 @@ const HTTP_BAD_REQUEST = 400;
 const RETRY_SECONDS = '1';
 /** How long the gateway may take to start answering; a stream that has started is never cut by it. */
 const HEADERS_TIMEOUT_MS = 120_000;
-/** Request headers that never cross: the connection's own and every credential a client could present. */
-const REQUEST_DROPPED = new Set([
-    'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
-    'transfer-encoding', 'upgrade', 'host', 'content-length', 'authorization', 'x-api-key', 'cookie', TOKEN_HEADER,
-]);
 const RESPONSE_DROPPED = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-authenticate', 'trailer', 'te']);
 
 /** An error in the OpenAI shape, so the CLI shows the sentence; a stream already started is cut instead. */
@@ -45,18 +40,6 @@ function fail(res, status, type, message, headers = {}) {
 
 const unavailable = (res) =>
     fail(res, HTTP_UNAVAILABLE, 'gateway_unavailable', 'The gateway cannot be reached now.', { 'retry-after': RETRY_SECONDS });
-
-/** True when any segment of the path, percent-decoded, is `..`: the URL parser would fold it into another route. */
-function climbs(url) {
-    const path = url.split(/[?#]/, 1)[0];
-    let decoded;
-    try {
-        decoded = decodeURIComponent(path);
-    } catch {
-        return true;
-    }
-    return decoded.split(/[\\/]/).includes('..');
-}
 
 function filtered(headers, dropped) {
     const out = {};
@@ -103,7 +86,7 @@ function relayHandler(getGateway, headersTimeoutMs) {
             unavailable(res);
             return;
         }
-        const headers = { ...filtered(req.headers, REQUEST_DROPPED), [TOKEN_HEADER]: pair.token };
+        const headers = { ...forwardedHeaders(req.headers), [TOKEN_HEADER]: pair.token };
         const client = target.protocol === 'https:' ? https : http;
         upstream = client.request(target, { method: req.method, headers }, (answer) => {
             clearTimeout(timer);
