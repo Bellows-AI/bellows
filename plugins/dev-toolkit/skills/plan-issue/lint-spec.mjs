@@ -295,11 +295,32 @@ lines.forEach((l, i) => {
     }
 });
 
-// Impact names its base branch and its prerequisite slices.
+// Impact names its base branch, its prerequisite slices and the checklist lines.
+const IMPACT_LINES = [
+    'Code',
+    'Tests',
+    'Docs',
+    'User docs (`site/`)',
+    'Owning doc row',
+    'Doc cap',
+    'Lanes',
+    'Browser e2e specs',
+    'Migrations',
+    'Other executor / counterpart',
+];
+const SITE_LINE = 'User docs (`site/`)';
+const impactValue = (l, label) => l.slice(`- ${label}:`.length).trim();
+const impactIsBareNone = (l, label) => /^none\b/i.test(impactValue(l, label)) && !/^none\s*—\s*\S/i.test(impactValue(l, label));
 {
     const impact = body('Impact').filter((x) => !x.code);
     if (!impact.some((x) => /^- Base branch:/.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Base branch:" line');
     if (!impact.some((x) => PREREQ.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Prerequisite slices:" line');
+    // Every other Impact line is present, and a `none` carries its reason.
+    for (const label of IMPACT_LINES) {
+        const row = impact.find((x) => x.l.startsWith(`- ${label}:`));
+        if (!row) err(range.Impact?.[0] ?? 1, `Impact needs a "- ${label}:" line`);
+        else if (impactIsBareNone(row.l, label)) err(row.i + 1, `Impact "${label}: none" needs a reason ("none — why")`);
+    }
 }
 
 // Task blocks: line ranges, named tests, owned paths.
@@ -671,9 +692,49 @@ else {
         if (guard === null || typeof guard !== 'object' || Array.isArray(guard)) throw new Error('not a JSON object');
         for (const f of [guard.biomeConfig, guard.reach?.graph, guard.reach?.budget])
             if (f !== undefined && !existsSync(join(root, f))) throw new Error(`names missing file ${f}`);
+        const rules = guard.impact;
+        if (rules !== undefined) {
+            if (rules === null || typeof rules !== 'object' || Array.isArray(rules)) throw new Error('impact is not an object');
+            for (const [key, field] of [['site', 'pattern'], ['lanes', 'owns']]) {
+                if (rules[key] === undefined) continue;
+                if (!Array.isArray(rules[key])) throw new Error(`impact.${key} is not an array`);
+                rules[key].forEach((r, k) => {
+                    if (typeof r?.[field] !== 'string') throw new Error(`impact.${key}[${k}].${field} is not a string`);
+                    if (typeof r[key === 'site' ? 'what' : 'line'] !== 'string') throw new Error(`impact.${key}[${k}] needs a ${key === 'site' ? 'what' : 'line'}`);
+                    try {
+                        new RegExp(r[field]);
+                    } catch (e) {
+                        throw new Error(`impact.${key}[${k}].${field} is not a regex: ${e.message}`);
+                    }
+                });
+            }
+        }
     } catch (e) {
         err(1, `${CONFIG_REL} ${e.message}`);
         guard = null;
+    }
+}
+
+// The repository's own impact rules: where the spec's change needs user docs or a lane, `none` is refused.
+if (guard?.impact) {
+    const impactRow = (label) => body('Impact').find((x) => !x.code && x.l.startsWith(`- ${label}:`));
+    const isNone = (label) => {
+        const row = impactRow(label);
+        return row !== undefined && /^none\b/i.test(impactValue(row.l, label));
+    };
+    if (isNone(SITE_LINE)) {
+        for (const { pattern, what } of guard.impact.site ?? []) {
+            const re = new RegExp(pattern);
+            const hit = [...body('What Changes'), ...body('Requirements')].find((x) => !x.code && re.test(x.l));
+            if (hit) err(hit.i + 1, `the spec changes ${what} ("${hit.l.match(re)[0]}"); "User docs (site/): none" is refused`);
+        }
+    }
+    for (const { owns: pattern, line } of guard.impact.lanes ?? []) {
+        const re = new RegExp(pattern);
+        if (!isNone(line)) continue;
+        for (const b of taskBlocks)
+            for (const path of b.owns)
+                if (re.test(path)) err(b.from + 1, `Owns \`${path}\` needs the "${line}" Impact line, not none`);
     }
 }
 

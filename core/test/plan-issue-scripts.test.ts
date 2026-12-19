@@ -994,3 +994,128 @@ describe('lint-spec.mjs structural budgets', () => {
         });
     });
 });
+
+describe('lint-spec.mjs impact checklist', () => {
+    const SPEC_LINT = ['.claude', 'spec-lint.json'].join('/');
+    // Spelled in parts: these are fixture paths of the disposable root, not reads of this repository.
+    const SITE_DIR = ['site', ''].join('/');
+    const SITE_FLAG = { pattern: '`[^`]*--[a-z][a-z-]+[^`]*`', what: 'a CLI flag' };
+    const LANE_WEB = { owns: '^web/src/', line: 'Browser e2e specs' };
+    const REPO_IMPACT = {
+        site: [
+            SITE_FLAG,
+            { pattern: '`bellows [a-z][a-z-]*`', what: 'a CLI command' },
+            { pattern: '\\bMCP tool\\b|\\bMCP field\\b', what: 'an MCP tool or field' },
+            { pattern: '\\benv(?:ironment)? var(?:iable)?\\b', what: 'an env var' },
+            { pattern: '\\b(?:error|refusal) message\\b|\\buser-visible\\b', what: 'a user-visible message' },
+        ],
+        lanes: [{ owns: '^driver/src/', line: 'Lanes' }, { owns: '^docker/', line: 'Lanes' }, LANE_WEB],
+    };
+    const impactRoot = (impact: unknown, extra: Record<string, string> = {}) =>
+        repoRoot({ [SPEC_LINT]: JSON.stringify({ impact }), ...extra });
+    const SITE_LABEL = `- User docs (\`${SITE_DIR}\`):`;
+    const SITE_NONE = `${SITE_LABEL} none — no user-visible change`;
+    const FLAG_BULLET = '- `bellows run --dry-run` prints the plan.\n';
+    const flagSpec = (site = SITE_NONE) =>
+        writeSpec(VALID.replace('## Out of Scope', `${FLAG_BULLET}\n## Out of Scope`).replace(SITE_NONE, site));
+    const WEB_OWNS = 'Owns: `src/export.ts`, `test/export.test.ts`';
+    const webSpec = (line: string) =>
+        writeSpec(
+            VALID.replace(WEB_OWNS, `${WEB_OWNS}, \`web/src/x.tsx\``).replace(
+                '- Browser e2e specs: none — no browser surface',
+                line
+            )
+        );
+    const WEB_FILE = { 'web/src/x.tsx': 'export const x = 1;\n' };
+
+    it('refuses a missing Impact line', () => {
+        const out = lint(mutated('- Lanes: none — one package, no runtime change\n', ''), repoRoot());
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Impact needs a "- Lanes:" line');
+    });
+
+    it('refuses an Impact "none" with no reason', () => {
+        const out = lint(mutated('- Docs: none — no doc covers export', '- Docs: none'), repoRoot());
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Impact "Docs: none" needs a reason');
+    });
+
+    it('refuses a user-docs none on a spec that adds a CLI flag', () => {
+        const out = lint(flagSpec(), impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('the spec changes a CLI flag');
+        expect(out.stdout).toContain(`"User docs (${SITE_DIR}): none" is refused`);
+    });
+
+    it('refuses a web/src change with no browser e2e line', () => {
+        const out = lint(webSpec('- Browser e2e specs: none — no browser surface'), impactRoot(REPO_IMPACT, WEB_FILE));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Owns `web/src/x.tsx` needs the "Browser e2e specs" Impact line, not none');
+    });
+
+    it('passes once the user docs and the e2e line are filled', () => {
+        const site = lint(flagSpec(`${SITE_LABEL} \`${SITE_DIR}cli.mdx\` (new)`), impactRoot(REPO_IMPACT));
+        expect(site.status, site.stdout).toBe(0);
+        const web = lint(webSpec('- Browser e2e specs: `e2e/export.spec.ts` (new)'), impactRoot(REPO_IMPACT, WEB_FILE));
+        expect(web.status, web.stdout).toBe(0);
+    });
+
+    it('refuses a malformed impact config', () => {
+        const out = lint(writeSpec(VALID), impactRoot({ site: [{ pattern: '(', what: 'x' }], lanes: [] }));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain(`ERROR line 1: ${SPEC_LINT}`);
+    });
+
+    // Guards against over-reporting: not RED before the rules exist.
+    it('passes "User docs (site/): none — internal refactor" when nothing user-facing changes', () => {
+        const refactor = readFileSync(new URL('./fixtures/plan-issue/spec-refactor.md', import.meta.url), 'utf8');
+        const spec = writeSpec(
+            refactor
+                .replace(SITE_NONE, `${SITE_LABEL} none — internal refactor`)
+                .replace(
+                    '- The export button writes an empty export file and shows "Exported 0 items" when the list is empty.',
+                    '- A private helper is renamed; no behaviour changes.'
+                )
+        );
+        const out = lint(spec, impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('passes a spec that only touches tests', () => {
+        const spec = writeSpec(
+            VALID.replace(WEB_OWNS, `${WEB_OWNS}, \`driver/test/x.test.ts\`, \`web/test/y.test.ts\``)
+        );
+        const out = lint(spec, impactRoot(REPO_IMPACT, { 'driver/test/x.test.ts': '', 'web/test/y.test.ts': '' }));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('does not read flags in Tasks or Verification as user-facing', () => {
+        const spec = writeSpec(
+            VALID.replace(
+                'Run: `npx vitest run test/export.test.ts` → expect PASS\n\n## Guardrails',
+                'Run: `npx vitest run test/export.test.ts --reporter=dot` → expect PASS\n\n## Guardrails'
+            )
+        );
+        expect(VALID).toContain('3. Run: `npx vitest run test/export.test.ts` → expect PASS');
+        const out = lint(spec, impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('passes the unmodified valid fixture with no config', () => {
+        const out = lint(writeSpec(VALID), repoRoot());
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('the repository config names its impact rules', () => {
+        const cfg = JSON.parse(readFileSync(new URL('../../.claude/spec-lint.json', import.meta.url), 'utf8'));
+        expect(Array.isArray(cfg.impact?.site)).toBe(true);
+        expect(Array.isArray(cfg.impact?.lanes)).toBe(true);
+        for (const { pattern } of cfg.impact.site) expect(() => new RegExp(pattern)).not.toThrow();
+        for (const { owns } of cfg.impact.lanes) expect(() => new RegExp(owns)).not.toThrow();
+        expect(cfg.biomeConfig).toBe('biome.json');
+        expect(cfg.reach).toEqual({
+            graph: ['scripts', 'import-graph.mjs'].join('/'),
+            budget: ['scripts', 'import-graph-budget.json'].join('/'),
+        });
+    });
+});

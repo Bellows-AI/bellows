@@ -43,6 +43,7 @@
         "**"
     ],
     "core/test/plan-issue-scripts.test.ts": [
+        ".claude/spec-lint.json",
         "core/test/fixtures/plan-issue/",
         "plugins/dev-toolkit/skills/plan-issue/",
         "scripts/gate-report.mjs",

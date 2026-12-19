@@ -224,6 +224,9 @@ In order:
    after a merge is not asking.
 4. Tests must be isolated from each other and never hardcode database ids or environment-specific
    values.
+5. **Sweep a retired name.** After removing or renaming a symbol, file, route, flag or helper,
+   search for the old identifier and its prose name across code comments, docs, test titles and
+   skills, and fix every hit in the same change.
 
 ## Phase 4 — Review loop (max 10 rounds)
 

@@ -1,1 +1,20 @@
-{ "biomeConfig": "biome.json", "reach": { "graph": "scripts/import-graph.mjs", "budget": "scripts/import-graph-budget.json" } }
+{
+    "biomeConfig": "biome.json",
+    "reach": { "graph": "scripts/import-graph.mjs", "budget": "scripts/import-graph-budget.json" },
+    "impact": {
+        "site": [
+            { "pattern": "`[^`]*--[a-z][a-z-]+[^`]*`", "what": "a CLI flag" },
+            { "pattern": "`bellows [a-z][a-z-]*`", "what": "a CLI command" },
+            { "pattern": "\\bMCP tool\\b|\\bMCP field\\b", "what": "an MCP tool or field" },
+            { "pattern": "\\.bellows\\.yaml", "what": "a .bellows.yaml key" },
+            { "pattern": "\\benv(?:ironment)? var(?:iable)?\\b", "what": "an env var" },
+            { "pattern": "\\b(?:error|refusal) message\\b|\\buser-visible\\b", "what": "a user-visible message" },
+            { "pattern": "\\blimits?\\b.*\\b(?:raised|lowered|new|changes?)\\b", "what": "a limit" }
+        ],
+        "lanes": [
+            { "owns": "^driver/src/", "line": "Lanes" },
+            { "owns": "^docker/", "line": "Lanes" },
+            { "owns": "^web/src/", "line": "Browser e2e specs" }
+        ]
+    }
+}
