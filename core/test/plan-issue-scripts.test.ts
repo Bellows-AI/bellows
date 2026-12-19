@@ -438,6 +438,128 @@ describe('lint-spec.mjs', () => {
         });
     });
 
+    describe('parse forms that must not be mistaken for a broken site', () => {
+        const run = (files: Record<string, string>, spec: string, base: Record<string, string>) =>
+            lint(spec, repoRoot({ ...base, ...files }));
+        const stepFor = (path: string, name: string, snippet: string) =>
+            `- [ ] 1.5 In \`${path}\` › \`${name}\`: change the signature.\n      \`\`\`ts\n      ${snippet.split('\n').join('\n      ')}\n      \`\`\`\n`;
+        const cfgSpec = (snippet: string) => configSpec([], stepFor('src/appconf.ts', 'Config', snippet));
+        const INLINE_OPTIONAL = { 'src/appconf.ts': 'export interface Config { name: string; port?: number; }\n' };
+        const IMPORT = "import type { Config } from '../src/appconf.js';\n";
+        const lacking = "const c: Config = { name: 'a' };\n";
+
+        it('reads every member of an inline interface, split on ; and ,', () => {
+            const spec = cfgSpec('export interface Config { name: string; port: number; }');
+            const bad = run({ 'src/use.ts': lacking }, spec, INLINE_OPTIONAL);
+            expect(bad.status, bad.stdout).toBe(1);
+            expect(bad.stdout).toContain('`src/use.ts` constructs `Config`');
+            const commas = run(
+                { 'src/use.ts': lacking },
+                cfgSpec('export type Config = { name: string, port: number };'),
+                { 'src/appconf.ts': 'export type Config = { name: string, port?: number };\n' }
+            );
+            expect(commas.status, commas.stdout).toBe(1);
+            expect(commas.stdout).toContain('`src/use.ts` constructs `Config`');
+            const ok = run({ 'src/use.ts': "const c: Config = { name: 'a', port: 1 };\n" }, spec, INLINE_OPTIONAL);
+            expect(ok.status, ok.stdout).toBe(0);
+        });
+
+        it('ignores returns inside a nested callback of a factory', () => {
+            const out = run(
+                {
+                    'test/helpers.ts': `${IMPORT}export function testConfig(): Config {\n    const xs = [1].map((n) => {\n        return { value: n };\n    });\n    return { name: 'a', port: xs.length };\n}\n`,
+                },
+                configSpec(),
+                CONFIG_FILES
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('unverified: `test/helpers.ts`');
+        });
+
+        it('still reports the factory own return that lacks the field, in a branch or at the end', () => {
+            const callback = `    const xs = [1].map((n) => {\n        return { value: n };\n    });\n`;
+            for (const body of [
+                `${callback}    return { name: 'a' };\n`,
+                `${callback}    if (xs.length) {\n        return { name: 'a' };\n    }\n    return { name: 'a', port: 1 };\n`,
+            ]) {
+                const out = run(
+                    { 'test/helpers.ts': `${IMPORT}export function testConfig(): Config {\n${body}}\n` },
+                    configSpec(),
+                    CONFIG_FILES
+                );
+                expect(out.status, out.stdout).toBe(1);
+                expect(out.stdout).toContain('`test/helpers.ts` constructs `Config`');
+            }
+        });
+
+        it('reports a second mention on the same line that it cannot classify', () => {
+            const out = run(
+                { 'src/use.ts': "const p: Partial<Config> = {}; const c: Config = { name: 'a', port: 1 };\n" },
+                configSpec(),
+                CONFIG_FILES
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: `src/use.ts`');
+        });
+
+        it('treats a file that declares its own Config as a different symbol, unverified', () => {
+            const out = run(
+                { 'src/other.ts': "interface Config { name: string }\nconst c: Config = { name: 'a' };\n" },
+                configSpec(),
+                CONFIG_FILES
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: `src/other.ts`');
+        });
+
+        const FN = { 'src/fn.ts': 'export function build(a: string): void {}\n' };
+        const fnSpec = (sig: string) => configSpec([], stepFor('src/fn.ts', 'build', sig), 'src/fn.ts');
+
+        it('reports a method call or a method declaration named like the function as unverified', () => {
+            const spec = fnSpec('export function build(a: string, b: number): void {}');
+            for (const code of ["api.build('x');\n", 'class K {\n    build(a: string) {}\n}\n']) {
+                const out = run({ 'src/call.ts': code }, spec, FN);
+                expect(out.status, out.stdout).toBe(0);
+                expect(out.stdout).toContain('unverified: `src/call.ts`');
+            }
+        });
+
+        it('counts a rest parameter as optional and a generic parameter as one', () => {
+            const rest = run(
+                { 'src/call.ts': "build('x');\n" },
+                fnSpec('export function build(a: string, ...rest: number[]): void {}'),
+                FN
+            );
+            expect(rest.status, rest.stdout).toBe(0);
+            expect(rest.stdout).not.toContain('unverified: `src/call.ts`');
+            const spec = fnSpec('export function build(a: string, m: Map<string, number>): void {}');
+            const bad = run({ 'src/call.ts': "build('x');\n" }, spec, FN);
+            expect(bad.status, bad.stdout).toBe(1);
+            const ok = run({ 'src/call.ts': "build('x', new Map());\n" }, spec, FN);
+            expect(ok.status, ok.stdout).toBe(0);
+        });
+
+        it('reports overloads and a non-signature declaration as unverified', () => {
+            const over = run(
+                { 'src/call.ts': "build('x');\n" },
+                fnSpec('export function build(a: string, b: number): void {}'),
+                {
+                    'src/fn.ts':
+                        'export function build(a: string): void;\nexport function build(a: number): void;\nexport function build(a: any): void {}\n',
+                }
+            );
+            expect(over.status, over.stdout).toBe(0);
+            expect(over.stdout).toContain('unverified: `src/fn.ts`');
+            const alias = run(
+                { 'src/use.ts': "const c: Config = { name: 'a' };\n" },
+                cfgSpec("export type Config = 'a' | 'b';"),
+                CONFIG_FILES
+            );
+            expect(alias.status, alias.stdout).toBe(0);
+            expect(alias.stdout).toContain('unverified: `src/appconf.ts`');
+        });
+    });
+
     it('passes once each executability finding is fixed', () => {
         const root = repoRoot({
             'src/export.ts':

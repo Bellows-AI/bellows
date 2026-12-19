@@ -388,38 +388,85 @@ const braceBody = (src, from) => {
     }
     return null;
 };
-const interfaceFields = (src, name) => {
+// Comments blanked to spaces (offsets and newlines kept), strings left alone.
+const blankComments = (src) => {
+    let out = '';
+    for (let k = 0; k < src.length; k++) {
+        const c = src[k];
+        if (c === "'" || c === '"' || c === '`') {
+            let e = k + 1;
+            for (; e < src.length && src[e] !== c; e++) if (src[e] === '\\') e++;
+            out += src.slice(k, e + 1);
+            k = e;
+        } else if (c === '/' && src[k + 1] === '/') {
+            let e = src.indexOf('\n', k);
+            if (e < 0) e = src.length;
+            out += ' '.repeat(e - k);
+            k = e - 1;
+        } else if (c === '/' && src[k + 1] === '*') {
+            let e = src.indexOf('*/', k + 2);
+            e = e < 0 ? src.length : e + 2;
+            out += src.slice(k, e).replace(/[^\n]/g, ' ');
+            k = e - 1;
+        } else out += c;
+    }
+    return out;
+};
+// Members of an interface or object type body: split at `;`, `,` and newlines outside any bracket.
+const splitMembers = (inner) => {
+    const parts = [];
+    let depth = 0;
+    let from = 0;
+    for (let k = 0; k < inner.length; k++) {
+        const c = inner[k];
+        if (c === "'" || c === '"' || c === '`') {
+            for (k++; k < inner.length && inner[k] !== c; k++) if (inner[k] === '\\') k++;
+        } else if ('([{'.includes(c)) depth++;
+        else if (')]}'.includes(c)) depth--;
+        else if (depth === 0 && (c === ';' || c === ',' || c === '\n')) {
+            parts.push(inner.slice(from, k));
+            from = k + 1;
+        }
+    }
+    parts.push(inner.slice(from));
+    return parts;
+};
+const interfaceFields = (source, name) => {
+    const src = blankComments(source);
     const m = src.match(new RegExp(`(?:interface\\s+${name}\\b[^{]*|type\\s+${name}\\s*=\\s*)\\{`));
     if (!m) return null;
     const inner = braceBody(src, m.index + m[0].length - 1);
     if (inner === null) return null;
     const fields = new Map();
-    let depth = 0;
-    for (const line of inner.split('\n')) {
-        const f = depth === 0 && line.match(/^\s*(?:readonly\s+)?(\w+)(\?)?\s*:/);
+    for (const part of splitMembers(inner)) {
+        const f = part.match(/^\s*(?:readonly\s+)?(\w+)(\?)?\s*:/);
         if (f) fields.set(f[1], !f[2]);
-        depth += (line.match(/[{([]/g) ?? []).length - (line.match(/[})\]]/g) ?? []).length;
     }
     return fields;
 };
-const requiredParams = (src, name) => {
-    const m = src.match(new RegExp(`function\\s+${name}\\s*(?:<[^(]*>)?\\(`));
+const FN_DECL = (name) => new RegExp(`function\\s+${name}\\s*(?:<[^(]*>)?\\(`, 'g');
+const requiredParams = (source, name) => {
+    const src = blankComments(source);
+    const m = src.match(FN_DECL(name));
     if (!m) return null;
-    let depth = 1;
-    let cur = '';
-    const parts = [];
-    for (let k = m.index + m[0].length; k < src.length && depth > 0; k++) {
-        const c = src[k];
-        if ('([{<'.includes(c)) depth++;
-        else if (')]}>'.includes(c) && !(c === '>' && src[k - 1] === '=')) depth--;
-        if (depth === 0) break;
-        if (c === ',' && depth === 1) {
-            parts.push(cur);
-            cur = '';
-        } else cur += c;
+    const at = src.search(FN_DECL(name));
+    const list = scanList(src, at + m[0].length);
+    if (!list) return null;
+    const merged = [];
+    let acc = null;
+    for (const part of list.parts) {
+        acc = acc === null ? part : `${acc},${part}`;
+        const open = (acc.match(/</g) ?? []).length - (acc.replace(/=>/g, '').match(/>/g) ?? []).length;
+        if (open <= 0) {
+            merged.push(acc);
+            acc = null;
+        }
     }
-    parts.push(cur);
-    return parts.filter((x) => x.trim() && !/^[^:=]*\?\s*:|=/.test(x.trim().replace(/\n/g, ' '))).length;
+    if (acc !== null) return null;
+    return merged.filter((x) => {
+        const t = x.trim().replace(/\n/g, ' ');
+        return !(t.startsWith('...') || t.startsWith('this:') || /^[^:=]*\?\s*:/.test(t) || t.replace(/=>/g, '').includes('='));
+    }).length;
 };
 // Top-level comma-separated parts of the bracketed span that opens just before `start`, and where it
 // closes. Strings are skipped; `<>` is not a bracket here. null when the span never closes.
@@ -471,63 +518,112 @@ const literalBefore = (text, end) => {
     }
     return null;
 };
-const LITERAL_RETURN = /(?:\breturn|=>)\s*\(?\s*\{/g;
-// Verdicts for one mention of the changed interface: every construction it contains.
+const CONTROL = new Set(['if', 'for', 'while', 'switch', 'catch', 'with']);
+// What the `{` at `k` opens: a control block (`ctl`), a function body (`fn`) or an object literal (`lit`).
+const blockKind = (text, k) => {
+    const before = text.slice(Math.max(0, k - 2000), k).trimEnd();
+    if (before.endsWith('=>')) return 'fn';
+    if (before.endsWith(')')) {
+        let depth = 0;
+        let j = before.length - 1;
+        for (; j >= 0; j--) {
+            if (before[j] === ')') depth++;
+            else if (before[j] === '(' && --depth === 0) break;
+        }
+        if (j < 0) return 'lit';
+        return CONTROL.has(before.slice(0, j).match(/([\w$]+)\s*$/)?.[1] ?? '') ? 'ctl' : 'fn';
+    }
+    return /\b(?:else|try|finally|do|catch)$/.test(before) ? 'ctl' : 'lit';
+};
+// Offsets just after each `return` that belongs to the body itself: not inside a nested function or literal.
+const ownReturns = (text, from, end) => {
+    const stack = [];
+    const found = [];
+    for (let k = from; k < end; k++) {
+        const c = text[k];
+        if (c === "'" || c === '"' || c === '`') {
+            for (k++; k < end && text[k] !== c; k++) if (text[k] === '\\') k++;
+        } else if (c === '{') stack.push(blockKind(text, k));
+        else if (c === '}') stack.pop();
+        else if (c === 'r' && text.startsWith('return', k) && !/[\w$]/.test(text[k - 1] ?? ' ') && !/[\w$]/.test(text[k + 6] ?? ' ') && stack.every((x) => x === 'ctl'))
+            found.push(k + 6);
+    }
+    return found;
+};
+const verdictOfReturn = (text, pos, fields) => {
+    const lit = text.slice(pos).match(/^\s*\(?\s*\{/);
+    return lit ? judgeLiteral(text, pos + lit[0].length - 1, fields) : 'unknown';
+};
+// Verdicts for every construction of the changed interface on one line, and whether a mention of it
+// stayed unaccounted for (a form this parser does not know).
 const interfaceVerdicts = (text, name, offset, line, fields) => {
     const out = [];
-    const at = (re) => [...line.matchAll(new RegExp(re.source, 'g'))];
-    for (const m of at(new RegExp(`:\\s*${name}\\s*=\\s*\\{`))) out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields));
-    for (const _ of at(new RegExp(`:\\s*${name}\\[\\]\\s*=\\s*\\[`))) out.push('unknown');
-    for (const m of at(new RegExp(`<${name}>\\s*\\{`))) out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields));
-    for (const m of at(new RegExp(`\\b(?:satisfies|as)\\s+${name}\\b`))) {
+    const covered = new Set();
+    const at = (re, cb) => {
+        for (const m of line.matchAll(new RegExp(re.source, 'g'))) {
+            covered.add(m.index + m[0].indexOf(name));
+            cb(m);
+        }
+    };
+    at(new RegExp(`:\\s*${name}\\s*=\\s*\\{`), (m) => out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields)));
+    at(new RegExp(`:\\s*${name}\\[\\]\\s*=\\s*\\[`), () => out.push('unknown'));
+    at(new RegExp(`<${name}>\\s*\\{`), (m) => out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields)));
+    at(new RegExp(`\\b(?:satisfies|as)\\s+${name}\\b`), (m) => {
         const open = literalBefore(text, offset + m.index);
         out.push(open === null ? 'unknown' : judgeLiteral(text, open, fields));
-    }
-    for (const m of at(new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|(${name}\\[\\]))\\s*(\\{|=>)|\\)\\s*:\\s*${name}\\s*(\\{|=>)`))) {
-        const arrow = (m[2] ?? m[3]) === '=>';
+    });
+    at(new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|(${name}\\[\\])|${name})\\s*(\\{|=>)`), (m) => {
+        const arrow = m[2] === '=>';
         const bodyAt = offset + m.index + m[0].length;
-        if (m[1]) {
-            out.push('unknown');
-            continue;
-        }
+        if (m[1]) return out.push('unknown');
         let from = bodyAt;
         let end = null;
         if (!arrow) end = scanList(text, bodyAt)?.end ?? null;
         else {
             const rest = text.slice(bodyAt);
             const lit = rest.match(/^\s*\(\s*\{/);
-            if (lit) {
-                out.push(judgeLiteral(text, bodyAt + lit[0].length - 1, fields));
-                continue;
-            }
+            if (lit) return out.push(judgeLiteral(text, bodyAt + lit[0].length - 1, fields));
             const block = rest.match(/^\s*\{/);
             if (block) {
                 from = bodyAt + block[0].length;
                 end = scanList(text, from)?.end ?? null;
             }
         }
-        if (end === null) {
-            out.push('unknown');
-            continue;
-        }
-        const lits = [...text.slice(from, end).matchAll(LITERAL_RETURN)].map((r) => from + r.index + r[0].length - 1);
-        if (lits.length === 0) out.push('unknown');
-        for (const open of lits) out.push(judgeLiteral(text, open, fields));
-    }
-    return out;
+        if (end === null) return out.push('unknown');
+        const returns = ownReturns(text, from, end);
+        if (returns.length === 0) out.push('unknown');
+        for (const pos of returns) out.push(verdictOfReturn(text, pos, fields));
+    });
+    for (const m of line.matchAll(new RegExp(`:\\s*${name}(?:\\[\\])?\\s*(?=[,);]|$)`, 'g'))) covered.add(m.index + m[0].indexOf(name));
+    const other = [...line.matchAll(new RegExp(`\\b${name}\\b`, 'g'))].some((w) => !covered.has(w.index));
+    return { out, other };
 };
 const callVerdicts = (text, name, offset, line, required) => {
     const out = [];
+    const covered = new Set();
     for (const m of line.matchAll(new RegExp(`(?<!function\\s)\\b${name}\\(`, 'g'))) {
+        covered.add(m.index);
         const list = scanList(text, offset + m.index + m[0].length);
-        if (!list || list.parts.some((x) => x.trim().startsWith('...'))) out.push('unknown');
+        const before = text.slice(0, offset + m.index);
+        const rest = list ? text.slice(list.end + 1) : '';
+        if (
+            !list ||
+            /\.\s*$/.test(before) ||
+            /\bnew\s+$/.test(before) ||
+            /^\s*(?:\{|:[^;=({]*\{)/.test(rest) ||
+            list.parts.some((x) => x.trim().startsWith('...'))
+        )
+            out.push('unknown');
         else out.push(list.parts.length >= required ? 'ok' : 'break');
     }
-    return out;
+    const other = [...line.matchAll(new RegExp(`\\b${name}\\b`, 'g'))].some((w) => !covered.has(w.index));
+    return { out, other };
 };
-// 'site' when some construction breaks, 'other' when one cannot be decided or a mention is of a form
-// the grep does not know, 'none' when every mention is an import, a plain annotation or satisfied.
-const classify = (src, name, change) => {
+// 'site' when some construction certainly breaks, 'other' when one cannot be decided or a mention is of
+// a form the parser does not know, 'none' when every mention is an import, a plain annotation or satisfied.
+const classify = (source, name, change) => {
+    const src = blankComments(source);
+    if (new RegExp(`\\b(?:interface|type|class|enum|function|const|let|var)\\s+${name}\\b`).test(src)) return 'other';
     const word = new RegExp(`\\b${name}\\b`);
     let verdicts = [];
     let other = false;
@@ -543,8 +639,8 @@ const classify = (src, name, change) => {
         const found = change.fn
             ? callVerdicts(src, name, lineStart, line, change.required)
             : interfaceVerdicts(src, name, lineStart, line, change.fields);
-        if (found.length) verdicts = verdicts.concat(found);
-        else if (change.fn || !new RegExp(`:\\s*${name}(?:\\[\\])?\\s*[,);]|:\\s*${name}$`).test(line)) other = true;
+        verdicts = verdicts.concat(found.out);
+        if (found.other) other = true;
     }
     if (verdicts.includes('break')) return 'site';
     return other || verdicts.includes('unknown') ? 'other' : 'none';
@@ -570,9 +666,20 @@ lines.forEach((l, i) => {
             const added = [...after].filter(([f, req]) => req && before.get(f) !== true).map(([f]) => f);
             if (added.length) change = { fn: false, fields: added, what: `required \`${added[0]}\` added` };
         } else {
+            const overloads = Math.max(
+                (blankComments(src).match(FN_DECL(name)) ?? []).length,
+                (blankComments(snippet).match(FN_DECL(name)) ?? []).length
+            );
             const a = requiredParams(snippet, name);
             const b = requiredParams(src, name);
-            if (a !== null && b !== null && a > b) change = { fn: true, required: a, what: 'required parameter added' };
+            if (overloads > 1)
+                unverified.push(`unverified: \`${p}\` declares overloads of \`${name}\` — the reviewer checks its callers`);
+            else if (a !== null && b !== null) {
+                if (a > b) change = { fn: true, required: a, what: 'required parameter added' };
+            } else if (!after && new RegExp(`\\b(?:type|class|enum|const|let|var)\\s+${name}\\b`).test(snippet))
+                unverified.push(
+                    `unverified: \`${p}\` › \`${name}\` changes in a form the lint cannot compare — the reviewer checks its construction sites and callers`
+                );
         }
         if (!change) continue;
         const own = new Set([...owned, p]);
