@@ -93,6 +93,11 @@ function withoutReservedAgent(value: unknown): Record<string, unknown> {
     return rest;
 }
 
+/** The bellows MCP server a repository-free claim names: the loopback relay (docker/executor-common/model-relay.cjs) on review-gateway.ts's RELAY_PORT. */
+export const BELLOWS_MCP_URL = 'http://127.0.0.1:18788/bellows/mcp';
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
 /**
  * Merges the reserved `factory` primary agent into whatever `OPENCODE_CONFIG_CONTENT` the claim
  * already carries (the member's own baked model/permission/plugin config) — without
@@ -131,6 +136,12 @@ export function opencodeConfigContent(job: BoardJob, existing?: string): string 
             [FACTORY_OPENCODE_AGENT]: { mode: 'primary', prompt, disable: false },
         },
     };
+    if (!job.repo) {
+        merged.mcp = {
+            ...(isObject(rest.mcp) ? rest.mcp : {}),
+            bellows: { type: 'remote', url: BELLOWS_MCP_URL, enabled: true },
+        };
+    }
     if (mode !== undefined) merged.mode = withoutReservedAgent(mode);
     return JSON.stringify(merged);
 }

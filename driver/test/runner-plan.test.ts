@@ -53,6 +53,16 @@ const plan = (j: BoardJob, session: RunSession | null, env: NodeJS.ProcessEnv = 
     runnerPlan(loadDriverConfig(env), j, session);
 
 describe('the claude-code runner plan', () => {
+    it('configures the bellows MCP server for a repository-free claim only', () => {
+        const free = plan(job, { id: SESSION, resume: false }).cliArgs;
+        const backed = plan({ ...job, repo: 'acme/web' }, { id: SESSION, resume: false }).cliArgs;
+        const config = '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}';
+        expect(free[free.indexOf('--mcp-config') + 1]).toBe(config);
+        expect(free).toContain('--strict-mcp-config');
+        expect(backed).not.toContain('--mcp-config');
+        expect(backed).toContain('--strict-mcp-config');
+    });
+
     // The prompt is delivered on EVERY run, resume and follow-up included: a restored
     // conversation that receives nothing idles to the deadline. `--resume` keeps the id.
     it.each([
@@ -93,6 +103,8 @@ describe('the claude-code runner plan', () => {
                 flag,
                 SESSION,
                 ...ISOLATION,
+                '--mcp-config',
+                '{"mcpServers":{"bellows":{"type":"http","url":"http://127.0.0.1:18788/bellows/mcp"}}}',
                 '--permission-mode',
                 'auto',
                 ...SYSTEM_PROMPT,

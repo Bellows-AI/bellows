@@ -189,6 +189,7 @@ CLAUDE_JSON="$CLAUDE_CONFIG_DIR/.claude.json" node -e "
 unset JIRA_API
 
 PROXY_PID=''
+RELAY_PID=''
 # The run-control proxy: the agent's tools run as their own uid and hold no run-control
 # token. The proxy serves the two routes the baked skills call on a socket a tool can reach and
 # forwards them to the supervisor's relay socket in FACTORY_CTL_OUT, where the supervisor attaches
@@ -204,6 +205,18 @@ if [ -n "${FACTORY_CTL_OUT:-}" ] && [ -S "$FACTORY_CTL_OUT/control.sock" ]; then
         fi
         sleep 0.2
     done
+    # The relay (docs/gateway.md): the loopback endpoint a repository-free task's bellows MCP server names.
+    node /usr/local/bin/model-relay.cjs >/dev/null 2>&1 &
+    RELAY_PID=$!
+    relay_up=''
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+        if node -e 'require("node:net").connect(18788, "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(1))' 2>/dev/null; then
+            relay_up=1
+            break
+        fi
+        sleep 0.2
+    done
+    [ -n "$relay_up" ] || echo "claude-executor: the model relay is not accepting connections" >&2
 fi
 
 # The model is reached through the credential gateway (docs/gateway-model.md): the supervisor's answer names its URL, and
@@ -320,7 +333,7 @@ TERM_PENDING=''
 on_term() {
     TERM_PENDING=1
     # shellcheck disable=SC2086 # deliberately unquoted: an unset pid must vanish, not empty-arg
-    kill -TERM $CLI_PID $REPORTER_PID $PROGRESS_PID $CTL_PID $PROXY_PID 2>/dev/null || true
+    kill -TERM $CLI_PID $REPORTER_PID $PROGRESS_PID $CTL_PID $PROXY_PID $RELAY_PID 2>/dev/null || true
 }
 trap on_term TERM INT
 
@@ -394,7 +407,7 @@ CLI_PID=$!
 
 if [ -n "$TERM_PENDING" ]; then
     # shellcheck disable=SC2086 # same reason as on_term
-    kill -TERM $CLI_PID $REPORTER_PID $PROGRESS_PID $CTL_PID $PROXY_PID 2>/dev/null || true
+    kill -TERM $CLI_PID $REPORTER_PID $PROGRESS_PID $CTL_PID $PROXY_PID $RELAY_PID 2>/dev/null || true
 fi
 
 set +e
@@ -413,6 +426,7 @@ set -e
 stop_helper "$REPORTER_PID"
 stop_helper "$CTL_PID"
 stop_helper "$PROXY_PID"
+stop_helper "$RELAY_PID"
 stop_helper "$PROGRESS_PID"
 rm -rf "$PROGRESS_DIR"
 node --disable-warning=ExperimentalWarning /usr/local/bin/branch-reporter.cjs --once >/dev/null 2>&1 || true
