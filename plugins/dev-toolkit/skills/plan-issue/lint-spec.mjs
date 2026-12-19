@@ -5,8 +5,9 @@
 //
 // Prints one `ERROR line N: …` / `WARN line N: …` per finding, then a summary line.
 // Exit: 0 clean (warnings allowed), 1 errors found, 2 usage.
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, posix, relative, resolve } from 'node:path';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
 const SECTIONS = [
@@ -61,6 +62,7 @@ const lines = text.split('\n');
 const findings = [];
 const err = (n, m) => findings.push(`ERROR line ${n}: ${m}`);
 const warn = (n, m) => findings.push(`WARN line ${n}: ${m}`);
+const unverified = [];
 
 // Mark fenced lines so headings, vague words and placeholders inside code are ignored.
 const inCode = [];
@@ -254,8 +256,20 @@ const readRepo = (p) => {
     }
     return fileCache.get(p);
 };
+const PREREQ = /^- Prerequisite slices:/;
+const countOf = (src, sub) => (sub ? src.split(sub).length - 1 : 0);
 lines.forEach((l, i) => {
-    if (inCode[i] || /\(new\)/.test(l)) return;
+    if (inCode[i]) return;
+    if (PREREQ.test(l)) {
+        for (const b of backticked(l)) {
+            if (!PATHISH.test(b) || /[*<>]/.test(b)) continue;
+            const p = b.replace(/:\d+(-\d+)?$/, '');
+            if (readRepo(p) === null)
+                err(i + 1, `prerequisite not in the base branch: \`${p}\` is missing — wait for it to merge or base the spec on its branch`);
+        }
+        return;
+    }
+    if (/\(new\)/.test(l)) return;
     for (const b of backticked(l)) {
         if (!PATHISH.test(b) || /[*<>]/.test(b)) continue;
         const p = b.replace(/:\d+(-\d+)?$/, '');
@@ -267,7 +281,351 @@ lines.forEach((l, i) => {
         if (!src) continue;
         const sym = m[2];
         const bare = sym.replace(/^['"]|['"]$/g, '').replace(/\(\)$/, '');
+        if (sectionOf(i) === 'Tasks' && /replace/i.test(l)) {
+            const k = countOf(src, sym);
+            if (k > 1) {
+                err(i + 1, `old text \`${sym}\` occurs ${k} times in \`${p}\`; quote a longer, unique span`);
+                continue;
+            }
+        }
         if (!src.includes(sym) && !src.includes(bare)) err(i + 1, `symbol \`${sym}\` not found in \`${p}\``);
+    }
+});
+
+// Impact names its base branch and its prerequisite slices.
+{
+    const impact = body('Impact').filter((x) => !x.code);
+    if (!impact.some((x) => /^- Base branch:/.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Base branch:" line');
+    if (!impact.some((x) => PREREQ.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Prerequisite slices:" line');
+}
+
+// Task blocks: line ranges, named tests, owned paths.
+const taskBlocks = [];
+for (const { l, i, code } of body('Tasks')) {
+    if (!code && /^### Task /.test(l)) taskBlocks.push({ from: i, to: i, owns: new Set() });
+    const blk = taskBlocks.at(-1);
+    if (!blk) continue;
+    blk.to = i;
+    if (!code && /^Owns:/.test(l)) for (const b of backticked(l)) if (PATHISH.test(b)) blk.owns.add(b.replace(/:\d+(-\d+)?$/, ''));
+}
+const owned = new Set(taskBlocks.flatMap((b) => [...b.owns]));
+const blockOf = (i) => taskBlocks.find((b) => b.from <= i && i <= b.to);
+
+// `-t` filters: every test a Run line's filter selects is one the task names.
+const TEST_CALL = /\b(describe|it|test)(?:\.\w+)*\(\s*(['"`])((?:(?!\2).)*)\2/g;
+const DYNAMIC = /\b(?:it|test)\.(?:each|for)\b|\b(?:it|test)(?:\.\w+)*\(\s*`/;
+const listTests = (src) => {
+    const tests = [];
+    const dynamic = [];
+    const stack = [];
+    let depth = 0;
+    for (const line of src.split('\n')) {
+        while (stack.length && stack.at(-1).depth >= depth) stack.pop();
+        if (DYNAMIC.test(line)) dynamic.push(stack.map((d) => d.title).join(' '));
+        for (const m of line.matchAll(TEST_CALL)) {
+            if (m[2] === '`') continue;
+            if (m[1] === 'describe') stack.push({ title: m[3], depth });
+            else tests.push({ title: m[3], fullName: [...stack.map((d) => d.title), m[3]].join(' ') });
+        }
+        depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    }
+    return { tests, dynamic };
+};
+lines.forEach((l, i) => {
+    if (inCode[i] || sectionOf(i) !== 'Tasks' || !/\bRun: /.test(l)) return;
+    const cmd = backticked(l)[0] ?? '';
+    const m = cmd.match(/\bvitest run\s+(.*?)\s-t\s+(?:'([^']*)'|"([^"]*)")/);
+    if (!m) return;
+    const f = m[2] ?? m[3];
+    const files = m[1].split(/\s+/).filter((a) => /\.[cm]?[jt]sx?$/.test(a));
+    const blk = blockOf(i);
+    let re;
+    try {
+        re = new RegExp(f);
+    } catch {
+        err(i + 1, `-t filter '${f}' is not a valid regular expression`);
+        return;
+    }
+    const named = new Set();
+    const blockLines = [];
+    for (let k = blk?.from ?? i; k <= (blk?.to ?? i); k++) {
+        if (inCode[k]) continue;
+        blockLines.push(lines[k]);
+        for (const b of backticked(lines[k])) {
+            const q = b.match(/^(['"])(.*)\1$/);
+            if (q) named.add(q[2]);
+        }
+    }
+    for (const file of files) {
+        const src = readRepo(file);
+        if (src === null) {
+            if (!blockLines.some((x) => x.includes(file) && /\(new\)/.test(x))) err(i + 1, `cannot read \`${file}\` to check -t '${f}'`);
+            continue;
+        }
+        const { tests, dynamic } = listTests(src);
+        for (const t of tests) {
+            if (re.test(t.fullName) && !named.has(t.title) && !named.has(t.fullName))
+                err(i + 1, `-t '${f}' also selects '${t.fullName}' in \`${file}\`; narrow the filter`);
+        }
+        if (dynamic.some((prefix) => re.test(prefix))) warn(i + 1, `cannot list dynamic test titles in \`${file}\``);
+    }
+});
+
+// Ripple: a snippet that adds a required field or parameter lists every site that must change.
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-types', 'coverage', '.git']);
+const walkSources = (dir, out = []) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) {
+            if (!SKIP_DIRS.has(e.name)) walkSources(join(dir, e.name), out);
+        } else if (/\.tsx?$/.test(e.name)) out.push(join(dir, e.name));
+    }
+    return out;
+};
+// The check parses TypeScript with the compiler API resolved from the repo under review, so the
+// plugin ships no parser of its own; syntax only, no program and no type-check.
+let tsLib;
+const loadTs = () => {
+    if (tsLib === undefined) {
+        try {
+            tsLib = createRequire(join(resolve(root), 'package.json'))('typescript');
+        } catch {
+            tsLib = null;
+        }
+    }
+    return tsLib;
+};
+const parseTs = (ts, text, file) =>
+    ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.tsx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+const walkAst = (ts, node, visit) => {
+    visit(node);
+    ts.forEachChild(node, (c) => walkAst(ts, c, visit));
+};
+const nameText = (ts, n) =>
+    n && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) ? n.text : null;
+const STRIP_EXT = /\.(?:[mc]?[jt]sx?)$/;
+const resolvesTo = (spec, rel, p) => {
+    if (!spec.startsWith('.')) return false;
+    const base = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(STRIP_EXT, '');
+    const target = p.replace(STRIP_EXT, '');
+    return base === target || `${base}/index` === target;
+};
+
+// Members of the interface or object type `name` in a file (declarations merged): a Map of member name
+// to whether it is required (properties and methods alike), and how many members have no readable name.
+const typeMembers = (ts, sf, name) => {
+    const fields = new Map();
+    let found = false;
+    let opaque = 0;
+    for (const st of sf.statements) {
+        let members = null;
+        if (ts.isInterfaceDeclaration(st) && st.name.text === name) members = st.members;
+        else if (ts.isTypeAliasDeclaration(st) && st.name.text === name && ts.isTypeLiteralNode(st.type)) members = st.type.members;
+        if (!members) continue;
+        found = true;
+        for (const m of members) {
+            const k = ts.isPropertySignature(m) || ts.isMethodSignature(m) ? nameText(ts, m.name) : null;
+            if (k === null) opaque++;
+            else fields.set(k, (fields.get(k) ?? false) || !m.questionToken);
+        }
+    }
+    return found ? { fields, opaque } : null;
+};
+const functionDecls = (ts, sf, name) => sf.statements.filter((st) => ts.isFunctionDeclaration(st) && st.name?.text === name);
+const requiredCount = (ts, fn) =>
+    fn.parameters.filter((x) => !x.questionToken && !x.initializer && !x.dotDotDotToken && !(ts.isIdentifier(x.name) && x.name.text === 'this')).length;
+const declaresName = (ts, sf, name) =>
+    sf.statements.some(
+        (st) =>
+            ((ts.isClassDeclaration(st) || ts.isEnumDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isFunctionDeclaration(st)) &&
+                st.name?.text === name) ||
+            (ts.isVariableStatement(st) && st.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === name))
+    );
+
+// Whether an object literal carries every field: ok, break, or unknown (a spread or computed key could supply it).
+const judgeLiteral = (ts, lit, fields) => {
+    const keys = new Set();
+    let opaque = false;
+    for (const prop of lit.properties) {
+        const k = ts.isSpreadAssignment(prop) || !prop.name || ts.isComputedPropertyName(prop.name) ? null : nameText(ts, prop.name);
+        if (k === null) opaque = true;
+        else keys.add(k);
+    }
+    if (fields.every((f) => keys.has(f))) return 'ok';
+    return opaque ? 'unknown' : 'break';
+};
+const unwrap = (ts, e) => {
+    let x = e;
+    while (x && ts.isParenthesizedExpression(x)) x = x.expression;
+    return x;
+};
+const judgeExpr = (ts, e, fields) => {
+    const x = unwrap(ts, e);
+    return x && ts.isObjectLiteralExpression(x) ? judgeLiteral(ts, x, fields) : 'unknown';
+};
+const judgeArray = (ts, e, fields) => {
+    const x = unwrap(ts, e);
+    return x && ts.isArrayLiteralExpression(x) ? x.elements.map((el) => judgeExpr(ts, el, fields)) : ['unknown'];
+};
+// Return expressions of a function body itself: nested functions and classes are other scopes.
+const ownReturns = (ts, body) => {
+    const out = [];
+    const visit = (n) => {
+        if (ts.isReturnStatement(n)) out.push(n.expression);
+        else if (n === body || !(ts.isFunctionLike(n) || ts.isClassLike(n))) ts.forEachChild(n, visit);
+    };
+    visit(body);
+    return out;
+};
+const NAME_POSITION = (ts, n) => {
+    const par = n.parent;
+    if (ts.isImportSpecifier(par) || ts.isImportClause(par) || ts.isNamespaceImport(par) || ts.isExportSpecifier(par) || ts.isImportEqualsDeclaration(par)) return true;
+    if (ts.isPropertyAccessExpression(par)) return par.name === n;
+    return (
+        (ts.isPropertyAssignment(par) || ts.isPropertySignature(par) || ts.isMethodDeclaration(par) || ts.isMethodSignature(par) || ts.isPropertyDeclaration(par) || ts.isGetAccessor(par) || ts.isSetAccessor(par) || ts.isEnumMember(par)) &&
+        par.name === n
+    );
+};
+
+// 'site' when some construction certainly breaks, 'other' when one cannot be decided or a mention is of a
+// form this check does not know, 'none' when every mention is an import, a plain annotation or satisfied.
+const classify = (ts, text, rel, p, name, change) => {
+    const sf = parseTs(ts, text, rel);
+    if (declaresName(ts, sf, name)) return 'other';
+    const locals = new Set();
+    let foreign = false;
+    for (const st of sf.statements) {
+        if (!ts.isImportDeclaration(st) || !st.importClause || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+        const nb = st.importClause.namedBindings;
+        const names = nb && ts.isNamedImports(nb) ? nb.elements.filter((el) => (el.propertyName ?? el.name).text === name).map((el) => el.name.text) : [];
+        if (st.importClause.name?.text === name) foreign = true;
+        if (!names.length) continue;
+        if (resolvesTo(st.moduleSpecifier.text, rel, p)) for (const n of names) locals.add(n);
+        else foreign = true;
+    }
+    if (foreign) return 'other';
+    if (!locals.size) locals.add(name);
+    const refersTo = (t) => !!t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && locals.has(t.typeName.text);
+    const verdicts = [];
+    const consumed = new Set();
+    // A type that is the changed interface, an array of it, or (for a return type) a promise of it.
+    const shape = (t, promise) => {
+        if (refersTo(t)) return { id: t.typeName, array: false };
+        if (t && ts.isArrayTypeNode(t) && refersTo(t.elementType)) return { id: t.elementType.typeName, array: true };
+        if (promise && t && ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && t.typeName.text === 'Promise' && t.typeArguments?.length === 1)
+            return shape(t.typeArguments[0], false);
+        return null;
+    };
+    walkAst(ts, sf, (n) => {
+        if (change.fn) {
+            if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
+                const callee = unwrap(ts, n.expression);
+                if (ts.isPropertyAccessExpression(callee) && callee.name.text === name) verdicts.push('unknown');
+                else if (ts.isIdentifier(callee) && locals.has(callee.text)) {
+                    consumed.add(callee);
+                    const args = n.arguments ?? [];
+                    if (ts.isNewExpression(n) || args.some((x) => ts.isSpreadElement(x))) verdicts.push('unknown');
+                    else verdicts.push(args.length >= change.required ? 'ok' : 'break');
+                }
+            }
+            return;
+        }
+        if (ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n) || ts.isPropertySignature(n)) {
+            const sh = shape(n.type, false);
+            if (!sh) return;
+            consumed.add(sh.id);
+            if (ts.isPropertySignature(n) || !n.initializer) return;
+            if (sh.array) verdicts.push(...judgeArray(ts, n.initializer, change.fields));
+            else verdicts.push(judgeExpr(ts, n.initializer, change.fields));
+        } else if (ts.isSatisfiesExpression?.(n)) {
+            const sh = shape(n.type, false);
+            if (!sh) return;
+            consumed.add(sh.id);
+            verdicts.push(sh.array ? judgeArray(ts, n.expression, change.fields).find((v) => v !== 'ok') ?? 'ok' : judgeExpr(ts, n.expression, change.fields));
+        } else if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) {
+            // An assertion opts out of completeness: valid whatever the literal lacks.
+            const sh = shape(n.type, false);
+            if (sh) consumed.add(sh.id);
+        } else if (ts.isFunctionLike(n) && n.type && (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n) || ts.isGetAccessor(n))) {
+            const sh = shape(n.type, true);
+            if (!sh) return;
+            consumed.add(sh.id);
+            if (!n.body) return;
+            const exprs = ts.isBlock(n.body) ? ownReturns(ts, n.body) : [n.body];
+            if (exprs.length === 0) verdicts.push('unknown');
+            for (const e of exprs) verdicts.push(...(sh.array ? judgeArray(ts, e, change.fields) : [judgeExpr(ts, e, change.fields)]));
+        }
+    });
+    let other = false;
+    walkAst(ts, sf, (n) => {
+        if (ts.isIdentifier(n) && locals.has(n.text) && !consumed.has(n) && !NAME_POSITION(ts, n)) other = true;
+    });
+    if (verdicts.includes('break')) return 'site';
+    return other || verdicts.includes('unknown') ? 'other' : 'none';
+};
+
+let tsMissing = false;
+lines.forEach((l, i) => {
+    if (inCode[i] || sectionOf(i) !== 'Tasks') return;
+    for (const m of l.matchAll(/`([^`\s]+)`\s*›\s*`(\w+)`/g)) {
+        const p = m[1].replace(/:\d+(-\d+)?$/, '');
+        const name = m[2];
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() === '') j++;
+        const open = lines[j]?.trim().match(/^(`{3,}|~{3,})(ts|tsx)\s*$/);
+        if (!open) continue;
+        const block = [];
+        for (let k = j + 1; k < lines.length && !lines[k].trim().startsWith(open[1]); k++) block.push(lines[k].trim() === '' ? '' : lines[k].replace(/^\s{0,6}/, ''));
+        const snippet = block.join('\n');
+        const src = readRepo(p);
+        if (!src) continue;
+        const ts = loadTs();
+        if (!ts) {
+            if (!tsMissing)
+                unverified.push('unverified: typescript could not be resolved from the repo root — construction sites and call sites of changed signatures were not checked');
+            tsMissing = true;
+            continue;
+        }
+        const after = parseTs(ts, snippet, `snippet.${open[2]}`);
+        const before = parseTs(ts, src, p);
+        const afterType = typeMembers(ts, after, name);
+        const beforeType = typeMembers(ts, before, name);
+        let change = null;
+        if (afterType && beforeType) {
+            const added = [...afterType.fields].filter(([f, req]) => req && beforeType.fields.get(f) !== true).map(([f]) => f);
+            if (added.length) change = { fn: false, fields: added, what: `required \`${added[0]}\` added` };
+            if (afterType.opaque > beforeType.opaque)
+                unverified.push(`unverified: \`${p}\` › \`${name}\` gains a member the lint cannot read — the reviewer checks its construction sites`);
+        } else {
+            const fnsAfter = functionDecls(ts, after, name);
+            const fnsBefore = functionDecls(ts, before, name);
+            if (fnsAfter.length > 1 || fnsBefore.length > 1)
+                unverified.push(`unverified: \`${p}\` declares overloads of \`${name}\` — the reviewer checks its callers`);
+            else if (fnsAfter.length === 1 && fnsBefore.length === 1) {
+                const a = requiredCount(ts, fnsAfter[0]);
+                if (a > requiredCount(ts, fnsBefore[0])) change = { fn: true, required: a, what: 'required parameter added' };
+            } else if (!afterType && declaresName(ts, after, name))
+                unverified.push(
+                    `unverified: \`${p}\` › \`${name}\` changes in a form the lint cannot compare — the reviewer checks its construction sites and callers`
+                );
+        }
+        if (!change) continue;
+        const own = new Set([...owned, p]);
+        for (const full of walkSources(root)) {
+            const rel = relative(root, full).split('\\').join('/');
+            if (own.has(rel) || rel === p) continue;
+            let text;
+            try {
+                text = readFileSync(full, 'utf8');
+            } catch {
+                unverified.push(`unverified: \`${rel}\` could not be read — the reviewer checks it`);
+                continue;
+            }
+            if (!new RegExp(`\\b${name}\\b`).test(text)) continue;
+            const kind = classify(ts, text, rel, p, name, change);
+            if (kind === 'site') err(i + 1, `\`${rel}\` constructs \`${name}\` (${change.what}) but no task owns it`);
+            else if (kind === 'other')
+                unverified.push(`unverified: \`${rel}\` mentions \`${name}\` in a form the lint cannot classify — the reviewer checks it`);
+        }
     }
 });
 
@@ -289,7 +647,7 @@ lines.forEach((l, i) => {
     }
 });
 
-for (const f of findings) console.log(f);
+for (const f of [...findings, ...unverified]) console.log(f);
 const errors = findings.filter((f) => f.startsWith('ERROR')).length;
-console.log(`lint-spec: ${errors} error(s), ${findings.length - errors} warning(s)`);
+console.log(`lint-spec: ${errors} error(s), ${findings.length - errors} warning(s), ${unverified.length} unverified`);
 process.exit(errors ? 1 : 0);
