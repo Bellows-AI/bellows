@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
     mkdirSync,
     mkdtempSync,
@@ -40,16 +40,21 @@ const scratch = () => {
 };
 
 const TYPESCRIPT_DIR = dirname(createRequire(import.meta.url).resolve('typescript/package.json'));
+const BIOME_DIR = dirname(createRequire(import.meta.url).resolve('@biomejs/biome/package.json'));
 
 /**
  * A disposable repo root holding every anchor the valid fixture names: `src/export.ts`, `test/export.test.ts`.
  * It resolves `typescript` the way a real repository does (the ripple check parses with it).
  */
-const repoRoot = (extra: Record<string, string> = {}, { typescript = true } = {}) => {
+const repoRoot = (extra: Record<string, string> = {}, { typescript = true, biome = false } = {}) => {
     const dir = scratch();
     if (typescript) {
         mkdirSync(join(dir, 'node_modules'), { recursive: true });
         symlinkSync(TYPESCRIPT_DIR, join(dir, 'node_modules', 'typescript'), 'dir');
+    }
+    if (biome) {
+        mkdirSync(join(dir, 'node_modules', '@biomejs'), { recursive: true });
+        symlinkSync(BIOME_DIR, join(dir, 'node_modules', '@biomejs', 'biome'), 'dir');
     }
     mkdirSync(join(dir, 'src'), { recursive: true });
     mkdirSync(join(dir, 'test'), { recursive: true });
@@ -395,7 +400,7 @@ describe('lint-spec.mjs', () => {
         const out = lint(configSpec(), root);
         expect(out.status, out.stdout).toBe(0);
         expect(out.stdout).toContain('unverified: `src/partial.ts`');
-        expect(out.stdout).toContain('1 unverified');
+        expect(out.stdout).toContain('2 unverified');
     });
 
     describe('ripple sites that already satisfy the change or cannot be decided', () => {
@@ -734,5 +739,258 @@ describe('the plan-issue skill text', () => {
         });
         expect(out.status, out.stdout).toBe(1);
         expect(out.stdout).toBe('');
+    });
+});
+
+describe('lint-spec.mjs structural budgets', () => {
+    // Biome's project scan takes seconds, so these cases spawn asynchronously (a long spawnSync blocks
+    // vitest's RPCs) with the same style of allowance as biome.test.ts.
+    const SPAWN_TIMEOUT_MS = 300_000;
+    const lintAsync = (spec: string, root: string) =>
+        new Promise<{ status: number | null; stdout: string }>((resolve, reject) => {
+            const child = spawn(process.execPath, [LINT, spec, root]);
+            let stdout = '';
+            child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+                stdout += chunk;
+            });
+            child.on('error', reject);
+            child.on('close', (status) => resolve({ status, stdout }));
+        });
+
+    // Fixture paths inside the disposable root, spelled in parts: they are not paths of this repository.
+    const SPEC_LINT = ['.claude', 'spec-lint.json'].join('/');
+    const GRIT =
+        'language js\n\n`const probeThing = $v` where {\n    register_diagnostic(span = $v, message = "probeThing is a guarded name")\n}\n';
+    const guardedRoot = (extra: Record<string, string> = {}) =>
+        repoRoot(
+            {
+                'biome.json': '{"plugins":["./lint/no-bare-probe.grit"]}',
+                'lint/no-bare-probe.grit': GRIT,
+                [SPEC_LINT]: '{ "biomeConfig": "biome.json" }',
+                ...extra,
+            },
+            { biome: true }
+        );
+    const fenced = (code: string) => `      \`\`\`ts\n${code.replace(/^/gm, '      ')}\n      \`\`\`\n`;
+    const snippetStep = (code: string, anchor = 'src/export.ts') =>
+        configSpec([], `- [ ] 1.5 In \`${anchor}\` › \`exportList\`: add the constant.\n${fenced(code)}`, anchor);
+    /** The valid fixture plus one `(new)` step per [path, code] pair. */
+    const newFilesSpec = (files: Array<[string, string]>) =>
+        writeSpec(
+            VALID.replace(
+                'Commit: `fix(export)',
+                `${files.map(([path, code], k) => `- [ ] 1.${5 + k} Add \`${path}\` (new): create it.\n${fenced(code)}\n`).join('')}Commit: \`fix(export)`
+            ).replace(
+                'Owns: `src/export.ts`',
+                `Owns: \`src/export.ts\`, ${files.map(([path]) => `\`${path}\` (new)`).join(', ')}`
+            )
+        );
+    const newTestSpec = (path: string, code: string) => newFilesSpec([[path, code]]);
+
+    it(
+        'refuses a snippet that declares a guarded identifier',
+        async () => {
+            const out = await lintAsync(snippetStep('const probeThing = 1;'), guardedRoot());
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('breaks probeThing is a guarded name');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'passes the same snippet once the identifier is renamed',
+        async () => {
+            const out = await lintAsync(snippetStep('const probeOther = 1;'), guardedRoot());
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('ERROR');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'still refuses a violating snippet followed by a clean one for the same file',
+        async () => {
+            const step = (n: number, code: string) =>
+                `- [ ] 1.${n} In \`src/export.ts\` › \`exportList\`: edit.\n${fenced(code)}\n`;
+            const spec = writeSpec(
+                VALID.replace(
+                    'Commit: `fix(export)',
+                    `${step(5, 'const probeThing = 1;')}${step(6, 'const probeOther = 2;')}Commit: \`fix(export)`
+                )
+            );
+            const out = await lintAsync(spec, guardedRoot());
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('breaks probeThing is a guarded name');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'passes the valid fixture and the existing CONFIG_STEP snippet with a config present',
+        async () => {
+            for (const spec of [writeSpec(VALID), configSpec(['src/use.ts'])]) {
+                const out = await lintAsync(
+                    spec,
+                    guardedRoot({ ...CONFIG_FILES, 'src/use.ts': 'export const n = 1;\n' })
+                );
+                expect(out.status, out.stdout).toBe(0);
+                expect(out.stdout).not.toContain('ERROR');
+                expect(out.stdout).not.toContain('snippet check could not run');
+            }
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'does not report a built-in Biome rule on a fragment',
+        async () => {
+            const out = await lintAsync(snippetStep('debugger;'), guardedRoot());
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('ERROR');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'a partial snippet is unverified, not an error',
+        async () => {
+            const out = await lintAsync(snippetStep('interface X {'), guardedRoot());
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: snippet for');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'reports a plugin that fails to compile as a failed check, never a pass',
+        async () => {
+            const root = guardedRoot({ 'lint/no-bare-probe.grit': 'language js\n\n`const $a = ` where {' });
+            const out = await lintAsync(snippetStep('const probeOther = 1;'), root);
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('snippet check could not run');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'reports unresolvable Biome as unverified',
+        async () => {
+            const root = repoRoot({
+                'biome.json': '{"plugins":[]}',
+                [SPEC_LINT]: '{ "biomeConfig": "biome.json" }',
+            });
+            const out = await lintAsync(snippetStep('const probeThing = 1;'), root);
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: @biomejs/biome could not be resolved');
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it(
+        'refuses an unparsable or dangling config',
+        async () => {
+            for (const config of ['{ nope', '{ "biomeConfig": "missing.json" }']) {
+                const out = await lintAsync(writeSpec(VALID), repoRoot({ [SPEC_LINT]: config }));
+                expect(out.status, out.stdout).toBe(1);
+                expect(out.stdout).toContain(`ERROR line 1: ${SPEC_LINT}`);
+            }
+        },
+        SPAWN_TIMEOUT_MS
+    );
+
+    it('reports a missing config as unverified, never as a pass or an error', async () => {
+        const out = await lintAsync(writeSpec(VALID), repoRoot());
+        expect(out.status, out.stdout).toBe(0);
+        expect(out.stdout.match(/unverified: no \.claude\/spec-lint\.json/g)).toHaveLength(1);
+    });
+
+    describe('reach ceilings', () => {
+        const SERVER = ['server'].join('');
+        const REPO = fileURLToPath(new URL('../../', import.meta.url));
+        const ceiling = (median: number, max: number) => ({ median, max });
+        const reachRoot = (serverCeiling = 1) =>
+            repoRoot({
+                'scripts/graph.mjs': readFileSync(join(REPO, 'scripts/import-graph.mjs'), 'utf8'),
+                'scripts/import-edges.mjs': readFileSync(join(REPO, 'scripts/import-edges.mjs'), 'utf8'),
+                'scripts/budget.json': JSON.stringify({
+                    packages: {
+                        core: ceiling(100, 100),
+                        server: ceiling(serverCeiling, serverCeiling),
+                        web: ceiling(100, 100),
+                        driver: ceiling(100, 100),
+                        cli: ceiling(100, 100),
+                    },
+                    areaCycles: [],
+                }),
+                [SPEC_LINT]: '{ "reach": { "graph": "scripts/graph.mjs", "budget": "scripts/budget.json" } }',
+                'core/src/.keep': '',
+                'web/src/.keep': '',
+                'driver/src/.keep': '',
+                'cli/src/.keep': '',
+                [`${SERVER}/src/app.ts`]: 'export const app = 1;\n',
+                [`${SERVER}/test/a.test.ts`]: "import { app } from '../src/app.js';\nit('a', () => app);\n",
+            });
+
+        it('refuses a new test file that raises a reach ceiling', async () => {
+            const out = await lintAsync(
+                newTestSpec(`${SERVER}/test/b.test.ts`, "import { app } from '../src/app.js';\nit('b', () => app);"),
+                reachRoot()
+            );
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('raises server reach max to 2 (ceiling 1)');
+        });
+
+        it('passes when the new test file imports nothing that raises the ceiling', async () => {
+            const root = reachRoot();
+            writeFileSync(join(root, `${SERVER}/src/leaf.ts`), 'export const leaf = 1;\n');
+            const out = await lintAsync(
+                newTestSpec(`${SERVER}/test/b.test.ts`, "import { leaf } from '../src/leaf.js';\nit('b', () => leaf);"),
+                root
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('ERROR');
+        });
+
+        const importsApp = (name: string): [string, string] => [
+            `${SERVER}/test/${name}.test.ts`,
+            `import { app } from '../src/app.js';\nit('${name}', () => app);`,
+        ];
+
+        it('refuses two new tests that together raise a ceiling neither raises alone', async () => {
+            const spec = newFilesSpec([importsApp('b'), importsApp('c')]);
+            const out = await lintAsync(spec, reachRoot(2));
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('raises server reach max to 3 (ceiling 2)');
+        });
+
+        it('refuses a new test that reaches a hub through a new module', async () => {
+            const spec = newFilesSpec([
+                [`${SERVER}/src/wrap.ts`, "export * from './app.js';"],
+                [`${SERVER}/test/b.test.ts`, "import { app } from '../src/wrap.js';\nit('b', () => app);"],
+            ]);
+            const out = await lintAsync(spec, reachRoot());
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('raises server reach max to 2 (ceiling 1)');
+        });
+
+        it('passes new tests whose combined reach stays at the ceiling', async () => {
+            const out = await lintAsync(newFilesSpec([importsApp('b'), importsApp('c')]), reachRoot(3));
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('ERROR');
+        });
+
+        it('reports a ceiling the base already exceeds as unverified, not an error', async () => {
+            const root = reachRoot();
+            writeFileSync(
+                join(root, `${SERVER}/test/c.test.ts`),
+                "import { app } from '../src/app.js';\nit('c', () => app);\n"
+            );
+            const out = await lintAsync(
+                newTestSpec(`${SERVER}/test/b.test.ts`, "import { app } from '../src/app.js';\nit('b', () => app);"),
+                root
+            );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: server reach max is already over its ceiling');
+        });
     });
 });
