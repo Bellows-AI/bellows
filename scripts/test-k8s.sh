@@ -598,6 +598,10 @@ render | grep -A1 'name: ADMISSION_MAX_RUNNING$' | grep 'value: ""' >/dev/null &
 render --set-string dashboard.admission.maxRunningPerRepo=3 | grep -A1 'name: ADMISSION_MAX_RUNNING_PER_REPO' |
     grep 'value: "3"' >/dev/null && ok 'a per-repo admission budget renders' ||
     bad 'a per-repo admission budget renders' "$(render --set-string dashboard.admission.maxRunningPerRepo=3 | grep -A1 ADMISSION_MAX)"
+render | grep -A1 'name: ORCHESTRATION_MAX_DEPTH$' | grep 'value: ""' >/dev/null && ok 'the orchestration depth cap defaults to the board default' ||
+    bad 'the orchestration depth cap defaults to the board default' "$(render | grep -A1 ORCHESTRATION_MAX_DEPTH)"
+render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 'name: ORCHESTRATION_MAX_DEPTH' | grep 'value: "2"' >/dev/null && ok 'the orchestration depth cap renders' ||
+    bad 'the orchestration depth cap renders' "$(render --set-string dashboard.orchestration.maxDepth=2 | grep -A1 ORCHESTRATION_MAX)"
 # The commerce service is off by default; its token is a secretKeyRef, never a plain env value.
 render | grep -A1 'name: COMMERCE_ENABLED$' | grep 'value: "false"' >/dev/null && ok 'commerce defaults to off' ||
     bad 'commerce defaults to off' "$(render | grep -A1 COMMERCE_ENABLED)"

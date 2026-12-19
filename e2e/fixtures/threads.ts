@@ -166,6 +166,8 @@ export interface ThreadJob {
     actingFor: ThreadUser | null;
     /** The agent of the thread root's task; null on every fixture no agent started. */
     agent: ThreadAgent | null;
+    /** The root of the task that started this thread through its task principal; null on every fixture a person started. */
+    orchestratorRootJobId: string | null;
 }
 
 /** The agent a task belongs to as the job view shows it; copied from the server's job read. */
@@ -303,6 +305,7 @@ function run(fields: RunFields): ThreadJob {
         executionUser: fields.executionUser === undefined ? author : fields.executionUser,
         actingFor: fields.actingFor === undefined ? null : fields.actingFor,
         agent: fields.agent === undefined ? null : fields.agent,
+        orchestratorRootJobId: fields.orchestratorRootJobId === undefined ? null : fields.orchestratorRootJobId,
         createdBy: author?.id ?? null,
     };
 }

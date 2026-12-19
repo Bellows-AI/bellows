@@ -727,6 +727,7 @@
         "scripts/lanes/jobs/",
         "server/src/*",
         "server/src/db/*",
+        "server/src/db/jobs/job-store-orchestration.ts",
         "server/src/telemetry/client.ts",
         "server/src/telemetry/metric-map.ts",
         "server/test-db/token-reconciliation.test.ts"
