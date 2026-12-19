@@ -14,6 +14,11 @@ environment you run in enforces it whatever this playbook says: the declared gat
 tree, the publication rules, the credentials you are given. This file only suggests how to meet
 them.
 
+**Review is the one step that does not skip.** The Local review gate runs before the first push on
+every run. Publish without a clean round only when no reviewer can run here (no subagent tool and
+no headless reviewer CLI) or the review failed twice (an error or an empty answer). "The diff is
+small" and "the task said work directly" are not reasons. State either reason in the Review section.
+
 Everything here is stack-agnostic. **Discover the project's conventions first (Step 0) and use
 them** — the commands in this skill are placeholders, not literals.
 
@@ -270,3 +275,15 @@ Run the review as a subagent (Claude Code: `reviewer` when listed, else `general
 `general`) with the diff, or through a headless CLI if the environment has one. Skip pure style
 nitpicks the linter already owns. If the review raises something that genuinely contradicts the
 ticket or a practice above, treat it as Step 7 rather than degrading the fix to comply.
+
+Record the gate in this format; the pull request body and the final report carry the section.
+
+```
+## Review
+- Reviewer: <subagent type or CLI>
+- Rounds: <n>
+- Findings: <n blockers, n nitpicks>
+- Fixed: <each finding, what changed>
+- Rejected: <each finding, why>
+(or: Not run — <one of the two reasons>)
+```
