@@ -154,6 +154,14 @@ lane_allowance_sql() { # lane_allowance_sql <org> -> the one statement behind th
     printf "select (select coalesce(sum(u.tokens), 0) from org_token_usage u where u.org_id = '%s' and u.day >= coalesce((select (p.period_start at time zone 'UTC')::date from org_plan p where p.org_id = '%s' and p.period_start <= now() and (p.period_end is null or p.period_end > now())), date_trunc('month', now() at time zone 'UTC')::date))::text || '|' || ((select coalesce(sum(size_bytes), 0) from input_attachment where org_id = '%s' and state in ('pending', 'ready', 'bound')) + (select coalesce(sum(length), 0) from artifact_chunk where org_id = '%s' and not (root_job_id = any(array(select id::text from job where org_id = '%s' and is_replay)))))::text" "$1" "$1" "$1" "$1" "$1"
 }
 
+lane_allowance_read() { # lane_allowance_read <name> <got> -> ok when the read is exactly "<digits>|<digits>"; anything else is an unconfirmed read
+    if [[ "$2" =~ ^[0-9]+\|[0-9]+$ ]]; then ok "$1"; else bad "$1" "unconfirmed read: '${2:0:200}'"; fi
+}
+
+lane_allowance_unchanged() { # lane_allowance_unchanged <name> <before> <after> -> ok only when both reads are well formed and equal
+    if [[ "$2" =~ ^[0-9]+\|[0-9]+$ && "$3" =~ ^[0-9]+\|[0-9]+$ ]]; then lane_check "$1" "$3" "$2"; else bad "$1" "unconfirmed read: before '${2:0:100}', after '${3:0:100}'"; fi
+}
+
 # --- the acceptance helpers both lanes' acceptance phases share ---------------------------------
 
 acc_poll() { # acc_poll <want> <seconds> <function> [arg...] -> the function's last answer, once it equals <want> or the time is up

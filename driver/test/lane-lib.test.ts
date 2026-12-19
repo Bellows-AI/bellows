@@ -232,6 +232,25 @@ lane_atleast 'short' 0 1`
         for (const name of ['equal', 'enough']) expect(result.stdout, name).toContain(`ok   ${name}\n`);
     });
 
+    it('lane_allowance_read and lane_allowance_unchanged accept only an anchored "<digits>|<digits>" read', async () => {
+        const result = await lib(
+            scratch(),
+            `begin_phase demo
+for v in '1x|2x' '|' '12' '' 'x12|340' '12|340y' '1|2|3' '12|340'; do lane_allowance_read "read[$v]" "$v"; done
+lane_allowance_unchanged 'same' '12|340' '12|340'
+lane_allowance_unchanged 'moved' '12|340' '12|341'
+lane_allowance_unchanged 'garbage twice' '1x|2x' '1x|2x'
+lane_allowance_unchanged 'empty twice' '' ''`
+        );
+        for (const v of ['1x|2x', '|', '12', '', 'x12|340', '12|340y', '1|2|3']) {
+            expect(result.stdout, v).toContain(`FAIL read[${v}]\n`);
+        }
+        expect(result.stdout).toContain('ok   read[12|340]\n');
+        expect(result.stdout).toContain('ok   same\n');
+        for (const name of ['moved', 'garbage twice', 'empty twice'])
+            expect(result.stdout, name).toContain(`FAIL ${name}\n`);
+    });
+
     it('lane_usage_totals never accepts an unusable or stale snapshot', async () => {
         const cases: [string, unknown, string][] = [
             ['totals null', null, '2999-01-01T00:00:00.000Z'],

@@ -64,10 +64,7 @@ else
         rp_stats_before="$(rp_usage)"
         rp_allow_before="$(rp_sql "$(lane_allowance_sql "$rp_org")")"
         lane_check 'replay: the usage totals were read (control)' "${rp_stats_before:+read}" read
-        case "$rp_allow_before" in
-        [0-9]*'|'[0-9]*) ok 'replay: the allowance was read (control)' ;;
-        *) bad 'replay: the allowance was read (control)' "unconfirmed read: '$rp_allow_before'" ;;
-        esac
+        lane_allowance_read 'replay: the allowance was read (control)' "$rp_allow_before"
         lane_atleast 'replay: the org notification count was read (control)' "$rp_notes_before" 1
         case "$rp_pushes_start" in
         '' | *[!0-9]*) bad 'replay: the source pushed its branch (control)' "unconfirmed read: '$rp_pushes_start'" ;;
@@ -103,7 +100,7 @@ else
 
             lane_atleast 'replay: the replay stored its own chunks (control for the allowance)' "$(rp_sql "select count(*) from artifact_chunk where job_id = '$rp_id'")" 1
             lane_check 'replay: the usage totals are unchanged (smoke: the stub reports no tokens)' "$(rp_usage)" "$rp_stats_before"
-            lane_check 'replay: the allowance reads are unchanged (token half is a smoke: the stub reports no tokens)' "$(rp_sql "$(lane_allowance_sql "$rp_org")")" "$rp_allow_before"
+            lane_allowance_unchanged 'replay: the allowance reads are unchanged (token half is a smoke: the stub reports no tokens)' "$rp_allow_before" "$(rp_sql "$(lane_allowance_sql "$rp_org")")"
 
             lane_atleast 'replay: a replay-diff stream is stored' "$(rp_sql "select count(*) from artifact_chunk where job_id = '$rp_id' and stream = 'replay-diff'")" 1
             expect_contains 'replay: replay diff shows the replay change' "$(rp_cli replay diff "$rp_id")" lane-commit-file
