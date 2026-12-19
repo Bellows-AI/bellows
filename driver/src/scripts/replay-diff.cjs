@@ -1,9 +1,9 @@
 // @ts-check
 // The replay's diff: what a replay run changed in the task tree, against the commit it started
 // from. Run by the task supervisor in its finalize stage, after the checkpoint. It adds the WHOLE
-// tree (tracked edits, deletions, untracked files; ignored paths stay out) to a throwaway empty
-// index and diffs that against the start commit, so the real index, HEAD, a branch and the
-// working tree are never touched. One execFileSync per git call: no value can become a command;
+// tree (tracked edits, deletions, untracked files; ignored paths stay out unless something tracks
+// them) to a throwaway index and diffs that against the start commit, so the real index, HEAD, a
+// branch and the working tree are never touched. One execFileSync per git call: no value can become a command;
 // every call runs offline (OFFLINE_ENV). One JSON verdict on the last line of stdout:
 //   {ok:true, state:'complete'|'truncated', cause: null|'replay_diff_cap', file}
 //   {ok:false, reason}
@@ -69,6 +69,22 @@ const addAll = (env) => {
     }
 };
 
+/**
+ * Paths the REAL index tracks that HEAD may not (staged new files, even ignored ones added with `-f`): taken by name,
+ * which no ignore rule filters, and a path gone from the tree is dropped. The real index is only read.
+ * @param {Record<string, string>} env
+ */
+const addRealIndexPaths = (env) => {
+    const listFile = path.join(outDir, 'tracked');
+    fs.writeFileSync(listFile, git(['ls-files', '-z'], {}, PIPES));
+    const fd = fs.openSync(listFile, 'r');
+    try {
+        git(['update-index', '--add', '--remove', '-z', '--stdin'], env, [fd, 'ignore', 'pipe']);
+    } finally {
+        fs.closeSync(fd);
+    }
+};
+
 /** @param {string} reason */
 const refuse = (reason) => {
     process.stdout.write(`${JSON.stringify({ ok: false, reason })}\n`);
@@ -84,9 +100,14 @@ function main() {
     }
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
-    // An EMPTY throwaway index, never a copy of the real one: a copy gets a fresh file time and hides racily clean edits.
+    // A throwaway index, never a copy of the real one: a copy keeps the real stat data and hides racily clean edits.
+    // It is seeded from HEAD's tree (read-tree entries carry no stat data, so `add` rehashes every one), because
+    // `add -A` skips a path an ignore rule covers unless the index already tracks it: a committed file under an
+    // ignored directory would otherwise read as deleted and lose its edits.
     const env = { GIT_INDEX_FILE: path.join(outDir, 'index') };
+    git(['read-tree', 'HEAD'], env, PIPES);
     addAll(env);
+    addRealIndexPaths(env);
     const stat = git(['diff', '--cached', '--stat=120', ...DIFF_FLAGS, startSha], env, PIPES);
     const files = git(['diff', '--cached', '--numstat', ...DIFF_FLAGS, startSha], env, PIPES)
         .split('\n')

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -69,6 +69,41 @@ describe.skipIf(!hasGit())('the replay-diff script', () => {
         expect(text).toContain('a.txt');
         expect(text).not.toContain('diff --git');
         expect(statSync(verdict.file!).size).toBeLessThanOrEqual(600);
+    });
+
+    it('keeps a tracked file that an ignore rule covers: its edit is in the patch, an unchanged one is not deleted', () => {
+        const { tree, out } = repo();
+        mkdirSync(join(tree, 'dist'));
+        writeFileSync(join(tree, '.gitignore'), 'dist/\n');
+        writeFileSync(join(tree, 'dist', 'edited.js'), 'one\n');
+        writeFileSync(join(tree, 'dist', 'same.js'), 'one\n');
+        git(tree, 'add', '-A');
+        git(tree, 'add', '-f', 'dist/edited.js', 'dist/same.js');
+        git(tree, 'commit', '-q', '-m', 'track ignored output');
+        const start = git(tree, 'rev-parse', 'HEAD');
+        writeFileSync(join(tree, 'dist', 'edited.js'), 'two\n');
+
+        const verdict = run({ CHECKOUT: tree, START: start, OUT_DIR: out });
+        const text = readFileSync(verdict.file!, 'utf8');
+
+        expect(text.split('\n')[0]).toBe(`# replay-diff v1 start=${start} files=1 patch=included`);
+        expect(text).toContain('diff --git a/dist/edited.js b/dist/edited.js');
+        expect(text).not.toContain('same.js');
+        expect(text).not.toContain('deleted file mode');
+    });
+
+    it('keeps a new file the real index tracks although an ignore rule covers it', () => {
+        const { tree, start, out } = repo();
+        mkdirSync(join(tree, 'dist'));
+        writeFileSync(join(tree, '.gitignore'), 'dist/\n');
+        writeFileSync(join(tree, 'dist', 'staged.js'), 'one\n');
+        git(tree, 'add', '-f', 'dist/staged.js');
+
+        const verdict = run({ CHECKOUT: tree, START: start, OUT_DIR: out });
+        const text = readFileSync(verdict.file!, 'utf8');
+
+        expect(text).toContain('diff --git a/dist/staged.js b/dist/staged.js');
+        expect(text).toContain('diff --git a/.gitignore b/.gitignore');
     });
 
     it('writes a header-only stream when nothing changed', () => {
