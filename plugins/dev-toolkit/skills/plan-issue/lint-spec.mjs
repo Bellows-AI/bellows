@@ -421,30 +421,133 @@ const requiredParams = (src, name) => {
     parts.push(cur);
     return parts.filter((x) => x.trim() && !/^[^:=]*\?\s*:|=/.test(x.trim().replace(/\n/g, ' '))).length;
 };
-const siteRes = (name) => [
-    new RegExp(`:\\s*${name}(?:\\[\\])?\\s*=\\s*[{[]`),
-    new RegExp(`\\bsatisfies\\s+${name}\\b`),
-    new RegExp(`\\bas\\s+${name}\\b`),
-    new RegExp(`<${name}>\\s*\\{`),
-    new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|${name}(?:\\[\\])?)\\s*(?:\\{|=>)`),
-];
-const classify = (src, name, isFn) => {
+// Top-level comma-separated parts of the bracketed span that opens just before `start`, and where it
+// closes. Strings are skipped; `<>` is not a bracket here. null when the span never closes.
+const scanList = (src, start) => {
+    const parts = [];
+    let depth = 1;
+    let from = start;
+    for (let k = start; k < src.length; k++) {
+        const c = src[k];
+        if (c === "'" || c === '"' || c === '`') {
+            for (k++; k < src.length && src[k] !== c; k++) if (src[k] === '\\') k++;
+        } else if ('([{'.includes(c)) depth++;
+        else if (')]}'.includes(c)) {
+            if (--depth === 0) {
+                parts.push(src.slice(from, k));
+                return { parts: parts.filter((x) => x.trim()), end: k };
+            }
+        } else if (c === ',' && depth === 1) {
+            parts.push(src.slice(from, k));
+            from = k + 1;
+        }
+    }
+    return null;
+};
+// Whether the object literal whose `{` is at `open` carries every field: ok, break, or unknown
+// (a spread or computed key could supply the missing field).
+const judgeLiteral = (text, open, fields) => {
+    const list = scanList(text, open + 1);
+    if (!list) return 'unknown';
+    const keys = new Set();
+    let opaque = false;
+    for (const part of list.parts) {
+        const k = part.trim().match(/^(?:['"]?([\w$]+)['"]?)\s*(?::|\(|$)/);
+        if (k) keys.add(k[1]);
+        else opaque = true;
+    }
+    if (fields.every((f) => keys.has(f))) return 'ok';
+    return opaque ? 'unknown' : 'break';
+};
+// The `{` of the object literal that ends just before `end`, scanning backwards; null if none.
+const literalBefore = (text, end) => {
+    let k = end - 1;
+    while (k >= 0 && /\s/.test(text[k])) k--;
+    if (text[k] !== '}') return null;
+    let depth = 0;
+    for (; k >= 0; k--) {
+        if (text[k] === '}') depth++;
+        else if (text[k] === '{' && --depth === 0) return k;
+    }
+    return null;
+};
+const LITERAL_RETURN = /(?:\breturn|=>)\s*\(?\s*\{/g;
+// Verdicts for one mention of the changed interface: every construction it contains.
+const interfaceVerdicts = (text, name, offset, line, fields) => {
+    const out = [];
+    const at = (re) => [...line.matchAll(new RegExp(re.source, 'g'))];
+    for (const m of at(new RegExp(`:\\s*${name}\\s*=\\s*\\{`))) out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields));
+    for (const _ of at(new RegExp(`:\\s*${name}\\[\\]\\s*=\\s*\\[`))) out.push('unknown');
+    for (const m of at(new RegExp(`<${name}>\\s*\\{`))) out.push(judgeLiteral(text, offset + m.index + m[0].length - 1, fields));
+    for (const m of at(new RegExp(`\\b(?:satisfies|as)\\s+${name}\\b`))) {
+        const open = literalBefore(text, offset + m.index);
+        out.push(open === null ? 'unknown' : judgeLiteral(text, open, fields));
+    }
+    for (const m of at(new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|(${name}\\[\\]))\\s*(\\{|=>)|\\)\\s*:\\s*${name}\\s*(\\{|=>)`))) {
+        const arrow = (m[2] ?? m[3]) === '=>';
+        const bodyAt = offset + m.index + m[0].length;
+        if (m[1]) {
+            out.push('unknown');
+            continue;
+        }
+        let from = bodyAt;
+        let end = null;
+        if (!arrow) end = scanList(text, bodyAt)?.end ?? null;
+        else {
+            const rest = text.slice(bodyAt);
+            const lit = rest.match(/^\s*\(\s*\{/);
+            if (lit) {
+                out.push(judgeLiteral(text, bodyAt + lit[0].length - 1, fields));
+                continue;
+            }
+            const block = rest.match(/^\s*\{/);
+            if (block) {
+                from = bodyAt + block[0].length;
+                end = scanList(text, from)?.end ?? null;
+            }
+        }
+        if (end === null) {
+            out.push('unknown');
+            continue;
+        }
+        const lits = [...text.slice(from, end).matchAll(LITERAL_RETURN)].map((r) => from + r.index + r[0].length - 1);
+        if (lits.length === 0) out.push('unknown');
+        for (const open of lits) out.push(judgeLiteral(text, open, fields));
+    }
+    return out;
+};
+const callVerdicts = (text, name, offset, line, required) => {
+    const out = [];
+    for (const m of line.matchAll(new RegExp(`(?<!function\\s)\\b${name}\\(`, 'g'))) {
+        const list = scanList(text, offset + m.index + m[0].length);
+        if (!list || list.parts.some((x) => x.trim().startsWith('...'))) out.push('unknown');
+        else out.push(list.parts.length >= required ? 'ok' : 'break');
+    }
+    return out;
+};
+// 'site' when some construction breaks, 'other' when one cannot be decided or a mention is of a form
+// the grep does not know, 'none' when every mention is an import, a plain annotation or satisfied.
+const classify = (src, name, change) => {
     const word = new RegExp(`\\b${name}\\b`);
-    const sites = siteRes(name);
-    let site = false;
+    let verdicts = [];
     let other = false;
     let inImport = false;
+    let offset = 0;
     for (const line of src.split('\n')) {
+        const lineStart = offset;
+        offset += line.length + 1;
         const importLike = inImport || /^\s*import\b/.test(line) || /^\s*export\b.*\bfrom\b/.test(line);
         if (/^\s*import\b/.test(line) && !/\bfrom\b/.test(line)) inImport = true;
         else if (inImport && /\bfrom\b/.test(line)) inImport = false;
-        if (!word.test(line)) continue;
-        if (importLike) continue;
-        if (isFn ? new RegExp(`(?<!function\\s)\\b${name}\\(`).test(line) : sites.some((re) => re.test(line))) site = true;
-        else if (!isFn && new RegExp(`:\\s*${name}(?:\\[\\])?\\s*[,);]|:\\s*${name}$`).test(line)) continue;
-        else other = true;
+        if (!word.test(line) || importLike) continue;
+        const found = change.fn
+            ? callVerdicts(src, name, lineStart, line, change.required)
+            : interfaceVerdicts(src, name, lineStart, line, change.fields);
+        if (found.length) verdicts = verdicts.concat(found);
+        else if (change.fn || !new RegExp(`:\\s*${name}(?:\\[\\])?\\s*[,);]|:\\s*${name}$`).test(line)) other = true;
     }
-    return site ? 'site' : other ? 'other' : 'none';
+    if (verdicts.includes('break')) return 'site';
+    return other || verdicts.includes('unknown') ? 'other' : 'none';
 };
 lines.forEach((l, i) => {
     if (inCode[i] || sectionOf(i) !== 'Tasks') return;
@@ -464,12 +567,12 @@ lines.forEach((l, i) => {
         const after = interfaceFields(snippet, name);
         const before = interfaceFields(src, name);
         if (after && before) {
-            const added = [...after].find(([f, req]) => req && !before.has(f));
-            if (added) change = { fn: false, what: `required \`${added[0]}\` added` };
+            const added = [...after].filter(([f, req]) => req && before.get(f) !== true).map(([f]) => f);
+            if (added.length) change = { fn: false, fields: added, what: `required \`${added[0]}\` added` };
         } else {
             const a = requiredParams(snippet, name);
             const b = requiredParams(src, name);
-            if (a !== null && b !== null && a > b) change = { fn: true, what: 'required parameter added' };
+            if (a !== null && b !== null && a > b) change = { fn: true, required: a, what: 'required parameter added' };
         }
         if (!change) continue;
         const own = new Set([...owned, p]);
@@ -484,7 +587,7 @@ lines.forEach((l, i) => {
                 continue;
             }
             if (!new RegExp(`\\b${name}\\b`).test(text)) continue;
-            const kind = classify(text, name, change.fn);
+            const kind = classify(text, name, change);
             if (kind === 'site') err(i + 1, `\`${rel}\` constructs \`${name}\` (${change.what}) but no task owns it`);
             else if (kind === 'other')
                 unverified.push(`unverified: \`${rel}\` mentions \`${name}\` in a form the lint cannot classify — the reviewer checks it`);

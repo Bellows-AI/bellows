@@ -70,15 +70,15 @@ const REPLACE_FROM = '- [ ] 1.3 In `src/export.ts` › `exportList`';
 const REPLACE_STEP =
     '- [ ] 1.5 In `src/export.ts`, replace `src/export.ts` › `if (items.length === 0) return;` with nothing.';
 const EXPORT_TEST = "import { exportList } from '../src/export.js';\nit('exports an empty list', () => {});\n";
-const CONFIG_FILES = { 'src/config.ts': 'export interface Config {\n    name: string;\n}\n' };
+const CONFIG_FILES = { 'src/appconf.ts': 'export interface Config {\n    name: string;\n}\n' };
 const CONFIG_STEP =
-    '- [ ] 1.5 In `src/config.ts` › `Config`: add the required port.\n      ```ts\n      export interface Config {\n          name: string;\n          port: number;\n      }\n      ```\n';
+    '- [ ] 1.5 In `src/appconf.ts` › `Config`: add the required port.\n      ```ts\n      export interface Config {\n          name: string;\n          port: number;\n      }\n      ```\n';
 /** The valid fixture plus a step that adds a required field to `Config`; `owns` lists extra Owns paths. */
-const configSpec = (owns: string[] = []) =>
+const configSpec = (owns: string[] = [], step = CONFIG_STEP, anchor = 'src/appconf.ts') =>
     writeSpec(
-        VALID.replace('Commit: `fix(export)', `${CONFIG_STEP}\nCommit: \`fix(export)`).replace(
+        VALID.replace('Commit: `fix(export)', `${step}\nCommit: \`fix(export)`).replace(
             'Owns: `src/export.ts`',
-            `Owns: ${['src/export.ts', 'src/config.ts', ...owns].map((p) => `\`${p}\``).join(', ')}`
+            `Owns: ${['src/export.ts', anchor, ...owns].map((p) => `\`${p}\``).join(', ')}`
         )
     );
 
@@ -325,7 +325,7 @@ describe('lint-spec.mjs', () => {
                 repoRoot({
                     ...CONFIG_FILES,
                     'test/helpers.ts':
-                        "import type { Config } from '../src/config.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
+                        "import type { Config } from '../src/appconf.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
                 }),
             spec: () => configSpec(),
             error: '`test/helpers.ts` constructs `Config`',
@@ -379,6 +379,65 @@ describe('lint-spec.mjs', () => {
         expect(out.stdout).toContain('1 unverified');
     });
 
+    describe('ripple sites that already satisfy the change or cannot be decided', () => {
+        const run = (files: Record<string, string>, spec = configSpec(), base = CONFIG_FILES) =>
+            lint(spec, repoRoot({ ...base, ...files }));
+        const FN_FILES = { 'src/fn.ts': 'export function build(a: string): void {}\n' };
+        const FN_STEP =
+            '- [ ] 1.5 In `src/fn.ts` › `build`: add the required count.\n      ```ts\n      export function build(a: string, b: number): void {}\n      ```\n';
+        const OPTIONAL = { 'src/appconf.ts': 'export interface Config {\n    name: string;\n    port?: number;\n}\n' };
+
+        it('accepts a literal that already carries the new field', () => {
+            const out = run({ 'src/use.ts': "const c: Config = { name: 'a', port: 1 };\n" });
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('unverified: `src/use.ts`');
+        });
+
+        it('accepts a shorthand field and a factory that returns the new field', () => {
+            const out = run({
+                'src/use.ts': "const port = 1;\nconst c: Config = { name: 'a', port };\n",
+                'test/helpers.ts':
+                    "import type { Config } from '../src/appconf.js';\nexport function testConfig(): Config {\n    return { name: 'a', port: 1 };\n}\n",
+            });
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('unverified: `');
+        });
+
+        it('reports a spread it cannot decide as unverified, never as an error', () => {
+            const out = run({
+                'src/use.ts': "const base = { name: 'a', port: 8080 };\nconst c: Config = { ...base };\n",
+            });
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).toContain('unverified: `src/use.ts`');
+        });
+
+        it('reports a literal that lacks the field even next to a decided one', () => {
+            const out = run({
+                'src/use.ts': "const a: Config = { name: 'a', port: 1 };\nconst b: Config = { name: 'b' };\n",
+            });
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('`src/use.ts` constructs `Config`');
+        });
+
+        it('treats optional to required as a required-field change', () => {
+            const out = run({ 'src/use.ts': "const c: Config = { name: 'a' };\n" }, configSpec(), OPTIONAL);
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('`src/use.ts` constructs `Config`');
+        });
+
+        it('accepts a call that already passes the added parameter and reports one that does not', () => {
+            const spec = configSpec([], FN_STEP, 'src/fn.ts');
+            const ok = run({ 'src/call.ts': "build('x', 1);\n" }, spec, FN_FILES);
+            expect(ok.status, ok.stdout).toBe(0);
+            const bad = run({ 'src/call.ts': "build('x');\n" }, spec, FN_FILES);
+            expect(bad.status, bad.stdout).toBe(1);
+            expect(bad.stdout).toContain('`src/call.ts` constructs `build`');
+            const spread = run({ 'src/call.ts': 'build(...args);\n' }, spec, FN_FILES);
+            expect(spread.status, spread.stdout).toBe(0);
+            expect(spread.stdout).toContain('unverified: `src/call.ts`');
+        });
+    });
+
     it('passes once each executability finding is fixed', () => {
         const root = repoRoot({
             'src/export.ts':
@@ -387,7 +446,7 @@ describe('lint-spec.mjs', () => {
             ...CONFIG_FILES,
             'src/use.ts': "const c: Config = { name: 'a' };\n",
             'test/helpers.ts':
-                "import type { Config } from '../src/config.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
+                "import type { Config } from '../src/appconf.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
             'src/prior.ts': 'export const prior = 1;\n',
         });
         const text = readFileSync(configSpec(['src/use.ts', 'test/helpers.ts']), 'utf8')
