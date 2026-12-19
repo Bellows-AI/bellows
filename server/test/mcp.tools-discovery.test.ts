@@ -724,8 +724,8 @@ describe('list_repos against a malformed or endless board', () => {
         meta: { fetchedAt: null, error: null },
         ...overrides,
     });
-    const runAgainst = (answer: (url: string) => unknown) =>
-        listRepos.run({}, {
+    const runAgainst = (answer: (url: string) => unknown, args: { limit?: number } = {}) =>
+        listRepos.run(args, {
             fetch: async ({ url }: { url: string }) => ({ kind: 'response', status: 200, body: answer(url) }),
         } as unknown as ToolContext);
 
@@ -741,6 +741,48 @@ describe('list_repos against a malformed or endless board', () => {
             url === '/api/repos' ? page({ cursor: 'c1', total: 2 }) : page(broken)
         );
         expect(later).toMatchObject({ outcome: 'inconclusive' });
+    });
+
+    const row = (i: number) => ({ owner: 'acme', name: `r${i}`, private: false, defaultBranch: null, pushedAt: null });
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => row(from + i));
+
+    it('keeps walking when a later page reports a larger total', async () => {
+        const tagged = await runAgainst(
+            (url) => {
+                const at = url === '/api/repos' ? 0 : Number(url.slice(url.indexOf('=') + 1));
+                return page({
+                    repos: rows(at * 50, 50),
+                    cursor: at === 5 ? null : String(at + 1),
+                    total: at === 0 ? 100 : 300,
+                });
+            },
+            { limit: 500 }
+        );
+        expect(tagged).toMatchObject({ outcome: 'ok' });
+        expect(JSON.stringify(tagged)).toContain('300 repositories');
+    });
+
+    it.each([
+        ['a non-final page with no rows', { repos: [], cursor: 'c2' }],
+        ['a total of Infinity', { total: Number.POSITIVE_INFINITY }],
+        ['a negative total', { total: -1 }],
+        ['a fractional total', { total: 1.5 }],
+        ['an empty meta', { meta: {} }],
+        ['a meta that is an array', { meta: [] }],
+        ['a meta without a fetchedAt', { meta: { error: null } }],
+        ['a meta whose error is not a string', { meta: { fetchedAt: null, error: 5 } }],
+    ])('is inconclusive on %s, first page or later', async (_name, broken) => {
+        const first = await runAgainst(() => page({ cursor: 'c1', ...broken }));
+        expect(first).toMatchObject({ outcome: 'inconclusive' });
+        const later = await runAgainst((url) =>
+            url === '/api/repos' ? page({ cursor: 'c1', total: 2 }) : page({ cursor: 'c2', ...broken })
+        );
+        expect(later).toMatchObject({ outcome: 'inconclusive' });
+    });
+
+    it('is inconclusive on a total written as 1e309', async () => {
+        const body = JSON.parse('{"repos":[],"cursor":null,"total":1e309,"meta":{"fetchedAt":null,"error":null}}');
+        expect(await runAgainst(() => body)).toMatchObject({ outcome: 'inconclusive' });
     });
 
     it('is inconclusive when fresh cursors never reach the last page', async () => {

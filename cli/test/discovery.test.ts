@@ -118,6 +118,58 @@ describe('bellows repo list', () => {
         expect(out.join('')).not.toContain('acme/');
     });
 
+    const row = (i: number) => ({ owner: 'acme', name: `r${i}`, private: false, defaultBranch: null, pushedAt: null });
+    const rows = (from: number, count: number) => Array.from({ length: count }, (_, i) => row(from + i));
+
+    it('keeps walking when a later page reports a larger total', async () => {
+        // A refresh between pages grew the list: page 1 said 100 in 50-row pages, later pages say 300.
+        const routes: Record<string, () => Response> = {
+            '/api/repos': () => json(visible({ repos: rows(0, 50), cursor: 'p1', total: 100 })),
+        };
+        for (let page = 1; page <= 5; page += 1) {
+            routes[`/api/repos?cursor=p${page}`] = () =>
+                json(visible({ repos: rows(page * 50, 50), cursor: page === 5 ? null : `p${page + 1}`, total: 300 }));
+        }
+        const { out, io } = harness(routes);
+        expect(await run(['repo', 'list', '--json'], io)).toBe(0);
+        expect(JSON.parse(out.join('')).data.repos).toHaveLength(300);
+    });
+
+    it.each([
+        ['a non-final page with no rows', { repos: [], cursor: 'c2' }],
+        ['a total of Infinity', { total: Number.POSITIVE_INFINITY }],
+        ['a negative total', { total: -1 }],
+        ['a fractional total', { total: 1.5 }],
+        ['an empty meta', { meta: {} }],
+        ['a meta that is an array', { meta: [] }],
+        ['a meta without a fetchedAt', { meta: { error: null } }],
+        ['a meta whose error is not a string', { meta: { fetchedAt: null, error: 5 } }],
+    ])('fails on %s, first page or later', async (_name, broken) => {
+        for (const where of ['first', 'later']) {
+            const routes =
+                where === 'first'
+                    ? { '/api/repos': () => json(visible({ cursor: 'c1', ...broken })) }
+                    : {
+                          '/api/repos': () => json(visible({ cursor: 'c1' })),
+                          '/api/repos?cursor=c1': () => json(visible({ cursor: 'c2', ...broken })),
+                      };
+            const { out, err, io } = harness(routes);
+            expect(await run(['repo', 'list'], io), where).not.toBe(0);
+            expect(err.join(''), where).toContain('the board answered a malformed repository page');
+            expect(out.join(''), where).not.toContain('acme/');
+        }
+    });
+
+    it('fails on a total written as 1e309, which JSON parses to Infinity', async () => {
+        const text = JSON.stringify(visible({ total: 7 })).replace('"total":7', '"total":1e309');
+        const { out, err, io } = harness({
+            '/api/repos': () => new Response(text, { headers: { 'content-type': 'application/json' } }),
+        });
+        expect(await run(['repo', 'list'], io)).not.toBe(0);
+        expect(err.join('')).toContain('the board answered a malformed repository page');
+        expect(out.join('')).not.toContain('acme/');
+    });
+
     it('fails rather than list a partial set when a later page fails', async () => {
         const { out, io } = harness({
             '/api/repos': () => json(visible({ cursor: 'c1' })),
