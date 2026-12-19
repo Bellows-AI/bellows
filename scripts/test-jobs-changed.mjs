@@ -38,6 +38,7 @@ export const PHASES = [
     'question-round-trip',
     'finish-gate',
     'pinned-skills',
+    'replay',
     'mcp',
     'agent-action',
     'claude-gateway',
