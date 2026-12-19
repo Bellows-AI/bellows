@@ -93,6 +93,7 @@ commit message needs a force-push to fix.
 | `.github/workflows/*`, CI triggers, the release image build | [docs/ci.md](docs/ci.md) |
 | `server/src/commerce/*`, `server/src/db/commerce-*.ts`, `095_commerce.sql`, `routes/commerce.ts`, `COMMERCE_*` | [docs/commerce.md](docs/commerce.md) |
 | `core/src/notifications.ts`, `102_notification_event.sql`, `notification_event` | [docs/notifications.md](docs/notifications.md) |
+| `orchestrator_root_job_id`, `orchestration_wake`, `server/src/orchestration/*`, `ORCHESTRATION_MAX_*` | [docs/orchestration.md](docs/orchestration.md) |
 | `agent_reply`, `183_agent_reply.sql`, `core/src/agent-reply.ts`, `server/src/agent-replies/*`, `server/src/github/issue-comment.ts` | [docs/agent-replies.md](docs/agent-replies.md) |
 | `agent_trigger`, `185_agent_trigger.sql`, `core/src/agent-trigger.ts`, `server/src/agents/comment-trigger.ts`, `server/src/github/trigger-client.ts` | [docs/agent-triggers.md](docs/agent-triggers.md) |
 | `server/src/agents/comment-trigger.ts`, `server/src/agents/follow-up.ts`, `server/src/db/agents/agent-thread*.ts`, `agent_thread_link`, `186_agent_thread_follow_up.sql` | [docs/agent-follow-ups.md](docs/agent-follow-ups.md) |

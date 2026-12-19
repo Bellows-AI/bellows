@@ -66,6 +66,8 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `unarchive_task` | Brings an archived task back to the active list. Refused if it is not archived | `jobId` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
 
+A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
+
 <Warning>
   Destructive tools (`stop_task`, `force_close_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.
 </Warning>
