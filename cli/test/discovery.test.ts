@@ -16,6 +16,7 @@ const visible = (overrides: Record<string, unknown> = {}) => ({
     installation: { account: 'acme' },
     meta: { fetchedAt: '2026-10-01T00:00:00.000Z', error: null },
     cursor: null,
+    total: 2,
     ...overrides,
 });
 
@@ -82,6 +83,39 @@ describe('bellows repo list', () => {
             'GET /api/repos',
             'GET /api/repos?cursor=c%201',
         ]);
+    });
+
+    it.each([
+        ['a missing cursor', (page: Record<string, unknown>) => ({ ...page, cursor: undefined })],
+        ['a missing repos list', (page: Record<string, unknown>) => ({ ...page, repos: undefined })],
+        ['a repos list that is not an array', (page: Record<string, unknown>) => ({ ...page, repos: 'acme/api' })],
+        ['a missing total', (page: Record<string, unknown>) => ({ ...page, total: undefined })],
+    ])('fails on %s and prints no repository', async (_name, break_) => {
+        const { out, err, io } = harness({ '/api/repos': () => json(break_(visible())) });
+        expect(await run(['repo', 'list'], io)).not.toBe(0);
+        expect(err.join('')).toContain('the board answered a malformed repository page');
+        expect(out.join('')).not.toContain('acme/');
+    });
+
+    it('fails on a malformed later page', async () => {
+        const { out, err, io } = harness({
+            '/api/repos': () => json(visible({ cursor: 'c1' })),
+            '/api/repos?cursor=c1': () => json({ ...visible(), cursor: undefined }),
+        });
+        expect(await run(['repo', 'list'], io)).not.toBe(0);
+        expect(err.join('')).toContain('the board answered a malformed repository page');
+        expect(out.join('')).not.toContain('acme/');
+    });
+
+    it('stops a board that never reaches the last page, by its own total', async () => {
+        const pages = new Map<string, () => Response>([['/api/repos', () => json(visible({ cursor: 'n0' }))]]);
+        for (let i = 0; i < 20; i += 1) {
+            pages.set(`/api/repos?cursor=n${i}`, () => json(visible({ cursor: `n${i + 1}` })));
+        }
+        const { out, err, io } = harness(Object.fromEntries(pages));
+        expect(await run(['repo', 'list'], io)).not.toBe(0);
+        expect(err.join('')).toContain('the board kept answering repository pages past its own total');
+        expect(out.join('')).not.toContain('acme/');
     });
 
     it('fails rather than list a partial set when a later page fails', async () => {

@@ -14,6 +14,7 @@ const ReposSchema = z.object({
         })
     ),
     cursor: z.string().nullable(),
+    total: z.number(),
     meta: z.object({ fetchedAt: z.string().nullable(), error: z.string().nullable() }),
 });
 
@@ -48,6 +49,7 @@ export const listRepos = defineTool({
         let error: string | null = null;
         const seen = new Set<string>();
         let url = '/api/repos';
+        let furtherPages = Infinity;
         for (;;) {
             const judged = judge(await ctx.fetch({ method: 'GET', url }), ReposSchema);
             if (!judged.ok) return judged.tagged;
@@ -55,12 +57,22 @@ export const listRepos = defineTool({
                 const repo = `${r.owner}/${r.name}`;
                 rows.set(repo, { repo, private: r.private, defaultBranch: r.defaultBranch, pushedAt: r.pushedAt });
             }
-            if (seen.size === 0) fetchedAt = judged.data.meta.fetchedAt;
+            if (seen.size === 0) {
+                fetchedAt = judged.data.meta.fetchedAt;
+                // The board's own count bounds the walk: no fixed ceiling, no endless stream of fresh cursors.
+                furtherPages = Math.ceil(judged.data.total / Math.max(judged.data.repos.length, 1)) + 1;
+            }
             error ??= judged.data.meta.error;
             const next = judged.data.cursor;
             if (next === null) break;
             if (seen.has(next)) {
                 return { outcome: 'inconclusive', result: inconclusive('the board repeated a repository page cursor') };
+            }
+            if (seen.size >= furtherPages) {
+                return {
+                    outcome: 'inconclusive',
+                    result: inconclusive('the board kept answering repository pages past its own total'),
+                };
             }
             seen.add(next);
             url = `/api/repos?cursor=${encodeURIComponent(next)}`;
