@@ -36,6 +36,7 @@ const LEASE_SECONDS = 300;
 const ANSWERER = testUser('answerer');
 const CONCURRENT_ANSWERS = 10;
 const QUESTION_TEXT = 'Which database?';
+const START = '1111111111111111111111111111111111111111';
 const ANSWERS = { [QUESTION_TEXT]: 'Postgres' };
 
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [ANSWERER], max: 12 });
@@ -357,5 +358,48 @@ describe.skipIf(!enabled)('job questions — database', () => {
 
         const rows = await sql`select 1 from job_question where job_id = ${id}`;
         expect(rows).toHaveLength(0);
+    });
+});
+
+/** A queued root; a replay carries the three columns `job_replay_ck` ties together. */
+async function queuedRoot(replay: boolean): Promise<string> {
+    const ref = await store.create('replay me', null, { repo: null, executor: null });
+    if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
+    if (replay) {
+        await sql`update job set is_replay = true, replay_start_revision = ${START}, replay_start_exact = true where id = ${ref.id}`;
+    }
+    return ref.id;
+}
+
+describe.skipIf(!enabled)('the sealed replay claim — database', () => {
+    it('seals a replay claim: publish false and no helper plans', async () => {
+        await queuedRoot(true);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect(claim).toMatchObject({ replayStartRevision: START, publish: false });
+        expect(claim.helperPlans).toBeUndefined();
+    });
+
+    it('keeps the seal on the claim that takes the replay over', async () => {
+        const id = await queuedRoot(true);
+        await store.claim('w1', LEASE_SECONDS);
+        await expireLease(sql, id);
+        const claim = (await store.claim('w2', LEASE_SECONDS)) as Claim;
+        expect(claim).toMatchObject({ id, replayStartRevision: START, publish: false });
+        expect(claim.helperPlans).toBeUndefined();
+    });
+
+    it('leaves an ordinary claim unsealed', async () => {
+        await queuedRoot(false);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect('replayStartRevision' in claim).toBe(false);
+        expect(claim.publish).toBeUndefined();
+    });
+
+    it('tells a replay agent that publishing is disabled', async () => {
+        await queuedRoot(true);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect(claim.masterPrompt).toContain('Factory publishing is disabled');
+        expect(claim.masterPrompt).not.toContain('You may push the task branch');
+        expect(claim.turnContext).not.toContain('publish/reuse PR');
     });
 });
