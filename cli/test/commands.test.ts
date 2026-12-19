@@ -1129,3 +1129,42 @@ describe('bellows replay', () => {
         expect(result.sent).toHaveLength(0);
     });
 });
+
+describe('bellows replay review fixes', () => {
+    it('prints only the latest claim of the replay-diff stream', async () => {
+        const stream = (attempt: number) => ({ ...STREAM, attempt });
+        const segment = (attempt: number, text: string) => ({ ...SEGMENT, attempt, text });
+        const result = await runCli(['replay', 'diff', 'rep-1'], (sent) =>
+            json(
+                sent.path.includes('attempt=2')
+                    ? { jobId: 'rep-1', streams: [stream(2)], segments: [segment(2, 'second\n')], nextCursor: null }
+                    : {
+                          jobId: 'rep-1',
+                          streams: [stream(1), stream(2)],
+                          segments: [segment(1, 'first\n'), segment(2, 'second\n')],
+                          nextCursor: null,
+                      }
+            )
+        );
+        expect(result.code).toBe(0);
+        expect(result.out).toBe('second\n');
+        expect(result.sent.at(-1)?.path).toContain('attempt=2');
+    });
+
+    it('names the queued replay when the wait is interrupted', async () => {
+        const controller = new AbortController();
+        const argv = ['replay', 'create', 'task-1', '--wait'];
+        const respond = (_sent: unknown, index: number) =>
+            index === 0 ? json(CREATED, 201) : new Response('down', { status: 503 });
+        const io = { signal: controller.signal, sleep: async () => controller.abort() };
+        const result = await runCli(argv, respond, io);
+        expect(result.code).toBe(130);
+        expect(result.err).toContain('rep-1');
+        const again = new AbortController();
+        const enveloped = await runCli([...argv, '--json'], respond, {
+            signal: again.signal,
+            sleep: async () => again.abort(),
+        });
+        expect(JSON.parse(enveloped.out)).toMatchObject({ outcome: 'interrupted', data: { id: 'rep-1' } });
+    });
+});

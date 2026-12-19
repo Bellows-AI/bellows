@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import type { BoardClient } from './board.js';
+import type { ArtifactFilters, BoardClient } from './board.js';
 import { type InputIo, parseOrUsage, parseWaitTimeout, resolveCommandInput, UsageError } from './input.js';
 import { OUTCOME } from './outcome.js';
 import type { CommandResult } from './outcome.js';
@@ -114,7 +114,17 @@ async function promptOf(values: Values, io: InputIo): Promise<string | undefined
     return resolveCommandInput({ positionals: text === undefined ? [] : [text], file }, io);
 }
 
-async function create<Io extends InputIo>(
+function interrupted(id: string): CommandResult {
+    const message = `interrupted — replay ${id} was queued and keeps running; the task on the board was not touched`;
+    return {
+        outcome: OUTCOME.interrupted,
+        data: { id },
+        error: { message, code: null, status: null },
+        stderr: `${message}\n`,
+    };
+}
+
+async function create<Io extends InputIo & { signal?: AbortSignal | undefined }>(
     args: readonly string[],
     io: Io,
     boardFor: BoardFor<Io>,
@@ -143,7 +153,9 @@ async function create<Io extends InputIo>(
     });
     if (values.wait === true) {
         const waited = await wait(timeout === undefined ? [created.id] : [created.id, '--timeout', timeout], io).catch(
-            (error: unknown) => {
+            (error: unknown): CommandResult => {
+                // An interrupt is a failed wait too: the person still gets the id of the replay they started.
+                if (io.signal?.aborted) return interrupted(created.id);
                 if (!(error instanceof BoardError)) throw error;
                 throw new BoardError(`replay ${created.id} was queued; ${error.message}`, error.status, error.code);
             }
@@ -196,9 +208,15 @@ async function diff<Io extends InputIo>(
     const { positionals } = parsed(args, 'diff', '<id>', {});
     const id = positionals[0] as string;
     const client = boardFor(io);
-    const filters = { stream: 'replay-diff' };
+    let filters: ArtifactFilters = { stream: 'replay-diff' };
     let page = await client.readArtifacts(id, filters);
     if (page.streams.length === 0) throw new BoardError(`no replay-diff stream on ${id}`, NOT_FOUND_STATUS, null);
+    // A claim after an infrastructure loss writes its own stream: the board's comparison counts the latest claim only.
+    if (page.streams.length > 1) {
+        const latest = page.streams.reduce((a, b) => (b.attempt > a.attempt ? b : a));
+        filters = { ...filters, attempt: latest.attempt, executor: latest.executor, session: latest.session };
+        page = await client.readArtifacts(id, filters);
+    }
     const segments = [...page.segments];
     while (page.nextCursor !== null) {
         page = await client.readArtifacts(id, { ...filters, cursor: page.nextCursor });
@@ -221,7 +239,10 @@ async function diff<Io extends InputIo>(
 }
 
 /** The four commands keyed by their two-word name; `wait` is the job wait `replay create --wait` hands the new id to. */
-export function replayCommands<Io extends InputIo>(boardFor: BoardFor<Io>, wait: Wait<Io>) {
+export function replayCommands<Io extends InputIo & { signal?: AbortSignal | undefined }>(
+    boardFor: BoardFor<Io>,
+    wait: Wait<Io>
+) {
     return {
         'replay create': (args: readonly string[], io: Io) => create(args, io, boardFor, wait),
         'replay list': (args: readonly string[], io: Io) => list(args, io, boardFor),
