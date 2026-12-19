@@ -137,7 +137,9 @@ const runRelay = (options: { gh: string; args?: string[]; env: Record<string, st
  * The stand-in that makes each request of `requests` (`[method, path, body?, host?]`) like gh does: plain http over
  * the socket its config names, to `api.github.com` unless a host is given.
  */
-const requesting = (requests: [string, string, string?, string?, Record<string, string>?][]): string => `
+const requesting = (
+    requests: [string, string, (string | undefined)?, (string | undefined)?, Record<string, string>?][]
+): string => `
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -214,7 +216,9 @@ describe('the gh relay', () => {
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
         const gh = standIn(
             scratch(),
-            requesting([['GET', '/repos/acme/widgets/pulls', undefined, undefined, { cookie: 'a=b', 'x-api-key': 'k' }]])
+            requesting([
+                ['GET', '/repos/acme/widgets/pulls', undefined, undefined, { cookie: 'a=b', 'x-api-key': 'k' }],
+            ])
         );
         await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         expect(stub.requests).toHaveLength(1);
@@ -228,7 +232,10 @@ describe('the gh relay', () => {
         const paths = ['/repos/a/%2e%2e/b', '/repos/a/../b', '/repos/a/%252e%252e/b'];
         const gh = standIn(scratch(), requesting(paths.map((path) => ['GET', path])));
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
-        const statuses = run.stdout.trim().split('\n').map((line) => line.split(' ')[0]);
+        const statuses = run.stdout
+            .trim()
+            .split('\n')
+            .map((line) => line.split(' ')[0]);
         expect(statuses).toEqual(paths.map(() => String(HTTP_NOT_FOUND)));
         expect(stub.requests).toHaveLength(0);
     });

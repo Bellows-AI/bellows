@@ -75,8 +75,15 @@ describe('forward rules', () => {
     });
 
     it('joins a repeated header and strips credentials from a response', () => {
-        expect(forwardedRequestHeaders({ accept: ['a', 'b'] }, 'jira')).toEqual({ accept: 'a, b' });
-        const response = new Headers({ 'content-type': 'x', 'set-cookie': 'a=b', 'x-own': 'k', 'content-encoding': 'gzip' });
+        expect(forwardedRequestHeaders({ 'x-github-feature': ['a', 'b'] }, 'github')).toEqual({
+            'x-github-feature': 'a, b',
+        });
+        const response = new Headers({
+            'content-type': 'x',
+            'set-cookie': 'a=b',
+            'x-own': 'k',
+            'content-encoding': 'gzip',
+        });
         expect(forwardedResponseHeaders(response, ['X-Own'])).toEqual({ 'content-type': 'x' });
     });
 });

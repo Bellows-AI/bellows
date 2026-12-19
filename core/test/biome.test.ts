@@ -420,7 +420,10 @@ describe('biome', () => {
                 );
                 expect(clean.errored).toEqual([]);
                 expect(clean.messages).toEqual([]);
-                expect((await probe("export const e = (u: string) => u.startsWith('http://x');", 'server/src/other.ts')).messages).toEqual([]);
+                expect(
+                    (await probe("export const e = (u: string) => u.startsWith('http://x');", 'server/src/other.ts'))
+                        .messages
+                ).toEqual([]);
             },
             BIOME_CHECK_TIMEOUT_MS
         );

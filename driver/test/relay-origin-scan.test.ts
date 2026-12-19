@@ -12,16 +12,14 @@ const COMMON = join(dirname(fileURLToPath(import.meta.url)), '../../docker/execu
 const RECEIVER = String.raw`[\w.$\]\)]*(?:url|origin|base|host)\w*`;
 const MATCHERS = [
     new RegExp(String.raw`\b${RECEIVER}\s*\.\s*(?:startsWith|includes)\s*\((?!\s*['"\x60]/)`, 'i'),
-    new RegExp(String.raw`\.\s*(?:startsWith|includes)\s*\(\s*['"\x60](?:https?:|[^'"\x60]*:[0-9]+)`),
+    /\.\s*(?:startsWith|includes)\s*\(\s*['"\x60](?:https?:|[^'"\x60]*:[0-9]+)/,
 ];
 
 const withoutComments = (text: string): string =>
-    text
-        .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '))
-        .replace(/(^|[^:'"\x60])\/\/.*$/gm, '$1');
+    text.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"\x60])\/\/.*$/gm, '$1');
 
 /** The source lines that match a URL, origin, base or host by prefix or substring. */
-export function prefixMatches(text: string): string[] {
+function prefixMatches(text: string): string[] {
     return withoutComments(text)
         .split('\n')
         .map((line) => line.trim())
