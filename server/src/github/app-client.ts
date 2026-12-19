@@ -9,6 +9,7 @@ import {
     classifyReadFailure,
     GitHubReadError,
     readBranchHead,
+    readPrMergeBase,
     readBranchState,
     readPullRequest,
     type BranchState,
@@ -74,6 +75,8 @@ export interface GitHubAppClient {
     listBranches(repo: string, request: { query?: string; cursor?: string }): Promise<BranchPage>;
     /** A branch's tip commit, or null when it cannot be read. */
     readBranchHead(repo: string, branch: string): Promise<string | null>;
+    /** A pull request's merge-base, null when GitHub confirms it is absent; rejects with a `GitHubReadError` when unconfirmed. */
+    readPrMergeBase(repo: string, number: number): Promise<string | null>;
     /**
      * A repository file at the tip of `branch` (the default branch when null), pinned to the commit
      * it was read at. Null when the installation cannot see the repository or branch; rejects with a
@@ -274,6 +277,14 @@ export function createGitHubAppClient(
         async readBranchHead(repo, branch) {
             try {
                 return await readBranchHead(call, repo, branch);
+            } catch (e) {
+                throw readError(e);
+            }
+        },
+
+        async readPrMergeBase(repo, number) {
+            try {
+                return await readPrMergeBase(call, repo, number);
             } catch (e) {
                 throw readError(e);
             }

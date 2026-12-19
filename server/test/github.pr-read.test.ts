@@ -4,6 +4,8 @@ import type { GitHubConfig } from '../src/config.js';
 import { createGitHubAppClient } from '../src/github/app-client.js';
 import type { InstallationTokenProvider } from '../src/github/app-token.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
+import { ReplayReadError, replayStartReaders } from '../src/routes/replay-start-readers.js';
+import { fakeArtifacts, JOB, manifest, ref, stream, type FakeStream } from './helpers-artifacts.js';
 
 /**
  * The real client over a fake GitHub: which endpoints a PR read touches, how each status maps to
@@ -334,5 +336,109 @@ describe('readBranchHead', () => {
         ['a non-string sha', { commit: { sha: 7 } }],
     ])('throws on a 200 with %s', async (_what, body) => {
         await expect(head({ body })).rejects.toMatchObject({ kind: 'binding' });
+    });
+});
+
+describe('readPrMergeBase', () => {
+    const PULL_REPLY = { body: { head: { sha: 'h1' }, base: { sha: 'b1' } } };
+    const merge = (pullReply: Reply, compareReply: Reply = { body: { merge_base_commit: { sha: 'm1' } } }) =>
+        client({
+            [`${base}/pulls/7`]: pullReply,
+            [`${base}/compare/b1...h1`]: compareReply,
+        }).readPrMergeBase('acme/web', 7);
+
+    it('reads the merge base of the pull request, and answers null only for a confirmed 404', async () => {
+        await expect(merge(PULL_REPLY)).resolves.toBe('m1');
+        await expect(merge({ status: 404, body: { message: 'Not Found' } })).resolves.toBeNull();
+        await expect(merge(PULL_REPLY, { status: 404, body: { message: 'Not Found' } })).resolves.toBeNull();
+    });
+
+    it('throws on a forbidden answer and on an answer without the commits', async () => {
+        await expect(merge({ status: 403, body: { message: 'Resource not accessible' } })).rejects.toMatchObject({
+            kind: 'forbidden',
+        });
+        await expect(merge({ body: {} })).rejects.toThrow();
+        await expect(merge(PULL_REPLY, { body: {} })).rejects.toThrow();
+    });
+});
+
+describe('replay start readers', () => {
+    const SHA_A = 'a'.repeat(40);
+    const SHA_B = 'b'.repeat(40);
+    const header = (sha: string) =>
+        JSON.stringify({
+            base: 'main',
+            defaultBranch: 'main',
+            prerequisites: [
+                { ref: 'refs/remotes/origin/main', sha },
+                { ref: 'refs/remotes/origin/dev', sha: 'c'.repeat(40) },
+            ],
+        });
+    const readersOver = (streams: FakeStream[]) =>
+        replayStartReaders({ artifacts: fakeArtifacts(streams).store as never, prMergeBase: undefined });
+    const checkpoint = (text: string) => [stream({ stream: 'checkpoint' }, [`${text}\n`, 'BUNDLE'])];
+
+    it('reads the origin base sha from the earliest checkpoint header', async () => {
+        const readers = readersOver([
+            stream({ stream: 'checkpoint', claimSeq: 2 }, [`${header(SHA_B)}\nBUNDLE`]),
+            stream({ stream: 'checkpoint', claimSeq: 1 }, [`${header(SHA_A)}\n`, 'BUNDLE']),
+        ]);
+        await expect(readers.checkpointBase(JOB)).resolves.toBe(SHA_A);
+    });
+
+    it('answers null when the index or the header confirms there is no base', async () => {
+        await expect(readersOver([]).checkpointBase(JOB)).resolves.toBeNull();
+        await expect(readersOver([stream({ stream: 'log' }, ['text\n'])]).checkpointBase(JOB)).resolves.toBeNull();
+        await expect(
+            readersOver(checkpoint('{"base":"main","defaultBranch":"main","prerequisites":[]}')).checkpointBase(JOB)
+        ).resolves.toBeNull();
+        await expect(
+            readersOver(checkpoint('{"base":null,"defaultBranch":null,"prerequisites":{}}')).checkpointBase(JOB)
+        ).resolves.toBeNull();
+    });
+
+    it('fails with ReplayReadError when the checkpoint cannot be confirmed', async () => {
+        const unreadable = (streams: FakeStream[]) =>
+            expect(readersOver(streams).checkpointBase(JOB)).rejects.toBeInstanceOf(ReplayReadError);
+        await expect(
+            replayStartReaders({ artifacts: undefined, prMergeBase: undefined }).checkpointBase(JOB)
+        ).rejects.toBeInstanceOf(ReplayReadError);
+        await unreadable(checkpoint('not json'));
+        await unreadable(checkpoint('{"base":"main"}'));
+        await unreadable(checkpoint('{}'));
+        await unreadable(checkpoint('{"base":7,"defaultBranch":"main","prerequisites":[]}'));
+        await unreadable(
+            checkpoint('{"base":"main","defaultBranch":"main","prerequisites":[{"ref":"refs/remotes/origin/main","sha":null}]}')
+        );
+        await unreadable(checkpoint('{"base":"main","defaultBranch":"main"}'));
+        await unreadable([
+            {
+                ref: ref({ stream: 'checkpoint' }),
+                chunks: [{ offset: 0, text: 'x\n', deleted: true }],
+                manifest: manifest('complete'),
+            },
+        ]);
+    });
+
+    it('delegates the merge base and fails with ReplayReadError when it cannot be read', async () => {
+        const pr = { repo: 'acme/web', number: 7 };
+        const seen: unknown[][] = [];
+        const over = (read: ((repo: string, number: number) => Promise<string | null>) | undefined) =>
+            replayStartReaders({
+                artifacts: undefined,
+                prMergeBase: read && ((repo, number) => (seen.push([repo, number]), read(repo, number))),
+            });
+        await expect(over(async () => 'm1').prMergeBase(pr)).resolves.toBe('m1');
+        await expect(over(async () => null).prMergeBase(pr)).resolves.toBeNull();
+        expect(seen).toEqual([
+            ['acme/web', 7],
+            ['acme/web', 7],
+        ]);
+        await expect(
+            over(async () => {
+                throw new Error('boom');
+            }).prMergeBase(pr)
+        ).rejects.toBeInstanceOf(ReplayReadError);
+        await expect(over(undefined).prMergeBase(pr)).rejects.toBeInstanceOf(ReplayReadError);
     });
 });

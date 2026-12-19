@@ -338,6 +338,38 @@ export async function readBranchHead(call: ApiCall, repo: string, branch: string
     return sha;
 }
 
+interface PullCommitsPayload {
+    head?: { sha?: string };
+    base?: { sha?: string };
+}
+interface ComparePayload {
+    merge_base_commit?: { sha?: string };
+}
+
+/**
+ * The merge-base of a pull request's base and head commits: null only when GitHub confirms the pull request or a
+ * compared commit is absent (404). A refusal, or an answer without the commits, is inconclusive and throws.
+ */
+export async function readPrMergeBase(call: ApiCall, repo: string, number: number): Promise<string | null> {
+    try {
+        const pull = (await call(`/repos/${repo}/pulls/${number}`)) as PullCommitsPayload;
+        const head = pull?.head?.sha;
+        const base = pull?.base?.sha;
+        if (typeof head !== 'string' || head === '' || typeof base !== 'string' || base === '') {
+            throw new GitHubReadError(`GET /repos/${repo}/pulls/${number} answered without head and base commits`, READ_BINDING);
+        }
+        const compare = (await call(`/repos/${repo}/compare/${base}...${head}`)) as ComparePayload;
+        const sha = compare?.merge_base_commit?.sha;
+        if (typeof sha !== 'string' || sha === '') {
+            throw new GitHubReadError(`GET /repos/${repo}/compare/${base}...${head} answered without a merge base`, READ_BINDING);
+        }
+        return sha;
+    } catch (e) {
+        if (e instanceof GitHubReadError && e.kind === READ_NOT_FOUND) return null;
+        throw e;
+    }
+}
+
 /** Whether `head` descends from `sha`: GitHub's compare says `ahead` or `identical`. An unknown commit is not contained. */
 async function containsCommit(call: ApiCall, base: string, sha: string, head: string): Promise<boolean> {
     if (sha === head) return true;
