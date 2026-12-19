@@ -4,6 +4,7 @@ import { attachmentRoutes } from '../routes/attachments.js';
 import { registerTitleRoute } from '../routes/jobs/job-handlers-title.js';
 import { preflightRoutes } from '../routes/jobs/job-preflight.js';
 import { jobRoutes } from '../routes/jobs/jobs.js';
+import { replayRoutes } from '../routes/replays.js';
 
 /**
  * The board and the routes that hang off a job: the job routes, the title write, the preflight and the attachment
@@ -28,6 +29,7 @@ export async function registerJobsArea(
         })
     );
     registerTitleRoute(app, orgs);
+    await app.register(replayRoutes(orgs));
     await app.register(preflightRoutes(orgs));
     await app.register(
         attachmentRoutes({
