@@ -52,6 +52,12 @@ export interface ClaimCandidateRow {
     own_session: boolean;
 }
 
+/** The claim fields read from the thread root's row: each is present only where the root holds a value. */
+export const rootRowClaimFields = (row: ClaimCandidateRow): Pick<Claim, 'finishRounds' | 'replayStartRevision'> => ({
+    ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
+    ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
+});
+
 /**
  * Try, never wait, the thread root's ROW for a member candidate: the cancellation fence locks it while the
  * claim holds the advisory lock, and a thread writer holds it before waiting on that lock. A root candidate is its own

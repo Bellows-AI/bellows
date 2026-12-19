@@ -36,7 +36,7 @@ import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
 import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
 import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
-import { type ClaimCandidateRow, withClaimAttachments } from './job-store-claim-row.js';
+import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
@@ -968,8 +968,7 @@ export function buildClaimResult(
         ...(claimEnv ? { env: claimEnv } : {}),
         ...(row.repo !== null ? { repo: row.repo } : {}),
         ...(row.base_branch ? { baseBranch: row.base_branch } : {}),
-        ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
-        ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
+        ...rootRowClaimFields(row),
         ...(claimGates ? { gates: claimGates } : {}),
         ...(claimServices.length > 0 ? { services: claimServices } : {}),
         ...(planRevision ? { planRevision } : {}),
