@@ -52,6 +52,10 @@ else
         lane_check 'replay: the source task settles succeeded' "${rp_brief%%|*}" succeeded
 
         rp_org="$(rp_sql "select org_id from job where id = '$rp_src'")"
+        case "$rp_org" in
+        '' | '?' | unread*) bad 'replay: the source org is read (control)' "unconfirmed read: '$rp_org'" ;;
+        *) ok 'replay: the source org is read (control)' ;;
+        esac
         rp_pushes_before="$(tk_origin_count "$TK_REPO/lane-pushes.log")"
         rp_minted_before="$(rp_minted)"
         rp_prs_before="$(tk_final tk_count "$TK_GH/lane-gh-prs")"

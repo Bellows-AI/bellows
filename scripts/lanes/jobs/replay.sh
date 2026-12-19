@@ -60,6 +60,10 @@ expect_contains 'replay: the source task settles succeeded' "$(await_settled "$r
 
 # What the source task moved, read before the replay.
 rp_org="$(rp_sql "select org_id from job where id = '$rp_src'")"
+case "$rp_org" in
+'' | '?' | unread*) bad 'replay: the source org is read (control)' "unconfirmed read: '$rp_org'" ;;
+*) ok 'replay: the source org is read (control)' ;;
+esac
 rp_pushes_before="$(lane_origin lane_count "$RP_ORIGIN/lane-pushes.log")"
 rp_minted_before="$(rp_minted)"
 lane_use "$rp_src"
