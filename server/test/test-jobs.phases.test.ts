@@ -63,6 +63,7 @@ const K8S_PHASES = [
     'capacity',
     'mcp',
     'agent-action',
+    'replay',
     'observability',
     'credential-canary',
     'drain',
