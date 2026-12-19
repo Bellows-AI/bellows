@@ -39,6 +39,9 @@ export interface JobQuestionStore {
 /** How many question rows one claim may hold (074, keyed by `claim_seq`); the next ask is refused. */
 export const QUESTIONS_PER_ATTEMPT = 5;
 
+/** The answer a replay's question gets on arrival: no person is asked. */
+export const REPLAY_QUESTION_ANSWER = 'No human is available in a replay; proceed on your best judgment.';
+
 type Answers = Record<string, string>;
 
 interface QuestionRow {
@@ -154,8 +157,8 @@ export async function askQuestionReport(
     return sql.begin(async (tx): Promise<AskQuestionResult> => {
         // The lease guard and the serializer in one: the row lock makes the count below and the
         // insert one step per job, so two concurrent asks cannot both see room for the last slot.
-        const [job] = await tx<{ attempts: number; claim_seq: string }[]>`
-            select attempts, claim_seq from job
+        const [job] = await tx<{ attempts: number; claim_seq: string; is_replay: boolean }[]>`
+            select attempts, claim_seq, is_replay from job
             where org_id = ${orgId} and id = ${id} and status = 'running' and lease_token = ${leaseToken}
             for update
         `;
@@ -179,10 +182,17 @@ export async function askQuestionReport(
             where org_id = ${orgId} and job_id = ${id} and claim_seq = ${job.claim_seq}
         `;
         if ((held?.held ?? 0) >= QUESTIONS_PER_ATTEMPT) return { result: 'limit' };
+        // A replay's question is stored answered: the deferred notification trigger emits only for a row still
+        // pending at commit, and the heartbeat delivers the answer like a person's.
+        const auto = job.is_replay
+            ? Object.fromEntries(ask.questions.map((entry) => [entry.question, REPLAY_QUESTION_ANSWER]))
+            : null;
         await tx`
-            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions)
+            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions,
+                                      state, answers, answered_at)
             values (${orgId}, ${id}, ${ask.questionId}, ${job.attempts}, ${job.claim_seq}, ${leaseToken},
-                    ${tx.json(ask.questions as never)})
+                    ${tx.json(ask.questions as never)}, ${auto ? 'answered' : 'pending'},
+                    ${auto ? tx.json(auto as never) : null}, ${auto ? new Date() : null})
         `;
         const question = await readQuestion(tx, orgId, id, ask.questionId);
         return { result: 'created', question: question! };
