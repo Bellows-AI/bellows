@@ -3,7 +3,7 @@
  * the context. It value-imports no slice: a suite builds one context and spreads only the `<slice>Methods` it calls.
  */
 
-import { ORCHESTRATION_DEFAULTS, type OrchestrationLimits } from './job-store-orchestration.js';
+import type { OrchestrationLimits } from './job-store-orchestration.js';
 import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { DeploymentMode, ExecutorScope } from '@factory-ai/core/contract';
@@ -124,7 +124,7 @@ export interface CreateJobStoreDeps {
     admission?: AdmissionBudgets;
     /** The board's plan default (the Free plan) for an org whose pushed plan sets no limit; absent is none. */
     planDefaults?: PlanLimits;
-    /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS. */
+    /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS (applied in job-store-thread-actions.ts). */
     orchestration?: OrchestrationLimits;
     /** What the claim reports about itself; absent in the tests that predate it. */
     metrics?: ClaimObserver;
@@ -201,8 +201,9 @@ export interface JobStorePrs {
  * method is a thin delegation to its function in the sibling `job-store-*.ts` files.
  */
 /** `admission` and `planDefaults` are the deps', each defaulted to none (unlimited). */
-export interface JobStoreContext
-    extends Required<Pick<CreateJobStoreDeps, 'admission' | 'planDefaults' | 'orchestration'>> {
+export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admission' | 'planDefaults'>> {
+    /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS, applied where the create reads them. */
+    orchestration?: OrchestrationLimits | undefined;
     sql: Sql;
     orgId: string;
     /** The deployment's batch flag (`CreateJobStoreDeps.batches`). */
@@ -249,7 +250,7 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         prs,
         admission = {},
         planDefaults = {},
-        orchestration = ORCHESTRATION_DEFAULTS,
+        orchestration,
         batches = true,
         deploymentMode = SELF_HOSTED,
         cloudSubscriptionOrgIds = new Set<string>(),
