@@ -88,6 +88,8 @@ const transport = (
         prExists?: boolean;
         /** What `gh pr base` answers: the reused PR's state and base. */
         prBase?: string;
+        /** What `gh pr draft` answers: the reused PR's state and draft flag; default unread (empty). */
+        prDraft?: string;
         summary?: unknown;
         fail?: (step: PublishStep) => string | null;
         /** What the probes after the first answer, in order; the last repeats. Default: `state`. */
@@ -119,6 +121,7 @@ const transport = (
             if (opts.prExists) return { stdout: `${PR_URL}\n` };
             throw new Error('no pull requests found');
         }
+        if (step.label === 'gh pr draft') return { stdout: `${opts.prDraft ?? ''}\n` };
         if (step.label === 'gh pr base') return { stdout: `${opts.prBase ?? ''}\n` };
         if (step.label === 'pr summary') return { stdout: JSON.stringify(opts.summary ?? SUMMARY) };
         if (step.label === 'gh pr create') return { stdout: `${PR_URL}\n` };
@@ -250,12 +253,12 @@ describe('the publish workflow', () => {
         [
             'reused after a push',
             { ...ON_TASK_BRANCH, unpushed: 1 },
-            ['probe', 'git push', 'gh pr view', 'gh pr base', 'gh pr edit'],
+            ['probe', 'git push', 'gh pr view', 'gh pr base', 'gh pr edit', 'gh pr draft'],
         ],
         [
             'reconciled on a clean tree',
             { ...ON_TASK_BRANCH, unpushed: 0 },
-            ['probe', 'gh pr view', 'gh pr base', 'gh pr edit'],
+            ['probe', 'gh pr view', 'gh pr base', 'gh pr edit', 'gh pr draft'],
         ],
     ])('retargets an open PR %s to the claim’s base branch', async (_case, state, labels) => {
         const t = transport({ ...state, defaultBranch: 'batch-sandbox' }, { prExists: true, prBase: 'OPEN main' });
@@ -283,7 +286,7 @@ describe('the publish workflow', () => {
         );
 
         expect(await publish(t, undefined, { ...ISSUE_JOB, baseBranch: 'batch-sandbox' })).toMatchObject({ ok: true });
-        expect(t.labels()).toEqual(['probe', 'git push', 'gh pr view', 'gh pr base']);
+        expect(t.labels()).toEqual(['probe', 'git push', 'gh pr view', 'gh pr base', 'gh pr draft']);
     });
 
     it.each(['gh pr base', 'gh pr edit'])('fails the publish when the retarget’s %s step fails', async (label) => {
@@ -298,6 +301,49 @@ describe('the publish workflow', () => {
         });
     });
 
+    describe('a reused draft PR', () => {
+        it.each([
+            ['reused after a push', { ...ON_TASK_BRANCH, unpushed: 1 }],
+            ['reconciled on a clean tree', { ...ON_TASK_BRANCH, unpushed: 0 }],
+        ])('is marked ready by a non-draft publish (%s)', async (_case, state) => {
+            const t = transport(state, { prExists: true, prDraft: 'OPEN true' });
+            expect(await publish(t)).toMatchObject({ ok: true });
+            expect(t.find('gh pr ready')).toMatchObject({
+                args: ['pr', 'ready', 'fix/10'],
+                env: true,
+                inRepo: true,
+            });
+        });
+
+        it.each([
+            ['a draft publish', 'OPEN true', true],
+            ['an already ready PR', 'OPEN false', false],
+            ['a merged PR', 'MERGED true', false],
+            ['a closed PR', 'CLOSED true', false],
+            ['an unreadable state', '', false],
+        ])('is left alone for %s', async (_case, prDraft, draft) => {
+            const t = transport({ ...ON_TASK_BRANCH, unpushed: 0 }, { prExists: true, prDraft });
+            expect(await publish(t, { draft })).toMatchObject({ ok: true });
+            expect(t.labels()).not.toContain('gh pr ready');
+        });
+
+        it('does not fail the publish when the read or the ready step fails', async () => {
+            for (const label of ['gh pr draft', 'gh pr ready']) {
+                const t = transport(
+                    { ...ON_TASK_BRANCH, unpushed: 0 },
+                    { prExists: true, prDraft: 'OPEN true', fail: (step) => (step.label === label ? 'HTTP 502' : null) }
+                );
+                expect(await publish(t)).toMatchObject({ ok: true, prUrl: PR_URL });
+            }
+        });
+        it.each(['gh pr draft', 'gh pr ready'])('rethrows a supervisor lost during %s', async (label) => {
+            const t = transport({ ...ON_TASK_BRANCH, unpushed: 0 }, { prExists: true, prDraft: 'OPEN true' });
+            const lost: typeof t.run = (step) =>
+                step.label === label ? Promise.reject(new StepChannelClosed('the publish')) : t.run(step);
+            await expect(publishCheckout(ISSUE_JOB, undefined, lost)).rejects.toBeInstanceOf(StepChannelClosed);
+        });
+    });
+
     it('keeps a member-configured committer identity', async () => {
         const t = transport({ ...DIRTY_ON_MAIN, hasIdentity: true });
         await publish(t);
@@ -308,7 +354,7 @@ describe('the publish workflow', () => {
         const t = transport({ ...ON_TASK_BRANCH, unpushed: 1 }, { prExists: true });
 
         expect(await publish(t)).toEqual(LANDED);
-        expect(t.labels()).toEqual(['probe', 'git push', 'gh pr view']);
+        expect(t.labels()).toEqual(['probe', 'git push', 'gh pr view', 'gh pr draft']);
     });
 
     it('opens the agent’s PR as a draft, and reuses one that exists without a second create', async () => {
@@ -329,7 +375,7 @@ describe('the publish workflow', () => {
     it('reconciles a pull request the agent opened itself on a clean, pushed task branch', async () => {
         const reconciled = transport({ ...ON_TASK_BRANCH, unpushed: 0 }, { prExists: true });
         expect(await publish(reconciled)).toEqual(LANDED);
-        expect(reconciled.labels()).toEqual(['probe', 'gh pr view']);
+        expect(reconciled.labels()).toEqual(['probe', 'gh pr view', 'gh pr draft']);
 
         const none = transport({ ...ON_TASK_BRANCH, unpushed: 0 });
         expect(await publish(none)).toEqual(nothing('no uncommitted changes and nothing unpushed'));

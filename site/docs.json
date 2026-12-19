@@ -131,8 +131,14 @@
                         "group": "Operate",
                         "pages": [
                             "self-host/configuration",
-                            "self-host/monitoring",
-                            "self-host/security"
+                            "self-host/monitoring"
+                        ]
+                    },
+                    {
+                        "group": "Security",
+                        "pages": [
+                            "self-host/security",
+                            "self-host/gateway"
                         ]
                     }
                 ]

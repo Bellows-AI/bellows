@@ -30,10 +30,10 @@ non-zero exit so no task is scored on a guessed state.
 | --- | --- | --- |
 | `enrichment.pr.state`, `mergedAt` | `gh pr view <url> --json state,mergedAt,closedAt,mergedBy,commits,reviews` | `merged`, `open` or `closed`; the merge time, and the close time of a PR closed unmerged (`delivery.closedAt`, present only then) |
 | `enrichment.pr.mergedBy` | the same | `human`, or `automation` for a bot account |
-| `enrichment.pr.reviewComments[]` | submitted review bodies, and `gh api repos/<o>/<r>/pulls/<n>/comments --paginate` | `{at, actor}` only |
+| `enrichment.pr.reviewComments[]` | submitted review bodies, and `gh api repos/<o>/<r>/pulls/<n>/comments --paginate` | `{at, actor, text, path}`: the words capped at 4000 characters with email addresses masked, for `../reviews/` |
 | `enrichment.commits[]` | the PR's commits | `{sha, at}` with the committed date |
 
-No login, name, body, email or avatar is written. No publication prints `enrichment: {}`. A failing,
+No login, name, email, avatar or commit message is written. No publication prints `enrichment: {}`. A failing,
 empty or malformed `gh` answer exits 1 with the reason and prints nothing. Code: `enrich.mjs`
 (`enrich`, `main`, injectable runner). Test: `core/test/evaluate-task-enrich.test.ts`.
 

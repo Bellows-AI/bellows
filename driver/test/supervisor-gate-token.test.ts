@@ -94,9 +94,10 @@ beforeAll(() => {
     // The supervisor's own relay, a stub that records where it ran from and the pair it was handed.
     writeFileSync(
         join(root, 'gh-relay.cjs'),
-        "#!/usr/bin/env node\nrequire('node:fs').appendFileSync(process.env.GH_RECORD, [process.argv[1], process.env.FACTORY_GH_GATEWAY_URL, process.env.FACTORY_GH_GATEWAY_TOKEN].join(' ') + '\\n');\nconsole.log('gh-sees=' + process.env.FACTORY_GH_GATEWAY_TOKEN);\nconsole.log('client=' + require('node:fs').existsSync(require('node:path').join(__dirname, 'gateway-client.cjs')));\n"
+        "#!/usr/bin/env node\nrequire('node:fs').appendFileSync(process.env.GH_RECORD, [process.argv[1], process.env.FACTORY_GH_GATEWAY_URL, process.env.FACTORY_GH_GATEWAY_TOKEN].join(' ') + '\\n');\nconsole.log('gh-sees=' + process.env.FACTORY_GH_GATEWAY_TOKEN);\nconsole.log('client=' + require('node:fs').existsSync(require('node:path').join(__dirname, 'gateway-client.cjs')));\nconsole.log('git=' + require('node:fs').existsSync(require('node:path').join(__dirname, 'gh-git.sh')));\n"
     );
     writeFileSync(join(root, 'gateway-client.cjs'), "'use strict';\n");
+    writeFileSync(join(root, 'gh-git.sh'), '#!/bin/sh\n');
     // The image's own `gh`: records the token it was handed, and prints it so a leak would show in the output.
     writeFileSync(
         join(shared.fakeReal, 'gh'),
@@ -280,6 +281,7 @@ function startGate(driver: Awaited<ReturnType<typeof startDriver>>, env: Record<
             SUPERVISOR_CONTROL_TOKEN: CONTROL_TOKEN,
             SUPERVISOR_GH_RELAY_FILE: join(shared.root, 'gh-relay.cjs'),
             SUPERVISOR_GATEWAY_CLIENT_FILE: join(shared.root, 'gateway-client.cjs'),
+            SUPERVISOR_GH_GIT_FILE: join(shared.root, 'gh-git.sh'),
             SUPERVISOR_GATEWAY_TOKEN: PAIR_TOKEN,
             SUPERVISOR_GATEWAY_URL: PAIR_URL,
             ...env,
@@ -343,6 +345,7 @@ describe('a gate asks for the gateway pair through its mailbox', () => {
         expect(url).toBe(PAIR_URL);
         expect(token).toBe(PAIR_TOKEN);
         expect(answer.stdout).toContain('client=true');
+        expect(answer.stdout).toContain('git=true');
     });
 
     it('redacts the gateway token it handed out from the gate output and the ledger', async () => {

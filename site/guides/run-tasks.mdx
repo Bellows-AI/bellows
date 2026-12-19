@@ -31,3 +31,7 @@ Everything here also works from the [CLI](/cli/commands) and the [MCP server](/m
 **Retry** (same prompt, new job), **Edit** (replace the command of a queued run) and **Reopen** (undo done) are not buttons in the app. Use `bellows job retry`, `bellows job edit` and `bellows job reopen`, or the MCP tools `retry_task`, `edit_task` and `reopen_task`.
 
 What each status means, and what to do when a run fails: [Task lifecycle](/guides/task-lifecycle).
+
+## Who the commits are from
+
+Every commit a task makes, and the commit Bellows publishes, is authored by the GitHub App's bot, shown as `your-app[bot]`, so it is attributed to the App and not to a person. If the board has no App bot to name, the commits carry a placeholder author that GitHub attaches to no account. To commit as yourself, save `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` (and `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`) as [variables](/guides/env-and-secrets); your own values win over the bot.

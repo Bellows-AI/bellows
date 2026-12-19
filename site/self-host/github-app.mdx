@@ -60,7 +60,7 @@ In GitHub, go to **Settings**, **Developer settings**, **GitHub Apps**, **New Gi
 | Commit statuses | Read | Optional. Only for batch pull request observation. |
 | Members (organization permission) | Read | Who belongs to the organization and who owns it. GitHub organization owners sign in as admins, and a person removed from the organization loses access within 10 minutes. |
 
-For each run, Bellows asks GitHub for a short-lived token limited to the one repository and to Contents (write), Pull requests (write), Issues (write), Checks (read) and Actions (read). If the installation holds less than that, GitHub refuses with a 422 and the error names the missing permission. Add the permission in the App settings, then accept the update on the installation.
+For each run, Bellows (through the gateway) asks GitHub for a short-lived token limited to the one repository and to Contents (write), Pull requests (write), Issues (write), Checks (read) and Actions (read). If the installation holds less than that, GitHub refuses with a 422 and the error names the missing permission. Add the permission in the App settings, then accept the update on the installation.
 
 ### Webhook events
 
@@ -101,6 +101,8 @@ Create it, generate a client secret, and keep the client id and secret. Bellows 
 | Session signing secret | `SESSION_SECRET` (32 or more characters) | `secret.sessionSecret`, or key `session-secret` |
 
 The App id and the key are required. Without them the server does not start. A key that is not a PEM is refused with a message that tells you what to paste. One line of base64 survives a `.env` file where a multi-line PEM does not.
+
+The [credential gateway](/self-host/gateway) reads the same `GITHUB_APP_ID` and private key: it mints the per-run token for git inside the gateway, and a runner never holds it. Set all of the App variables or none. With none the gateway serves no git, and with only some it refuses to start. The Helm chart and the compose file pass the board's values to it.
 
 <Warning>
 The private key can mint installation tokens indefinitely, and the only way to rotate it is to generate a new key in GitHub. Store it like your most sensitive secret. See [Security model](/self-host/security).
