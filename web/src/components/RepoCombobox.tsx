@@ -51,6 +51,7 @@ export function RepoCombobox({
     field = 'Repository',
     variant,
     allLabel,
+    none,
     disabled,
     isLocked,
     help,
@@ -61,6 +62,8 @@ export function RepoCombobox({
     field?: string;
     variant?: SearchVariant;
     allLabel?: string;
+    /** A leading row beside `allLabel`'s: a choice that is no repository at all (the composer's No repository). */
+    none?: { value: string; label: string };
     disabled?: boolean;
     isLocked?: (name: string) => boolean;
     help?: string;
@@ -72,10 +75,13 @@ export function RepoCombobox({
     const rows = useRepoRows(typed, open, isLocked);
     const empty = allLabel ?? placeholder;
     // exactOptionalPropertyTypes: an unset prop is left off, never passed as undefined.
+    const beforeRows = [
+        ...(allLabel === undefined ? [] : [{ value: '', label: allLabel, highlight: false }]),
+        ...(none === undefined ? [] : [{ value: none.value, label: none.label, highlight: false }]),
+    ];
+    const isNone = none !== undefined && value === none.value;
     const optional = {
-        ...(allLabel === undefined
-            ? {}
-            : { before: (q: string) => (q.trim() === '' ? [{ value: '', label: allLabel, highlight: false }] : []) }),
+        ...(beforeRows.length === 0 ? {} : { before: (q: string) => (q.trim() === '' ? beforeRows : []) }),
         ...(disabled === undefined ? {} : { disabled }),
         ...(rows.onEndReached === undefined ? {} : { onEndReached: rows.onEndReached }),
     };
@@ -83,8 +89,8 @@ export function RepoCombobox({
         <SearchSelect
             field={field}
             icon="repo"
-            valueLabel={value === '' ? empty : value.slice(value.lastIndexOf('/') + 1)}
-            fullLabel={value === '' ? empty : value}
+            valueLabel={isNone ? none.label : value === '' ? empty : value.slice(value.lastIndexOf('/') + 1)}
+            fullLabel={isNone ? none.label : value === '' ? empty : value}
             value={value}
             options={rows.options}
             after={rows.after}
