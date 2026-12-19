@@ -337,10 +337,7 @@ describe('the publish workflow', () => {
             }
         });
         it.each(['gh pr draft', 'gh pr ready'])('rethrows a supervisor lost during %s', async (label) => {
-            const t = transport(
-                { ...ON_TASK_BRANCH, unpushed: 0 },
-                { prExists: true, prDraft: 'OPEN true' }
-            );
+            const t = transport({ ...ON_TASK_BRANCH, unpushed: 0 }, { prExists: true, prDraft: 'OPEN true' });
             const lost: typeof t.run = (step) =>
                 step.label === label ? Promise.reject(new StepChannelClosed('the publish')) : t.run(step);
             await expect(publishCheckout(ISSUE_JOB, undefined, lost)).rejects.toBeInstanceOf(StepChannelClosed);
