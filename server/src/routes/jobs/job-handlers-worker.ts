@@ -149,7 +149,7 @@ export async function refusedAsUnknownBranch(
 }
 
 /**
- * The create's target: the repository must be tracked, and the body's `baseBranch` well-formed and not
+ * The create's target: no repository (a repository-free task, which takes no baseBranch), or a tracked repository whose `baseBranch` is well-formed and not
  * confirmed absent. Resolves to the validated branch (null when none was asked for), or undefined once a
  * refusal — `400 BAD_BASE_BRANCH` for the shape, `422 UNKNOWN_BASE_BRANCH` for a confirmed-absent
  * branch — has landed on `reply`.
@@ -161,6 +161,18 @@ async function checkedTarget(
     opts: { repo: string | null; rawBaseBranch: unknown }
 ): Promise<string | null | undefined> {
     const { repo } = opts;
+    if (repo === null) {
+        const branch = validateBaseBranchField(opts.rawBaseBranch);
+        if (!branch.ok) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
+            return undefined;
+        }
+        if (branch.value !== null) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
+            return undefined;
+        }
+        return null;
+    }
     if (await refusedAsUntracked(request, reply, { repos: await reposFor(orgs, request), repo })) return undefined;
     const result = validateBaseBranchField(opts.rawBaseBranch);
     if (!result.ok) {
@@ -248,6 +260,9 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     if (baseBranch === undefined) return reply;
     if (await refusedAsUnknownSkill(orgs, request, reply, { names: skills, repo, baseBranch, executorType }))
         return reply;
+    if (repo === null && fields.workflow !== undefined && fields.workflow !== null) {
+        return bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
+    }
     const resolved = await resolveLaunchWorkflow(request, reply, {
         workflowsStore,
         fields,

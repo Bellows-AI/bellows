@@ -308,9 +308,14 @@ describe('POST /api/jobs/preflight repo', () => {
         expect(body.ready).toBe(false);
     });
 
-    it('is blocked when no repo is named', async () => {
+    it('is ok when no repo is named: a repository-free task', async () => {
         const { check } = await verdict(await boot(), { executor: 'main' }, 'repo');
-        expect(check).toMatchObject({ name: null, status: 'blocked' });
+        expect(check).toEqual({
+            subject: 'repo',
+            name: null,
+            status: 'ok',
+            detail: 'no repository: the task runs in an empty workspace with no gates and no pull request',
+        });
     });
 
     it('is unverified when the tracked list carries an error', async () => {
