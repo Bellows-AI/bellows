@@ -7,7 +7,7 @@ import { USAGE } from './usage.js';
  * the author's personal profiles — and anything outside the pair is a usage error before any
  * request, the way a misspelled flag is.
  */
-function parseExecutorScope(raw: string | undefined): 'user' | 'org' | undefined {
+export function parseExecutorScope(raw: string | undefined): 'user' | 'org' | undefined {
     if (raw === undefined) return undefined;
     if (raw !== 'user' && raw !== 'org') {
         throw new UsageError(`--executor-scope must be "user" or "org", got "${raw}"\n\n${USAGE}`);

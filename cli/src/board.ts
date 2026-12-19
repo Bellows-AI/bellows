@@ -1,10 +1,8 @@
 import type { GateActivity, PrActivity } from './activity-types.js';
-import { agentRoutes } from './agent.js';
-import type { AgentRoutes } from './agent.js';
-import { batchRoutes } from './batch.js';
-import type { BatchRoutes } from './batch.js';
-import { operatorRoutes } from './operator-routes.js';
-import type { OperatorRoutes } from './operator-routes.js';
+import { agentRoutes, type AgentRoutes } from './agent.js';
+import { batchRoutes, type BatchRoutes } from './batch.js';
+import { operatorRoutes, type OperatorRoutes } from './operator-routes.js';
+import { replayRoutes, type ReplayRoutes } from './replay-routes.js';
 import { attachRoutes, type FollowUpExtras } from './attach.js';
 import { preflightRoutes, type Preflight, type PreflightSelection } from './diagnostics.js';
 import { CONTENT_TYPE_HEADER, IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_REPLAYED_HEADER, JSON_CONTENT_TYPE } from './http.js';
@@ -312,7 +310,7 @@ export interface BoardTaskPage {
     nextCursor: string | null;
 }
 
-export interface BoardClient extends BatchRoutes, OperatorRoutes, AgentRoutes {
+export interface BoardClient extends BatchRoutes, OperatorRoutes, AgentRoutes, ReplayRoutes {
     createJob(input: {
         command: string;
         repo?: string | undefined;
@@ -650,6 +648,7 @@ export function createBoardClient({
         ...batchRoutes((path, init, onResponse) => request(at(path), init, onResponse), authHeaders),
         ...operatorRoutes((path, init) => request(at(path), init), authHeaders),
         ...agentRoutes((path, init) => request(at(path), init), authHeaders),
+        ...replayRoutes((path, init) => request(at(path), init), authHeaders),
 
         ...attachRoutes(request, authHeaders),
 
