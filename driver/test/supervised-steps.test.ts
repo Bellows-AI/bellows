@@ -332,6 +332,17 @@ describe('the sync and the helpers over the supervisor', () => {
         expect(s.submitted[0]!.env).not.toHaveProperty('START_REVISION');
     });
 
+    it('drops a member START_REVISION from the sync env', async () => {
+        const s = sink(() => ok('{"ok":true,"reason":null,"fingerprint":"fp"}\n'));
+        await runSyncStep(s.host, {
+            ...job,
+            env: { ...job.env, START_REVISION: '3333333333333333333333333333333333333333' },
+        } as BoardJob);
+
+        expect(s.submitted[0]!.env).not.toHaveProperty('START_REVISION');
+        expect(s.submitted[0]!.env).toMatchObject({ MEMBER_VAR: 'member' });
+    });
+
     it('restores a continued session with no credential at all: nothing that touches the remote', async () => {
         const s = sink(() => ok('{"ok":true,"reason":null}\n'));
         await runSyncStep(s.host, { ...job, resumeSessionId: SESSION, followUp: true } as BoardJob);
