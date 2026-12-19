@@ -226,7 +226,7 @@ function snapshotCapabilities(snapshot: WorkflowDefinition): CapabilityLabel[] {
  */
 function claimCapabilities(input: MasterPromptClaimInput, node: { gates?: boolean } | undefined): CapabilityLabel[] {
     const { workflowNode, snapshot, helperPlans } = input;
-    if (input.repoless === true) return [];
+    if (input.repoless === true && workflowNode === null) return [];
     const capabilities = new Set<CapabilityLabel>();
     if (workflowNode === null || node?.gates !== false) capabilities.add('declared gates');
     if (workflowNode === null || (snapshot && snapshot.nodes.some((n) => n.publish === true))) {

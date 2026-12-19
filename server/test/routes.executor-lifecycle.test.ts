@@ -472,12 +472,11 @@ describe('POST /api/jobs against a repository the board does not track', () => {
         return b;
     };
 
-    it('refuses a task with no repository', async () => {
+    it('queues a task with no repository', async () => {
         const b = await bootWithExecutor();
         const response = await launch(b, {});
-        expect(response.statusCode).toBe(HTTP_BAD_REQUEST);
-        expect(response.json().code).toBe('BAD_REPO');
-        expect(b.queued).toEqual([]);
+        expect(response.statusCode).toBe(HTTP_CREATED);
+        expect(b.queued).toHaveLength(1);
     });
 
     it('refuses a repository the board does not track', async () => {
