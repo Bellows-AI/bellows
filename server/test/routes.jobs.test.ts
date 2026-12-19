@@ -397,6 +397,14 @@ function stubStore(
             boom();
             return { result: 'missing' };
         },
+        async getReplayMeta() {
+            boom();
+            return null;
+        },
+        async listReplays() {
+            boom();
+            return [];
+        },
         async requestReview(id, _token, request) {
             boom();
             stub.reviewRequests.push({ id, request });
