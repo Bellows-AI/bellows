@@ -1,7 +1,5 @@
-import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { GatewayRouteId } from './gateway-route.js';
-import { OPERATION_HEADER } from './routes/connection-route.js';
 
 /**
  * The one place the gateway decides what crosses it: which request headers a route forwards, which response headers
@@ -12,6 +10,9 @@ import { OPERATION_HEADER } from './routes/connection-route.js';
 
 /** The header the runner sends where its client lets it name one. */
 export const GATEWAY_TOKEN_HEADER = 'x-factory-gateway-token';
+
+/** The header a Jira or Linear helper names its operation in; the route reads it and the upstream gets it too. */
+export const OPERATION_HEADER = 'x-factory-operation';
 
 const FORWARDED = /^(?:x-forwarded-.*|forwarded|x-real-ip)$/;
 const HOP_BY_HOP = new Set([
@@ -47,7 +48,6 @@ interface HeaderAllowlist {
 const COMMON_HEADERS = [
     'accept',
     'accept-language',
-    CONTENT_TYPE_HEADER,
     'user-agent',
     'if-none-match',
     'if-modified-since',
@@ -86,9 +86,17 @@ const ROUTE_HEADERS: Record<GatewayRouteId, HeaderAllowlist> = {
 const denied = (name: string): boolean =>
     HOP_BY_HOP.has(name) || CREDENTIAL_HEADERS.has(name) || FORWARDED.test(name) || name === ACCEPT_ENCODING;
 
+/** The entity headers (`content-type`, `content-language`, …) every route forwards; `content-length` is hop-by-hop. */
+const ENTITY_PREFIX = 'content-';
+
 const allowed = (name: string, routeId: GatewayRouteId): boolean => {
     const { exact, prefixes } = ROUTE_HEADERS[routeId];
-    return COMMON_HEADERS.includes(name) || exact.includes(name) || prefixes.some((prefix) => name.startsWith(prefix));
+    return (
+        name.startsWith(ENTITY_PREFIX) ||
+        COMMON_HEADERS.includes(name) ||
+        exact.includes(name) ||
+        prefixes.some((prefix) => name.startsWith(prefix))
+    );
 };
 
 /** The client's headers for the upstream: only what the route allows, and never a credential, hop-by-hop or forwarding header. */

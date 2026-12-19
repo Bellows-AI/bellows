@@ -2,9 +2,9 @@ import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { IntegrationOutcome } from '@factory-ai/core/integrations';
 import { contextOfExecution } from '../../integrations/trusted-context.js';
 import type { GatewayRefusal, GatewayRequest, GatewayRoute, GatewayRouteId } from '../gateway-route.js';
+import { OPERATION_HEADER } from '../forward-rules.js';
 
 /** The request names the operation it performs; the route checks the grant's scopes for it (docs/gateway-connections.md). */
-export const OPERATION_HEADER = 'x-factory-operation';
 export const CONNECTION_ERROR = {
     badPath: ERROR_CODES.BAD_PATH,
     operationRequired: 'OPERATION_REQUIRED',
