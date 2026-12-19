@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BoardJob } from '../board/board.js';
 import type { PrOperationKind, PrOperationWrite } from '../board/board-pr-operations.js';
+import { stepLost } from '../step-control.js';
 import { baseBranchOf, isBranchName, parsePrSummary, prNumberFromUrl, prSummaryScript } from './publish-base.js';
 import type { GitState, PublishPlan, PublishResult, RunPublishStep } from './publish.js';
 import { pushWithLease } from './publish-stale.js';
@@ -86,6 +87,35 @@ async function retargetPr(step: RunPublishStep, job: BoardJob, branch: string): 
     });
 }
 
+/** A gh failure is best-effort; a lost supervisor is an interruption and propagates. */
+const bestEffort = (e: unknown): null => {
+    if (stepLost(e)) throw e;
+    return null;
+};
+
+/**
+ * A PR the agent published mid-run is a draft; the end-of-run publish that follows passing gates
+ * marks it ready. Only a confirmed open draft is touched: a failed or unreadable read, a ready, a
+ * merged or a closed PR is left as it is, and never fails the publish.
+ */
+async function markPrReady(step: RunPublishStep, branch: string): Promise<void> {
+    const read = await step({
+        label: 'gh pr draft',
+        entrypoint: 'gh',
+        args: ['pr', 'view', branch, '--json', 'state,isDraft', '-q', '.state + " " + (.isDraft | tostring)'],
+        env: true,
+        inRepo: true,
+    }).catch(bestEffort);
+    if (read?.stdout.trim() !== 'OPEN true') return;
+    await step({
+        label: 'gh pr ready',
+        entrypoint: 'gh',
+        args: ['pr', 'ready', branch],
+        env: true,
+        inRepo: true,
+    }).catch(bestEffort);
+}
+
 /**
  * A clean, fully-pushed checkout on its task branch may still carry a PR the agent opened itself:
  * the publication record names it, so the board links the one PR and a retry or a
@@ -94,14 +124,15 @@ async function retargetPr(step: RunPublishStep, job: BoardJob, branch: string): 
 export async function reconcileAgentPr(
     runStep: RunPublishStep,
     step: RunPublishStep,
-    context: { job: BoardJob; state: GitState; record?: PrOperationRecorder | undefined }
+    context: { job: BoardJob; state: GitState; draft: boolean; record?: PrOperationRecorder | undefined }
 ): Promise<PublishResult | null> {
-    const { job, state, record } = context;
+    const { job, state, draft, record } = context;
     const { branch } = state;
     if (!branch || branch === state.defaultBranch || !isBranchName(branch)) return null;
     const prUrl = await existingPrUrl(runStep, branch);
     if (!prUrl) return null;
     await retargetPr(step, job, branch);
+    if (!draft) await markPrReady(step, branch);
     const operationId = await notePrOperation(record, { job, branch, operation: 'reused', prUrl });
     return {
         ok: true,
@@ -142,6 +173,7 @@ export async function resolveOrCreatePr(
     const reused = await existingPrUrl(runStep, branch);
     if (reused) {
         await retargetPr(step, job, branch);
+        if (!draft) await markPrReady(step, branch);
         return noted(reused, 'reused');
     }
 
