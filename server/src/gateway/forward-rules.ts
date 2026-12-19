@@ -53,16 +53,34 @@ const COMMON_HEADERS = [
     'if-modified-since',
     'cache-control',
 ];
-const STAINLESS = 'x-stainless-';
+/**
+ * One provider's request headers: the SDK-version and feature headers its real clients send. A route lists the
+ * families of every provider it can reach — the `openai` route serves OpenCode's built-in `anthropic`, `openai` and
+ * `openrouter` providers and any custom provider block, so it carries all three.
+ */
+const STAINLESS = { exact: [], prefixes: ['x-stainless-'] } satisfies HeaderAllowlist;
+const ANTHROPIC = { exact: ['x-app'], prefixes: ['anthropic-', 'x-claude-code-'] } satisfies HeaderAllowlist;
+const OPENAI = { exact: [], prefixes: ['openai-'] } satisfies HeaderAllowlist;
+/** OpenRouter's attribution headers, which OpenCode's provider options may name (`CREDENTIAL_FREE_HEADERS`). */
+const OPENROUTER = { exact: ['http-referer', 'x-title'], prefixes: [] } satisfies HeaderAllowlist;
+const GIT = { exact: ['git-protocol', 'pragma', CONTENT_ENCODING], prefixes: [] } satisfies HeaderAllowlist;
+/** gh's own: the API version, the GraphQL feature flags and the caller's time zone. */
+const GITHUB = { exact: ['graphql-features', 'time-zone'], prefixes: ['x-github-'] } satisfies HeaderAllowlist;
+const CONNECTION = { exact: [OPERATION_HEADER], prefixes: [] } satisfies HeaderAllowlist;
+
+const union = (...lists: HeaderAllowlist[]): HeaderAllowlist => ({
+    exact: lists.flatMap((list) => list.exact),
+    prefixes: lists.flatMap((list) => list.prefixes),
+});
 
 /** What each route forwards besides the common content headers. The denylist above is a floor no entry overrides. */
 const ROUTE_HEADERS: Record<GatewayRouteId, HeaderAllowlist> = {
-    anthropic: { exact: [], prefixes: ['anthropic-', STAINLESS] },
-    openai: { exact: [], prefixes: ['openai-', STAINLESS] },
-    git: { exact: ['git-protocol', CONTENT_ENCODING], prefixes: [] },
-    github: { exact: [], prefixes: ['x-github-'] },
-    jira: { exact: [OPERATION_HEADER], prefixes: [] },
-    linear: { exact: [OPERATION_HEADER], prefixes: [] },
+    anthropic: union(ANTHROPIC, STAINLESS),
+    openai: union(ANTHROPIC, OPENAI, OPENROUTER, STAINLESS),
+    git: GIT,
+    github: GITHUB,
+    jira: CONNECTION,
+    linear: CONNECTION,
 };
 
 const denied = (name: string): boolean =>
