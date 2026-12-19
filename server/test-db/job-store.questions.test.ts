@@ -388,9 +388,11 @@ describe.skipIf(!enabled)('a replay question — database', () => {
             { questionId: 'toolu_r1', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
         ]);
         expect(
-            (await sql<
-                { n: number }[]
-            >`select count(*)::int as n from notification_event where question_id = 'toolu_r1'`)[0]!.n
+            (
+                await sql<
+                    { n: number }[]
+                >`select count(*)::int as n from notification_event where question_id = 'toolu_r1'`
+            )[0]!.n
         ).toBe(0);
     });
 
