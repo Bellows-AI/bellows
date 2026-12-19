@@ -1043,6 +1043,8 @@ describe('lint-spec.mjs impact checklist', () => {
         ['an env var', 'Add `EXPORT_TIMEOUT` to configure the export timeout.'],
         ['a user-visible message', "On invalid input, print 'Unknown export format' and exit 2."],
         ['a limit', 'Raise the limit from 100 exports to 200 exports.'],
+        ['an existing limit', 'Raise the existing limit from 100 to 200.'],
+        ['an existing CLI', 'Add `bellows job inspect` to the existing CLI.'],
         ['a config key', 'Remove the key from the `.bellows.yaml` file.'],
     ])('refuses a user-docs none when the spec changes %s', (what, sentence) => {
         const out = lint(changing(sentence), impactRoot(REPO_IMPACT));
@@ -1077,6 +1079,7 @@ describe('lint-spec.mjs impact checklist', () => {
         ['a refactor with no interface object', REFACTOR_BULLET],
         ['a preserved flag', 'Rename a private helper; preserve the existing `bellows run --dry-run` behavior.'],
         ['an unchanged limit', 'The limit of 100 exports is unchanged.'],
+        ['a message beside unchanged output', "Print 'Unknown export format' while the CLI output stays unchanged."],
         ['an object with no change verb', 'The `bellows run --dry-run` flag is documented in `README`.'],
     ])('passes "none — internal refactor" for %s', (_what, sentence) => {
         const out = lint(changing(sentence), impactRoot(REPO_IMPACT));

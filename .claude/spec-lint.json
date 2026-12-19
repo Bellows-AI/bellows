@@ -45,10 +45,16 @@
                 "preserve",
                 "keep",
                 "kept",
+                "leave",
+                "leaves",
                 "unchanged",
-                "existing",
-                "still",
-                "no change"
+                "does not change",
+                "do not change",
+                "no change",
+                "remain",
+                "remains",
+                "stay",
+                "stays"
             ],
             "cli": [
                 "bellows"
