@@ -128,6 +128,25 @@ const openOutput = <S extends z.ZodType>(schema: S): S => {
 export const toolsFor = (batchesEnabled: boolean): readonly Tool[] =>
     batchesEnabled ? TOOLS : TOOLS.filter((tool) => !ALL_BATCH_TOOLS.includes(tool));
 
+/** The tools a task principal sees: discover repos, start, read, wait on, follow up and stop tasks (docs/mcp.md). */
+export const ORCHESTRATION_TOOL_NAMES: readonly string[] = [
+    'list_repos',
+    'preflight_task',
+    'create_task',
+    'list_tasks',
+    'get_task',
+    'get_task_result',
+    'wait_task',
+    'follow_up_task',
+    'stop_task',
+];
+
+/** The tools one caller is offered: a task principal only the orchestration tools. */
+export const toolsForCaller = (caller: Caller | null, batchesEnabled: boolean): readonly Tool[] =>
+    caller?.task
+        ? toolsFor(batchesEnabled).filter((tool) => ORCHESTRATION_TOOL_NAMES.includes(tool.name))
+        : toolsFor(batchesEnabled);
+
 /** Registers every tool on a per-request server. */
 export function registerTools(
     server: McpServer,

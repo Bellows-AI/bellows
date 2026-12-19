@@ -18,7 +18,10 @@ import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
 import type { AgentTokenIdentity } from './agent-token-store.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
+import { TASK_SCOPES, type TaskCallerOf } from './task-caller.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
+import { GATEWAY_TOKEN_PREFIX } from '../db/gateway-token.js';
+import { leasePending } from '../routes/helpers.js';
 
 /**
  * Who is making a request.
@@ -281,6 +284,8 @@ export interface AuthPluginDeps {
      * in github mode, and required there when MCP is enabled.
      */
     oauth?: Pick<OAuthStore, 'findAccessToken'> | undefined;
+    /** Resolves a repository-free task's `gwt_` on the MCP endpoint only (task-caller.ts). Absent: none resolves. */
+    taskCallerOf?: TaskCallerOf | undefined;
 }
 
 /** What `resolveBearer` reads: the auth store, and the OAuth store with the API audience an API `mat_` must carry. */
@@ -504,6 +509,7 @@ async function enforceCommerce(
 interface McpAuthDeps {
     config: AppConfig;
     oauth: Pick<OAuthStore, 'findAccessToken'> | undefined;
+    taskCallerOf: TaskCallerOf | undefined;
     resolveUser: (request: FastifyRequest) => Promise<Caller | null>;
 }
 
@@ -519,12 +525,35 @@ async function refuseMcp(reply: FastifyReply, status: number, error: string, cha
  * Host check, in both modes and before any credential work. Then the credential: in github mode only an
  * audience-bound `mat_` (a cookie, `fat_` or `oat_` is refused, and no fall-through), under `none` the local caller.
  * A credential lookup that fails to answer throws, so the hook's `guard` makes it a 503, never a 401.
+ * A repository-free task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
  */
 async function enforceMcp(deps: McpAuthDeps, request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    const { config, oauth, resolveUser } = deps;
+    const { config, oauth, resolveUser, taskCallerOf } = deps;
     const { mcp, auth } = config;
     if (!mcp.enabled) {
         await reply.code(HTTP_NOT_FOUND).send({ error: 'Not found', code: ERROR_CODES.NOT_FOUND });
+        return;
+    }
+    const presented = bearer(request);
+    if (presented?.startsWith(GATEWAY_TOKEN_PREFIX)) {
+        const check = taskCallerOf ? await taskCallerOf(presented) : ({ ok: false, reason: 'unknown' } as const);
+        if (!check.ok) {
+            if (check.reason === 'pending') {
+                leasePending(reply);
+                return;
+            }
+            if (check.reason === 'repo-bound') {
+                await refuseMcp(reply, HTTP_FORBIDDEN, 'Only a repository-free task may call the board');
+                return;
+            }
+            await refuseMcp(reply, HTTP_UNAUTHORIZED, 'Invalid task token');
+            return;
+        }
+        request.auth = { kind: 'user', caller: check.caller };
+        setAuthInfo(
+            request,
+            withCaller({ token: presented, clientId: 'bellows-task', scopes: [...TASK_SCOPES] }, check.caller)
+        );
         return;
     }
     const header = (name: string): string | undefined => {
@@ -713,7 +742,17 @@ async function enforceUser(deps: UserAuthDeps, request: FastifyRequest, reply: F
  */
 export async function registerAuth(
     app: FastifyInstance,
-    { config, store, orgOfLease, orgOfIngest, orgOfJob, orgOfReclaim, driverCredentials, oauth }: AuthPluginDeps
+    {
+        config,
+        store,
+        orgOfLease,
+        orgOfIngest,
+        orgOfJob,
+        orgOfReclaim,
+        driverCredentials,
+        oauth,
+        taskCallerOf,
+    }: AuthPluginDeps
 ): Promise<void> {
     const { auth } = config;
     await app.register(fastifyCookie);
@@ -735,7 +774,7 @@ export async function registerAuth(
         ingest: (request, reply) => enforceIngest({ auth, bearerDeps, ingestOrgOf }, request, reply),
         connector: enforceConnector,
         commerce: (request, reply) => enforceCommerce(config.commerce, request, reply),
-        mcp: (request, reply) => enforceMcp({ config, oauth, resolveUser }, request, reply),
+        mcp: (request, reply) => enforceMcp({ config, oauth, taskCallerOf, resolveUser }, request, reply),
         branch: (request, reply) => enforceBranch({ auth, bearerDeps, leaseOrgOf }, request, reply),
         worker: (request, reply) =>
             enforceWorker(

@@ -98,6 +98,8 @@ export interface Caller {
      * access token, checked against the route class (route-class.ts) in the auth hook.
      */
     scopes: readonly Scope[] | 'all';
+    /** The attempt behind a task principal (a repository-free task's gwt_ on the MCP endpoint); absent for every other credential. */
+    task?: { jobId: string; rootJobId: string } | undefined;
     /** The OAuth grant family an MCP access token belongs to; absent for every other credential. */
     grantFamilyId?: string | undefined;
     /** The hash of the web session behind this request; absent for every other credential. */
@@ -254,6 +256,8 @@ export interface AuthStore extends OrgStatusStore, MembershipSetupStore, AgentTo
     invitationBasis(orgId: string): Promise<{ org: InstallationRef; githubUserIds: number[] } | null>;
     /** The stand-in account AUTH_MODE=none attributes every request to. */
     localCaller(orgId: string): Promise<Caller | null>;
+    /** One user's membership of one organization as a caller; null when the user is not a member there. */
+    memberCaller(orgId: string, userId: string): Promise<Caller | null>;
 
     // Access tokens (fat_/oat_). Each row carries the org it was minted for, and resolves through
     // the same org_membership join a session does, so removing a member ends their tokens' reach
@@ -648,7 +652,7 @@ function buildSessionMethods(
 function buildOrgMethods(
     sql: Sql,
     gate: Gate
-): Pick<AuthStore, 'findOrg' | 'membershipsOf' | 'removeMember' | 'localCaller'> {
+): Pick<AuthStore, 'findOrg' | 'membershipsOf' | 'removeMember' | 'localCaller' | 'memberCaller'> {
     return {
         async findOrg(orgId) {
             await gate();
@@ -691,6 +695,21 @@ function buildOrgMethods(
                 from app_user u join org_membership m on m.user_id = u.id and m.org_id = ${orgId}
                 join organization o on o.id = m.org_id
                 where u.github_user_id = 0
+            `;
+            const row = rows[0];
+            return row ? toCaller(row) : null;
+        },
+
+        async memberCaller(orgId, userId) {
+            await gate();
+            const rows = await sql<CallerRow[]>`
+                select u.id, u.github_user_id, u.github_login, u.display_name,
+                       u.avatar_url, u.created_at, u.last_login_at,
+                       m.invited_at, m.claimed_at, m.role, m.setup_completed_at, m.setup_done, m.setup_skipped,
+                       o.id as org_id, o.name as org_name
+                from app_user u join org_membership m on m.user_id = u.id and m.org_id = ${orgId}
+                join organization o on o.id = m.org_id
+                where u.id = ${userId}
             `;
             const row = rows[0];
             return row ? toCaller(row) : null;

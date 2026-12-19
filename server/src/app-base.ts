@@ -16,6 +16,7 @@ export type BaseAppDeps = Pick<
     | 'auth'
     | 'orgOfLease'
     | 'orgOfIngest'
+    | 'taskCallerOf'
     | 'orgOfJob'
     | 'orgOfReclaim'
     | 'driverCredentials'
@@ -70,6 +71,7 @@ export async function createBaseApp({
     auth,
     orgOfLease,
     orgOfIngest,
+    taskCallerOf,
     orgOfJob,
     orgOfReclaim,
     driverCredentials,
@@ -122,6 +124,7 @@ export async function createBaseApp({
             store: auth,
             orgOfLease,
             orgOfIngest,
+            taskCallerOf,
             orgOfJob,
             orgOfReclaim,
             driverCredentials,

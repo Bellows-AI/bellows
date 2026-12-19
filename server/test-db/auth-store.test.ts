@@ -524,6 +524,18 @@ describe.skipIf(!enabled)('the local org (AUTH_MODE=none)', () => {
     });
 });
 
+describe.skipIf(!enabled)('memberCaller', () => {
+    it('memberCaller answers the member in that org and null outside it', async () => {
+        const MEMBER_SEQ = 40;
+        const caller = await member(MEMBER_SEQ, 'task-owner');
+        const inside = await store.memberCaller(ORG, caller.user.id);
+        expect(inside?.user.id).toBe(caller.user.id);
+        expect(inside?.org.id).toBe(ORG);
+        expect(inside?.role).toBe(caller.role);
+        expect(await store.memberCaller(SECOND_ORG, caller.user.id)).toBeNull();
+    });
+});
+
 describe.skipIf(!enabled)('the admin bootstrap (issue 410)', () => {
     const roleOf = async (userId: string, orgId = ORG): Promise<string | null> => {
         const [row] = await sql<{ role: string }[]>`

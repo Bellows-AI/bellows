@@ -18,6 +18,8 @@ import { startOAuthSweep } from './auth/oauth-sweep.js';
 import { membershipGuardFor } from './auth/membership-guard.js';
 import { bootstrappedDriverCredentials } from './auth/driver-credentials.js';
 import { orgKeyDeriver } from './auth/org-key.js';
+import { createTaskCallerOf } from './auth/task-caller.js';
+import { createAttemptOfGatewayToken } from './db/attempt-of-gateway-token.js';
 import { type AppConfig, resolveConfig, type GitHubConfig } from './config.js';
 import { createProviderKeys } from './provider-keys/verify.js';
 import { LOCAL_ORG_ID } from './identifiers.js';
@@ -431,6 +433,8 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
         orgOfLease: createOrgOfLease(crossOrg),
         // The OTLP routes' runner credential: the job id + the ingest token its telemetry config carries.
         orgOfIngest: createOrgOfIngest(crossOrg),
+        // A repository-free task's gateway token on the MCP endpoint (auth/task-caller.ts).
+        taskCallerOf: createTaskCallerOf({ attemptOf: createAttemptOfGatewayToken(crossOrg), store: membership.store }),
         orgOfJob: createOrgOfJob(crossOrg),
         orgOfReclaim: createOrgOfReclaim(crossOrg),
         driverCredentials,

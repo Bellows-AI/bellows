@@ -1,6 +1,6 @@
 import { McpServer, type AuthInfo, type McpRequestContext } from '@modelcontextprotocol/server';
 import type { Caller } from '../auth/store.js';
-import { registerTools, toolsFor, type ToolRuntime } from './registry.js';
+import { registerTools, toolsForCaller, type ToolRuntime } from './registry.js';
 
 /** The server name clients show; there is no per-deployment naming. */
 const SERVER_NAME = 'factory';
@@ -33,6 +33,6 @@ export const callerOfAuthInfo = (info: AuthInfo | undefined): Caller | null => {
  */
 export function createBoardMcpServer(version: string, context: BoardMcpContext): McpServer {
     const server = new McpServer({ name: SERVER_NAME, version }, { capabilities: { tools: { listChanged: false } } });
-    if (context.tools) registerTools(server, context.caller, context.tools, toolsFor(context.batches));
+    if (context.tools) registerTools(server, context.caller, context.tools, toolsForCaller(context.caller, context.batches));
     return server;
 }
