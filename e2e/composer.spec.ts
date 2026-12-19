@@ -61,6 +61,32 @@ test.describe('the guided task composer', () => {
     const prompt = (page: Page) => page.getByLabel('What should the agent do?');
     test.beforeEach(({ page }) => withExecutor(page));
 
+    test('No repository launches a task with no repository, branch or workflow', async ({ page }) => {
+        const problems = watchConsole(page);
+        const launches = countLaunches(page);
+        await stubLaunch(page);
+        await page.goto('/tasks/new');
+
+        await openSelector(page, 'Repository');
+        await page.getByRole('option', { name: 'No repository' }).click();
+        await expect(contextChip(page, 'Repository')).toHaveText('No repository');
+        await expect(page.getByRole('button', { name: /^Base branch/ })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^Reusable workflow/ })).toHaveCount(0);
+
+        await prompt(page).fill('plan the release across services');
+        await page.screenshot({ path: `${SHOTS}/composer-no-repository.png`, fullPage: true });
+        await prompt(page).press('Enter');
+        await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}/);
+        expect(launches.bodies).toHaveLength(1);
+        expect(launches.bodies[0]).toMatchObject({
+            command: 'plan the release across services',
+            repo: null,
+            baseBranch: null,
+            workflow: null,
+        });
+        expect(problems.join('\n')).toBe('');
+    });
+
     test('at 1440×900 the prompt, the chosen repository and executor, and how to send show without scrolling', async ({
         page,
     }) => {
