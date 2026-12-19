@@ -29,9 +29,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { pipeline } = require('node:stream');
 const { currentGateway } = require('./gateway-client.cjs');
+const { TOKEN_HEADER: GATEWAY_TOKEN_HEADER, climbs, forwardedHeaders } = require('./forward-rules.cjs');
 
 const PLACEHOLDER_TOKEN = 'gateway';
-const GATEWAY_TOKEN_HEADER = 'x-factory-gateway-token';
 const GH_GATEWAY_URL_ENV = 'FACTORY_GH_GATEWAY_URL';
 const GH_GATEWAY_TOKEN_ENV = 'FACTORY_GH_GATEWAY_TOKEN';
 const STEP_URL_SHAPE = /^https?:\/\/\S+$/;
@@ -55,23 +55,6 @@ const HTTP_UNAVAILABLE = 503;
 const NO_GATEWAY = 'gh-relay: this container has no gateway, so gh runs without a GitHub credential.';
 const GATEWAY_DOWN = 'gh-relay: the gateway did not answer for this call. Run the command again shortly.';
 const UNSERVED = 'gh-relay: only the GitHub API paths gh uses are served.';
-const NOT_FORWARDED = new Set([
-    'connection',
-    'keep-alive',
-    'proxy-authenticate',
-    'proxy-authorization',
-    'te',
-    'trailer',
-    'transfer-encoding',
-    'upgrade',
-    'host',
-    'authorization',
-    GATEWAY_TOKEN_HEADER,
-]);
-
-const forwardable = (headers) =>
-    Object.fromEntries(Object.entries(headers).filter(([name]) => !NOT_FORWARDED.has(name.toLowerCase())));
-
 function reply(res, status, message) {
     const body = JSON.stringify({ message });
     res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
@@ -104,7 +87,7 @@ async function pairOf(env, options) {
 function gatewayPath(req) {
     const url = req.url ?? '';
     const host = (req.headers.host ?? '').toLowerCase();
-    if (host !== API_HOST || !url.startsWith('/')) return null;
+    if (host !== API_HOST || !url.startsWith('/') || climbs(url)) return null;
     return url.split('?')[0] === GRAPHQL_PATH ? `/api${url}` : `/api/v3${url}`;
 }
 
@@ -124,9 +107,9 @@ async function forward(req, res, env, options) {
     const client = target.protocol === 'https:' ? https : http;
     const upstream = client.request(
         target,
-        { method: req.method, headers: { ...forwardable(req.headers), [GATEWAY_TOKEN_HEADER]: pair.token } },
+        { method: req.method, headers: { ...forwardedHeaders(req.headers), [GATEWAY_TOKEN_HEADER]: pair.token } },
         (back) => {
-            res.writeHead(back.statusCode ?? HTTP_BAD_GATEWAY, forwardable(back.headers));
+            res.writeHead(back.statusCode ?? HTTP_BAD_GATEWAY, forwardedHeaders(back.headers));
             pipeline(back, res, () => {});
         }
     );

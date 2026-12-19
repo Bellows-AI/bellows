@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildGatewayApp } from '../src/gateway/gateway-app.js';
-import type { GatewayRoute } from '../src/gateway/gateway-route.js';
+import type { GatewayRoute, GatewayRouteId } from '../src/gateway/gateway-route.js';
 import {
     attemptsFor,
     GATEWAY_TEST_CREDENTIAL,
@@ -476,5 +476,155 @@ describe('gateway pipeline', () => {
         await sleep(SHORT_MS);
         expect((await fetch(`${harness.url}/healthz`)).status).toBe(200);
         expect((await fetch(`${harness.url}/readyz`)).status).toBe(200);
+    });
+});
+
+/**
+ * One row per (route, provider or client) the gateway serves: the headers that client really sends. Each must reach
+ * the upstream through the real pipeline (the allowlist is keyed by route id, so a test route stands in for each),
+ * while a header outside every list and a cookie never do. The `openai` route is multiprovider (OpenCode's built-in anthropic, openai and openrouter providers, and any custom block), so it
+ * has a row for each.
+ */
+const STAINLESS_HEADERS = {
+    'x-stainless-lang': 'js',
+    'x-stainless-package-version': '0.60.0',
+    'x-stainless-os': 'Linux',
+    'x-stainless-retry-count': '0',
+};
+const BASIC_HEADERS = { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'client/1.0' };
+
+interface MatrixRow {
+    name: string;
+    route: GatewayRouteId;
+    path: string;
+    headers: Record<string, string>;
+}
+
+const MATRIX_ROWS: MatrixRow[] = [
+    {
+        name: 'anthropic / Claude Code',
+        route: 'anthropic',
+        path: '/anthropic/v1/messages',
+        headers: {
+            ...BASIC_HEADERS,
+            ...STAINLESS_HEADERS,
+            'anthropic-version': '2023-06-01',
+            'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14',
+            'anthropic-dangerous-direct-browser-access': 'true',
+            'x-app': 'cli',
+            'x-claude-code-session-id': 'session',
+            'accept-language': '*',
+        },
+    },
+    {
+        name: 'openai / anthropic provider (OpenCode, review model calls)',
+        route: 'openai',
+        path: '/openai/anthropic/messages',
+        headers: {
+            'content-type': 'application/json',
+            'user-agent': 'ai-sdk/anthropic/2.0',
+            'anthropic-version': '2023-06-01',
+            'anthropic-beta': 'interleaved-thinking-2025-05-14',
+            'anthropic-dangerous-direct-browser-access': 'true',
+        },
+    },
+    {
+        name: 'openai / openai provider (OpenCode)',
+        route: 'openai',
+        path: '/openai/openai/chat/completions',
+        headers: {
+            'content-type': 'application/json',
+            'user-agent': 'ai-sdk/openai/2.0',
+            'openai-organization': 'org',
+            'openai-project': 'proj',
+        },
+    },
+    {
+        name: 'openai / openrouter provider (OpenCode)',
+        route: 'openai',
+        path: '/openai/openrouter/chat/completions',
+        headers: {
+            'content-type': 'application/json',
+            'user-agent': 'ai-sdk/openrouter/1.0',
+            'http-referer': 'https://opencode.ai/',
+            'x-title': 'opencode',
+        },
+    },
+    {
+        name: 'openai / custom OpenAI-compatible provider (OpenCode)',
+        route: 'openai',
+        path: '/openai/acme/chat/completions',
+        headers: { ...BASIC_HEADERS, 'user-agent': 'ai-sdk/openai-compatible/1.0' },
+    },
+    {
+        name: 'git / smart-HTTP fetch and push',
+        route: 'git',
+        path: '/git/acme/widgets.git/git-receive-pack',
+        headers: {
+            accept: 'application/x-git-receive-pack-result',
+            'content-type': 'application/x-git-receive-pack-request',
+            'user-agent': 'git/2.45.0',
+            'git-protocol': 'version=2',
+            pragma: 'no-cache',
+            'content-encoding': 'gzip',
+        },
+    },
+    {
+        name: 'github / gh REST and GraphQL',
+        route: 'github',
+        path: '/github/api/graphql',
+        headers: {
+            ...BASIC_HEADERS,
+            'user-agent': 'GitHub CLI 2.50.0',
+            'x-github-api-version': '2022-11-28',
+            'x-github-next-global-id': '1',
+            'graphql-features': 'merge_queue',
+            'time-zone': 'UTC',
+        },
+    },
+    {
+        name: 'jira / helper',
+        route: 'jira',
+        path: '/jira/conn/rest/api/3/issue',
+        headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'x-factory-operation': 'issue.read',
+        },
+    },
+    {
+        name: 'linear / helper',
+        route: 'linear',
+        path: '/linear/conn/graphql',
+        headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'x-factory-operation': 'issue.read',
+        },
+    },
+];
+
+describe('what each route forwards for the clients that really use it', () => {
+    it.each(MATRIX_ROWS)('forwards $name headers and drops an unlisted one and a cookie', async (row) => {
+        const upstream = await upstreamOf((_request, response) => void response.end('{}'));
+        const harness = await gateway({
+            routes: [testRoute(row.route, upstream.url)],
+        });
+        await fetch(`${harness.url}${row.path}`, {
+            method: 'POST',
+            headers: {
+                ...row.headers,
+                'x-factory-gateway-token': GATEWAY_TEST_TOKEN,
+                'x-unlisted': '1',
+                cookie: 'a=b',
+            },
+            body: '{}',
+        });
+        const [seen] = upstream.requests;
+        expect(seen, 'the upstream was called').toBeDefined();
+        for (const [name, value] of Object.entries(row.headers)) expect(seen?.headers[name], name).toBe(value);
+        expect(seen?.headers['x-unlisted']).toBeUndefined();
+        expect(seen?.headers.cookie).toBeUndefined();
+        expect(seen?.headers['x-factory-gateway-token']).toBeUndefined();
     });
 });
