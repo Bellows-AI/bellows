@@ -15,6 +15,7 @@ import type { BatchPrObserver } from './batch-pr-observer.js';
 import type { PrFollower } from './pr-follower.js';
 import type { BatchStore } from './db/batches/batch-store-types.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
+import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
 import type { ConnectionStore } from './db/connection-store.js';
 import type { EnvVarStore } from './db/env-var-store.js';
 import type { ProviderConnectionStore } from './db/provider-connection-store.js';
@@ -121,6 +122,8 @@ export interface OrgRuntime {
     agentReplies?: AgentReplyStore | undefined;
     /** The issue-comment client over the org's installation; absent offline or uninstalled. */
     agentReplyComments?: IssueCommentClient | undefined;
+    /** The org's orchestration wakes (189); present with the other stores. */
+    orchestrationWakes?: OrchestrationWakeStore | undefined;
     /** The usage outbox and the pushed plan (094); present with the other stores, and only when COMMERCE_ENABLED. */
     commerce?: CommerceStore | undefined;
 }

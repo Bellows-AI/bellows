@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Sql } from 'postgres';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
@@ -7,6 +7,10 @@ import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
+import type { ServerMetrics } from '../src/metrics.js';
+import type { OrgRegistry } from '../src/orgs.js';
+import { startOrchestrationWakes } from '../src/orchestration/wake-loop.js';
+import { captureLogs } from '../test/helpers-log.js';
 import { createOrchestrationWakeStore } from '../src/orchestration/wake-store.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { jobSlices } from './job-slices.js';
@@ -69,12 +73,21 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
             where org_id = ${ORG} and parent_root_job_id = ${p}
         `;
         expect(rows).toHaveLength(1);
-        expect(rows[0]).toMatchObject({ child_job_id: c, parent_root_job_id: p, status: 'succeeded', state: 'pending' });
-        const [all] = await sql<{ n: number }[]>`select count(*)::int as n from orchestration_wake where org_id = ${ORG}`;
+        expect(rows[0]).toMatchObject({
+            child_job_id: c,
+            parent_root_job_id: p,
+            status: 'succeeded',
+            state: 'pending',
+        });
+        const [all] = await sql<
+            { n: number }[]
+        >`select count(*)::int as n from orchestration_wake where org_id = ${ORG}`;
         expect(all!.n).toBe(1);
     });
 
-    const wakeRows = (p: string) => sql<{ state: string; reason: string | null; follow_up_job_id: string | null; tried_at: Date | null }[]>`
+    const wakeRows = (p: string) => sql<
+        { state: string; reason: string | null; follow_up_job_id: string | null; tried_at: Date | null }[]
+    >`
         select state, reason, follow_up_job_id, tried_at from orchestration_wake
         where org_id = ${ORG} and parent_root_job_id = ${p} order by created_at, child_job_id
     `;
@@ -164,5 +177,36 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
 
         await wakes.deliver(1);
         expect((await wakeRows(p2))[0]!.state).toBe('delivered');
+    });
+});
+
+describe('startOrchestrationWakes', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('starts the wake loop after ready and logs a failed org without throwing', async () => {
+        vi.useFakeTimers();
+        const captured = captureLogs();
+        const deliver = vi.fn(async () => {
+            throw new Error('boom');
+        });
+        const orgs = {
+            list: vi.fn(async () => [{ id: ORG }]),
+            for: vi.fn(async () => ({ orchestrationWakes: { deliver } })),
+        };
+        const spy = vi.fn((_name: string, fn: () => Promise<unknown>) => fn());
+        startOrchestrationWakes({
+            orgs: orgs as unknown as OrgRegistry,
+            metrics: { timedPass: spy as unknown as ServerMetrics['timedPass'] },
+            ready: Promise.resolve(),
+            track: (start) => void start(),
+        });
+        await vi.advanceTimersByTimeAsync(10);
+
+        expect(spy).toHaveBeenCalledWith('orchestration_wake', expect.any(Function));
+        expect(deliver).toHaveBeenCalledWith(25);
+        expect(captured.of('orchestration')).toContainEqual(['ERROR', 'orchestration wake pass failed']);
+        captured.stop();
     });
 });
