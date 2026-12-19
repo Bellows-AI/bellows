@@ -4,7 +4,6 @@ import type { AttemptOfGatewayToken } from '../db/attempt-of-gateway-token.js';
 import { GATEWAY_TOKEN_PREFIX } from '../db/gateway-token.js';
 import { setAuthInfo } from '../mcp/auth-info.js';
 import { withCaller } from '../mcp/server.js';
-import { leasePending } from '../routes/helpers.js';
 import type { AuthStore, Caller } from './store.js';
 
 /** What a task bearer resolves to: the principal, or why not. `pending` is a lease mid-takeover (503), never a refusal. */
@@ -41,6 +40,8 @@ export function createTaskCallerOf(deps: {
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
+const HTTP_UNAVAILABLE = 503;
+const LEASE_PENDING_MESSAGE = "This task's lease is moving to a new attempt. Retry shortly.";
 const BEARER = /^Bearer\s+/i;
 
 /**
@@ -61,7 +62,10 @@ export async function enforceTaskBearer(
         request.auth = { kind: 'user', caller: check.caller };
         setAuthInfo(request, withCaller({ token, clientId: 'bellows-task', scopes: [...TASK_SCOPES] }, check.caller));
     } else if (check.reason === 'pending') {
-        leasePending(reply);
+        await reply
+            .code(HTTP_UNAVAILABLE)
+            .header('retry-after', '1')
+            .send({ error: LEASE_PENDING_MESSAGE, code: ERROR_CODES.LEASE_PENDING, retryable: true });
     } else {
         const forbidden = check.reason === 'repo-bound';
         await reply.code(forbidden ? HTTP_FORBIDDEN : HTTP_UNAUTHORIZED).send({
