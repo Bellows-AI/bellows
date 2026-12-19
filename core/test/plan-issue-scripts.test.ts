@@ -380,7 +380,7 @@ describe('lint-spec.mjs', () => {
     });
 
     describe('ripple sites that already satisfy the change or cannot be decided', () => {
-        const run = (files: Record<string, string>, spec = configSpec(), base = CONFIG_FILES) =>
+        const run = (files: Record<string, string>, spec = configSpec(), base: Record<string, string> = CONFIG_FILES) =>
             lint(spec, repoRoot({ ...base, ...files }));
         const FN_FILES = { 'src/fn.ts': 'export function build(a: string): void {}\n' };
         const FN_STEP =
