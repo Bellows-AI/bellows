@@ -173,6 +173,7 @@ describe('biome', () => {
             './lint/no-raw-fetch.grit',
             './lint/no-window-confirm.grit',
             './lint/no-shared-module-spies.grit',
+            './lint/no-origin-prefix-match.grit',
         ]) {
             expect(config.plugins, `${plugin} is not loaded`).toContain(plugin);
             expect(existsSync(join(root, plugin)), `${plugin} is missing`).toBe(true);
@@ -211,6 +212,8 @@ describe('biome', () => {
             'web/src/api/probe.ts': "export const f = () => fetch('/api/x');",
             'web/src/api/request.ts': "export const f = () => fetch('/api/x');",
             'web/src/panels/Probe.ts': "export const f = () => window.confirm('sure?');",
+            'server/src/gateway/probe-origin.ts':
+                "export const a = (baseUrl: string) => baseUrl.startsWith('http://127.0.0.1');",
             'web/test/probe.test.ts': [
                 "import * as shared from '../src/components/probe.js';",
                 "import { vi } from 'vitest';",
@@ -228,6 +231,7 @@ describe('biome', () => {
             'no-raw-fetch': /Raw fetch in the web data layer/,
             'no-window-confirm': /window\.confirm is not testable/,
             'no-shared-module-spies': /vi\.spyOn on a web\/src module namespace/,
+            'no-origin-prefix-match': /Compare URLs by parsed origin/,
         };
 
         it('has a fixture hit for every plugin in lint/', () => {
@@ -387,6 +391,39 @@ describe('biome', () => {
                 }
             }
         });
+    });
+
+    describe('no-origin-prefix-match', () => {
+        const probe = (source: string, path = 'server/src/gateway/probe-origin.ts'): Promise<PluginDiagnostics> =>
+            lintScratch({ [path]: source });
+
+        it(
+            'no-origin-prefix-match fails a prefix match and passes sameOrigin',
+            async () => {
+                const found = await probe(
+                    [
+                        "export const a = (baseUrl: string) => baseUrl.startsWith('http://127.0.0.1');",
+                        "export const b = (pair: { url: string }) => pair.url.includes(':8081');",
+                        'export const c = (origin: string, expected: string) => origin.startsWith(expected);',
+                        "export const d = (target: string) => target.startsWith('https://gateway');",
+                    ].join('\n')
+                );
+                expect(found.errored).toEqual([]);
+                expect(found.messages).toHaveLength(4);
+                const clean = await probe(
+                    [
+                        'export const a = (x: string, y: string) => sameOrigin(x, y);',
+                        "export const b = (path: string) => path.startsWith('/');",
+                        "export const c = (url: string) => url.startsWith('/v1/');",
+                        "export const d = (name: string) => name.startsWith('anthropic-');",
+                    ].join('\n')
+                );
+                expect(clean.errored).toEqual([]);
+                expect(clean.messages).toEqual([]);
+                expect((await probe("export const e = (u: string) => u.startsWith('http://x');", 'server/src/other.ts')).messages).toEqual([]);
+            },
+            BIOME_CHECK_TIMEOUT_MS
+        );
     });
 
     /**

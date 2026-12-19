@@ -14,6 +14,8 @@ const section = (text: string, from: string, to: string): string =>
 const CLAIM = 'Secrets are injected at the Gateway boundary. Agents get access, never keys.';
 const ENV_LIMIT =
     'A secret saved in an environment scope is delivered to the task, and its code and the agent can read it.';
+const FORWARD_RULES =
+    "The gateway forwards only the headers each route allows, never the request's credentials, cookies or forwarding headers, refuses a path that climbs out of its route even when encoded, and compares hosts by parsed origin.";
 const EDITOR_NOTE = "A secret's value reaches the task's code, and the agent can read it.";
 /** Wording of the token broker, the helper names and the limits the gateway retired. */
 const RETIRED = [
@@ -44,6 +46,11 @@ describe('the gateway claim on the site', () => {
         expect(gateway).toContain(ENV_LIMIT);
         expect(security.slice(security.indexOf('## Known limits'))).toContain(ENV_LIMIT);
         expect(guide).toContain(ENV_LIMIT);
+    });
+
+    it('states the forwarding rules on the security page and the gateway page', () => {
+        expect(security).toContain(FORWARD_RULES);
+        expect(gateway).toContain(FORWARD_RULES);
     });
 
     it('keeps the stated egress limit on the security page', () => {

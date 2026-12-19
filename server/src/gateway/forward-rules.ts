@@ -1,3 +1,4 @@
+import { CONTENT_TYPE_HEADER } from '@factory-ai/core/contract';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { GatewayRouteId } from './gateway-route.js';
 import { OPERATION_HEADER } from './routes/connection-route.js';
@@ -46,7 +47,7 @@ interface HeaderAllowlist {
 const COMMON_HEADERS = [
     'accept',
     'accept-language',
-    'content-type',
+    CONTENT_TYPE_HEADER,
     'user-agent',
     'if-none-match',
     'if-modified-since',

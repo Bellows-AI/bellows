@@ -138,7 +138,7 @@ export async function buildGatewayApp({
                 .code(resolved.status)
                 .send({ error: resolved.message, code: resolved.code, ...resolved.details });
         }
-        return relay(request, reply, route.id, resolved, relayOptions);
+        return relay(request, reply, resolved, { ...relayOptions, routeId: route.id });
     };
     app.all('/:route', handle);
     app.all('/:route/*', handle);

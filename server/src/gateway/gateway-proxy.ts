@@ -98,15 +98,14 @@ const unavailableMessage = (transmission: Transmission, error: unknown): string 
 
 function callUpstream(
     request: FastifyRequest,
-    routeId: GatewayRouteId,
     upstream: GatewayUpstream,
     body: Readable | undefined,
-    options: { signal: AbortSignal; fetchImpl: typeof fetch }
+    options: { routeId: GatewayRouteId; signal: AbortSignal; fetchImpl: typeof fetch }
 ): Promise<Response> {
     const forwardsBody = request.method !== 'GET' && request.method !== 'HEAD' && body !== undefined;
     const init = {
         method: request.method,
-        headers: { ...forwardedRequestHeaders(request.headers, routeId), ...upstream.headers },
+        headers: { ...forwardedRequestHeaders(request.headers, options.routeId), ...upstream.headers },
         body: forwardsBody ? (Readable.toWeb(body) as ReadableStream<Uint8Array>) : undefined,
         duplex: 'half',
         redirect: 'manual',
@@ -153,9 +152,8 @@ async function relayError(
 export async function relay(
     request: FastifyRequest,
     reply: FastifyReply,
-    routeId: GatewayRouteId,
     upstream: GatewayUpstream,
-    options: RelayOptions
+    options: RelayOptions & { routeId: GatewayRouteId }
 ): Promise<FastifyReply> {
     // The client may have gone while the token and the route were being resolved: its `close` already fired.
     if (reply.raw.destroyed) return reply;
@@ -179,7 +177,8 @@ export async function relay(
         }
         const body = guard && source ? pipeline(source, guard.stream, () => {}) : source;
         transmission.hasBody = body !== undefined && request.method !== 'GET' && request.method !== 'HEAD';
-        response = await callUpstream(request, routeId, upstream, body, {
+        response = await callUpstream(request, upstream, body, {
+            routeId: options.routeId,
             signal: controller.signal,
             fetchImpl: options.fetchImpl,
         });
