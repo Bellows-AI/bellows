@@ -60,6 +60,28 @@ describe('the gateway claim on the site', () => {
     });
 });
 
+describe('the credential gateway page on the site', () => {
+    const page = read('site/self-host/gateway.mdx');
+    const nav = read('site/docs.json');
+
+    it('opens with the claim and is linked from the security page and the navigation', () => {
+        expect(page.slice(page.indexOf('---', 3))).toMatch(new RegExp(`^---\\s+${CLAIM.replace(/\./g, '\\.')}`));
+        expect(read('site/self-host/security.mdx')).toContain('](/self-host/gateway)');
+        expect(nav).toContain('"self-host/gateway"');
+    });
+
+    it('states the env-secret, egress and push limits', () => {
+        const limits = page.slice(page.indexOf('## Limits'));
+        expect(limits).toContain(ENV_LIMIT);
+        expect(limits).toContain('reach the upstream hosts directly');
+        expect(page).toContain('Protect your default branch');
+    });
+
+    it('keeps retired credential wording out of the page', () => {
+        expect(retiredIn(page)).toEqual([]);
+    });
+});
+
 describe('the gateway claim in docs/', () => {
     const names = [
         'gateway',

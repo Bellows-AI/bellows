@@ -10,6 +10,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 | The runner's git: the rewrite, the credential helper and the entrypoint step | `docker/executor-common/git-gateway-credential.cjs`, `docker/claude-executor/entrypoint.sh`, `docker/opencode-executor/entrypoint.sh` | `driver/test/git-gateway-credential.test.ts`, `driver/test/entrypoint-helper-race.test.ts` |
 | gh in a gate | `driver/src/scripts/gate-github.sh`, `driver/src/scripts/supervisor.cjs`, `docker/executor-common/gh-wrapper.sh` | `driver/test/scripts-gate-github.test.ts`, `driver/test/supervisor-gate-token.test.ts` |
 | The git route and its path layout | `server/src/gateway/routes/git.ts` › `gitRoute` | `server/test/gateway.git.test.ts` |
+| The GitHub API route: REST under `/repos/<own repo>/`, GraphQL `POST`, `GET /meta`, with the repository-narrowed token | `server/src/gateway/routes/github.ts` › `githubRoute` | `server/test/gateway.github-route.test.ts` |
 | The mint and its cache | `server/src/gateway/github-mint.ts` | `server/test/gateway.github-mint.test.ts` |
 | The push policy and the body guard | `server/src/gateway/git-pkt.ts`, `server/src/gateway/gateway-proxy.ts` | `server/test/gateway.git-refs.test.ts` |
 | The Basic challenge on a 401 | `server/src/gateway/gateway-app.ts` | `server/test/gateway.pipeline.test.ts` |
@@ -28,4 +29,5 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
 - **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
 - **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`
+- Stated limit: any branch of the own repository is pushable, force and default branch included; branch protection is GitHub's — `server/src/gateway/git-pkt.ts`.
 - **The lanes' git reaches GitHub only through the gateway**: the lane origin logs a minted credential only for a request the gateway forwarded. `server/test/test-jobs.harness.test.ts`

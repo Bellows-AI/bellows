@@ -11,6 +11,7 @@ Bellows is open source. You can run the whole platform on your own machine or cl
 | --- | --- | --- |
 | **Web app and board (server)** | One Node process (`server/`). Serves the web app and its API, the [MCP endpoint](/mcp/tools) when enabled, and the job board. Keeps tasks, members, settings and telemetry in Postgres. | Yes |
 | **Driver** | Polls the board for queued tasks, claims them with a lease, and starts one runner per task. It is the only process that starts containers or pods. | Yes |
+| **Credential gateway** | A second process from the board's image. It holds the model, GitHub, Jira and Linear credentials and adds them to a task's requests, so a runner holds only an attempt-scoped token. See [Credential gateway](/self-host/gateway). | Yes |
 | **Runners** | A container (Docker) or a Job pod (Kubernetes) per task. The agent works on a copy of your repository on a task volume. | Yes |
 | **Executor images** | The images a runner starts from: `claude-executor` for Claude Code and `opencode-executor` for OpenCode. You build or pull them yourself. | Yes |
 | **PostgreSQL** | The only database. Holds everything the board knows. | Yes |
@@ -33,7 +34,7 @@ Bellows is open source. You can run the whole platform on your own machine or cl
     The driver polls the board (every 5 seconds by default) and takes a lease on the job. The claim carries the repository, the executor, your environment variables and the plan read from `.bellows.yaml`.
   </Step>
   <Step title="A runner starts">
-    The driver creates a task volume, starts a runner from the executor image, and clones the repository with a token the board minted from the GitHub App.
+    The driver creates a task volume, starts a runner from the executor image, and clones the repository through the gateway, which mints the GitHub App token itself. The runner holds only an attempt-scoped gateway token.
   </Step>
   <Step title="The agent works">
     The runner reports progress and questions to the board. Its telemetry goes to the collector, which forwards it to the board.
@@ -54,7 +55,9 @@ flowchart LR
   board <--> secrets[(Secret store)]
   driver[Driver] -- "claim, lease, verdict" --> board
   driver -- "docker run / Kubernetes Job" --> runner[Runner: executor image]
-  runner -- "clone, push" --> gh[GitHub]
+  runner -- "clone, push, model calls" --> gw[Credential gateway]
+  gw -- "credentials added" --> gh[GitHub and model providers]
+  gw <--> pg
   board -- "App token, PRs" --> gh
   runner -- "OTLP metrics" --> col[Collector]
   col --> board
@@ -70,9 +73,9 @@ flowchart LR
 | --- | --- |
 | **PostgreSQL** | PostgreSQL 17 is what the Compose file and the local Helm state chart run. No extensions are needed, so a managed Postgres works. |
 | **Docker or Kubernetes** | Docker (with Compose) on one machine for a trial. A Kubernetes cluster with the Helm chart for a team. The driver is told which with `EXECUTOR=docker` or `EXECUTOR=kubernetes`. |
-| **A GitHub App** | Id and private key are required. The board refuses to start without them. See [GitHub App](/self-host/github-app). |
+| **A GitHub App** | Id and private key are required. The board refuses to start without them, and the gateway reads the same settings. See [GitHub App](/self-host/github-app). |
 | **A GitHub OAuth App** | For member sign-in. See [GitHub App](/self-host/github-app). |
-| **A model credential** | For example `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` for Claude Code, held by the gateway, never by a runner. |
+| **A model credential** | For example `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` for Claude Code, held by the [gateway](/self-host/gateway), never by a runner. |
 | **A domain and TLS** | Needed for any shared deployment. Set `PUBLIC_URL` to the public https origin; the session cookie is then `Secure` without further setting. MCP needs an https `PUBLIC_URL`. A local trial can use `http://127.0.0.1`. |
 | **Node.js 22 or newer** | Only to run `npm run secrets:init` and the CLI from a clone. |
 
@@ -103,6 +106,9 @@ flowchart LR
   </Card>
   <Card title="Monitoring" icon="chart-line" href="/self-host/monitoring">
     Export the board's and the driver's own telemetry, and import the dashboards and alert rules.
+  </Card>
+  <Card title="Credential gateway" icon="key" href="/self-host/gateway">
+    How credentials stay out of runners, and what the gateway refuses.
   </Card>
   <Card title="Security" icon="shield" href="/self-host/security">
     What each credential grants and where the boundaries are.

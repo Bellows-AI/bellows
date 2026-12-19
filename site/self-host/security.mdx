@@ -95,8 +95,10 @@ A key is a credential an upstream accepts, such as a key for the model providers
 | Covered by the gateway | How the task reaches it |
 | --- | --- |
 | Model providers | The model client calls the gateway with the attempt's gateway token. |
-| GitHub | `git` and `gh` call the gateway, which limits each call to the task's repository. |
-| Jira and Linear | A task you allowed uses the connection through the gateway. No token reaches the task. |
+| GitHub | `git` and `gh` call the gateway, which limits each call to the task's repository and refuses ref deletes and non-branch pushes. |
+| Jira and Linear | A task you allowed uses the connection through the gateway, within its scopes. No token reaches the task. |
+
+[Credential gateway](/self-host/gateway) has the full detail: the token's lifecycle, every route and what it refuses, how the gateway fails, how to deploy and check it, and its limits.
 
 The gateway is the credential gateway: it holds the keys. The claim does not cover environment secrets. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need.
 
@@ -177,8 +179,10 @@ MCP is off unless you set `mcp.enabled`. It requires an `https` public URL, sinc
 Attachment type is decided from the file's bytes, not its declared type. SVG, HTML and macro documents are refused. Downloads are sandboxed attachments, and only three image types may display inline. A draft upload is readable by its uploader only. Text extraction runs in the runner with no board credentials, under a timeout and an output cap. Artifact store credentials live in the dashboard only. With the gcs backend there is no stored credential at all: the dashboard's ServiceAccount is bound by Workload Identity, and runner pods have no binding.
 
 ## Known limits
-- Environment secrets are outside the gateway claim. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it.
 
+- Environment secrets are outside the gateway claim. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it.
+- The gateway lets a task push to any branch of its own repository, the default branch included. Protect default and release branches in GitHub.
+- The gateway limits neither request rate nor model spend. Use your provider's budgets.
 - On a self-hosted install, microVM isolation needs a RuntimeClass on each runner class. A runner class without `runtimeClassName` shares the node kernel. With it, the admission policy refuses any pod of that class outside that RuntimeClass, even from a compromised driver; a pod without the label of a declared class is refused too. The chart does not provision the runtime: install Kata Containers on the runner nodes, or use your cloud's managed microVM node pool. One class left without a RuntimeClass, often the default, runs its runners on the node kernel beside every other pod there, so set it on every class.
 - A Docker class gives task code root over the task volume. Its daemon runs privileged with the task volume mounted, and the tool user can reach its socket, so the separate tool user does not hold in that class. The class's microVM is the boundary there.
 - The admission policy trusts a Docker class's RuntimeClass by name, not by what it runs. The driver's startup check reads the RuntimeClass's handler name, not what the node runs for it: a handler named `kata` that runs plain containers would give the daemon root of the node.

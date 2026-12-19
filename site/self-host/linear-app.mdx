@@ -57,7 +57,9 @@ Bellows keeps no per-workspace list.
 | Client ID | `LINEAR_CLIENT_ID` | `integrations.linear.clientId` |
 | Client secret | `LINEAR_CLIENT_SECRET` | `secret.linearClientSecret`, or key `linear-client-secret` in `secret.existingSecret` |
 
-Set both or neither. One alone makes the server refuse to boot and name the missing one. Restart the dashboard after setting them. With Helm, run `helm upgrade` (see [Kubernetes and Helm](/self-host/kubernetes)).
+Set both or neither. One alone makes the server refuse to boot and name the missing one. Restart the dashboard and the gateway after setting them. With Helm, run `helm upgrade` (see [Kubernetes and Helm](/self-host/kubernetes)).
+
+The [credential gateway](/self-host/gateway) refreshes and adds the connection's token to a task's Linear requests, so it needs the same client id and secret as the dashboard. The Helm chart and the compose file pass the same values to both; a gateway without them answers 503 for Linear and logs the missing client.
 
 The client id is public by design. The secret is not. Keep it in a Secret rather than in a values file.
 

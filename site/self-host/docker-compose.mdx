@@ -3,7 +3,7 @@ title: "Docker Compose"
 description: "Run Bellows on one machine with the Docker executor, from clone to first task."
 ---
 
-The repository ships a `docker-compose.yml` that starts the board, the driver, Postgres, an S3-compatible object store (RustFS) and a telemetry collector. The driver runs each task as a container on the same Docker daemon (`EXECUTOR=docker`, the default).
+The repository ships a `docker-compose.yml` that starts the board, the driver, the credential gateway, Postgres, an S3-compatible object store (RustFS) and a telemetry collector. The driver runs each task as a container on the same Docker daemon (`EXECUTOR=docker`, the default).
 
 <Warning>
   This is a single-machine stack for trying Bellows and for small private setups. Every published port is bound to `127.0.0.1`, and the driver mounts `/var/run/docker.sock`, which is root on the host. Read [Security](/self-host/security) first. For a team deployment use [Kubernetes](/self-host/kubernetes).
@@ -54,7 +54,7 @@ The repository ships a `docker-compose.yml` that starts the board, the driver, P
     | `DRIVER_CREDENTIAL` | The driver's own credential. Only the driver reads it. |
     | `DRIVER_CREDENTIAL_SHA256` | Its SHA-256. The board records it as the first driver credential and never sees the credential. Compose refuses to start without it. |
     | `PUBLIC_URL` | `http://127.0.0.1:5173` for a local trial. |
-    | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | The model credential. The gateway reads it from the compose environment and holds it; no runner receives it. |
+    | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | The model credential. The `gateway` service reads it from the compose environment and holds it; no runner receives it. `OPENAI_API_KEY` and `OPENROUTER_API_KEY` work the same way for OpenCode providers. |
 
     Compose reads `.env` on its own. See [Configuration](/self-host/configuration) for every variable.
   </Step>
@@ -89,6 +89,7 @@ The repository ships a `docker-compose.yml` that starts the board, the driver, P
 | --- | --- | --- |
 | `dashboard` | 8080, 5173 | Board and API on 8080. Vite web app on 5173. |
 | `driver` | none | Claims tasks and starts runners. Mounts the Docker socket. |
+| `gateway` | 8081 | The [credential gateway](/self-host/gateway). Holds the model, GitHub, Jira and Linear credentials and adds them to a task's requests. Runners reach it at the driver's `GATEWAY_URL`. |
 | `postgres` | 5432 | PostgreSQL 17. Database `factory_dev`, user and password `factory`. |
 | `s3` | 9000 | RustFS object store. Bucket `factory-artifacts`, created on boot. |
 | `collector` | 4317, 4318 | OpenTelemetry collector. Forwards to the board. |
@@ -98,6 +99,18 @@ The repository ships a `docker-compose.yml` that starts the board, the driver, P
 | `vault` | 8200 | Optional Vault in dev mode. Profile `secrets-vault`. |
 
 To see the board's and the driver's own telemetry locally, set `COMPOSE_PROFILES=observability` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://ops-collector:4318` in `.env`, then open Grafana on `http://127.0.0.1:3000`. See [Monitoring](/self-host/monitoring).
+
+## The credential gateway
+
+The `gateway` service runs the same code as the board, with its own entrypoint, on `127.0.0.1:8081`. It reads the compose environment and `secrets.env` (the secret-store keys), and it waits for the dashboard's first build. Its settings are the GitHub App variables, the platform model keys (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`), `DEPLOYMENT_MODE`, `CLOUD_SUBSCRIPTION_ORG_IDS` and the Jira and Linear OAuth client ids and secrets, all copied from `.env`. Its telemetry carries `service.name` `bellows-gateway`.
+
+The driver tells every runner where the gateway is through `GATEWAY_URL`, which defaults to `http://host.docker.internal:8081`: the published loopback port, reached through the host. That works on Docker Desktop. A native Linux daemon does not resolve `host.docker.internal` for runner containers by default, so set `GATEWAY_URL` in `.env` to an address its containers reach, for example the docker bridge address of the host.
+
+<Warning>
+  `make baked` also defaults to port 8081 (`BAKED_PORT`). Stop the `gateway` service or set `BAKED_PORT` to another port first.
+</Warning>
+
+Without a working `GATEWAY_URL`, a Claude Code run ends with exit 78: the agent never holds a model credential, so it cannot call the model any other way. See [Credential gateway](/self-host/gateway) for what the gateway holds and what it refuses.
 
 ## Authentication for a local trial
 
@@ -125,7 +138,7 @@ If you want `none`, run the board on the host with `npm run dev` and keep it on 
 ## Logs
 
 ```bash
-docker compose logs -f dashboard driver
+docker compose logs -f dashboard driver gateway
 docker compose logs --tail 200 postgres
 ```
 

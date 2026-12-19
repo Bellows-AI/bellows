@@ -2,7 +2,7 @@
 
 Secrets are injected at the Gateway boundary. Agents get access, never keys. The gateway alone resolves the model-provider, GitHub, Jira and Linear credentials, and a runner holds only an attempt-scoped gateway token; environment secrets are outside the claim (`server/test/gateway-claim.test.ts`, `scripts/credential-canary.ratchet` lists the exposures the canary lanes fail on).
 
-Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gateway-github.md](gateway-github.md) and [gateway-connections.md](gateway-connections.md).
+Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gateway-github.md](gateway-github.md) and [gateway-connections.md](gateway-connections.md). The threat model is [gateway-security.md](gateway-security.md); the user doc is `site/self-host/gateway.mdx`.
 
 | Concern | Code | Test |
 | --- | --- | --- |

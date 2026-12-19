@@ -5,6 +5,25 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.15" description="2026-12-19">
+  **Fixed**
+  - `gh pr create`, `gh pr view` and `gh pr status` work inside a runner behind the credential gateway. See [Credential gateway](/self-host/gateway).
+</Update>
+
+<Update label="v0.1.14" description="2026-12-19">
+  **New**
+  - **Credential gateway.** Runners no longer hold a model, GitHub, Jira or Linear credential. The gateway adds the credential to each call, and a runner holds only a per-attempt token that stops working when the attempt ends. Self-hosted installs set the model credentials on the gateway (`gateway.credentials` or `gateway.credentialsExistingSecret`), and the chart now refuses them in `runner.env`. See [Credential gateway](/self-host/gateway).
+  - **Agents.** Members can define agents: bot identities with their own tokens, triggers, replies and follow-ups on their threads. See [Agents](/guides/agents).
+  - Task commits are authored as the board's GitHub App bot, unless the task sets its own `GIT_AUTHOR_*` variables. See [Run tasks](/guides/run-tasks).
+
+  **Improved**
+  - The repository list is paged and searchable.
+
+  **Fixed**
+  - An agent in auto mode can publish its task's own pull request.
+  - Form pickers open upward when the list does not fit below them.
+</Update>
+
 <Update label="v0.1.13" description="2026-12-12">
   **New**
   - **Every run reports its model cost and token usage.** Per model: input, output, cache read and cache creation tokens, and the dollars the provider reported. `bellows job investigate` shows them. See [CLI commands](/cli/commands).
