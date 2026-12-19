@@ -869,7 +869,7 @@ export async function resolveClaimHelperPlans(
 async function resolveClaimWorkflow(
     tx: TransactionSql,
     ctx: { orgId: string; rootJobId: string; prs: JobStorePrs | undefined },
-    row: Pick<ClaimCandidateRow, 'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command'>,
+    row: Pick<ClaimCandidateRow, 'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo'>,
     gates: ClaimGatesRead
 ): Promise<
     ResolvedClaimPublish & {

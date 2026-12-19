@@ -149,18 +149,36 @@ export async function refusedAsUnknownBranch(
 }
 
 /**
- * The create's target: the repository must be tracked, and the body's `baseBranch` well-formed and not
- * confirmed absent. Resolves to the validated branch (null when none was asked for), or undefined once a
- * refusal — `400 BAD_BASE_BRANCH` for the shape, `422 UNKNOWN_BASE_BRANCH` for a confirmed-absent
- * branch — has landed on `reply`.
+ * The create's target: no repository (a repository-free task, which takes no baseBranch or workflow), or a
+ * tracked repository whose `baseBranch` is well-formed and not confirmed absent. Resolves to the validated
+ * branch (null when none was asked for), or undefined once a refusal — `400 BAD_BASE_BRANCH` for the shape or
+ * a baseBranch without a repo, `400 BAD_WORKFLOW` for a workflow without a repo, `422 UNKNOWN_BASE_BRANCH` for a
+ * confirmed-absent branch — has landed on `reply`.
  */
 async function checkedTarget(
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply,
-    opts: { repo: string | null; rawBaseBranch: unknown }
+    opts: { repo: string | null; rawBaseBranch: unknown; rawWorkflow: unknown }
 ): Promise<string | null | undefined> {
     const { repo } = opts;
+    if (repo === null) {
+        const branch = validateBaseBranchField(opts.rawBaseBranch);
+        if (!branch.ok) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
+            return undefined;
+        }
+        if (branch.value !== null) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
+            return undefined;
+        }
+        // Every shipped workflow publishes a pull request, so a repository-free create names none.
+        if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
+            bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
+            return undefined;
+        }
+        return null;
+    }
     if (await refusedAsUntracked(request, reply, { repos: await reposFor(orgs, request), repo })) return undefined;
     const result = validateBaseBranchField(opts.rawBaseBranch);
     if (!result.ok) {
@@ -244,7 +262,11 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
         connection: selection.connection,
     };
     if (await refusedAsMissingModelKey(request, reply, await orgs.for(orgOf(request)), subject)) return reply;
-    const baseBranch = await checkedTarget(orgs, request, reply, { repo, rawBaseBranch: fields.baseBranch });
+    const baseBranch = await checkedTarget(orgs, request, reply, {
+        repo,
+        rawBaseBranch: fields.baseBranch,
+        rawWorkflow: fields.workflow,
+    });
     if (baseBranch === undefined) return reply;
     if (await refusedAsUnknownSkill(orgs, request, reply, { names: skills, repo, baseBranch, executorType }))
         return reply;

@@ -121,8 +121,8 @@ async function repoCheck(log: FastifyBaseLogger, repo: string | null, rt: Runtim
         return {
             subject: 'repo',
             name: null,
-            status: 'blocked',
-            detail: 'pass repo: a task runs against a tracked repository',
+            status: 'ok',
+            detail: 'no repository: the task runs in an empty workspace with no gates and no pull request',
         };
     }
     const unread = { subject: 'repo', name: repo, status: 'unverified' } as const;
