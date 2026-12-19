@@ -92,6 +92,8 @@ export interface JobActionStore {
              * `IdempotencyKeyReusedError`. The same holds for `createFollowUp` and `createRetry`.
              */
             idempotency?: IdempotencyInput | undefined;
+            /** The root of the task whose task principal asked (188); absent for a person's or an agent's create. */
+            orchestratorRootJobId?: string | undefined;
         }
     ): Promise<{ id: string; replayed?: boolean }>;
 
