@@ -258,6 +258,7 @@ describe('the kubernetes runner', () => {
         const stringData = (secretPost?.body as { stringData?: Record<string, string> })?.stringData ?? {};
         expect(JSON.parse(stringData.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
             agent: { factory: { mode: 'primary', prompt: MASTER_PROMPT, disable: false } },
+            mcp: { bellows: { type: 'remote', url: 'http://127.0.0.1:18788/bellows/mcp', enabled: true } },
         });
 
         const jobPost = calls.find((call) => call.method === 'POST' && call.path === jobsPath(namespace));

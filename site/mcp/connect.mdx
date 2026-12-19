@@ -74,6 +74,8 @@ The client acts as you, in the organization you chose. It sees your tasks and yo
 
 Tools only call the same Bellows routes the web app uses, so repository [policy](/guides/policy-and-reviewers) and your role still apply. See [MCP tools](/mcp/tools) for the full list.
 
+A task with no repository gets this server automatically, named `bellows`, as the member who started it. It sees only the tools that list repositories and start, read, wait on, follow up and stop tasks, and its access ends with the run.
+
 ## Limits
 
 - A tool call ends after 55 seconds. For long runs, use `wait_task` repeatedly.

@@ -205,6 +205,10 @@ describe('the compose ops collector', () => {
 });
 
 describe('the compose gateway service', () => {
+    it('points the gateway at the board for the bellows route', () => {
+        expect(service('gateway').environment?.GATEWAY_BOARD_URL).toBe('http://dashboard:8080');
+    });
+
     it('runs the gateway from the working tree beside the dashboard, and points the driver at it', () => {
         const gateway = service('gateway');
         expect(gateway.build?.target).toBe('dev');
