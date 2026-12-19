@@ -1,19 +1,27 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * gh through the gateway (docs/connections.md). gh speaks https to any host other than github.com, and the
- * gateway listens on plain http, so each gh call gets its own loopback relay:
+ * gh through the gateway (docs/gateway-github.md). Each gh call gets its own relay on a unix socket:
  *
  *   node gh-relay.cjs <real gh> [gh arguments...]
  *
- * It makes a one-day certificate for 127.0.0.1, listens on a free loopback port, runs the real gh against it as
- * an enterprise host, and forwards each REST or GraphQL request to `<gateway>/github` with the attempt's gateway
- * token, read again for every request (`gateway-client.cjs`). gh holds only a placeholder token, which the relay
- * drops; the gateway token is in this process's memory for the length of one request and nowhere else.
+ * gh stays on its own host, github.com, so a github.com `origin` resolves as it does anywhere; only the transport
+ * moves. A fresh 0700 directory holds the socket and a gh config naming it (`http_unix_socket`), and gh runs with
+ * that directory as `GH_CONFIG_DIR`, so every API call reaches the relay as plain http. The caller's own gh config
+ * is not read: a runner keeps nothing in it (no hosts or aliases are provisioned). The relay forwards
+ * `api.github.com`'s `/graphql` to `<gateway>/github/api/graphql` and any other path to `<gateway>/github/api/v3`,
+ * where the gateway decides what the task may reach; every other host is refused. Each request carries the
+ * attempt's gateway token, read again for every request (`gateway-client.cjs`). gh holds only a placeholder token,
+ * which the relay drops; the gateway token is in this process's memory for the length of one request and nowhere
+ * else. `FACTORY_GH_RELAY` marks gh's environment, so the gh wrapper inside it runs the real gh directly.
+ *
+ * The runner's git rewrites github.com to the gateway, and gh reads its remotes from `git remote -v`, so gh's `git`
+ * is `gh-git.sh` (beside this file), copied to `<dir>/bin/git` first on gh's PATH with the real git named in
+ * `FACTORY_GH_REAL_GIT`: gh sees the remotes as configured, and fetch and push still go through the gateway.
  *
  * One file, built into both executor images (driver/test/executor-images.test.ts).
  */
-const { execFile, execFileSync, spawn } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
@@ -22,17 +30,19 @@ const path = require('node:path');
 const { pipeline } = require('node:stream');
 const { currentGateway } = require('./gateway-client.cjs');
 
-const LOOPBACK = '127.0.0.1';
 const PLACEHOLDER_TOKEN = 'gateway';
 const GATEWAY_TOKEN_HEADER = 'x-factory-gateway-token';
 const GH_GATEWAY_URL_ENV = 'FACTORY_GH_GATEWAY_URL';
 const GH_GATEWAY_TOKEN_ENV = 'FACTORY_GH_GATEWAY_TOKEN';
 const STEP_URL_SHAPE = /^https?:\/\/\S+$/;
 const STEP_TOKEN_SHAPE = /^gwt_[A-Za-z0-9_-]{43}$/;
-const REST_PREFIX = '/api/v3/';
-const GRAPHQL_PATH = '/api/graphql';
-const OPENSSL_TIMEOUT_MS = 10_000;
-const GIT_TIMEOUT_MS = 2000;
+const API_HOST = 'api.github.com';
+const GRAPHQL_PATH = '/graphql';
+const RELAY_MARKER = 'FACTORY_GH_RELAY';
+const DIR_MODE = 0o700;
+const SHIM_MODE = 0o755;
+const GH_GIT = path.join(__dirname, 'gh-git.sh');
+const REAL_GIT_ENV = 'FACTORY_GH_REAL_GIT';
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const NOT_CAUGHT = 0;
 const EXIT_USAGE = 2;
@@ -58,8 +68,6 @@ const NOT_FORWARDED = new Set([
     'authorization',
     GATEWAY_TOKEN_HEADER,
 ]);
-const ORIGIN =
-    /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
 
 const forwardable = (headers) =>
     Object.fromEntries(Object.entries(headers).filter(([name]) => !NOT_FORWARDED.has(name.toLowerCase())));
@@ -92,10 +100,18 @@ async function pairOf(env, options) {
     return (await currentGateway(env, options)) ?? stepPair(env);
 }
 
+/** The gateway path for a request gh sent to `api.github.com` over the socket, or null for any other. */
+function gatewayPath(req) {
+    const url = req.url ?? '';
+    const host = (req.headers.host ?? '').toLowerCase();
+    if (host !== API_HOST || !url.startsWith('/')) return null;
+    return url.split('?')[0] === GRAPHQL_PATH ? `/api${url}` : `/api/v3${url}`;
+}
+
 /** One gateway pair read, one forwarded call. */
 async function forward(req, res, env, options) {
-    const requested = (req.url ?? '').split('?')[0];
-    if (!requested.startsWith(REST_PREFIX) && requested !== GRAPHQL_PATH) {
+    const served = gatewayPath(req);
+    if (served === null) {
         req.resume();
         return reply(res, HTTP_NOT_FOUND, UNSERVED);
     }
@@ -104,7 +120,7 @@ async function forward(req, res, env, options) {
         req.resume();
         return reply(res, HTTP_UNAVAILABLE, GATEWAY_DOWN);
     }
-    const target = new URL(`${pair.url.replace(/\/+$/, '')}/github${req.url}`);
+    const target = new URL(`${pair.url.replace(/\/+$/, '')}/github${served}`);
     const client = target.protocol === 'https:' ? https : http;
     const upstream = client.request(
         target,
@@ -130,14 +146,19 @@ const serve = (env, options) => (req, res) => {
     });
 };
 
-/** `owner/name` of a github.com `origin` in the working directory, or null: a failed or empty read means none. */
-function originRepo() {
-    return new Promise((resolve) => {
-        execFile('git', ['config', '--get', 'remote.origin.url'], { timeout: GIT_TIMEOUT_MS }, (error, stdout) => {
-            const match = error ? null : ORIGIN.exec(String(stdout).trim());
-            resolve(match ? `${match[1]}/${match[2]}` : null);
-        });
-    });
+/** The first executable `git` on `searchPath` outside `skip`, or null when there is none. */
+function gitOnPath(searchPath, skip) {
+    for (const entry of searchPath.split(path.delimiter)) {
+        if (entry === '' || path.resolve(entry) === skip) continue;
+        const file = path.join(entry, 'git');
+        try {
+            fs.accessSync(file, fs.constants.X_OK);
+            if (fs.statSync(file).isFile()) return path.resolve(file);
+        } catch {
+            // not here: the next entry
+        }
+    }
+    return null;
 }
 
 /** Runs gh with the terminal and forwards a signal to it; resolves with its exit status. */
@@ -172,33 +193,31 @@ async function main(argv, env = process.env, options = {}) {
     let server = null;
     try {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-relay-'));
-        const keyFile = path.join(dir, 'key.pem');
-        const certFile = path.join(dir, 'cert.pem');
-        execFileSync(
-            'openssl',
-            [
-                'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
-                '-subj', '/CN=gh-relay', '-addext', `subjectAltName=IP:${LOOPBACK}`, '-keyout', keyFile, '-out', certFile,
-            ],
-            { stdio: 'ignore', timeout: OPENSSL_TIMEOUT_MS }
-        );
-        server = https.createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, serve(env, options));
+        fs.chmodSync(dir, DIR_MODE);
+        const socket = path.join(dir, 'gh.sock');
+        fs.writeFileSync(path.join(dir, 'config.yml'), `http_unix_socket: ${socket}\n`);
+        server = http.createServer(serve(env, options));
         await new Promise((resolve, reject) => {
             server.once('error', reject);
-            server.listen(0, LOOPBACK, resolve);
+            server.listen(socket, resolve);
         });
-        const host = `${LOOPBACK}:${server.address().port}`;
-        const repo = env.GH_REPO ? null : await originRepo();
+        const bin = path.join(dir, 'bin');
+        fs.mkdirSync(bin);
+        fs.copyFileSync(GH_GIT, path.join(bin, 'git'));
+        fs.chmodSync(path.join(bin, 'git'), SHIM_MODE);
+        const realGit = gitOnPath(env.PATH ?? '', bin);
         const childEnv = {
             ...withoutStepPair(env),
-            GH_HOST: host,
-            GH_ENTERPRISE_TOKEN: PLACEHOLDER_TOKEN,
-            SSL_CERT_FILE: certFile,
+            PATH: [bin, env.PATH].filter(Boolean).join(path.delimiter),
+            GH_CONFIG_DIR: dir,
+            GH_TOKEN: PLACEHOLDER_TOKEN,
+            [RELAY_MARKER]: '1',
             GH_NO_UPDATE_NOTIFIER: '1',
         };
-        delete childEnv.GH_TOKEN;
-        delete childEnv.GITHUB_TOKEN;
-        if (repo) childEnv.GH_REPO = `${host}/${repo}`;
+        for (const name of ['GH_HOST', 'GH_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'SSL_CERT_FILE', REAL_GIT_ENV]) {
+            delete childEnv[name];
+        }
+        if (realGit !== null) childEnv[REAL_GIT_ENV] = realGit;
         return await run(realGh, ghArgs, childEnv);
     } catch (error) {
         process.stderr.write(`gh-relay: the relay failed to start (${error.code ?? error.message}); gh was not run.\n`);
