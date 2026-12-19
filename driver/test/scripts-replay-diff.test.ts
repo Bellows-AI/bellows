@@ -106,6 +106,30 @@ describe.skipIf(!hasGit())('the replay-diff script', () => {
         expect(text).toContain('diff --git a/.gitignore b/.gitignore');
     });
 
+    it('diffs a tracked file replaced by a directory, and a directory replaced by a file, without aborting', () => {
+        const { tree, out } = repo();
+        mkdirSync(join(tree, 'lib'));
+        writeFileSync(join(tree, 'lib', 'old.js'), 'one\n');
+        writeFileSync(join(tree, 'foo.js'), 'one\n');
+        git(tree, 'add', '-A');
+        git(tree, 'commit', '-q', '-m', 'files');
+        const start = git(tree, 'rev-parse', 'HEAD');
+        rmSync(join(tree, 'foo.js'));
+        mkdirSync(join(tree, 'foo.js'));
+        writeFileSync(join(tree, 'foo.js', 'index.js'), 'two\n');
+        rmSync(join(tree, 'lib'), { recursive: true });
+        writeFileSync(join(tree, 'lib'), 'now a file\n');
+
+        const verdict = run({ CHECKOUT: tree, START: start, OUT_DIR: out });
+        const text = readFileSync(verdict.file!, 'utf8');
+
+        expect(verdict).toMatchObject({ ok: true, state: 'complete' });
+        expect(text).toMatch(/diff --git a\/foo\.js b\/foo\.js\ndeleted file mode/);
+        expect(text).toContain('diff --git a/foo.js/index.js b/foo.js/index.js');
+        expect(text).toMatch(/diff --git a\/lib\/old\.js b\/lib\/old\.js\ndeleted file mode/);
+        expect(text).toContain('diff --git a/lib b/lib');
+    });
+
     it('writes a header-only stream when nothing changed', () => {
         const { tree, start, out } = repo();
 

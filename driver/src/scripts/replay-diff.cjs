@@ -69,19 +69,38 @@ const addAll = (env) => {
     }
 };
 
+const GITLINK_MODE = '160000';
+
 /**
  * Paths the REAL index tracks that HEAD may not (staged new files, even ignored ones added with `-f`): taken by name,
- * which no ignore rule filters, and a path gone from the tree is dropped. The real index is only read.
+ * which no ignore rule filters, and a path gone from the tree is dropped. The real index is only read. A tracked path
+ * that is now an ordinary directory is left out (`update-index` refuses it): its old entry reads as deleted by
+ * `add -A`, and the files inside are added there; a gitlink stays whatever is on disk.
  * @param {Record<string, string>} env
  */
 const addRealIndexPaths = (env) => {
+    const kept = git(['ls-files', '-s', '-z'], {}, PIPES)
+        .split('\0')
+        .filter(Boolean)
+        .map((entry) => ({ mode: entry.slice(0, entry.indexOf(' ')), name: entry.slice(entry.indexOf('\t') + 1) }))
+        .filter(({ mode, name }) => mode === GITLINK_MODE || !isDirectory(path.join(checkout, name)))
+        .map(({ name }) => `${name}\0`);
     const listFile = path.join(outDir, 'tracked');
-    fs.writeFileSync(listFile, git(['ls-files', '-z'], {}, PIPES));
+    fs.writeFileSync(listFile, kept.join(''));
     const fd = fs.openSync(listFile, 'r');
     try {
         git(['update-index', '--add', '--remove', '-z', '--stdin'], env, [fd, 'ignore', 'pipe']);
     } finally {
         fs.closeSync(fd);
+    }
+};
+
+/** @param {string} file */
+const isDirectory = (file) => {
+    try {
+        return fs.lstatSync(file).isDirectory();
+    } catch {
+        return false;
     }
 };
 
