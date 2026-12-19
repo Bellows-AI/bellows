@@ -203,3 +203,68 @@ lane_tree_check 'tree' "$R" "$1/before" "$s"`
         });
     });
 });
+
+describe('the replay lane helpers', () => {
+    it('lane_check and lane_atleast fail on an unconfirmed read and compare a confirmed one', async () => {
+        const result = await lib(
+            scratch(),
+            `begin_phase demo
+lane_check 'empty' '' 1
+lane_check 'question' '?' 1
+lane_check 'unread' 'unread: no answer' 1
+lane_check 'equal' 3 3
+lane_check 'differ' 2 3
+lane_atleast 'blank' '' 1
+lane_atleast 'text' '1x' 1
+lane_atleast 'enough' 2 1
+lane_atleast 'short' 0 1`
+        );
+        for (const name of ['empty', 'question', 'unread', 'differ', 'blank', 'text', 'short']) {
+            expect(result.stdout, name).toContain(`FAIL ${name}\n`);
+        }
+        for (const name of ['equal', 'enough']) expect(result.stdout, name).toContain(`ok   ${name}\n`);
+    });
+
+    it('lane_data, lane_usage_totals and lane_allowance_sql read what the replay phases assert on', async () => {
+        let reads = 0;
+        const server = createServer((_req, res) => {
+            reads += 1;
+            const fetchedAt = reads < 3 ? '2000-01-01T00:00:00.000Z' : '2999-01-01T00:00:00.000Z';
+            res.setHeader('content-type', 'application/json');
+            res.end(
+                JSON.stringify({ telemetry: { usage: { totals: { tokens: { input: reads } } } }, meta: { fetchedAt } })
+            );
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const { port } = server.address() as { port: number };
+        try {
+            const result = await lib(
+                scratch(),
+                `lane_data '{"ok":true,"data":{"id":"abc","n":0}}' data.id
+echo
+lane_data '{"data":{"n":0}}' data.n
+echo
+lane_data '{"data":{}}' data.missing
+echo
+lane_data 'not json' data.id
+echo
+lane_api_start
+BASE="http://127.0.0.1:${port}"
+lane_usage_totals 0.1
+echo
+lane_api_stop
+lane_allowance_sql org-x`
+            );
+            const lines = result.stdout.split('\n');
+            expect(lines.slice(0, 4)).toEqual(['abc', '0', '', '']);
+            expect(lines[4]).toBe('{"tokens":{"input":3}}');
+            expect(lines[5]!.split("'org-x'")).toHaveLength(6);
+            expect(lines[5]).toContain('from org_token_usage');
+            expect(lines[5]).toContain(
+                "and not (root_job_id = any(array(select id::text from job where org_id = 'org-x' and is_replay)))"
+            );
+        } finally {
+            server.close();
+        }
+    });
+});
