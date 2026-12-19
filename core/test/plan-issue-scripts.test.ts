@@ -774,13 +774,18 @@ describe('lint-spec.mjs structural budgets', () => {
     const fenced = (code: string) => `      \`\`\`ts\n${code.replace(/^/gm, '      ')}\n      \`\`\`\n`;
     const snippetStep = (code: string, anchor = 'src/export.ts') =>
         configSpec([], `- [ ] 1.5 In \`${anchor}\` › \`exportList\`: add the constant.\n${fenced(code)}`, anchor);
-    const newTestSpec = (path: string, code: string) =>
+    /** The valid fixture plus one `(new)` step per [path, code] pair. */
+    const newFilesSpec = (files: Array<[string, string]>) =>
         writeSpec(
             VALID.replace(
                 'Commit: `fix(export)',
-                `- [ ] 1.5 Add \`${path}\` (new): import the module.\n${fenced(code)}\nCommit: \`fix(export)`
-            ).replace('Owns: `src/export.ts`', `Owns: \`src/export.ts\`, \`${path}\` (new)`)
+                `${files.map(([path, code], k) => `- [ ] 1.${5 + k} Add \`${path}\` (new): create it.\n${fenced(code)}\n`).join('')}Commit: \`fix(export)`
+            ).replace(
+                'Owns: `src/export.ts`',
+                `Owns: \`src/export.ts\`, ${files.map(([path]) => `\`${path}\` (new)`).join(', ')}`
+            )
         );
+    const newTestSpec = (path: string, code: string) => newFilesSpec([[path, code]]);
 
     it(
         'refuses a snippet that declares a guarded identifier',
@@ -903,14 +908,14 @@ describe('lint-spec.mjs structural budgets', () => {
         const SERVER = ['server'].join('');
         const REPO = fileURLToPath(new URL('../../', import.meta.url));
         const ceiling = (median: number, max: number) => ({ median, max });
-        const reachRoot = () =>
+        const reachRoot = (serverCeiling = 1) =>
             repoRoot({
                 'scripts/graph.mjs': readFileSync(join(REPO, 'scripts/import-graph.mjs'), 'utf8'),
                 'scripts/import-edges.mjs': readFileSync(join(REPO, 'scripts/import-edges.mjs'), 'utf8'),
                 'scripts/budget.json': JSON.stringify({
                     packages: {
                         core: ceiling(100, 100),
-                        server: ceiling(1, 1),
+                        server: ceiling(serverCeiling, serverCeiling),
                         web: ceiling(100, 100),
                         driver: ceiling(100, 100),
                         cli: ceiling(100, 100),
@@ -942,6 +947,34 @@ describe('lint-spec.mjs structural budgets', () => {
                 newTestSpec(`${SERVER}/test/b.test.ts`, "import { leaf } from '../src/leaf.js';\nit('b', () => leaf);"),
                 root
             );
+            expect(out.status, out.stdout).toBe(0);
+            expect(out.stdout).not.toContain('ERROR');
+        });
+
+        const importsApp = (name: string): [string, string] => [
+            `${SERVER}/test/${name}.test.ts`,
+            `import { app } from '../src/app.js';\nit('${name}', () => app);`,
+        ];
+
+        it('refuses two new tests that together raise a ceiling neither raises alone', async () => {
+            const spec = newFilesSpec([importsApp('b'), importsApp('c')]);
+            const out = await lintAsync(spec, reachRoot(2));
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('raises server reach max to 3 (ceiling 2)');
+        });
+
+        it('refuses a new test that reaches a hub through a new module', async () => {
+            const spec = newFilesSpec([
+                [`${SERVER}/src/wrap.ts`, "export * from './app.js';"],
+                [`${SERVER}/test/b.test.ts`, "import { app } from '../src/wrap.js';\nit('b', () => app);"],
+            ]);
+            const out = await lintAsync(spec, reachRoot());
+            expect(out.status, out.stdout).toBe(1);
+            expect(out.stdout).toContain('raises server reach max to 2 (ceiling 1)');
+        });
+
+        it('passes new tests whose combined reach stays at the ceiling', async () => {
+            const out = await lintAsync(newFilesSpec([importsApp('b'), importsApp('c')]), reachRoot(3));
             expect(out.status, out.stdout).toBe(0);
             expect(out.stdout).not.toContain('ERROR');
         });

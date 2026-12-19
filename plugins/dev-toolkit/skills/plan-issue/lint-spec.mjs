@@ -751,7 +751,10 @@ const reachOf = (analyze, texts) => {
     }
     return out;
 };
-const newTests = snippets.filter((s) => s.isNew && /\.test\.tsx?$/.test(s.path));
+// One planned tree: the base plus every file the spec creates (tests, modules, helpers) at its target path.
+// A snippet for an existing file may be a fragment, so only `(new)` files replace or join the tree.
+const plannedFiles = snippets.filter((s) => s.isNew && /\.(?:ts|tsx)$/.test(s.path));
+const newTests = plannedFiles.filter((s) => /\.test\.tsx?$/.test(s.path));
 if (guard?.reach && newTests.length) {
     try {
         const { graph, budget } = guard.reach;
@@ -762,20 +765,17 @@ if (guard?.reach && newTests.length) {
             if (!existsSync(join(root, pkg))) continue;
             for (const full of walkSources(join(root, pkg), [], REACH_SKIP_DIRS)) base[rootRel(relative(root, full))] = readFileSync(full, 'utf8');
         }
+        const planned = { ...base };
+        for (const sn of plannedFiles) planned[sn.path] = sn.text;
         const before = reachOf(analyze, base);
-        const over = new Set();
-        for (const sn of newTests) {
-            const after = reachOf(analyze, { ...base, [sn.path]: sn.text });
-            for (const [pkg, now] of Object.entries(after)) {
-                for (const stat of ['max', 'median']) {
-                    const cap = ceilings?.[pkg]?.[stat];
-                    if (cap === undefined || now[stat] <= cap) continue;
-                    if ((before[pkg]?.[stat] ?? 0) > cap) {
-                        if (!over.has(`${pkg}.${stat}`))
-                            unverified.push(`unverified: ${pkg} reach ${stat} is already over its ceiling (${cap}) before this spec — the reviewer checks it`);
-                        over.add(`${pkg}.${stat}`);
-                    } else err(sn.step + 1, `new test \`${sn.path}\` raises ${pkg} reach ${stat} to ${now[stat]} (ceiling ${cap}) via \`${now.file}\``);
-                }
+        const after = reachOf(analyze, planned);
+        for (const [pkg, now] of Object.entries(after)) {
+            for (const stat of ['max', 'median']) {
+                const cap = ceilings?.[pkg]?.[stat];
+                if (cap === undefined || now[stat] <= cap) continue;
+                if ((before[pkg]?.[stat] ?? 0) > cap)
+                    unverified.push(`unverified: ${pkg} reach ${stat} is already over its ceiling (${cap}) before this spec — the reviewer checks it`);
+                else err(newTests[0].step + 1, `new test \`${newTests[0].path}\` raises ${pkg} reach ${stat} to ${now[stat]} (ceiling ${cap}) via \`${now.file}\``);
             }
         }
     } catch (e) {
