@@ -304,7 +304,7 @@ function createManifestOps({
 }
 
 export function createArtifactStore(options: ArtifactStoreOptions): ArtifactStore {
-    const { sql, orgId, ready, objects, prefix } = options;
+    const { sql, orgId, ready, objects, prefix, planDefaults = {} } = options;
     const streamMax = options.streamMaxBytes ?? DEFAULT_STREAM_MAX_BYTES;
     const orgQuota = options.orgQuotaBytes ?? 0;
     const manifestOps = createManifestOps({ sql, orgId, ready });
@@ -336,8 +336,8 @@ export function createArtifactStore(options: ArtifactStoreOptions): ArtifactStor
             if (Number(org!.bytes) + length > orgQuota) return ARTIFACT_CAUSE.orgQuota;
         }
         // Unserialized: the chunks in flight at once may pass the plan's storage allowance (docs/commerce.md).
-        if (await overStorageAllowance(sql, orgId, options.planDefaults ?? {}, length)) return ARTIFACT_CAUSE.orgQuota;
-        return null;
+        const over = await overStorageAllowance(sql, orgId, planDefaults, { size: length, rootJobId: ref.root });
+        return over ? ARTIFACT_CAUSE.orgQuota : null;
     }
 
     async function readVerified(key: string, recorded: ChunkRecord): Promise<StoredChunk> {

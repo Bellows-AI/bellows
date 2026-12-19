@@ -67,7 +67,7 @@ async function mergedRootsOf(tx: TransactionSql, orgId: string, repo: string, pr
     const rows = await tx<{ root_job_id: string }[]>`
         select p.root_job_id from job_pr p
         where p.org_id = ${orgId} and p.repo = ${repo} and p.pr_number = ${prNumber}
-          and exists (select 1 from job j where j.org_id = ${orgId} and j.id = p.root_job_id)
+          and exists (select 1 from job j where j.org_id = ${orgId} and j.id = p.root_job_id and not j.is_replay)
         order by p.root_job_id
     `;
     return rows.map((row) => row.root_job_id);
@@ -174,6 +174,11 @@ export async function applyMergeClosureIfMerged(
 async function applyMergeCloseToRoot(tx: TransactionSql, ctx: JobStoreContext, rootJobId: string): Promise<boolean> {
     const { orgId } = ctx;
     if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return false;
+    // A replay is never closed by a merge, whichever path reached here (the delivery or a later publication).
+    const [replayRow] = await tx<{ one: number }[]>`
+        select 1 as one from job where org_id = ${orgId} and id = ${rootJobId} and is_replay
+    `;
+    if (replayRow) return false;
     // A batch task's PR merge is the batch's gate to judge, not a Done: the thread stays retryable.
     if (await backsBatchTask(tx, orgId, rootJobId)) return false;
 

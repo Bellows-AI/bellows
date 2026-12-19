@@ -63,14 +63,24 @@ export async function readGlobalReconciliation(tx: TransactionSql, now = new Dat
         tx<Stored[]>`
             select org_id, agent, session_id, source, metric, field, temporality, start_time, time, value, attrs
             from metric_point where field like 'tokens\\_%'
+              and (session_id is null or session_id not in (
+                  select s.session_id from job_execution_session s
+                  join job_execution e on e.org_id = s.org_id and e.job_id = s.job_id and e.claim_seq = s.claim_seq
+                  where e.is_replay))
         `,
         tx<{ org_id: string; job_id: string; claim_seq: string; session_id: string; agent: string | null }[]>`
             select e.org_id, e.job_id, e.claim_seq, s.session_id, coalesce(s.agent, e.agent) as agent
             from job_execution e
             join job_execution_session s on s.org_id = e.org_id and s.job_id = e.job_id and s.claim_seq = e.claim_seq
+            where not e.is_replay
         `,
         tx<{ org_id: string; agent: string; session_id: string; repo: string }[]>`
-            select distinct org_id, agent, session_id, repo from session_branch where org_id <> '__unclaimed__'
+            select distinct org_id, agent, session_id, repo from session_branch
+            where org_id <> '__unclaimed__'
+              and session_id not in (
+                  select s.session_id from job_execution_session s
+                  join job_execution e on e.org_id = s.org_id and e.job_id = s.job_id and e.claim_seq = s.claim_seq
+                  where e.is_replay)
         `,
     ]);
     const detail = await tx<
@@ -100,6 +110,7 @@ export async function readGlobalReconciliation(tx: TransactionSql, now = new Dat
         from job_execution e
         left join job j on j.org_id = e.org_id and j.id = e.job_id
         left join job rj on rj.org_id = e.org_id and rj.id = e.root_job_id
+        where not e.is_replay
     `;
     const detailOf = new Map(detail.map((d) => [`${d.org_id}\u0000${d.job_id}\u0000${d.claim_seq}`, d]));
     const board = executions.map((x): ExecutionEvidence => {

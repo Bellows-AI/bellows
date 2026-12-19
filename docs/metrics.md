@@ -43,3 +43,4 @@ null — never zero. Pinned by `core/test/docs.terminology.test.ts`.
 - **No field named `cost`/`usd`/`price` exists in `TelemetryStats` or the task statistics**, and `core/test/telemetry.stats.test.ts` and `core/test/task-usage.test.ts` assert their absence.
 - **Tokens exist only inside `telemetry.usage`**; `SessionRollup`, the totals and the session series carry none — `core/test/telemetry.stats.test.ts`.
 - **`TELEMETRY_TTL_SECONDS` (default 30, floor 5) is the only cache floor** (`server/src/config.ts`). A failed read serves the last good snapshot with 200 and cools down 30s, with no bypass (`server/src/stats-service.ts`).
+- **A replay is in no statistic**: the organization usage read, the run rows and the reconciliation drop `job_execution.is_replay` sessions; a read of a named task keeps them, and the task lists show no replay. `server/src/db/usage-facts.ts`, `server/test-db/job-store.phase-checkpoints.test.ts`.

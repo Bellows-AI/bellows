@@ -83,6 +83,7 @@ async function refuseAtQueuedCap(tx: TransactionSql, orgId: string, cap: number 
     await waitAdvisoryXactLock(tx, `plan:queued:${orgId}`);
     const [row] = await tx<{ n: number }[]>`
         select count(*)::int as n from job where org_id = ${orgId} and status = 'queued' and review_of is null
+          and not is_replay
     `;
     if (row!.n >= cap) throw new PlanLimitError('queued', cap);
 }
