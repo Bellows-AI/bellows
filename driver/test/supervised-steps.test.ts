@@ -310,6 +310,39 @@ describe('the sync and the helpers over the supervisor', () => {
         }
     });
 
+    it('syncs a starting replay claim at its start revision', async () => {
+        const START = '2222222222222222222222222222222222222222';
+        const s = sink(() => ok('{"ok":true,"reason":null,"fingerprint":"fp"}\n'));
+        await runSyncStep(s.host, { ...job, replayStartRevision: START } as BoardJob);
+
+        expect(s.submitted[0]!.env).toMatchObject({ START_REVISION: START });
+        expect(s.submitted[0]!.env).not.toHaveProperty('RESTORE');
+    });
+
+    it('keeps a continuing replay claim in restore mode', async () => {
+        const s = sink(() => ok('{"ok":true,"reason":null}\n'));
+        await runSyncStep(s.host, {
+            ...job,
+            replayStartRevision: '2222222222222222222222222222222222222222',
+            resumeSessionId: SESSION,
+            followUp: true,
+        } as BoardJob);
+
+        expect(s.submitted[0]!.env).toMatchObject({ RESTORE: '1' });
+        expect(s.submitted[0]!.env).not.toHaveProperty('START_REVISION');
+    });
+
+    it('drops a member START_REVISION from the sync env', async () => {
+        const s = sink(() => ok('{"ok":true,"reason":null,"fingerprint":"fp"}\n'));
+        await runSyncStep(s.host, {
+            ...job,
+            env: { ...job.env, START_REVISION: '3333333333333333333333333333333333333333' },
+        } as BoardJob);
+
+        expect(s.submitted[0]!.env).not.toHaveProperty('START_REVISION');
+        expect(s.submitted[0]!.env).toMatchObject({ MEMBER_VAR: 'member' });
+    });
+
     it('restores a continued session with no credential at all: nothing that touches the remote', async () => {
         const s = sink(() => ok('{"ok":true,"reason":null}\n'));
         await runSyncStep(s.host, { ...job, resumeSessionId: SESSION, followUp: true } as BoardJob);

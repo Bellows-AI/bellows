@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from 'postgres';
-import { QUESTIONS_PER_ATTEMPT, questionMethods } from '../src/db/jobs/job-store-questions.js';
+import { QUESTIONS_PER_ATTEMPT, REPLAY_QUESTION_ANSWER, questionMethods } from '../src/db/jobs/job-store-questions.js';
 import type { AskedQuestion } from '../src/db/jobs/job-store-questions.js';
 import type { Claim } from '../src/db/jobs/job-store-claim-types.js';
 import { useTestDb } from './harness.js';
@@ -36,6 +36,7 @@ const LEASE_SECONDS = 300;
 const ANSWERER = testUser('answerer');
 const CONCURRENT_ANSWERS = 10;
 const QUESTION_TEXT = 'Which database?';
+const START = '1111111111111111111111111111111111111111';
 const ANSWERS = { [QUESTION_TEXT]: 'Postgres' };
 
 const db = useTestDb({ orgs: [ORG, OTHER_ORG], users: [ANSWERER], max: 12 });
@@ -59,6 +60,16 @@ const asked = (text = QUESTION_TEXT): AskedQuestion[] => [
 async function running(): Promise<{ id: string; claim: Claim }> {
     const ref = await store.create('ask me things', null, { repo: null, executor: null });
     if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
+    const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+    expect(claim.id).toBe(ref.id);
+    return { id: ref.id, claim };
+}
+
+/** A running replay under a live lease: `running()` with the root marked before the claim. */
+async function runningReplay(): Promise<{ id: string; claim: Claim }> {
+    const ref = await store.create('ask me things', null, { repo: null, executor: null });
+    if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
+    await sql`update job set is_replay = true where id = ${ref.id}`;
     const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
     expect(claim.id).toBe(ref.id);
     return { id: ref.id, claim };
@@ -357,5 +368,83 @@ describe.skipIf(!enabled)('job questions — database', () => {
 
         const rows = await sql`select 1 from job_question where job_id = ${id}`;
         expect(rows).toHaveLength(0);
+    });
+});
+
+describe.skipIf(!enabled)('a replay question — database', () => {
+    it('answers a replay question at once and hands the answer to the heartbeat', async () => {
+        const { id, claim } = await runningReplay();
+        const result = await ask(id, claim.leaseToken, 'toolu_r1');
+        expect(result).toMatchObject({
+            result: 'created',
+            question: {
+                status: 'answered',
+                answerable: false,
+                answeredBy: null,
+                answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER },
+            },
+        });
+        expect((await store.heartbeat(id, claim.leaseToken, LEASE_SECONDS)).answeredQuestions).toEqual([
+            { questionId: 'toolu_r1', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
+        ]);
+        expect(
+            (
+                await sql<
+                    { n: number }[]
+                >`select count(*)::int as n from notification_event where question_id = 'toolu_r1'`
+            )[0]!.n
+        ).toBe(0);
+    });
+
+    it('answers a re-asked replay question with the stored answer', async () => {
+        const { id, claim } = await runningReplay();
+        await ask(id, claim.leaseToken, 'toolu_r2');
+        expect(await ask(id, claim.leaseToken, 'toolu_r2')).toMatchObject({
+            result: 'existing',
+            question: { status: 'answered', answers: { [QUESTION_TEXT]: REPLAY_QUESTION_ANSWER } },
+        });
+    });
+});
+
+/** A queued root; a replay carries the three columns `job_replay_ck` ties together. */
+async function queuedRoot(replay: boolean): Promise<string> {
+    const ref = await store.create('replay me', null, { repo: null, executor: null });
+    if (typeof ref === 'string') throw new Error(`create refused: ${ref}`);
+    if (replay) {
+        await sql`update job set is_replay = true, replay_start_revision = ${START}, replay_start_exact = true where id = ${ref.id}`;
+    }
+    return ref.id;
+}
+
+describe.skipIf(!enabled)('the sealed replay claim — database', () => {
+    it('seals a replay claim: publish false and no helper plans', async () => {
+        await queuedRoot(true);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect(claim).toMatchObject({ replayStartRevision: START, publish: false });
+        expect(claim.helperPlans).toBeUndefined();
+    });
+
+    it('keeps the seal on the claim that takes the replay over', async () => {
+        const id = await queuedRoot(true);
+        await store.claim('w1', LEASE_SECONDS);
+        await expireLease(sql, id);
+        const claim = (await store.claim('w2', LEASE_SECONDS)) as Claim;
+        expect(claim).toMatchObject({ id, replayStartRevision: START, publish: false });
+        expect(claim.helperPlans).toBeUndefined();
+    });
+
+    it('leaves an ordinary claim unsealed', async () => {
+        await queuedRoot(false);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect('replayStartRevision' in claim).toBe(false);
+        expect(claim.publish).toBeUndefined();
+    });
+
+    it('tells a replay agent that publishing is disabled', async () => {
+        await queuedRoot(true);
+        const claim = (await store.claim('w1', LEASE_SECONDS)) as Claim;
+        expect(claim.masterPrompt).toContain('Factory publishing is disabled');
+        expect(claim.masterPrompt).not.toContain('You may push the task branch');
+        expect(claim.turnContext).not.toContain('publish/reuse PR');
     });
 });

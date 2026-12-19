@@ -113,6 +113,27 @@ describe.skipIf(!enabled)('gateway token', () => {
             executionUserId: executionUsers.get(id) ?? null,
             claimSeq: claim.claimSeq,
             review: false,
+            isReplay: false,
+        });
+    });
+
+    it('resolves a replay claim token with the replay scope', async () => {
+        const replayId = await craft();
+        await db.sql`update job set is_replay = true where org_id = ${ORG} and id = ${replayId}`;
+        const replayClaim = await store.claim('w1', LEASE_SECONDS);
+        if (!replayClaim) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(replayClaim.gatewayToken)).toMatchObject({
+            ok: true,
+            jobId: replayId,
+            isReplay: true,
+        });
+        const plainId = await craft();
+        const plainClaim = await store.claim('w2', LEASE_SECONDS);
+        if (!plainClaim) throw new Error('no claim');
+        expect(await attemptOfGatewayToken(plainClaim.gatewayToken)).toMatchObject({
+            ok: true,
+            jobId: plainId,
+            isReplay: false,
         });
     });
 

@@ -323,6 +323,30 @@ describe.skipIf(!enabled)('the start commit on the root row', () => {
     });
 });
 
+/** The thread root's replay start revision rides on every claim of the thread; an ordinary task has none. */
+describe.skipIf(!enabled)('the replay start revision on the claim', () => {
+    const START = '1111111111111111111111111111111111111111';
+
+    it('carries the root replay start revision on the claim', async () => {
+        const created = unwrapRef(await store.create('do the thing', null, { repo: null, executor: null }));
+        await sql`
+            update job set is_replay = true, replay_start_revision = ${START}, replay_start_exact = true
+            where org_id = ${ORG} and id = ${created.id}
+        `;
+
+        const claim = await store.claim(WORKER, LEASE_SECONDS);
+
+        expect(claim?.id).toBe(created.id);
+        expect(claim?.replayStartRevision).toBe(START);
+    });
+
+    it('omits the replay start revision from an ordinary claim', async () => {
+        const claim = await claimed();
+
+        expect(claim).not.toHaveProperty('replayStartRevision');
+    });
+});
+
 describe.skipIf(!enabled)('replay row', () => {
     /** One root row by direct insert; `extra` adds columns the replay shape needs. */
     const rootRow = async (flags: { isReplay?: boolean; of?: string } = {}): Promise<string> => {

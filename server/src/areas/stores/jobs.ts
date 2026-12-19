@@ -45,6 +45,7 @@ export const jobStores = (
         prs,
         admission: config.admission,
         planDefaults: config.planDefaults,
+        replayMaxActivePerOrg: config.replayMaxActivePerOrg,
         batches: config.batches.enabled,
         deploymentMode: config.deploymentMode,
         cloudSubscriptionOrgIds: config.cloudSubscriptionOrgIds,

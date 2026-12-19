@@ -69,6 +69,10 @@ dashboard:
         maxRunning: ''
         maxRunningPerOrg: ''
         maxRunningPerRepo: ''
+    # The most replays (re-runs of a task's first turn) one org may have queued or running at once;
+    # a replay still uses admission slots. A positive integer; empty is 2 (REPLAY_MAX_ACTIVE_PER_ORG).
+    replays:
+        maxActivePerOrg: 2
     # The plan limits an org with no pushed plan gets, and each limit a push left null: the Free plan
     # (docs/commerce.md). Empty is unlimited; deploymentMode cloud refuses to render with any empty.
     planDefaults:

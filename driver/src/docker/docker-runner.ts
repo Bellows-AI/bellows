@@ -26,7 +26,7 @@ import { supervisorName } from './docker-mailbox.js';
 import { readSupervisorState, supervisorServing } from './docker-group-probe.js';
 import { StartupRefused } from '../startup-cause.js';
 import { createKillLedger, type KillLedger } from '../kill-ledger.js';
-import { SUPERVISOR_CHECKPOINT_MS, SUPERVISOR_EXIT } from '../supervisor-contract.js';
+import { SUPERVISOR_EXIT, SUPERVISOR_FINALIZE_MS } from '../supervisor-contract.js';
 import { agentBackstopMs, spentMs } from '../supervisor/supervisor-plan.js';
 import { rm, writeFile } from 'node:fs/promises';
 import type { Board, BoardJob } from '../board/board.js';
@@ -116,9 +116,9 @@ export const defaultExecDocker: ExecDocker = (args, { input, ...options } = {}) 
 const GROUP_EXIT_WAIT_MS = 20_000;
 /**
  * How long `finish` waits for the group's supervisor to exit by itself before it kills the group:
- * its exit, and the checkpoint it takes at finalize under its own bound.
+ * its exit, and the checkpoint and replay diff it takes at finalize under its own bound.
  */
-const GROUP_END_WAIT_MS = GROUP_EXIT_WAIT_MS + SUPERVISOR_CHECKPOINT_MS;
+const GROUP_END_WAIT_MS = GROUP_EXIT_WAIT_MS + SUPERVISOR_FINALIZE_MS;
 
 /** Everything a docker-runner method needs: the daemon transport, the config, and the per-attempt kill set. */
 interface RunnerDeps {

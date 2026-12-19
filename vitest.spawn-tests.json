@@ -82,6 +82,7 @@
         "driver/test/scripts-opencode-readout.test.ts",
         "driver/test/scripts-operation-ledger.test.ts",
         "driver/test/scripts-publish-probe.test.ts",
+        "driver/test/scripts-replay-diff.test.ts",
         "driver/test/scripts-service-generation.test.ts",
         "driver/test/scripts-skill-install-reads.test.ts",
         "driver/test/scripts-skill-install.test.ts",

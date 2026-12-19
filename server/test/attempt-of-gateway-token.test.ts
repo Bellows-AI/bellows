@@ -37,11 +37,40 @@ describe('attempt of gateway token', () => {
             execution_user_id: null,
             claim_seq: '1',
             review: false,
+            replay_scope: false,
             current: 't',
             running: true,
             live: true,
         };
         const { sql } = stubOf([row]);
         await expect(createAttemptOfGatewayToken({ sql })(TOKEN)).rejects.toThrow('non-boolean');
+    });
+
+    it('answers isReplay from the replay flag of the row', async () => {
+        const liveRow = {
+            org_id: 'o',
+            job_id: 'j',
+            root_job_id: 'j',
+            repo: null,
+            root_repo: null,
+            execution_user_id: 'u',
+            claim_seq: '1',
+            review: false,
+            current: true,
+            running: true,
+            live: true,
+        };
+        const replaying = stubOf([{ ...liveRow, replay_scope: true }]);
+        await expect(createAttemptOfGatewayToken({ sql: replaying.sql })(TOKEN)).resolves.toMatchObject({
+            ok: true,
+            isReplay: true,
+        });
+        const plain = stubOf([{ ...liveRow, replay_scope: false }]);
+        await expect(createAttemptOfGatewayToken({ sql: plain.sql })(TOKEN)).resolves.toMatchObject({
+            ok: true,
+            isReplay: false,
+        });
+        const malformed = stubOf([{ ...liveRow, replay_scope: 't' }]);
+        await expect(createAttemptOfGatewayToken({ sql: malformed.sql })(TOKEN)).rejects.toThrow('non-boolean');
     });
 });

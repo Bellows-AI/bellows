@@ -75,6 +75,10 @@
 //                               works on, the directory it writes in, the OpenCode database to snapshot. Absent
 //                               the script, the checkout, the branch or the directory: no checkpoint.
 //   SUPERVISOR_CHECKPOINT_MS  — the one wall-clock bound over the checkpoint's script, chunks, retries and manifest (default 120000).
+//   SUPERVISOR_REPLAY_DIFF_SCRIPT / _CHECKOUT / _START / _DIR — the replay diff the finalize stage takes after the checkpoint:
+//                               scripts/replay-diff.cjs by content, the task tree, the commit the replay started from and a
+//                               directory; uploaded on `/checkpoint/replay-diff/*`. Unset: no replay diff.
+//   SUPERVISOR_REPLAY_DIFF_MS — the one wall-clock bound over the replay diff's script, chunks, retries and manifest (default 30000).
 //   SUPERVISOR_GATE           — `1` when a gate container serves the gate mailbox; absent, a gate step is refused.
 //   SUPERVISOR_REVIEWER       — `1` when a reviewer container serves the review mailbox; absent, a review step is refused.
 //   SUPERVISOR_GATE_LOST_MS   — a gate loop heartbeat older than this is a lost gate container (default 30000).
@@ -97,6 +101,7 @@ const { pipeline, Transform } = require('node:stream');
 
 /** @typedef {Record<string, string | undefined>} Env */
 /** @typedef {{ script: string, checkout: string, branch: string, dir: string, base: string, opencodeDb: string }} Checkpoint */
+/** @typedef {{ script: string, checkout: string, start: string, dir: string }} ReplayDiff */
 /** @typedef {{ dir: string, real: string, module: string }} GitShim */
 /** @typedef {ReturnType<typeof settingsOf> & { gitShim?: GitShim | null }} Settings */
 /** @typedef {ReturnType<typeof filesOf>} Files */
@@ -327,6 +332,7 @@ const DEFAULT_ORPHAN_MS = 90_000;
 const DEFAULT_STEP_WAIT_MS = 15_000;
 const DEFAULT_REPORT_MS = 60_000;
 const DEFAULT_CHECKPOINT_MS = 120_000;
+const DEFAULT_REPLAY_DIFF_MS = 30_000;
 const CHECKPOINT_CHUNK_BYTES = 1_048_576;
 const CHECKPOINT_UPLOAD_FAILED = 'upload_failed';
 const DEFAULT_GATE_LOST_MS = 30_000;
@@ -435,6 +441,20 @@ const sleep = (ms, run) =>
     });
 
 /**
+ * The replay diff this attempt takes at finalize, or null when the driver configured none.
+ * @param {Env} env
+ * @returns {ReplayDiff | null}
+ */
+function replayDiffOf(env) {
+    const script = env.SUPERVISOR_REPLAY_DIFF_SCRIPT;
+    const checkout = env.SUPERVISOR_REPLAY_DIFF_CHECKOUT;
+    const start = env.SUPERVISOR_REPLAY_DIFF_START;
+    const dir = env.SUPERVISOR_REPLAY_DIFF_DIR;
+    if (!script || !checkout || !start || !dir) return null;
+    return { script, checkout, start, dir };
+}
+
+/**
  * The checkpoint this attempt takes at finalize, or null when the driver configured none.
  * @param {Env} env
  * @returns {Checkpoint | null}
@@ -510,6 +530,8 @@ function settingsOf(env) {
         reportMs: positive(env, 'SUPERVISOR_REPORT_MS', DEFAULT_REPORT_MS),
         checkpointMs: positive(env, 'SUPERVISOR_CHECKPOINT_MS', DEFAULT_CHECKPOINT_MS),
         checkpoint: checkpointOf(env),
+        replayDiffMs: positive(env, 'SUPERVISOR_REPLAY_DIFF_MS', DEFAULT_REPLAY_DIFF_MS),
+        replayDiff: replayDiffOf(env),
         // The hardened git every step's `git` resolves to (scripts/git-harden.cjs), by content.
         gitHarden: env.SUPERVISOR_GIT_HARDEN_SCRIPT || null,
         gate: env.SUPERVISOR_GATE === '1',
@@ -2837,17 +2859,18 @@ function* checkpointChunks(headerFile, parts) {
 }
 
 /**
- * Puts the stream's chunks in order; how it ended: the cause it stopped short for, or null when every chunk is stored.
+ * Puts the chunks in order on `route` (`<route>?offset=`); how it stopped short, or null when every chunk is stored.
  * @param {Run} run
- * @param {Verdict} verdict
+ * @param {string} route
+ * @param {Iterable<Buffer>} chunks
  * @param {AbortSignal} abort
- * @returns {Promise<{ state: string, cause: string | null }>}
+ * @returns {Promise<{ state: string, cause: string } | null>}
  */
-async function uploadCheckpoint(run, verdict, abort) {
+async function uploadChunks(run, route, chunks, abort) {
     let offset = 0;
-    for (const bytes of checkpointChunks(verdict.headerFile, verdict.parts)) {
+    for (const bytes of chunks) {
         beat(run);
-        const answer = await putCheckpoint(run, `/checkpoint/chunk?offset=${offset}`, { bytes }, abort);
+        const answer = await putCheckpoint(run, `${route}?offset=${offset}`, { bytes }, abort);
         if (answer && answer.status === HTTP_PAYLOAD_TOO_LARGE) {
             const cause = answer.json && typeof answer.json.cause === 'string' ? answer.json.cause : null;
             return { state: 'truncated', cause: cause ?? CHECKPOINT_UPLOAD_FAILED };
@@ -2855,6 +2878,24 @@ async function uploadCheckpoint(run, verdict, abort) {
         if (!answer || answer.status !== HTTP_OK) return { state: 'partial', cause: CHECKPOINT_UPLOAD_FAILED };
         offset += bytes.length;
     }
+    return null;
+}
+
+/**
+ * Puts the stream's chunks in order; how it ended: the cause it stopped short for, or null when every chunk is stored.
+ * @param {Run} run
+ * @param {Verdict} verdict
+ * @param {AbortSignal} abort
+ * @returns {Promise<{ state: string, cause: string | null }>}
+ */
+async function uploadCheckpoint(run, verdict, abort) {
+    const stopped = await uploadChunks(
+        run,
+        '/checkpoint/chunk',
+        checkpointChunks(verdict.headerFile, verdict.parts),
+        abort
+    );
+    if (stopped) return stopped;
     // Nothing missing but what the script cut itself: above its cap no bytes are uploaded at all.
     return verdict.state === 'truncated'
         ? { state: 'truncated', cause: verdict.cause }
@@ -2907,6 +2948,54 @@ async function checkpointStage(run) {
         run.log(`checkpoint: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
     } finally {
         fs.rmSync(checkpoint.dir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * finalize, after the checkpoint: a replay run's diff against the commit it started from, through
+ * `scripts/replay-diff.cjs`, uploaded on `/checkpoint/replay-diff/*` and closed with a manifest. Its own bound;
+ * nothing here changes the attempt's outcome. The script's step is `tokenless`: it reads the local tree only, so
+ * no gateway credential is added to its environment. The directory it wrote in is removed whatever happened.
+ * @param {Run} run
+ */
+async function replayDiffStage(run) {
+    const { replayDiff, replayDiffMs, url } = run.settings;
+    if (!replayDiff || !url || orphaned(run)) return;
+    const abort = AbortSignal.any([run.abort.signal, AbortSignal.timeout(replayDiffMs)]);
+    const startedAt = new Date(run.now()).toISOString();
+    try {
+        const made = await spawnStep(run, {
+            argv: ['node', '-e', replayDiff.script],
+            env: { CHECKOUT: replayDiff.checkout, START: replayDiff.start, OUT_DIR: replayDiff.dir },
+            timeoutMs: replayDiffMs,
+            tokenless: true,
+        });
+        const verdict = lastJson(made.result.stdout);
+        if (!verdict || verdict.ok !== true) {
+            run.log(`replay-diff: not taken: ${verdict?.reason ?? `the script ended ${made.result.exitCode}`}`);
+            return;
+        }
+        const bytes = fs.readFileSync(verdict.file);
+        const chunks = [];
+        for (let at = 0; at < bytes.length; at += CHECKPOINT_CHUNK_BYTES) {
+            chunks.push(bytes.subarray(at, at + CHECKPOINT_CHUNK_BYTES));
+        }
+        const stopped = await uploadChunks(run, '/checkpoint/replay-diff/chunk', chunks, abort);
+        const ended = stopped ?? { state: verdict.state, cause: verdict.cause };
+        const manifest = {
+            state: ended.state,
+            terminalCause: ended.cause,
+            startedAt,
+            finishedAt: new Date(run.now()).toISOString(),
+        };
+        const closed = await putCheckpoint(run, '/checkpoint/replay-diff/manifest', { body: manifest }, abort);
+        run.log(
+            `replay-diff: ${ended.state}${ended.cause ? ` (${ended.cause})` : ''}, manifest ${closed ? closed.status : 'unanswered'}`
+        );
+    } catch (error) {
+        run.log(`replay-diff: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
+    } finally {
+        fs.rmSync(replayDiff.dir, { recursive: true, force: true });
     }
 }
 
@@ -3002,6 +3091,7 @@ async function supervise(env = process.env, log = (line) => process.stdout.write
     for (const lane of LANES) run.lanes[lane].stopped = true;
     if (run.machine.stage === 'publish') run.machine.enter('finalize');
     await checkpointStage(run);
+    await replayDiffStage(run);
     run.abort.abort();
     closeRelays(run);
     await stepping;

@@ -291,6 +291,7 @@ render >"$work/rendered.tmp" && mv "$work/rendered.tmp" "$work/rendered.yaml" ||
 expect_contains 'the driver selects the kubernetes executor'  "$(cat "$work/rendered.yaml")" 'value: kubernetes'
 expect_contains 'the driver finds the board by service name'  "$(cat "$work/rendered.yaml")" "value: http://$RELEASE-factory:8080"
 expect_contains 'the driver learns its namespace at runtime' "$(cat "$work/rendered.yaml")" 'fieldPath: metadata.namespace'
+expect_contains 'the board carries the per-org replay cap' "$(cat "$work/rendered.yaml")" 'name: REPLAY_MAX_ACTIVE_PER_ORG'
 
 # Telemetry. The docker runner joins the compose network and its baked `collector:4318` resolves; a
 # pod cannot join a network, so the chart ships a collector and names it in every runner spec the

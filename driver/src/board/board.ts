@@ -208,6 +208,11 @@ export interface BoardJob extends ClaimSkills {
      */
     finishRounds?: number;
     /**
+     * The commit a replay run started from, the thread root's `replay_start_revision`. Present only on a replay's
+     * claim: the driver takes the run's diff against it at finalize. Copied from the board's claim, never imported.
+     */
+    replayStartRevision?: string;
+    /**
      * The thread ROOT job's command — the job's own, unless it is a follow-up. The publisher reads
      * the task's issue from it: the run that publishes is often a follow-up ("both OK") whose own
      * command names nothing.

@@ -18,6 +18,7 @@ import type { TransactionSql } from 'postgres';
 import type { ParamValues, WorkflowDefinition } from '../workflows/workflow-schema.js';
 import type { CreateTarget } from './job-store-action-types.js';
 import type { JobStoreContext } from './job-store-context.js';
+import { refuseAtReplayCap } from './job-store-replay-cap.js';
 import { backsBatchTask } from './job-store-rows.js';
 import { insertJobInTx } from './job-store-thread-actions.js';
 
@@ -180,6 +181,7 @@ export async function createReplayFor(
     const created = await sql.begin(async (tx) => {
         const held = await readSource(tx, orgId, request.source);
         if (typeof held === 'string') return held;
+        await refuseAtReplayCap(tx, orgId, ctx.replayMaxActivePerOrg);
         return insertJobInTx(tx, ctx, {
             command: request.overrides.prompt ?? held.command,
             createdBy: request.requesterId,

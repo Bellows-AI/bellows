@@ -278,6 +278,7 @@ export async function runSyncStep(host: StepHost, job: BoardJob): Promise<SyncRe
                 BRANCH: worktreeBranch(job),
                 // Restore mode: the script's "keep the tree as the task left it, remote untouched" switch.
                 ...(restore ? { RESTORE: '1' } : {}),
+                ...(!restore && job.replayStartRevision ? { START_REVISION: job.replayStartRevision } : {}),
                 ...(base ? { BASE_BRANCH: base } : {}),
             },
             timeoutMs: SYNC_DEADLINE_MS,
