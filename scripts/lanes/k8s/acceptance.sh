@@ -173,7 +173,7 @@ else
     # now and must NOT yet hold all $ACC_N records; a read that fails or finds them all is not a pass.
     tk_check "acceptance: e. the store does not yet hold all $ACC_N records when the pod is deleted" \
         "$(acc_stored_short "$BASE" "$acc_e" "$acc_e_session" 1 "$ACC_N")" short
-    kubectl delete pod "$acc_e_pod" -n "$NAMESPACE" --grace-period=0 --force --wait=false --request-timeout=10s >/dev/null 2>&1
+    lane_kill_pod_hard "$acc_e_pod"
     acc_e_mid="$(await_brief "$acc_e" "*|1|1|$POD_LOST*" 60)"
     case "$acc_e_mid" in
     *"|1|1|$POD_LOST"*) ok 'acceptance: e. the deleted runner pod is an interruption' ;;

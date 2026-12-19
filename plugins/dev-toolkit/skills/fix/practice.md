@@ -176,6 +176,11 @@ predicate, calls the affected entry point the way a client does, and asserts the
 filename, a ticket-named file whose `describe`/`it` text omits the key matches zero tests — and
 zero tests passing reports as success. Check which one your runner does before trusting a green.
 
+**One failing test per input class.** Before writing the fix, list the input classes the change
+touches — type variants, empty or absent, a boundary, state shared with another caller, an upgrade
+of existing rows, the other executor — and write one failing test per class that applies, or one
+line saying why a class does not.
+
 Confirm it fails for the right reason.
 
 ### 5.6 First commit — the repro
