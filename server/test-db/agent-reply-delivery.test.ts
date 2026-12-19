@@ -411,7 +411,7 @@ describe('startAgentReplyDelivery', () => {
 });
 
 /** Claims the only queued row and completes it with `status`. */
-async function settle(id: string, status: 'succeeded' | 'failed' | 'dead' | 'stopped'): Promise<void> {
+async function settle(id: string, status: 'succeeded' | 'failed'): Promise<void> {
     const claim = await jobs.claim('worker-1', 60);
     if (!claim) throw new Error('nothing was claimable');
     expect(claim.id).toBe(id);
