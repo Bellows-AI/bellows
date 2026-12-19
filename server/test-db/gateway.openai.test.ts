@@ -95,6 +95,7 @@ async function attemptOf(claim: Claim): Promise<GatewayAttempt> {
         executionUserId: row.execution_user_id,
         claimSeq: Number(row.claim_seq),
         review: false,
+        isReplay: false,
     };
 }
 
@@ -125,6 +126,24 @@ describe.skipIf(!enabled)('the openai route over the claim stores', () => {
         if (isRefusal(answer)) throw new Error(`refused: ${answer.code}`);
         expect(answer.url.href).toBe('https://api.openai.com/v1/chat/completions');
         expect(answer.headers).toEqual({ authorization: 'Bearer sk-openai-conn' });
+    });
+
+    it('serves a replay attempt the same model answer', async () => {
+        const { executors, jobs } = stores('self-hosted');
+        const openai = await testConnection(sql, ORG, { provider: 'openai', key: 'sk-openai-conn' });
+        await executors.replace(ALICE, [claimExecutor(openai)]);
+        await task(jobs);
+        const claim = (await jobs.claim('w1', LEASE_SECONDS)) as Claim;
+        const attempt = await attemptOf(claim);
+
+        for (const answer of [
+            await route('self-hosted').resolve(attempt),
+            await route('self-hosted').resolve({ ...attempt, isReplay: true }),
+        ]) {
+            if (isRefusal(answer)) throw new Error(`refused: ${answer.code}`);
+            expect(answer.url.href).toBe('https://api.openai.com/v1/chat/completions');
+            expect(answer.headers).toEqual({ authorization: 'Bearer sk-openai-conn' });
+        }
     });
 
     it('never sends the organization key to an endpoint a member env redirects to in cloud', async () => {

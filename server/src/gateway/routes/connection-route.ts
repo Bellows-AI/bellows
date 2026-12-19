@@ -21,6 +21,7 @@ const PATH_REFUSED = 'The path is not allowed.';
 const OPERATION_REQUIRED = 'The request must name a known operation in x-factory-operation.';
 const ATTEMPT_REFUSED =
     'This attempt may not use this connection: it is no longer running, or its task is no longer authorized. Do not retry.';
+const REPLAY_REFUSED = 'A replay uses no connection. Do not retry.';
 const NOT_PERMITTED = 'This connection may not be used by this task. Do not retry.';
 const REQUIRED = 'This task needs this connection connected or reconnected by its owner. Do not retry.';
 
@@ -91,6 +92,9 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
         async resolve(request, attempt, deps) {
             const named = namedBy(spec, request);
             if ('refused' in named) return named;
+            if (attempt.isReplay) {
+                return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, REPLAY_REFUSED);
+            }
             // A reviewer never uses a managed connection (the broker's lease check excluded review rows too).
             if (attempt.review || attempt.executionUserId === null) {
                 return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, ATTEMPT_REFUSED);
