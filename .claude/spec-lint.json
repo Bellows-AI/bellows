@@ -1,0 +1,1 @@
+{ "biomeConfig": "biome.json", "reach": { "graph": "scripts/import-graph.mjs", "budget": "scripts/import-graph-budget.json" } }

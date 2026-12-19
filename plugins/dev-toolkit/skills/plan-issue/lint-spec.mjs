@@ -5,9 +5,12 @@
 //
 // Prints one `ERROR line N: …` / `WARN line N: …` per finding, then a summary line.
 // Exit: 0 clean (warnings allowed), 1 errors found, 2 usage.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, posix, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, posix, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
 const SECTIONS = [
@@ -373,21 +376,26 @@ lines.forEach((l, i) => {
 
 // Ripple: a snippet that adds a required field or parameter lists every site that must change.
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-types', 'coverage', '.git']);
-const walkSources = (dir, out = []) => {
+const walkSources = (dir, out = [], skip = SKIP_DIRS) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
         if (e.isDirectory()) {
-            if (!SKIP_DIRS.has(e.name)) walkSources(join(dir, e.name), out);
+            if (!skip.has(e.name)) walkSources(join(dir, e.name), out, skip);
         } else if (/\.tsx?$/.test(e.name)) out.push(join(dir, e.name));
     }
     return out;
 };
 // The check parses TypeScript with the compiler API resolved from the repo under review, so the
 // plugin ships no parser of its own; syntax only, no program and no type-check.
+let repoReq;
+const repoRequire = () => {
+    repoReq ??= createRequire(join(resolve(root), 'package.json'));
+    return repoReq;
+};
 let tsLib;
 const loadTs = () => {
     if (tsLib === undefined) {
         try {
-            tsLib = createRequire(join(resolve(root), 'package.json'))('typescript');
+            tsLib = repoRequire()('typescript');
         } catch {
             tsLib = null;
         }
@@ -563,19 +571,27 @@ const classify = (ts, text, rel, p, name, change) => {
     return other || verdicts.includes('unknown') ? 'other' : 'none';
 };
 
+// The fenced block that follows Tasks line `i` (the next non-blank line opens it), dedented by up to 6 spaces.
+const snippetAfter = (i, langs = 'ts|tsx|js|mjs|cjs') => {
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() === '') j++;
+    const open = lines[j]?.trim().match(new RegExp(`^(\`{3,}|~{3,})(${langs})\\s*$`));
+    if (!open) return null;
+    const block = [];
+    for (let k = j + 1; k < lines.length && !lines[k].trim().startsWith(open[1]); k++)
+        block.push(lines[k].trim() === '' ? '' : lines[k].replace(/^\s{0,6}/, ''));
+    return { lang: open[2], text: block.join('\n'), step: i };
+};
+
 let tsMissing = false;
 lines.forEach((l, i) => {
     if (inCode[i] || sectionOf(i) !== 'Tasks') return;
     for (const m of l.matchAll(/`([^`\s]+)`\s*›\s*`(\w+)`/g)) {
         const p = m[1].replace(/:\d+(-\d+)?$/, '');
         const name = m[2];
-        let j = i + 1;
-        while (j < lines.length && lines[j].trim() === '') j++;
-        const open = lines[j]?.trim().match(/^(`{3,}|~{3,})(ts|tsx)\s*$/);
-        if (!open) continue;
-        const block = [];
-        for (let k = j + 1; k < lines.length && !lines[k].trim().startsWith(open[1]); k++) block.push(lines[k].trim() === '' ? '' : lines[k].replace(/^\s{0,6}/, ''));
-        const snippet = block.join('\n');
+        const snip = snippetAfter(i, 'ts|tsx');
+        if (!snip) continue;
+        const snippet = snip.text;
         const src = readRepo(p);
         if (!src) continue;
         const ts = loadTs();
@@ -585,7 +601,7 @@ lines.forEach((l, i) => {
             tsMissing = true;
             continue;
         }
-        const after = parseTs(ts, snippet, `snippet.${open[2]}`);
+        const after = parseTs(ts, snippet, `snippet.${snip.lang}`);
         const before = parseTs(ts, src, p);
         const afterType = typeMembers(ts, after, name);
         const beforeType = typeMembers(ts, before, name);
@@ -628,6 +644,144 @@ lines.forEach((l, i) => {
         }
     }
 });
+
+// Repository guardrails on the code a spec prescribes: the repo's Biome plugins run over every snippet and the
+// import-reach budget over every new test file. Both are named by the repo's own `.claude/spec-lint.json`;
+// the tools resolve from the repo under review and the reach check executes the graph script it names.
+const SNIPPET_DEADLINE_MS = 60_000;
+const CONFIG_REL = '.claude/spec-lint.json';
+const SNIPPET_LANGS = 'ts|tsx|js|mjs|cjs';
+const REACH_SKIP_DIRS = new Set([...SKIP_DIRS, 'playwright-report', 'artifacts']);
+const snippets = [];
+lines.forEach((l, i) => {
+    if (inCode[i] || sectionOf(i) !== 'Tasks') return;
+    const snip = snippetAfter(i, SNIPPET_LANGS);
+    if (!snip) return;
+    const anchored = l.match(/`([^`\s]+)`\s*›\s*`/);
+    const path = (anchored ? anchored[1] : backticked(l).find((b) => PATHISH.test(b)))?.replace(/:\d+(-\d+)?$/, '');
+    if (path) snippets.push({ ...snip, path, isNew: /\(new\)/.test(l) });
+});
+
+let guard = null;
+const configFile = join(root, CONFIG_REL);
+if (!existsSync(configFile)) unverified.push(`unverified: no ${CONFIG_REL} — snippet guardrails and reach budgets were not checked`);
+else {
+    try {
+        guard = JSON.parse(readFileSync(configFile, 'utf8'));
+        if (guard === null || typeof guard !== 'object' || Array.isArray(guard)) throw new Error('not a JSON object');
+        for (const f of [guard.biomeConfig, guard.reach?.graph, guard.reach?.budget])
+            if (f !== undefined && !existsSync(join(root, f))) throw new Error(`names missing file ${f}`);
+    } catch (e) {
+        err(1, `${CONFIG_REL} ${e.message}`);
+        guard = null;
+    }
+}
+
+const biomePlugins = (cfg) => (Array.isArray(cfg.plugins) ? cfg.plugins : []).map((p) => (typeof p === 'string' ? p : p?.path)).filter(Boolean);
+const rootRel = (p) => p.split('\\').join('/');
+
+// One scratch tree per snippet, so a later snippet for the same file never hides an earlier one.
+const checkSnippets = (biome, cfgRel) => {
+    const cfgDir = posix.dirname(cfgRel);
+    const deadline = performance.now() + SNIPPET_DEADLINE_MS;
+    let plugins;
+    try {
+        plugins = biomePlugins(JSON.parse(readFileSync(join(root, cfgRel), 'utf8')));
+    } catch (e) {
+        err(1, `${CONFIG_REL} biomeConfig ${cfgRel} is not readable JSON: ${e.message}`);
+        return;
+    }
+    for (const sn of snippets) {
+        const dir = mkdtempSync(join(tmpdir(), 'spec-snippet-'));
+        try {
+            for (const rel of [cfgRel, ...plugins.map((p) => posix.join(cfgDir, rootRel(p)))]) {
+                mkdirSync(dirname(join(dir, rel)), { recursive: true });
+                copyFileSync(join(root, rel), join(dir, rel));
+            }
+            mkdirSync(dirname(join(dir, sn.path)), { recursive: true });
+            writeFileSync(join(dir, sn.path), `${sn.text}\n`);
+            const run = spawnSync(process.execPath, [biome, 'lint', '--max-diagnostics=none', '--reporter=json', '--config-path', dirname(join(dir, cfgRel)), '.'], {
+                cwd: dir,
+                encoding: 'utf8',
+                maxBuffer: 1 << 28,
+                timeout: Math.max(1, Math.ceil(deadline - performance.now())),
+                killSignal: 'SIGKILL',
+            });
+            const out = `${run.stdout ?? ''}`;
+            const fail = (why) => err(sn.step + 1, `snippet check could not run: ${why}`);
+            if (run.error || run.status === null) fail(run.error?.code === 'ETIMEDOUT' ? 'biome timed out' : `biome did not finish (${run.error?.message ?? run.signal})`);
+            else if (/errored:/.test(out + (run.stderr ?? ''))) fail('a Biome plugin errored');
+            else {
+                let report = null;
+                try {
+                    report = JSON.parse(out.slice(out.indexOf('{')));
+                } catch {}
+                if (!report || !Array.isArray(report.diagnostics) || run.status > 1) fail(`biome exited ${run.status}`);
+                else {
+                    for (const d of report.diagnostics) {
+                        if (d.category === 'plugin' && d.location?.path === sn.path)
+                            err(sn.step + 1, `snippet for \`${sn.path}\` breaks ${d.message}`);
+                    }
+                    if (report.diagnostics.some((d) => d.category === 'parse'))
+                        unverified.push(`unverified: snippet for \`${sn.path}\` is not checkable alone — the reviewer checks it`);
+                }
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }
+};
+
+if (guard?.biomeConfig && snippets.length) {
+    let biome = null;
+    try {
+        biome = join(dirname(repoRequire().resolve('@biomejs/biome/package.json')), 'bin', 'biome');
+    } catch {}
+    if (!biome) unverified.push('unverified: @biomejs/biome could not be resolved from the repo root — snippets were not checked against its plugins');
+    else checkSnippets(biome, rootRel(guard.biomeConfig));
+}
+
+// Reach: a new test file's snippet adds an edge to the import graph; the ceilings in the budget must still hold.
+const reachOf = (analyze, texts) => {
+    const { packages, hubs } = analyze(texts, { hubs: Number.POSITIVE_INFINITY });
+    const out = {};
+    for (const [pkg, { median }] of Object.entries(packages)) {
+        const top = hubs.find((h) => h.file.startsWith(`${pkg}/`));
+        out[pkg] = { median, max: top?.tests ?? 0, file: top?.file ?? '' };
+    }
+    return out;
+};
+const newTests = snippets.filter((s) => s.isNew && /\.test\.tsx?$/.test(s.path));
+if (guard?.reach && newTests.length) {
+    try {
+        const { graph, budget } = guard.reach;
+        const { analyze, PACKAGES } = await import(pathToFileURL(join(resolve(root), graph)).href);
+        const ceilings = JSON.parse(readFileSync(join(root, budget), 'utf8')).packages;
+        const base = {};
+        for (const pkg of PACKAGES) {
+            if (!existsSync(join(root, pkg))) continue;
+            for (const full of walkSources(join(root, pkg), [], REACH_SKIP_DIRS)) base[rootRel(relative(root, full))] = readFileSync(full, 'utf8');
+        }
+        const before = reachOf(analyze, base);
+        const over = new Set();
+        for (const sn of newTests) {
+            const after = reachOf(analyze, { ...base, [sn.path]: sn.text });
+            for (const [pkg, now] of Object.entries(after)) {
+                for (const stat of ['max', 'median']) {
+                    const cap = ceilings?.[pkg]?.[stat];
+                    if (cap === undefined || now[stat] <= cap) continue;
+                    if ((before[pkg]?.[stat] ?? 0) > cap) {
+                        if (!over.has(`${pkg}.${stat}`))
+                            unverified.push(`unverified: ${pkg} reach ${stat} is already over its ceiling (${cap}) before this spec — the reviewer checks it`);
+                        over.add(`${pkg}.${stat}`);
+                    } else err(sn.step + 1, `new test \`${sn.path}\` raises ${pkg} reach ${stat} to ${now[stat]} (ceiling ${cap}) via \`${now.file}\``);
+                }
+            }
+        }
+    } catch (e) {
+        err(newTests[0].step + 1, `reach check could not run: ${e.message}`);
+    }
+}
 
 // Code the executor pastes must not carry a ticket key (comments, strings, commit lines).
 lines.forEach((l, i) => {

@@ -125,6 +125,10 @@ could not classify (not an error): check it by hand against the code and list th
 when the change reaches it. The construction-site check parses with the `typescript` package resolved
 from ROOT; when ROOT has no installed dependencies it prints one `unverified:` line and skips, so
 install them in BASE first when the change adds a required field or parameter.
+The lint also runs ROOT's Biome plugins over every snippet and the reach budget over every new
+test file, as `.claude/spec-lint.json` names them; both resolve from ROOT's installed dependencies
+(same `unverified:` rule as `typescript`), and the reach check executes the graph script that file
+names, so run it only against a trusted checkout.
 
 ## Step 6 — Executability review (Codex, else a subagent)
 

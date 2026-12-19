@@ -18,6 +18,11 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
 3. **Code where the logic is not obvious.** Give exact signatures, types, SQL, error messages and
    literal strings. Logic longer than ~5 lines or with a subtle branch goes in as a fenced code block
    the executor copies. Trivial edits (rename, add an import, one-line condition) are described.
+   **Snippets pass the repository's guardrails.** Code the spec prescribes must pass what the repo
+   enforces on its own code: the Biome (Grit) plugin rules, the import-reach ceilings a new test file
+   can raise, line caps and the docs cap, and guarded identifiers a rule forbids. **[lint]** when ROOT
+   has `.claude/spec-lint.json`, every fenced snippet is run through ROOT's Biome plugins and every
+   new test file's snippet is measured against the reach budget it names; a hit is an `ERROR`.
 4. **Every step is checkable.** **[lint]** each task step contains at least one backticked
    anchor or command. Commands are given as `Run: \`<command>\` → expect PASS` or `→ expect FAIL
    with \`<text>\``. Commands are run from the repo root (worktree root); give single-file test

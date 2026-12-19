@@ -44,7 +44,12 @@
     ],
     "core/test/plan-issue-scripts.test.ts": [
         "core/test/fixtures/plan-issue/",
-        "plugins/dev-toolkit/skills/plan-issue/"
+        "plugins/dev-toolkit/skills/plan-issue/",
+        "scripts/gate-report.mjs",
+        "scripts/import-edges.mjs",
+        "scripts/import-graph.mjs",
+        "scripts/spawn-inputs.mjs",
+        "scripts/test-changed.mjs"
     ],
     "core/test/plugin-dist.test.ts": [
         "plugins/",
