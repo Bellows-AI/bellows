@@ -464,8 +464,12 @@ describe('the kind recovery stub barrier', () => {
 
     it('test-k8s: the stub image bakes the model relay and the OpenCode call client', () => {
         const script = readLaneScript('scripts/test-k8s.sh');
-        expect(script).toContain('cp docker/executor-common/model-relay.cjs docker/executor-common/forward-rules.cjs scripts/lane-opencode-call.cjs "$work/"');
-        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain('model-relay.cjs forward-rules.cjs lane-opencode-call.cjs');
+        expect(script).toContain(
+            'cp docker/executor-common/model-relay.cjs docker/executor-common/forward-rules.cjs scripts/lane-opencode-call.cjs "$work/"'
+        );
+        expect(dockerfile(script, '"$work/stub.Dockerfile"')).toContain(
+            'model-relay.cjs forward-rules.cjs lane-opencode-call.cjs'
+        );
         expect(read('scripts/k8s-stub.sh')).toMatch(
             /\*factory-stub-opencode-gateway\*\)[\s\S]*model-relay\.cjs[\s\S]*lane-opencode-call\.cjs/
         );
