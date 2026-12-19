@@ -34,4 +34,13 @@ describe('the docker executor on a dedicated VM', () => {
         expect(agents).toContain('docker is for development and a dedicated single-tenant VM');
         expect(agents).not.toContain('docker is development only');
     });
+
+    it('the site page carries the VM command and the lost-VM limit', () => {
+        const page = read('site/self-host/docker-vm.mdx');
+        expect(page).toContain('GATE_LISTEN_HOST=0.0.0.0');
+        expect(page).toContain('RUNNER_NETWORK=bellows-runners');
+        expect(page).toContain("loses that attempt's unpushed work");
+        const pages = JSON.stringify(JSON.parse(read('site/docs.json')));
+        expect(pages).toContain('"self-host/docker-compose","self-host/docker-vm"');
+    });
 });
