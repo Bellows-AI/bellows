@@ -4,7 +4,7 @@ import type { GitHubConfig } from '../src/config.js';
 import { createGitHubAppClient } from '../src/github/app-client.js';
 import type { InstallationTokenProvider } from '../src/github/app-token.js';
 import { GitHubReadError } from '../src/github/pr-read.js';
-import { ReplayReadError, replayStartReaders } from '../src/routes/replay-start-readers.js';
+import { ReplayReadError, replayStartReaders } from '../src/routes/jobs/replay-start-readers.js';
 import { fakeArtifacts, JOB, manifest, ref, stream, type FakeStream } from './helpers-artifacts.js';
 
 /**

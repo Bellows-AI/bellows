@@ -1,27 +1,27 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { Tokens } from '@factory-ai/core/usage';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { callerOf, orgOf } from '../auth/plugin.js';
-import { MAX_PAGE_BYTES, readPage } from '../db/artifact-read.js';
-import type { ArtifactStore } from '../db/artifact-store.js';
-import type { Job } from '../db/jobs/job-store-job-types.js';
-import type { ReplayMeta } from '../db/jobs/job-store-replay-reads.js';
-import { TelemetryError } from '../db/telemetry-errors.js';
-import { guard } from '../error-handler.js';
-import { UUID } from '../identifiers.js';
-import type { OrgRegistry } from '../orgs.js';
-import { buildRunActivity } from '../telemetry/run-activity.js';
-import type { JobStore } from '../db/jobs/job-store-types.js';
+import { callerOf, orgOf } from '../../auth/plugin.js';
+import { MAX_PAGE_BYTES, readPage } from '../../db/artifact-read.js';
+import type { ArtifactStore } from '../../db/artifact-store.js';
+import type { Job } from '../../db/jobs/job-store-job-types.js';
+import type { ReplayMeta } from '../../db/jobs/job-store-replay-reads.js';
+import { TelemetryError } from '../../db/telemetry-errors.js';
+import { guard } from '../../error-handler.js';
+import { UUID } from '../../identifiers.js';
+import type { OrgRegistry } from '../../orgs.js';
+import { buildRunActivity } from '../../telemetry/run-activity.js';
+import type { JobStore } from '../../db/jobs/job-store-types.js';
 import {
     validateCommandField,
     validateExecutorField,
     validateExecutorScopeField,
     validateModelField,
     validateSkillsField,
-} from './jobs/job-field-validation.js';
+} from './job-field-validation.js';
 import { ReplayReadError, replayStartReaders } from './replay-start-readers.js';
-import { bad, body } from './helpers.js';
-import { storeFor, telemetryFor } from './jobs/job-context.js';
+import { bad, body } from '../helpers.js';
+import { storeFor, telemetryFor } from './job-context.js';
 import {
     BODY_LIMIT,
     HTTP_CREATED,
@@ -31,8 +31,8 @@ import {
     HTTP_UNAVAILABLE,
     noBoard,
     notFoundJob,
-} from './jobs/job-limits.js';
-import { resolveJobRoute } from './route-guards.js';
+} from './job-limits.js';
+import { resolveJobRoute } from '../route-guards.js';
 
 /**
  * `GET /api/replays`, `GET /api/replays/:id` and `POST /api/replays` (docs/api.md). A replay is a root job row of the

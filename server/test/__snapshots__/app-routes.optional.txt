@@ -28,6 +28,18 @@
 │       /:owner/:name/branches (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/replays (POST, GET)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/replays (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/reclaims/claim (POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

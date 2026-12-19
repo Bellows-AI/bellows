@@ -1,6 +1,6 @@
-import { CHECKPOINT_STREAM, type ArtifactStore } from '../db/artifact-store.js';
-import { MAX_PAGE_BYTES, readPage } from '../db/artifact-read.js';
-import type { ReplayStartReaders } from '../db/jobs/job-store-replays.js';
+import { CHECKPOINT_STREAM, type ArtifactStore } from '../../db/artifact-store.js';
+import { MAX_PAGE_BYTES, readPage } from '../../db/artifact-read.js';
+import type { ReplayStartReaders } from '../../db/jobs/job-store-replays.js';
 
 /**
  * The real readers behind a replay's start commit when the source recorded none (docs/jobs.md): the base sha in the

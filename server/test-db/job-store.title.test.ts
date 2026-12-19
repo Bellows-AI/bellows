@@ -239,10 +239,10 @@ describe.skipIf(!enabled)('replay reads — database', () => {
 
     it('answers the replay metadata of a replay root', async () => {
         const source = await queue();
-        const replay = await queue();
-        await markReplay(replay, source, { createdAt: '2026-01-01T00:00:00Z' });
-        expect(await store.getReplayMeta(replay)).toEqual({
-            id: replay,
+        const replayRoot = await queue();
+        await markReplay(replayRoot, source, { createdAt: '2026-01-01T00:00:00Z' });
+        expect(await store.getReplayMeta(replayRoot)).toEqual({
+            id: replayRoot,
             sourceId: source,
             status: 'queued',
             executor: null,
@@ -304,9 +304,9 @@ describe.skipIf(!enabled)('replay reads — database', () => {
 
     it('serves get and thread for a replay id', async () => {
         const source = await queue();
-        const replay = await queue();
-        await markReplay(replay, source, { createdAt: '2026-01-01T00:00:00Z' });
-        expect(await store.get(replay)).toMatchObject({ id: replay, status: 'queued' });
-        expect((await store.thread(replay))?.map((j) => j.id)).toEqual([replay]);
+        const replayRoot = await queue();
+        await markReplay(replayRoot, source, { createdAt: '2026-01-01T00:00:00Z' });
+        expect(await store.get(replayRoot)).toMatchObject({ id: replayRoot, status: 'queued' });
+        expect((await store.thread(replayRoot))?.map((j) => j.id)).toEqual([replayRoot]);
     });
 });
