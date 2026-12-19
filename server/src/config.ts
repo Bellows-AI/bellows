@@ -8,7 +8,7 @@ import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
-import { ORCHESTRATION_DEFAULTS, type OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
+import type { OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
 
 export interface Repo {
     readonly owner: string;
@@ -339,12 +339,17 @@ function optionalInt(raw: string | undefined, label: string): number | undefined
     return raw === undefined || raw === '' ? undefined : int(raw, 0, label);
 }
 
+// config.ts never value-imports db/ (server/test/import-boundaries.test.ts); config.orchestration.test.ts pins these to
+// ORCHESTRATION_DEFAULTS.
+const DEFAULT_ORCHESTRATION_MAX_DEPTH = 1;
+const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
+
 function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
     return {
-        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_DEFAULTS.maxDepth, 'ORCHESTRATION_MAX_DEPTH'),
+        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH'),
         maxChildren: int(
             env.ORCHESTRATION_MAX_CHILDREN,
-            ORCHESTRATION_DEFAULTS.maxChildren,
+            DEFAULT_ORCHESTRATION_MAX_CHILDREN,
             'ORCHESTRATION_MAX_CHILDREN'
         ),
     };
