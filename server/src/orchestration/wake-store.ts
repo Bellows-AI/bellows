@@ -74,9 +74,13 @@ async function deliverParent(
         `;
         return 'waiting';
     }
-    if (created === 'forbidden') throw new Error('the wake follow-up was refused as forbidden: left pending');
-    await settle(wakes, 'dropped', { reason: created });
-    return 'dropped';
+    // Only a confirmed closed thread drops its wakes. The parent was locked and read above, so `missing` is a broken
+    // read and `forbidden` an unproven refusal: both roll back and leave the wakes pending for the next pass.
+    if (created === 'task_done' || created === 'task_archived') {
+        await settle(wakes, 'dropped', { reason: created });
+        return 'dropped';
+    }
+    throw new Error(`the wake follow-up answered ${created}, which is not a confirmed close: left pending`);
 }
 
 export function createOrchestrationWakeStore({

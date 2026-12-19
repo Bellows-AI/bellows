@@ -8,7 +8,7 @@ import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
 import { runControlMethods } from '../src/db/jobs/job-store-run-control.js';
-import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
+import { followUpInTx, threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 import { startOrchestrationWakes } from '../src/orchestration/wake-loop.js';
@@ -23,6 +23,12 @@ import { testOrg, testUser } from './fixtures-accounts.js';
 import { insertAgent, insertInvocation } from './fixtures-agent-replies.js';
 import { jobSlices } from './job-slices.js';
 import { useTestDb } from './harness.js';
+
+// The real follow-up, except where a test makes it answer `missing` once (an empty read of a thread that exists).
+vi.mock('../src/db/jobs/job-store-thread-actions.js', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../src/db/jobs/job-store-thread-actions.js')>();
+    return { ...actual, followUpInTx: vi.fn(actual.followUpInTx) };
+});
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
     jobSlices(deps, claimMethods, readMethods, runControlMethods, threadActionMethods, titleMethods, workerMethods);
@@ -506,6 +512,19 @@ describe.skipIf(!enabled)('orchestration wakes — database', () => {
         await wakes.deliver(25);
         expect((await wakeRows(p))[0]!.state).toBe('delivered');
         expect(await followUpsOf(p)).toHaveLength(2);
+    });
+
+    it('leaves a wake pending when the follow-up answers missing, and delivers it on a healthy read', async () => {
+        const { p, c } = await parentAndChild();
+        await settle(c, 'succeeded');
+        vi.mocked(followUpInTx).mockResolvedValueOnce('missing');
+
+        await expect(wakes.deliver(25)).rejects.toThrow(/left pending/);
+        expect(await wakeRows(p)).toMatchObject([{ state: 'pending', reason: null, follow_up_job_id: null }]);
+        expect(await followUpsOf(p)).toHaveLength(0);
+
+        expect(await wakes.deliver(25)).toEqual({ delivered: 1, waiting: 0, dropped: 0 });
+        expect((await wakeRows(p))[0]!.state).toBe('delivered');
     });
 
     it('drops the wake of a parent marked done', async () => {
