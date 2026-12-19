@@ -5,8 +5,8 @@
 //
 // Prints one `ERROR line N: …` / `WARN line N: …` per finding, then a summary line.
 // Exit: 0 clean (warnings allowed), 1 errors found, 2 usage.
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 const MARKER = '<!-- plan-issue spec v1 -->';
 const SECTIONS = [
@@ -61,6 +61,7 @@ const lines = text.split('\n');
 const findings = [];
 const err = (n, m) => findings.push(`ERROR line ${n}: ${m}`);
 const warn = (n, m) => findings.push(`WARN line ${n}: ${m}`);
+const unverified = [];
 
 // Mark fenced lines so headings, vague words and placeholders inside code are ignored.
 const inCode = [];
@@ -254,8 +255,20 @@ const readRepo = (p) => {
     }
     return fileCache.get(p);
 };
+const PREREQ = /^- Prerequisite slices:/;
+const countOf = (src, sub) => (sub ? src.split(sub).length - 1 : 0);
 lines.forEach((l, i) => {
-    if (inCode[i] || /\(new\)/.test(l)) return;
+    if (inCode[i]) return;
+    if (PREREQ.test(l)) {
+        for (const b of backticked(l)) {
+            if (!PATHISH.test(b) || /[*<>]/.test(b)) continue;
+            const p = b.replace(/:\d+(-\d+)?$/, '');
+            if (readRepo(p) === null)
+                err(i + 1, `prerequisite not in the base branch: \`${p}\` is missing — wait for it to merge or base the spec on its branch`);
+        }
+        return;
+    }
+    if (/\(new\)/.test(l)) return;
     for (const b of backticked(l)) {
         if (!PATHISH.test(b) || /[*<>]/.test(b)) continue;
         const p = b.replace(/:\d+(-\d+)?$/, '');
@@ -267,7 +280,215 @@ lines.forEach((l, i) => {
         if (!src) continue;
         const sym = m[2];
         const bare = sym.replace(/^['"]|['"]$/g, '').replace(/\(\)$/, '');
+        if (sectionOf(i) === 'Tasks' && /replace/i.test(l)) {
+            const k = countOf(src, sym);
+            if (k > 1) {
+                err(i + 1, `old text \`${sym}\` occurs ${k} times in \`${p}\`; quote a longer, unique span`);
+                continue;
+            }
+        }
         if (!src.includes(sym) && !src.includes(bare)) err(i + 1, `symbol \`${sym}\` not found in \`${p}\``);
+    }
+});
+
+// Impact names its base branch and its prerequisite slices.
+{
+    const impact = body('Impact').filter((x) => !x.code);
+    if (!impact.some((x) => /^- Base branch:/.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Base branch:" line');
+    if (!impact.some((x) => PREREQ.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Prerequisite slices:" line');
+}
+
+// Task blocks: line ranges, named tests, owned paths.
+const taskBlocks = [];
+for (const { l, i, code } of body('Tasks')) {
+    if (!code && /^### Task /.test(l)) taskBlocks.push({ from: i, to: i, owns: new Set() });
+    const blk = taskBlocks.at(-1);
+    if (!blk) continue;
+    blk.to = i;
+    if (!code && /^Owns:/.test(l)) for (const b of backticked(l)) if (PATHISH.test(b)) blk.owns.add(b.replace(/:\d+(-\d+)?$/, ''));
+}
+const owned = new Set(taskBlocks.flatMap((b) => [...b.owns]));
+const blockOf = (i) => taskBlocks.find((b) => b.from <= i && i <= b.to);
+
+// `-t` filters: every test a Run line's filter selects is one the task names.
+const TEST_CALL = /\b(describe|it|test)(?:\.\w+)*\(\s*(['"`])((?:(?!\2).)*)\2/g;
+const DYNAMIC = /\b(?:it|test)\.(?:each|for)\b|\b(?:it|test)(?:\.\w+)*\(\s*`/;
+const listTests = (src) => {
+    const tests = [];
+    const dynamic = [];
+    const stack = [];
+    let depth = 0;
+    for (const line of src.split('\n')) {
+        while (stack.length && stack.at(-1).depth >= depth) stack.pop();
+        if (DYNAMIC.test(line)) dynamic.push(stack.map((d) => d.title).join(' '));
+        for (const m of line.matchAll(TEST_CALL)) {
+            if (m[2] === '`') continue;
+            if (m[1] === 'describe') stack.push({ title: m[3], depth });
+            else tests.push({ title: m[3], fullName: [...stack.map((d) => d.title), m[3]].join(' ') });
+        }
+        depth += (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length;
+    }
+    return { tests, dynamic };
+};
+lines.forEach((l, i) => {
+    if (inCode[i] || sectionOf(i) !== 'Tasks' || !/\bRun: /.test(l)) return;
+    const cmd = backticked(l)[0] ?? '';
+    const m = cmd.match(/\bvitest run\s+(.*?)\s-t\s+(?:'([^']*)'|"([^"]*)")/);
+    if (!m) return;
+    const f = m[2] ?? m[3];
+    const files = m[1].split(/\s+/).filter((a) => /\.[cm]?[jt]sx?$/.test(a));
+    const blk = blockOf(i);
+    let re;
+    try {
+        re = new RegExp(f);
+    } catch {
+        err(i + 1, `-t filter '${f}' is not a valid regular expression`);
+        return;
+    }
+    const named = new Set();
+    const blockLines = [];
+    for (let k = blk?.from ?? i; k <= (blk?.to ?? i); k++) {
+        if (inCode[k]) continue;
+        blockLines.push(lines[k]);
+        for (const b of backticked(lines[k])) {
+            const q = b.match(/^(['"])(.*)\1$/);
+            if (q) named.add(q[2]);
+        }
+    }
+    for (const file of files) {
+        const src = readRepo(file);
+        if (src === null) {
+            if (!blockLines.some((x) => x.includes(file) && /\(new\)/.test(x))) err(i + 1, `cannot read \`${file}\` to check -t '${f}'`);
+            continue;
+        }
+        const { tests, dynamic } = listTests(src);
+        for (const t of tests) {
+            if (re.test(t.fullName) && !named.has(t.title) && !named.has(t.fullName))
+                err(i + 1, `-t '${f}' also selects '${t.fullName}' in \`${file}\`; narrow the filter`);
+        }
+        if (dynamic.some((prefix) => re.test(prefix))) warn(i + 1, `cannot list dynamic test titles in \`${file}\``);
+    }
+});
+
+// Ripple: a snippet that adds a required field or parameter lists every site that must change.
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-types', 'coverage', '.git']);
+const walkSources = (dir, out = []) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) {
+            if (!SKIP_DIRS.has(e.name)) walkSources(join(dir, e.name), out);
+        } else if (/\.tsx?$/.test(e.name)) out.push(join(dir, e.name));
+    }
+    return out;
+};
+const braceBody = (src, from) => {
+    let depth = 0;
+    for (let k = from; k < src.length; k++) {
+        if (src[k] === '{') depth++;
+        else if (src[k] === '}' && --depth === 0) return src.slice(from + 1, k);
+    }
+    return null;
+};
+const interfaceFields = (src, name) => {
+    const m = src.match(new RegExp(`(?:interface\\s+${name}\\b[^{]*|type\\s+${name}\\s*=\\s*)\\{`));
+    if (!m) return null;
+    const inner = braceBody(src, m.index + m[0].length - 1);
+    if (inner === null) return null;
+    const fields = new Map();
+    let depth = 0;
+    for (const line of inner.split('\n')) {
+        const f = depth === 0 && line.match(/^\s*(?:readonly\s+)?(\w+)(\?)?\s*:/);
+        if (f) fields.set(f[1], !f[2]);
+        depth += (line.match(/[{([]/g) ?? []).length - (line.match(/[})\]]/g) ?? []).length;
+    }
+    return fields;
+};
+const requiredParams = (src, name) => {
+    const m = src.match(new RegExp(`function\\s+${name}\\s*(?:<[^(]*>)?\\(`));
+    if (!m) return null;
+    let depth = 1;
+    let cur = '';
+    const parts = [];
+    for (let k = m.index + m[0].length; k < src.length && depth > 0; k++) {
+        const c = src[k];
+        if ('([{<'.includes(c)) depth++;
+        else if (')]}>'.includes(c) && !(c === '>' && src[k - 1] === '=')) depth--;
+        if (depth === 0) break;
+        if (c === ',' && depth === 1) {
+            parts.push(cur);
+            cur = '';
+        } else cur += c;
+    }
+    parts.push(cur);
+    return parts.filter((x) => x.trim() && !/^[^:=]*\?\s*:|=/.test(x.trim().replace(/\n/g, ' '))).length;
+};
+const siteRes = (name) => [
+    new RegExp(`:\\s*${name}(?:\\[\\])?\\s*=\\s*[{[]`),
+    new RegExp(`\\bsatisfies\\s+${name}\\b`),
+    new RegExp(`\\bas\\s+${name}\\b`),
+    new RegExp(`<${name}>\\s*\\{`),
+    new RegExp(`\\)\\s*:\\s*(?:Promise<${name}>|${name}(?:\\[\\])?)\\s*(?:\\{|=>)`),
+];
+const classify = (src, name, isFn) => {
+    const word = new RegExp(`\\b${name}\\b`);
+    const sites = siteRes(name);
+    let site = false;
+    let other = false;
+    let inImport = false;
+    for (const line of src.split('\n')) {
+        const importLike = inImport || /^\s*import\b/.test(line) || /^\s*export\b.*\bfrom\b/.test(line);
+        if (/^\s*import\b/.test(line) && !/\bfrom\b/.test(line)) inImport = true;
+        else if (inImport && /\bfrom\b/.test(line)) inImport = false;
+        if (!word.test(line)) continue;
+        if (importLike) continue;
+        if (isFn ? new RegExp(`(?<!function\\s)\\b${name}\\(`).test(line) : sites.some((re) => re.test(line))) site = true;
+        else if (!isFn && new RegExp(`:\\s*${name}(?:\\[\\])?\\s*[,);]|:\\s*${name}$`).test(line)) continue;
+        else other = true;
+    }
+    return site ? 'site' : other ? 'other' : 'none';
+};
+lines.forEach((l, i) => {
+    if (inCode[i] || sectionOf(i) !== 'Tasks') return;
+    for (const m of l.matchAll(/`([^`\s]+)`\s*›\s*`(\w+)`/g)) {
+        const p = m[1].replace(/:\d+(-\d+)?$/, '');
+        const name = m[2];
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() === '') j++;
+        const open = lines[j]?.trim().match(/^(`{3,}|~{3,})(ts|tsx)\s*$/);
+        if (!open) continue;
+        const block = [];
+        for (let k = j + 1; k < lines.length && !lines[k].trim().startsWith(open[1]); k++) block.push(lines[k].trim() === '' ? '' : lines[k].replace(/^\s{0,6}/, ''));
+        const snippet = block.join('\n');
+        const src = readRepo(p);
+        if (!src) continue;
+        let change = null;
+        const after = interfaceFields(snippet, name);
+        const before = interfaceFields(src, name);
+        if (after && before) {
+            const added = [...after].find(([f, req]) => req && !before.has(f));
+            if (added) change = { fn: false, what: `required \`${added[0]}\` added` };
+        } else {
+            const a = requiredParams(snippet, name);
+            const b = requiredParams(src, name);
+            if (a !== null && b !== null && a > b) change = { fn: true, what: 'required parameter added' };
+        }
+        if (!change) continue;
+        const own = new Set([...owned, p]);
+        for (const full of walkSources(root)) {
+            const rel = relative(root, full).split('\\').join('/');
+            if (own.has(rel) || rel === p) continue;
+            let text;
+            try {
+                text = readFileSync(full, 'utf8');
+            } catch {
+                unverified.push(`unverified: \`${rel}\` could not be read — the reviewer checks it`);
+                continue;
+            }
+            if (!new RegExp(`\\b${name}\\b`).test(text)) continue;
+            const kind = classify(text, name, change.fn);
+            if (kind === 'site') err(i + 1, `\`${rel}\` constructs \`${name}\` (${change.what}) but no task owns it`);
+            else if (kind === 'other')
+                unverified.push(`unverified: \`${rel}\` mentions \`${name}\` in a form the lint cannot classify — the reviewer checks it`);
+        }
     }
 });
 
@@ -289,7 +510,7 @@ lines.forEach((l, i) => {
     }
 });
 
-for (const f of findings) console.log(f);
+for (const f of [...findings, ...unverified]) console.log(f);
 const errors = findings.filter((f) => f.startsWith('ERROR')).length;
-console.log(`lint-spec: ${errors} error(s), ${findings.length - errors} warning(s)`);
+console.log(`lint-spec: ${errors} error(s), ${findings.length - errors} warning(s), ${unverified.length} unverified`);
 process.exit(errors ? 1 : 0);

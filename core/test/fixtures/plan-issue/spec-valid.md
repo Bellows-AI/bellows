@@ -20,6 +20,7 @@ The export button does nothing when the list is empty: a click is silent and no 
 - Migrations: none
 - Other executor / counterpart: none — single-package change
 - Base branch: `main`
+- Prerequisite slices: none — single change
 
 ## Context
 

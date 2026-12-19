@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -30,7 +30,7 @@ const scratch = () => {
 };
 
 /** A disposable repo root holding every anchor the valid fixture names: `src/export.ts`, `test/export.test.ts`. */
-const repoRoot = () => {
+const repoRoot = (extra: Record<string, string> = {}) => {
     const dir = scratch();
     mkdirSync(join(dir, 'src'), { recursive: true });
     mkdirSync(join(dir, 'test'), { recursive: true });
@@ -42,6 +42,10 @@ const repoRoot = () => {
         join(dir, 'test', 'export.test.ts'),
         "import { exportList } from '../src/export.js';\nit('exports an empty list', () => {});\n"
     );
+    for (const [path, content] of Object.entries(extra)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), content);
+    }
     return dir;
 };
 
@@ -61,6 +65,23 @@ const mutated = (from: string, to: string): string => {
 const swap = (text: string, a: string, b: string): string =>
     text.replace(a, '@@SWAP@@').replace(b, a).replace('@@SWAP@@', b);
 
+const PREREQ_LINE = '- Prerequisite slices: none — single change\n';
+const REPLACE_FROM = '- [ ] 1.3 In `src/export.ts` › `exportList`';
+const REPLACE_STEP =
+    '- [ ] 1.5 In `src/export.ts`, replace `src/export.ts` › `if (items.length === 0) return;` with nothing.';
+const EXPORT_TEST = "import { exportList } from '../src/export.js';\nit('exports an empty list', () => {});\n";
+const CONFIG_FILES = { 'src/config.ts': 'export interface Config {\n    name: string;\n}\n' };
+const CONFIG_STEP =
+    '- [ ] 1.5 In `src/config.ts` › `Config`: add the required port.\n      ```ts\n      export interface Config {\n          name: string;\n          port: number;\n      }\n      ```\n';
+/** The valid fixture plus a step that adds a required field to `Config`; `owns` lists extra Owns paths. */
+const configSpec = (owns: string[] = []) =>
+    writeSpec(
+        VALID.replace('Commit: `fix(export)', `${CONFIG_STEP}\nCommit: \`fix(export)`).replace(
+            'Owns: `src/export.ts`',
+            `Owns: ${['src/export.ts', 'src/config.ts', ...owns].map((p) => `\`${p}\``).join(', ')}`
+        )
+    );
+
 const lint = (spec: string, root: string) => spawnSync(process.execPath, [LINT, spec, root], { encoding: 'utf8' });
 
 describe('lint-spec.mjs', () => {
@@ -70,7 +91,7 @@ describe('lint-spec.mjs', () => {
         expect(out.stdout).not.toContain('ERROR');
     });
 
-    const cases: Array<{ name: string; spec: () => string; error: string }> = [
+    const cases: Array<{ name: string; spec: () => string; error: string; root?: () => string }> = [
         {
             name: 'a broken marker line',
             spec: () => mutated(MARKER, '<!-- spec -->'),
@@ -274,6 +295,52 @@ describe('lint-spec.mjs', () => {
             error: 'symbol `notThere` not found in `src/export.ts`',
         },
         {
+            name: 'a replace anchor that occurs twice',
+            root: () =>
+                repoRoot({
+                    'src/export.ts':
+                        'export function exportList(items: string[]): void {\n    if (items.length === 0) return;\n    if (items.length === 0) return;\n}\n',
+                }),
+            spec: () => mutated(REPLACE_FROM, `${REPLACE_FROM}\n${REPLACE_STEP}`),
+            error: 'occurs 2 times in `src/export.ts`',
+        },
+        {
+            name: 'a -t filter that selects an extra test',
+            root: () =>
+                repoRoot({
+                    'test/export.test.ts': `${EXPORT_TEST}it('exports an empty list twice', () => {});\n`,
+                }),
+            spec: () => writeSpec(VALID),
+            error: "-t 'exports an empty list' also selects 'exports an empty list twice'",
+        },
+        {
+            name: 'a required field with an unlisted construction site',
+            root: () => repoRoot({ ...CONFIG_FILES, 'src/use.ts': "const c: Config = { name: 'a' };\n" }),
+            spec: () => configSpec(),
+            error: '`src/use.ts` constructs `Config`',
+        },
+        {
+            name: 'a required field with an unlisted factory function',
+            root: () =>
+                repoRoot({
+                    ...CONFIG_FILES,
+                    'test/helpers.ts':
+                        "import type { Config } from '../src/config.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
+                }),
+            spec: () => configSpec(),
+            error: '`test/helpers.ts` constructs `Config`',
+        },
+        {
+            name: 'a missing Prerequisite slices line',
+            spec: () => mutated(PREREQ_LINE, ''),
+            error: 'Impact needs a "- Prerequisite slices:" line',
+        },
+        {
+            name: 'a prerequisite file missing from the base',
+            spec: () => mutated(PREREQ_LINE, '- Prerequisite slices: S1 — creates `src/later.ts`\n'),
+            error: 'prerequisite not in the base branch: `src/later.ts` is missing',
+        },
+        {
             name: 'a ticket key in a commit line',
             spec: () =>
                 mutated(
@@ -283,11 +350,56 @@ describe('lint-spec.mjs', () => {
             error: 'ticket key ABC-12 in code or a commit line — keys stay out of the repo',
         },
     ];
-    it.each(cases)('reports $name', ({ spec, error }) => {
-        const out = lint(spec(), repoRoot());
+    it.each(cases)('reports $name', ({ spec, error, root }) => {
+        const out = lint(spec(), root ? root() : repoRoot());
         expect(out.status, out.stdout).toBe(1);
         expect(out.stdout).toContain('ERROR line');
         expect(out.stdout).toContain(error);
+    });
+
+    it('passes a -t filter under nested describes that selects only the named test', () => {
+        // Guard against a false positive: this passes before the -t check exists too.
+        const root = repoRoot({
+            'test/export.test.ts':
+                "describe('export', () => {\n    describe('lists', () => {\n        it('exports an empty list', () => {});\n        it('exports two items', () => {});\n    });\n});\n",
+        });
+        const out = lint(writeSpec(VALID), root);
+        expect(out.status, out.stdout).toBe(0);
+        expect(out.stdout).not.toContain('ERROR');
+    });
+
+    it('prints unverified for a form the lint cannot classify, without failing', () => {
+        const root = repoRoot({
+            ...CONFIG_FILES,
+            'src/partial.ts': 'export const p: Partial<Config> = {};\n',
+        });
+        const out = lint(configSpec(), root);
+        expect(out.status, out.stdout).toBe(0);
+        expect(out.stdout).toContain('unverified: `src/partial.ts`');
+        expect(out.stdout).toContain('1 unverified');
+    });
+
+    it('passes once each executability finding is fixed', () => {
+        const root = repoRoot({
+            'src/export.ts':
+                'export function exportList(items: string[]): void {\n    if (items.length === 0) return; // first\n    if (items.length === 0) return; // second\n}\n',
+            'test/export.test.ts': `${EXPORT_TEST}it('exports an empty list twice', () => {});\n`,
+            ...CONFIG_FILES,
+            'src/use.ts': "const c: Config = { name: 'a' };\n",
+            'test/helpers.ts':
+                "import type { Config } from '../src/config.js';\nexport function testConfig(): Config {\n    return { name: 'a' };\n}\n",
+            'src/prior.ts': 'export const prior = 1;\n',
+        });
+        const text = readFileSync(configSpec(['src/use.ts', 'test/helpers.ts']), 'utf8')
+            .replace("-t 'exports an empty list'", () => "-t '^exports an empty list$'")
+            .replace(PREREQ_LINE, '- Prerequisite slices: S1 — creates `src/prior.ts`\n')
+            .replace(
+                'Commit: `fix(export)',
+                '- [ ] 1.6 In `src/export.ts`, replace `src/export.ts` › `if (items.length === 0) return; // first` with nothing.\n\nCommit: `fix(export)'
+            );
+        const out = lint(writeSpec(text), root);
+        expect(out.status, out.stdout).toBe(0);
+        expect(out.stdout).not.toContain('ERROR');
     });
 
     it('warns on an email, a UUID and a hostname and still exits 0', () => {

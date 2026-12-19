@@ -57,7 +57,8 @@ anchors and the lint run against that branch, not the current checkout. Find it:
 project branch when the request builds on code that only exists there (check open/merged PRs of
 related issues with `gh pr list --search`), otherwise the default branch. Fetch it and make a
 detached read-only checkout BASE=`<scratchpad>/base-<slug>` (`git worktree add --detach BASE
-origin/<branch>`); a non-default base is a Step 3 question. Remove it after Step 7
+origin/<branch>`); a non-default base is a Step 3 question. List the prerequisite slices the change
+needs and the files each creates in Impact; a file only a prerequisite creates and the base lacks fails the lint. Remove it after Step 7
 (`git worktree remove BASE`). From here on ROOT means BASE.
 
 Cover, and note each finding with its anchor:
@@ -119,7 +120,9 @@ every writing rule there. In particular:
 Run `node SKILL_DIR/lint-spec.mjs <SPEC> <ROOT>`. Exit 1 → fix every `ERROR` in the spec (never by
 deleting a requirement or weakening a step to dodge the rule) and run again; repeat until exit 0.
 Every `WARN` is resolved (anonymize) or kept with a one-line reason you give the user in Step 8.
-Exit 2 → you passed wrong arguments; fix the call.
+Exit 2 → you passed wrong arguments; fix the call. Every `unverified:` line is a form the lint
+could not classify (not an error): check it by hand against the code and list the file in `Owns:`
+when the change reaches it.
 
 ## Step 6 — Executability review (Codex, else a subagent)
 
