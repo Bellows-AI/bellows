@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import { isRefusal, type GatewayRequest, type GatewayRouteDeps } from '../src/gateway/gateway-route.js';
 import { bellowsRoute } from '../src/gateway/routes/bellows.js';
 import { GATEWAY_TEST_ATTEMPT, GATEWAY_TEST_CONFIG } from './helpers-gateway.js';
@@ -27,7 +28,11 @@ describe('the bellows gateway route', () => {
     });
 
     it('refuses other paths, repository-bound attempts and a missing board URL', async () => {
-        const refusalOf = async (request: GatewayRequest, attempt = FREE, boardUrl: string | null = BOARD) => {
+        const refusalOf = async (
+            request: GatewayRequest,
+            attempt: GatewayAttempt = FREE,
+            boardUrl: string | null = BOARD
+        ) => {
             const answer = await bellowsRoute.resolve(request, attempt, depsOf(boardUrl));
             if (!isRefusal(answer)) throw new Error('expected a refusal');
             return [answer.status, answer.code];

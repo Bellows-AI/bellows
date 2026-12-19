@@ -18,10 +18,8 @@ import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
 import type { AgentTokenIdentity } from './agent-token-store.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
-import { TASK_SCOPES, type TaskCallerOf } from './task-caller.js';
+import { enforceTaskBearer, type TaskCallerOf } from './task-caller.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
-import { GATEWAY_TOKEN_PREFIX } from '../db/gateway-token.js';
-import { leasePending } from '../routes/helpers.js';
 
 /**
  * Who is making a request.
@@ -284,7 +282,6 @@ export interface AuthPluginDeps {
      * in github mode, and required there when MCP is enabled.
      */
     oauth?: Pick<OAuthStore, 'findAccessToken'> | undefined;
-    /** Resolves a repository-free task's `gwt_` on the MCP endpoint only (task-caller.ts). Absent: none resolves. */
     taskCallerOf?: TaskCallerOf | undefined;
 }
 
@@ -506,10 +503,8 @@ async function enforceCommerce(
     }
 }
 
-interface McpAuthDeps {
+interface McpAuthDeps extends Pick<AuthPluginDeps, 'oauth' | 'taskCallerOf'> {
     config: AppConfig;
-    oauth: Pick<OAuthStore, 'findAccessToken'> | undefined;
-    taskCallerOf: TaskCallerOf | undefined;
     resolveUser: (request: FastifyRequest) => Promise<Caller | null>;
 }
 
@@ -534,28 +529,7 @@ async function enforceMcp(deps: McpAuthDeps, request: FastifyRequest, reply: Fas
         await reply.code(HTTP_NOT_FOUND).send({ error: 'Not found', code: ERROR_CODES.NOT_FOUND });
         return;
     }
-    const presented = bearer(request);
-    if (presented?.startsWith(GATEWAY_TOKEN_PREFIX)) {
-        const check = taskCallerOf ? await taskCallerOf(presented) : ({ ok: false, reason: 'unknown' } as const);
-        if (!check.ok) {
-            if (check.reason === 'pending') {
-                leasePending(reply);
-                return;
-            }
-            if (check.reason === 'repo-bound') {
-                await refuseMcp(reply, HTTP_FORBIDDEN, 'Only a repository-free task may call the board');
-                return;
-            }
-            await refuseMcp(reply, HTTP_UNAUTHORIZED, 'Invalid task token');
-            return;
-        }
-        request.auth = { kind: 'user', caller: check.caller };
-        setAuthInfo(
-            request,
-            withCaller({ token: presented, clientId: 'bellows-task', scopes: [...TASK_SCOPES] }, check.caller)
-        );
-        return;
-    }
+    if (await enforceTaskBearer(taskCallerOf, request, reply)) return;
     const header = (name: string): string | undefined => {
         const value = request.headers[name];
         return typeof value === 'string' ? value : undefined;
@@ -740,20 +714,8 @@ async function enforceUser(deps: UserAuthDeps, request: FastifyRequest, reply: F
  * exercises, and `job.created_by` would be null in exactly the environment where the feature is
  * developed. One code path downstream, in both modes.
  */
-export async function registerAuth(
-    app: FastifyInstance,
-    {
-        config,
-        store,
-        orgOfLease,
-        orgOfIngest,
-        orgOfJob,
-        orgOfReclaim,
-        driverCredentials,
-        oauth,
-        taskCallerOf,
-    }: AuthPluginDeps
-): Promise<void> {
+export async function registerAuth(app: FastifyInstance, deps: AuthPluginDeps): Promise<void> {
+    const { config, store, orgOfLease, orgOfIngest, orgOfJob, orgOfReclaim, driverCredentials, oauth } = deps;
     const { auth } = config;
     await app.register(fastifyCookie);
 
@@ -774,7 +736,8 @@ export async function registerAuth(
         ingest: (request, reply) => enforceIngest({ auth, bearerDeps, ingestOrgOf }, request, reply),
         connector: enforceConnector,
         commerce: (request, reply) => enforceCommerce(config.commerce, request, reply),
-        mcp: (request, reply) => enforceMcp({ config, oauth, taskCallerOf, resolveUser }, request, reply),
+        mcp: (request, reply) =>
+            enforceMcp({ config, oauth, taskCallerOf: deps.taskCallerOf, resolveUser }, request, reply),
         branch: (request, reply) => enforceBranch({ auth, bearerDeps, leaseOrgOf }, request, reply),
         worker: (request, reply) =>
             enforceWorker(
