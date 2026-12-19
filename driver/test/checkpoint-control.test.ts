@@ -26,7 +26,11 @@ let transcriptAnswer: (
     ref: { jobId: string; claimSeq: number; session: string },
     offset: number
 ) => Promise<{ bytes: Uint8Array; sha256: string } | null>;
-const seen: { chunks: [number, Uint8Array][]; manifests: unknown[] } = { chunks: [], manifests: [] };
+const seen: {
+    chunks: [number, Uint8Array][];
+    manifests: unknown[];
+    replayDiff: { chunks: [number, Uint8Array][]; manifests: unknown[] };
+} = { chunks: [], manifests: [], replayDiff: { chunks: [], manifests: [] } };
 
 const relay: CheckpointRelay = {
     putChunk: (offset, bytes) => {
@@ -37,6 +41,14 @@ const relay: CheckpointRelay = {
         seen.manifests.push(manifest);
         return finalizeAnswer();
     },
+    putReplayDiffChunk: (offset, bytes) => {
+        seen.replayDiff.chunks.push([offset, bytes]);
+        return chunkAnswer();
+    },
+    finalizeReplayDiff: (manifest) => {
+        seen.replayDiff.manifests.push(manifest);
+        return finalizeAnswer();
+    },
     readChunk: (offset) => readAnswer(offset),
     listTranscripts: () => listAnswer(),
     readTranscript: (ref, offset) => transcriptAnswer(ref, offset),
@@ -45,6 +57,7 @@ const relay: CheckpointRelay = {
 beforeEach(async () => {
     seen.chunks = [];
     seen.manifests = [];
+    seen.replayDiff = { chunks: [], manifests: [] };
     chunkAnswer = async () => ({ result: 'stored' });
     finalizeAnswer = async () => 'stored';
     readAnswer = async () => null;
@@ -150,6 +163,23 @@ describe('the checkpoint routes', () => {
         expect((await call('PUT', '/checkpoint/manifest', 'not json')).status).toBe(400);
         finalizeAnswer = async () => 'conflict';
         expect((await call('PUT', '/checkpoint/manifest', JSON.stringify(MANIFEST))).status).toBe(409);
+    });
+
+    it('relays the replay-diff routes to their own relay methods', async () => {
+        openCheckpointing();
+
+        const chunk = await call('PUT', '/checkpoint/replay-diff/chunk?offset=7', Uint8Array.from([1, 2, 3]));
+        expect(chunk.status).toBe(200);
+        expect(seen.replayDiff.chunks.map(([offset, bytes]) => [offset, [...bytes]])).toEqual([[7, [1, 2, 3]]]);
+        expect(seen.chunks).toEqual([]);
+
+        const manifest = await call('PUT', '/checkpoint/replay-diff/manifest', JSON.stringify(MANIFEST));
+        expect(manifest.status).toBe(200);
+        expect(seen.replayDiff.manifests).toEqual([MANIFEST]);
+
+        const refused = await call('PUT', '/checkpoint/replay-diff/chunk?offset=7', Uint8Array.from([1, 2, 3]), AGENT);
+        expect(refused.status).toBe(403);
+        expect(seen.replayDiff.chunks).toHaveLength(1);
     });
 
     it('serve one chunk of the board’s checkpoint to the restore step as base64 beside its sha256', async () => {

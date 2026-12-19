@@ -505,6 +505,12 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "scripts/"
     ],
+    "driver/test/scripts-replay-diff.test.ts": [
+        "driver/src/scripts/git-probe.cjs",
+        "driver/src/scripts/replay-diff.cjs",
+        "driver/src/scripts/task-checkout.cjs",
+        "driver/test/fixtures/git-worktree-support.ts"
+    ],
     "driver/test/scripts-service-generation.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",

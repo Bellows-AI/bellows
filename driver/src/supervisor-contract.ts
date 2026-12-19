@@ -217,12 +217,16 @@ export const SUPERVISOR_REPORT_MS = 60_000;
  * `DEFAULT_CHECKPOINT_MS` of supervisor.cjs.
  */
 export const SUPERVISOR_CHECKPOINT_MS = 120_000;
+/** The bound of the replay-diff stage, which follows the checkpoint at finalize. */
+export const SUPERVISOR_REPLAY_DIFF_MS = 30_000;
+/** Everything the supervisor's finalize stage may spend after the report: the checkpoint, then the replay diff. */
+export const SUPERVISOR_FINALIZE_MS = SUPERVISOR_CHECKPOINT_MS + SUPERVISOR_REPLAY_DIFF_MS;
 /**
  * What the kubelet's (or docker's) backstop deadline allows on top of the run budget: the drain, a
- * minute to report and the checkpoint. The supervisor ends the agent at the budget itself; the
+ * minute to report, the checkpoint and the replay diff. The supervisor ends the agent at the budget itself; the
  * backstop only ends a supervisor that stopped doing so.
  */
-export const SUPERVISOR_WINDDOWN_MS = SUPERVISOR_DRAIN_MS + SUPERVISOR_REPORT_MS + SUPERVISOR_CHECKPOINT_MS;
+export const SUPERVISOR_WINDDOWN_MS = SUPERVISOR_DRAIN_MS + SUPERVISOR_REPORT_MS + SUPERVISOR_FINALIZE_MS;
 /** How long a Stop's kill order may take to wind the group down before the driver deletes it outright. */
 export const KILL_WINDDOWN_MS = SUPERVISOR_WINDDOWN_MS;
 
@@ -479,6 +483,11 @@ export const SUPERVISOR_ENV = {
     checkpointDir: 'SUPERVISOR_CHECKPOINT_DIR',
     checkpointOpencodeDb: 'SUPERVISOR_CHECKPOINT_OPENCODE_DB',
     checkpointMs: 'SUPERVISOR_CHECKPOINT_MS',
+    replayDiffScript: 'SUPERVISOR_REPLAY_DIFF_SCRIPT',
+    replayDiffCheckout: 'SUPERVISOR_REPLAY_DIFF_CHECKOUT',
+    replayDiffStart: 'SUPERVISOR_REPLAY_DIFF_START',
+    replayDiffDir: 'SUPERVISOR_REPLAY_DIFF_DIR',
+    replayDiffMs: 'SUPERVISOR_REPLAY_DIFF_MS',
 } as const;
 
 /** Where a newer holder names itself to a live supervisor: a file only the supervisor container mounts. */

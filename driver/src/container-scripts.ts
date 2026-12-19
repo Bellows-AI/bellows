@@ -36,6 +36,9 @@ export const gitHardenScript = script('git-harden.cjs');
 /** The attempt's checkpoint at finalize: see scripts/checkpoint.cjs. */
 export const checkpointScript = script('checkpoint.cjs');
 
+/** What a replay run changed in the task tree against its start commit, at finalize: see the replay-diff script. */
+export const replayDiffScript = script('replay-diff.cjs');
+
 /** The task tree rebuilt from the thread's checkpoint on a replacement volume: see scripts/checkpoint-restore.cjs. */
 export const checkpointRestoreScript = script('checkpoint-restore.cjs');
 

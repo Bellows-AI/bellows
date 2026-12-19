@@ -24,6 +24,12 @@ describe('parseClaim', () => {
         expect('claim' in parsed && parsed.claim.id).toBe('job-1');
     });
 
+    it('keeps the replay start revision, and refuses one that is not a string', () => {
+        const kept = parseClaim({ ...WIRE, replayStartRevision: '1111111111111111111111111111111111111111' });
+        expect('claim' in kept && kept.claim.replayStartRevision).toBe('1111111111111111111111111111111111111111');
+        expect(malformedOf({ ...WIRE, replayStartRevision: 7 })).toEqual(['replayStartRevision']);
+    });
+
     it('keeps the board’s commit identity, and refuses one that is not a name and an email', () => {
         const gitIdentity = { name: 'app[bot]', email: '1+app[bot]@users.noreply.github.com' };
         const kept = parseClaim({ ...WIRE, gitIdentity });

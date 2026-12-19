@@ -36,7 +36,7 @@ import type { Claim, ClaimHelperPlan } from './job-store-claim-types.js';
 import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-store-context.js';
 import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
-import { type ClaimCandidateRow, withClaimAttachments } from './job-store-claim-row.js';
+import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
@@ -488,6 +488,7 @@ async function acquireCandidate(
                           as live_providers,
                       ${baseBranch} as base_branch,
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
+                      (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];
@@ -967,7 +968,7 @@ export function buildClaimResult(
         ...(claimEnv ? { env: claimEnv } : {}),
         ...(row.repo !== null ? { repo: row.repo } : {}),
         ...(row.base_branch ? { baseBranch: row.base_branch } : {}),
-        ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
+        ...rootRowClaimFields(row),
         ...(claimGates ? { gates: claimGates } : {}),
         ...(claimServices.length > 0 ? { services: claimServices } : {}),
         ...(planRevision ? { planRevision } : {}),
