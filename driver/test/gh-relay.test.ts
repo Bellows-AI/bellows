@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import {
     createServer,
     type IncomingHttpHeaders,
@@ -9,12 +9,12 @@ import {
 } from 'node:http';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT as ROOT } from './fixtures/repo-files.js';
 
 /**
- * The gh relay shipped in both executor images (docs/connections.md): a per-call loopback https listener that
+ * The gh relay shipped in both executor images (docs/gateway-github.md): a per-call unix socket listener that
  * carries the real gh's calls to the gateway. Driven as a real process against a real gateway stub, a real unix
  * control socket and stand-ins for gh.
  */
@@ -133,14 +133,19 @@ const runRelay = (options: { gh: string; args?: string[]; env: Record<string, st
         );
     });
 
-/** The stand-in that makes each request of `requests` (`[method, path, body?]`) over https like gh does. */
-const requesting = (requests: [string, string, string?][]): string => `
+/**
+ * The stand-in that makes each request of `requests` (`[method, path, body?, host?]`) like gh does: plain http over
+ * the socket its config names, to `api.github.com` unless a host is given.
+ */
+const requesting = (requests: [string, string, string?, string?][]): string => `
 const fs = require('node:fs');
-const https = require('node:https');
-const [host, port] = process.env.GH_HOST.split(':');
-const ca = fs.readFileSync(process.env.SSL_CERT_FILE);
-const one = ([method, path, body]) => new Promise((resolve) => {
-    const req = https.request({ host, port, ca, method, path, headers: { authorization: 'token ' + process.env.GH_ENTERPRISE_TOKEN } }, (res) => {
+const http = require('node:http');
+const path = require('node:path');
+const config = fs.readFileSync(path.join(process.env.GH_CONFIG_DIR, 'config.yml'), 'utf8');
+const socketPath = /^http_unix_socket: (.+)$/m.exec(config)[1];
+const one = ([method, path, body, host]) => new Promise((resolve) => {
+    const headers = { host: host ?? 'api.github.com', authorization: 'token ' + process.env.GH_TOKEN };
+    const req = http.request({ socketPath, method, path, headers }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
         res.on('end', () => { console.log(res.statusCode + ' ' + Buffer.concat(chunks).toString()); resolve(); });
@@ -155,7 +160,7 @@ describe('the gh relay', () => {
     it('forwards a REST call to the gateway with the gateway token and no client credential', async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
-        const gh = standIn(scratch(), requesting([['GET', '/api/v3/repos/acme/widgets/pulls?state=open']]));
+        const gh = standIn(scratch(), requesting([['GET', '/repos/acme/widgets/pulls?state=open']]));
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         expect(run.code).toBe(0);
         expect(stub.requests).toHaveLength(1);
@@ -170,7 +175,7 @@ describe('the gh relay', () => {
         const stub = await startStub((_req, res, record) => void res.end(`echo:${record.body}`));
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
         const body = '{"query":"{viewer{login}}"}';
-        const gh = standIn(scratch(), requesting([['POST', '/api/graphql', body]]));
+        const gh = standIn(scratch(), requesting([['POST', '/graphql', body]]));
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         expect(stub.requests).toHaveLength(1);
         expect(stub.requests[0]?.method).toBe('POST');
@@ -185,8 +190,8 @@ describe('the gh relay', () => {
         const gh = standIn(
             scratch(),
             requesting([
-                ['GET', '/api/v3/repos/acme/widgets/pulls'],
-                ['GET', '/api/v3/repos/acme/widgets/issues'],
+                ['GET', '/repos/acme/widgets/pulls'],
+                ['GET', '/repos/acme/widgets/issues'],
             ])
         );
         await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
@@ -196,7 +201,7 @@ describe('the gh relay', () => {
     it('answers 503 and forwards nothing when the gateway stops answering', async () => {
         const stub = await startStub();
         const socket = await startSocket((call) => (call === 1 ? pairOf(stub, TOKEN_A) : { status: 404, json: {} }));
-        const gh = standIn(scratch(), requesting([['GET', '/api/v3/repos/acme/widgets/pulls']]));
+        const gh = standIn(scratch(), requesting([['GET', '/repos/acme/widgets/pulls']]));
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         const [status, ...rest] = run.stdout.trim().split(' ');
         expect(status).toBe(String(HTTP_UNAVAILABLE));
@@ -204,70 +209,85 @@ describe('the gh relay', () => {
         expect(stub.requests).toHaveLength(0);
     });
 
-    it('answers 404 for a path gh does not use', async () => {
+    it('answers 404 for a host other than the API', async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
-        const gh = standIn(scratch(), requesting([['GET', '/other']]));
+        const gh = standIn(
+            scratch(),
+            requesting([['POST', '/repos/acme/widgets/releases/1/assets', 'x', 'uploads.github.com']])
+        );
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         expect(run.stdout.trim().split(' ')[0]).toBe(String(HTTP_NOT_FOUND));
         expect(stub.requests).toHaveLength(0);
     });
 
-    it('runs gh as an enterprise host, relays its exit status and removes the certificate', async () => {
+    it('runs gh on github.com through the socket, relays its exit status and removes its directory', async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
         const gh = standIn(
             scratch(),
-            `const path = require('node:path');
+            `const fs = require('node:fs');
+const path = require('node:path');
+const dir = process.env.GH_CONFIG_DIR;
+const config = fs.readFileSync(path.join(dir, 'config.yml'), 'utf8');
 console.log(JSON.stringify({
-    host: process.env.GH_HOST,
-    token: process.env.GH_ENTERPRISE_TOKEN,
+    dir,
+    mode: fs.statSync(dir).mode & 0o777,
+    config,
     ghToken: process.env.GH_TOKEN ?? null,
     githubToken: process.env.GITHUB_TOKEN ?? null,
+    host: process.env.GH_HOST ?? null,
+    enterpriseToken: process.env.GH_ENTERPRISE_TOKEN ?? null,
+    certFile: process.env.SSL_CERT_FILE ?? null,
+    marker: process.env.FACTORY_GH_RELAY ?? null,
     notifier: process.env.GH_NO_UPDATE_NOTIFIER,
-    certDir: path.dirname(process.env.SSL_CERT_FILE),
 }));
 process.exit(${EXIT_STAND_IN});`
         );
-        const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket, GH_TOKEN: 'leak_token' } });
-        const seen = JSON.parse(run.stdout) as Record<string, string | null>;
-        expect(seen.host).toMatch(/^127\.0\.0\.1:\d+$/);
-        expect(seen.token).toBe('gateway');
-        expect(seen.ghToken).toBeNull();
+        const run = await runRelay({
+            gh,
+            env: {
+                FACTORY_CONTROL_SOCKET: socket,
+                GH_TOKEN: 'leak_token',
+                GITHUB_TOKEN: 'x',
+                GH_HOST: 'h',
+                GH_ENTERPRISE_TOKEN: 'y',
+                SSL_CERT_FILE: 'z',
+            },
+        });
+        const seen = JSON.parse(run.stdout) as Record<string, string | number | null>;
+        const dir = String(seen.dir);
+        expect(seen.ghToken).toBe('gateway');
         expect(seen.githubToken).toBeNull();
+        expect(seen.host).toBeNull();
+        expect(seen.enterpriseToken).toBeNull();
+        expect(seen.certFile).toBeNull();
+        expect(seen.marker).toBe('1');
         expect(seen.notifier).toBe('1');
+        expect(seen.config).toBe(`http_unix_socket: ${join(dir, 'gh.sock')}\n`);
+        expect(seen.mode).toBe(0o700);
         expect(run.code).toBe(EXIT_STAND_IN);
-        expect(existsSync(seen.certDir ?? '')).toBe(false);
+        expect(existsSync(dir)).toBe(false);
     });
 
-    it('derives GH_REPO from a github.com origin and leaves a given one alone', async () => {
+    it("passes a caller's GH_REPO through and derives none", async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
-        const gh = standIn(scratch(), 'console.log(`${process.env.GH_HOST}|${process.env.GH_REPO ?? ""}`);');
-        const repoWith = (origin: string): string => {
-            const dir = scratch();
-            execFileSync('git', ['init', '-q'], { cwd: dir });
-            execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: dir });
-            return dir;
-        };
-        const printed = async (cwd: string, extra: Record<string, string> = {}) => {
-            const run = await runRelay({ gh, cwd, env: { FACTORY_CONTROL_SOCKET: socket, ...extra } });
-            const [host, repo] = run.stdout.trim().split('|');
-            return { host, repo };
-        };
-        for (const origin of ['https://github.com/acme/widgets.git', 'git@github.com:acme/widgets.git']) {
-            const { host, repo } = await printed(repoWith(origin));
-            expect(repo, origin).toBe(`${host}/acme/widgets`);
-        }
-        expect((await printed(repoWith('/srv/other/widgets.git'))).repo).toBe('');
-        expect((await printed(repoWith('https://github.com/acme/widgets.git'), { GH_REPO: 'x/y' })).repo).toBe('x/y');
+        const gh = standIn(scratch(), 'console.log(`${process.env.FACTORY_GH_RELAY}|${process.env.GH_REPO ?? ""}`);');
+        const cwd = scratch();
+        execFileSync('git', ['init', '-q'], { cwd });
+        execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/widgets.git'], { cwd });
+        const printed = async (extra: Record<string, string> = {}) =>
+            (await runRelay({ gh, cwd, env: { FACTORY_CONTROL_SOCKET: socket, ...extra } })).stdout.trim();
+        expect(await printed()).toBe('1|');
+        expect(await printed({ GH_REPO: 'x/y' })).toBe('1|x/y');
     });
 
     it('runs gh unchanged and says so when there is no gateway', async () => {
         const socket = await startSocket(() => ({ status: 404, json: {} }));
         const gh = standIn(
             scratch(),
-            'console.log(`${process.env.GH_HOST ?? ""}|${process.env.SSL_CERT_FILE ?? ""}`); process.exit(3);'
+            'console.log(`${process.env.GH_CONFIG_DIR ?? ""}|${process.env.FACTORY_GH_RELAY ?? ""}`); process.exit(3);'
         );
         const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
         expect(run.stdout.trim()).toBe('|');
@@ -275,17 +295,16 @@ process.exit(${EXIT_STAND_IN});`
         expect(run.code).toBe(3);
     });
 
-    it('forwards a signal to gh and still removes the certificate', async () => {
+    it('forwards a signal to gh and still removes its directory', async () => {
         const stub = await startStub();
         const socket = await startSocket(() => pairOf(stub, TOKEN_A));
         const dir = scratch();
-        const marker = join(dir, 'cert-dir');
+        const marker = join(dir, 'config-dir');
         const gh = standIn(
             dir,
             `const fs = require('node:fs');
-const path = require('node:path');
 process.on('SIGTERM', () => process.exit(0));
-fs.writeFileSync(${JSON.stringify(marker)}, path.dirname(process.env.SSL_CERT_FILE));
+fs.writeFileSync(${JSON.stringify(marker)}, process.env.GH_CONFIG_DIR);
 setInterval(() => {}, 1000);`
         );
         const child = execFile(process.execPath, [RELAY, gh], {
@@ -295,18 +314,18 @@ setInterval(() => {}, 1000);`
         const deadline = Date.now() + WAIT_MS;
         while (!existsSync(marker) && Date.now() < deadline) await new Promise((r) => setTimeout(r, POLL_MS));
         expect(existsSync(marker)).toBe(true);
-        const certDir = readFileSync(marker, 'utf8');
-        expect(existsSync(certDir)).toBe(true);
+        const configDir = readFileSync(marker, 'utf8');
+        expect(existsSync(configDir)).toBe(true);
         child.kill('SIGTERM');
         expect(await exited).toBe(0);
-        expect(existsSync(certDir)).toBe(false);
+        expect(existsSync(configDir)).toBe(false);
     });
 
     it('forwards with the pair a step was given in its environment and hides it from gh', async () => {
         const stub = await startStub();
         const gh = standIn(
             scratch(),
-            `${requesting([['GET', '/api/v3/repos/acme/widgets/pulls']])}
+            `${requesting([['GET', '/repos/acme/widgets/pulls']])}
 process.on('exit', () => {
     console.log(process.env.FACTORY_GH_GATEWAY_URL ?? '');
     console.log(process.env.FACTORY_GH_GATEWAY_TOKEN ?? '');
@@ -327,7 +346,7 @@ process.on('exit', () => {
         const socketStub = await startStub();
         const envStub = await startStub();
         const socket = await startSocket(() => pairOf(socketStub, TOKEN_A));
-        const gh = standIn(scratch(), requesting([['GET', '/api/v3/repos/acme/widgets/pulls']]));
+        const gh = standIn(scratch(), requesting([['GET', '/repos/acme/widgets/pulls']]));
         await runRelay({
             gh,
             env: {
@@ -351,7 +370,7 @@ process.on('exit', () => {
         ];
         const gh = standIn(
             scratch(),
-            `for (const name of ['GH_HOST', 'FACTORY_GH_GATEWAY_URL', 'FACTORY_GH_GATEWAY_TOKEN']) console.log(process.env[name] ?? '');`
+            `for (const name of ['FACTORY_GH_RELAY', 'FACTORY_GH_GATEWAY_URL', 'FACTORY_GH_GATEWAY_TOKEN']) console.log(process.env[name] ?? '');`
         );
         for (const pair of pairs) {
             const run = await runRelay({
@@ -370,10 +389,222 @@ process.on('exit', () => {
         const dir = scratch();
         const marker = join(dir, 'ran');
         const gh = standIn(dir, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran');`);
-        const run = await runRelay({ gh, env: { PATH: '/nonexistent', FACTORY_CONTROL_SOCKET: socket } });
+        const run = await runRelay({ gh, env: { TMPDIR: '/nonexistent/x', FACTORY_CONTROL_SOCKET: socket } });
         expect(run.code).toBe(EXIT_NOT_RUN);
         expect(run.stderr).toContain('gh was not run');
         expect(existsSync(marker)).toBe(false);
         expect(dirname(marker)).toBe(dir);
+    });
+});
+
+/** The real GitHub CLI on PATH: these cases fail, never skip, without it (CI's runners and both images ship it). */
+function realGh(): string {
+    const found = (process.env.PATH ?? '')
+        .split(delimiter)
+        .filter((dir) => dir !== '')
+        .map((dir) => join(dir, 'gh'))
+        .find((file) => existsSync(file));
+    if (found === undefined) throw new Error('real gh not found on PATH: the GitHub CLI is required for these cases');
+    return found;
+}
+
+const REPO = {
+    id: 'R_1',
+    name: 'widgets',
+    owner: { login: 'acme' },
+    defaultBranchRef: { name: 'main' },
+    viewerPermission: 'WRITE',
+    isPrivate: false,
+    hasIssuesEnabled: true,
+    parent: null,
+    mergeCommitAllowed: true,
+    rebaseMergeAllowed: true,
+    squashMergeAllowed: true,
+};
+const PR_URL = 'https://github.com/acme/widgets/pull/1';
+const PR_TITLE = 'Widgets learn to spin';
+const OPEN_PR = {
+    number: 1,
+    title: PR_TITLE,
+    body: 'b',
+    state: 'OPEN',
+    url: PR_URL,
+    headRefName: 'feature',
+    baseRefName: 'main',
+    isCrossRepository: false,
+    isDraft: false,
+    headRepositoryOwner: { login: 'acme' },
+    headRepository: { name: 'widgets' },
+    author: { login: 'bot' },
+};
+
+/**
+ * A gateway answering gh's GitHub calls: repository info, the branch's pull requests, a pull request's project items
+ * and `createPullRequest`.
+ */
+function githubGateway(branchPulls: unknown[]): Promise<Stub> {
+    return startStub((_req, res, record) => {
+        res.setHeader('content-type', 'application/json');
+        if (!record.url.startsWith('/github/api/graphql')) return void res.end('{}');
+        if (record.body.includes('createPullRequest')) {
+            return void res.end(
+                JSON.stringify({ data: { createPullRequest: { pullRequest: { id: 'PR_1', number: 1, url: PR_URL } } } })
+            );
+        }
+        if (record.body.includes('projectItems')) {
+            const projectItems = { totalCount: 0, nodes: [], pageInfo: { hasNextPage: false, endCursor: '' } };
+            return void res.end(JSON.stringify({ data: { repository: { pullRequest: { projectItems } } } }));
+        }
+        const repository = { ...REPO, pullRequests: { totalCount: branchPulls.length, nodes: branchPulls }, ref: null };
+        res.end(JSON.stringify({ data: { repository, repo_000: REPO, viewer: { login: 'bot' } } }));
+    });
+}
+
+/**
+ * A checkout of github.com/acme/widgets on a pushed branch `feature`, set up like a runner's: git's github.com is
+ * rewritten to the gateway, and nothing of the developer's own gh or git configuration is read.
+ */
+function pushedCheckout(gateway: Stub): { cwd: string; env: Record<string, string> } {
+    const home = scratch();
+    const cwd = join(home, 'widgets');
+    mkdirSync(cwd);
+    const gitConfig = join(home, 'gitconfig');
+    writeFileSync(gitConfig, `[url "${gateway.url}/git/github.com/"]\n\tinsteadOf = https://github.com/\n`);
+    const env = {
+        HOME: home,
+        XDG_CONFIG_HOME: join(home, '.config'),
+        GIT_CONFIG_GLOBAL: gitConfig,
+        GH_PROMPT_DISABLED: '1',
+        NO_COLOR: '1',
+        FACTORY_GH_GATEWAY_URL: gateway.url,
+        FACTORY_GH_GATEWAY_TOKEN: TOKEN_A,
+    };
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, ...env } });
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base');
+    git('remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('switch', '-q', '-c', 'feature');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'spin');
+    git('update-ref', 'refs/remotes/origin/feature', 'HEAD');
+    git('config', 'branch.feature.remote', 'origin');
+    git('config', 'branch.feature.merge', 'refs/heads/feature');
+    return { cwd, env };
+}
+
+describe('the gh relay with the real gh', () => {
+    it('opens a pull request with the real gh from a pushed github.com checkout', async () => {
+        const gateway = await githubGateway([]);
+        const { cwd, env } = pushedCheckout(gateway);
+        const run = await runRelay({
+            gh: realGh(),
+            args: ['pr', 'create', '--base', 'main', '--title', 't', '--body', 'b'],
+            cwd,
+            env,
+        });
+        expect(run.stderr).not.toContain('could not resolve');
+        expect(run.code, run.stderr).toBe(0);
+        expect(run.stdout).toContain(PR_URL);
+        const created = gateway.requests.find(
+            (r) => r.url === '/github/api/graphql' && r.body.includes('createPullRequest')
+        );
+        expect(created?.body).toContain('feature');
+        expect(created?.headers[GATEWAY_HEADER]).toBe(TOKEN_A);
+        expect(created?.headers.authorization).toBeUndefined();
+    });
+
+    it("shows the branch's pull request with the real gh", async () => {
+        const gateway = await githubGateway([OPEN_PR]);
+        const { cwd, env } = pushedCheckout(gateway);
+        const run = await runRelay({ gh: realGh(), args: ['pr', 'view'], cwd, env });
+        expect(run.code, run.stderr).toBe(0);
+        expect(run.stdout).toContain(PR_TITLE);
+        expect(gateway.requests.some((r) => r.url === '/github/api/graphql')).toBe(true);
+    });
+});
+
+/**
+ * The `git` gh runs inside the relay (gh-git.sh): `git remote` reads the remotes as configured despite the runner's
+ * rewrite of github.com to the gateway; every other git command keeps the rewrite.
+ */
+describe('the git gh sees', () => {
+    const SHIM = join(ROOT, 'docker/executor-common/gh-git.sh');
+    const GATEWAY = 'http://gateway.test:8081';
+    const realGit = (): string => {
+        const found = (process.env.PATH ?? '')
+            .split(delimiter)
+            .filter((dir) => dir !== '')
+            .map((dir) => join(dir, 'git'))
+            .find((file) => existsSync(file));
+        if (found === undefined) throw new Error('git not found on PATH');
+        return found;
+    };
+    /** A repository with a github.com origin and a local remote whose path has a space, and the runner's rewrites. */
+    const checkout = (): { cwd: string; env: Record<string, string> } => {
+        const cwd = scratch();
+        const env = {
+            PATH: process.env.PATH ?? '',
+            HOME: cwd,
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_COUNT: '2',
+            GIT_CONFIG_KEY_0: `url.${GATEWAY}/git/github.com/.insteadOf`,
+            GIT_CONFIG_VALUE_0: 'https://github.com/',
+            GIT_CONFIG_KEY_1: 'url./elsewhere/.insteadOf',
+            GIT_CONFIG_VALUE_1: '/srv/',
+        };
+        execFileSync('git', ['init', '-q'], { cwd, env });
+        execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/widgets.git'], { cwd, env });
+        execFileSync('git', ['remote', 'add', 'mirror', '/srv/my repos/widgets.git'], { cwd, env });
+        return { cwd, env };
+    };
+    const shim = (args: string[], cwd: string, env: Record<string, string>): Promise<Run> =>
+        new Promise((resolve) => {
+            execFile('sh', [SHIM, ...args], { cwd, env }, (error, stdout, stderr) => {
+                const code = error ? (error as { code?: number }).code : 0;
+                resolve({ code: typeof code === 'number' ? code : EXIT_NOT_RUN, stdout, stderr });
+            });
+        });
+
+    it('shows the remotes as configured to `git remote -v`, a path with a space included', async () => {
+        const { cwd, env } = checkout();
+        const run = await shim(['remote', '-v'], cwd, { ...env, FACTORY_GH_REAL_GIT: realGit() });
+        expect(run.code, run.stderr).toBe(0);
+        expect(run.stdout.split('\n').filter(Boolean)).toEqual([
+            'mirror\t/srv/my repos/widgets.git (fetch)',
+            'mirror\t/srv/my repos/widgets.git (push)',
+            'origin\thttps://github.com/acme/widgets.git (fetch)',
+            'origin\thttps://github.com/acme/widgets.git (push)',
+        ]);
+    });
+
+    it('keeps the gateway rewrite for every other git command', async () => {
+        const { cwd, env } = checkout();
+        const run = await shim(['ls-remote', '--get-url', 'origin'], cwd, { ...env, FACTORY_GH_REAL_GIT: realGit() });
+        expect(run.code, run.stderr).toBe(0);
+        expect(run.stdout.trim()).toBe(`${GATEWAY}/git/github.com/acme/widgets.git`);
+    });
+
+    it('reads the remotes of the repository a leading -C names', async () => {
+        const { cwd, env } = checkout();
+        const elsewhere = scratch();
+        const run = await shim(
+            ['-c', 'core.pager=cat', '-C', cwd, '--no-pager', 'remote', 'get-url', 'origin'],
+            elsewhere,
+            {
+                ...env,
+                FACTORY_GH_REAL_GIT: realGit(),
+            }
+        );
+        expect(run.code, run.stderr).toBe(0);
+        expect(run.stdout.trim()).toBe('https://github.com/acme/widgets.git');
+    });
+
+    it('runs no git and says so when the real git is not named', async () => {
+        const { cwd, env } = checkout();
+        const run = await shim(['remote', '-v'], cwd, env);
+        expect(run.code).toBe(127);
+        expect(run.stderr.trim()).toBe('gh-git: FACTORY_GH_REAL_GIT is not set; git was not run.');
+        expect(run.stdout).toBe('');
     });
 });
