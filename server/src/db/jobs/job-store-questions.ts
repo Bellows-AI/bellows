@@ -147,6 +147,33 @@ export async function answeredQuestionsOf(
     return rows.map((row) => ({ questionId: row.question_id, answers: row.answers }));
 }
 
+/**
+ * A replay's question is stored answered: the deferred notification trigger emits only for a row still
+ * pending at commit, and the heartbeat delivers the answer like a person's.
+ */
+async function insertQuestion(
+    tx: TransactionSql,
+    row: {
+        orgId: string;
+        id: string;
+        leaseToken: string;
+        job: { attempts: number; claim_seq: string; is_replay: boolean };
+        ask: { questionId: string; questions: AskedQuestion[] };
+    }
+): Promise<void> {
+    const { orgId, id, leaseToken, job, ask } = row;
+    const auto = job.is_replay
+        ? Object.fromEntries(ask.questions.map((entry) => [entry.question, REPLAY_QUESTION_ANSWER]))
+        : null;
+    await tx`
+        insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions,
+                                  state, answers, answered_at)
+        values (${orgId}, ${id}, ${ask.questionId}, ${job.attempts}, ${job.claim_seq}, ${leaseToken},
+                ${tx.json(ask.questions as never)}, ${auto ? 'answered' : 'pending'},
+                ${auto ? tx.json(auto as never) : null}, ${auto ? new Date() : null})
+    `;
+}
+
 export async function askQuestionReport(
     ctx: JobStoreContext,
     id: string,
@@ -182,18 +209,7 @@ export async function askQuestionReport(
             where org_id = ${orgId} and job_id = ${id} and claim_seq = ${job.claim_seq}
         `;
         if ((held?.held ?? 0) >= QUESTIONS_PER_ATTEMPT) return { result: 'limit' };
-        // A replay's question is stored answered: the deferred notification trigger emits only for a row still
-        // pending at commit, and the heartbeat delivers the answer like a person's.
-        const auto = job.is_replay
-            ? Object.fromEntries(ask.questions.map((entry) => [entry.question, REPLAY_QUESTION_ANSWER]))
-            : null;
-        await tx`
-            insert into job_question (org_id, job_id, question_id, attempt, claim_seq, lease_token, questions,
-                                      state, answers, answered_at)
-            values (${orgId}, ${id}, ${ask.questionId}, ${job.attempts}, ${job.claim_seq}, ${leaseToken},
-                    ${tx.json(ask.questions as never)}, ${auto ? 'answered' : 'pending'},
-                    ${auto ? tx.json(auto as never) : null}, ${auto ? new Date() : null})
-        `;
+        await insertQuestion(tx, { orgId, id, leaseToken, job, ask });
         const question = await readQuestion(tx, orgId, id, ask.questionId);
         return { result: 'created', question: question! };
     });

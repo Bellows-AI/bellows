@@ -339,17 +339,21 @@ const hasRemoteRef = (name) => {
     }
 };
 
-/** Whether the tree has the local branch; only git's exit 1 is "no", any other failure is not an answer and throws. */
-/** @param {string} name */
-const hasLocalRef = (name) => {
+/** Whether `probe` succeeds; only git's exit 1 is "no", any other failure is not an answer and throws. */
+/** @param {() => unknown} probe */
+const yesNo = (probe) => {
     try {
-        inw('rev-parse', '--verify', '--quiet', 'refs/heads/' + name);
+        probe();
         return true;
     } catch (e) {
         if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
         throw e;
     }
 };
+
+/** Whether the tree has the local branch. */
+/** @param {string} name */
+const hasLocalRef = (name) => yesNo(() => inw('rev-parse', '--verify', '--quiet', 'refs/heads/' + name));
 
 /**
  * The tree of a repository with no commits: HEAD is pointed at the unborn task branch, nothing
@@ -549,17 +553,9 @@ const fetchTracked = (freshClone) => {
     git('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec));
 };
 
-/** Whether HEAD and origin/<base> share a fetched commit; only git's exit 1 is "no". */
+/** Whether HEAD and origin/<base> share a fetched commit. */
 /** @param {string} base */
-const meetsBase = (base) => {
-    try {
-        git('merge-base', 'HEAD', 'origin/' + base);
-        return true;
-    } catch (e) {
-        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
-        throw e;
-    }
-};
+const meetsBase = (base) => yesNo(() => git('merge-base', 'HEAD', 'origin/' + base));
 
 const isShallow = () => git('rev-parse', '--is-shallow-repository') === 'true';
 
@@ -639,15 +635,7 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 const ABSENT_OBJECT = /not our ref|couldn't find remote ref|unadvertised object|did not match any|bad object/i;
 
 /** @param {string} sha */
-const hasCommit = (sha) => {
-    try {
-        git('rev-parse', '--verify', '--quiet', sha + '^{commit}');
-        return true;
-    } catch (e) {
-        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
-        throw e;
-    }
-};
+const hasCommit = (sha) => yesNo(() => git('rev-parse', '--verify', '--quiet', sha + '^{commit}'));
 
 /** The start commit is in the fresh clone: fetched by sha when it is missing, refused only when the remote confirms it lacks it. */
 const ensureStartCommit = () => {

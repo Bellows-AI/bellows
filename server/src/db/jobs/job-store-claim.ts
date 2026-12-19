@@ -870,10 +870,7 @@ export async function resolveClaimHelperPlans(
 async function resolveClaimWorkflow(
     tx: TransactionSql,
     ctx: { orgId: string; rootJobId: string; prs: JobStorePrs | undefined },
-    row: Pick<
-        ClaimCandidateRow,
-        'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'replay_start_revision'
-    >,
+    row: ClaimCandidateRow,
     gates: ClaimGatesRead
 ): Promise<
     ResolvedClaimPublish & {
@@ -890,14 +887,8 @@ async function resolveClaimWorkflow(
     // A replay never publishes and runs no helper steps: the gates and the agent turn stay.
     const isReplay = row.replay_start_revision !== null;
     const published = isReplay ? { ...resolved, publish: false } : resolved;
-    const helperPlans = isReplay
-        ? undefined
-        : await resolveClaimHelperPlans(tx, {
-              rootJobId,
-              workflowNode: row.workflow_node,
-              snapshot,
-              prs,
-          });
+    const planInput = { rootJobId, workflowNode: row.workflow_node, snapshot, prs };
+    const helperPlans = isReplay ? undefined : await resolveClaimHelperPlans(tx, planInput);
     const promptInput = claimPromptInput(row, snapshot, helperPlans);
     return {
         ...published,

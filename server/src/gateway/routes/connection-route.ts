@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { IntegrationOutcome } from '@factory-ai/core/integrations';
+import type { GatewayAttempt } from '../../db/attempt-of-gateway-token.js';
 import { contextOfExecution } from '../../integrations/trusted-context.js';
 import type { GatewayRefusal, GatewayRequest, GatewayRoute, GatewayRouteId } from '../gateway-route.js';
 
@@ -70,6 +71,16 @@ function namedBy(spec: ConnectionRouteSpec, request: GatewayRequest): Named | Ga
     return { connectionId: parsed[1] as string, rest: parsed[2] as string, required };
 }
 
+/** An attempt that may use no connection: a replay, a reviewer, or one with no execution user; else null. */
+function barredAttempt(attempt: GatewayAttempt): GatewayRefusal | null {
+    if (attempt.isReplay) return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, REPLAY_REFUSED);
+    // A reviewer never uses a managed connection (the broker's lease check excluded review rows too).
+    if (attempt.review || attempt.executionUserId === null) {
+        return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, ATTEMPT_REFUSED);
+    }
+    return null;
+}
+
 /** The scopes of `required` the credential lacks, as the refusal that names them; null when it holds them all. */
 function scopeRefusal(required: readonly string[], held: readonly string[]): GatewayRefusal | null {
     const missing = required.filter((scope) => !held.includes(scope));
@@ -92,16 +103,11 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
         async resolve(request, attempt, deps) {
             const named = namedBy(spec, request);
             if ('refused' in named) return named;
-            if (attempt.isReplay) {
-                return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, REPLAY_REFUSED);
-            }
-            // A reviewer never uses a managed connection (the broker's lease check excluded review rows too).
-            if (attempt.review || attempt.executionUserId === null) {
-                return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, ATTEMPT_REFUSED);
-            }
+            const barred = barredAttempt(attempt);
+            if (barred) return barred;
             const context = contextOfExecution({
                 orgId: attempt.orgId,
-                executionUserId: attempt.executionUserId,
+                executionUserId: attempt.executionUserId!,
                 jobId: attempt.jobId,
                 attempt: attempt.claimSeq,
             });
