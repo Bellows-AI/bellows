@@ -57,16 +57,16 @@ export async function recordTokenUsage(
         (p) => p.org_id && p.temporality === 'delta' && p.field && TOKEN_FIELDS.has(p.field) && p.value > 0
     );
     if (counted.length === 0) return;
-    const replay = await replayOwners(
+    const owners = await replayOwners(
         tx,
         counted[0]!.org_id!,
         counted.flatMap((p) => (p.session_id === null ? [] : [p.session_id])),
         attemptJobId
     );
-    if (replay.attempt) return;
+    if (owners.attempt) return;
     const byOrg = new Map<string, number>();
     for (const point of counted) {
-        if (point.session_id !== null && replay.sessions.has(point.session_id)) continue;
+        if (point.session_id !== null && owners.sessions.has(point.session_id)) continue;
         byOrg.set(point.org_id!, (byOrg.get(point.org_id!) ?? 0) + point.value);
     }
     for (const [orgId, tokens] of byOrg) {
@@ -101,10 +101,10 @@ export async function refuseOverTokens(tx: TransactionSql, orgId: string, max: n
 
 /** Whether `rootJobId` (a thread root as text) is a replay's; a row that no longer exists answers false. */
 export async function isReplayRoot(sql: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<boolean> {
-    const [row] = await sql<{ replay: boolean }[]>`
-        select exists (select 1 from job where org_id = ${orgId} and is_replay and id::text = ${rootJobId}) as replay
+    const [row] = await sql<{ is_replay: boolean }[]>`
+        select exists (select 1 from job where org_id = ${orgId} and is_replay and id::text = ${rootJobId}) as is_replay
     `;
-    return row!.replay;
+    return row!.is_replay;
 }
 
 /** The bytes the org holds: live attachments plus run-log chunks. */

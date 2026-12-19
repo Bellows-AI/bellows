@@ -722,20 +722,20 @@ const queuedJob = async (planDefaults: PlanLimits = {}): Promise<string> => {
     return unwrapRef(ref).id;
 };
 
-/** Marks a job of `ORG` a replay, the flag a queuedJob replay carries. */
+/** Marks a job of `ORG` a replay, the flag a created replay carries. */
 const markReplay = (id: string) => sql`update job set is_replay = true where org_id = ${ORG} and id = ${id}`;
 
 /** A row written straight to the table, marked a replay when asked. */
-const crafted = async (shape: CraftShape, replay: boolean): Promise<string> => {
+const crafted = async (shape: CraftShape, isReplay: boolean): Promise<string> => {
     const id = await craftJob({ sql, org: ORG, author: MEMBER.id }, shape);
-    if (replay) await markReplay(id);
+    if (isReplay) await markReplay(id);
     return id;
 };
 
 /** A closed claim row of `ORG` written straight to the table. */
-const closedClaim = (jobId: string, replay: boolean) => sql`
+const closedClaim = (jobId: string, isReplay: boolean) => sql`
     insert into job_execution (org_id, job_id, claim_seq, root_job_id, launch, origin, created_at, ended_at, is_replay)
-    values (${ORG}, ${jobId}, 1, ${jobId}, 'observed', 'claim', '2026-08-01T00:00:00Z', '2026-08-01T00:07:00Z', ${replay})
+    values (${ORG}, ${jobId}, 1, ${jobId}, 'observed', 'claim', '2026-08-01T00:00:00Z', '2026-08-01T00:07:00Z', ${isReplay})
 `;
 
 const pushPlan = (limits: { tokens?: number; storageBytes?: number; queued?: number; wallSeconds?: number }) => sql`
@@ -767,24 +767,24 @@ describe.skipIf(!enabled)('replay isolation', () => {
 
     it('a claim records is_replay on its job_execution row', async () => {
         const store = storeOf();
-        const replay = await queuedJob();
+        const replayJobId = await queuedJob();
         const normal = await queuedJob();
-        await markReplay(replay);
+        await markReplay(replayJobId);
         const first = (await store.claim('w1', LEASE_SECONDS))!;
         const second = (await store.claim('w1', LEASE_SECONDS))!;
-        expect(new Set([first.id, second.id])).toEqual(new Set([replay, normal]));
+        expect(new Set([first.id, second.id])).toEqual(new Set([replayJobId, normal]));
         const rows = await sql<{ job_id: string; is_replay: boolean }[]>`
             select job_id, is_replay from job_execution
-            where org_id = ${ORG} and job_id = any(${sql.array([replay, normal])}::uuid[])
+            where org_id = ${ORG} and job_id = any(${sql.array([replayJobId, normal])}::uuid[])
         `;
-        expect(rows.find((r) => r.job_id === replay)?.is_replay).toBe(true);
+        expect(rows.find((r) => r.job_id === replayJobId)?.is_replay).toBe(true);
         expect(rows.find((r) => r.job_id === normal)?.is_replay).toBe(false);
     });
 
     it('the usage outbox skips a replay claim', async () => {
-        const replay = randomUUID();
+        const replayJobId = randomUUID();
         const normal = randomUUID();
-        await closedClaim(replay, true);
+        await closedClaim(replayJobId, true);
         await closedClaim(normal, false);
         await createCommerceStore({ sql, orgId: ORG }).enqueueUsage();
         const rows = await sql<{ job_id: string }[]>`select job_id from commerce_usage_report where org_id = ${ORG}`;
@@ -794,15 +794,15 @@ describe.skipIf(!enabled)('replay isolation', () => {
     it('a replay settle writes no notification event', async () => {
         const store = storeOf();
         const normal = await queuedJob();
-        const replay = await queuedJob();
-        await markReplay(replay);
+        const replayJobId = await queuedJob();
+        await markReplay(replayJobId);
         for (let i = 0; i < 2; i += 1) {
             const claim = (await store.claim('w1', LEASE_SECONDS))!;
             await store.complete(claim.id, claim.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
         }
         const rows = await sql<{ job_id: string; kind: string }[]>`
             select job_id, kind from notification_event
-            where org_id = ${ORG} and job_id = any(${sql.array([normal, replay])}::uuid[])
+            where org_id = ${ORG} and job_id = any(${sql.array([normal, replayJobId])}::uuid[])
         `;
         expect(rows).toEqual([{ job_id: normal, kind: 'task.ready' }]);
     });
@@ -810,8 +810,8 @@ describe.skipIf(!enabled)('replay isolation', () => {
     it('a replay question writes no notification event', async () => {
         const store = storeOf();
         const normal = await queuedJob();
-        const replay = await queuedJob();
-        await markReplay(replay);
+        const replayJobId = await queuedJob();
+        await markReplay(replayJobId);
         for (let i = 0; i < 2; i += 1) {
             const claim = (await store.claim('w1', LEASE_SECONDS))!;
             await store.askQuestion(claim.id, claim.leaseToken, {
@@ -821,15 +821,15 @@ describe.skipIf(!enabled)('replay isolation', () => {
         }
         const rows = await sql<{ job_id: string }[]>`
             select job_id from notification_event
-            where org_id = ${ORG} and kind = 'task.question' and job_id = any(${sql.array([normal, replay])}::uuid[])
+            where org_id = ${ORG} and kind = 'task.question' and job_id = any(${sql.array([normal, replayJobId])}::uuid[])
         `;
         expect(rows.map((r) => r.job_id)).toEqual([normal]);
     });
 
     it('an admin action on a replay writes no notification event', async () => {
-        const replay = await crafted({}, true);
+        const replayJobId = await crafted({}, true);
         const normal = await crafted({}, false);
-        for (const jobId of [replay, normal]) {
+        for (const jobId of [replayJobId, normal]) {
             await sql.begin((tx) =>
                 insertAdminActionEvent(tx, { orgId: ORG, jobId, action: 'retry', actorId: ADMIN.id })
             );
@@ -842,11 +842,11 @@ describe.skipIf(!enabled)('replay isolation', () => {
 
     it('organization usage facts drop a replay session and a named read keeps it', async () => {
         const w = createWorld(sql);
-        const sessions: Record<'normal' | 'replay', { session: string; root: string }> = {
+        const sessions: Record<'normal' | 'replayRun', { session: string; root: string }> = {
             normal: { session: w.marker('normal'), root: '' },
-            replay: { session: w.marker('replay'), root: '' },
+            replayRun: { session: w.marker('replay'), root: '' },
         };
-        for (const kind of ['normal', 'replay'] as const) {
+        for (const kind of ['normal', 'replayRun'] as const) {
             const root = await w.job({ org: ORG });
             sessions[kind].root = root;
             await w.execution({
@@ -866,24 +866,24 @@ describe.skipIf(!enabled)('replay isolation', () => {
                 temporality: 'delta',
             });
         }
-        await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${sessions.replay.root}`;
+        await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${sessions.replayRun.root}`;
         const read = (taskIds?: string[]) =>
             sql.begin('isolation level repeatable read, read only', (tx) =>
                 readUsageFacts(tx, ORG, taskIds ? { taskIds } : {})
             );
         const whole = (await read()).board.map((e) => e.sessionId);
         expect(whole).toContain(sessions.normal.session);
-        expect(whole).not.toContain(sessions.replay.session);
-        const named = (await read([sessions.replay.root])).board.map((e) => e.sessionId);
-        expect(named).toContain(sessions.replay.session);
+        expect(whole).not.toContain(sessions.replayRun.session);
+        const named = (await read([sessions.replayRun.root])).board.map((e) => e.sessionId);
+        expect(named).toContain(sessions.replayRun.session);
     });
 
     it('the run rows behind the statistics hold no replay', async () => {
         const normal = await crafted({}, false);
-        const replay = await crafted({}, true);
+        const replayJobId = await crafted({}, true);
         const { runs } = await createPostgresTelemetryClient({ sql, orgId: ORG }).fetchRollups();
         expect(runs.map((r) => r.rootJobId)).toContain(normal);
-        expect(runs.map((r) => r.rootJobId)).not.toContain(replay);
+        expect(runs.map((r) => r.rootJobId)).not.toContain(replayJobId);
     });
 
     it('reconciliation drops replay sessions on both sides', async () => {
@@ -893,7 +893,7 @@ describe.skipIf(!enabled)('replay isolation', () => {
                 readGlobalReconciliation(tx, new Date('2026-09-20T00:00:00Z'))
             );
         const before = await snapshot();
-        for (const [label, tokens, replay] of [
+        for (const [label, tokens, isReplay] of [
             ['normal', 100, false],
             ['replay', 700, true],
         ] as const) {
@@ -916,7 +916,8 @@ describe.skipIf(!enabled)('replay isolation', () => {
                 startTime: '2026-09-01T00:00:00Z',
                 temporality: 'delta',
             });
-            if (replay) await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${root}`;
+            if (isReplay)
+                await sql`update job_execution set is_replay = true where org_id = ${ORG} and job_id = ${root}`;
         }
         const after = await snapshot();
         expect((after.total.input ?? 0) - (before.total.input ?? 0)).toBe(100);
@@ -926,8 +927,8 @@ describe.skipIf(!enabled)('replay isolation', () => {
     it('the task list holds no replay', async () => {
         const w = createWorld(sql);
         const normal = await w.job({ org: ORG, status: 'queued' });
-        const replay = await w.job({ org: ORG, status: 'queued' });
-        await markReplay(replay);
+        const replayJobId = await w.job({ org: ORG, status: 'queued' });
+        await markReplay(replayJobId);
         const { navigation, page } = await storeOf().listTasks({ state: 'running', sort: 'newest', limit: 30 });
         expect(page.items.map((i) => i.id)).toEqual([normal]);
         expect(navigation.counts.running).toBe(1);
@@ -936,27 +937,27 @@ describe.skipIf(!enabled)('replay isolation', () => {
     it('the terminal job list holds no replay', async () => {
         const w = createWorld(sql);
         const normal = await w.job({ org: ORG });
-        const replay = await w.job({ org: ORG });
-        await markReplay(replay);
+        const replayJobId = await w.job({ org: ORG });
+        await markReplay(replayJobId);
         const ids = (await storeOf().list({ status: 'terminal', limit: 50 })).map((j) => j.id);
         expect(ids).toContain(normal);
-        expect(ids).not.toContain(replay);
+        expect(ids).not.toContain(replayJobId);
     });
 
     it('the job list holds no replay and no reviewer row', async () => {
         const w = createWorld(sql);
         const normal = await w.job({ org: ORG });
         await w.job({ org: ORG, reviewOf: normal });
-        const replay = await w.job({ org: ORG });
-        await markReplay(replay);
+        const replayJobId = await w.job({ org: ORG });
+        await markReplay(replayJobId);
         const ids = (await storeOf().list({ limit: 50 })).map((j) => j.id);
         expect(ids).toEqual([normal]);
     });
 
     it('a replay attempt adds no token to the allowance', async () => {
         const before = await tokensUsed(sql, ORG);
-        const replay = await crafted({ status: 'running' }, true);
-        await report([tokenRow(randomUUID(), 500)], replay);
+        const replayJobId = await crafted({ status: 'running' }, true);
+        await report([tokenRow(randomUUID(), 500)], replayJobId);
         expect(await tokensUsed(sql, ORG)).toBe(before);
         await report([tokenRow(randomUUID(), 40)], null);
         expect(await tokensUsed(sql, ORG)).toBe(before + 40);
@@ -966,12 +967,12 @@ describe.skipIf(!enabled)('replay isolation', () => {
         const before = await tokensUsed(sql, ORG);
         const replaySession = randomUUID();
         const normalSession = randomUUID();
-        for (const [session, replay] of [
+        for (const [session, isReplay] of [
             [replaySession, true],
             [normalSession, false],
         ] as const) {
             const jobId = randomUUID();
-            await closedClaim(jobId, replay);
+            await closedClaim(jobId, isReplay);
             await sql`
                 insert into job_execution_session (org_id, job_id, claim_seq, session_id, origin)
                 values (${ORG}, ${jobId}, 1, ${session}, 'reported')
@@ -1008,8 +1009,8 @@ describe.skipIf(!enabled)('replay isolation', () => {
 
     it('a queued replay does not count against the queued cap', async () => {
         await pushPlan({ queued: 1 });
-        const replay = await queuedJob();
-        await markReplay(replay);
+        const replayJobId = await queuedJob();
+        await markReplay(replayJobId);
         await expect(queuedJob()).resolves.toEqual(expect.any(String));
         await expect(queuedJob()).rejects.toBeInstanceOf(PlanLimitError);
     });
@@ -1030,22 +1031,22 @@ describe.skipIf(!enabled)('replay isolation', () => {
 
     it('PR follow reads no PR of a replay', async () => {
         const w = createWorld(sql);
-        const replay = await w.job({ org: ORG });
-        await markReplay(replay);
-        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replay, 7);
+        const replayJobId = await w.job({ org: ORG });
+        await markReplay(replayJobId);
+        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replayJobId, 7);
         expect(await claimDue({ sql, orgId: ORG }, 5, 0)).toEqual([]);
     });
 
     it('a merged PR closes no replay thread', async () => {
         const w = createWorld(sql);
-        const replay = await w.job({ org: ORG });
-        await markReplay(replay);
-        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replay, 8);
+        const replayJobId = await w.job({ org: ORG });
+        await markReplay(replayJobId);
+        await recordPr(createPrLifecycleStore({ sql, orgId: ORG }), replayJobId, 8);
         const result = await storeOf().closeMergedPr(BATCH_REPO, 8, randomUUID());
         expect(result.closedRoots).toBe(0);
         const [row] = await sql<
             { done_at: Date | null }[]
-        >`select done_at from job where org_id = ${ORG} and id = ${replay}`;
+        >`select done_at from job where org_id = ${ORG} and id = ${replayJobId}`;
         expect(row!.done_at).toBeNull();
     });
 
@@ -1056,21 +1057,21 @@ describe.skipIf(!enabled)('replay isolation', () => {
             batchPlan('replay guard', [{ key: 's1', tasks: [prTask('t1')] }]),
             MEMBER.id
         );
-        const replay = await crafted({}, true);
+        const replayJobId = await crafted({}, true);
         await expect(
-            sql`update batch_task set root_job_id = ${replay} where org_id = ${ORG} and batch_id = ${batchId}`
+            sql`update batch_task set root_job_id = ${replayJobId} where org_id = ${ORG} and batch_id = ${batchId}`
         ).rejects.toMatchObject({ constraint_name: 'batch_task_root_not_replay' });
     });
 
     it('a merge recorded before a replay publication closes no replay thread', async () => {
         const w = createWorld(sql);
-        const replay = await w.job({ org: ORG });
-        await markReplay(replay);
+        const replayJobId = await w.job({ org: ORG });
+        await markReplay(replayJobId);
         const normal = await w.job({ org: ORG });
         // The merge arrives first: nothing is published to the PR yet, so only the ledger row is written.
         await storeOf().closeMergedPr(BATCH_REPO, 9, randomUUID());
         const ctx = createJobStoreContext({ sql, orgId: ORG, planDefaults: {} });
-        for (const root of [replay, normal]) {
+        for (const root of [replayJobId, normal]) {
             await sql.begin((tx) => applyMergeClosureIfMerged(tx, ctx, { repo: BATCH_REPO, prNumber: 9 }, root));
         }
         const rows = await sql<

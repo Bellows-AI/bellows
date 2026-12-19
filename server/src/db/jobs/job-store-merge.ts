@@ -175,10 +175,10 @@ async function applyMergeCloseToRoot(tx: TransactionSql, ctx: JobStoreContext, r
     const { orgId } = ctx;
     if (!(await lockThreadRootInTx(tx, orgId, rootJobId))) return false;
     // A replay is never closed by a merge, whichever path reached here (the delivery or a later publication).
-    const [replay] = await tx<{ one: number }[]>`
+    const [replayRow] = await tx<{ one: number }[]>`
         select 1 as one from job where org_id = ${orgId} and id = ${rootJobId} and is_replay
     `;
-    if (replay) return false;
+    if (replayRow) return false;
     // A batch task's PR merge is the batch's gate to judge, not a Done: the thread stays retryable.
     if (await backsBatchTask(tx, orgId, rootJobId)) return false;
 
