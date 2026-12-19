@@ -158,7 +158,7 @@ async function checkedTarget(
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply,
-    opts: { repo: string | null; rawBaseBranch: unknown }
+    opts: { repo: string | null; rawBaseBranch: unknown; rawWorkflow: unknown }
 ): Promise<string | null | undefined> {
     const { repo } = opts;
     if (repo === null) {
@@ -169,6 +169,11 @@ async function checkedTarget(
         }
         if (branch.value !== null) {
             bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
+            return undefined;
+        }
+        // Every shipped workflow publishes a pull request, so a repository-free create names none.
+        if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
+            bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
             return undefined;
         }
         return null;
@@ -256,13 +261,14 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
         connection: selection.connection,
     };
     if (await refusedAsMissingModelKey(request, reply, await orgs.for(orgOf(request)), subject)) return reply;
-    const baseBranch = await checkedTarget(orgs, request, reply, { repo, rawBaseBranch: fields.baseBranch });
+    const baseBranch = await checkedTarget(orgs, request, reply, {
+        repo,
+        rawBaseBranch: fields.baseBranch,
+        rawWorkflow: fields.workflow,
+    });
     if (baseBranch === undefined) return reply;
     if (await refusedAsUnknownSkill(orgs, request, reply, { names: skills, repo, baseBranch, executorType }))
         return reply;
-    if (repo === null && fields.workflow !== undefined && fields.workflow !== null) {
-        return bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
-    }
     const resolved = await resolveLaunchWorkflow(request, reply, {
         workflowsStore,
         fields,
