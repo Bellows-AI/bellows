@@ -64,6 +64,11 @@ import type { JobConclusionStore } from '../../db/jobs/job-store-conclusions.js'
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
 
+/** The parent root a create records (188): the caller's own task when a task principal asks, else none. */
+export function orchestratorRootOf(caller: Caller | null | undefined): string | null {
+    return caller?.task?.rootJobId ?? null;
+}
+
 /**
  * A task runs against a repository: it must be one this board tracks (the org's repo list).
  * Revalidated here, whatever the browser believed. A miss invalidates the cached list and asks once
@@ -72,11 +77,6 @@ import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
  * (`checkReposVisible`). Follow-up and retry are not re-checked: they inherit the root's repo.
  * True when a refusal (or a failed read) has already landed on `reply`.
  */
-/** The parent root a create records (188): the caller's own task when a task principal asks, else none. */
-export function orchestratorRootOf(caller: Caller | null | undefined): string | null {
-    return caller?.task?.rootJobId ?? null;
-}
-
 export async function refusedAsUntracked(
     request: FastifyRequest,
     reply: FastifyReply,
