@@ -555,7 +555,13 @@ describe('resolveTurnContext: repository-free', () => {
 
 describe('claimPromptInput: repository-free', () => {
     it('marks a claim repository-free exactly when its row has no repo', () => {
-        const row = { mode: OBJECTIVE_MODE, workflow_node: null, workflow_name: null, skills: [], command: 'x' };
+        const row = {
+            mode: OBJECTIVE_MODE,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [] as string[],
+            command: 'x',
+        } as const;
         expect(claimPromptInput({ ...row, repo: null }, null, undefined).repoless).toBe(true);
         expect(claimPromptInput({ ...row, repo: 'acme/web' }, null, undefined).repoless).toBe(false);
     });
