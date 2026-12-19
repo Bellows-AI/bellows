@@ -92,6 +92,8 @@ export interface OrgRuntime {
     repoSkills?: RepoSkillReader | undefined;
     /** A branch's tip through the org's installation, null when it cannot be read; absent offline. */
     branchHead?: ((repo: string, branch: string) => Promise<string | null>) | undefined;
+    /** A pull request's merge-base through the org's installation: null when GitHub says it is absent, rejects when unconfirmed; absent offline. */
+    prMergeBase?: ((repo: string, number: number) => Promise<string | null>) | undefined;
     /** The artifact index over the object store (070): the org's chunks and manifests; present with the other stores. */
     artifacts?: ArtifactStore | undefined;
     /** The member uploads (115) over the same object store; present with the artifact index. */
@@ -226,8 +228,8 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
             ...(client
                 ? {
                       branchHead: (repo: string, branch: string) => client.readBranchHead(repo, branch),
-                      listBranches: (repo: string, request: { query?: string; cursor?: string }) =>
-                          client.listBranches(repo, request),
+                      prMergeBase: (repo: string, number: number) => client.readPrMergeBase(repo, number),
+                      listBranches: (repo, request) => client.listBranches(repo, request),
                       repoSkills: (repo, branch, dirs, signal) => client.listRepoSkills(repo, branch, dirs, signal),
                   }
                 : {}),

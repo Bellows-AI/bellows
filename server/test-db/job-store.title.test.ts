@@ -8,12 +8,13 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
+import { replayReadMethods } from '../src/db/jobs/job-store-replay-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods);
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods, replayReadMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -224,5 +225,88 @@ describe.skipIf(!enabled)('task title — database', () => {
         const edited = await store.editCommand(id, 'new command', AUTHOR.id);
         expect(edited).toMatchObject({ result: 'ok' });
         expect(await titleRow(id)).toEqual({ title: 'Stays', title_origin: 'user', title_revision: 1 });
+    });
+});
+
+describe.skipIf(!enabled)('replay reads — database', () => {
+    async function markReplay(id: string, sourceId: string, over: { createdAt: string }) {
+        await sql`
+            update job set is_replay = true, replay_of = ${sourceId}, replay_start_revision = 'abc123',
+                   replay_start_exact = true, replay_overrides = ${sql.json({ model: 'm1' })},
+                   created_at = ${over.createdAt}
+            where id = ${id}`;
+    }
+
+    it('answers the replay metadata of a replay root', async () => {
+        const source = await queue();
+        const replayRoot = await queue();
+        await markReplay(replayRoot, source, { createdAt: '2026-01-01T00:00:00Z' });
+        expect(await store.getReplayMeta(replayRoot)).toEqual({
+            id: replayRoot,
+            sourceId: source,
+            status: 'queued',
+            executor: null,
+            model: null,
+            overrides: { model: 'm1' },
+            startRevision: 'abc123',
+            startExact: true,
+            wallClockMs: null,
+            agentTurns: null,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            startedAt: null,
+            finishedAt: null,
+        });
+    });
+
+    it('answers null for a task that is not a replay and for an unknown id', async () => {
+        const task = await queue();
+        expect(await store.getReplayMeta(task)).toBeNull();
+        expect(await store.getReplayMeta(randomUUID())).toBeNull();
+    });
+
+    it('lists replays newest first, by source, within the limit and the org', async () => {
+        const sourceA = await queue();
+        const sourceB = await queue();
+        const olderA = await queue();
+        const newerA = await queue();
+        const ofB = await queue();
+        await markReplay(olderA, sourceA, { createdAt: '2026-01-01T00:00:00Z' });
+        await markReplay(newerA, sourceA, { createdAt: '2026-01-02T00:00:00Z' });
+        await markReplay(ofB, sourceB, { createdAt: '2026-01-03T00:00:00Z' });
+
+        const otherCreated = await otherStore.create('other org task', AUTHOR.id, { repo: null, executor: null });
+        if (typeof otherCreated === 'string') throw new Error(otherCreated);
+        const otherReplay = await otherStore.create('other org replay', AUTHOR.id, { repo: null, executor: null });
+        if (typeof otherReplay === 'string') throw new Error(otherReplay);
+        await markReplay(otherReplay.id, otherCreated.id, { createdAt: '2026-01-04T00:00:00Z' });
+
+        const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
+        const mine = ids(await store.listReplays({ source: null, limit: 10 })).filter((id) =>
+            [olderA, newerA, ofB].includes(id)
+        );
+        expect(mine).toEqual([ofB, newerA, olderA]);
+        expect(ids(await store.listReplays({ source: sourceA, limit: 10 }))).toEqual([newerA, olderA]);
+        expect(await store.listReplays({ source: null, limit: 1 })).toHaveLength(1);
+
+        expect(await otherStore.getReplayMeta(olderA)).toBeNull();
+        expect(ids(await otherStore.listReplays({ source: null, limit: 50 }))).toEqual([otherReplay.id]);
+
+        // A reviewer row copies is_replay and is its own root, but is not a replay.
+        const reviewer = await queue();
+        await markReplay(reviewer, sourceA, { createdAt: '2026-01-05T00:00:00Z' });
+        await sql`
+            update job set review_of = ${newerA}, review_key = 'k', review_profile = 'p',
+                   review_spec = ${sql.json({})}, review_revision = 'r', review_ref = 'ref'
+            where id = ${reviewer}`;
+        expect(ids(await store.listReplays({ source: null, limit: 50 }))).not.toContain(reviewer);
+        expect(await store.getReplayMeta(reviewer)).toBeNull();
+    });
+
+    it('serves get and thread for a replay id', async () => {
+        const source = await queue();
+        const replayRoot = await queue();
+        await markReplay(replayRoot, source, { createdAt: '2026-01-01T00:00:00Z' });
+        expect(await store.get(replayRoot)).toMatchObject({ id: replayRoot, status: 'queued' });
+        expect((await store.thread(replayRoot))?.map((j) => j.id)).toEqual([replayRoot]);
     });
 });

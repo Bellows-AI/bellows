@@ -9,6 +9,7 @@ import {
     classifyReadFailure,
     GitHubReadError,
     readBranchHead,
+    readPrMergeBase,
     readBranchState,
     readPullRequest,
     type BranchState,
@@ -74,6 +75,8 @@ export interface GitHubAppClient {
     listBranches(repo: string, request: { query?: string; cursor?: string }): Promise<BranchPage>;
     /** A branch's tip commit, or null when it cannot be read. */
     readBranchHead(repo: string, branch: string): Promise<string | null>;
+    /** A pull request's merge-base, null when GitHub confirms it is absent; rejects with a `GitHubReadError` when unconfirmed. */
+    readPrMergeBase(repo: string, number: number): Promise<string | null>;
     /**
      * A repository file at the tip of `branch` (the default branch when null), pinned to the commit
      * it was read at. Null when the installation cannot see the repository or branch; rejects with a
@@ -144,6 +147,10 @@ function pagedCaller(
         return { body: await response.json(), link: response.headers.get('link') };
     };
 }
+
+// A dropped connection or a token mint that failed is the provider being unreachable.
+const readError = (e: unknown): GitHubReadError =>
+    e instanceof GitHubReadError ? e : new GitHubReadError((e as Error).message, READ_TRANSPORT);
 
 export function createGitHubAppClient(
     github: Extract<GitHubConfig, { mode: 'app' }>,
@@ -217,10 +224,6 @@ export function createGitHubAppClient(
 
     const listBranchPage = createBranchLister(callPage, github.apiUrl);
 
-    // A dropped connection or a token mint that failed is the provider being unreachable.
-    const readError = (e: unknown): GitHubReadError =>
-        e instanceof GitHubReadError ? e : new GitHubReadError((e as Error).message, READ_TRANSPORT);
-
     const merge = async (repo: string, number: number, request: { sha: string; method: string }) => {
         const path = `/repos/${repo}/pulls/${number}/merge`;
         // No token, no request: nothing can have been merged, unlike a request that was sent.
@@ -278,6 +281,11 @@ export function createGitHubAppClient(
                 throw readError(e);
             }
         },
+
+        readPrMergeBase: (repo, number) =>
+            readPrMergeBase(call, repo, number).catch((e: unknown) => {
+                throw readError(e);
+            }),
 
         async readFileAtBranchTip(repo, branch, path) {
             try {

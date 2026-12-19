@@ -32,6 +32,19 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(roleOf('GET', '/api/no-such-route')).toBeUndefined();
     });
 
+    it('classifies the replay routes as member routes', () => {
+        expect(classOf('GET', '/api/replays')).toBe('read');
+        expect(classOf('GET', '/api/replays/:id')).toBe('read');
+        expect(classOf('POST', '/api/replays')).toBe('write');
+        for (const [method, pattern] of [
+            ['GET', '/api/replays'],
+            ['GET', '/api/replays/:id'],
+            ['POST', '/api/replays'],
+        ] as const) {
+            expect(roleOf(method, pattern)).toBe('member');
+        }
+    });
+
     it('agent reads are member reads and agent writes are admin writes', () => {
         for (const pattern of ['/api/agents', '/api/agents/:id']) {
             expect(classOf('GET', pattern)).toBe('read');

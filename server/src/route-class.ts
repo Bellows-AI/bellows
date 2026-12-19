@@ -123,6 +123,8 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/jobs/:id/artifacts', 'read', MEMBER_ROLE],
     ['GET', '/api/jobs/:id/artifacts/read', 'read', MEMBER_ROLE],
     ['GET', '/api/jobs/:id/thread', 'read', MEMBER_ROLE],
+    ['GET', '/api/replays', 'read', MEMBER_ROLE],
+    ['GET', '/api/replays/:id', 'read', MEMBER_ROLE],
     ['GET', '/api/oauth/consent/:id', 'none', MEMBER_ROLE],
     ['GET', '/api/oauth/grants', 'none', MEMBER_ROLE],
     // The whole organization's data, every member's included: an admin read, never reachable by a scoped grant.
@@ -176,6 +178,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/oauth/consent/deny', 'none', MEMBER_ROLE],
     ['POST', '/api/oauth/grants/:id/revoke', 'none', MEMBER_ROLE],
     ['POST', '/api/jobs', 'write', MEMBER_ROLE],
+    ['POST', '/api/replays', 'write', MEMBER_ROLE],
     ['POST', '/api/jobs/:id/connections', 'write', MEMBER_ROLE],
     ['POST', '/api/jobs/:id/done', 'write', MEMBER_ROLE],
     ['POST', '/api/jobs/:id/follow-up', 'write', MEMBER_ROLE],

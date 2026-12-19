@@ -314,6 +314,8 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     // The driver's one use for it (the worktree-reclaim terminality) rides the
     // lease-guarded complete response as 'threadDone' instead.
     ['/api/jobs/:id/thread', 'user'],
+    ['/api/replays', 'user'],
+    ['/api/replays/:id', 'user'],
     // The person-side read of a run: its activity. A worker token reading it would be the
     // thread-read hole again, one route over.
     ['/api/jobs/:id/activity', 'user'],
