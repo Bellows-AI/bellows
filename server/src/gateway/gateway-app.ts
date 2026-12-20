@@ -68,7 +68,7 @@ async function authenticate(
 }
 
 /** The request as a route sees it: the path after the prefix, the raw query, and credential-free headers. */
-function gatewayRequestOf(request: FastifyRequest, routeId: GatewayRouteId): GatewayRequest {
+function gatewayRequestOf(request: FastifyRequest, routeId: GatewayRouteId, gatewayToken: string): GatewayRequest {
     const prefixLength = routeId.length + 1;
     const raw = request.raw.url ?? '';
     const queryAt = raw.indexOf('?');
@@ -78,6 +78,7 @@ function gatewayRequestOf(request: FastifyRequest, routeId: GatewayRouteId): Gat
         path: pathname.slice(prefixLength),
         query: queryAt < 0 ? '' : raw.slice(queryAt + 1),
         headers: forwardedRequestHeaders(request.headers, routeId),
+        gatewayToken,
     };
 }
 
@@ -126,9 +127,10 @@ export async function buildGatewayApp({
         if (attempt === null) return reply;
         const route = byId.get(request.params.route);
         if (!route) return bad(reply, ERROR_CODES.NOT_FOUND, 'No such gateway route.', HTTP_NOT_FOUND);
+        const token = gatewayTokenOf(request.headers);
         let resolved: GatewayUpstream | GatewayRefusal;
         try {
-            resolved = await route.resolve(gatewayRequestOf(request, route.id), attempt, routeDeps);
+            resolved = await route.resolve(gatewayRequestOf(request, route.id, token as string), attempt, routeDeps);
         } catch (error) {
             request.log.error({ err: error }, 'a gateway route failed to resolve');
             return unavailable(reply);

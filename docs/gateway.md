@@ -8,6 +8,7 @@ Routes live in one doc per family: [gateway-model.md](gateway-model.md), [gatewa
 | --- | --- | --- |
 | The chart workload: Deployment, Service, ServiceAccount (annotations inherited from the dashboard's) | `charts/factory/templates/gateway-deployment.yaml`, `charts/factory/templates/gateway-service.yaml`, `charts/factory/templates/gateway-serviceaccount.yaml` | `scripts/test-k8s.sh` |
 | The isolation: runner pods alone reach the gateway pods, on the gateway port | `charts/factory/templates/gateway-networkpolicy.yaml`, `charts/factory/templates/runner-networkpolicy.yaml` | `scripts/test-k8s.sh` |
+| The bellows route: a repository-free task's `POST /bellows/mcp` to the board's `/api/mcp` with its own `gwt_`; `GATEWAY_BOARD_URL` | `server/src/gateway/routes/bellows.ts`, `server/src/gateway/gateway-config.ts`, `docker/executor-common/model-relay.cjs`, `charts/factory/templates/gateway-deployment.yaml` | `server/test/gateway.bellows-route.test.ts`, `driver/test/model-relay.test.ts`, `scripts/test-k8s.sh` |
 | The secret-store environment and Vault token volume, shared with the dashboard container | `charts/factory/templates/_helpers.tpl` | `scripts/test-k8s.sh` |
 | The driver's `GATEWAY_URL` in the chart | `charts/factory/templates/driver-deployment.yaml` | `scripts/test-k8s.sh` |
 | The compose service and the compose driver's `GATEWAY_URL` | `docker-compose.yml` | `driver/test/compose.test.ts` |

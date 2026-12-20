@@ -3,6 +3,7 @@ import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
+import type { Caller } from '../../auth/store.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 import { refusedAsMissingModelKey, usableSelection } from './executor-usable.js';
@@ -62,6 +63,11 @@ import type { JobClaimStore } from '../../db/jobs/job-store-claim.js';
 import type { JobConclusionStore } from '../../db/jobs/job-store-conclusions.js';
 import type { JobReadStore } from '../../db/jobs/job-store-reads.js';
 import type { JobWorkerStore } from '../../db/jobs/job-store-worker.js';
+
+/** The parent root a create records (188): the caller's own task when a task principal asks, else none. */
+export function orchestratorRootOf(caller: Caller | null | undefined): string | null {
+    return caller?.task?.rootJobId ?? null;
+}
 
 /**
  * A task runs against a repository: it must be one this board tracks (the org's repo list).
@@ -149,18 +155,36 @@ export async function refusedAsUnknownBranch(
 }
 
 /**
- * The create's target: the repository must be tracked, and the body's `baseBranch` well-formed and not
- * confirmed absent. Resolves to the validated branch (null when none was asked for), or undefined once a
- * refusal — `400 BAD_BASE_BRANCH` for the shape, `422 UNKNOWN_BASE_BRANCH` for a confirmed-absent
- * branch — has landed on `reply`.
+ * The create's target: no repository (a repository-free task, which takes no baseBranch or workflow), or a
+ * tracked repository whose `baseBranch` is well-formed and not confirmed absent. Resolves to the validated
+ * branch (null when none was asked for), or undefined once a refusal — `400 BAD_BASE_BRANCH` for the shape or
+ * a baseBranch without a repo, `400 BAD_WORKFLOW` for a workflow without a repo, `422 UNKNOWN_BASE_BRANCH` for a
+ * confirmed-absent branch — has landed on `reply`.
  */
 async function checkedTarget(
     orgs: OrgRegistry,
     request: FastifyRequest,
     reply: FastifyReply,
-    opts: { repo: string | null; rawBaseBranch: unknown }
+    opts: { repo: string | null; rawBaseBranch: unknown; rawWorkflow: unknown }
 ): Promise<string | null | undefined> {
     const { repo } = opts;
+    if (repo === null) {
+        const branch = validateBaseBranchField(opts.rawBaseBranch);
+        if (!branch.ok) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, branch.message);
+            return undefined;
+        }
+        if (branch.value !== null) {
+            bad(reply, ERROR_CODES.BAD_BASE_BRANCH, 'baseBranch requires a repo');
+            return undefined;
+        }
+        // Every shipped workflow publishes a pull request, so a repository-free create names none.
+        if (opts.rawWorkflow !== undefined && opts.rawWorkflow !== null) {
+            bad(reply, ERROR_CODES.BAD_WORKFLOW, 'a workflow needs a repository: name repo, or omit workflow');
+            return undefined;
+        }
+        return null;
+    }
     if (await refusedAsUntracked(request, reply, { repos: await reposFor(orgs, request), repo })) return undefined;
     const result = validateBaseBranchField(opts.rawBaseBranch);
     if (!result.ok) {
@@ -220,6 +244,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
     // impersonation. Null only when the app was built with no auth store at all, which is the
     // route tests' configuration rather than a deployment's.
     const createdBy = callerOf(request)?.user.id ?? null;
+    const orchestratorRootJobId = orchestratorRootOf(callerOf(request));
 
     /*
      * The workflow the task walks (issue #543's launch contract): an explicit `workflow` name
@@ -244,7 +269,11 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
         connection: selection.connection,
     };
     if (await refusedAsMissingModelKey(request, reply, await orgs.for(orgOf(request)), subject)) return reply;
-    const baseBranch = await checkedTarget(orgs, request, reply, { repo, rawBaseBranch: fields.baseBranch });
+    const baseBranch = await checkedTarget(orgs, request, reply, {
+        repo,
+        rawBaseBranch: fields.baseBranch,
+        rawWorkflow: fields.workflow,
+    });
     if (baseBranch === undefined) return reply;
     if (await refusedAsUnknownSkill(orgs, request, reply, { names: skills, repo, baseBranch, executorType }))
         return reply;
@@ -284,6 +313,7 @@ export async function handleCreateJob(orgs: OrgRegistry, request: FastifyRequest
                 ...refs,
                 ...(workflow ? { workflow } : {}),
                 idempotency: idempotency.value,
+                ...(orchestratorRootJobId !== null ? { orchestratorRootJobId } : {}),
             })
     );
     if (!created.ok) return reply;

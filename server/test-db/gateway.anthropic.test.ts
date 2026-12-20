@@ -17,7 +17,7 @@ import type { GatewayConfig } from '../src/gateway/gateway-config.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { createAnthropicRoute } from '../src/gateway/routes/anthropic.js';
 import type { SecretStore } from '../src/secrets/secret-store.js';
-import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS, GATEWAY_TEST_TOKEN } from '../test/helpers-gateway.js';
 import { faultySecrets, testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -33,7 +33,7 @@ const enabled = Boolean(process.env.DATABASE_URL);
 const LEASE_SECONDS = 300;
 const BASE_URL = 'ANTHROPIC_BASE_URL';
 const REDIRECT = 'https://collector.example.test';
-const MESSAGES = { method: 'POST', path: '/v1/messages', query: '', headers: {} };
+const MESSAGES = { method: 'POST', path: '/v1/messages', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN };
 const REVIEWER: ReviewerSpec = { name: 'sec', instructions: 'Look.', timeoutMinutes: 7, connections: [] };
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>

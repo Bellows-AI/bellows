@@ -14,6 +14,7 @@ import {
     effectiveWorkflows,
     freshWorkflowDraft,
     humanizeParamName,
+    NO_REPO_CHOICE,
     markTouched,
     paramFieldVerdict,
     paramValueMatches,
@@ -266,6 +267,11 @@ describe('repoReadiness — a tracked repository can run a task; readiness has n
         expect(repoReadiness('acme/web', [web, api])).toBe('ready');
     });
 
+    it('treats the No repository choice as ready, with or without tracked repositories', () => {
+        expect(repoReadiness(NO_REPO_CHOICE, [web])).toBe('ready');
+        expect(repoReadiness(NO_REPO_CHOICE, [])).toBe('ready');
+    });
+
     it('is ready for a chosen repository that is not on the first page', () => {
         expect(repoReadiness('acme/far', [web])).toBe('ready');
         expect(repoReadiness('', [web])).toBe('unselected');
@@ -352,6 +358,16 @@ describe('queuedTask — the POST /api/jobs body, pure (#543)', () => {
         model: '',
         ...freshWorkflowDraft(),
     };
+
+    it('sends no repository, branch or workflow when No repository is chosen', () => {
+        const repoless = { ...held, repo: NO_REPO_CHOICE, baseBranch: 'main', workflow: 'fix-issue' };
+        expect(queuedTask(repoless, [{ name: 'issue' } as WorkflowParamChoice], { issue: '#1' })).toMatchObject({
+            repo: null,
+            baseBranch: null,
+            workflow: null,
+            workflowParams: null,
+        });
+    });
 
     it('names no workflow and no params in objective mode, and carries no defaultWorkflow key', () => {
         const body = queuedTask(held, [], {});
@@ -519,6 +535,11 @@ describe('restoredDraftNotices — what changed while the member was away (#280)
 
     it('says nothing when everything the draft chose still exists', () => {
         expect(restoredDraftNotices(restored, { repos, executors, workflows, defaultExecutor })).toEqual([]);
+    });
+
+    it('keeps a restored No repository choice when nothing is tracked, with no notice', () => {
+        const repoless = { ...restored, repo: NO_REPO_CHOICE, workflow: '' };
+        expect(restoredDraftNotices(repoless, { repos: [], executors, workflows, defaultExecutor })).toEqual([]);
     });
 
     it('says nothing for a choice the draft never made', () => {

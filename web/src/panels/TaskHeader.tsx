@@ -285,6 +285,20 @@ export function TaskHeader({
                             <AgentProvenance agent={rootTask.agent} />
                         </>
                     ) : null}
+                    {rootTask.orchestratorRootJobId ? (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                                Started by task{' '}
+                                <Link
+                                    to={`/tasks/${rootTask.orchestratorRootJobId}`}
+                                    title={rootTask.orchestratorRootJobId}
+                                >
+                                    #{rootTask.orchestratorRootJobId.slice(0, SHORT_ID_LENGTH)}
+                                </Link>
+                            </span>
+                        </>
+                    ) : null}
                 </span>
             }
         />

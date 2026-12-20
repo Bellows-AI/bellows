@@ -48,7 +48,7 @@ const EXPECTED: string[] = [
     'batch_report | factory:read | TFTF | f80d1925ae9f | 9795e45ae704',
     'cancel_batch | factory:write | FTFF | f80d1925ae9f | 54ee742efec5',
     'create_attachment_upload | factory:write | FFFF | 8f5a783aa090 | fff71c9bde4b',
-    'create_task | factory:write | FFFF | 1405caae7f2a | 2ebd99310448',
+    'create_task | factory:write | FFFF | 7051d5479fd6 | 2ebd99310448',
     'edit_task | factory:write | FFFF | 168c15bf3a98 | b7cd8656b730',
     'follow_up_task | factory:write | FFFF | fa0f37ccd6a5 | 2ebd99310448',
     'force_close_task | factory:write | FTFF | 8d0cb9539b48 | b6edbc0315b3',

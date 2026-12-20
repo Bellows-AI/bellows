@@ -9,7 +9,7 @@ import type { GatewayConfig } from './gateway-config.js';
 import { safeRoutePath } from './forward-rules.js';
 
 /** The reserved route ids. A route is served under the URL prefix `/` + id. */
-export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear'] as const;
+export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear', 'bellows'] as const;
 export type GatewayRouteId = (typeof GATEWAY_ROUTE_IDS)[number];
 
 /** The codes the pipeline itself answers beyond the shared `ERROR_CODES`. */
@@ -17,6 +17,7 @@ export const GATEWAY_ERROR = {
     upstreamUnavailable: 'UPSTREAM_UNAVAILABLE',
     upstreamTimeout: 'UPSTREAM_TIMEOUT',
     upstreamErrorTooLarge: 'UPSTREAM_ERROR_TOO_LARGE',
+    noBoardUrl: 'NO_BOARD_URL',
 } as const;
 
 /** What a route sees of a request: the client's headers arrive without any credential header. */
@@ -27,6 +28,8 @@ export interface GatewayRequest {
     /** The raw query string without the `?`. */
     query: string;
     headers: Record<string, string>;
+    /** The attempt's own gateway token, for a route whose upstream authenticates the attempt itself (bellows). */
+    gatewayToken: string;
 }
 
 /** The call to make: a URL the route built with `upstreamUrl`, and the credential headers to add. */

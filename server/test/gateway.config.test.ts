@@ -29,6 +29,13 @@ const probeStub = (failures: number) => {
 };
 
 describe('gateway config', () => {
+    it('reads GATEWAY_BOARD_URL trimmed and without a trailing slash, null when unset', () => {
+        expect(resolveGatewayConfig({ DATABASE_URL, GATEWAY_BOARD_URL: ' http://dashboard:8080/ ' }).boardUrl).toBe(
+            'http://dashboard:8080'
+        );
+        expect(resolveGatewayConfig({ DATABASE_URL }).boardUrl).toBeNull();
+    });
+
     it('resolves the gateway config with its defaults and refuses a missing database or a bad port', () => {
         const defaults = resolveGatewayConfig({ DATABASE_URL });
         expect(defaults.port).toBe(8081);

@@ -53,7 +53,7 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 
 | Tool | What it does | Key inputs |
 | --- | --- | --- |
-| `create_task` | Queues a new task and returns its id | `command`, `repo` (required); `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `idempotencyKey` |
+| `create_task` | Queues a new task and returns its id | `command` (required); `repo` (omit for a task with no repository), `baseBranch`, `executor`, `executorScope`, `model`, `skills`, `connections`, `attachmentIds`, `idempotencyKey` |
 | `follow_up_task` | Queues a follow-up run on a finished task, in the same session and checkout | `jobId`, `command`, `model`, `attachmentIds`, `idempotencyKey` |
 | `retry_task` | Queues a retry of a failed run | `jobId`, `idempotencyKey` |
 | `edit_task` | Replaces the command of a task still queued that you queued. Refused once claimed | `jobId`, `command` |
@@ -65,6 +65,8 @@ All of these act as you. Tools that create runs accept an `idempotencyKey` (8-12
 | `archive_task` | Archives a task: it leaves the active list and stays readable. A queued or running task is stopped first. Refused for a batch task. Destructive | `jobId`, `confirm` |
 | `unarchive_task` | Brings an archived task back to the active list. Refused if it is not archived | `jobId` |
 | `create_attachment_upload` | Returns a single-use upload link for one file; call again with `uploadId` to check its state | none, or `uploadId`, `maxBytes`, `mediaTypes` |
+
+A task that starts other tasks does not need to wait for them inside its run. When a task it started finishes, Bellows queues a follow-up on the starting task that names each finished task, its repository, its status and its pull request.
 
 <Warning>
   Destructive tools (`stop_task`, `force_close_task`, `archive_task`) do nothing unless you pass `confirm: true`. Without it, the tool tells you what it would do.

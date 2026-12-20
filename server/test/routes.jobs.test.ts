@@ -783,15 +783,26 @@ describe('POST /api/jobs', () => {
     it.each([
         ['absent', { command: 'echo hi' }],
         ['null', { command: 'echo hi', repo: null }],
-    ])('refuses a create whose repo is %s with 400 BAD_REPO, queueing nothing', async (_label, payload) => {
+    ])('queues a repository-free create whose repo is %s (201, repo null)', async (_label, payload) => {
         const store = stubStore();
         const instance = await harnessWith(store);
 
         const response = await post(instance, '/api/jobs', payload);
 
+        expect(response.statusCode).toBe(201);
+        expect(store.created).toHaveLength(1);
+        expect(store.created[0]).toMatchObject({ repo: null });
+    });
+
+    it('refuses baseBranch on a repository-free create with 400 BAD_BASE_BRANCH, queueing nothing', async () => {
+        const store = stubStore();
+        const instance = await harnessWith(store);
+
+        const response = await post(instance, '/api/jobs', { command: 'echo hi', baseBranch: 'main' });
+
         expect(response.statusCode).toBe(400);
-        expect(response.json().code).toBe('BAD_REPO');
-        expect(response.json().error).toContain('repo is required');
+        expect(response.json().code).toBe('BAD_BASE_BRANCH');
+        expect(response.json().error).toBe('baseBranch requires a repo');
         expect(store.created).toEqual([]);
     });
 
@@ -1003,6 +1014,20 @@ function stubWorkflows(options: { found?: WorkflowRecord | null; definition?: Wo
 }
 
 describe('POST /api/jobs workflow resolution', () => {
+    it('refuses a workflow on a repository-free create with 400 BAD_WORKFLOW, queueing nothing', async () => {
+        const jobs = stubStore();
+        const workflows = stubWorkflows();
+        const instance = await harnessWith(jobs, workflows);
+
+        const response = await post(instance, '/api/jobs', { command: 'fix it', workflow: 'fix-issue' });
+
+        expect(response.statusCode).toBe(400);
+        expect(response.json().code).toBe('BAD_WORKFLOW');
+        expect(response.json().error).toBe('a workflow needs a repository: name repo, or omit workflow');
+        expect(workflows.calls.findByName).toEqual([]);
+        expect(jobs.created).toEqual([]);
+    });
+
     it('freezes the resolved definition onto the create when the body names a workflow', async () => {
         const jobs = stubStore();
         const workflows = stubWorkflows();
@@ -3655,6 +3680,7 @@ describe('GET /api/jobs', () => {
         executionUser: null,
         actingFor: null,
         agent: null,
+        orchestratorRootJobId: null,
     };
 
     const author = {
@@ -3844,6 +3870,7 @@ describe('GET /api/jobs/:id?waitFor=terminal — the settle long-poll (issue #32
         executionUser: null,
         actingFor: null,
         agent: null,
+        orchestratorRootJobId: null,
     };
 
     const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -4079,6 +4106,7 @@ describe('GET /api/jobs/:id/activity — the run-activity read (issue #339)', ()
         executionUser: null,
         actingFor: null,
         agent: null,
+        orchestratorRootJobId: null,
     };
 
     const jobOf = (id: string, rootJobId: string, over: Partial<Job> = {}): Job => ({

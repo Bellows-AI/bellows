@@ -24,6 +24,8 @@ import {
     commandTooLong,
     effectiveWorkflows,
     markTouched,
+    NO_REPO_CHOICE,
+    NO_REPO_LABEL,
     paramValueMatches,
     repoReadiness,
     startBlocker,
@@ -117,16 +119,19 @@ function ComposerContextRow({
                 <RepoCombobox
                     value={repo}
                     help={REPO_HELP}
+                    none={{ value: NO_REPO_CHOICE, label: NO_REPO_LABEL }}
                     onChange={(next) => update({ repo: next, repoTouched: true })}
                 />
             </div>
-            <div className="composer-context-item">
-                <BranchCombobox
-                    repo={repo}
-                    value={state.baseBranch}
-                    onChange={(baseBranch) => update({ baseBranch })}
-                />
-            </div>
+            {repo === NO_REPO_CHOICE ? null : (
+                <div className="composer-context-item">
+                    <BranchCombobox
+                        repo={repo}
+                        value={state.baseBranch}
+                        onChange={(baseBranch) => update({ baseBranch })}
+                    />
+                </div>
+            )}
             <div className="composer-context-item">
                 <SearchSelect
                     field="Executor"
@@ -147,7 +152,9 @@ function ComposerContextRow({
                 />
             </div>
             <ComposerModelChip executors={executors} state={state} update={update} />
-            <ComposerWorkflowTrigger workflows={workflows} workflow={state.workflow} update={update} />
+            {repo === NO_REPO_CHOICE ? null : (
+                <ComposerWorkflowTrigger workflows={workflows} workflow={state.workflow} update={update} />
+            )}
         </div>
     );
 }

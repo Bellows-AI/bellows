@@ -211,6 +211,26 @@ describe('the composer launch triggers', () => {
         expect(prompt.value).toBe('fix the login crash');
     });
 
+    it('with nothing tracked, No repository still launches with no repository', async () => {
+        const user = userEvent.setup();
+        const urls: string[] = [];
+        const { launches, router } = openComposer(reposReply([]), undefined, ({ url }) => {
+            urls.push(url);
+        });
+        const prompt = await screen.findByLabelText('What should the agent do?');
+        await user.click(await screen.findByRole('button', { name: /^Repository: / }));
+        await user.click(await screen.findByRole('option', { name: 'No repository' }));
+        await user.click(prompt);
+        await user.type(prompt, '/');
+        await user.type(prompt, ' plan the release');
+        await startEnabled();
+        await user.click(startButton());
+        await waitFor(() => expect(router.state.location.pathname).toBe(`/tasks/${LAUNCHED_ID}`));
+        expect(launches()).toHaveLength(1);
+        expect((launches()[0]!.body as { repo: string | null }).repo).toBeNull();
+        expect(urls.filter((url) => url.includes(':none') || url.includes('%3Anone'))).toEqual([]);
+    });
+
     it('the banner link carries the draft to Repositories and back', async () => {
         const user = userEvent.setup();
         const { router } = openComposer(reposReply([]));

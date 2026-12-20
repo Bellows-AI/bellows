@@ -24,7 +24,7 @@ const input = (overrides: Partial<OpenAiInput> = {}): OpenAiInput => ({
     org: null,
     platform: {},
     mode: 'self-hosted',
-    request: { method: 'POST', path: '/chat/completions', query: '', headers: {} },
+    request: { method: 'POST', path: '/chat/completions', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN },
     ...overrides,
 });
 
@@ -40,7 +40,13 @@ describe('openai upstream', () => {
     it('sends a block key as a bearer to the block endpoint and keeps path and query', () => {
         const result = upstreamOf({
             config: block('openai', { apiKey: 'sk-conn', baseURL: 'https://llm.example.test/v1' }),
-            request: { method: 'POST', path: '/chat/completions', query: 'stream=1', headers: {} },
+            request: {
+                method: 'POST',
+                path: '/chat/completions',
+                query: 'stream=1',
+                headers: {},
+                gatewayToken: GATEWAY_TEST_TOKEN,
+            },
         });
         expect(result.url.href).toBe('https://llm.example.test/v1/chat/completions?stream=1');
         expect(result.headers).toEqual({ authorization: 'Bearer sk-conn' });
@@ -51,7 +57,7 @@ describe('openai upstream', () => {
         const result = upstreamOf({
             slug: 'anthropic',
             config: block('anthropic', { apiKey: 'sk-litellm', baseURL: 'https://litellm.example.test/v1' }),
-            request: { method: 'POST', path: '/messages', query: '', headers: {} },
+            request: { method: 'POST', path: '/messages', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN },
         });
         expect(result.headers).toEqual({ 'x-api-key': 'sk-litellm' });
         expect(result.url.href).toBe('https://litellm.example.test/v1/messages');
@@ -60,7 +66,7 @@ describe('openai upstream', () => {
     it('takes the member model env name and the default endpoint when the config holds no block', () => {
         const result = upstreamOf({
             env: { OPENAI_API_KEY: 'sk-m' },
-            request: { method: 'POST', path: '/responses', query: '', headers: {} },
+            request: { method: 'POST', path: '/responses', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN },
         });
         expect(result.url.href).toBe('https://api.openai.com/v1/responses');
         expect(result.headers).toEqual({ authorization: 'Bearer sk-m' });
@@ -145,7 +151,13 @@ const NOT_FOUND = {
     code: 'UNKNOWN_MODEL_ROUTE',
     message: 'This model route does not exist.',
 };
-const OPENAI_PATH = { method: 'POST', path: '/openai/chat/completions', query: '', headers: {} };
+const OPENAI_PATH = {
+    method: 'POST',
+    path: '/openai/chat/completions',
+    query: '',
+    headers: {},
+    gatewayToken: GATEWAY_TEST_TOKEN,
+};
 const logs = captureLogs();
 afterEach(() => logs.stop());
 

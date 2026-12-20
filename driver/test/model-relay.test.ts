@@ -132,6 +132,22 @@ describe('model relay', () => {
         expect(call?.headers['x-api-key']).toBeUndefined();
     });
 
+    it('forwards /bellows/ to the gateway with the attempt token', async () => {
+        const stub = await startStub(okHandler);
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
+        const reply = await send(relay, '/bellows/mcp', {
+            method: 'POST',
+            headers: { authorization: 'Bearer client-secret' },
+            body: '{"a":1}',
+        });
+        expect(reply.status).toBe(200);
+        const [call] = stub.seen;
+        expect(call?.method).toBe('POST');
+        expect(call?.url).toBe('/bellows/mcp');
+        expect(call?.headers['x-factory-gateway-token']).toBe('gwt_A');
+        expect(call?.headers.authorization).toBeUndefined();
+    });
+
     it('reads the pair again for each request, so a takeover token is used at once', async () => {
         const stub = await startStub(okHandler);
         const tokens = ['gwt_A', 'gwt_B'];
@@ -153,7 +169,7 @@ describe('model relay', () => {
         expect(stub.seen).toEqual([]);
     });
 
-    it('answers 404 for a path outside /openai/ without calling the gateway', async () => {
+    it('answers 404 for a path outside /openai/ and /bellows/ without calling the gateway', async () => {
         const stub = await startStub(okHandler);
         const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
         expect((await send(relay, '/other')).status).toBe(404);

@@ -5,6 +5,11 @@
 
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
+import {
+    ORCHESTRATION_DEFAULTS,
+    refuseOrchestrationLimits,
+    type OrchestrationLimits,
+} from './job-store-orchestration.js';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     DEFAULT_GATE_FIX_ROUNDS,
@@ -107,7 +112,10 @@ export function executionUserOf(
  */
 export async function insertJobInTx(
     tx: TransactionSql,
-    ctx: Pick<JobStoreContext, 'sql' | 'orgId'> & { githubApp?: boolean | undefined },
+    ctx: Pick<JobStoreContext, 'sql' | 'orgId'> & {
+        githubApp?: boolean | undefined;
+        orchestration?: OrchestrationLimits | undefined;
+    },
     {
         command,
         createdBy,
@@ -138,6 +146,14 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
+    if (target.orchestratorRootJobId !== undefined) {
+        await refuseOrchestrationLimits(
+            tx,
+            orgId,
+            target.orchestratorRootJobId,
+            ctx.orchestration ?? ORCHESTRATION_DEFAULTS
+        );
+    }
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -152,7 +168,7 @@ export async function insertJobInTx(
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot
+                agent_id, agent_snapshot, orchestrator_root_job_id
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -168,7 +184,8 @@ export async function insertJobInTx(
                    ${target.agentModel ?? null},
                    ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
                    ${target.agent?.id ?? null}::uuid,
-                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb
+                   ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
+                   ${target.orchestratorRootJobId ?? null}::uuid
             from (select gen_random_uuid() as x) s
             returning id
         `;

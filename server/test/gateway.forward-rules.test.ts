@@ -70,6 +70,8 @@ describe('forward rules', () => {
         expect(passes('openai', 'x-stainless-os')).toBe(true);
         expect(passes('github', 'x-github-api-version')).toBe(true);
         expect(passes('git', 'git-protocol')).toBe(true);
+        expect(passes('bellows', 'mcp-protocol-version')).toBe(true);
+        expect(passes('bellows', 'anthropic-beta')).toBe(false);
         expect(passes('jira', 'anthropic-beta')).toBe(false);
         expect(passes('git', 'accept-encoding')).toBe(false);
     });

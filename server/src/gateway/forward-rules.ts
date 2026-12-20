@@ -67,6 +67,8 @@ const GIT = { exact: ['git-protocol', 'pragma', CONTENT_ENCODING], prefixes: [] 
 /** gh's own: the API version, the GraphQL feature flags and the caller's time zone. */
 const GITHUB = { exact: ['graphql-features', 'time-zone'], prefixes: ['x-github-'] } satisfies HeaderAllowlist;
 const CONNECTION = { exact: [OPERATION_HEADER], prefixes: [] } satisfies HeaderAllowlist;
+/** The board's MCP reads the client's protocol version (server/src/mcp/routes.ts); it keeps no session. */
+const MCP = { exact: ['mcp-protocol-version'], prefixes: [] } satisfies HeaderAllowlist;
 
 const union = (...lists: HeaderAllowlist[]): HeaderAllowlist => ({
     exact: lists.flatMap((list) => list.exact),
@@ -81,6 +83,7 @@ const ROUTE_HEADERS: Record<GatewayRouteId, HeaderAllowlist> = {
     github: GITHUB,
     jira: CONNECTION,
     linear: CONNECTION,
+    bellows: MCP,
 };
 
 const denied = (name: string): boolean =>

@@ -178,6 +178,10 @@ export interface RepoOption {
     name: string;
 }
 
+/** The composer's No repository choice: a sentinel no owner/name equals; the body sends it as null. */
+export const NO_REPO_CHOICE = ':none';
+export const NO_REPO_LABEL = 'No repository';
+
 export type RepoReadiness = 'ready' | 'none' | 'unselected';
 
 /**
@@ -186,6 +190,7 @@ export type RepoReadiness = 'ready' | 'none' | 'unselected';
  * and the board refuses any other with 400 UNKNOWN_REPO.
  */
 export function repoReadiness(repo: string, repos: readonly RepoOption[]): RepoReadiness {
+    if (repo === NO_REPO_CHOICE) return 'ready';
     if (repos.length === 0) return 'none';
     return repo === '' ? 'unselected' : 'ready';
 }
@@ -424,7 +429,7 @@ export function restoredDraftNotices(
         !selectionExists(lists.executors, { name: restored.executor, scope: restored.executorScope });
     if (choseExecutor) notices.push(executorUnavailableNotice(restored.executor, lists.defaultExecutor));
     // The list is paged: a choice off the first page is not a deselection; only an empty tracked list is.
-    const repoKept = restored.repo === '' || lists.repos.length > 0;
+    const repoKept = restored.repo === '' || restored.repo === NO_REPO_CHOICE || lists.repos.length > 0;
     if (!repoKept) {
         const next = firstRepo(lists.repos);
         notices.push(

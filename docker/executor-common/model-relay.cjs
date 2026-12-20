@@ -4,8 +4,9 @@
  * The model relay (docs/gateway-model.md): the loopback endpoint an OpenCode config names for every provider whose key the
  * platform holds (`http://127.0.0.1:18788/openai/<provider id>`). It forwards each call to the credential gateway
  * with the attempt's gateway token and holds no key. A takeover gives the attempt a new token, so the pair is asked
- * of the supervisor on every request (`gateway-client.cjs`) and never kept. Only `/openai/...` is served; the gateway
- * chooses the credential from the path, and the client's own credential headers never cross.
+ * of the supervisor on every request (`gateway-client.cjs`) and never kept. Only `/openai/...` and `/bellows/...` (the
+ * board's MCP for a repository-free task) are served; the gateway chooses the credential from the path, and the
+ * client's own credential headers never cross.
  *
  * One file, built into the OpenCode image beside `gateway-client.cjs`.
  */
@@ -17,7 +18,7 @@ const { TOKEN_HEADER, climbs, forwardedHeaders } = require('./forward-rules.cjs'
 /** `MODEL_RELAY_PORT` of core/src/gateway-model-route.ts; driver/test/model-relay.test.ts pins the two together. */
 const PORT = 18788;
 const HOST = '127.0.0.1';
-const PREFIX = '/openai/';
+const PREFIXES = ['/openai/', '/bellows/'];
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -50,7 +51,7 @@ function filtered(headers, dropped) {
 /** The request handler over a pair source (`currentGateway` in the image, a stub in the tests). */
 function relayHandler(getGateway, headersTimeoutMs) {
     return async (req, res) => {
-        if (!(req.url ?? '').startsWith(PREFIX)) {
+        if (!PREFIXES.some((prefix) => (req.url ?? '').startsWith(prefix))) {
             fail(res, HTTP_NOT_FOUND, 'not_found', 'This model route does not exist.');
             return;
         }
