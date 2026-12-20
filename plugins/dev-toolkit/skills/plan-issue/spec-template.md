@@ -12,14 +12,26 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
 2. **Anchors, not prose.** Name code as `` `path/to/file.ts` › `symbolName` `` (symbol = a unique
    string that occurs in that file: a function, type or constant name). **[lint]** every backticked
    path exists under the repo root unless its line says `(new)`, and every `› symbol` occurs in its
-   file. Line numbers rot; use them only as `file.ts:120` hints next to a symbol.
+   file. Line numbers rot; use them only as `file.ts:120` hints next to a symbol. A step that replaces
+   existing text writes it as `` `path` › `old text` `` on a line containing the word `replace`;
+   **[lint]** the old text occurs exactly once in its file, so quote a longer span when it does not.
 3. **Code where the logic is not obvious.** Give exact signatures, types, SQL, error messages and
    literal strings. Logic longer than ~5 lines or with a subtle branch goes in as a fenced code block
    the executor copies. Trivial edits (rename, add an import, one-line condition) are described.
+   **Snippets pass the repository's guardrails.** Code the spec prescribes must pass what the repo
+   enforces on its own code: the Biome (Grit) plugin rules, the import-reach ceilings a new test file
+   can raise, line caps and the docs cap, and guarded identifiers a rule forbids. **[lint]** when ROOT
+   has `.claude/spec-lint.json`, every fenced snippet is run through ROOT's Biome plugins and every
+   new test file's snippet is measured against the reach budget it names; a hit is an `ERROR`.
 4. **Every step is checkable.** **[lint]** each task step contains at least one backticked
    anchor or command. Commands are given as `Run: \`<command>\` → expect PASS` or `→ expect FAIL
    with \`<text>\``. Commands are run from the repo root (worktree root); give single-file test
-   commands, not whole suites, inside tasks.
+   commands, not whole suites, inside tasks. **[lint]** a `-t '<filter>'` on a `vitest run <file>` line
+   selects only tests the task names (the filter is a regex tested against the full name, describe
+   titles included). **[lint]** a step whose snippet adds a required field or parameter to `` `path` ›
+   `Name` `` has every construction site of `Name` (object literals, factory functions returning it,
+   call sites) in some task's `Owns:`; a form the lint cannot classify prints `unverified:` for the
+   reviewer.
 5. **TDD order.** **[lint]** each task has a RED step (`→ expect FAIL`) before its code steps, or a
    line `No test: <reason>` (docs, config). The RED step names the failure text it expects.
 6. **Scenario coverage.** **[lint]** every scenario has a `- **Test**:` line, and every scenario id
@@ -37,6 +49,9 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
     script or bare `vitest run` there. A changed-tests script can widen to every project (a docs
     page nobody imports is enough), and the full suite runs past a cloud gate's deadline; CI runs it.
     List the touched test files plus the suites that pin touched docs (e.g. a site-docs test).
+12. **Impact is a checklist.** Every Impact line is present, and `none` carries a reason **[lint]**.
+    Repository rules in `.claude/spec-lint.json` › `impact` refuse `none` where the spec's change
+    needs the line (user docs, a lane, a browser spec) **[lint]**.
 
 ## Template
 
@@ -60,11 +75,16 @@ Copy from the marker line to the end. Keep headings exactly (the linter matches 
 
 - Code: `path/a.ts`, `path/b.ts`
 - Tests: `path/test/a.test.ts`
-- Docs: `docs/x.md` (or: none)
-- User docs (`site/`): `site/y.mdx` (or: none)
-- Migrations: `server/migrations/NNN_name.sql` (new) (or: none) — executor re-checks the next free number
+- Docs: `docs/x.md` (or: none — <reason>)
+- User docs (`site/`): `site/y.mdx` (or: none — <reason>)
+- Owning doc row: `docs/x.md` › <row concern> (or: none — <reason>)
+- Doc cap: <lines after the change> / <cap> (or: none — <reason>)
+- Lanes: <lane phases> (or: none — <reason>)
+- Browser e2e specs: <spec files> (or: none — <reason>)
+- Migrations: `server/migrations/NNN_name.sql` (new) (or: none — <reason>) — executor re-checks the next free number
 - Other executor / counterpart: <the counterpart path, or: none — reason>
 - Base branch: `<branch>` (the branch the executor starts from and the PR targets)
+- Prerequisite slices: none — <reason> (or: `<REF>` — creates `path/x.ts`, … — files the base branch does not have yet)
 
 ## Context
 
@@ -98,6 +118,7 @@ The system SHALL <observable behaviour>.
 ## Hazards
 
 - <hazard name>: <applies — `file` › `symbol`, tested by R1.S2> | n/a — <one-line reason>
+- Unconfirmed read: <each read that feeds a delete, an overwrite or a complete/absent verdict — what failure, timeout, empty and malformed mean; the scenario that tests empty and malformed> | n/a — <reason>
 
 ## Tasks
 

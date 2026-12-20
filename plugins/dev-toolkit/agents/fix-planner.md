@@ -29,7 +29,7 @@ Write exactly these sections to the plan path, then return under 200 words: the 
 - **Files**: each file to touch, one line on why.
 - **Test plan**: file, test names, what each asserts, and the suite command.
 - **Hazards**: one line each, with the `file:line` it governs:
-  - *Unconfirmed read* — what a failed request, a timeout, an empty, `null` or malformed answer means at each read. It never means "nothing there", and never licenses a delete or a negative verdict. A validated read checks every field its consumer uses (every container list, nested status fields), and a malformed entry is inconclusive.
+  - *Unconfirmed read* — what a failed request, a timeout, an empty, `null` or malformed answer means at each read. It never means "nothing there", and never licenses a delete or a negative verdict. A validated read checks every field its consumer uses (every container list, nested status fields), and a malformed entry is inconclusive. It never licenses an overwrite or a complete verdict either; the plan must test the empty and the malformed case.
   - *Cancellation* — where the attempt's signal and deadline reach each wait and each destructive call.
   - *Wall-clock bounds* — each wait is bounded by elapsed time, requests and retries included, not by a poll count. The deadline is absolute wall-clock and covers every nested request, retry and sleep inside the step — not a per-request or socket-inactivity timeout.
   - *Stream settlement* — a response stream settles on error, abort and premature close, not only data/end.

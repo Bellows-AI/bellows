@@ -109,7 +109,7 @@ if [ -n "$ogw_ready" ]; then
         '0 '[1-9]*' '[1-9]*'|0') ok 'opencode-gateway: no pod, Secret or supervisor of the running task holds the executor key or the connection key' ;;
         *) bad 'opencode-gateway: no pod, Secret or supervisor of the running task holds the executor key or the connection key' "matches pods secrets: $a_leaks, supervisor matches: $a_sup" ;;
         esac
-        bounded 60 kubectl delete pod -l "$OGW_GATEWAY_SEL" -n "$NAMESPACE" --grace-period=0 --force --wait=false --request-timeout=20s >/dev/null 2>&1 &&
+        bounded 60 lane_kill_pod_hard -l "$OGW_GATEWAY_SEL" &&
             ok 'opencode-gateway: the gateway pods are deleted mid-stream' || bad 'opencode-gateway: the gateway pods are deleted mid-stream' 'kubectl delete failed'
         a_end="$(await_brief "$a_id" 'succeeded*' 300)"
         case "$a_end" in
@@ -135,7 +135,7 @@ if [ -n "$ogw_ready" ]; then
         bad 'opencode-gateway: the second OpenCode task runs' "job '$b_id': $(job_brief "$b_id")"
     else
         await_blocked "$b_pod" "$OGW_RELEASE" && ok 'opencode-gateway: the agent made its call and stands at its barrier' || give_up
-        bounded 60 kubectl delete pod "$b_pod" -n "$NAMESPACE" --grace-period=5 --wait=false --request-timeout=20s >/dev/null 2>&1
+        bounded 60 lane_kill_pod_hard "$b_pod"
         release_stub "$OGW_RELEASE"
         b_end="$(await_brief "$b_id" 'succeeded*' 300)"
         b_out="$(job_output "$b_id")"

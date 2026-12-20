@@ -237,6 +237,15 @@ describe('model relay', () => {
         expect(stub.seen).toEqual([]);
     });
 
+    it('refuses a doubly encoded climb', async () => {
+        const stub = await startStub(okHandler);
+        const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }));
+        for (const path of ['/openai/x/%252e%252e/y', '/openai/x/%25252e%25252e/y']) {
+            expect((await sendRaw(relay, path)).status, path).toBe(400);
+        }
+        expect(stub.seen).toEqual([]);
+    });
+
     it('answers 502 with retry-after when the gateway sends no response headers in time', async () => {
         const stub = await startStub(() => undefined);
         const relay = await startRelay(async () => ({ url: stub.origin, token: 'gwt_A' }), 150);

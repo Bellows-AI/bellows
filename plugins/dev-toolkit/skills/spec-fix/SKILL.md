@@ -108,6 +108,11 @@ names one.
 
 ## Step 6 — Local review gate
 
+**Review is the one step that does not skip.** The Local review gate runs before the first push on
+every run. Publish without a clean round only when no reviewer can run here (no subagent tool and
+no headless reviewer CLI) or the review failed twice (an error or an empty answer). "The diff is
+small" and "the task said work directly" are not reasons. State either reason in the Review section (Step 7).
+
 Review the exact diff about to be pushed: before the first push
 `git diff $(git merge-base origin/<base> HEAD)..HEAD`, afterwards `git diff origin/<branch>...HEAD`.
 Run the review as a subagent (Claude Code: `general-purpose`; OpenCode: `general`) with the diff, the
@@ -124,7 +129,17 @@ that asks for something the spec does not say → stop (Step 8), do not implemen
 
 Push the branch and open (or update) the pull request with `git push` and
 `gh pr create --base <the branch Step 2 chose>`; the PR body names the spec's ticket and lists
-every task with its commit.
+every task with its commit, and carries a `## Review` section in this format:
+
+```
+## Review
+- Reviewer: <subagent type or CLI>
+- Rounds: <n>
+- Findings: <n blockers, n nitpicks>
+- Fixed: <each finding, what changed>
+- Rejected: <each finding, why>
+(or: Not run — <one of the two reasons>)
+```
 
 On a follow-up run with review feedback (the **`/dt:pr-land`** skill covers the loop):
 each comment is fixed under the same rules — owned files only, failing test first, Step 5 and Step
@@ -150,5 +165,5 @@ answer arrives.
 
 ## Step 9 — Done
 
-Report: the PR URL, each task with its commit sha, the Verification results, the review rounds, and
+Report: the PR URL, each task with its commit sha, the Verification results, the Review section, and
 anything you stopped on with its answer.

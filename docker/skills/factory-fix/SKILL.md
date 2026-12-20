@@ -19,6 +19,11 @@ rerun what the change touched before you publish or finish. What is *required* i
 board enforces it whatever this playbook says: the declared gates over the final tree, the
 publication rules, the credentials you are given. This file only suggests how to meet them.
 
+**Review is the one step that does not skip.** The Local review gate runs before the first push on
+every run. Publish without a clean round only when no reviewer can run here (no subagent tool and
+no headless reviewer CLI) or the review failed twice (an error or an empty answer). "The diff is
+small" and "the task said work directly" are not reasons. State either reason in the Review section.
+
 Everything here is stack-agnostic. **Discover the project's conventions first (Step 0) and use
 them** — the commands in this skill are placeholders, not literals.
 
@@ -70,7 +75,8 @@ The practice's generic steps map onto this board like this:
 Push the task branch and open (or update) the pull request yourself with `git push` and `gh pr
 create`, or ask the driver to do it (see the factory-github skill) —
 either lands on the same pull request. Run the declared gates that cover your change first and fix a red one before you push;
-report any that were unavailable. Finish with the work committed on the task
+report any that were unavailable. The pull request body carries the practice's `## Review` section.
+Finish with the work committed on the task
 branch.
 
 ## Step 6 — Land the PR (one loop, max 5 iterations)
@@ -93,12 +99,14 @@ needing a product decision).
 
 Do not declare done while CI is red. Confirm the final check status, then report: PR URL, CI
 status, what the fix was, whether Step 4 built a harness, how many review iterations it took, and
-anything left unresolved with the reason.
+anything left unresolved with the reason, and the Review section.
+The report does not omit the Review section: a review round, or the reason none could run. "The diff is small" and
+"the task said work directly" are not reasons.
 
 ## Local review gate
 
 A headless review of the exact diff about to be pushed, run after lint and tests are green and
-before every push.
+before every push. Record it in the Review section format the practice defines.
 
 ```
 tries = 0

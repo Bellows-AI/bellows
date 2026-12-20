@@ -15,7 +15,7 @@ You may read and search any file in the repo to establish context; the diff you 
 2. Read the full diff. Open surrounding code where context matters — a one-line change is often wrong in a way only its callers reveal.
 3. Check, in priority order:
    - Correctness: logic errors, nil/None dereferences, off-by-one, unhandled error paths, race conditions, resource leaks.
-   - Tests: does a test actually cover the fix? Would it fail on the pre-fix code? Is it isolated from other tests? Does it hardcode environment-specific values (ids, ports, paths) it should not?
+   - Tests: does a test actually cover the fix? Would it fail on the pre-fix code? Is it isolated from other tests? Does it hardcode environment-specific values (ids, ports, paths) it should not? Does the fixture reach the case (history depth, item count, OS paths), and can each control assertion fail?
    - Scope: does every changed line trace back to the issue? Flag drive-by refactors, reformatting, and speculative abstractions.
    - Security: secrets committed, injection, unsafe deserialization, overly broad error messages leaking internals.
    - Conventions: violations of the repo's documented style (AGENTS.md / CLAUDE.md / docs), naming that fights the codebase.

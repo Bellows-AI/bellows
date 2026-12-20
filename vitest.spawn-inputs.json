@@ -43,8 +43,14 @@
         "**"
     ],
     "core/test/plan-issue-scripts.test.ts": [
+        ".claude/spec-lint.json",
         "core/test/fixtures/plan-issue/",
-        "plugins/dev-toolkit/skills/plan-issue/"
+        "plugins/dev-toolkit/skills/plan-issue/",
+        "scripts/gate-report.mjs",
+        "scripts/import-edges.mjs",
+        "scripts/import-graph.mjs",
+        "scripts/spawn-inputs.mjs",
+        "scripts/test-changed.mjs"
     ],
     "core/test/plugin-dist.test.ts": [
         "plugins/",
@@ -265,6 +271,7 @@
         "driver/test/fixtures/repo-files.ts",
         "driver/test/fixtures/run-async.ts",
         "scripts/*",
+        "scripts/lanes/k8s/",
         "scripts/lanes/k8s/capacity.sh",
         "scripts/lanes/k8s/replicas.sh"
     ],

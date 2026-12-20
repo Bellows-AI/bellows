@@ -151,6 +151,30 @@ describe('the dt plugin', () => {
 
     describe('the spec-fix skill', () => {
         const core = read(`${PLUGIN}/skills/spec-fix/SKILL.md`);
+        const sectionOf = (heading: string): string => {
+            const start = core.indexOf(heading);
+            expect(start, heading).toBeGreaterThanOrEqual(0);
+            const next = core.indexOf('\n## Step', start + heading.length);
+            return core.slice(start, next === -1 ? undefined : next).replace(/\s+/g, ' ');
+        };
+
+        it('the spec-fix core never skips Step 6 and records it in the PR body', () => {
+            const review = sectionOf('## Step 6 — Local review gate');
+            const publish = sectionOf('## Step 7 — Publish');
+            const done = sectionOf('## Step 9 — Done');
+            expect(review).toContain('**Review is the one step that does not skip.**');
+            for (const phrase of [
+                '"The diff is small"',
+                '"the task said work directly"',
+                'no reviewer',
+                'review failed',
+            ]) {
+                expect(review, phrase).toContain(phrase);
+            }
+            expect(publish).toContain('## Review');
+            expect(publish).toContain('- Reviewer:');
+            expect(done).toContain('the Review section');
+        });
 
         it('the spec-fix core names no factory- tool and takes a spec from a Linear key, a GitHub issue or a file', () => {
             expect(core.startsWith('---\nname: spec-fix\n')).toBe(true);
