@@ -135,6 +135,7 @@ Other rules every request follows:
 
 - The upstream URL is built from the route's fixed base. The request never chooses the host, and a path with `.`, `..` or a backslash segment, in any decoded form, is refused.
 - Redirects are never followed.
+- The gateway forwards only the headers each route allows, never the request's credentials, cookies or forwarding headers, refuses a path that climbs out of its route even when encoded, and compares hosts by parsed origin.
 - Credential, forwarding and hop-by-hop headers are dropped in both directions. A header the route added as a credential never comes back to the client.
 - A gateway pod lost mid-request fails only that request. The client retries, and the task attempt is untouched.
 

@@ -37,7 +37,9 @@
         "./lint/no-silent-empty-read.grit",
         "./lint/no-raw-fetch.grit",
         "./lint/no-window-confirm.grit",
-        "./lint/no-shared-module-spies.grit"
+        "./lint/no-shared-module-spies.grit",
+        "./lint/no-origin-prefix-match.grit",
+        "./lint/no-empty-output-delete.grit"
     ],
     "assist": {
         "enabled": false

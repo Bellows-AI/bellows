@@ -25,7 +25,32 @@ const files = (): string[] => {
     return out;
 };
 
+const section = (text: string, heading: string): string => {
+    const start = text.indexOf(heading);
+    expect(start, heading).toBeGreaterThanOrEqual(0);
+    const next = text.indexOf('\n## ', start + heading.length);
+    return text.slice(start, next === -1 ? undefined : next);
+};
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+const NOT_REASONS = ['"The diff is small"', '"the task said work directly"'];
+const REASONS = ['no reviewer', 'review failed'];
+
 describe('the factory-fix skill', () => {
+    it('requires a review round, or a stated reason, before publishing', () => {
+        const skill = read('docker/skills/factory-fix/SKILL.md');
+        const bold = '**Review is the one step that does not skip.**';
+        const publish = flat(section(skill, '## Step 5.13'));
+        const done = flat(section(skill, '## Step 8'));
+        expect(flat(skill)).toContain(bold);
+        expect(publish).toContain('`## Review` section');
+        expect(done).toContain('the Review section');
+        for (const text of [flat(skill), done]) {
+            for (const phrase of NOT_REASONS) expect(text, phrase).toContain(phrase);
+        }
+        expect(flat(skill)).toContain('## Review');
+        for (const reason of REASONS) expect(flat(skill)).toContain(reason);
+    });
+
     it('routes a Bellows task to the toolkit core and keeps it on the task branch', () => {
         const skill = read('docker/skills/factory-fix/SKILL.md');
         expect(skill).toContain('`command -v factory-gate`');
@@ -84,6 +109,12 @@ describe('the factory-fix skill', () => {
 });
 
 describe('the factory-spec-fix skill', () => {
+    it('puts the Review section in the pull request body', () => {
+        const wrapper = read('docker/skills/factory-spec-fix/SKILL.md');
+        const bullet = flat(wrapper.slice(wrapper.indexOf("**Step 7's pull request**")));
+        expect(bullet).toContain("the core's `## Review` section");
+    });
+
     it('the factory-spec-fix wrapper names factory-gate and reads the toolkit core', () => {
         const wrapper = read('docker/skills/factory-spec-fix/SKILL.md');
         expect(wrapper).toContain('/usr/local/share/bellows-toolkit/skills/spec-fix/SKILL.md');

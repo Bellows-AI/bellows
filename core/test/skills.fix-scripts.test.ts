@@ -100,6 +100,35 @@ const until = async (check: () => boolean) => {
 const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
+    it('name what a failed, empty or malformed read means, and test it', () => {
+        expect(readFileSync(join(agents, 'implementer.md'), 'utf8')).toContain('**Unconfirmed reads.**');
+        const planner = readFileSync(join(agents, 'fix-planner.md'), 'utf8').replace(/\s+/g, ' ');
+        expect(planner).toContain('test the empty and the malformed case');
+    });
+
+    it('sweep a retired name in the practice and the fix skill', () => {
+        for (const file of ['practice.md', 'SKILL.md']) {
+            expect(readFileSync(join(skill, file), 'utf8'), file).toContain('**Sweep a retired name.**');
+        }
+    });
+
+    it('record the review in the PR body and the report', () => {
+        const practice = readFileSync(join(skill, 'practice.md'), 'utf8');
+        const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+        const flat = (text: string) => text.replace(/\s+/g, ' ');
+        const from = (text: string, heading: string) => text.slice(text.indexOf(heading));
+        expect(flat(practice)).toContain('**Review is the one step that does not skip.**');
+        const gate = flat(from(practice, '## Local review gate'));
+        expect(gate).toContain('- Reviewer: <subagent type or CLI>');
+        expect(gate).toContain('## Review');
+        for (const phrase of ['"The diff is small"', '"the task said work directly"', 'no reviewer', 'review failed']) {
+            expect(flat(practice), phrase).toContain(phrase);
+        }
+        const ship = flat(from(fix, '## Phase 5 — Ship'));
+        expect(ship).toContain('`## Review` section');
+        expect(ship.indexOf('`## Review` section')).toBeLessThan(ship.indexOf('**Close line**'));
+    });
+
     it('route heavy commands and cleanup through these scripts', () => {
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');
         expect(fix).toContain('`${CLAUDE_PLUGIN_ROOT}/skills/fix/scripts/heavy.sh`');
@@ -738,4 +767,19 @@ describe('cleanup.sh', () => {
         },
         30_000
     );
+});
+
+describe('test-first per input class', () => {
+    it('test each input class first, and prove a fixed blocker red', () => {
+        const read = (f: string) => readFileSync(f, 'utf8');
+        expect(read(join(agents, 'implementer.md'))).toContain('one failing test per class that applies');
+        expect(read(join(skill, 'practice.md'))).toContain('**One failing test per input class.**');
+        expect(read(join(skill, 'SKILL.md'))).toContain('**One failing test per input class.**');
+        expect(read(join(skill, 'SKILL.md'))).toContain(
+            '**A fixed blocker lands with a test that fails before the fix.**'
+        );
+        expect(codex()).toContain('does the fixture reach the case');
+        expect(codex()).toContain('**A fixed blocker lands with a test that fails before the fix.**');
+        expect(read(join(agents, 'reviewer.md'))).toContain('can each control assertion fail');
+    });
 });

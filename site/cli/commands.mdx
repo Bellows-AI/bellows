@@ -115,7 +115,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | `--session <id>` | Pick a session. |
 | `--executor <name>` | Pick an executor. |
 
-`job read` also takes `--cursor <cursor>`, `--limit <bytes>` and `--all` to read the whole log.
+`job read` also takes `--cursor <cursor>`, `--limit <bytes>` and `--all` to read the whole log. `--all` follows the server's page cursor to the end and fails, instead of printing a shorter log, when the server repeats a cursor, sends a page with no segment list, or keeps sending pages past 1000.
 
 ### Wait
 
@@ -144,7 +144,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 
 | Command | What it lists |
 | --- | --- |
-| `bellows repo list` | Repositories Bellows tracks. |
+| `bellows repo list` | Repositories Bellows tracks. The CLI follows the server's pages to the end and fails, instead of printing a partial list, when a page is malformed, a cursor repeats, or pages keep coming past the server's own total. |
 | `bellows executor list` | Executor profiles by scope, with each one's model, any runner class and the provider connection each uses (name, provider and scope; the id alone when you cannot see it), and a note when its own configuration overrides it. |
 | `bellows skill list` | Skills a task can select with `--skill`. |
 | `bellows connection list` | Managed connections you can select with `--connection`. |

@@ -100,6 +100,8 @@ A key is a credential an upstream accepts, such as a key for the model providers
 
 [Credential gateway](/self-host/gateway) has the full detail: the token's lifecycle, every route and what it refuses, how the gateway fails, how to deploy and check it, and its limits.
 
+The gateway forwards only the headers each route allows, never the request's credentials, cookies or forwarding headers, refuses a path that climbs out of its route even when encoded, and compares hosts by parsed origin.
+
 The gateway is the credential gateway: it holds the keys. The claim does not cover environment secrets. A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need.
 
 A runner can still call the gateway's upstream hosts directly, because the network does not block them. It holds no Bellows-managed credential to do so. See [Network](#network).

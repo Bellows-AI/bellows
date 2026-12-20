@@ -1,0 +1,88 @@
+{
+    "biomeConfig": "biome.json",
+    "reach": {
+        "graph": "scripts/import-graph.mjs",
+        "budget": "scripts/import-graph-budget.json"
+    },
+    "impact": {
+        "site": {
+            "verbs": [
+                "add",
+                "introduce",
+                "new",
+                "rename",
+                "remove",
+                "delete",
+                "change",
+                "raise",
+                "lower",
+                "increase",
+                "decrease",
+                "print",
+                "show",
+                "shown",
+                "display",
+                "return",
+                "report",
+                "emit",
+                "refuse",
+                "reject",
+                "exit"
+            ],
+            "outputVerbs": [
+                "print",
+                "show",
+                "shown",
+                "display",
+                "return",
+                "report",
+                "emit",
+                "refuse",
+                "reject",
+                "exit"
+            ],
+            "preserve": [
+                "preserve",
+                "keep",
+                "kept",
+                "leave",
+                "leaves",
+                "unchanged",
+                "does not change",
+                "do not change",
+                "no change",
+                "remain",
+                "remains",
+                "stay",
+                "stays"
+            ],
+            "cli": [
+                "bellows"
+            ],
+            "keys": [
+                ".bellows.yaml",
+                "MCP tool",
+                "MCP field"
+            ],
+            "limitWords": [
+                "limit",
+                "cap",
+                "maximum"
+            ]
+        },
+        "lanes": [
+            {
+                "owns": "^driver/src/",
+                "line": "Lanes"
+            },
+            {
+                "owns": "^docker/",
+                "line": "Lanes"
+            },
+            {
+                "owns": "^web/src/",
+                "line": "Browser e2e specs"
+            }
+        ]
+    }
+}

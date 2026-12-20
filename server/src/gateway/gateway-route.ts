@@ -6,6 +6,7 @@ import type { SecretStore } from '../secrets/secret-store.js';
 import type { GatewayIntegrations } from './gateway-integrations.js';
 import type { GatewayGithub } from './github-mint.js';
 import type { GatewayConfig } from './gateway-config.js';
+import { safeRoutePath } from './forward-rules.js';
 
 /** The reserved route ids. A route is served under the URL prefix `/` + id. */
 export const GATEWAY_ROUTE_IDS = ['anthropic', 'openai', 'git', 'github', 'jira', 'linear'] as const;
@@ -78,37 +79,13 @@ export interface GatewayRoute {
 
 export const isRefusal = (answer: GatewayUpstream | GatewayRefusal): answer is GatewayRefusal => 'refused' in answer;
 
-const CLIMB = /(^|\/)\.{1,2}(\/|$)/;
-const BACKSLASH = /\\/;
-const MAX_DECODES = 3;
-
-/** The path decoded until it stops changing; null when it is not valid percent-encoding. */
-function decodedFully(path: string): string | null {
-    let current = path;
-    for (let pass = 0; pass < MAX_DECODES; pass++) {
-        let next: string;
-        try {
-            next = decodeURIComponent(current);
-        } catch {
-            return null;
-        }
-        if (next === current) return current;
-        current = next;
-    }
-    return current;
-}
-
 /**
  * The URL for `base` + the request's path and query, or null when the path could leave the base: it must be empty
  * or start with `/`, and no decoded form may hold a `.` or `..` segment or a backslash. The host never comes from
  * the request.
  */
 export function upstreamUrl(base: string, { path, query }: Pick<GatewayRequest, 'path' | 'query'>): URL | null {
-    const decoded = decodedFully(path);
-    const shapeless = path !== '' && !path.startsWith('/');
-    if (decoded === null || shapeless || CLIMB.test(path) || CLIMB.test(decoded) || BACKSLASH.test(decoded)) {
-        return null;
-    }
+    if (!safeRoutePath(path)) return null;
     const url = new URL(`${base.replace(/\/+$/, '')}${path}`);
     url.search = query === '' ? '' : `?${query}`;
     return url;

@@ -1,4 +1,5 @@
 import type { VisibleRepos } from './board.js';
+import { PagedWalkError, walkPages } from './paged-walk.js';
 
 /** One `GET /api/repos` answer: a page, the whole list's size and the next page's position (null on the last). */
 interface RepoPage extends VisibleRepos {
@@ -33,26 +34,26 @@ function repoPage(raw: unknown): RepoPage {
 
 /** The board answers one page at a time; the CLI lists them all, so it follows the cursor to the end. */
 export async function readEveryRepoPage(get: (path: string) => Promise<unknown>): Promise<VisibleRepos> {
-    const first = repoPage(await get('/api/repos'));
-    const byName = new Map(first.repos.map((repo) => [`${repo.owner}/${repo.name}`, repo]));
-    let error = first.meta.error;
-    const seen = new Set<string>();
-    // The board's own count bounds the walk: no fixed ceiling, no endless stream of fresh cursors. The list can
-    // refresh between pages, so the bound follows the largest total seen.
-    let maxTotal = first.total;
-    for (let cursor = first.cursor; cursor !== null; ) {
-        if (seen.has(cursor)) throw new Error('the board repeated a repository page cursor');
-        if (seen.size >= Math.ceil(maxTotal / first.repos.length) + 1) throw new Error(PAGES_PAST_TOTAL);
-        seen.add(cursor);
-        const page = repoPage(await get(`/api/repos?cursor=${encodeURIComponent(cursor)}`));
-        for (const repo of page.repos) byName.set(`${repo.owner}/${repo.name}`, repo);
-        error ??= page.meta.error;
-        maxTotal = Math.max(maxTotal, page.total);
-        cursor = page.cursor;
-    }
+    let first: RepoPage | undefined;
+    // The walk's bound follows the largest total seen (the list can refresh between pages): no fixed ceiling,
+    // no endless stream of fresh cursors.
+    const walked = await walkPages<VisibleRepos['repos'][number], string>(
+        (cursor) => get(cursor === null ? '/api/repos' : `/api/repos?cursor=${encodeURIComponent(cursor)}`),
+        (raw) => {
+            const page = repoPage(raw);
+            first ??= page;
+            return { items: page.repos, next: page.cursor, total: page.total, error: page.meta.error };
+        },
+        (cursor) => cursor
+    ).catch((error: unknown) => {
+        if (!(error instanceof PagedWalkError)) throw error;
+        if (error.fault === 'repeated') throw new Error('the board repeated a repository page cursor');
+        throw new Error(error.fault === 'past-total' ? PAGES_PAST_TOTAL : MALFORMED_PAGE);
+    });
+    const byName = new Map(walked.items.map((repo) => [`${repo.owner}/${repo.name}`, repo]));
     return {
         repos: [...byName.values()],
-        installation: first.installation,
-        meta: { fetchedAt: first.meta.fetchedAt, error },
+        installation: (first as RepoPage).installation,
+        meta: { fetchedAt: (first as RepoPage).meta.fetchedAt, error: walked.error },
     };
 }
