@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -79,6 +78,16 @@ function scanScript(source: string): Hit[] {
         }
     });
     return hits;
+}
+
+/** Every `.sh` under a repository directory, as repository-relative paths. */
+function shellFiles(dir: string): string[] {
+    return readdirSync(`${ROOT}${dir}`, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.name === 'node_modules') return [];
+        const path = `${dir}${entry.name}`;
+        if (entry.isDirectory()) return shellFiles(`${path}/`);
+        return entry.name.endsWith('.sh') ? [path] : [];
+    });
 }
 
 const kinds = (source: string) => scanScript(source).map((h) => h.kind);
@@ -164,9 +173,7 @@ describe('unconfirmed reads in shell scripts', () => {
     });
 
     it('holds the tree at or below the recorded hits', () => {
-        const files = execFileSync('git', ['ls-files', '*.sh'], { cwd: ROOT, encoding: 'utf8' })
-            .split('\n')
-            .filter((f) => SCANNED.some((dir) => f.startsWith(dir)));
+        const files = SCANNED.flatMap((dir) => shellFiles(dir));
         expect(files.length).toBeGreaterThan(50);
         const found: Record<string, number> = {};
         for (const file of files) {
