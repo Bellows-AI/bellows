@@ -36,6 +36,38 @@ function checkPage<T, P>(page: WalkPage<T, P>, hasNext: boolean): void {
     if (hasNext && page.items.length === 0) throw malformed('a page with a next position has no items');
 }
 
+/** The running totals of a walk: positions seen, the largest total, the first page's size, the first error. */
+class WalkState<T> {
+    readonly items: T[] = [];
+    private readonly seen = new Set<string>();
+    private total: number | undefined;
+    private firstLength = 0;
+    error: string | null = null;
+
+    /** Refuses a position already read, and a follow-up past what the reported total allows. */
+    claim(id: string, followUps: number): void {
+        if (this.seen.has(id)) throw new PagedWalkError('a page position repeated', 'repeated');
+        const bound =
+            this.total === undefined || this.firstLength === 0
+                ? MAX_WALK_PAGES
+                : Math.ceil(this.total / this.firstLength) + 1;
+        if (followUps > bound) throw new PagedWalkError('pages kept coming past the reported total', 'past-total');
+        this.seen.add(id);
+    }
+
+    take<P>(page: WalkPage<T, P>, first: boolean): void {
+        if (first) this.firstLength = page.items.length;
+        this.items.push(...page.items);
+        if (page.total !== undefined) this.total = Math.max(this.total ?? 0, page.total);
+        this.error ??= page.error ?? null;
+    }
+
+    result(): { items: T[]; total?: number; error: string | null } {
+        const { items, error } = this;
+        return this.total === undefined ? { items, error } : { items, total: this.total, error };
+    }
+}
+
 /**
  * Every page validated; a malformed page is an error, never the end of the walk. `read(null)` asks for the
  * first page, `read(at)` for the page `next` named. The walk is bounded by the largest total seen (or
@@ -46,28 +78,14 @@ export async function walkPages<T, P>(
     parse: (raw: unknown) => WalkPage<T, P>,
     key: (at: P) => string
 ): Promise<{ items: T[]; total?: number; error: string | null }> {
-    const items: T[] = [];
-    const seen = new Set<string>();
-    let total: number | undefined;
-    let error: string | null = null;
-    let firstLength = 0;
+    const state = new WalkState<T>();
     let at: P | null = null;
-    for (let pages = 0; ; pages += 1) {
-        if (at !== null) {
-            const id = key(at);
-            if (seen.has(id)) throw new PagedWalkError('a page position repeated', 'repeated');
-            const bound =
-                total === undefined || firstLength === 0 ? MAX_WALK_PAGES : Math.ceil(total / firstLength) + 1;
-            if (pages > bound) throw new PagedWalkError('pages kept coming past the reported total', 'past-total');
-            seen.add(id);
-        }
+    for (let followUps = 0; ; followUps += 1) {
+        if (at !== null) state.claim(key(at), followUps);
         const page: WalkPage<T, P> = parse(await read(at));
         checkPage(page, page.next !== null);
-        if (pages === 0) firstLength = page.items.length;
-        for (const item of page.items) items.push(item);
-        if (page.total !== undefined) total = Math.max(total ?? 0, page.total);
-        error ??= page.error ?? null;
-        if (page.next === null) return total === undefined ? { items, error } : { items, total, error };
+        state.take(page, followUps === 0);
+        if (page.next === null) return state.result();
         at = page.next;
     }
 }

@@ -19,12 +19,13 @@ const LOOKAHEAD = 30;
 const DELETE = /\brm\s|\sdelete\b|update-ref\s+-d|--delete\b|\bprune\b/;
 const VERDICT = /not found|absent|\bgone\b|does not exist|no such/i;
 const ABORT = /\b(exit|return)\s+[1-9]|\bdie\b|\bfail\b|\babort\b|\bfalse\b/;
-const OVERWRITE = /--from-literal|--from-file|create\s+secret|\bkubectl\s[^\n]*\b(apply|patch|replace)\b|\bset_secret\b|secret\s+set/;
+const OVERWRITE =
+    /--from-literal|--from-file|create\s+secret|\bkubectl\s[^\n]*\b(apply|patch|replace)\b|\bset_secret\b|secret\s+set/;
 const INLINE_OVERWRITE = /(--from-literal|--from-file)=[^\s]*(\$\(|<\()|create\s+secret[^\n]*<\(/;
 
 type Hit = { line: number; kind: 'delete' | 'overwrite' | 'verdict' };
 
-const escape = (name: string) => name.replace(/[$]/g, '\\$');
+const regexEscape = (name: string) => name.replace(/[$]/g, '\\$');
 
 /** The text of the assignment starting at `index`, to the line where its `$(` closes. */
 function assignmentEnd(lines: string[], index: number): number {
@@ -50,8 +51,10 @@ function scanScript(source: string): Hit[] {
         const closing = lines[end] ?? '';
         if (/\)\s*\|\|/.test(closing) || /\)\s*&&\s*\S/.test(closing)) return;
         const name = assign[1] as string;
-        const ref = new RegExp(`"?\\$\\{?${escape(name)}\\}?"?`);
-        const empty = new RegExp(`-z\\s+"?\\$\\{?${escape(name)}\\}?"?|!\\s+-n\\s+"?\\$\\{?${escape(name)}\\}?"?`);
+        const ref = new RegExp(`"?\\$\\{?${regexEscape(name)}\\}?"?`);
+        const empty = new RegExp(
+            `-z\\s+"?\\$\\{?${regexEscape(name)}\\}?"?|!\\s+-n\\s+"?\\$\\{?${regexEscape(name)}\\}?"?`
+        );
         for (let j = end + 1; j < Math.min(lines.length, end + 1 + LOOKAHEAD); j += 1) {
             const line = lines[j] as string;
             const window = lines.slice(j, j + 1 + WINDOW).join('\n');
@@ -73,9 +76,9 @@ const kinds = (source: string) => scanScript(source).map((h) => h.kind);
 describe('unconfirmed reads in shell scripts', () => {
     it('flags a script that deletes on empty command output', () => {
         expect(kinds('refs=$(git ls-remote origin)\n[ -z "$refs" ] && git update-ref -d refs/x')).toEqual(['delete']);
-        expect(kinds('out=$(kubectl get pods -o name)\nif [ -z "${out}" ]; then\n    kubectl delete job x\nfi')).toEqual([
-            'delete',
-        ]);
+        expect(
+            kinds('out=$(kubectl get pods -o name)\nif [ -z "${out}" ]; then\n    kubectl delete job x\nfi')
+        ).toEqual(['delete']);
     });
 
     it('flags an overwrite from an unchecked read, a process substitution included', () => {
@@ -94,9 +97,9 @@ describe('unconfirmed reads in shell scripts', () => {
 
     it('passes the same scripts when the read is checked', () => {
         expect(kinds('refs=$(git ls-remote origin) || exit 1\n[ -z "$refs" ] && git update-ref -d refs/x')).toEqual([]);
-        expect(
-            kinds('tok=$(vault read x) || exit 1\nkubectl create secret generic s --from-literal=k="$tok"')
-        ).toEqual([]);
+        expect(kinds('tok=$(vault read x) || exit 1\nkubectl create secret generic s --from-literal=k="$tok"')).toEqual(
+            []
+        );
         // A non-empty check that aborts, before the write, confirms the read.
         expect(
             kinds(
@@ -136,6 +139,7 @@ describe('unconfirmed reads in shell scripts', () => {
                 KNOWN[file] ?? 0
             );
         }
-        for (const file of Object.keys(KNOWN)) expect(found[file] ?? 0, `${file} improved: lower KNOWN`).toBe(KNOWN[file]);
+        for (const file of Object.keys(KNOWN))
+            expect(found[file] ?? 0, `${file} improved: lower KNOWN`).toBe(KNOWN[file]);
     });
 });

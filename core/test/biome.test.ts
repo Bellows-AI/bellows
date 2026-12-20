@@ -572,8 +572,7 @@ describe('biome', () => {
                     // An empty test that only logs is no consumer.
                     'driver/src/probe-logs.ts': `export function f() {\n    ${READ}\n    if (out.trim() === '') log('none');\n}`,
                     // An empty test on a value no command produced.
-                    'driver/src/probe-other.ts':
-                        "export function f(x: string) {\n    if (x === '') fs.rmSync('y');\n}",
+                    'driver/src/probe-other.ts': "export function f(x: string) {\n    if (x === '') fs.rmSync('y');\n}",
                     // Outside driver/ and server/ the rule does not apply.
                     'core/src/probe-outside.ts': `export function f() {\n    ${READ}\n    if (out === '') fs.rmSync('x');\n}`,
                 });
