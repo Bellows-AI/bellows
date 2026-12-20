@@ -348,8 +348,11 @@ describe('the argv cap', () => {
         expect(result.stderr).toBe('');
     });
 
-    it.runIf(process.platform === 'linux')('the plain node -e form of a script past the cap is refused by the kernel', () => {
-        const result = spawnSync(process.execPath, ['-e', `//${'x'.repeat(MAX_ARG_STRLEN)}`]);
-        expect((result.error as NodeJS.ErrnoException | undefined)?.code).toBe('E2BIG');
-    });
+    it.runIf(process.platform === 'linux')(
+        'the plain node -e form of a script past the cap is refused by the kernel',
+        () => {
+            const result = spawnSync(process.execPath, ['-e', `//${'x'.repeat(MAX_ARG_STRLEN)}`]);
+            expect((result.error as NodeJS.ErrnoException | undefined)?.code).toBe('E2BIG');
+        }
+    );
 });

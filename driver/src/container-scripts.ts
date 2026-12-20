@@ -49,7 +49,13 @@ const argChunks = (text: string): string[] => {
  * string of MAX_ARG_STRLEN): the bootstrap, then the script in chunks after `--`. Docker callers
  * drop element 0 after `--entrypoint node <image>`.
  */
-export const nodeEvalArgv = (text: string): string[] => ['node', '-e', nodeEvalBootstrapScript, '--', ...argChunks(text)];
+export const nodeEvalArgv = (text: string): string[] => [
+    'node',
+    '-e',
+    nodeEvalBootstrapScript,
+    '--',
+    ...argChunks(text),
+];
 
 /** The close-time opencode readout: see scripts/opencode-readout.cjs. */
 export const opencodeReadoutScript = script('opencode-readout.cjs');

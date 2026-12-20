@@ -8,7 +8,13 @@ import {
     REVIEWER_CONTAINER,
     SUPERVISOR_CONTAINER,
 } from '../../src/supervisor-contract.js';
-import { ARG_SAFE_BYTES, gateLoopArgv, nodeEvalArgv, reviewerLaunchArgv, supervisorScript } from '../../src/container-scripts.js';
+import {
+    ARG_SAFE_BYTES,
+    gateLoopArgv,
+    nodeEvalArgv,
+    reviewerLaunchArgv,
+    supervisorScript,
+} from '../../src/container-scripts.js';
 import { ARTIFACT_LIMIT } from '../../src/runner.js';
 import type { K8sRequest, K8sResponse } from '../../src/k8s/k8s-transport.js';
 import { LOG_TAIL_LINES } from '../../src/k8s/k8s-transport.js';
