@@ -1,0 +1,70 @@
+language js
+
+// An unconfirmed read never licenses a delete, an overwrite or a negative verdict (AGENTS.md). A command's
+// output that is empty is not confirmed absence: `git ls-remote`, `kubectl get` or a secret reader can exit
+// non-zero or print nothing while the thing is still there. Three consumers of an empty test on command
+// output are refused, in the driver's and the server's code:
+//   1. a delete — `rmSync`, `unlinkSync`, `x.delete(…)` or a `'delete'` / `'-d'` / `'rm'` argv;
+//   2. an overwrite — `writeFileSync` of the empty value over a stored one;
+//   3. a negative verdict — `return false | null`, or an error saying "not found" / "absent" / "gone".
+// "Command output" is a `const x = …` in the same file whose initializer is `execFileSync(…)` or
+// `spawnSync(…).stdout`; a file that reads `.status` of a spawn result has confirmed its reads and is left alone
+// (the ratchet: a status check anywhere in the file clears it, so keep one read per file when that matters).
+// Biome's Grit reaches an `if` whose body is an expression, a block or a `return`, so each is its own shape.
+// The shell twin, for the `.sh` files Biome does not reach, is core/test/unconfirmed-read-scripts.test.ts.
+// Paths are an `or` of whole regexes, never `(a|b)`: Grit binds a regex group to a variable, so an
+// alternation group does not compile, and a plugin that does not compile reports at `info` and matches nothing.
+or {
+    `if ($c) $b` where {
+        $c <: or { `$x.trim() === ''`, `$x.trim() === ""`, `!$x.trim()`, `$x.length === 0`, `$x === ''`, `$x === ""`, `!$x` },
+        $b <: contains or {
+            `rmSync($...)`,
+            `$_.rmSync($...)`,
+            `unlinkSync($...)`,
+            `$_.unlinkSync($...)`,
+            `writeFileSync($...)`,
+            `$_.writeFileSync($...)`,
+            `$_.delete($...)`,
+            `'delete'`,
+            `'-d'`,
+            `'rm'`,
+            `return false`,
+            `return null`,
+            `throw new Error($m)` where { $m <: or { r".*not found.*", r".*absent.*", r".*gone.*" } }
+        },
+        $program <: contains `const $x = $init`, $init <: contains or { `execFileSync($...)`, `$_.execFileSync($...)`, `$_.stdout` },
+        $program <: not contains `$_.status`,
+        $filename <: or { r".*/driver/src/.*", r".*/server/src/.*" },
+        register_diagnostic(span = $c, message = "Empty command output is not confirmed absence: check the exit status and that the output is non-empty before a delete, an overwrite or a not-found verdict (AGENTS.md, lint/no-empty-output-delete.grit).")
+    },
+    `if ($c) { $... }` as $if where {
+        $c <: or { `$x.trim() === ''`, `$x.trim() === ""`, `!$x.trim()`, `$x.length === 0`, `$x === ''`, `$x === ""`, `!$x` },
+        $if <: contains or {
+            `rmSync($...)`,
+            `$_.rmSync($...)`,
+            `unlinkSync($...)`,
+            `$_.unlinkSync($...)`,
+            `writeFileSync($...)`,
+            `$_.writeFileSync($...)`,
+            `$_.delete($...)`,
+            `'delete'`,
+            `'-d'`,
+            `'rm'`,
+            `return false`,
+            `return null`,
+            `throw new Error($m)` where { $m <: or { r".*not found.*", r".*absent.*", r".*gone.*" } }
+        },
+        $program <: contains `const $x = $init`, $init <: contains or { `execFileSync($...)`, `$_.execFileSync($...)`, `$_.stdout` },
+        $program <: not contains `$_.status`,
+        $filename <: or { r".*/driver/src/.*", r".*/server/src/.*" },
+        register_diagnostic(span = $c, message = "Empty command output is not confirmed absence: check the exit status and that the output is non-empty before a delete, an overwrite or a not-found verdict (AGENTS.md, lint/no-empty-output-delete.grit).")
+    },
+    `if ($c) return $v` where {
+        $v <: or { `false`, `null` },
+        $c <: or { `$x.trim() === ''`, `$x.trim() === ""`, `!$x.trim()`, `$x.length === 0`, `$x === ''`, `$x === ""`, `!$x` },
+        $program <: contains `const $x = $init`, $init <: contains or { `execFileSync($...)`, `$_.execFileSync($...)`, `$_.stdout` },
+        $program <: not contains `$_.status`,
+        $filename <: or { r".*/driver/src/.*", r".*/server/src/.*" },
+        register_diagnostic(span = $c, message = "Empty command output is not confirmed absence: check the exit status and that the output is non-empty before a delete, an overwrite or a not-found verdict (AGENTS.md, lint/no-empty-output-delete.grit).")
+    }
+}

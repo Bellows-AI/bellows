@@ -174,6 +174,7 @@ describe('biome', () => {
             './lint/no-window-confirm.grit',
             './lint/no-shared-module-spies.grit',
             './lint/no-origin-prefix-match.grit',
+            './lint/no-empty-output-delete.grit',
         ]) {
             expect(config.plugins, `${plugin} is not loaded`).toContain(plugin);
             expect(existsSync(join(root, plugin)), `${plugin} is missing`).toBe(true);
@@ -214,6 +215,10 @@ describe('biome', () => {
             'web/src/panels/Probe.ts': "export const f = () => window.confirm('sure?');",
             'server/src/gateway/probe-origin.ts':
                 "export const a = (baseUrl: string) => baseUrl.startsWith('http://127.0.0.1');",
+            'driver/src/scripts/probe-empty.cjs': [
+                "const out = require('node:child_process').execFileSync('git', ['ls-remote']).toString();",
+                "if (out.trim() === '') require('node:fs').rmSync('x');",
+            ].join('\n'),
             'web/test/probe.test.ts': [
                 "import * as shared from '../src/components/probe.js';",
                 "import { vi } from 'vitest';",
@@ -232,6 +237,7 @@ describe('biome', () => {
             'no-window-confirm': /window\.confirm is not testable/,
             'no-shared-module-spies': /vi\.spyOn on a web\/src module namespace/,
             'no-origin-prefix-match': /Compare URLs by parsed origin/,
+            'no-empty-output-delete': /Empty command output is not confirmed absence/,
         };
 
         it('has a fixture hit for every plugin in lint/', () => {
@@ -526,5 +532,53 @@ describe('biome', () => {
         const result = await runBiome(['lint', '--stdin-file-path=core/bad-probe.ts'], { input: 'debugger;\n' });
         expect(result.status).not.toBe(0);
         expect(`${result.stdout}${result.stderr}`).not.toBe('');
+    });
+
+    describe('no-empty-output-delete', () => {
+        const READ = "const out = cp.execFileSync('git', ['ls-remote']).toString();";
+        const probe = (files: Record<string, string>): Promise<PluginDiagnostics> => lintScratch(files);
+
+        it(
+            'no-empty-output-delete fails a delete on empty output and passes a checked read',
+            async () => {
+                // One consumer per file: a `.status` read anywhere in a file clears that file.
+                const consumers: Record<string, string> = {
+                    delete: "if (out.trim() === '') fs.rmSync('x');",
+                    overwrite: "if (out.length === 0) { fs.writeFileSync('secret', out); }",
+                    verdict: 'if (!out.trim()) return false;',
+                    notFound: "if (out === '') { throw new Error('ref not found'); }",
+                    argv: "if (out === '') { run(['update-ref', '-d', 'refs/x']); }",
+                };
+                const bad = Object.fromEntries(
+                    Object.entries(consumers).map(([name, line]) => [
+                        `driver/src/probe-${name}.ts`,
+                        `export function f() {\n    ${READ}\n    ${line}\n}`,
+                    ])
+                );
+                const found = await probe(bad);
+                expect(found.errored).toEqual([]);
+                expect(found.messages).toHaveLength(Object.keys(consumers).length);
+
+                const clean = await probe({
+                    // The read is confirmed first: the exit status is checked before the empty test.
+                    'driver/src/probe-checked.ts': [
+                        "const r = cp.spawnSync('git', ['ls-remote']);",
+                        "if (r.status !== 0) throw new Error('read failed');",
+                        'const out = r.stdout.toString();',
+                        "if (out.trim() === '') fs.rmSync('x');",
+                    ].join('\n'),
+                    // An empty test that only logs is no consumer.
+                    'driver/src/probe-logs.ts': `export function f() {\n    ${READ}\n    if (out.trim() === '') log('none');\n}`,
+                    // An empty test on a value no command produced.
+                    'driver/src/probe-other.ts':
+                        "export function f(x: string) {\n    if (x === '') fs.rmSync('y');\n}",
+                    // Outside driver/ and server/ the rule does not apply.
+                    'core/src/probe-outside.ts': `export function f() {\n    ${READ}\n    if (out === '') fs.rmSync('x');\n}`,
+                });
+                expect(clean.errored).toEqual([]);
+                expect(clean.messages).toEqual([]);
+            },
+            BIOME_CHECK_TIMEOUT_MS
+        );
     });
 });
