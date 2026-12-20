@@ -16,6 +16,7 @@ import { Icon } from '../components/Icon.js';
 import type { IconName } from '../components/Icon.js';
 import { PageHeader } from '../components/PageHeader.js';
 import { RelativeTime } from '../components/RelativeTime.js';
+import { RepoCombobox } from '../components/RepoCombobox.js';
 import { StateNote } from '../components/StateNote.js';
 import { useTasksPage } from './TasksLayout.js';
 import { trackedRepos } from '../api/useRepos.js';
@@ -106,17 +107,6 @@ const filtersUrl = (filters: InboxFilters): string => {
     return query === '' ? '/tasks' : `/tasks?${query}`;
 };
 
-/** The tracked repositories, plus the currently filtered one if it has since
- * disappeared from the configuration — a linkable URL must keep rendering its own filter. */
-function repoOptionsFor(
-    workspaceRepos: readonly { owner: string; name: string }[],
-    filterRepo: string | null
-): string[] {
-    const options = workspaceRepos.map((repo) => `${repo.owner}/${repo.name}`);
-    if (filterRepo !== null && !options.includes(filterRepo)) options.push(filterRepo);
-    return options;
-}
-
 /** The authors the loaded rows name, plus the filtered one if no loaded row carries it. */
 function authorOptionsFor(items: readonly TaskSummary[] | null, filterAuthor: string | null): string[] {
     const logins = new Set<string>();
@@ -124,9 +114,6 @@ function authorOptionsFor(items: readonly TaskSummary[] | null, filterAuthor: st
     if (filterAuthor !== null) logins.add(filterAuthor);
     return [...logins].sort((a, b) => a.localeCompare(b));
 }
-
-/** The last segment of `owner/name`: the trigger is narrow, the option list and title carry the full name. */
-const shortRepo = (repo: string): string => repo.slice(repo.indexOf('/') + 1);
 
 /** The state tabs, each with its organization count once the poll has landed. The count never
  * reads the filters: the number is the organization's, whatever the list below is narrowed to. */
@@ -314,13 +301,11 @@ function AuthorPicker({
  */
 function InboxToolbar({
     filters,
-    repoOptions,
     authorOptions,
     repoRead,
     onApply,
 }: {
     filters: InboxFilters;
-    repoOptions: readonly string[];
     authorOptions: readonly string[];
     repoRead: { loading: boolean; error: string | null; onRetry: () => void };
     onApply: (next: InboxFilters) => void;
@@ -353,17 +338,11 @@ function InboxToolbar({
                 </span>
             </form>
             <span className="inbox-toolbar-divider" aria-hidden="true" />
-            <QuietListbox
-                label="Repository"
-                icon="repo"
+            <RepoCombobox
+                field="Repository"
+                variant="quiet"
+                allLabel="All repositories"
                 value={filters.repo ?? ''}
-                display={filters.repo === null ? 'All repositories' : shortRepo(filters.repo)}
-                title={filters.repo ?? 'All repositories'}
-                applied={filters.repo !== null}
-                options={[
-                    { value: '', label: 'All repositories' },
-                    ...repoOptions.map((repo) => ({ value: repo, label: repo })),
-                ]}
                 onChange={(repo) => onApply({ ...filters, repo: repo === '' ? null : repo })}
             />
             <AuthorPicker
@@ -680,7 +659,6 @@ export function TaskInboxPage() {
     };
 
     const tracked = trackedRepos(repos);
-    const repoOptions = repoOptionsFor(tracked.repos ?? [], filters.repo);
     const authorOptions = authorOptionsFor(tasks.items, filters.author);
     const counts = tasks.navigation?.counts ?? null;
     const noTasksAtAll =
@@ -709,7 +687,6 @@ export function TaskInboxPage() {
 
             <InboxToolbar
                 filters={filters}
-                repoOptions={repoOptions}
                 authorOptions={authorOptions}
                 repoRead={{ loading: repos.loading, error: tracked.error, onRetry: repos.refresh }}
                 onApply={applyFilters}

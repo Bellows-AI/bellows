@@ -48,6 +48,10 @@ For a guided tour of the main ideas, read [Core concepts](/overview/concepts) fi
 
 **Gate repair.** The rounds inside a run in which the agent gets a gate that failed at its finish, with the output, and keeps working to fix it. The limit is the executor's gate repair rounds, kept with the profile. See [Gates](/guides/gates#when-a-gate-fails).
 
+**Gateway.** The process that holds the platform's upstream credentials (model providers, GitHub, Jira and Linear) and adds them to a task's requests. A runner never holds a key, only a gateway token. See [Credential gateway](/self-host/gateway).
+
+**Gateway token.** The attempt-scoped token a runner presents to the gateway. It is valid only while its own attempt is live, and a new claim of the task supersedes the old one. It carries no access of its own. See [Credential gateway](/self-host/gateway).
+
 ## I
 
 **Inbox.** The **Tasks** page. Its **Needs attention** tab holds everything waiting on you: answers, reviews and failures. See [Run tasks](/guides/run-tasks#the-inbox).

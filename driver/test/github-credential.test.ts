@@ -52,7 +52,7 @@ describe('the gh wrapper in both images', () => {
     it('always runs gh through the relay unless one is already around it', async () => {
         const wrapper = read('docker/executor-common/gh-wrapper.sh');
         expect(wrapper).toMatch(
-            /^if \[ -n "\$\{GH_ENTERPRISE_TOKEN:-\}" \]; then\n {4}exec \/usr\/local\/libexec\/gh "\$@"\nfi\n/m
+            /^if \[ -n "\$\{FACTORY_GH_RELAY:-\}" \]; then\n {4}exec \/usr\/local\/libexec\/gh "\$@"\nfi\n/m
         );
         expect(wrapper.trimEnd().split('\n').at(-1)).toBe(
             'exec node /usr/local/bin/gh-relay.cjs /usr/local/libexec/gh "$@"'

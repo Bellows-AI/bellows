@@ -69,7 +69,7 @@ async function readPage(repo: string, query: string, cursor: string | null, sign
 }
 
 /** The value, after it has held still for `ms`; an empty value goes through at once. */
-function useDebounced(value: string, ms: number): string {
+export function useDebounced(value: string, ms: number): string {
     const [settled, setSettled] = useState(value);
     useEffect(() => {
         if (value === '' || ms === 0) {
@@ -93,7 +93,8 @@ export function useBranches(repo: string, query: string, enabled: boolean): UseB
     const key = keyOf(repo, settled);
     const [held, setHeld] = useState<Held>(() => fresh(key));
     const [attempt, setAttempt] = useState(0);
-    const more = useRef<AbortController | null>(null);
+    // The next-page read in flight. A ref, not state: two calls before a re-render must see one flight.
+    const flight = useRef<AbortController | null>(null);
     const current = useRef(key);
     current.current = key;
 
@@ -113,19 +114,22 @@ export function useBranches(repo: string, query: string, enabled: boolean): UseB
         );
         return () => {
             controller.abort();
-            more.current?.abort();
+            flight.current?.abort();
+            flight.current = null;
         };
     }, [enabled, repo, settled, key, attempt]);
 
     const loadMore = useCallback(() => {
+        if (flight.current !== null) return;
         const { cursor, loadingMore, status } = held;
         if (status !== 'ready' || cursor === null || loadingMore || held.key !== current.current) return;
         const asked = held.key;
         const controller = new AbortController();
-        more.current = controller;
+        flight.current = controller;
         setHeld((h) => (h.key === asked ? { ...h, loadingMore: true, error: null, moreFailed: false } : h));
         readPage(repo, settled, cursor, controller.signal).then(
             (page) => {
+                if (flight.current === controller) flight.current = null;
                 if (controller.signal.aborted || current.current !== asked) return;
                 setHeld((h) =>
                     h.key !== asked
@@ -141,6 +145,7 @@ export function useBranches(repo: string, query: string, enabled: boolean): UseB
                 );
             },
             (e: unknown) => {
+                if (flight.current === controller) flight.current = null;
                 if (controller.signal.aborted || current.current !== asked) return;
                 setHeld((h) =>
                     h.key !== asked ? h : { ...h, loadingMore: false, error: (e as Error).message, moreFailed: true }

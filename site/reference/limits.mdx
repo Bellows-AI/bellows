@@ -223,5 +223,8 @@ Exit codes: `0` ok, `1` refused, `2` usage, `3` wait ran out, `4` failed, `5` st
 | API wait (`?waitFor=terminal`) | 30 seconds by default, up to 60 | Capped at 60. Call again |
 | MCP wait | 55 seconds | Call again |
 | CLI wait step | Each request holds up to 60 seconds | The CLI repeats it until its budget ends |
+| Gateway upstream first response header | 60 seconds. Set by the operator (`GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS`) | The call fails and the client retries |
+| Gateway upstream silence inside a response body | 5 minutes. Set by the operator (`GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS`) | The call fails and the client retries |
+| Git push command list through the gateway | 64 KiB | Refused as a bad body |
 
 Values marked "set by the operator" are the defaults. Whoever runs Bellows can change them.

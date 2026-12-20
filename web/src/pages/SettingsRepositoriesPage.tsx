@@ -1,6 +1,6 @@
 import { ADMIN_ROLE } from '@factory-ai/core/contract';
 import { useEffect, useRef, useState } from 'react';
-import { trackedRepos, type UseRepos } from '../api/useRepos.js';
+import { type UseRepoSearch, useRepoSearch } from '../api/useRepoSearch.js';
 import type { EnvVarView, UseEnv } from '../api/useEnv.js';
 import { DraftReturnBanner } from '../components/DraftReturnBanner.js';
 import { PageHeader } from '../components/PageHeader.js';
@@ -12,17 +12,16 @@ import {
     type RepositoryListNoticesProps,
     RepositorySetupList,
 } from '../components/RepositorySetup.js';
-import { matchesSearch, orderByRecency } from '../components/repository-setup.js';
+import { repoCountText } from '../components/repository-setup.js';
 import { EnvVarsSection } from '../panels/EnvVarsSection.js';
 import { useSettingsPage } from './SettingsLayout.js';
 import { StateNote } from '../components/StateNote.js';
 
 /** The list's transient postures, worded like the page has always worded them: a load in flight
  * says so, and a hard failure is named rather than rendered as an empty list. */
-function listNoticeOf(repos: UseRepos): RepositoryListNoticesProps['listNotice'] {
-    if (repos.data) return null;
-    if (repos.loading) return { state: 'loading', text: 'Loading repositories…' };
-    if (repos.error) return { state: 'error', text: `Could not reach GitHub: ${repos.error}` };
+function listNoticeOf(found: UseRepoSearch): RepositoryListNoticesProps['listNotice'] {
+    if (found.status === 'error') return { state: 'error', text: `Could not reach GitHub: ${found.error}` };
+    if (found.status === 'loading') return { state: 'loading', text: 'Loading repositories…' };
     return null;
 }
 
@@ -102,8 +101,7 @@ export function SettingsRepositoriesPage() {
     const { env, session, repos } = useSettingsPage();
     const [search, setSearch] = useState('');
     const { configured, headingRef, configure } = useConfiguredRepoDetail();
-    const reported = repos.data?.repos ?? [];
-    const shown = matchesSearch(orderByRecency(reported), search);
+    const found = useRepoSearch(search, true);
     const [owner, name] = configured?.split('/') ?? [];
     const scope = env.data?.repos.find((s) => s.owner === owner && s.name === name);
 
@@ -127,16 +125,28 @@ export function SettingsRepositoriesPage() {
             <RepositoryListNotices
                 cachedError={repos.data?.meta.error ?? null}
                 fetchedAt={repos.data?.meta.fetchedAt ?? null}
-                listNotice={listNoticeOf(repos)}
+                listNotice={listNoticeOf(found)}
             />
             <RepositorySetupList
-                repos={reported}
-                shown={shown}
+                shown={found.repos}
                 search={search}
                 onSearch={setSearch}
                 configured={configured}
                 onConfigure={configure}
-                loaded={trackedRepos(repos).repos !== null}
+                loaded={found.status === 'ready'}
+                countText={repoCountText({
+                    shown: found.repos.length,
+                    total: found.total,
+                    matched: found.matched,
+                    search,
+                })}
+                more={{
+                    hasMore: found.hasMore,
+                    loadingMore: found.loadingMore,
+                    error: found.status === 'ready' ? found.error : null,
+                    onEnd: found.loadMore,
+                    onRetry: found.retry,
+                }}
             />
             <RepositoryConfigDetail repo={configured && owner && name ? { owner, name } : null} headingRef={headingRef}>
                 {configured && owner && name ? (

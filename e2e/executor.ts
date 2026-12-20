@@ -89,6 +89,9 @@ export async function trackRepos(page: Page, repos: { owner: string; name: strin
         route.fulfill({
             json: {
                 repos: repos.map((repo) => ({ ...repo, private: false, defaultBranch: 'main', pushedAt: null })),
+                cursor: null,
+                total: repos.length,
+                matched: repos.length,
                 installation: null,
                 meta: { fetchedAt: null, error: null },
             },

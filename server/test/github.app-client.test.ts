@@ -59,6 +59,25 @@ const repo = (owner: string, name: string) => ({
 });
 
 describe('listRepositories', () => {
+    it('walks past 100 pages until total_count is reached (no ceiling)', async () => {
+        const TOTAL = 15_050;
+        const FULL_PAGES = 150;
+        const script = Array.from({ length: FULL_PAGES + 1 }, (_, i) => ({
+            path: '/x',
+            status: 200,
+            body: {
+                total_count: TOTAL,
+                repositories: Array.from({ length: i < FULL_PAGES ? 100 : 50 }, (_, j) => repo('acme', `r${i}-${j}`)),
+            },
+        }));
+        const requests: string[] = [];
+        const client = createGitHubAppClient(github, tokens, fetchScript(script, requests));
+        const listing = await client.listRepositories();
+        expect(listing.repos).toHaveLength(TOTAL);
+        expect(requests.some((p) => p.includes('page=151&') || p.endsWith('page=151'))).toBe(true);
+        expect(requests.some((p) => p.includes('page=152'))).toBe(false);
+    });
+
     it('maps the payload and infers the installation account from a single owner', async () => {
         const requests: string[] = [];
         const client = createGitHubAppClient(
@@ -88,6 +107,28 @@ describe('listRepositories', () => {
         ]);
         expect(listing.installation).toMatchObject({ id: '4242', account: 'acme', repositorySelection: 'selected' });
         expect(requests.every((p) => p.startsWith('/installation/repositories'))).toBe(true);
+    });
+
+    it('reads a page without a repositories array, or without a count on a non-empty page, as malformed', async () => {
+        const read = (body: unknown) =>
+            createGitHubAppClient(
+                github,
+                tokens,
+                fetchScript([{ path: '/x', status: 200, body }], [])
+            ).listRepositories();
+
+        await expect(read({})).rejects.toMatchObject({ kind: 'binding' });
+        await expect(read({ repositories: null, total_count: 50 })).rejects.toMatchObject({ kind: 'binding' });
+        await expect(read({ repositories: [repo('acme', 'web')] })).rejects.toMatchObject({ kind: 'binding' });
+    });
+
+    it('ends the walk on a confirmed empty page', async () => {
+        const client = createGitHubAppClient(
+            github,
+            tokens,
+            fetchScript([{ path: '/x', status: 200, body: { repositories: [] } }], [])
+        );
+        expect((await client.listRepositories()).repos).toEqual([]);
     });
 
     it('answers a null account when the installation spans several owners', async () => {

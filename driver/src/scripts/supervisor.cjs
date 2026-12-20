@@ -85,6 +85,7 @@
 //   SUPERVISOR_GATE_CANCEL_MS — how long a cancelled gate may take to answer (default 10000).
 //   SUPERVISOR_GH_RELAY_FILE   — the `gh-relay.cjs` staged into each gate request (default /usr/local/bin/gh-relay.cjs); absent or unreadable, none is staged.
 //   SUPERVISOR_GATEWAY_CLIENT_FILE — the `gateway-client.cjs` the relay loads, staged beside it (default /usr/local/bin/gateway-client.cjs).
+//   SUPERVISOR_GH_GIT_FILE    — the `gh-git.sh` the relay gives gh as its git, staged beside it (default /usr/local/bin/gh-git.sh).
 //
 // Exit status: 0 finalized, 124 finalized after the run budget ended the agent, 70 the supervisor
 // itself failed, 75 the driver was lost before the agent was released (nothing ran to adopt). The
@@ -267,6 +268,7 @@ const GATE_ASK_FILES = {
     bin: 'bin',
     relay: 'gh-relay.cjs',
     gatewayClient: 'gateway-client.cjs',
+    ghGit: 'gh-git.sh',
 };
 /** A name `sh` can export: the gate loop applies the env with `export "$line"`. */
 const GATE_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -540,6 +542,7 @@ function settingsOf(env) {
         gateCancelMs: positive(env, 'SUPERVISOR_GATE_CANCEL_MS', DEFAULT_GATE_CANCEL_MS),
         ghRelayFile: env.SUPERVISOR_GH_RELAY_FILE || '/usr/local/bin/gh-relay.cjs',
         gatewayClientFile: env.SUPERVISOR_GATEWAY_CLIENT_FILE || '/usr/local/bin/gateway-client.cjs',
+        ghGitFile: env.SUPERVISOR_GH_GIT_FILE || '/usr/local/bin/gh-git.sh',
         // A step's children get the image's environment and the step's own: never the supervisor's credential.
         childEnv: Object.fromEntries(
             Object.entries({ ...process.env, ...env }).filter(([name]) => !name.startsWith('SUPERVISOR_'))
@@ -1390,8 +1393,8 @@ const gateDirs = (run) =>
     });
 
 /**
- * Copies the supervisor's own `gh-relay.cjs` and the `gateway-client.cjs` it loads into a gate request, where the
- * gate's `gh` shim finds them. When either cannot be read neither is staged and the shim says so: the gate's `gh`
+ * Copies the supervisor's own `gh-relay.cjs`, the `gateway-client.cjs` it loads and the `gh-git.sh` it gives gh into a
+ * gate request, where the gate's `gh` shim finds them. When one cannot be read none is staged and the shim says so: the gate's `gh`
  * then runs with no GitHub credential.
  * @param {Run} run
  * @param {string} staged
@@ -1400,6 +1403,7 @@ function stageGhRelay(run, staged) {
     const files = [
         [run.settings.ghRelayFile, GATE_ASK_FILES.relay],
         [run.settings.gatewayClientFile, GATE_ASK_FILES.gatewayClient],
+        [run.settings.ghGitFile, GATE_ASK_FILES.ghGit],
     ];
     try {
         for (const [from, name] of files) fs.copyFileSync(from, path.join(staged, name));

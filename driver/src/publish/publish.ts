@@ -738,7 +738,7 @@ export async function publishCheckout(
         const draft = options?.draft === true;
         if (!state.dirty && state.unpushed === 0) {
             return (
-                (await reconcileAgentPr(runStep, step, { job, state, record: options?.recordPrOperation })) ??
+                (await reconcileAgentPr(runStep, step, { job, state, draft, record: options?.recordPrOperation })) ??
                 (await resumePublication(runStep, step, {
                     job,
                     repo,

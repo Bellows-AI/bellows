@@ -97,13 +97,29 @@ describe('enrich.mjs reads the pull request through gh', () => {
         ]);
     });
 
-    it('review comments are line comments and review bodies, each human or automation, by time', () => {
+    it('review comments are line comments and review bodies, each human or automation, with text and path, by time', () => {
         const out = lib.enrich(investigate(), runner(canned('view-merged-human.json')).run);
         expect(out.enrichment.pr.reviewComments).toEqual([
-            { at: '2030-01-01T12:40:00.000Z', actor: 'human' },
-            { at: '2030-01-01T12:41:00.000Z', actor: 'human' },
-            { at: '2030-01-01T12:42:00.000Z', actor: 'automation' },
+            { at: '2030-01-01T12:40:00.000Z', actor: 'human', text: 'Please split this up.', path: null },
+            { at: '2030-01-01T12:41:00.000Z', actor: 'human', text: 'Rename this.', path: 'src/example.ts' },
+            {
+                at: '2030-01-01T12:42:00.000Z',
+                actor: 'automation',
+                text: 'Automated lint hint.',
+                path: 'src/example.ts',
+            },
         ]);
+    });
+
+    it('a comment text is capped and its email addresses are masked', () => {
+        const long = `mail someone@example.org about ${'x'.repeat(5000)}`;
+        const comments = JSON.stringify([
+            { body: long, path: 'a.ts', created_at: '2030-01-01T12:50:00Z', user: { login: 'x', type: 'User' } },
+        ]);
+        const out = lib.enrich(investigate(), runner(canned('view-open.json'), comments).run);
+        const comment = out.enrichment.pr.reviewComments.find((c: { path: string | null }) => c.path === 'a.ts');
+        expect(comment.text.length).toBe(4000);
+        expect(comment.text).toMatch(/^mail <email> about x/);
     });
 
     it('a paginated answer (several JSON arrays back to back) is read whole, even with brackets in a body', () => {
@@ -125,7 +141,7 @@ describe('enrich.mjs reads the pull request through gh', () => {
         expect(Object.keys(enrichment).sort()).toEqual(['commits', 'pr']);
     });
 
-    it('writes no login, name, body, avatar or email anywhere', () => {
+    it('writes no login, name, avatar, email or commit message anywhere', () => {
         const out = JSON.stringify(lib.enrich(investigate(), runner(canned('view-merged-human.json')).run).enrichment);
         for (const leak of [
             'reviewer-a',
@@ -135,8 +151,6 @@ describe('enrich.mjs reads the pull request through gh', () => {
             'lint-helper',
             'example.com',
             'avatar',
-            'Rename this',
-            'Please split',
             'private body',
             'feat:',
         ]) {
@@ -193,7 +207,9 @@ describe('enrich.mjs treats a failing or empty answer as inconclusive', () => {
 
     it('an empty comment list is a valid answer: no review comments', () => {
         const out = lib.enrich(investigate(), runner(canned('view-open.json'), '[]').run);
-        expect(out.enrichment.pr.reviewComments).toEqual([{ at: '2030-01-01T12:40:00.000Z', actor: 'human' }]);
+        expect(out.enrichment.pr.reviewComments).toEqual([
+            { at: '2030-01-01T12:40:00.000Z', actor: 'human', text: 'Please split this up.', path: null },
+        ]);
     });
 });
 
@@ -227,5 +243,15 @@ describe('enrich.mjs main', () => {
         expect(doc.delivery.mergedBy).toEqual({ state: 'measured', value: 'human' });
         expect(doc.runs.map((x: any) => x.newCommit.value)).toEqual([true, false, true]);
         expect(doc.delivery.outsideRunCommits).toEqual({ state: 'measured', value: 1 });
+    });
+
+    it('review comment events carry the comment text and file for the review-finding lane', () => {
+        const r = lib.main([INPUT], { run: runner(canned('view-merged-human.json')).run });
+        const events = extractBoard(JSON.parse(r.stdout)).events.filter((e: any) => e.type === 'review_comment');
+        expect(events.map((e: any) => e.detail)).toEqual([
+            { text: 'Please split this up.' },
+            { text: 'Rename this.', path: 'src/example.ts' },
+            { text: 'Automated lint hint.', path: 'src/example.ts' },
+        ]);
     });
 });

@@ -1,6 +1,6 @@
 # Security posture
 
-What each credential grants, what each boundary holds and where the controls live. Secrets are injected at the Gateway boundary. Agents get access, never keys. See [gateway.md](gateway.md).
+What each credential grants, what each boundary holds and where the controls live. Secrets are injected at the Gateway boundary. Agents get access, never keys. See [gateway.md](gateway.md) and the threat model in [gateway-security.md](gateway-security.md).
 
 | Concern | Code | Test |
 | --- | --- | --- |

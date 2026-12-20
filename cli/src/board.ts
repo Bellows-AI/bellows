@@ -14,6 +14,7 @@ import {
     MALFORMED_RESPONSE_CODE,
     realClock,
 } from './transport.js';
+import { readEveryRepoPage } from './repo-pages.js';
 import type { BoardClock } from './transport.js';
 import type { TaskUsage, Tokens, UsageBlock } from './usage-types.js';
 import type { WorkspaceView } from './workspace-view.js';
@@ -494,9 +495,7 @@ type ReadRoutes =
 /** The plain GET reads, over whatever `get` does to fetch one authenticated path. */
 function readRoutes(get: (path: string) => Promise<unknown>): Pick<BoardClient, ReadRoutes> {
     return {
-        async listRepos() {
-            return (await get('/api/repos')) as VisibleRepos;
-        },
+        listRepos: () => readEveryRepoPage(get),
         async workspace() {
             return (await get('/api/workspace')) as WorkspaceView;
         },

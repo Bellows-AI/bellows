@@ -1,8 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchSelect } from '../src/components/SearchSelect.js';
+import { stubIntersectionObserver } from './dom.js';
 
 afterEach(cleanup);
 
@@ -220,5 +221,20 @@ describe('the searchable select', () => {
         const { chip } = mount();
         await user.click(chip);
         expect(document.querySelector('.popover-search-select')?.parentElement).toBe(document.body);
+    });
+
+    it('calls onEndReached when the end of the open list scrolls into view', async () => {
+        const io = stubIntersectionObserver();
+        const user = userEvent.setup();
+        const onEndReached = vi.fn();
+        const { chip } = mount({ onEndReached });
+        await user.click(chip);
+        act(() => io.reachEnd());
+        expect(onEndReached).toHaveBeenCalledTimes(1);
+
+        cleanup();
+        const { chip: plain } = mount();
+        await user.click(plain);
+        expect(document.querySelector('.popover-sentinel')).toBeNull();
     });
 });

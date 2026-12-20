@@ -7,7 +7,7 @@ Bellows can export its own telemetry to the OpenTelemetry-compatible backend you
 
 ## What is exported
 
-The board (`service.name` `bellows-board`) and the driver (`bellows-driver`) send their traces, metrics and logs over OTLP/HTTP. Neither serves a scrape endpoint, so there is nothing for Prometheus to scrape; point an OTLP-capable backend (Grafana Cloud, a Grafana Mimir/Tempo/Loki stack, an OpenTelemetry collector gateway) at them instead.
+The board (`service.name` `bellows-board`), the driver (`bellows-driver`) and the [credential gateway](/self-host/gateway) (`bellows-gateway`) send their traces, metrics and logs over OTLP/HTTP. Neither serves a scrape endpoint, so there is nothing for Prometheus to scrape; point an OTLP-capable backend (Grafana Cloud, a Grafana Mimir/Tempo/Loki stack, an OpenTelemetry collector gateway) at them instead.
 
 This is separate from the runner `collector`, which carries the telemetry of runners to the board for the dashboard's own statistics. Monitoring never touches that path.
 
@@ -38,13 +38,13 @@ helm upgrade bellows oci://ghcr.io/<owner>/charts/factory \
   --set observability.headersSecret.key=headers
 ```
 
-On the board and driver pods the chart sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the ops collector, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and `OTEL_RESOURCE_ATTRIBUTES` with the pod name, the namespace and `service.instance.id`. The instance id becomes the `instance` label the driver dashboards and alerts group by. Your backend's headers reach only the ops collector pod, never the board or driver.
+On the board, driver and gateway pods the chart sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the ops collector, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, and `OTEL_RESOURCE_ATTRIBUTES` with the pod name, the namespace and `service.instance.id`. The instance id becomes the `instance` label the driver dashboards and alerts group by. Your backend's headers reach only the ops collector pod, never the board, driver or gateway.
 
 ## The ops collector
 
-The ops collector receives the board's and the driver's telemetry on port 4318. It limits its own memory, batches, tail-samples traces (it keeps those that errored, those slower than the threshold, and the configured percentage of the rest), and forwards everything to your backend. It also exports its own `otelcol_*` metrics, so a failing export is visible in the backend. It never exports to the board.
+The ops collector receives the board's, the driver's and the gateway's telemetry on port 4318. It limits its own memory, batches, tail-samples traces (it keeps those that errored, those slower than the threshold, and the configured percentage of the rest), and forwards everything to your backend. It also exports its own `otelcol_*` metrics, so a failing export is visible in the backend. It never exports to the board.
 
-Its NetworkPolicy admits only the dashboard and driver pods, on 4318. Runner pods cannot reach it. The policy needs a CNI that enforces NetworkPolicy; see [Before you start](/self-host/kubernetes#before-you-start). If the ops collector is down or scaled to zero, tasks still run; only the telemetry is lost.
+Its NetworkPolicy admits only the dashboard, driver and gateway pods, on 4318. Runner pods cannot reach it. The policy needs a CNI that enforces NetworkPolicy; see [Before you start](/self-host/kubernetes#before-you-start). If the ops collector is down or scaled to zero, tasks still run; only the telemetry is lost.
 
 ## Docker Compose
 
@@ -53,7 +53,7 @@ Compose runs the same collector config behind a profile. In `.env`:
 | Variable | Meaning |
 | --- | --- |
 | `COMPOSE_PROFILES=observability` | Starts the ops collector and a local `lgtm` backend (Grafana, Tempo, Loki and Mimir in one container). |
-| `OTEL_EXPORTER_OTLP_ENDPOINT=http://ops-collector:4318` | Points the board and driver at the ops collector. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT=http://ops-collector:4318` | Points the board, driver and gateway at the ops collector. |
 | `OPS_BACKEND_ENDPOINT` | The OTLP/HTTP endpoint the ops collector exports to. Defaults to `http://lgtm:4318`. This is the counterpart of `observability.endpoint`. |
 | `OPS_BACKEND_HEADERS` | A JSON map of header name to value. The counterpart of `observability.headersSecret`. |
 
@@ -61,14 +61,14 @@ The local Grafana UI is on `http://127.0.0.1:3000`; that is where you import the
 
 ## Environment variables
 
-The board and the driver read the standard OpenTelemetry variables. [Configuration](/self-host/configuration) has the full rows.
+The board, the driver and the gateway read the standard OpenTelemetry variables. [Configuration](/self-host/configuration) has the full rows.
 
 | Variable | Meaning |
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The OTLP/HTTP endpoint for all signals. |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Per-signal endpoints. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export. |
-| `OTEL_SERVICE_NAME` | Defaults to `bellows-board` and `bellows-driver`. |
+| `OTEL_SERVICE_NAME` | Defaults to `bellows-board`, `bellows-driver` and `bellows-gateway`. |
 | `OTEL_SDK_DISABLED` | Turns export off. |
 | `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes. |
 
@@ -100,7 +100,7 @@ promtool test rules observability/alerts/driver.test.yaml
 
 ## What is never exported
 
-- Runner telemetry and runner pod logs. The ops collector receives only the board's and the driver's own signals, and runners cannot reach it.
+- Runner telemetry and runner pod logs. The ops collector receives only the board's, the driver's and the gateway's own signals, and runners cannot reach it.
 - Repository and branch names.
 - Prompts and tokens or other credentials.
 - Query strings and concrete URL paths; routes appear as templates.

@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { InstallationRepo } from '../src/api/useRepos.js';
 import * as setup from '../src/components/repository-setup.js';
-import { matchesSearch, orderByRecency, repoKey } from '../src/components/repository-setup.js';
+import { repoKey } from '../src/components/repository-setup.js';
 
-/** The repositories page's pure layer: the tracked list is searched and ordered, never selected or saved. */
-
-const repo = (overrides: Partial<InstallationRepo> = {}): InstallationRepo => ({
-    owner: 'acme',
-    name: 'web',
-    private: false,
-    defaultBranch: 'main',
-    pushedAt: '2026-08-20T09:00:00.000Z',
-    ...overrides,
-});
+/** The repositories page's pure layer: the tracked list's count line and key, never selected or saved. */
 
 describe('repoKey', () => {
     it('joins owner and name with a slash', () => {
@@ -20,42 +10,13 @@ describe('repoKey', () => {
     });
 });
 
-describe('matchesSearch', () => {
-    const repos = [repo(), repo({ owner: 'Other', name: 'api' })];
-
-    it('matches owner/name case-insensitively', () => {
-        expect(matchesSearch(repos, 'acme/web').map(repoKey)).toEqual(['acme/web']);
-        expect(matchesSearch(repos, 'ACME/WEB').map(repoKey)).toEqual(['acme/web']);
-        expect(matchesSearch(repos, 'api').map(repoKey)).toEqual(['Other/api']);
-        expect(matchesSearch(repos, 'WEB').map(repoKey)).toEqual(['acme/web']);
-    });
-
-    it('treats a blank query as no filter', () => {
-        expect(matchesSearch(repos, '')).toBe(repos);
-        expect(matchesSearch(repos, '   ')).toBe(repos);
-    });
-
-    it('matches nothing on a miss', () => {
-        expect(matchesSearch(repos, 'zzz')).toEqual([]);
-    });
-});
-
-describe('orderByRecency', () => {
-    it('puts the most recently pushed first, unpushed last, ties grouped by name', () => {
-        const ordered = orderByRecency([
-            repo({ name: 'zebra', pushedAt: null }),
-            repo({ name: 'old', pushedAt: '2020-01-01T00:00:00.000Z' }),
-            repo({ name: 'newer', pushedAt: '2026-08-20T09:00:00.000Z' }),
-            repo({ name: 'newest', pushedAt: '2026-09-01T00:00:00.000Z' }),
-            repo({ name: 'also-old', pushedAt: '2020-01-01T00:00:00.000Z' }),
-        ]);
-        const keys = ordered.map(repoKey);
-        const RECENCY_BAND_SIZE = 2;
-        // The tie between the two 2020 entries sorts by key under localeCompare, whose order for
-        // punctuation differs by locale — the pinned contract is the recency bands, not the tie.
-        expect(keys.slice(0, RECENCY_BAND_SIZE)).toEqual(['acme/newest', 'acme/newer']);
-        expect(keys.slice(RECENCY_BAND_SIZE, RECENCY_BAND_SIZE * 2).sort()).toEqual(['acme/also-old', 'acme/old']);
-        expect(keys[RECENCY_BAND_SIZE * 2]).toBe('acme/zebra');
+describe('repoCountText', () => {
+    it('words the count line for a browse, a search and an unanswered read', () => {
+        expect(setup.repoCountText({ shown: 100, total: 12431, matched: 12431, search: '' })).toBe(
+            '100 of 12,431 shown'
+        );
+        expect(setup.repoCountText({ shown: 3, total: 12431, matched: 3, search: 'tool' })).toBe('3 match · 3 shown');
+        expect(setup.repoCountText({ shown: 0, total: null, matched: null, search: '' })).toBeNull();
     });
 });
 
@@ -71,6 +32,8 @@ describe('no selection or checkout rules', () => {
             'checkoutText',
             'counts',
             'MAX_SELECTED_REPOS',
+            'matchesSearch',
+            'orderByRecency',
         ]) {
             expect(setup, gone).not.toHaveProperty(gone);
         }

@@ -266,8 +266,10 @@ describe('repoReadiness — a tracked repository can run a task; readiness has n
         expect(repoReadiness('acme/web', [web, api])).toBe('ready');
     });
 
-    it('treats a chosen repository that is no longer tracked as unselected', () => {
-        expect(repoReadiness('acme/gone', [web])).toBe('unselected');
+    it('is ready for a chosen repository that is not on the first page', () => {
+        expect(repoReadiness('acme/far', [web])).toBe('ready');
+        expect(repoReadiness('', [web])).toBe('unselected');
+        expect(repoReadiness('acme/web', [])).toBe('none');
     });
 });
 
@@ -573,11 +575,16 @@ describe('restoredDraftNotices — what changed while the member was away (#280)
         ]);
     });
 
-    it('names a deselected repository, and leaves the workflow to the reset it causes', () => {
+    it('names a repository only when nothing is tracked any more', () => {
         const others = [{ owner: 'acme', name: 'api' }];
         expect(
-            restoredDraftNotices(restored, { repos: others, executors, workflows: [], defaultExecutor: null })
-        ).toEqual(['Repository ‘acme/web’ is no longer selected — acme/api selected.']);
+            restoredDraftNotices(restored, {
+                repos: others,
+                executors,
+                workflows: [{ name: 'fix-issue' }],
+                defaultExecutor: null,
+            })
+        ).toEqual([]);
         expect(restoredDraftNotices(restored, { repos: [], executors, workflows: [], defaultExecutor: null })).toEqual([
             'Repository ‘acme/web’ is no longer selected — the task will run without a repository.',
         ]);

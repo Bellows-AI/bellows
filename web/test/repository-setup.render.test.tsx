@@ -34,13 +34,14 @@ const notices = (overrides: Record<string, unknown> = {}) =>
 const list = (overrides: Record<string, unknown> = {}) =>
     render(
         <RepositorySetupList
-            repos={[repo()]}
             shown={[repo()]}
             search=""
             onSearch={() => {}}
             configured={null}
             onConfigure={() => {}}
             loaded={true}
+            countText={null}
+            more={{ hasMore: false, loadingMore: false, error: null, onEnd: () => {}, onRetry: () => {} }}
             {...overrides}
         />
     );
@@ -159,10 +160,25 @@ describe('RepositorySetupList', () => {
     });
 
     it('explains a successful zero list: the App is installed on nothing, an admin must fix it', () => {
-        const html = list({ repos: [], shown: [], loaded: true });
+        const html = list({ shown: [], loaded: true });
         expect(html).toContain('not installed on any repositories');
         expect(html).toContain('administrator');
         expect(list({ shown: [], loaded: true, search: 'zzz' })).not.toContain('not installed on any repositories');
+    });
+
+    it('names a failed next page and offers Retry', () => {
+        const html = list({
+            more: {
+                hasMore: true,
+                loadingMore: false,
+                error: 'GitHub did not answer',
+                onEnd: () => {},
+                onRetry: () => {},
+            },
+        });
+        expect(html).toContain('role="alert"');
+        expect(html).toContain('Couldn’t load more: GitHub did not answer');
+        expect(html).toContain('>Retry</button>');
     });
 
     it('renders rows under a named, keyboard-focusable region, and rows are not clickable', () => {

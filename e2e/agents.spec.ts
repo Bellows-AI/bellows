@@ -126,7 +126,7 @@ test('an admin creates, edits, disables and deletes an agent', async ({ page }) 
         'Triage [untrusted context: issue] and report.'
     );
     await expect(page.getByRole('heading', { name: 'Untrusted context' })).toBeVisible();
-    await page.getByRole('checkbox', { name: 'acme/web' }).check();
+    await choose(page, /^Add repository: /, 'acme/web');
     await choose(page, /^Default repository: /, 'acme/web');
     await choose(page, /^Executor: /, EXECUTOR);
     await expect(page.getByText('Claude Code').first()).toBeVisible();

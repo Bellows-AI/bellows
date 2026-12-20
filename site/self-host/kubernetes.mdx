@@ -73,9 +73,50 @@ The render refuses to start without them, and names the missing value. With `sec
 | `secret.githubWebhookSecret` | `''` | Registers the webhook route. See [Create the GitHub App](/self-host/github-app). |
 | `auth.cookieSecure` | `''` | Empty follows `publicUrl`: `Secure` for https. Set `'true'` or `'false'` to override. |
 
-### Model credentials
+### Values that set a documented variable
 
-Runners hold no model credential: the gateway does. Set the platform credentials in `gateway.credentials`, or name your own Secret in `gateway.credentialsExistingSecret`. `runner.env` forwards other driver variables to runners by reference and refuses every model credential name.
+These values set an environment variable that [Configuration](/self-host/configuration) describes. Empty takes the variable's default.
+
+| Value | Variable |
+| --- | --- |
+| `batches.enabled` | `BATCHES_ENABLED` |
+| `mcp.trustedOrigins` | `MCP_TRUSTED_ORIGINS` |
+| `telemetry.ttlSeconds` | `TELEMETRY_TTL_SECONDS` |
+| `artifacts.orgQuotaBytes`, `artifacts.attachmentDraftTtlHours` | `ARTIFACTS_ORG_QUOTA_BYTES`, `ATTACHMENTS_DRAFT_TTL_HOURS` |
+| `dashboard.planDefaults.*` | The `PLAN_DEFAULT_MAX_*` variables. Required for every limit under `deploymentMode: cloud`. |
+| `dashboard.repoCloneBase`, `driver.repoCloneBase` | `REPO_CLONE_BASE` |
+| `taskVolume.boundMs`, `taskVolume.exportAttempts` | `TASK_VOLUME_BOUND_MS`, `TASK_VOLUME_EXPORT_ATTEMPTS` |
+| `driver.pollMs`, `driver.leaseSeconds` | `DRIVER_POLL_MS`, `DRIVER_LEASE_SECONDS` |
+| `driver.rebindGraceMs`, `driver.orphanMinMs`, `driver.stepWaitMs` | `DRIVER_REBIND_GRACE_MS`, `DRIVER_ORPHAN_MIN_MS`, `DRIVER_STEP_WAIT_MS` |
+| `driver.reapIntervalMs`, `driver.reapGraceMs` | `DRIVER_REAP_INTERVAL_MS`, `DRIVER_REAP_GRACE_MS` |
+| `driver.skipPermissions`, `driver.services` | `RUNNER_SKIP_PERMISSIONS`, `RUNNER_SERVICES` |
+
+### Credential gateway
+
+Runners hold no model, GitHub, Jira or Linear credential: the gateway does. The chart runs it by default, as its own Deployment, Service and ServiceAccount named `<release>-factory-gateway`, from the dashboard's image. It is stateless apart from the database it reads, so it rolls without downtime. The driver is given `GATEWAY_URL` (`http://<release>-factory-gateway:<gateway.port>`) and hands each runner that URL with an attempt-scoped token. See [Credential gateway](/self-host/gateway) for what it holds and refuses.
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `gateway.enabled` | `true` | Off removes the Deployment, Service, ServiceAccount and NetworkPolicy, and the driver's `GATEWAY_URL`. Runners then have no route to a credential. |
+| `gateway.replicas` | `1` | Any number of replicas; each rolls with `maxUnavailable: 0`. |
+| `gateway.port` | `8081` | Container and Service port. Runners reach it on this port only. |
+| `gateway.dbConnections` | `30` | Database connections across all replicas, split into three pools. At least 6 per replica; the render refuses fewer. The gateway holds no migration connection. |
+| `gateway.upstreamHeadersTimeoutMs` | `60000` | Longest wait for an upstream's first response header. |
+| `gateway.upstreamIdleTimeoutMs` | `300000` | Longest silence inside an upstream response body. |
+| `gateway.gitBaseUrl`, `gateway.githubApiUrl` | `''` | Empty uses `https://github.com` and `https://api.github.com`. Set them to send git and API calls to another host. |
+| `gateway.resources` | requests 100m CPU, 128Mi | Requests only. |
+| `gateway.serviceAccount.create` | `true` | `false` leaves the account to you, under the same name. |
+| `gateway.serviceAccount.annotations` | `{}` | Empty inherits `dashboard.serviceAccount.annotations`, so an IRSA role or Workload Identity annotation reaches the gateway too. |
+| `gateway.credentials.<NAME>` | `''` | The platform model credentials: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`. |
+| `gateway.credentialsExistingSecret` | `''` | A Secret of your own with those four keys. It replaces the Secret the chart creates. |
+
+The gateway container reads the platform credentials with `secretKeyRef`, and no runner or driver pod references that Secret. A key a member or an organization saves in Settings wins over the platform credential. `runner.env` and `runner.credentials` refuse every model credential name, and `helm upgrade` fails if one is present.
+
+The gateway needs the same inputs as the dashboard: the database login (`database.url`, and `database.requestUrl` when set), the secret-store settings and keys, the GitHub App settings, `deploymentMode`, and the Jira and Linear OAuth client ids and secrets. The chart wires all of them from the dashboard's values and Secrets.
+
+**Bind the gateway account wherever the dashboard's is.** With IRSA or Workload Identity the annotation is inherited. A Pod Identity association, a Vault Kubernetes role, or a Google service account binding names the dashboard account (`<release>-factory-dashboard`) explicitly, so add `<release>-factory-gateway` to it. Without that, the gateway cannot read the secret store.
+
+The chart's gateway NetworkPolicy (`isolation.networkPolicy`) admits runner pods only, on the gateway port. The runner NetworkPolicy lets runners reach the gateway pods on that port. Probes are `GET /healthz` (liveness) and `GET /readyz` (readiness, unready until the database migrations are applied). The gateway exports telemetry as `bellows-gateway` when [monitoring](/self-host/monitoring) is on.
 
 ### Secret store
 
@@ -88,9 +129,9 @@ The secret store holds the secrets members save in Settings. Pick one backend.
 | `vault` | HashiCorp Vault KV v2 | `vault.addr`, `vault.mount`, `vault.prefix`, `vault.role`, `vault.audience` (default `vault`) |
 | `gcp` | Google Cloud Secret Manager | `gcp.project`, `gcp.location` (the one region each secret is replicated to), optional `gcp.prefix` (default `bellows-`) and `gcp.kmsKey`, and Workload Identity: `iam.gke.io/gcp-service-account` on `dashboard.serviceAccount.annotations` |
 
-Do not switch backends once secrets are stored. Only the dashboard container receives these keys.
+Do not switch backends once secrets are stored. Only the dashboard and gateway containers receive these keys; the gateway reads stored credentials to add them to a task's requests.
 
-With `gcp`, bind the dashboard's Google service account to the dashboard ServiceAccount only, so the driver and runner pods have no access. The backend calls `secretmanager.secrets.create` on the project, and `secretmanager.versions.add`, `secretmanager.versions.access` and `secretmanager.secrets.delete` on secrets whose names start with the prefix. It never lists secrets. Grant the three name-scoped permissions with an IAM condition `resource.name.startsWith("projects/<project number>/secrets/<prefix>")`: the condition sees the project number, while `gcp.project` takes the project id. `secrets.create` is checked on the project, so grant it without the condition.
+With `gcp`, bind the dashboard's Google service account to the dashboard and gateway ServiceAccounts only, so the driver and runner pods have no access. The backend calls `secretmanager.secrets.create` on the project, and `secretmanager.versions.add`, `secretmanager.versions.access` and `secretmanager.secrets.delete` on secrets whose names start with the prefix. It never lists secrets. Grant the three name-scoped permissions with an IAM condition `resource.name.startsWith("projects/<project number>/secrets/<prefix>")`: the condition sees the project number, while `gcp.project` takes the project id. `secrets.create` is checked on the project, so grant it without the condition.
 
 ## Secrets to create
 
@@ -119,7 +160,7 @@ By default the chart creates its Secrets from your values. For production, creat
     Set `secretStore.existingSecret` to its name. It holds `operation-key`, `fingerprint-key`, and with the `database` backend also `data-keys`. `secretStore.activeKeyId` is not secret and always comes from values.
   </Step>
   <Step title="Create the gateway credentials Secret">
-    Set `gateway.credentialsExistingSecret`. One key per platform credential (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`).
+    Set `gateway.credentialsExistingSecret`. One key per platform credential (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`). Every key is optional, and only the gateway pod references this Secret.
   </Step>
 </Steps>
 
@@ -180,7 +221,7 @@ Runners are Jobs in the release namespace. The chart sets up these guardrails:
 | Runner pods | `automountServiceAccountToken: false`. They run as the default ServiceAccount and hold no cluster credential. |
 | ValidatingAdmissionPolicy (`isolation.admissionPolicy`, default on) | Bound to the driver's ServiceAccount. Admits only pods that mount a task volume, `emptyDir` and the driver's own per-attempt Secrets, with no host access, in their runner class's RuntimeClass, `RuntimeDefault` seccomp, all capabilities dropped and no privilege escalation. The one exception besides the agent's is the Docker daemon of a Docker class, which runs privileged under that class's RuntimeClass. Without it, "can create pods" would mean "can read every Secret". |
 | Sandbox pool policy (only with `isolation.sandboxPools`) | A cluster-wide ValidatingAdmissionPolicy on every pod outside `isolation.sandboxExemptNamespaces`. A pod that tolerates a sandbox pool's taint must run under one of that pool's RuntimeClasses, and a pod that sets `spec.nodeName` under one of any pool's. A taint alone keeps out only pods that do not tolerate it. |
-| NetworkPolicy (`isolation.networkPolicy`, default on) | No ingress. Egress to DNS, the dashboard, the collector, the driver, other runner pods, and the internet outside `isolation.blockedCidrs`. |
+| NetworkPolicy (`isolation.networkPolicy`, default on) | No ingress. Egress to DNS, the dashboard, the collector, the gateway, the driver, other runner pods, and the internet outside `isolation.blockedCidrs`. |
 | LimitRange (`limitRange.enabled`, default on) | A pod without limits inherits 4 CPU and 8Gi memory (requests 100m and 128Mi). |
 
 Tune the runners:
@@ -390,7 +431,7 @@ Then add an executor in the app, queue a task, and confirm the runner pod lands 
 
     **Database.** Use RDS or Aurora PostgreSQL 17 through `database.url`. Do not use `charts/factory-local-state`: it is for kind only. The URL's login owns the schema, and its first boot creates two roles and grants them to itself: `bellows_request`, which every request runs as under each organization's row-level policy, and `bellows_cross_org` (`BYPASSRLS`) for the paths that read across organizations. If that login may not create a `BYPASSRLS` role, have a role that can run `create role bellows_request nologin; create role bellows_cross_org nologin bypassrls; grant bellows_request, bellows_cross_org to <login>;` first. For requests on a login of their own, create one that is a member of `bellows_request` and owns nothing, and set `database.requestUrl`. A private-address database sits inside `isolation.blockedCidrs`, so add the database as a `/32` in `isolation.allowedCidrs` if runners must reach it.
 
-    **Artifacts and secrets.** Annotate the dashboard ServiceAccount with an IRSA role, or bind it with an EKS Pod Identity association:
+    **Artifacts and secrets.** Annotate the dashboard ServiceAccount with an IRSA role, or bind it with an EKS Pod Identity association. The gateway's account inherits the IRSA annotation; a Pod Identity association must also name `<release>-factory-gateway`, because it reads the secret store too:
 
     ```yaml values.yaml
     dashboard:
@@ -426,7 +467,7 @@ Then add an executor in the app, queue a task, and confirm the runner pod lands 
     **External Secrets.** If you sync Secrets from a secret manager: a path outside the controller's IAM scope fails with `could not get secret data from provider`, and the real `AccessDeniedException` is in the controller's events. A missing remote key fails the whole sync, so default optional keys to empty. `GITHUB_APP_PRIVATE_KEY` may be raw or base64.
   </Accordion>
   <Accordion title="Google GKE specifics">
-    **Artifacts on Google Cloud Storage.** Set `artifacts.backend: gcs` and `artifacts.gcs.bucket`. The board never creates the bucket, so create it first. The board authenticates with Application Default Credentials only: there is no key-file option, and the cluster holds no storage secret. Bind the dashboard's Kubernetes ServiceAccount (`<release>-factory-dashboard`) to a Google service account with Workload Identity, and give that account `roles/storage.objectUser` on the one bucket:
+    **Artifacts on Google Cloud Storage.** Set `artifacts.backend: gcs` and `artifacts.gcs.bucket`. The board never creates the bucket, so create it first. The board authenticates with Application Default Credentials only: there is no key-file option, and the cluster holds no storage secret. Bind the dashboard's Kubernetes ServiceAccount (`<release>-factory-dashboard`) to a Google service account with Workload Identity (bind the gateway's `<release>-factory-gateway` to the same account when the secret store is `gcp`), and give that account `roles/storage.objectUser` on the one bucket:
 
     ```yaml values.yaml
     dashboard:

@@ -93,11 +93,11 @@ RUN case "$TARGETARCH" in amd64) sha="$ACLI_SHA256_amd64" ;; arm64) sha="$ACLI_S
 # GitHub CLI. The github skill and CLAUDE.md both instruct agents to reach GitHub through `gh`, and
 # without it every one of those instructions ends in "command not found". Static release tarball
 # rather than apt, for the same proxy reason as the base image choice.
-ARG GH_VERSION=2.105.0
+ARG GH_VERSION=2.108.0
 # From the release's own gh_<version>_checksums.txt:
-# https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_checksums.txt
-ARG GH_SHA256_amd64=79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
-ARG GH_SHA256_arm64=b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02
+# https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_checksums.txt
+ARG GH_SHA256_amd64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_SHA256_arm64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 RUN case "$TARGETARCH" in amd64) sha="$GH_SHA256_amd64" ;; arm64) sha="$GH_SHA256_arm64" ;; *) echo "no gh for $TARGETARCH" >&2; exit 1 ;; esac \
     && curl -fsSL --proto '=https' --tlsv1.2 -o /tmp/gh.tar.gz \
         "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${TARGETARCH}.tar.gz" \
@@ -218,6 +218,7 @@ COPY finish-hook.cjs /usr/local/bin/finish-hook.cjs
 # Git itself goes through the credential gateway: git-gateway-credential.cjs is its credential helper (docs/gateway-github.md).
 COPY --from=common git-gateway-credential.cjs /usr/local/bin/git-gateway-credential.cjs
 COPY --from=common gh-relay.cjs /usr/local/bin/gh-relay.cjs
+COPY --from=common gh-git.sh /usr/local/bin/gh-git.sh
 COPY --from=common board-call.cjs /usr/local/bin/board-call.cjs
 COPY --from=common attempt-pair.cjs /usr/local/bin/attempt-pair.cjs
 COPY --from=common gateway-client.cjs /usr/local/bin/gateway-client.cjs
@@ -226,7 +227,7 @@ COPY --from=common skill-view.cjs /usr/local/bin/skill-view.cjs
 COPY --from=common skill-agents.cjs /usr/local/bin/skill-agents.cjs
 COPY repo-skills.cjs /usr/local/bin/repo-skills.cjs
 COPY --from=common gh-wrapper.sh /usr/local/bin/gh
-RUN chmod 0755 /usr/local/bin/gh /usr/local/bin/gh-relay.cjs /usr/local/bin/git-gateway-credential.cjs /usr/local/bin/board-call.cjs /usr/local/bin/attempt-pair.cjs /usr/local/bin/gateway-client.cjs /usr/local/bin/connection-ask.cjs /usr/local/bin/skill-view.cjs /usr/local/bin/skill-agents.cjs /usr/local/bin/repo-skills.cjs /usr/local/bin/claude-executor /usr/local/bin/branch-reporter.cjs /usr/local/bin/claude-progress.cjs /usr/local/bin/claude-bridge.cjs /usr/local/bin/ctl-agent.cjs /usr/local/bin/stop-hook.cjs /usr/local/bin/turn-context-hook.cjs /usr/local/bin/finish-hook.cjs
+RUN chmod 0755 /usr/local/bin/gh /usr/local/bin/gh-relay.cjs /usr/local/bin/gh-git.sh /usr/local/bin/git-gateway-credential.cjs /usr/local/bin/board-call.cjs /usr/local/bin/attempt-pair.cjs /usr/local/bin/gateway-client.cjs /usr/local/bin/connection-ask.cjs /usr/local/bin/skill-view.cjs /usr/local/bin/skill-agents.cjs /usr/local/bin/repo-skills.cjs /usr/local/bin/claude-executor /usr/local/bin/branch-reporter.cjs /usr/local/bin/claude-progress.cjs /usr/local/bin/claude-bridge.cjs /usr/local/bin/ctl-agent.cjs /usr/local/bin/stop-hook.cjs /usr/local/bin/turn-context-hook.cjs /usr/local/bin/finish-hook.cjs
 # The agent's tools run as their own uid (issue #814). factory-launch, the ENTRYPOINT below, starts
 # the tool broker as root and drops to node for the CLI, whose shell (CLAUDE_CODE_SHELL, SHELL) asks
 # the broker to run each command as factory-tool, 1001 in node's group. Only node is in

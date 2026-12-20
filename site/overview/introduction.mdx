@@ -10,6 +10,7 @@ Bellows is a remote agentic engineering platform. It runs a coding agent against
 - **Reviewable result.** The output is a pull request you review. Questions, follow-ups and retries continue the same task.
 - **Recoverable runs.** If a node or runner is lost, Bellows resumes surviving state or restores a saved checkpoint when available.
 - **Standardized process.** Every task takes the same path, whoever starts it and from wherever (web app, CLI, MCP): the runner from `.bellows.yaml`, the gates, the [policy and reviewers](/guides/policy-and-reviewers) read from the base branch, and the built-in [skills](/guides/skills) for fixing, reviewing and publishing.
+- **Access, never keys.** The runner holds no model, GitHub, Jira or Linear credential. Its calls go through the Bellows gateway, which adds the credential and limits each call to the task's repository and connections.
 - **Telemetry for the whole organization.** Executors report OpenTelemetry for every run. The dashboard shows sessions and token usage across the organization, and each task shows its own usage and activity.
 - **Ledger.** Each task keeps its jobs, gate runs, pull request operations, run logs and agent transcripts. Changes to the organization go to an append-only [audit log](/guides/audit-log), and an admin can [export](/guides/export) all of it.
 
@@ -44,6 +45,7 @@ Bellows is a remote agentic engineering platform. It runs a coding agent against
 | ------------ | --------------------------------------------------------------------------------------------------- |
 | **Server**   | Stores tasks and serves the web app, the API and the MCP endpoint                                   |
 | **Driver**   | Picks up queued jobs and starts a runner for each one                                               |
+| **Gateway**  | Holds the model, GitHub, Jira and Linear credentials and adds them to each call a runner makes. The agent gets access, never keys. See [The gateway](/self-host/gateway) |
 | **Runner**   | The container your repo's `.bellows.yaml` describes. The agent works and the gates run here          |
 | **Executor** | The coding agent: Claude Code, OpenCode or a custom profile built on them                          |
 

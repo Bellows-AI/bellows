@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { inconclusive, judge, success } from '../result.js';
+import type { Tagged } from '../result.js';
 import { defineTool, READ_ONLY } from '../tool.js';
+import type { ToolContext } from '../tool.js';
 import { pageOf, PAGING_INPUT } from './paging.js';
 
 const ReposSchema = z.object({
@@ -13,8 +15,61 @@ const ReposSchema = z.object({
             pushedAt: z.string().nullable(),
         })
     ),
+    cursor: z.string().nullable(),
+    total: z.number().int().nonnegative().safe(),
     meta: z.object({ fetchedAt: z.string().nullable(), error: z.string().nullable() }),
 });
+
+type Row = { repo: string; private: boolean; defaultBranch: string | null; pushedAt: string | null };
+type Walk = { ok: true; rows: Row[]; error: string | null; fetchedAt: string | null } | { ok: false; tagged: Tagged };
+
+const walkFailed = (reason: string): Walk => ({
+    ok: false,
+    tagged: { outcome: 'inconclusive', result: inconclusive(reason) },
+});
+
+/** Why the walk must not follow `next`: a repeated cursor, or more pages than the board's own count allows. */
+const stopReason = (next: string, seen: ReadonlySet<string>, furtherPages: number): string | null => {
+    if (seen.has(next)) return 'the board repeated a repository page cursor';
+    return seen.size >= furtherPages ? 'the board kept answering repository pages past its own total' : null;
+};
+
+/**
+ * The board answers one page at a time; the tool pages the whole list itself, so it reads every board page.
+ * The board's own count bounds the walk (no fixed ceiling, no endless stream of fresh cursors); the list can
+ * refresh between pages, so the bound follows the largest total seen.
+ */
+async function readEveryPage(ctx: ToolContext): Promise<Walk> {
+    const rows = new Map<string, Row>();
+    let fetchedAt: string | null = null;
+    let error: string | null = null;
+    const seen = new Set<string>();
+    let url = '/api/repos';
+    let firstPageRows = 0;
+    let maxTotal = 0;
+    for (;;) {
+        const judged = judge(await ctx.fetch({ method: 'GET', url }), ReposSchema);
+        if (!judged.ok) return { ok: false, tagged: judged.tagged };
+        const { repos, cursor: next, total, meta } = judged.data;
+        // A non-final page with no rows would never advance the count the bound divides by.
+        if (next !== null && repos.length === 0) return walkFailed('malformed response');
+        for (const r of repos) {
+            const repo = `${r.owner}/${r.name}`;
+            rows.set(repo, { repo, private: r.private, defaultBranch: r.defaultBranch, pushedAt: r.pushedAt });
+        }
+        if (seen.size === 0) {
+            fetchedAt = meta.fetchedAt;
+            firstPageRows = repos.length;
+        }
+        maxTotal = Math.max(maxTotal, total);
+        error ??= meta.error;
+        if (next === null) return { ok: true, rows: [...rows.values()], error, fetchedAt };
+        const stop = stopReason(next, seen, Math.ceil(maxTotal / firstPageRows) + 1);
+        if (stop !== null) return walkFailed(stop);
+        seen.add(next);
+        url = `/api/repos?cursor=${encodeURIComponent(next)}`;
+    }
+}
 
 /** The repositories the board tracks. A refresh that failed keeps the last good list and says so: `stale`. */
 export const listRepos = defineTool({
@@ -40,16 +95,10 @@ export const listRepos = defineTool({
         fetchedAt: z.string().nullable(),
     }),
     async run(args, ctx) {
-        const judged = judge(await ctx.fetch({ method: 'GET', url: '/api/repos' }), ReposSchema);
-        if (!judged.ok) return judged.tagged;
-        const rows = judged.data.repos.map((r) => ({
-            repo: `${r.owner}/${r.name}`,
-            private: r.private,
-            defaultBranch: r.defaultBranch,
-            pushedAt: r.pushedAt,
-        }));
-        const { page, cursor } = pageOf(rows, (row) => row.repo, args);
-        const { error, fetchedAt } = judged.data.meta;
+        const walked = await readEveryPage(ctx);
+        if (!walked.ok) return walked.tagged;
+        const { error, fetchedAt } = walked;
+        const { page, cursor } = pageOf(walked.rows, (row) => row.repo, args);
         const stale = error !== null;
         return {
             outcome: 'ok',

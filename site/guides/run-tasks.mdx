@@ -5,13 +5,13 @@ description: "Create, steer and finish tasks in the web app."
 
 ## Create a task
 
-Click **New task**. Describe the change, then pick the repository and [executor](/guides/executors). You can also [attach files](/guides/attachments) (images, PDF, docx, txt, md, csv; up to 20 MiB each) and add [connections](/guides/connections). Pick a model for just this task with the **Model** chip (see [Choosing the model for one task](/guides/executors#choosing-the-model-for-one-task)). A task that names no executor runs on your default executor (the one **Connect a provider** created, or the one you chose with **Make my default**); an executor you pick yourself always wins, and changing the default later does not change a task already queued. Press `Enter` to start the task (`Shift + Enter` adds a new line; `⌘/Ctrl + Enter` also works). On a phone or a narrow window, tap the round arrow, **Start task**.
+Click **New task**. Describe the change, then pick the repository and [executor](/guides/executors). The repository picker searches every repository the GitHub App can see and loads more as you scroll. You can also [attach files](/guides/attachments) (images, PDF, docx, txt, md, csv; up to 20 MiB each) and add [connections](/guides/connections). Pick a model for just this task with the **Model** chip (see [Choosing the model for one task](/guides/executors#choosing-the-model-for-one-task)). A task that names no executor runs on your default executor (the one **Connect a provider** created, or the one you chose with **Make my default**); an executor you pick yourself always wins, and changing the default later does not change a task already queued. Press `Enter` to start the task (`Shift + Enter` adds a new line; `⌘/Ctrl + Enter` also works). On a phone or a narrow window, tap the round arrow, **Start task**.
 
 Everything here also works from the [CLI](/cli/commands) and the [MCP server](/mcp/tools).
 
 ## The inbox
 
-**Tasks** has four tabs. **Needs attention** holds everything waiting on you: answers, reviews and failures. **Running** is work in progress. **Past** is finished work. **Archived** holds tasks you put away. Filter by repository or person, or search task requests.
+**Tasks** has four tabs. **Needs attention** holds everything waiting on you: answers, reviews and failures. **Running** is work in progress. **Past** is finished work. **Archived** holds tasks you put away. Filter by repository or person, or search task requests. The repository filter searches every repository the GitHub App can see and loads more as you scroll.
 
 <Frame>
   <img src="/images/guides/06-inbox.png" alt="Tasks inbox" />
@@ -31,3 +31,7 @@ Everything here also works from the [CLI](/cli/commands) and the [MCP server](/m
 **Retry** (same prompt, new job), **Edit** (replace the command of a queued run) and **Reopen** (undo done) are not buttons in the app. Use `bellows job retry`, `bellows job edit` and `bellows job reopen`, or the MCP tools `retry_task`, `edit_task` and `reopen_task`.
 
 What each status means, and what to do when a run fails: [Task lifecycle](/guides/task-lifecycle).
+
+## Who the commits are from
+
+Every commit a task makes, and the commit Bellows publishes, is authored by the GitHub App's bot, shown as `your-app[bot]`, so it is attributed to the App and not to a person. If the board has no App bot to name, the commits carry a placeholder author that GitHub attaches to no account. To commit as yourself, save `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` (and `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`) as [variables](/guides/env-and-secrets); your own values win over the bot.

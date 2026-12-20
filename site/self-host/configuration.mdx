@@ -187,24 +187,30 @@ The driver reads only the environment. It has no database access and talks to th
 
 ### The credential gateway
 
-Runners hold only an attempt-scoped token, never an upstream key. The gateway is the process that holds the credentials. The Helm chart runs it by default (`gateway.enabled`, port `gateway.port`, 8081) and the compose stack has a `gateway` service. The driver learns where it is from `GATEWAY_URL`; the chart and compose set it.
+Runners hold only an attempt-scoped token, never an upstream key. The gateway is the process that holds the credentials. The Helm chart runs it by default (`gateway.enabled`, port `gateway.port`, 8081) and the compose stack has a `gateway` service. The driver learns where it is from `GATEWAY_URL`; the chart and compose set it. Deployment and isolation detail: [Credential gateway](/self-host/gateway).
 
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
-| `GATEWAY_URL` | | unset | Driver setting: the gateway's `http` or `https` URL, trailing slashes removed. Unset means no gateway. |
+| `GATEWAY_URL` | | unset | Driver setting: the gateway's `http` or `https` URL as a runner reaches it, trailing slashes removed. Unset means no gateway. The chart sets `http://<release>-factory-gateway:<gateway.port>`; compose defaults to `http://host.docker.internal:8081`, so a native Linux daemon must set an address its containers reach. |
 | `PORT` | | `8081` | Port the gateway process listens on. |
 | `HOST` | | `127.0.0.1` | Bind address of the gateway process. |
 | `DB_POOL_MAX` | | `10` | Maximum Postgres connections in each of the gateway's three pools, per replica. Helm: `gateway.dbConnections` is the total across replicas. |
 | `GATEWAY_UPSTREAM_HEADERS_TIMEOUT_MS` | | `60000` | Longest the gateway waits for an upstream's first response header. |
 | `GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS` | | `300000` | Longest the gateway waits through silence inside an upstream response body. |
-| `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. |
+| `GATEWAY_GIT_BASE_URL` | | `https://github.com` | Host the gateway sends git requests to, trailing slashes removed. Helm: `gateway.gitBaseUrl`. |
+| `GITHUB_API_URL` | | `https://api.github.com` | The GitHub API base the gateway mints installation tokens against (the board reads it too). Helm: `gateway.githubApiUrl`. |
 | `ANTHROPIC_API_KEY` | | none | Gateway setting: the platform Anthropic API key the gateway adds to a Claude Code model call that has no stored key of its own, so a Claude Code agent runner never holds it. Docker Compose passes it from `.env`; Helm: `gateway.credentials.ANTHROPIC_API_KEY`, or a Secret of your own named by `gateway.credentialsExistingSecret`, read by the gateway container with `secretKeyRef`. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | | none | Gateway setting: the platform Claude subscription token, used the same way. Helm: `gateway.credentials.CLAUDE_CODE_OAUTH_TOKEN`, or `gateway.credentialsExistingSecret`. The gateway also reads `DEPLOYMENT_MODE` and `CLOUD_SUBSCRIPTION_ORG_IDS`, which Compose and Helm (`deploymentMode`, `dashboard.cloudSubscriptionOrgIds`) copy from the board. |
+| `OPENAI_API_KEY` | | none | Gateway setting: the platform key for an OpenAI-wire model provider, used the same way. Helm: `gateway.credentials.OPENAI_API_KEY` or `gateway.credentialsExistingSecret`. |
+| `OPENROUTER_API_KEY` | | none | Gateway setting: the platform OpenRouter key, used the same way. Helm: `gateway.credentials.OPENROUTER_API_KEY` or `gateway.credentialsExistingSecret`. |
 | `GITHUB_APP_ID` | | unset | The GitHub App the gateway mints installation tokens with for git; the same value as the board's. Set none of the three App variables and the gateway serves no git; set only some and it refuses to start. Helm and compose pass the board's settings. |
 | `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
 
-- The gateway also needs the Jira and Linear OAuth client settings (`ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`) with the same values as the dashboard; the Helm chart and the compose file pass them for you.
+- The gateway also needs the Jira and Linear OAuth client settings (`ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`) with the same values as the dashboard; the Helm chart and the compose file pass them for you. A provider without them answers 503 and the gateway logs the missing client.
+- The gateway reads the secret store and the database, so it needs `DATABASE_URL` (and `DATABASE_REQUEST_URL` when set) and the same secret-store settings as the dashboard. The chart wires them from the same Secrets.
+- `OTEL_SERVICE_NAME` defaults to `bellows-gateway` on the gateway; see [Monitoring](/self-host/monitoring).
+- The gateway answers `GET /healthz` and `GET /readyz`; the chart uses them as its liveness and readiness probes. `/readyz` answers 503 until the board has applied the database migrations, so the gateway stays unready until then.
 
 ### Executor images and runner environment
 

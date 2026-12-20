@@ -395,7 +395,9 @@ export function extractBoard(input) {
         events.push({ at: pr.mergedAt, type: 'pr_merged', actor: ACTOR[pr.mergedBy] ?? ACTOR.unknown, detail: {}, evidence: ['enrichment:pr'] });
     }
     (pr?.reviewComments ?? []).forEach((c, i) => {
-        events.push({ at: text(c.at), type: 'review_comment', actor: ACTOR[c.actor] ?? ACTOR.unknown, detail: {}, evidence: [`enrichment:pr/reviewComment#${i}`] });
+        // The comment's words and file, when enrich.mjs kept them, feed the review-finding lane.
+        const detail = { ...(text(c.text) ? { text: c.text } : {}), ...(text(c.path) ? { path: c.path } : {}) };
+        events.push({ at: text(c.at), type: 'review_comment', actor: ACTOR[c.actor] ?? ACTOR.unknown, detail, evidence: [`enrichment:pr/reviewComment#${i}`] });
     });
     const outside = ownerOf.flatMap((owner, i) => (owner === -1 ? [i] : []));
     // A commit is only "outside every run" when every run has a window to be outside of.

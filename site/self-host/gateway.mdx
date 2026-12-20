@@ -1,0 +1,194 @@
+---
+title: "Credential gateway"
+description: "How the gateway keeps model, GitHub, Jira and Linear credentials out of every runner: the token, the routes, the failure behavior, how to deploy and check it, and its limits."
+---
+
+Secrets are injected at the Gateway boundary. Agents get access, never keys.
+
+This page is for a security reviewer and for the operator who deploys Bellows. It describes the gateway in depth. The rest of the security model is on [Security model](/self-host/security).
+
+## Why a gateway
+
+An agent runs code it did not write, and a prompt can ask it to print anything it can read. So a credential that a runner can read is a credential the agent can leak. The gateway removes the credentials from the runner instead of trying to hide them inside it.
+
+- A **key** is a credential an upstream accepts: a model provider API key or subscription token, a GitHub installation token, a Jira or Linear OAuth token.
+- **Access** is a gateway token (`gwt_…`). Only the gateway accepts it, it names one task attempt, and it stops working when that attempt settles.
+
+The runner, its tools, its gates and its supervised steps hold access. The gateway holds the keys, adds the right one to each upstream call, and never sends it back.
+
+```mermaid
+flowchart LR
+    subgraph Runner pod
+        A[Agent and tools] --> H[Local helpers and relays]
+        S[Supervisor<br/>holds the gateway token]
+        H -- asks for the token on every call --> S
+    end
+    H -- gateway token --> G[Credential gateway]
+    G -- key --> M[Model provider]
+    G -- key --> GH[GitHub]
+    G -- key --> J[Jira / Linear]
+    G -. reads .-> DB[(Board database<br/>and secret store)]
+```
+
+## What the gateway covers
+
+| Upstream | Route | What a task may do |
+| --- | --- | --- |
+| Anthropic | `/anthropic/…` | Model calls, with the key the attempt's executor resolves |
+| OpenAI-wire providers (OpenAI, OpenRouter, LiteLLM and other compatible endpoints) | `/openai/<provider>/…` | Model calls, with the key the attempt's executor resolves |
+| GitHub over git | `/git/github.com/<owner>/<repo>.git/…` | Fetch the task's own repository; push branches to it |
+| GitHub API (`gh`) | `/github/api/v3/repos/<owner>/<repo>/…`, `/github/api/graphql`, `/github/api/v3/meta` | REST calls for the task's own repository, GraphQL, and the public `meta` endpoint |
+| Jira Cloud | `/jira/<connection id>/ex/jira/<site id>/rest/api/3/…` | Calls on the bound site, for operations the connection's scopes allow |
+| Linear | `/linear/<connection id>/graphql` | GraphQL calls for operations the connection's scopes allow |
+
+Any other path is refused before an upstream is called.
+
+## Where each credential lives
+
+| Credential | Held by | Never reaches |
+| --- | --- | --- |
+| GitHub App private key | Dashboard and gateway | Driver, runner pods |
+| GitHub installation token | Minted inside the gateway for one installation and one repository, cached in memory until 5 minutes before it expires | Any client, log or error body |
+| Platform model credentials (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`) | The gateway's own environment, read from a Secret that no runner references | Driver, runner pods |
+| Organization and member model keys | The secret store, read by the gateway on every request | Runner pods, the claim |
+| Jira and Linear OAuth tokens | The secret store, refreshed inside the gateway when near expiry | Runner pods, the claim |
+| Gateway token | The runner's supervisor process | Agent and tool environments, argv, env files, logs |
+
+The driver refuses to pass any model credential name to a runner (`runner.env`), so no pod spec or `docker run` line names one.
+
+## The gateway token
+
+| Property | Behavior |
+| --- | --- |
+| Shape | `gwt_` followed by 43 base64url characters, so a scanner or log scrubber can recognize it |
+| Derivation | An HMAC keyed by the attempt's lease token. Asking for the same claim again yields the same token |
+| Storage | Only its SHA-256 is stored. The database cannot give a token back |
+| Scope | One attempt of one task, or one review. It carries the attempt's organization, repository and bound connections |
+| Validity | Checked on every request: the token's claim is the job's current claim, the job is running and unfinished, no stop was requested, the lease is live, and the person the task runs for is still a member of the organization |
+| Revocation | Nothing to revoke. When the attempt settles, is stopped, loses its lease, or its owner leaves the organization, the next request is refused |
+| Takeover | A new claim of the same task derives a new token, and the old one stops working |
+
+### Who holds it inside the runner
+
+The supervisor is the only process that holds the gateway token. It is not in any agent or tool environment, any command line, or any env file.
+
+- **Model calls.** Claude Code asks a local helper for the token on each call. OpenCode talks to a relay on `127.0.0.1:18788`, which adds the current token to every request.
+- **git.** `github.com` is rewritten to the gateway, and a credential helper answers the gateway token for that origin only.
+- **`gh`.** Each call goes through a per-call unix socket relay that forwards to the gateway's GitHub API route. `git remote` still shows `github.com`, so `gh pr create` finds the origin.
+- **Gates and supervised steps** (publish, helpers) get the token for one step, fixed when the step starts. A takeover during the step fails that step's gateway call; it never reuses a stale token.
+- **Reviews** use their own token, never the task's.
+
+Because the helpers ask for the token on every call, a takeover that rebinds the attempt to a new token needs no restart of the agent.
+
+## GitHub: one repository, branches only
+
+Every GitHub route checks the repository before it mints a token:
+
+- The repository in the path must be the task's own. A task with no repository gets no GitHub access.
+- The installation token is narrowed to that one repository and to `Contents: write`, `Pull requests: write`, `Issues: write`, `Checks: read` and `Actions: read`, and never to more than the installation grants.
+
+The git route reads each push's command list before GitHub sees it, and refuses the push when it:
+
+- deletes a ref,
+- writes anything outside `refs/heads/` (tags, notes, other refs),
+- carries a push certificate,
+- has a compressed or malformed command list.
+
+A review may fetch but never push.
+
+<Warning>
+The gateway allows a push to **any** branch of the task's repository, including a force push and a push to the default branch. Protect your default branch and release branches in GitHub (branch protection or rulesets) so a pull request and review are required to change them.
+</Warning>
+
+## Model providers
+
+For each model call, the gateway runs the same resolution the task's claim used, so a key replaced in Settings applies to the next request. Nothing is copied per attempt.
+
+| Order | Credential |
+| --- | --- |
+| 1 | The member's own provider connection, when the task's executor selects it |
+| 2 | The organization's provider connection |
+| 3 | The platform credential set on the gateway |
+
+In `cloud` deployment mode, a task with no executor is refused instead of falling back to the platform credential, and a subscription token is refused unless the organization is allowed to use one. A custom base URL must be `https` and must not be a literal private, loopback or link-local address. On a self-hosted install, a base URL that resolves to a private address is allowed, so a LiteLLM proxy inside your network works.
+
+OpenCode provider configuration cannot smuggle a key past the gateway. A provider with a model-level `apiKey`, or with a header outside the credential-free list, is refused, and the refusal names the header, never its value. See [Executors](/guides/executors).
+
+## Jira and Linear
+
+A task reaches a connection only when its thread is bound to it. Each request names the operation it performs in the `x-factory-operation` header; the gateway checks the connection's scopes for that operation and refuses with the missing scopes named. Jira calls are narrowed to the connection's bound site. The OAuth token is refreshed inside the gateway and added only to the upstream request. See [Connections](/guides/connections).
+
+## How the gateway fails
+
+| Situation | Answer | Why |
+| --- | --- | --- |
+| No token, or a token for a settled or superseded attempt | `401` (git gets a Basic challenge) | The caller has no access |
+| The attempt's lease lapsed but the claim is still current | `503` with `Retry-After: 1` | The driver may still renew it. The client retries |
+| The token lookup or a credential read fails or times out | `503` | An unconfirmed answer never counts as a refusal. The client retries |
+| A path, repository, push or operation the task may not use | `403` or `400`, with a reason | Refused before any upstream call |
+| The task has no GitHub App installation, or the provider has no OAuth client | `409` or `503` | Nothing to call with |
+| No response headers within `gateway.upstreamHeadersTimeoutMs` (default 60 s) | `504` | |
+| A response body silent for `gateway.upstreamIdleTimeoutMs` (default 300 s) | The stream is closed | |
+| The upstream answers an error | Its status and body, with every credential value replaced by `[redacted]` | |
+
+Other rules every request follows:
+
+- The upstream URL is built from the route's fixed base. The request never chooses the host, and a path with `.`, `..` or a backslash segment, in any decoded form, is refused.
+- Redirects are never followed.
+- Credential, forwarding and hop-by-hop headers are dropped in both directions. A header the route added as a credential never comes back to the client.
+- A gateway pod lost mid-request fails only that request. The client retries, and the task attempt is untouched.
+
+## Deploy it
+
+### Kubernetes
+
+The chart deploys the gateway by default (`gateway.enabled: true`).
+
+| Value | Default | Notes |
+| --- | --- | --- |
+| `gateway.replicas` | `1` | Stateless apart from the token table. Rolls with no unavailable replica |
+| `gateway.port` | `8081` | The only port runner pods may reach |
+| `gateway.dbConnections` | `30` | Split across three pools per replica; at least 6 per replica |
+| `gateway.upstreamHeadersTimeoutMs` | `60000` | |
+| `gateway.upstreamIdleTimeoutMs` | `300000` | |
+| `gateway.gitBaseUrl`, `gateway.githubApiUrl` | empty | `https://github.com` and the GitHub API |
+| `gateway.credentialsExistingSecret` | empty | A Secret with the platform model credentials, read with `secretKeyRef` |
+| `gateway.serviceAccount` | created, annotations inherited from the dashboard's | See below |
+
+<Warning>
+The gateway reads the secret store just as the dashboard does. If you bound the dashboard's ServiceAccount by name (a GKE Workload Identity `roles/iam.workloadIdentityUser` binding, an EKS Pod Identity association, a Vault Kubernetes role), add the gateway's account, `<release>-factory-gateway`, to the same binding. Otherwise every Jira, Linear and organization model key read answers `503`.
+</Warning>
+
+The chart gives the gateway the same database, secret store, GitHub App and Jira and Linear OAuth client settings as the dashboard (`ATLASSIAN_CLIENT_ID`/`ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`/`LINEAR_CLIENT_SECRET`). A provider without its client answers `503`, and the gateway logs which client is missing.
+
+### Network policy
+
+With `isolation.networkPolicy` on, the chart adds a policy that lets **only runner pods** reach the gateway, and only on `gateway.port`. Runner pods' egress policy allows the gateway port. Both are inert without a CNI that enforces NetworkPolicy.
+
+### Docker Compose
+
+`docker compose up` starts a `gateway` service published on `127.0.0.1:8081`, and sets the driver's `GATEWAY_URL` to `http://host.docker.internal:8081`. On a native Linux Docker daemon, set `GATEWAY_URL` to an address the runner containers can reach. Set the platform model credentials, the GitHub App and the Jira and Linear OAuth clients in `.env`; compose passes the model credentials to the gateway only.
+
+### Telemetry
+
+The gateway exports traces, metrics and logs over OTLP as `bellows-gateway`, next to `bellows-board` and `bellows-driver`. See [Monitoring](/self-host/monitoring).
+
+## Check it
+
+After a deploy, check from inside a runner pod (for example with `kubectl exec` into a running task's `agent` container):
+
+1. `env` shows no model key, GitHub token, Jira or Linear token, and no `gwt_` value.
+2. `git remote -v` shows `github.com`, and `git fetch` works. A push of a tag, or a push to another repository, is refused.
+3. A request to the gateway port from a pod that is not a runner (for example a debug pod in the namespace) times out. If it connects, your CNI does not enforce NetworkPolicy.
+4. Once the task settles, a request with the token it used is refused.
+
+Bellows tests the same claims itself: a canary test plants a distinct value for every credential class and fails if a task's users can read any of them, the Jira and Linear helpers' memory included, on both the Docker and Kubernetes executors.
+
+## Limits
+
+- **Environment secrets are outside the gateway.** A secret saved in an environment scope is delivered to the task, and its code and the agent can read it. Give tasks only the secrets they need. See [Environment variables and secrets](/guides/env-and-secrets).
+- **Access is still access.** During an attempt, the agent can make any call the gateway allows: model calls on your key, pushes to any branch of the task's repository, and the Jira or Linear operations its connection's scopes allow.
+- **The runner can reach the upstream hosts directly.** The network does not block a runner from calling the model providers, GitHub, Jira or Linear with a credential it brought itself. It holds no Bellows-managed one. Bellows ships no destination allowlist.
+- **The gateway's own egress is not restricted** by the chart's network policies.
+- **Network policies need an enforcing CNI**, and the Docker executor has none: any container on the Docker host can reach the gateway's port. It still needs a valid token.
+- **The gateway does not limit request rate or spend.** Use your provider's budgets and limits (for LiteLLM, its key budgets).

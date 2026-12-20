@@ -87,6 +87,7 @@ commit message needs a force-push to fix.
 | `server/src/gateway/routes/{anthropic,openai}.ts`, `server/src/gateway/model-credential.ts`, `docker/executor-common/model-relay.cjs`, the claim's model route | [docs/gateway-model.md](docs/gateway-model.md) |
 | `server/src/gateway/routes/git.ts`, `server/src/gateway/github-mint.ts`, `docker/executor-common/git-gateway-credential.cjs`, the gateway's GitHub API route | [docs/gateway-github.md](docs/gateway-github.md) |
 | `server/src/gateway/routes/{jira,linear}.ts`, `server/src/gateway/gateway-integrations.ts` | [docs/gateway-connections.md](docs/gateway-connections.md) |
+| Any gateway control: what a route refuses, token validity, header and error scrubbing, the canary, `site/self-host/gateway.mdx` | [docs/gateway-security.md](docs/gateway-security.md) |
 | Plan retention, `retentionDays`, `ARTIFACTS_RETENTION_DAYS`, expiring threads, objects and telemetry | [docs/retention.md](docs/retention.md) |
 | Routes, status codes, query parameters | [docs/api.md](docs/api.md) |
 | `core/src/skills.ts`, `server/src/skills/*`, `server/src/db/skill-store.ts`, `128_skills.sql`, `routes/skills*.ts`, `server/src/skill-catalog.ts`, `docker/skills/`, `plugins/dev-toolkit/` | [docs/skills.md](docs/skills.md) |

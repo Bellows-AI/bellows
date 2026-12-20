@@ -83,3 +83,25 @@ CVE-2026-140249
 CVE-2026-140250
 CVE-2026-140251
 CVE-2026-140252
+
+# Go standard library and golang.org/x/net (net/http, mime) in the dev-runner image's helm 4.3.3,
+# docker-buildx 0.39.1 and docker-compose 5.8.1: each is the newest upstream release and is still
+# built with Go 1.27.4 / x/net 0.62. The fix is Go 1.26.12 / 1.27.5 and x/net 0.64. The gh and docker
+# binaries the images ship are already on fixed builds (gh 2.108.0, docker 29.10.2). In dev-runner these
+# tools talk only to the task's own docker sidecar and registries the task names, as clients.
+# Revisit 2027-01-15, or when helm, buildx and compose publish builds on Go 1.27.5.
+CVE-2026-97044
+CVE-2026-97047
+CVE-2026-97048
+CVE-2026-97049
+CVE-2026-97050
+CVE-2026-97053
+
+# busybox (busybox, busybox-binsh, ssl_client) in the dashboard and driver images: CVE-2026-124747 is a
+# heap overflow in busybox wget's FTP resume, CVE-2026-38754 a shell DoS in ifsbreakup(). The fix is
+# 1.37.0-r35, which Alpine 3.24 publishes for x86_64 but not yet for aarch64 (its newest there is
+# r32). Both runtime stages run `apk upgrade`, so amd64 images carry the fix and arm64 ones pick it up
+# the day aarch64 does. Neither image runs busybox wget, and its shell runs only the images' own scripts.
+# Revisit 2027-01-08, or when aarch64 ships busybox 1.37.0-r35.
+CVE-2026-124747
+CVE-2026-38754

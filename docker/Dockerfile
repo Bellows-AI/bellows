@@ -75,6 +75,9 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
         /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
         /usr/local/bin/yarn /usr/local/bin/yarnpkg
+# Every Alpine package is upgraded past the base image's: Alpine ships a fix (busybox, OpenSSL) in a
+# package release before the node image is rebuilt on it, and the release scan gates on it.
+RUN apk upgrade --no-cache
 # node:24-alpine ships no git, and the offline plan read shells out to it. Absent, the failure is
 # an ENOENT that only ever appears in the container, never in dev. tini is PID 1: a git killed by
 # process group leaves orphans, and PID 1 must reap them — which node never does.
