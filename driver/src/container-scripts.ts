@@ -18,6 +18,39 @@ export const containerScript = (name: string): string =>
     readFileSync(new URL(`./scripts/${name}`, import.meta.url), 'utf8');
 const script = containerScript;
 
+/** The Linux per-string argv/env cap, NUL included: exec fails with E2BIG at or past it. */
+export const MAX_ARG_STRLEN = 131_072;
+
+/** Half of the cap: the most any one string the driver passes to a container may hold, NUL included. */
+export const ARG_SAFE_BYTES = MAX_ARG_STRLEN / 2;
+
+const CONTINUATION_MASK = 0xc0;
+const CONTINUATION_BITS = 0x80;
+const NUL_BYTES = 1;
+
+/** Runs the chunks after it, joined: see scripts/node-eval-bootstrap.cjs. */
+export const nodeEvalBootstrapScript = script('node-eval-bootstrap.cjs');
+
+/** The text cut into pieces of at most ARG_SAFE_BYTES - 1 UTF-8 bytes (room for the NUL), on code-point boundaries. */
+const argChunks = (text: string): string[] => {
+    const buf = Buffer.from(text, 'utf8');
+    const chunks: string[] = [];
+    for (let start = 0; start < buf.length; ) {
+        let end = Math.min(start + ARG_SAFE_BYTES - NUL_BYTES, buf.length);
+        while (end < buf.length && (buf[end]! & CONTINUATION_MASK) === CONTINUATION_BITS) end -= 1;
+        chunks.push(buf.toString('utf8', start, end));
+        start = end;
+    }
+    return chunks;
+};
+
+/**
+ * `node -e <script>` for a script that cannot travel as one argv string (the kernel refuses a
+ * string of MAX_ARG_STRLEN): the bootstrap, then the script in chunks after `--`. Docker callers
+ * drop element 0 after `--entrypoint node <image>`.
+ */
+export const nodeEvalArgv = (text: string): string[] => ['node', '-e', nodeEvalBootstrapScript, '--', ...argChunks(text)];
+
 /** The close-time opencode readout: see scripts/opencode-readout.cjs. */
 export const opencodeReadoutScript = script('opencode-readout.cjs');
 
