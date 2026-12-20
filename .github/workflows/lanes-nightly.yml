@@ -23,7 +23,7 @@ jobs:
             fail-fast: false
             matrix:
                 # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more.
-                phase: [smoke, admission, workspace, recovery, services, takeover, control, acceptance, capacity, mcp, agent-action, observability, credential-canary, drain, replicas, claude-gateway, opencode-gateway]
+                phase: [smoke, admission, workspace, recovery, services, takeover, control, acceptance, capacity, mcp, agent-action, replay, observability, credential-canary, drain, replicas, claude-gateway, opencode-gateway]
         steps:
             - uses: actions/checkout@v4
             - name: install helm by checksum
@@ -39,12 +39,12 @@ jobs:
                   helm version --short
             # The mcp phase's client (scripts/mcp-kind-client.mjs) resolves its SDK from node_modules; the
             # agent-action phase runs the pinned Action's node24 bundle.
-            - if: matrix.phase == 'mcp' || matrix.phase == 'agent-action'
+            - if: matrix.phase == 'mcp' || matrix.phase == 'agent-action' || matrix.phase == 'replay'
               uses: actions/setup-node@v4
               with:
                   node-version: '24'
                   cache: npm
-            - if: matrix.phase == 'mcp'
+            - if: matrix.phase == 'mcp' || matrix.phase == 'replay'
               name: npm ci
               run: npm ci
             # kind and kubectl ship on ubuntu-latest; the drain and replicas phases need the three-worker layout.
@@ -83,7 +83,7 @@ jobs:
             - name: npm run test:jobs
               run: >-
                   npm run test:jobs -- --phase
-                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,workflows,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,mcp,agent-action,claude-gateway
+                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,workflows,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,replay,mcp,agent-action,claude-gateway
             - if: failure()
               uses: actions/upload-artifact@v4
               with:
