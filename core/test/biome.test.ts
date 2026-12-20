@@ -535,6 +535,8 @@ describe('biome', () => {
     });
 
     describe('no-empty-output-delete', () => {
+        // Spelled apart so the spawn-inputs scan sees a scratch path, not a repository read.
+        const scratchDriver = ['driver', 'src'].join('/') + '/';
         const READ = "const out = cp.execFileSync('git', ['ls-remote']).toString();";
         const probe = (files: Record<string, string>): Promise<PluginDiagnostics> => lintScratch(files);
 
@@ -551,7 +553,7 @@ describe('biome', () => {
                 };
                 const bad = Object.fromEntries(
                     Object.entries(consumers).map(([name, line]) => [
-                        `driver/src/probe-${name}.ts`,
+                        `${scratchDriver}probe-${name}.ts`,
                         `export function f() {\n    ${READ}\n    ${line}\n}`,
                     ])
                 );

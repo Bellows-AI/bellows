@@ -118,6 +118,7 @@ The system SHALL <observable behaviour>.
 ## Hazards
 
 - <hazard name>: <applies — `file` › `symbol`, tested by R1.S2> | n/a — <one-line reason>
+- Unconfirmed read: <each read that feeds a delete, an overwrite or a complete/absent verdict — what failure, timeout, empty and malformed mean; the scenario that tests empty and malformed> | n/a — <reason>
 
 ## Tasks
 
