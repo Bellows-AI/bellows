@@ -71,7 +71,7 @@ export const RULES = [
     [/^scripts\/gate-ui\.sh$/, NONE, "this repository's ui gate wrapper; pinned by server/test/gate-ui.test.ts"],
     [/^scripts\/gate-base\.sh$/, NONE, "this repository's gate base resolution; pinned by server/test/gate-test-changed.test.ts"],
     [/^scripts\/test-jobs-groups\.mjs$/, NONE, '--parallel scheduling only; pinned by server/test/test-jobs.groups.test.ts'],
-    [/^driver\/src\/scripts\/(supervisor\.cjs|task-init\.sh|task-checkout\.cjs|git-probe\.cjs|git-harden\.cjs)$/, FULL, 'runs inside every task'],
+    [/^driver\/src\/scripts\/(supervisor\.cjs|node-eval-bootstrap\.cjs|task-init\.sh|task-checkout\.cjs|git-probe\.cjs|git-harden\.cjs)$/, FULL, 'runs inside every task'],
     [/^docker\/executor-common\/(ctl-agent\.cjs|factory-launch\.sh|factory-tool\.cjs|tool-bash\.sh)$/, FULL, 'copied into the stub runner image'],
     [/^docker\/init-databases\.sh$/, FULL, 'postgres bootstrap'],
     [/^driver\/src\/(claim|config|index|strip-secret-store-env|runner|runner-plan\/runner-plan|executors|docker\/docker|docker\/docker-runner|docker\/docker-runner-support|docker\/docker-create-runner|loop\/loop|loop\/loop-run|loop\/loop-types|loop\/loop-helpers|supervisor\/helpers|http|container-scripts|exec-codes|labels|json-parse|timestamps|runner-classes|quantities|git-identity)\.ts$/, FULL, 'driver core every phase runs through'],

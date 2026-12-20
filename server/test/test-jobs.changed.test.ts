@@ -144,6 +144,7 @@ describe('test-jobs --changed path-to-phase map', () => {
             'docker/executor-common/ctl-agent.cjs',
             'docker/executor-common/factory-launch.sh',
             'driver/src/scripts/supervisor.cjs',
+            'driver/src/scripts/node-eval-bootstrap.cjs',
             'driver/src/runner.ts',
             'server/src/main.ts',
             'docker-compose.yml',

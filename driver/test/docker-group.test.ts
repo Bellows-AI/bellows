@@ -26,7 +26,14 @@ import { type RunnerFiles, startupRefusalOf } from '../src/docker/docker-runner-
 import { StartupRefused } from '../src/startup-cause.js';
 import { telemetryConfig, telemetryConfigTar } from '../src/telemetry-config.js';
 import { TASK_MOUNT, TASK_ROOT_LABEL, boardIdentity, taskRootOf, taskVolumeName } from '../src/task-volume.js';
-import { bindingWriteArgv, gateLoopArgv, reviewLoopArgv } from '../src/container-scripts.js';
+import {
+    ARG_SAFE_BYTES,
+    bindingWriteArgv,
+    gateLoopArgv,
+    nodeEvalArgv,
+    reviewLoopArgv,
+    supervisorScript,
+} from '../src/container-scripts.js';
 import {
     EXPORT_RELAY_SOCKET,
     MAILBOXES,
@@ -113,6 +120,14 @@ describe('the supervisor container', () => {
         expect(mounted.some((mount) => mount.includes(volumeOf('review')))).toBe(false);
         const task = mounted.filter((mount) => mount.includes(taskVolumeName(reviewing)));
         expect(task).toEqual([`type=volume,src=${taskVolumeName(reviewing)},target=${TASK_MOUNT}`]);
+    });
+
+    it('runs the supervisor script split across argv, no element near the kernel’s per-string cap', () => {
+        const [image, ...command] = argv.slice(argv.indexOf('--entrypoint') + 2);
+        expect(argv[argv.indexOf('--entrypoint') + 1]).toBe('node');
+        expect(image).toBe(executorImage(config, job.executorType));
+        expect(command).toEqual(nodeEvalArgv(supervisorScript).slice(1));
+        expect(argv.filter((arg) => Buffer.byteLength(arg) >= ARG_SAFE_BYTES)).toEqual([]);
     });
 
     it('mounts the review mailbox too, and is told of the reviewer, when the claim lists reviewer profiles', () => {

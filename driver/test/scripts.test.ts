@@ -22,6 +22,8 @@ import {
     reviewReplyScript,
 } from '../src/review/review.js';
 import {
+    ARG_SAFE_BYTES,
+    MAX_ARG_STRLEN,
     attachmentExtractScript,
     attachmentFetchScript,
     bindingWriteScript,
@@ -38,6 +40,9 @@ import {
     opencodeReadoutScript,
     serviceGenerationBumpScript,
     serviceGenerationProbeScript,
+    nodeEvalArgv,
+    nodeEvalBootstrapScript,
+    supervisorScript,
 } from '../src/container-scripts.js';
 import { HELPER_REGISTRY } from '../src/supervisor/helpers.js';
 import { REVIEW_COLLECT_PROBE_ID, REVIEW_REPLY_PROBE_ID } from '../src/review/review-helpers.js';
@@ -69,6 +74,7 @@ const FILES: [string, 'node' | 'sh'][] = [
     ['claude-turns.cjs', 'node'],
     ['claude-export.cjs', 'node'],
     ['supervisor.cjs', 'node'],
+    ['node-eval-bootstrap.cjs', 'node'],
     ['git-harden.cjs', 'node'],
     ['checkpoint.cjs', 'node'],
     ['replay-diff.cjs', 'node'],
@@ -282,4 +288,71 @@ describe('the loop heartbeats', () => {
             expect(statSync(join(box, 'alive')).mtimeMs).toBeGreaterThanOrEqual(before);
         });
     }
+});
+
+describe('the argv cap', () => {
+    // supervisor.cjs is the one script past the cap; it starts through nodeEvalArgv.
+    const ROUTED = new Set(['supervisor.cjs']);
+    const NUL = 1;
+
+    it('keeps every container script passed by argv or env under half of MAX_ARG_STRLEN, and each argv element nodeEvalArgv makes for a larger one', () => {
+        const over: string[] = [];
+        const direct: [string, string][] = [
+            ...readdirSync(SCRIPTS_DIR)
+                .filter((name) => !ROUTED.has(name))
+                .map((name): [string, string] => [name, readFileSync(pathOf(name), 'utf8')]),
+            ...[...HELPER_REGISTRY].map(([id, d]): [string, string] => [`helper ${id}`, d.scriptBody]),
+        ];
+        for (const [name, text] of direct) {
+            // exec counts the NUL, and an env entry is `NAME=value`: the longest env name is far under 1 KB.
+            const bytes = Buffer.byteLength(`${'X'.repeat(64)}=${text}`) + NUL;
+            if (bytes > ARG_SAFE_BYTES) over.push(`${name}: ${bytes} bytes`);
+        }
+        for (const name of ROUTED) {
+            nodeEvalArgv(readFileSync(pathOf(name), 'utf8')).forEach((arg, i) => {
+                const bytes = Buffer.byteLength(arg) + NUL;
+                if (bytes > ARG_SAFE_BYTES) over.push(`${name} argv[${i}]: ${bytes} bytes`);
+            });
+        }
+        expect(over).toEqual([]);
+        expect(MAX_ARG_STRLEN).toBe(131_072);
+        expect(ARG_SAFE_BYTES * 2).toBe(MAX_ARG_STRLEN);
+    });
+
+    it('splits on code points and rejoins the exact script', () => {
+        const text = `${'a'.repeat(ARG_SAFE_BYTES - 1 - NUL)}${'—'.repeat(50_000)}`;
+        const argv = nodeEvalArgv(text);
+        expect(argv.slice(0, 4)).toEqual(['node', '-e', nodeEvalBootstrapScript, '--']);
+        const chunks = argv.slice(4);
+        expect(chunks.join('')).toBe(text);
+        for (const chunk of chunks) {
+            expect(Buffer.byteLength(chunk) + NUL).toBeLessThanOrEqual(ARG_SAFE_BYTES);
+            expect(chunk).not.toContain('\ufffd');
+        }
+    });
+
+    it('runs a script past MAX_ARG_STRLEN with require, module and a dash-led chunk, as node -e would', () => {
+        const text = `/*${'x'.repeat(ARG_SAFE_BYTES - 2 - NUL)}--version */\n${'// pad\n'.repeat(25_000)}const path = require('node:path'); module.exports = { ok: 1 }; process.stdout.write(JSON.stringify({ base: path.basename('/a/b.txt'), argv: process.argv.length, exported: module.exports.ok, dash: '—' }))`;
+        expect(Buffer.byteLength(text)).toBeGreaterThan(MAX_ARG_STRLEN);
+        const result = spawnSync(process.execPath, nodeEvalArgv(text).slice(1), { encoding: 'utf8' });
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ base: 'b.txt', argv: 1, exported: 1, dash: '—' });
+    });
+
+    it('loads the real supervisor through the bootstrap', () => {
+        const result = spawnSync(process.execPath, nodeEvalArgv(supervisorScript).slice(1), {
+            env: { ...process.env, SUPERVISOR_NO_MAIN: '1' },
+            encoding: 'utf8',
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).toBe('');
+    });
+
+    it.runIf(process.platform === 'linux')(
+        'the plain node -e form of a script past the cap is refused by the kernel',
+        () => {
+            const result = spawnSync(process.execPath, ['-e', `//${'x'.repeat(MAX_ARG_STRLEN)}`]);
+            expect((result.error as NodeJS.ErrnoException | undefined)?.code).toBe('E2BIG');
+        }
+    );
 });
