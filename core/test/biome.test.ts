@@ -551,15 +551,30 @@ describe('biome', () => {
                     notFound: "if (out === '') { throw new Error('ref not found'); }",
                     argv: "if (out === '') { run(['update-ref', '-d', 'refs/x']); }",
                 };
+                // Output flowing straight into a write needs no empty test: a failed read overwrites the value.
+                const direct: Record<string, string> = {
+                    spawn: "const out = cp.spawnSync('vault', ['read', 'x']).stdout;\n    fs.writeFileSync('secret', out);",
+                    exec: `${READ}\n    fs.writeFileSync('secret', out.trim());`,
+                    inline: "fs.writeFileSync('secret', cp.spawnSync('vault', ['read']).stdout);",
+                };
                 const bad = Object.fromEntries(
-                    Object.entries(consumers).map(([name, line]) => [
-                        `${scratchDriver}probe-${name}.ts`,
-                        `export function f() {\n    ${READ}\n    ${line}\n}`,
+                    Object.entries(direct).map(([name, body]) => [
+                        `${scratchDriver}probe-direct-${name}.ts`,
+                        `export function f() {\n    ${body}\n}`,
                     ])
+                );
+                Object.assign(
+                    bad,
+                    Object.fromEntries(
+                        Object.entries(consumers).map(([name, line]) => [
+                            `${scratchDriver}probe-${name}.ts`,
+                            `export function f() {\n    ${READ}\n    ${line}\n}`,
+                        ])
+                    )
                 );
                 const found = await probe(bad);
                 expect(found.errored).toEqual([]);
-                expect(found.messages).toHaveLength(Object.keys(consumers).length);
+                expect(found.messages).toHaveLength(Object.keys(consumers).length + Object.keys(direct).length);
 
                 const clean = await probe({
                     // The read is confirmed first: the exit status is checked before the empty test.
@@ -568,6 +583,12 @@ describe('biome', () => {
                         "if (r.status !== 0) throw new Error('read failed');",
                         'const out = r.stdout.toString();',
                         "if (out.trim() === '') fs.rmSync('x');",
+                    ].join('\n'),
+                    // The status is checked before the output reaches the write.
+                    'driver/src/probe-write-checked.ts': [
+                        "const r = cp.spawnSync('vault', ['read', 'x']);",
+                        "if (r.status !== 0) throw new Error('read failed');",
+                        "fs.writeFileSync('secret', r.stdout);",
                     ].join('\n'),
                     // An empty test that only logs is no consumer.
                     'driver/src/probe-logs.ts': `export function f() {\n    ${READ}\n    if (out.trim() === '') log('none');\n}`,

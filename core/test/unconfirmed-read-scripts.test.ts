@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
  */
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SCANNED = ['scripts/', 'driver/src/scripts/', 'docker/', 'plugins/dev-toolkit/'];
+const SET_E = /^\s*set\s+-[a-z]*e/m;
 const WINDOW = 3;
 const LOOKAHEAD = 30;
 
@@ -22,6 +23,9 @@ const ABORT = /\b(exit|return)\s+[1-9]|\bdie\b|\bfail\b|\babort\b|\bfalse\b/;
 const OVERWRITE =
     /--from-literal|--from-file|create\s+secret|\bkubectl\s[^\n]*\b(apply|patch|replace)\b|\bset_secret\b|secret\s+set/;
 const INLINE_OVERWRITE = /(--from-literal|--from-file)=[^\s]*(\$\(|<\()|create\s+secret[^\n]*<\(/;
+
+/** The window without quoted text: the word `delete` in a message is no delete. */
+const unquoted = (text: string) => text.replace(/'[^']*'|"[^"]*"/g, '""');
 
 type Hit = { line: number; kind: 'delete' | 'overwrite' | 'verdict' };
 
@@ -45,12 +49,14 @@ function scanScript(source: string): Hit[] {
     const hits: Hit[] = [];
     lines.forEach((text, i) => {
         if (INLINE_OVERWRITE.test(text)) hits.push({ line: i + 1, kind: 'overwrite' });
-        const assign = /^\s*(?:local\s+|export\s+|readonly\s+)?([A-Za-z_]\w*)=\$\((?!\()/.exec(text);
+        const assign = /^\s*(local\s+|export\s+|readonly\s+)?([A-Za-z_]\w*)="?(?:\$\((?!\()|`)/.exec(text);
         if (!assign) return;
         const end = assignmentEnd(lines, i);
         const closing = lines[end] ?? '';
-        if (/\)\s*\|\|/.test(closing) || /\)\s*&&\s*\S/.test(closing)) return;
-        const name = assign[1] as string;
+        if (/[)`]"?\s*\|\|/.test(closing) || /[)`]"?\s*&&\s*\S/.test(closing)) return;
+        // `set -e` aborts on a failed plain assignment; a `local`/`export` prefix masks the status.
+        if (SET_E.test(source) && !assign[1]) return;
+        const name = assign[2] as string;
         const ref = new RegExp(`"?\\$\\{?${regexEscape(name)}\\}?"?`);
         const empty = new RegExp(
             `-z\\s+"?\\$\\{?${regexEscape(name)}\\}?"?|!\\s+-n\\s+"?\\$\\{?${regexEscape(name)}\\}?"?`
@@ -58,9 +64,13 @@ function scanScript(source: string): Hit[] {
         for (let j = end + 1; j < Math.min(lines.length, end + 1 + LOOKAHEAD); j += 1) {
             const line = lines[j] as string;
             const window = lines.slice(j, j + 1 + WINDOW).join('\n');
+            // `[ -z "$x" ] || delete` deletes only when the value is non-empty.
+            if (new RegExp(`-z\\s+"?\\$\\{?${regexEscape(name)}\\}?"?\\s*\\]\\]?\\s*\\|\\|`).test(line)) continue;
             if (empty.test(line)) {
-                if (DELETE.test(window)) hits.push({ line: j + 1, kind: 'delete' });
-                else if (VERDICT.test(window) && !ABORT.test(window)) hits.push({ line: j + 1, kind: 'verdict' });
+                if (DELETE.test(unquoted(window))) hits.push({ line: j + 1, kind: 'delete' });
+                // An abort does not clear a verdict: reporting "not found" from an empty, unconfirmed value is the
+                // false absence. Only a checked read (handled above) clears it.
+                else if (VERDICT.test(window)) hits.push({ line: j + 1, kind: 'verdict' });
                 else if (ABORT.test(window)) return;
                 continue;
             }
@@ -95,7 +105,36 @@ describe('unconfirmed reads in shell scripts', () => {
         ]);
     });
 
+    it('flags the same consumers when the substitution is quoted or a backtick', () => {
+        expect(kinds('refs="$(git ls-remote origin)"\n[ -z "$refs" ] && git update-ref -d refs/x')).toEqual(['delete']);
+        expect(kinds('refs=`git ls-remote origin`\n[ -z "$refs" ] && git update-ref -d refs/x')).toEqual(['delete']);
+        expect(kinds('tok="$(vault read x)"\nkubectl create secret generic s --from-literal=k="$tok"')).toEqual([
+            'overwrite',
+        ]);
+        expect(
+            kinds('local ref="$(git ls-remote origin x)"\n[ -z "$ref" ] && { echo "ref not found"; return 0; }')
+        ).toEqual(['verdict']);
+    });
+
+    it('flags a not-found verdict even when it aborts, until the read itself is checked', () => {
+        expect(kinds('ref=$(git ls-remote origin x)\n[ -z "$ref" ] && { echo "ref not found"; exit 1; }')).toEqual([
+            'verdict',
+        ]);
+        expect(kinds('ref="$(git ls-remote origin x)"\n[ -z "$ref" ] && { echo "ref not found"; exit 1; }')).toEqual([
+            'verdict',
+        ]);
+    });
+
     it('passes the same scripts when the read is checked', () => {
+        expect(
+            kinds('ref="$(git ls-remote origin x)" || exit 1\n[ -z "$ref" ] && { echo "ref not found"; exit 1; }')
+        ).toEqual([]);
+        expect(
+            kinds('set -eu\nref=$(git ls-remote origin x)\n[ -z "$ref" ] && { echo "ref not found"; exit 1; }')
+        ).toEqual([]);
+        expect(
+            kinds('tok="$(vault read x)" || exit 1\nkubectl create secret generic s --from-literal=k="$tok"')
+        ).toEqual([]);
         expect(kinds('refs=$(git ls-remote origin) || exit 1\n[ -z "$refs" ] && git update-ref -d refs/x')).toEqual([]);
         expect(kinds('tok=$(vault read x) || exit 1\nkubectl create secret generic s --from-literal=k="$tok"')).toEqual(
             []
@@ -106,13 +145,16 @@ describe('unconfirmed reads in shell scripts', () => {
                 'tok=$(vault read x)\n[ -n "$tok" ] || exit 1\nkubectl create secret generic s --from-literal=k="$tok"'
             )
         ).toEqual([]);
-        expect(kinds('ref=$(git ls-remote origin x)\n[ -z "$ref" ] && { echo "ref not found"; exit 1; }')).toEqual([]);
         expect(
             kinds('refs=$(\n    git ls-remote origin\n) || exit 1\n[ -z "$refs" ] && git update-ref -d refs/x')
         ).toEqual([]);
     });
 
     it('passes an empty-output test that only logs', () => {
+        expect(kinds('r=$(git ls-remote o)\nif [ -z "$r" ]; then\n    bad \'the pod to delete is up\'\nfi')).toEqual(
+            []
+        );
+        expect(kinds('j=$(cat id)\n[ -z "$j" ] || kubectl delete job "$j"')).toEqual([]);
         expect(kinds('refs=$(git ls-remote origin)\n[ -z "$refs" ] && echo none')).toEqual([]);
         // Arithmetic is no command, and a variable named like a verb is no overwrite.
         expect(kinds('patch=$((patch + 1))\n[ -z "$patch" ] && rm x')).toEqual([]);
