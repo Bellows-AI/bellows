@@ -295,11 +295,32 @@ lines.forEach((l, i) => {
     }
 });
 
-// Impact names its base branch and its prerequisite slices.
+// Impact names its base branch, its prerequisite slices and the checklist lines.
+const IMPACT_LINES = [
+    'Code',
+    'Tests',
+    'Docs',
+    'User docs (`site/`)',
+    'Owning doc row',
+    'Doc cap',
+    'Lanes',
+    'Browser e2e specs',
+    'Migrations',
+    'Other executor / counterpart',
+];
+const SITE_LINE = 'User docs (`site/`)';
+const impactValue = (l, label) => l.slice(`- ${label}:`.length).trim();
+const impactIsBareNone = (l, label) => /^none\b/i.test(impactValue(l, label)) && !/^none\s*—\s*\S/i.test(impactValue(l, label));
 {
     const impact = body('Impact').filter((x) => !x.code);
     if (!impact.some((x) => /^- Base branch:/.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Base branch:" line');
     if (!impact.some((x) => PREREQ.test(x.l))) err(range.Impact?.[0] ?? 1, 'Impact needs a "- Prerequisite slices:" line');
+    // Every other Impact line is present, and a `none` carries its reason.
+    for (const label of IMPACT_LINES) {
+        const row = impact.find((x) => x.l.startsWith(`- ${label}:`));
+        if (!row) err(range.Impact?.[0] ?? 1, `Impact needs a "- ${label}:" line`);
+        else if (impactIsBareNone(row.l, label)) err(row.i + 1, `Impact "${label}: none" needs a reason ("none — why")`);
+    }
 }
 
 // Task blocks: line ranges, named tests, owned paths.
@@ -650,6 +671,7 @@ lines.forEach((l, i) => {
 // the tools resolve from the repo under review and the reach check executes the graph script it names.
 const SNIPPET_DEADLINE_MS = 60_000;
 const CONFIG_REL = '.claude/spec-lint.json';
+const SITE_LISTS = ['verbs', 'outputVerbs', 'preserve', 'cli', 'keys', 'limitWords'];
 const SNIPPET_LANGS = 'ts|tsx|js|mjs|cjs';
 const REACH_SKIP_DIRS = new Set([...SKIP_DIRS, 'playwright-report', 'artifacts']);
 const snippets = [];
@@ -671,9 +693,92 @@ else {
         if (guard === null || typeof guard !== 'object' || Array.isArray(guard)) throw new Error('not a JSON object');
         for (const f of [guard.biomeConfig, guard.reach?.graph, guard.reach?.budget])
             if (f !== undefined && !existsSync(join(root, f))) throw new Error(`names missing file ${f}`);
+        const rules = guard.impact;
+        if (rules !== undefined) {
+            if (rules === null || typeof rules !== 'object' || Array.isArray(rules)) throw new Error('impact is not an object');
+            const site = rules.site;
+            if (site !== undefined) {
+                if (site === null || typeof site !== 'object' || Array.isArray(site)) throw new Error('impact.site is not an object');
+                for (const k of SITE_LISTS) {
+                    if (site[k] === undefined) continue;
+                    if (!Array.isArray(site[k]) || site[k].some((w) => typeof w !== 'string' || w === ''))
+                        throw new Error(`impact.site.${k} is not an array of non-empty strings`);
+                }
+            }
+            if (rules.lanes !== undefined) {
+                if (!Array.isArray(rules.lanes)) throw new Error('impact.lanes is not an array');
+                rules.lanes.forEach((r, k) => {
+                    if (typeof r?.owns !== 'string' || typeof r.line !== 'string') throw new Error(`impact.lanes[${k}] needs owns and line strings`);
+                    try {
+                        new RegExp(r.owns);
+                    } catch (e) {
+                        throw new Error(`impact.lanes[${k}].owns is not a regex: ${e.message}`);
+                    }
+                });
+            }
+        }
     } catch (e) {
         err(1, `${CONFIG_REL} ${e.message}`);
         guard = null;
+    }
+}
+
+// A backstop for the common forms, not a parser: one sentence is a user-facing change when it holds a change verb
+// and an interface object and no preservation word. The word lists come from the repository's config.
+const escapeRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const inflect = (w) => {
+    const stem = w.endsWith('e') ? w.slice(0, -1) : w;
+    return `${escapeRe(w)}(?:s|es|ed|d|ing)?|${escapeRe(stem)}ing`;
+};
+const wordRe = (words, inflected) =>
+    words.length ? new RegExp(`\\b(?:${words.map((w) => (inflected ? inflect(w) : escapeRe(w))).join('|')})\\b`, 'i') : null;
+const SCREAMING = /`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`/;
+const userFacingChange = (cfg, rows) => {
+    const verb = wordRe(cfg.verbs ?? [], true);
+    const output = wordRe(cfg.outputVerbs ?? [], true);
+    const preserve = wordRe(cfg.preserve ?? [], false);
+    const limit = wordRe(cfg.limitWords ?? [], false);
+    const cli = (cfg.cli ?? []).length ? new RegExp(`\`(?:${cfg.cli.map(escapeRe).join('|')})\\b[^\`]*\``) : null;
+    const keys = cfg.keys ?? [];
+    for (const { l, i } of rows) {
+        for (const sentence of l.split(/(?<=[.!?;])\s+/)) {
+            if (!verb?.test(sentence) || preserve?.test(sentence)) continue;
+            let what = null;
+            let match = null;
+            const pick = (m, label) => {
+                if (m && !what) [what, match] = [label, m[0]];
+            };
+            pick(cli?.exec(sentence), 'a CLI command or flag');
+            pick(SCREAMING.exec(sentence), 'an env var or config key');
+            const key = keys.find((k) => sentence.includes(k));
+            if (key) pick([key], 'a config key or tool');
+            const tail = output ? sentence.slice(output.exec(sentence)?.index ?? sentence.length) : '';
+            pick(/'[^']+'|"[^"]+"|`[^`]* [^`]*`/.exec(tail), 'a user-visible message');
+            const lim = limit?.exec(sentence);
+            if (lim && /\d/.test(sentence)) pick(lim, 'a limit');
+            if (what) return { i, what, match };
+        }
+    }
+    return null;
+};
+
+// The repository's own impact rules: where the spec's change needs user docs or a lane, `none` is refused.
+if (guard?.impact) {
+    const impactRow = (label) => body('Impact').find((x) => !x.code && x.l.startsWith(`- ${label}:`));
+    const isNone = (label) => {
+        const row = impactRow(label);
+        return row !== undefined && /^none\b/i.test(impactValue(row.l, label));
+    };
+    if (isNone(SITE_LINE)) {
+        const hit = userFacingChange(guard.impact.site ?? {}, [...body('What Changes'), ...body('Requirements')].filter((x) => !x.code));
+        if (hit) err(hit.i + 1, `the spec changes ${hit.what} ("${hit.match}"); "User docs (site/): none" is refused`);
+    }
+    for (const { owns: pattern, line } of guard.impact.lanes ?? []) {
+        const re = new RegExp(pattern);
+        if (!isNone(line)) continue;
+        for (const b of taskBlocks)
+            for (const path of b.owns)
+                if (re.test(path)) err(b.from + 1, `Owns \`${path}\` needs the "${line}" Impact line, not none`);
     }
 }
 

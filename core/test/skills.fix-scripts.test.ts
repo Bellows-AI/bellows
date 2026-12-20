@@ -100,6 +100,12 @@ const until = async (check: () => boolean) => {
 const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
+    it('sweep a retired name in the practice and the fix skill', () => {
+        for (const file of ['practice.md', 'SKILL.md']) {
+            expect(readFileSync(join(skill, file), 'utf8'), file).toContain('**Sweep a retired name.**');
+        }
+    });
+
     it('record the review in the PR body and the report', () => {
         const practice = readFileSync(join(skill, 'practice.md'), 'utf8');
         const fix = readFileSync(join(skill, 'SKILL.md'), 'utf8');

@@ -994,3 +994,141 @@ describe('lint-spec.mjs structural budgets', () => {
         });
     });
 });
+
+describe('lint-spec.mjs impact checklist', () => {
+    const SPEC_LINT = ['.claude', 'spec-lint.json'].join('/');
+    // Spelled in parts: these are fixture paths of the disposable root, not reads of this repository.
+    const SITE_DIR = ['site', ''].join('/');
+    const REPO_CONFIG = JSON.parse(readFileSync(new URL('../../.claude/spec-lint.json', import.meta.url), 'utf8'));
+    const REPO_IMPACT = REPO_CONFIG.impact;
+    const REFACTOR = readFileSync(new URL('./fixtures/plan-issue/spec-refactor.md', import.meta.url), 'utf8');
+    const REFACTOR_BULLET = '- A private helper is renamed; no behaviour changes.';
+    const impactRoot = (impact: unknown, extra: Record<string, string> = {}) =>
+        repoRoot({ [SPEC_LINT]: JSON.stringify({ impact }), ...extra });
+    const SITE_LABEL = `- User docs (\`${SITE_DIR}\`):`;
+    const SITE_NONE = `${SITE_LABEL} none — internal refactor`;
+    const SITE_FILLED = `${SITE_LABEL} \`${SITE_DIR}cli.mdx\` (new)`;
+    /** The refactor fixture with its What Changes bullet replaced by `sentence` and the given user-docs line. */
+    const changing = (sentence: string, site = SITE_NONE) =>
+        writeSpec(REFACTOR.replace(REFACTOR_BULLET, `- ${sentence}`).replace(SITE_NONE, site));
+    const WEB_OWNS = 'Owns: `src/export.ts`, `test/export.test.ts`';
+    const BROWSER_NONE = '- Browser e2e specs: none — no browser surface';
+    const webSpec = (line: string) =>
+        writeSpec(REFACTOR.replace(WEB_OWNS, `${WEB_OWNS}, \`web/src/x.tsx\``).replace(BROWSER_NONE, line));
+    const WEB_FILE = { 'web/src/x.tsx': 'export const x = 1;\n' };
+
+    it('refuses a missing Impact line', () => {
+        const out = lint(mutated('- Lanes: none — one package, no runtime change\n', ''), repoRoot());
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Impact needs a "- Lanes:" line');
+    });
+
+    it('refuses an Impact "none" with no reason', () => {
+        const out = lint(mutated('- Docs: none — no doc covers export', '- Docs: none'), repoRoot());
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Impact "Docs: none" needs a reason');
+    });
+
+    it('refuses a user-docs none on a spec that adds a CLI flag', () => {
+        const out = lint(changing('`bellows run --dry-run` prints the plan.'), impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('the spec changes a CLI command or flag');
+        expect(out.stdout).toContain(`"User docs (${SITE_DIR}): none" is refused`);
+    });
+
+    // One sentence per ordinary wording: each interface object, with a change verb, refuses a none.
+    it.each([
+        ['a CLI command', 'Add `bellows job inspect` to display task details.'],
+        ['a CLI flag', 'Add the `bellows run --dry-run` flag.'],
+        ['an env var', 'Add `EXPORT_TIMEOUT` to configure the export timeout.'],
+        ['a user-visible message', "On invalid input, print 'Unknown export format' and exit 2."],
+        ['a limit', 'Raise the limit from 100 exports to 200 exports.'],
+        ['an existing limit', 'Raise the existing limit from 100 to 200.'],
+        ['an existing CLI', 'Add `bellows job inspect` to the existing CLI.'],
+        ['a config key', 'Remove the key from the `.bellows.yaml` file.'],
+    ])('refuses a user-docs none when the spec changes %s', (what, sentence) => {
+        const out = lint(changing(sentence), impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('the spec changes');
+        expect(out.stdout).toContain(`"User docs (${SITE_DIR}): none" is refused`);
+        const filled = lint(changing(sentence, SITE_FILLED), impactRoot(REPO_IMPACT));
+        expect(filled.status, `${what}: ${filled.stdout}`).toBe(0);
+    });
+
+    it('refuses a web/src change with no browser e2e line', () => {
+        const out = lint(webSpec(BROWSER_NONE), impactRoot(REPO_IMPACT, WEB_FILE));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain('Owns `web/src/x.tsx` needs the "Browser e2e specs" Impact line, not none');
+    });
+
+    it('passes once the e2e line is filled', () => {
+        const web = lint(webSpec('- Browser e2e specs: `e2e/export.spec.ts` (new)'), impactRoot(REPO_IMPACT, WEB_FILE));
+        expect(web.status, web.stdout).toBe(0);
+    });
+
+    it('refuses a malformed impact config', () => {
+        const out = lint(writeSpec(VALID), impactRoot({ site: { verbs: 'add' }, lanes: [] }));
+        expect(out.status, out.stdout).toBe(1);
+        expect(out.stdout).toContain(`ERROR line 1: ${SPEC_LINT}`);
+        const lane = lint(writeSpec(VALID), impactRoot({ lanes: [{ owns: '(', line: 'Lanes' }] }));
+        expect(lane.stdout).toContain(`ERROR line 1: ${SPEC_LINT}`);
+    });
+
+    // Guards against over-reporting: not RED before the rules exist.
+    it.each([
+        ['a refactor with no interface object', REFACTOR_BULLET],
+        ['a preserved flag', 'Rename a private helper; preserve the existing `bellows run --dry-run` behavior.'],
+        ['an unchanged limit', 'The limit of 100 exports is unchanged.'],
+        ['a message beside unchanged output', "Print 'Unknown export format' while the CLI output stays unchanged."],
+        ['an object with no change verb', 'The `bellows run --dry-run` flag is documented in `README`.'],
+    ])('passes "none — internal refactor" for %s', (_what, sentence) => {
+        const out = lint(changing(sentence), impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('passes a spec that only touches tests', () => {
+        const spec = writeSpec(
+            REFACTOR.replace(WEB_OWNS, `${WEB_OWNS}, \`driver/test/x.test.ts\`, \`web/test/y.test.ts\``)
+        );
+        const out = lint(spec, impactRoot(REPO_IMPACT, { 'driver/test/x.test.ts': '', 'web/test/y.test.ts': '' }));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('does not read a SCREAMING_SNAKE token inside a code fence as an env var', () => {
+        const fenced = '- A test helper is renamed.\n\n```\nAdd `EXPORT_TIMEOUT` to the helper.\n```';
+        const spec = writeSpec(REFACTOR.replace(REFACTOR_BULLET, fenced));
+        const out = lint(spec, impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('does not read flags in Tasks or Verification as user-facing', () => {
+        const spec = writeSpec(
+            REFACTOR.replace(
+                'Run: `npx vitest run test/export.test.ts` → expect PASS\n\n## Guardrails',
+                'Run: `npx vitest run test/export.test.ts --reporter=dot` → expect PASS\n\n## Guardrails'
+            )
+        );
+        expect(REFACTOR).toContain('3. Run: `npx vitest run test/export.test.ts` → expect PASS');
+        const out = lint(spec, impactRoot(REPO_IMPACT));
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('passes the unmodified valid fixture with no config', () => {
+        const out = lint(writeSpec(VALID), repoRoot());
+        expect(out.status, out.stdout).toBe(0);
+    });
+
+    it('the repository config names its impact rules', () => {
+        const { site, lanes } = REPO_IMPACT;
+        for (const list of ['verbs', 'outputVerbs', 'preserve', 'cli', 'keys', 'limitWords']) {
+            expect(Array.isArray(site[list]), list).toBe(true);
+        }
+        expect(Array.isArray(lanes)).toBe(true);
+        for (const { owns } of lanes) expect(() => new RegExp(owns)).not.toThrow();
+        expect(REPO_CONFIG.biomeConfig).toBe('biome.json');
+        expect(REPO_CONFIG.reach).toEqual({
+            graph: ['scripts', 'import-graph.mjs'].join('/'),
+            budget: ['scripts', 'import-graph-budget.json'].join('/'),
+        });
+    });
+});

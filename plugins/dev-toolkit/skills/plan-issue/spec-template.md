@@ -49,6 +49,9 @@ outcomes, decided forks and stop conditions. `lint-spec.mjs` enforces every rule
     script or bare `vitest run` there. A changed-tests script can widen to every project (a docs
     page nobody imports is enough), and the full suite runs past a cloud gate's deadline; CI runs it.
     List the touched test files plus the suites that pin touched docs (e.g. a site-docs test).
+12. **Impact is a checklist.** Every Impact line is present, and `none` carries a reason **[lint]**.
+    Repository rules in `.claude/spec-lint.json` › `impact` refuse `none` where the spec's change
+    needs the line (user docs, a lane, a browser spec) **[lint]**.
 
 ## Template
 
@@ -72,9 +75,13 @@ Copy from the marker line to the end. Keep headings exactly (the linter matches 
 
 - Code: `path/a.ts`, `path/b.ts`
 - Tests: `path/test/a.test.ts`
-- Docs: `docs/x.md` (or: none)
-- User docs (`site/`): `site/y.mdx` (or: none)
-- Migrations: `server/migrations/NNN_name.sql` (new) (or: none) — executor re-checks the next free number
+- Docs: `docs/x.md` (or: none — <reason>)
+- User docs (`site/`): `site/y.mdx` (or: none — <reason>)
+- Owning doc row: `docs/x.md` › <row concern> (or: none — <reason>)
+- Doc cap: <lines after the change> / <cap> (or: none — <reason>)
+- Lanes: <lane phases> (or: none — <reason>)
+- Browser e2e specs: <spec files> (or: none — <reason>)
+- Migrations: `server/migrations/NNN_name.sql` (new) (or: none — <reason>) — executor re-checks the next free number
 - Other executor / counterpart: <the counterpart path, or: none — reason>
 - Base branch: `<branch>` (the branch the executor starts from and the PR targets)
 - Prerequisite slices: none — <reason> (or: `<REF>` — creates `path/x.ts`, … — files the base branch does not have yet)

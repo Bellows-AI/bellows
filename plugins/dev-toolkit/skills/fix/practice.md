@@ -72,6 +72,9 @@ the tracker a free-text request publishes to.
   skip a check.
 - **CI red is a blocker, not an end state.** After each push, poll the checks and fix the root
   cause until green.
+- **Sweep a retired name.** After removing or renaming a symbol, file, route, flag or helper, search
+  for the old identifier and its prose name across code comments, docs, test titles and skills, and
+  fix every hit in the same change.
 
 ## Step 0 — Learn the project
 
