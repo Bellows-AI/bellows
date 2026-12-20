@@ -5,7 +5,7 @@ import {
     READ_TRANSPORT,
     type PrFacts,
 } from '@factory-ai/core/batch';
-import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, PagedWalkError, walkPages } from '@factory-ai/core/contract';
 import type { GitHubConfig, Repo } from '../config.js';
 import type { InstallationTokenProvider } from './app-token.js';
 import { BranchCursorError, createBranchLister, type BranchPage, type PagedCall } from './branch-list.js';
@@ -169,6 +169,45 @@ function pagedCaller(
     };
 }
 
+/**
+ * Both conditions, not just the count: an empty page ends the walk even if total_count
+ * disagrees, which is what stops a miscount from walking forever.
+ */
+const isLastPage = (body: RepoPage, batchLength: number, repoCount: number): boolean =>
+    batchLength === 0 || (typeof body.total_count === 'number' && repoCount >= body.total_count);
+
+/** Every installation page through the shared walk: a malformed page is a `GitHubReadError`, never a shorter list. */
+async function walkInstallationRepos(
+    call: (path: string) => Promise<unknown>,
+    toInstallationRepo: (repo: RepoPayload) => InstallationRepo | null
+): Promise<{ repos: InstallationRepo[]; selection: string | undefined }> {
+    const repos: InstallationRepo[] = [];
+    let selection: string | undefined;
+    let pageNumber = 0;
+    await walkPages<RepoPayload, number>(
+        async (at) => confirmRepoPage(await call(`/installation/repositories?per_page=${PAGE_SIZE}&page=${at ?? 1}`)),
+        (raw) => {
+            const body = raw as ConfirmedRepoPage;
+            selection ??= body.repository_selection;
+            for (const repo of body.repositories) {
+                const parsed = toInstallationRepo(repo);
+                if (parsed) repos.push(parsed);
+            }
+            pageNumber += 1;
+            return {
+                items: body.repositories,
+                next: isLastPage(body, body.repositories.length, repos.length) ? null : pageNumber + 1,
+                ...(typeof body.total_count === 'number' ? { total: body.total_count } : {}),
+            };
+        },
+        String
+    ).catch((e: unknown) => {
+        if (!(e instanceof PagedWalkError)) throw e;
+        throw new GitHubReadError(`installation repositories walk refused: ${e.message}`, READ_BINDING);
+    });
+    return { repos, selection };
+}
+
 export function createGitHubAppClient(
     github: Extract<GitHubConfig, { mode: 'app' }>,
     tokens: InstallationTokenProvider,
@@ -204,34 +243,7 @@ export function createGitHubAppClient(
         });
     };
 
-    const fetchRepoPage = async (page: number): Promise<ConfirmedRepoPage> =>
-        confirmRepoPage(await call(`/installation/repositories?per_page=${PAGE_SIZE}&page=${page}`));
-
-    /**
-     * Both conditions, not just the count: an empty page ends the walk even if total_count
-     * disagrees, which is what stops a miscount from walking forever.
-     */
-    const isLastPage = (body: RepoPage, batchLength: number, repoCount: number): boolean =>
-        batchLength === 0 || (typeof body.total_count === 'number' && repoCount >= body.total_count);
-
-    const fetchInstallationRepos = async (): Promise<{
-        repos: InstallationRepo[];
-        selection: string | undefined;
-    }> => {
-        const repos: InstallationRepo[] = [];
-        let selection: string | undefined;
-        for (let page = 1; ; page += 1) {
-            const body = await fetchRepoPage(page);
-            selection ??= body.repository_selection;
-            const batch = body.repositories;
-            for (const repo of batch) {
-                const parsed = toInstallationRepo(repo);
-                if (parsed) repos.push(parsed);
-            }
-            if (isLastPage(body, batch.length, repos.length)) break;
-        }
-        return { repos, selection };
-    };
+    const fetchInstallationRepos = () => walkInstallationRepos(call, toInstallationRepo);
 
     const listBranchPage = createBranchLister(callPage, github.apiUrl);
 

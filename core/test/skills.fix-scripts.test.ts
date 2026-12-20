@@ -100,6 +100,12 @@ const until = async (check: () => boolean) => {
 const deadPid = () => spawnSync('true').pid!;
 
 describe('the fix skills', () => {
+    it('name what a failed, empty or malformed read means, and test it', () => {
+        expect(readFileSync(join(agents, 'implementer.md'), 'utf8')).toContain('**Unconfirmed reads.**');
+        const planner = readFileSync(join(agents, 'fix-planner.md'), 'utf8').replace(/\s+/g, ' ');
+        expect(planner).toContain('test the empty and the malformed case');
+    });
+
     it('sweep a retired name in the practice and the fix skill', () => {
         for (const file of ['practice.md', 'SKILL.md']) {
             expect(readFileSync(join(skill, file), 'utf8'), file).toContain('**Sweep a retired name.**');

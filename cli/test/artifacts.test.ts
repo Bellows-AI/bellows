@@ -195,6 +195,21 @@ describe('bellows job read', () => {
         expect(data.nextCursor).toBeNull();
     });
 
+    it('--all refuses a repeated cursor', async () => {
+        const result = await cli(['job', 'read', 'job-1', '--all', '--json'], () => page([segment()], 'c1'));
+        expect(result.code).not.toBe(0);
+        expect(result.out + result.err).toContain('the board repeated an artifact page cursor');
+    });
+
+    it('--all refuses a page with no segment list', async () => {
+        const result = await cli(['job', 'read', 'job-1', '--all', '--json'], (url) =>
+            new URL(url).searchParams.get('cursor') === null
+                ? page([segment()], 'c1')
+                : json({ jobId: 'job-1', streams: [], nextCursor: null })
+        );
+        expect(result.code).not.toBe(0);
+    });
+
     it('says inline when bytes are missing or an object was deleted', async () => {
         const result = await cli(['job', 'read', 'job-1'], () =>
             page([segment({ offset: 8, gapBefore: 8 }), segment({ offset: 14, state: 'deleted', text: null })], null, [
