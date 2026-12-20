@@ -5,7 +5,7 @@ import {
     READ_TRANSPORT,
     type PrFacts,
 } from '@factory-ai/core/batch';
-import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE } from '@factory-ai/core/contract';
+import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, PagedWalkError, walkPages } from '@factory-ai/core/contract';
 import type { GitHubConfig, Repo } from '../config.js';
 import type { InstallationTokenProvider } from './app-token.js';
 import { BranchCursorError, createBranchLister, type BranchPage, type PagedCall } from './branch-list.js';
@@ -220,16 +220,29 @@ export function createGitHubAppClient(
     }> => {
         const repos: InstallationRepo[] = [];
         let selection: string | undefined;
-        for (let page = 1; ; page += 1) {
-            const body = await fetchRepoPage(page);
-            selection ??= body.repository_selection;
-            const batch = body.repositories;
-            for (const repo of batch) {
-                const parsed = toInstallationRepo(repo);
-                if (parsed) repos.push(parsed);
-            }
-            if (isLastPage(body, batch.length, repos.length)) break;
-        }
+        let pageNumber = 0;
+        await walkPages<RepoPayload, number>(
+            (at) => fetchRepoPage(at ?? 1),
+            (raw) => {
+                const body = raw as ConfirmedRepoPage;
+                selection ??= body.repository_selection;
+                for (const repo of body.repositories) {
+                    const parsed = toInstallationRepo(repo);
+                    if (parsed) repos.push(parsed);
+                }
+                pageNumber += 1;
+                const last = isLastPage(body, body.repositories.length, repos.length);
+                return {
+                    items: body.repositories,
+                    next: last ? null : pageNumber + 1,
+                    ...(typeof body.total_count === 'number' ? { total: body.total_count } : {}),
+                };
+            },
+            String
+        ).catch((e: unknown) => {
+            if (!(e instanceof PagedWalkError)) throw e;
+            throw new GitHubReadError(`installation repositories walk refused: ${e.message}`, READ_BINDING);
+        });
         return { repos, selection };
     };
 
