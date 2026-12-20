@@ -276,6 +276,20 @@ describe('test-jobs --changed path-to-phase map', () => {
         ]);
     });
 
+    it('maps the replay routes, store, diff script and CLI commands to the replay phase alone', () => {
+        for (const file of [
+            'server/src/routes/jobs/replays.ts',
+            'server/src/db/jobs/job-store-replays.ts',
+            'driver/src/scripts/replay-diff.cjs',
+            'cli/src/replay.ts',
+            'scripts/lanes/jobs/replay.sh',
+        ]) {
+            expect(classify([file]).selected, file).toEqual(['replay']);
+        }
+        expect(classify(['scripts/lanes/k8s/replay.sh']).selected).toEqual([]);
+        expect(classify(['server/src/routes/tasks.ts']).selected).toEqual(['replay']);
+    });
+
     it('falls back to the full lane on a path it does not know, and says so', () => {
         const verdict = classify(['driver/src/brand-new-module.ts']);
         expect(verdict.selected).toBe('full');

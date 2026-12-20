@@ -133,7 +133,7 @@ describe('ci workflows', () => {
         expect(named).toEqual(jobsPhases.filter((phase) => !hostNetworking.includes(phase)));
         // The mcp phase's client resolves its SDK from the server package: that cell alone installs.
         const install = doc.jobs.kind!.steps!.find((s) => s.run?.trim() === 'npm ci')!;
-        expect(install.if).toBe("matrix.phase == 'mcp'");
+        expect(install.if).toBe("matrix.phase == 'mcp' || matrix.phase == 'replay'");
         expect(runs(doc.jobs.kind!).indexOf('npm ci')).toBeLessThan(
             runs(doc.jobs.kind!).findIndex((r) => r.startsWith('scripts/test-k8s.sh'))
         );

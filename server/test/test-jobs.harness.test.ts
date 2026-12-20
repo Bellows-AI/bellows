@@ -389,6 +389,33 @@ describe('the test-jobs harness', () => {
         expect(client).toContain('/api/oauth/consent/approve');
     });
 
+    it('the replay phase replays a finished task through the CLI and counts pushes, PRs and notification rows', () => {
+        const start = SCRIPT.indexOf("echo '# replay (board + driver + CLI, stub runner)'");
+        expect(start).toBeGreaterThan(SCRIPT.indexOf('begin_phase pinned-skills'));
+        expect(start).toBeLessThan(SCRIPT.indexOf('begin_phase mcp'));
+        const phase = SCRIPT.slice(start, SCRIPT.indexOf('begin_phase mcp'));
+        for (const needle of [
+            'node cli/dist/index.js',
+            'replay create',
+            '--executor "$ORG_EXECUTOR" --executor-scope org',
+            '--wait',
+            'lane-pushes.log',
+            'git-receive-pack minted',
+            'lane-gh-prs',
+            'notification_event',
+            "stream = 'replay-diff'",
+            '/api/tasks',
+            'lane_allowance_sql',
+            'lane_usage_totals',
+            'replay-cli-home',
+            '>>"$work/created-jobs"',
+        ]) {
+            expect(phase, needle).toContain(needle);
+        }
+        expect(SCRIPT).toContain('npm run build -w cli');
+        expect(readLaneScript('scripts/lanes/jobs/service-fixture.sh')).toContain('selected_phase replay');
+    });
+
     // Issue #831: two drivers on two boards under one shared admission budget, one of them killed.
     it('the capacity phase runs two boards and two drivers under one shared budget, kills one, and samples the rows', () => {
         const start = SCRIPT.indexOf("echo '# capacity'");

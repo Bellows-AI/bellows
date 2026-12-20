@@ -38,6 +38,7 @@ export const PHASES = [
     'question-round-trip',
     'finish-gate',
     'pinned-skills',
+    'replay',
     'mcp',
     'agent-action',
     'claude-gateway',
@@ -95,8 +96,11 @@ export const RULES = [
     [/^server\/src\/(main|app|app-base|index|offline|orgs|shutdown|cache|interval-loop|abortable-sleep|identifiers|error-handler|repo-label|metrics|log|otel|otel-register|otel-scrub|otel-idle|board-span|pg-trace|timing|version|tar|config(-[a-z-]+)?)\.ts$/, FULL, 'board boot, configuration and wiring'],
     [/^server\/src\/areas\//, FULL, 'the app composition: each area registers its routes for buildApp'],
     [/^server\/src\/connection-ids\.ts$/, FULL, 'the connection ids a task create and its preflight parse, on every phase'],
-    // The replay diff: a script of the supervisor's finalize stage, run only for a replay claim.
-    [/^driver\/src\/scripts\/replay-diff\.cjs$/, ['driver'], 'the replay diff script the supervisor runs at finalize'],
+    // The replay surface runs only in the replay phase: its routes and store, the diff script and the CLI commands the phase drives.
+    [/^server\/src\/(routes\/jobs\/replays|db\/jobs\/job-store-replays)\.ts$/, ['replay'], 'the replay routes and store, run by the replay phase'],
+    [/^driver\/src\/scripts\/replay-diff\.cjs$/, ['replay'], 'the replay diff script, run inside a replay'],
+    [/^cli\/src\/([a-z-]+\/)?[a-z-]*replay[a-z-]*\.ts$/, ['replay'], 'the replay commands the replay phase drives'],
+    [/^server\/src\/routes\/tasks\.ts$/, ['replay'], 'the task list the replay phase reads to prove a replay is absent'],
     [/^server\/src\/(routes\/jobs|db\/jobs|db\/workflows)\//, FULL, 'the job, claim and workflow path every phase runs'],
     [/^server\/src\/(workspace|github|artifacts|telemetry|notifications|agent-replies)\//, FULL, 'plan reads, GitHub reads, artifacts, runner telemetry and the notification outbox and the agent reply delivery loop every board runs'],
     [/^server\/src\/secrets\/rotate-(cli|args)\.ts$/, NONE, 'the rotation command line, not called by any jobs phase'],
@@ -125,7 +129,7 @@ export const RULES = [
     // Not called by any jobs phase.
     [/^server\/src\/(commerce\/|db\/commerce-|routes\/commerce\.ts$)/, NONE, 'commerce, off unless COMMERCE_ENABLED, which no lane sets; not called by any jobs phase'],
     [/^server\/src\/(db\/batches\/|routes\/batches\/|batch-merger\.ts$|batch-reconciler\.ts$)/, NONE, 'batches: their loops need BATCHES_ENABLED, which no lane sets, and no phase makes one; not called by any jobs phase'],
-    [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|tasks|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
+    [/^server\/src\/(routes\/(org-members|org-retention|audit|tokens|operator-driver-credentials|integrations|integration-catalog|attachment-uploads|attachment-ingest)\.ts|db\/org-export\.ts|attachments\/(name|sniff)\.ts)$/, NONE, 'settings, admin and dashboard routes; not called by any jobs phase'],
     [/^server\/src\/(db\/agents\/|agents\/|routes\/agents?(-input|-connections|-tokens|-triggers|-invoke-input)?\.ts$)/, ['agent-action'], 'saved agents, their tokens and the invoke funnel: the agent-action phase creates an agent, mints its token and invokes it; delegated connections and comment triggers are not run by any phase; pinned by server/test/routes.agent-triggers.test.ts, server/test-db/agent-trigger-store.test.ts, server/test/routes.agents.test.ts, server/test/routes.agent-invoke.test.ts, server/test-db/agent-store.test.ts, server/test-db/agent-bot.test.ts and server/test-db/agent-invoke.test.ts'],
     [/^server\/src\/gateway\/routes\/(connection-route|jira|linear)\.ts$/, ['claude-gateway', 'question-round-trip'], 'the gateway tracker routes the helpers call'],
     [/^scripts\/(fake-tracker-endpoint|lane-seed-connection)\.mjs$/, ['question-round-trip'], 'the tracker stand-in and the connection seed'],
