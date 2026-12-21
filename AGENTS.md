@@ -71,6 +71,7 @@ commit message needs a force-push to fix.
 | EKS installs, the EFS storage class, the pre-release cloud walk | [docs/eks-runbook.md](docs/eks-runbook.md) |
 | The docker executor on a dedicated VM, `GATE_LISTEN_HOST`/`GATE_ADVERTISE_URL`, `RUNNER_NETWORK` | [docs/docker-vm-runbook.md](docs/docker-vm-runbook.md) |
 | Executor/runner tests, coverage gates, `scripts/test-jobs.sh` | [docs/executor-testing.md](docs/executor-testing.md) |
+| `specs/` (TLA+), or the lease, claim and takeover code a spec models | [docs/specs.md](docs/specs.md) |
 | `server/src/telemetry/*`, OTLP routes, SQL views, collector config | [docs/telemetry.md](docs/telemetry.md) |
 | `server/src/log.ts`, `server/src/otel*.ts`, `server/src/pg-trace.ts`, `driver/src/otel*.ts`, `driver/src/log.ts` | [docs/observability.md](docs/observability.md) |
 | `server/src/routes/jobs/*`, `db/jobs/*`, `006_jobs.sql`, `driver/*`, `cli/*` | [docs/jobs.md](docs/jobs.md) |
