@@ -106,7 +106,7 @@ export interface JobState {
      * launched nothing (adopted, taken over, agent-less) or has no session to name; the report is
      * made once, and a failed one is logged, never a failed run.
      */
-    confirmLaunch: (() => Promise<boolean>) | null;
+    confirmLaunch: ((imageId: string | null) => Promise<boolean>) | null;
     /** A launch-proof probe is in flight; the next sample round skips its own. */
     probingLaunch: boolean;
     /** The attempt's gate-endpoint token once its gate session booted — where the sampler tells the agent a service died. */
@@ -677,16 +677,25 @@ async function withDeadDetail(
     });
 }
 
+/** The claim's own resolved gates and services as text: what the run was held to, reported as run environment. */
+function gateConfigOf(job: BoardJob): string {
+    return JSON.stringify({ gates: job.gates ?? null, services: job.services ?? [] });
+}
+
 /**
  * The report that this claim's launch is observed, made the first time something proves the runner
  * started (`Runner.agentStarted`) so a runner lost mid-run still has its claim counted. Once;
  * a failed report only logs.
  */
-export function launchConfirmer(rt: LoopRuntime, job: BoardJob, sessionId: string): () => Promise<boolean> {
+export function launchConfirmer(
+    rt: LoopRuntime,
+    job: BoardJob,
+    sessionId: string | null
+): (imageId: string | null) => Promise<boolean> {
     let sent: Promise<boolean> | null = null;
-    return () =>
+    return (imageId) =>
         (sent ??= rt.board
-            .session(job, sessionId, true)
+            .session(job, sessionId, true, { imageId, gateConfig: gateConfigOf(job) })
             .then(() => true)
             .catch((e: Error) => {
                 rt.log(`job ${job.id}: could not report the launch, continuing: ${describeError(e)}`);
@@ -708,7 +717,9 @@ export async function confirmOnProof(rt: LoopRuntime, job: BoardJob, state: JobS
     state.probingLaunch = true;
     try {
         const proven = await rt.runner.agentStarted(job).catch(() => false);
-        if (proven && (await confirm())) state.confirmLaunch = null;
+        if (!proven) return;
+        const imageId = await rt.runner.agentImage(job).catch(() => null);
+        if (await confirm(imageId)) state.confirmLaunch = null;
     } finally {
         state.probingLaunch = false;
     }

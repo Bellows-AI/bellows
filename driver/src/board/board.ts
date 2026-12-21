@@ -628,8 +628,15 @@ export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordB
      * Tells the board which agent session this attempt runs as; null clears one that never ran.
      * `observed` is true only when the report is evidence the process ran (a readout of a finished
      * run); a report made before the spawn leaves the launch undecided. The job's agent rides along.
+     * `environment` (the agent image and the claimed gate configuration) rides the launch-observed report;
+     * it is omitted from the body when absent.
      */
-    session(job: BoardJob, sessionId: string | null, observed?: boolean): Promise<LeaseState>;
+    session(
+        job: BoardJob,
+        sessionId: string | null,
+        observed?: boolean,
+        environment?: { imageId: string | null; gateConfig: string | null }
+    ): Promise<LeaseState>;
     /** Parks the job: its container is gone, but it is not finished and keeps its session. */
     suspend(job: BoardJob): Promise<LeaseState>;
     /**
@@ -979,12 +986,13 @@ export function createBoard({
             return response.status === HTTP_CONFLICT ? 'lost' : 'held';
         },
 
-        async session(job, sessionId, observed = false) {
+        async session(job, sessionId, observed = false, environment) {
             const response = await post(`/api/jobs/${job.id}/session`, {
                 leaseToken: job.leaseToken,
                 sessionId,
                 agent: job.executorType,
                 observed,
+                ...(environment ? { environment } : {}),
             });
             return response.status === HTTP_CONFLICT ? 'lost' : 'held';
         },

@@ -287,6 +287,37 @@ describe('the session an attempt runs under, reported to the board (issue #845)'
         expect(r.board.sessions).toEqual(new Array(2).fill({ id: resumed.id, sessionId: 'sess-prev' }));
     });
 
+    it('reports the image and the claimed gate configuration with the launch evidence', async () => {
+        const gates = { image: 'img', gates: [] };
+        const claimed = { ...job(1), gates, services: [] } as BoardJob;
+        const r = await attempt(claimed, { agentImage: 'sha256:img1' });
+
+        // The pre-launch report carries no environment; the launch-observed one carries both values.
+        expect(r.board.environments).toEqual([
+            undefined,
+            { imageId: 'sha256:img1', gateConfig: JSON.stringify({ gates, services: [] }) },
+        ]);
+
+        const unreadable = await attempt(claimed, { agentImage: new Error('inspect failed') });
+        expect(unreadable.board.environments.at(-1)).toMatchObject({ imageId: null });
+        expect(unreadable.board.completed).toHaveLength(1);
+    });
+
+    it('reports the environment of a fresh opencode run with no upfront session, scrape failed or not', async () => {
+        const claimed = { ...job(1), executorType: 'opencode' } as BoardJob;
+        for (const outcome of [ok(), ok({ sessionId: 'ses_ran' })]) {
+            const r = await attempt(claimed, { agentImage: 'sha256:img1' }, async () => outcome);
+
+            const reported = r.board.environments.filter((e) => e !== undefined);
+            expect(reported).toHaveLength(1);
+            expect(reported[0]?.imageId).toBe('sha256:img1');
+            // The environment report names no session: it never clears one.
+            const at = r.board.environments.findIndex((e) => e !== undefined);
+            expect(r.board.sessions[at]?.sessionId).toBeNull();
+            expect(r.board.completed).toHaveLength(1);
+        }
+    });
+
     // The report precedes the spawn: a start the platform then refuses must stay "requested".
     it('sends the pre-launch report without launch evidence', async () => {
         const r = await attempt(job(1, 'sess-prev'));

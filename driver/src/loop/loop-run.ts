@@ -327,8 +327,7 @@ async function reportRunTail(
     const launchedHere = !ctx.adopted && !ctx.takeover;
     // A run that finished without ever streaming or being sampled still ran: the fallback for the
     // evidence the runner's own scrape does not carry (claude-code names its session up front).
-    if (launchedHere && outcome.started && !outcome.refused && !outcome.sessionId)
-        await confirmOnProof(rt, job, ctx.state);
+    if (launchedHere && outcome.started && !outcome.refused) await confirmOnProof(rt, job, ctx.state);
     await reportScrapedSession(rt, job, executorType, { ...outcome, started: outcome.started && launchedHere });
     // Never throws and never reaches the verdict: a failed upload only leaves a stream without a
     // `complete` manifest.
@@ -368,7 +367,7 @@ async function launchRun(
     // session was reported by the claim that started it.
     if (!ctx.takeover) await reportNewSession(rt, job, session);
     // A taken-over run was launched by an earlier claim: this one proves nothing about a launch.
-    if (!ctx.takeover && session) state.confirmLaunch = launchConfirmer(rt, job, session.id);
+    if (!ctx.takeover) state.confirmLaunch = launchConfirmer(rt, job, session?.id ?? null);
     state.launched = true;
     transition(state, 'launched');
     // The launch hands the checkout claim to the runner, whose group's confirmed end releases it.
