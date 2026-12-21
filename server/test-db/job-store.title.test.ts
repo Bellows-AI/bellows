@@ -8,13 +8,13 @@ import { jobSlices } from './job-slices.js';
 import type { CreateJobStoreDeps } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { readMethods } from '../src/db/jobs/job-store-reads.js';
-import { replayReadMethods } from '../src/db/jobs/job-store-replay-reads.js';
+import { replayReadMethods, replayVerdictMethods } from '../src/db/jobs/job-store-replay-reads.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
 import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods, replayReadMethods);
+    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods, replayReadMethods, replayVerdictMethods);
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
@@ -308,5 +308,110 @@ describe.skipIf(!enabled)('replay reads — database', () => {
         await markReplay(replayRoot, source, { createdAt: '2026-01-01T00:00:00Z' });
         expect(await store.get(replayRoot)).toMatchObject({ id: replayRoot, status: 'queued' });
         expect((await store.thread(replayRoot))?.map((j) => j.id)).toEqual([replayRoot]);
+    });
+
+    async function replayRoot(): Promise<string> {
+        const source = await queue();
+        const id = await queue();
+        await markReplay(id, source, { createdAt: '2026-01-01T00:00:00Z' });
+        return id;
+    }
+
+    const verdictInput = (replayId: string, over: Record<string, unknown> = {}) => ({
+        replayId,
+        verifier: 'tests',
+        status: 'pending' as const,
+        summary: 'running',
+        detailsUrl: null,
+        reportedBy: AUTHOR.id,
+        ...over,
+    });
+
+    const verdictCount = async (id: string) => {
+        const [row] = await sql<{ n: string }[]>`select count(*) as n from replay_verdict where replay_id = ${id}`;
+        return Number(row!.n);
+    };
+
+    it('stores a verdict per replay and verifier', async () => {
+        const id = await replayRoot();
+        const put = await store.putReplayVerdict(verdictInput(id));
+        expect(put).toEqual({
+            verifier: 'tests',
+            status: 'pending',
+            summary: 'running',
+            detailsUrl: null,
+            reportedBy: AUTHOR.id,
+            createdAt: expect.any(String),
+            updatedAt: expect.any(String),
+        });
+        expect(await store.listReplayVerdicts(id)).toEqual([put]);
+    });
+
+    it('replaces the verdict of the same verifier and orders by name', async () => {
+        const id = await replayRoot();
+        const first = await store.putReplayVerdict(verdictInput(id));
+        await store.putReplayVerdict(verdictInput(id, { verifier: 'lint' }));
+        await store.putReplayVerdict(
+            verdictInput(id, {
+                status: 'equivalent',
+                summary: '12 passed',
+                detailsUrl: 'https://ci.example.test/run/1',
+            })
+        );
+        const rows = await store.listReplayVerdicts(id);
+        expect(rows.map((r) => r.verifier)).toEqual(['lint', 'tests']);
+        const tests = rows[1]!;
+        expect(tests).toMatchObject({
+            status: 'equivalent',
+            summary: '12 passed',
+            detailsUrl: 'https://ci.example.test/run/1',
+            createdAt: first!.createdAt,
+        });
+        expect(Date.parse(tests.updatedAt)).toBeGreaterThanOrEqual(Date.parse(tests.createdAt));
+    });
+
+    it('refuses a verdict on a task, a reviewer and an unknown id', async () => {
+        const task = await queue();
+        const root = await replayRoot();
+        const reviewer = await queue();
+        await markReplay(reviewer, task, { createdAt: '2026-01-05T00:00:00Z' });
+        await sql`
+            update job set review_of = ${root}, review_key = 'k', review_profile = 'p',
+                   review_spec = ${sql.json({})}, review_revision = 'r', review_ref = 'ref'
+            where id = ${reviewer}`;
+        const unknown = randomUUID();
+        for (const id of [task, reviewer, unknown]) {
+            expect(await store.putReplayVerdict(verdictInput(id))).toBeNull();
+            expect(await verdictCount(id)).toBe(0);
+        }
+    });
+
+    it('refuses malformed verdict rows by constraint', async () => {
+        const id = await replayRoot();
+        const insert = (verifier: string, status: string, summary: string, url: string | null) =>
+            sql`insert into replay_verdict (org_id, replay_id, verifier, status, summary, details_url)
+                values (${ORG}, ${id}, ${verifier}, ${status}, ${summary}, ${url})`;
+        await expect(insert('tests', 'unknown', 'ok', null)).rejects.toThrow(/replay_verdict_/);
+        await expect(insert('v'.repeat(65), 'pending', 'ok', null)).rejects.toThrow(/replay_verdict_/);
+        await expect(insert('tests', 'pending', 's'.repeat(501), null)).rejects.toThrow(/replay_verdict_/);
+        await expect(insert('tests', 'pending', 'ok', 'javascript:alert(1)')).rejects.toThrow(/replay_verdict_/);
+        expect(await verdictCount(id)).toBe(0);
+    });
+
+    it('keeps verdicts inside their org', async () => {
+        const id = await replayRoot();
+        const mine = await store.putReplayVerdict(verdictInput(id));
+        expect(await otherStore.listReplayVerdicts(id)).toEqual([]);
+        expect(await otherStore.putReplayVerdict(verdictInput(id, { verifier: 'other' }))).toBeNull();
+        expect(await store.listReplayVerdicts(id)).toEqual([mine]);
+    });
+
+    it('deletes verdicts with the replay', async () => {
+        const id = await replayRoot();
+        await store.putReplayVerdict(verdictInput(id));
+        await store.putReplayVerdict(verdictInput(id, { verifier: 'lint' }));
+        expect(await verdictCount(id)).toBe(2);
+        await sql`delete from job where id = ${id}`;
+        expect(await verdictCount(id)).toBe(0);
     });
 });
