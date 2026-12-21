@@ -1,5 +1,11 @@
 import { isIP } from 'node:net';
-import { WEBHOOK_CHANNEL, type NotificationEvent, type SendResult } from '@factory-ai/core/contract';
+import {
+    JSON_HEADERS,
+    type NotificationEvent,
+    REPLAY_FINISHED_KIND,
+    type SendResult,
+    WEBHOOK_CHANNEL,
+} from '@factory-ai/core/contract';
 import {
     bareHost,
     openPinnedRequest,
@@ -26,13 +32,13 @@ export interface WebhookAnswer {
 }
 
 /** One POST over a connection to `address`; injectable so a test aims it at a local server. */
-export type Post = (
-    url: URL,
-    address: string,
-    headers: Record<string, string>,
-    body: string,
-    signal: AbortSignal
-) => Promise<WebhookAnswer>;
+export type Post = (request: {
+    url: URL;
+    address: string;
+    headers: Record<string, string>;
+    body: string;
+    signal: AbortSignal;
+}) => Promise<WebhookAnswer>;
 
 const MS_PER_SECOND = 1000;
 const HTTP_OK_FIRST = 200;
@@ -46,7 +52,6 @@ const HTTP_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_RATE_LIMITED = 429;
 const LOCALHOST = 'localhost';
-const REPLAY_FINISHED = 'replay.finished';
 
 const refuse = (problem: string): ConfigCheck<never> => ({ ok: false, problems: [problem] });
 
@@ -100,15 +105,18 @@ function verdictOf({ status, headers }: WebhookAnswer): SendResult {
 }
 
 /** The default `post`: pinned to the checked address, resolves on the first response and never reads its body. */
-const pinnedPost: Post = (url, address, headers, body, signal) =>
+const pinnedPost: Post = ({ url, address, headers, body, signal }) =>
     new Promise<WebhookAnswer>((resolve, reject) => {
-        const outgoing = openPinnedRequest('POST', url, address, headers, (response) => {
-            const answer = { status: response.statusCode ?? 0, headers: new Headers() };
-            for (const [name, value] of Object.entries(response.headers)) {
-                if (typeof value === 'string') answer.headers.set(name, value);
-            }
-            response.destroy();
-            resolve(answer);
+        const outgoing = openPinnedRequest('POST', url, address, {
+            headers,
+            onResponse: (response) => {
+                const answer = { status: response.statusCode ?? 0, headers: new Headers() };
+                for (const [name, value] of Object.entries(response.headers)) {
+                    if (typeof value === 'string') answer.headers.set(name, value);
+                }
+                response.destroy();
+                resolve(answer);
+            },
         });
         const onAbort = () => outgoing.destroy(new Error('aborted'));
         if (signal.aborted) onAbort();
@@ -135,7 +143,7 @@ const confirmed =
 
 const bodyOf = (event: NotificationEvent & { replay: NonNullable<NotificationEvent['replay']> }): string =>
     JSON.stringify({
-        event: REPLAY_FINISHED,
+        event: REPLAY_FINISHED_KIND,
         eventId: event.id,
         id: event.jobId,
         sourceId: event.replay.sourceId,
@@ -158,7 +166,7 @@ export function createWebhookConnector({
         validateConfig,
         validateCredential,
         async send(event, _config, credential, signal) {
-            if (event.kind !== REPLAY_FINISHED || !event.replay)
+            if (event.kind !== REPLAY_FINISHED_KIND || !event.replay)
                 return { status: 'permanent', reason: 'payload-refused' };
             const url = new URL(credential);
             let address: string;
@@ -173,18 +181,18 @@ export function createWebhookConnector({
             const body = bodyOf({ ...event, replay: event.replay });
             let answer: WebhookAnswer;
             try {
-                answer = await post(
+                answer = await post({
                     url,
                     address,
-                    {
-                        'content-type': 'application/json',
+                    headers: {
+                        ...JSON_HEADERS,
                         'content-length': String(Buffer.byteLength(body)),
-                        'x-factory-event': REPLAY_FINISHED,
+                        'x-factory-event': REPLAY_FINISHED_KIND,
                         'x-factory-delivery': event.id,
                     },
                     body,
-                    signal
-                );
+                    signal,
+                });
             } catch {
                 return { status: 'retryable', reason: signal.aborted ? 'aborted' : 'transport' };
             }

@@ -4,6 +4,7 @@ import {
     kindsOfChannel,
     NOTIFICATION_KINDS,
     type NotificationKind,
+    REPLAY_FINISHED_KIND,
 } from '@factory-ai/core/contract';
 import { repoReason } from '../repo-label.js';
 import type { ConnectorRegistry, NotificationConnector } from './connector.js';
@@ -88,6 +89,16 @@ function checkCredential(
     return { ok: true, value: verdict.config };
 }
 
+/** The refusal for kinds a scope or a channel does not carry, null when every kind is allowed; the machine check first. */
+function kindRefusal(kinds: readonly NotificationKind[], channel: string, scope: 'org' | 'user'): Refusal | null {
+    if (scope === 'user' && kinds.some(isMachineKind)) {
+        return refuse(`eventKinds: "${REPLAY_FINISHED_KIND}" is organization-only`);
+    }
+    const offered = kindsOfChannel(channel);
+    const foreign = kinds.find((kind) => !offered.includes(kind));
+    return foreign === undefined ? null : refuse(`eventKinds: "${foreign}" is not offered by the ${channel} channel`);
+}
+
 /**
  * A subscription write's body against the registered connectors. Pure: the stored config and credential are what
  * the connector's own `validateConfig` / `validateCredential` returned, so a row always holds a value `deliver`
@@ -121,13 +132,8 @@ export function parseSubscriptionFields(
     if (!connector) return refuse(`no connector of kind "${o.connectorKind}"`, ERROR_CODES.UNKNOWN_CONNECTOR);
 
     const kindList = kinds.value as NotificationKind[];
-    if (scope === 'user' && kindList.some(isMachineKind)) {
-        return refuse('eventKinds: "replay.finished" is organization-only');
-    }
-    const offered = kindsOfChannel(connector.kind);
-    const foreign = kindList.find((kind) => !offered.includes(kind));
-    if (foreign !== undefined)
-        return refuse(`eventKinds: "${foreign}" is not offered by the ${connector.kind} channel`);
+    const mismatch = kindRefusal(kindList, connector.kind, scope);
+    if (mismatch) return mismatch;
 
     const checked = checkWith('config', () => connector.validateConfig(o.connectorConfig));
     if (!checked.ok) return checked;

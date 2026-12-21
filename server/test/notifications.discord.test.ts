@@ -481,7 +481,7 @@ describe('webhook connector', () => {
 
     it('send posts the exact JSON body and headers', async () => {
         const calls: Array<{ url: URL; address: string; headers: Record<string, string>; body: string }> = [];
-        const post: Post = async (url, address, headers, body) => {
+        const post: Post = async ({ url, address, headers, body }) => {
             calls.push({ url, address, headers, body });
             return { status: 204, headers: new Headers() };
         };

@@ -123,7 +123,10 @@ describe('NOTIFICATION_KINDS', () => {
             'task.canceled',
             'replay.finished',
         ]);
-        const sql = readFileSync(new URL('../../server/migrations/195_replay_finished_event.sql', import.meta.url), 'utf8');
+        const sql = readFileSync(
+            new URL('../../server/migrations/195_replay_finished_event.sql', import.meta.url),
+            'utf8'
+        );
         const check = /check \(kind in \(([^)]*)\)/.exec(sql);
         expect(check).not.toBeNull();
         expect([...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...NOTIFICATION_KINDS]);

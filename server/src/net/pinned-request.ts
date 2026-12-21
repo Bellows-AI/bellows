@@ -67,8 +67,7 @@ export const openPinnedRequest = (
     method: 'GET' | 'POST',
     url: URL,
     address: string,
-    headers: Record<string, string>,
-    onResponse: (response: IncomingMessage) => void
+    { headers, onResponse }: { headers: Record<string, string>; onResponse: (response: IncomingMessage) => void }
 ): ClientRequest => {
     const secure = url.protocol === 'https:';
     const host = bareHost(url);
@@ -92,4 +91,4 @@ export const openPinnedGet = (
     address: string,
     headers: Record<string, string>,
     onResponse: (response: IncomingMessage) => void
-): ClientRequest => openPinnedRequest('GET', url, address, headers, onResponse);
+): ClientRequest => openPinnedRequest('GET', url, address, { headers, onResponse });

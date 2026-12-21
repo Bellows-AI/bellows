@@ -1130,7 +1130,7 @@ describe.skipIf(!enabled)('notification outbox — replay.finished', () => {
         );
         const deliveries: string[] = [];
         const answers = [503, 204];
-        const post: Post = async (_url, _address, headers) => {
+        const post: Post = async ({ headers }) => {
             deliveries.push(headers['x-factory-delivery']!);
             return { status: answers.shift() ?? 204, headers: new Headers() };
         };

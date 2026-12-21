@@ -1,5 +1,8 @@
 import { taskTitleFromCommand } from './task-title.js';
 
+/** The machine event a finished replay root writes (docs/replays.md). */
+export const REPLAY_FINISHED_KIND = 'replay.finished';
+
 export const NOTIFICATION_KINDS = [
     'task.ready',
     'task.blocked',
@@ -7,11 +10,11 @@ export const NOTIFICATION_KINDS = [
     'task.admin_action',
     'task.failed',
     'task.canceled',
-    'replay.finished',
+    REPLAY_FINISHED_KIND,
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
-export const MACHINE_NOTIFICATION_KINDS = ['replay.finished'] as const;
+export const MACHINE_NOTIFICATION_KINDS = [REPLAY_FINISHED_KIND] as const;
 export type MachineNotificationKind = (typeof MACHINE_NOTIFICATION_KINDS)[number];
 export type PersonNotificationKind = Exclude<NotificationKind, MachineNotificationKind>;
 export const PERSON_NOTIFICATION_KINDS = NOTIFICATION_KINDS.filter(
