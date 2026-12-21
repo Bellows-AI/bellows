@@ -16,6 +16,7 @@ Values come from the Bellows code. Where a value is set by whoever runs Bellows,
 | Skills per task | 16 | Refused: `skills holds at most 16 names` |
 | Connections per task | 8 | Refused: `connections takes at most 8 ids` |
 | Attachments per task | 10 | Refused: `attachments takes at most 10 ids` |
+| Tasks started by a task | Nesting depth 1 and 10 tasks per starting task. Set by the operator (`ORCHESTRATION_MAX_DEPTH`, `ORCHESTRATION_MAX_CHILDREN`) | Refused with `409` and the code `ORCHESTRATION_DEPTH` or `ORCHESTRATION_CHILDREN` |
 | Answer to an agent question | 2,000 characters | Refused |
 | Questions in one agent ask | 4, each with up to 4 options | The agent's question is refused |
 | Tasks per page (`GET /api/tasks`, `list_tasks`, `task list`) | Default 30, 1 to 50 | Refused: `limit must be an integer 1..50` |

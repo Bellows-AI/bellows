@@ -47,6 +47,8 @@ A gate that still fails when the run ends fails the run. The task page shows the
   If repair rounds run out, the work still ships as a draft pull request, unless your repo sets `policy: gates: required`. Then nothing is published until the gates pass. See [Policy and reviewers](/guides/policy-and-reviewers).
 </Note>
 
+If the agent already opened a draft pull request during the run, the end-of-run publish marks it ready for review once the gates pass. A draft whose gates failed stays a draft, and a pull request that is already ready, merged or closed is left as it is.
+
 A gate that fails because the environment broke is not the agent's fault. Bellows treats a gate as an environment failure when it timed out, was killed (for example out of memory), could not start, hit a stale file handle, when the environment's setup was refused by file permissions (`EPERM` or `EACCES`), or when every failure in a vitest or jest run is a worker or test timeout. Those are not repaired by editing code.
 
 ## Gate options
