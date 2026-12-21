@@ -18,6 +18,7 @@ import {
     SUPERVISOR_CHECKPOINT_MS,
     SUPERVISOR_DRAIN_MS,
     SUPERVISOR_REPLAY_DIFF_MS,
+    SUPERVISOR_RESULT_BUNDLE_MS,
     SUPERVISOR_BINDING_PATH,
     SUPERVISOR_ENV,
     SUPERVISOR_HEARTBEAT_DIVISOR,
@@ -157,6 +158,7 @@ function checkpointLiterals(job: BoardJob): [string, string][] {
             ? ([[SUPERVISOR_ENV.checkpointOpencodeDb, opencodeDbPath(job)]] as [string, string][])
             : []),
         [SUPERVISOR_ENV.checkpointMs, String(SUPERVISOR_CHECKPOINT_MS)],
+        [SUPERVISOR_ENV.resultBundleMs, String(SUPERVISOR_RESULT_BUNDLE_MS)],
     ];
 }
 

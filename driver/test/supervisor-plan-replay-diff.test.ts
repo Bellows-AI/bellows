@@ -11,6 +11,7 @@ import {
     SUPERVISOR_ENV,
     SUPERVISOR_FINALIZE_MS,
     SUPERVISOR_REPLAY_DIFF_MS,
+    SUPERVISOR_RESULT_BUNDLE_MS,
     SUPERVISOR_REPORT_MS,
     SUPERVISOR_WINDDOWN_MS,
 } from '../src/supervisor-contract.js';
@@ -61,7 +62,9 @@ describe('the supervisor’s replay-diff environment', () => {
 
     it('counts the replay-diff bound in the wind-down and in both executors group-end waits', () => {
         expect(SUPERVISOR_REPLAY_DIFF_MS).toBe(30_000);
-        expect(SUPERVISOR_FINALIZE_MS).toBe(SUPERVISOR_CHECKPOINT_MS + SUPERVISOR_REPLAY_DIFF_MS);
+        expect(SUPERVISOR_FINALIZE_MS).toBe(
+            SUPERVISOR_CHECKPOINT_MS + SUPERVISOR_RESULT_BUNDLE_MS + SUPERVISOR_REPLAY_DIFF_MS
+        );
         expect(SUPERVISOR_WINDDOWN_MS).toBe(SUPERVISOR_DRAIN_MS + SUPERVISOR_REPORT_MS + SUPERVISOR_FINALIZE_MS);
         for (const file of ['docker/docker-runner.ts', 'k8s/k8s-group.ts']) {
             const source = readFileSync(join(import.meta.dirname, '..', 'src', file), 'utf8');

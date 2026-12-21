@@ -219,10 +219,13 @@ export const SUPERVISOR_REPORT_MS = 60_000;
  * `DEFAULT_CHECKPOINT_MS` of supervisor.cjs.
  */
 export const SUPERVISOR_CHECKPOINT_MS = 120_000;
+/** The bound of the result-bundle stage, which follows the checkpoint at finalize and never shares its clock. */
+export const SUPERVISOR_RESULT_BUNDLE_MS = 120_000;
 /** The bound of the replay-diff stage, which follows the checkpoint at finalize. */
 export const SUPERVISOR_REPLAY_DIFF_MS = 30_000;
-/** Everything the supervisor's finalize stage may spend after the report: the checkpoint, then the replay diff. */
-export const SUPERVISOR_FINALIZE_MS = SUPERVISOR_CHECKPOINT_MS + SUPERVISOR_REPLAY_DIFF_MS;
+/** Everything the supervisor's finalize stage may spend after the report: the checkpoint, the result bundle, then the replay diff. */
+export const SUPERVISOR_FINALIZE_MS =
+    SUPERVISOR_CHECKPOINT_MS + SUPERVISOR_RESULT_BUNDLE_MS + SUPERVISOR_REPLAY_DIFF_MS;
 /**
  * What the kubelet's (or docker's) backstop deadline allows on top of the run budget: the drain, a
  * minute to report, the checkpoint and the replay diff. The supervisor ends the agent at the budget itself; the
@@ -490,6 +493,7 @@ export const SUPERVISOR_ENV = {
     replayDiffCheckout: 'SUPERVISOR_REPLAY_DIFF_CHECKOUT',
     replayDiffStart: 'SUPERVISOR_REPLAY_DIFF_START',
     replayDiffDir: 'SUPERVISOR_REPLAY_DIFF_DIR',
+    resultBundleMs: 'SUPERVISOR_RESULT_BUNDLE_MS',
     replayDiffMs: 'SUPERVISOR_REPLAY_DIFF_MS',
 } as const;
 

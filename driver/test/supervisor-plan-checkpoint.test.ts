@@ -35,6 +35,7 @@ describe('the supervisor’s checkpoint environment', () => {
         expect(env[SUPERVISOR_ENV.checkpointDir]).toBe('/task/.factory/checkpoint');
         expect(env[SUPERVISOR_ENV.checkpointOpencodeDb]).toBe(`/task/.factory/opencode/${ROOT}/opencode/opencode.db`);
         expect(env[SUPERVISOR_ENV.checkpointMs]).toBe('120000');
+        expect(env[SUPERVISOR_ENV.resultBundleMs]).toBe('120000');
     });
 
     it('hands the checkpoint the claim’s base branch, and none for a task on the remote default', () => {

@@ -45,7 +45,8 @@ interface Verdict {
         truncated: boolean;
     };
     parts?: { path: string; bytes: number }[];
-    result?: { state: string; cause: string | null; path: string | null; bytes: number };
+    result?: { state: string; cause: string | null; path: string | null; bytes: number } | null;
+    resultPending?: boolean;
 }
 
 const runCheckpoint = (env: Record<string, string>): Verdict => {
@@ -69,6 +70,13 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
     const outDir = () => join(fx.dir(), 'checkpoint');
     const checkpoint = (extra: Record<string, string> = {}): Verdict =>
         run({ CHECKOUT: fx.checkout(), BRANCH: fx.branch(), OUT_DIR: outDir(), ...extra });
+
+    /** The checkpoint run, then the second run that bundles the kept tip: its verdict's `result` joins the first's. */
+    const resulted = (extra: Record<string, string> = {}): Verdict => {
+        const first = checkpoint(extra);
+        const second = run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1', ...extra });
+        return { ...first, ...(second.result === undefined ? {} : { result: second.result }) };
+    };
 
     /** A task with every kind of change the checkpoint must carry, and one it must not. */
     function workedTree(): void {
@@ -138,7 +146,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
     it('the result bundle rebuilds the tree on the start commit alone', () => {
         const start = startedTree();
 
-        const verdict = checkpoint({ START: start });
+        const verdict = resulted({ START: start });
 
         const file = join(outDir(), 'result.bundle');
         expect(verdict.result).toEqual({
@@ -163,7 +171,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         const start = startedTree();
         git(fx.checkout(), 'update-ref', 'refs/remotes/origin/other', git(fx.checkout(), 'rev-parse', 'HEAD'));
 
-        checkpoint({ START: start });
+        resulted({ START: start });
 
         const verify = spawnSync('git', ['bundle', 'verify', join(outDir(), 'result.bundle')], {
             cwd: onlyStart(start),
@@ -177,7 +185,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
     it('a result bundle over its cap is not kept', () => {
         const start = startedTree();
 
-        const verdict = checkpoint({ START: start, RESULT_CAP_BYTES: '1' });
+        const verdict = resulted({ START: start, RESULT_CAP_BYTES: '1' });
 
         expect(verdict.result).toEqual({ state: 'truncated', cause: 'result_bundle_cap', path: null, bytes: 0 });
         expect(existsSync(join(outDir(), 'result.bundle'))).toBe(false);
@@ -187,7 +195,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
     it('a start commit the checkout lacks makes no result bundle', () => {
         startedTree();
 
-        const verdict = checkpoint({ START: 'a'.repeat(40) });
+        const verdict = resulted({ START: 'a'.repeat(40) });
 
         expect(verdict).toMatchObject({ ok: true, state: 'complete' });
         expect(verdict.result).toEqual({ state: 'none', cause: 'start_missing', path: null, bytes: 0 });
@@ -202,6 +210,8 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
 
         expect(verdict).toMatchObject({ ok: true, state: 'complete' });
         expect('result' in verdict).toBe(false);
+        expect('resultPending' in verdict).toBe(false);
+        expect(run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1' }).result).toBeNull();
     });
 
     it('without START the recorded start commit is used', () => {
@@ -209,7 +219,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         const marker = join(fx.checkout(), git(fx.checkout(), 'rev-parse', '--git-path', 'factory-start'));
         writeFileSync(marker, `${start}\n`);
 
-        const verdict = checkpoint();
+        const verdict = resulted();
 
         expect(verdict.result).toMatchObject({ state: 'complete' });
         const verify = spawnSync('git', ['bundle', 'verify', join(outDir(), 'result.bundle')], {
@@ -218,13 +228,13 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         });
         expect((verify.stdout.split('The bundle requires')[1] ?? '').match(/^[0-9a-f]{40}/gm)).toEqual([start]);
         writeFileSync(marker, 'not a sha\n');
-        expect('result' in checkpoint()).toBe(false);
+        expect('resultPending' in checkpoint()).toBe(false);
     });
 
     it('a truncated checkpoint keeps a complete result bundle', () => {
         const start = startedTree();
 
-        const verdict = checkpoint({ START: start, CAP_BYTES: '1' });
+        const verdict = resulted({ START: start, CAP_BYTES: '1' });
 
         expect(verdict).toMatchObject({ state: 'truncated', cause: 'checkpoint_cap', parts: [] });
         expect(verdict.result).toMatchObject({ state: 'complete' });
@@ -242,7 +252,7 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
             { mode: 0o755 }
         );
 
-        const verdict = checkpoint({ START: start, PATH: `${shims}:${process.env.PATH}` });
+        const verdict = resulted({ START: start, PATH: `${shims}:${process.env.PATH}` });
 
         expect(verdict).toMatchObject({ ok: true, state: 'complete' });
         expect(verdict.result).toEqual({ state: 'none', cause: 'result_bundle_failed', path: null, bytes: 0 });
@@ -335,6 +345,9 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
 
         expect(hashOf(index)).toBe(before.index);
         expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(before.head);
+        // The one ref it adds is the kept tip the result bundle run reads, and that run removes it.
+        expect(git(fx.checkout(), 'for-each-ref', '--format=%(refname)', 'refs/factory')).toBe('refs/factory/result');
+        run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1' });
         expect(git(fx.checkout(), 'for-each-ref')).toBe(before.refs);
         expect(git(fx.checkout(), 'status', '--porcelain=v2', '--untracked-files=all')).toBe(before.status);
         expect(readFileSync(join(fx.checkout(), 'README.md'), 'utf8')).toBe(before.readme);
@@ -371,11 +384,10 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         const verdict = checkpoint({ CAP_BYTES: '1' });
 
         expect(verdict).toMatchObject({ ok: true, state: 'truncated', cause: 'checkpoint_cap', parts: [] });
-        expect(verdict.result?.state).toBe('complete');
         expect(verdict.header).toMatchObject({ truncated: true, bundleBytes: 0, sqliteBytes: 0, branch: fx.branch() });
         expect(verdict.header?.tip).toMatch(/^[0-9a-f]{40}$/);
         expect(existsSync(join(outDir(), 'bundle'))).toBe(false);
-        expect(readdirSync(outDir()).sort()).toEqual(['header.json', 'result.bundle']);
+        expect(readdirSync(outDir())).toEqual(['header.json']);
     });
 
     it('snapshots the OpenCode database through the sqlite backup API, WAL contents included', () => {
