@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Description, Dialog, DialogBackdrop, DialogPanel, DialogTitle } from '@headlessui/react';
-import { NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core/contract';
+import { kindsOfChannel, type NotificationKind, WEBHOOK_CHANNEL } from '@factory-ai/core/contract';
 import {
     channelLabel,
     EVENT_KIND_LABELS,
@@ -20,6 +20,8 @@ const WEBHOOK_HELP_ADD = 'Stored encrypted and never shown again.';
 
 /** What a new subscription listens to: the task events a person acts on; admin actions are opt-in. */
 const DEFAULT_EVENTS: readonly NotificationKind[] = ['task.ready', 'task.blocked', 'task.question'];
+const defaultEventsOf = (channel: string): readonly NotificationKind[] =>
+    channel === WEBHOOK_CHANNEL ? kindsOfChannel(channel) : DEFAULT_EVENTS;
 
 const linesOf = (text: string): string[] => [
     ...new Set(
@@ -67,9 +69,10 @@ export function NotificationSubscriptionDialog({
 
     useEffect(() => {
         if (!open) return;
-        setKind(editing?.connectorKind ?? connectorKinds[0] ?? '');
+        const opened = editing?.connectorKind ?? connectorKinds[0] ?? '';
+        setKind(opened);
         setWebhook('');
-        setEvents(editing?.eventKinds ?? DEFAULT_EVENTS);
+        setEvents(editing?.eventKinds ?? defaultEventsOf(opened));
         setRepos(editing?.repos.join('\n') ?? '');
         setEnabled(editing?.enabled ?? true);
         setFailure(null);
@@ -96,7 +99,7 @@ export function NotificationSubscriptionDialog({
             connectorKind: kind,
             connectorConfig: editing && !kindChanged ? editing.connectorConfig : {},
             ...(secret === '' ? {} : { credential: secret }),
-            eventKinds: NOTIFICATION_KINDS.filter((event) => events.includes(event)),
+            eventKinds: kindsOfChannel(kind).filter((event) => events.includes(event)),
             repos: linesOf(repos),
             enabled,
         });
@@ -126,7 +129,10 @@ export function NotificationSubscriptionDialog({
                             className="field"
                             value={kind}
                             disabled={busy}
-                            onChange={(e) => setKind(e.target.value)}
+                            onChange={(e) => {
+                                setKind(e.target.value);
+                                setEvents(defaultEventsOf(e.target.value));
+                            }}
                         >
                             {channels.map((channel) => (
                                 <option key={channel} value={channel}>
@@ -155,7 +161,7 @@ export function NotificationSubscriptionDialog({
 
                     <fieldset className="picker-field">
                         <legend>Events</legend>
-                        {NOTIFICATION_KINDS.map((event) => (
+                        {kindsOfChannel(kind).map((event) => (
                             <label key={event} className="settings-toggle">
                                 <input
                                     type="checkbox"

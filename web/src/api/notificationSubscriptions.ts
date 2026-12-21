@@ -1,4 +1,10 @@
-import { isSendResult, NOTIFICATION_KINDS, type NotificationKind, type SendResult } from '@factory-ai/core/contract';
+import {
+    isSendResult,
+    NOTIFICATION_KINDS,
+    type NotificationKind,
+    type SendResult,
+    WEBHOOK_CHANNEL,
+} from '@factory-ai/core/contract';
 import { request, type RequestOptions } from './request.js';
 
 /**
@@ -49,7 +55,7 @@ export const EVENT_KIND_LABELS: Record<NotificationKind, string> = {
     'replay.finished': 'Replay finished',
 };
 
-const CHANNEL_LABELS: Record<string, string> = { discord: 'Discord' };
+const CHANNEL_LABELS: Record<string, string> = { discord: 'Discord', [WEBHOOK_CHANNEL]: 'Webhook' };
 /** A channel kind as a person reads it; a kind the SPA has no name for reads as sent. */
 export const channelLabel = (kind: string): string => CHANNEL_LABELS[kind] ?? kind;
 
