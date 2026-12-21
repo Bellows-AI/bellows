@@ -315,6 +315,16 @@ describe('the task write tools', () => {
         });
     });
 
+    it('create_task queues a repository-free task when repo is omitted', async () => {
+        const board: Board = { calls: [] };
+        const { url } = await boot(board);
+        const made = await call(url, 'writer', 'create_task', { command: 'do it' });
+        expect(made.isError).toBeFalsy();
+        expect(board.calls).toHaveLength(1);
+        const [, , options] = board.calls[0]!.args as [string, string, Record<string, unknown>];
+        expect(options).toMatchObject({ repo: null });
+    });
+
     it('surfaces NO_MODEL with its fix in cloud when the task has no model credential, before any store call', async () => {
         const board: Board = { calls: [] };
         const { url } = await boot(board, memoryEnvVarStore());

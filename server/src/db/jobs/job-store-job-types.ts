@@ -466,6 +466,8 @@ export interface Job {
     actingFor: UserRef | null;
     /** The thread root's agent (`agent_id` rides every row of an agent thread). `get()`/`thread()` only, else null. */
     agent: JobAgent | null;
+    /** The root of the task that started this thread through its task principal (188); `get()`/`thread()` only, else null. */
+    orchestratorRootJobId: string | null;
 }
 
 /** The agent a task belongs to and how its thread started; the detail reads attach it from the thread root. */

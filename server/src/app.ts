@@ -24,6 +24,7 @@ import type { GitHubIdentityClient } from './auth/github.js';
 import type { OAuthStore } from './auth/oauth-store.js';
 import type { MembershipReader } from './auth/membership.js';
 import type { AuthStore } from './auth/store.js';
+import type { TaskCallerOf } from './auth/task-caller.js';
 import type { AppConfig } from './config.js';
 import type { InstallationRepo } from './github/app-client.js';
 import type { GitIdentity } from './github/git-identity.js';
@@ -80,6 +81,8 @@ export interface AppDeps {
     orgOfLease?: ((jobId: string, leaseToken: string) => Promise<string | null>) | undefined;
     /** The OTLP routes' runner-credential verifier (job id + ingest token), threaded through to the auth hook. */
     orgOfIngest?: ((jobId: string, ingestToken: string) => Promise<string | null>) | undefined;
+    /** Resolves a repository-free task's gwt_ on the MCP endpoint (auth/task-caller.ts). */
+    taskCallerOf?: TaskCallerOf | undefined;
     /**
      * The worker routes' org resolvers, threaded through to the auth hook beside `orgOfLease`:
      * where a pool driver credential authenticates a call, the org comes from the row its URL
@@ -169,6 +172,7 @@ export async function buildApp({
     githubRoster,
     orgOfLease,
     orgOfIngest,
+    taskCallerOf,
     orgOfJob,
     orgOfReclaim,
     driverCredentials,
@@ -201,6 +205,7 @@ export async function buildApp({
         auth,
         orgOfLease,
         orgOfIngest,
+        taskCallerOf,
         orgOfJob,
         orgOfReclaim,
         driverCredentials,

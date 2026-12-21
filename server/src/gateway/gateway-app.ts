@@ -4,12 +4,14 @@ import type { AttemptOfGatewayToken, GatewayAttempt } from '../db/attempt-of-gat
 import { errorHandler } from '../error-handler.js';
 import { registerRouteSpanHook } from '../otel-scrub.js';
 import { bad, leasePending } from '../routes/helpers.js';
-import { gatewayTokenOf, upstreamRequestHeaders } from './gateway-credentials.js';
+import { forwardedRequestHeaders } from './forward-rules.js';
+import { gatewayTokenOf } from './gateway-credentials.js';
 import { relay, type RelayOptions } from './gateway-proxy.js';
 import {
     type GatewayRefusal,
     type GatewayRequest,
     type GatewayRoute,
+    type GatewayRouteId,
     type GatewayRouteDeps,
     type GatewayUpstream,
     isRefusal,
@@ -66,7 +68,8 @@ async function authenticate(
 }
 
 /** The request as a route sees it: the path after the prefix, the raw query, and credential-free headers. */
-function gatewayRequestOf(request: FastifyRequest, prefixLength: number): GatewayRequest {
+function gatewayRequestOf(request: FastifyRequest, routeId: GatewayRouteId, gatewayToken: string): GatewayRequest {
+    const prefixLength = routeId.length + 1;
     const raw = request.raw.url ?? '';
     const queryAt = raw.indexOf('?');
     const pathname = queryAt < 0 ? raw : raw.slice(0, queryAt);
@@ -74,7 +77,8 @@ function gatewayRequestOf(request: FastifyRequest, prefixLength: number): Gatewa
         method: request.method,
         path: pathname.slice(prefixLength),
         query: queryAt < 0 ? '' : raw.slice(queryAt + 1),
-        headers: upstreamRequestHeaders(request.headers),
+        headers: forwardedRequestHeaders(request.headers, routeId),
+        gatewayToken,
     };
 }
 
@@ -123,9 +127,10 @@ export async function buildGatewayApp({
         if (attempt === null) return reply;
         const route = byId.get(request.params.route);
         if (!route) return bad(reply, ERROR_CODES.NOT_FOUND, 'No such gateway route.', HTTP_NOT_FOUND);
+        const token = gatewayTokenOf(request.headers);
         let resolved: GatewayUpstream | GatewayRefusal;
         try {
-            resolved = await route.resolve(gatewayRequestOf(request, route.id.length + 1), attempt, routeDeps);
+            resolved = await route.resolve(gatewayRequestOf(request, route.id, token as string), attempt, routeDeps);
         } catch (error) {
             request.log.error({ err: error }, 'a gateway route failed to resolve');
             return unavailable(reply);
@@ -135,7 +140,7 @@ export async function buildGatewayApp({
                 .code(resolved.status)
                 .send({ error: resolved.message, code: resolved.code, ...resolved.details });
         }
-        return relay(request, reply, resolved, relayOptions);
+        return relay(request, reply, resolved, { ...relayOptions, routeId: route.id });
     };
     app.all('/:route', handle);
     app.all('/:route/*', handle);

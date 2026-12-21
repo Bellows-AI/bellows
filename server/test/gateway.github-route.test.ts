@@ -195,7 +195,13 @@ describe('gateway github route', () => {
 
     it('defaults the API base to api.github.com', async () => {
         const answer = await githubRoute.resolve(
-            { method: 'GET', path: '/api/v3/repos/acme/widgets/pulls', query: 'state=open', headers: {} },
+            {
+                method: 'GET',
+                path: '/api/v3/repos/acme/widgets/pulls',
+                query: 'state=open',
+                headers: {},
+                gatewayToken: GATEWAY_TEST_TOKEN,
+            },
             ATTEMPT,
             {
                 sql: {},

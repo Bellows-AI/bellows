@@ -15,7 +15,7 @@ import { createProviderConnectionStore } from '../src/db/provider-connection-sto
 import { createUserExecutorStore } from '../src/db/user-executor-store.js';
 import { isRefusal } from '../src/gateway/gateway-route.js';
 import { anthropicRoute } from '../src/gateway/routes/anthropic.js';
-import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS } from '../test/helpers-gateway.js';
+import { GATEWAY_TEST_CONFIG, GATEWAY_TEST_INTEGRATIONS, GATEWAY_TEST_TOKEN } from '../test/helpers-gateway.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
 import { mustCreate } from './fixtures-jobs.js';
@@ -88,7 +88,7 @@ const CLOUD_CONFIG = {
     deploymentMode: 'cloud' as const,
     platformCredentials: { ANTHROPIC_API_KEY: 'sk-platform' },
 };
-const REQUEST = { method: 'POST', path: '/v1/messages', query: '', headers: {} };
+const REQUEST = { method: 'POST', path: '/v1/messages', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN };
 
 const resolveFor = (attempt: GatewayAttempt) =>
     anthropicRoute.resolve(REQUEST, attempt, {

@@ -11,6 +11,7 @@ import {
     firstRepo,
     freshWorkflowDraft,
     initialComposerState,
+    NO_REPO_CHOICE,
     executorUnavailableNotice,
     paramsComplete,
     resolveWorkflowChoice,
@@ -131,7 +132,7 @@ function useListClamps(
     // A repository clears only when nothing is tracked: the list is paged, so a choice missing from
     // the first page is not a deselection, and the board refuses an untracked one with 400 UNKNOWN_REPO.
     useEffect(() => {
-        if (repos !== null && repos.length === 0 && repo !== '') update({ repo: '' });
+        if (repos !== null && repos.length === 0 && repo !== '' && repo !== NO_REPO_CHOICE) update({ repo: '' });
     }, [repos, repo, update]);
 
     // A repository change re-fetches the workflow list, and the hook answers null for the whole
@@ -170,7 +171,7 @@ function useListClamps(
 function useRepoReport(repo: string, onRepoChange: ((repo: string | null) => void) | undefined) {
     const [reported, setReported] = useState<string | null>(null);
     useEffect(() => {
-        const value = repo === '' ? null : repo;
+        const value = repo === '' || repo === NO_REPO_CHOICE ? null : repo;
         if (value !== reported) {
             setReported(value);
             onRepoChange?.(value);
@@ -220,7 +221,7 @@ function useClampNotices() {
  */
 function useDraftSkills(state: ComposerDraftInput) {
     const repoSkills = useRepoSkills(
-        state.repo,
+        state.repo === NO_REPO_CHOICE ? '' : state.repo,
         state.baseBranch,
         { name: state.executor, scope: state.executorScope },
         hasSlashToken(state.draft)
@@ -242,14 +243,15 @@ export function queuedTask(
         declaredParams.length > 0
             ? Object.fromEntries(declaredParams.map((param) => [param.name, (paramValues[param.name] ?? '').trim()]))
             : null;
+    const repoless = state.repo === NO_REPO_CHOICE;
     return {
         command: state.draft,
-        repo: state.repo === '' ? null : state.repo,
+        repo: state.repo === '' || repoless ? null : state.repo,
         // No executor chosen runs the member's agent default, which the board stamps itself.
         ...(state.executor === '' ? {} : { executor: state.executor, executorScope: state.executorScope }),
-        workflow: state.workflow === '' ? null : state.workflow,
-        workflowParams: chosenParams,
-        baseBranch: state.baseBranch === '' ? null : state.baseBranch,
+        workflow: state.workflow === '' || repoless ? null : state.workflow,
+        workflowParams: repoless ? null : chosenParams,
+        baseBranch: state.baseBranch === '' || repoless ? null : state.baseBranch,
         // Default sends nothing: the executor's own model runs.
         ...(state.model.trim() === '' ? {} : { model: state.model.trim() }),
         ...(builtinSkills.length > 0 ? { skills: [...builtinSkills] } : {}),

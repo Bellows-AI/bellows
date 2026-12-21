@@ -15,11 +15,16 @@ The export button does nothing when the list is empty: a click is silent and no 
 
 - Code: `src/export.ts`
 - Tests: `test/export.test.ts`
-- Docs: none
-- User docs (`site/`): none
-- Migrations: none
+- Docs: none — no doc covers export
+- User docs (`site/`): none — no user-visible change
+- Owning doc row: none — no doc row covers export
+- Doc cap: none — no doc changes
+- Lanes: none — one package, no runtime change
+- Browser e2e specs: none — no browser surface
+- Migrations: none — no schema change
 - Other executor / counterpart: none — single-package change
 - Base branch: `main`
+- Prerequisite slices: none — single change
 
 ## Context
 

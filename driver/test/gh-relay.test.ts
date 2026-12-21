@@ -137,14 +137,16 @@ const runRelay = (options: { gh: string; args?: string[]; env: Record<string, st
  * The stand-in that makes each request of `requests` (`[method, path, body?, host?]`) like gh does: plain http over
  * the socket its config names, to `api.github.com` unless a host is given.
  */
-const requesting = (requests: [string, string, string?, string?][]): string => `
+const requesting = (
+    requests: [string, string, (string | undefined)?, (string | undefined)?, Record<string, string>?][]
+): string => `
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const config = fs.readFileSync(path.join(process.env.GH_CONFIG_DIR, 'config.yml'), 'utf8');
 const socketPath = /^http_unix_socket: (.+)$/m.exec(config)[1];
-const one = ([method, path, body, host]) => new Promise((resolve) => {
-    const headers = { host: host ?? 'api.github.com', authorization: 'token ' + process.env.GH_TOKEN };
+const one = ([method, path, body, host, extra]) => new Promise((resolve) => {
+    const headers = { host: host ?? 'api.github.com', authorization: 'token ' + process.env.GH_TOKEN, ...extra };
     const req = http.request({ socketPath, method, path, headers }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
@@ -206,6 +208,35 @@ describe('the gh relay', () => {
         const [status, ...rest] = run.stdout.trim().split(' ');
         expect(status).toBe(String(HTTP_UNAVAILABLE));
         expect((JSON.parse(rest.join(' ')) as { message: string }).message).toContain('gateway');
+        expect(stub.requests).toHaveLength(0);
+    });
+
+    it('never forwards a cookie or an x-api-key to the gateway', async () => {
+        const stub = await startStub();
+        const socket = await startSocket(() => pairOf(stub, TOKEN_A));
+        const gh = standIn(
+            scratch(),
+            requesting([
+                ['GET', '/repos/acme/widgets/pulls', undefined, undefined, { cookie: 'a=b', 'x-api-key': 'k' }],
+            ])
+        );
+        await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
+        expect(stub.requests).toHaveLength(1);
+        expect(stub.requests[0]?.headers.cookie).toBeUndefined();
+        expect(stub.requests[0]?.headers['x-api-key']).toBeUndefined();
+    });
+
+    it('refuses a path that climbs, encoded or not', async () => {
+        const stub = await startStub();
+        const socket = await startSocket(() => pairOf(stub, TOKEN_A));
+        const paths = ['/repos/a/%2e%2e/b', '/repos/a/../b', '/repos/a/%252e%252e/b'];
+        const gh = standIn(scratch(), requesting(paths.map((path) => ['GET', path])));
+        const run = await runRelay({ gh, env: { FACTORY_CONTROL_SOCKET: socket } });
+        const statuses = run.stdout
+            .trim()
+            .split('\n')
+            .map((line) => line.split(' ')[0]);
+        expect(statuses).toEqual(paths.map(() => String(HTTP_NOT_FOUND)));
         expect(stub.requests).toHaveLength(0);
     });
 

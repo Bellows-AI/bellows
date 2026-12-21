@@ -53,6 +53,12 @@ export interface ClaimCandidateRow {
 }
 
 /** The claim fields read from the thread root's row: each is present only where the root holds a value. */
+/** What `resolveClaimWorkflow` reads of the claimed row. */
+export type ClaimWorkflowRow = Pick<
+    ClaimCandidateRow,
+    'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo' | 'replay_start_revision'
+>;
+
 export const rootRowClaimFields = (row: ClaimCandidateRow): Pick<Claim, 'finishRounds' | 'replayStartRevision'> => ({
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -324,5 +324,26 @@ lane_allowance_sql org-x`
         } finally {
             server.close();
         }
+    });
+});
+
+describe('lane_kill_pod_hard', () => {
+    it('lane_kill_pod_hard deletes with no grace, forced, bounded', async () => {
+        const dir = scratch();
+        const bin = join(dir, 'bin');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'kubectl'), `#!/bin/sh\nprintf '%s\\n' "$*" >"${dir}/argv"\n`, { mode: 0o755 });
+        const r = await lib(dir, `PATH="${bin}:$PATH" NAMESPACE=lane-ns lane_kill_pod_hard some-pod -l x=y`);
+        expect(r.status).toBe(0);
+        const argv = readFileSync(join(dir, 'argv'), 'utf8');
+        for (const part of [
+            'delete pod',
+            'some-pod',
+            '-n lane-ns',
+            '--grace-period=0',
+            '--force',
+            '--request-timeout=20s',
+        ])
+            expect(argv).toContain(part);
     });
 });

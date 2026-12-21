@@ -57,7 +57,10 @@ export const createTask = defineTool({
             .string()
             .min(1)
             .max(MAX_NAME_CHARS)
-            .describe('owner/name of the repository (list_repos); the board requires it.'),
+            .optional()
+            .describe(
+                'owner/name of the repository (list_repos). Omit it for a repository-free task: an empty workspace with no gates, no pull request, and no baseBranch or workflow.'
+            ),
         baseBranch: z.string().max(MAX_NAME_CHARS).optional().describe("Default: the repository's default branch."),
         executor: z
             .string()

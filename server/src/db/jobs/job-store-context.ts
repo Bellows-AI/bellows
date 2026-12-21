@@ -3,6 +3,7 @@
  * the context. It value-imports no slice: a suite builds one context and spreads only the `<slice>Methods` it calls.
  */
 
+import type { OrchestrationLimits } from './job-store-orchestration.js';
 import { SELF_HOSTED, subscriptionTokenAllowed } from '@factory-ai/core/contract';
 import type { Fragment, Sql, TransactionSql } from 'postgres';
 import type { DeploymentMode, ExecutorScope } from '@factory-ai/core/contract';
@@ -126,6 +127,8 @@ export interface CreateJobStoreDeps {
     planDefaults?: PlanLimits;
     /** The most replays this organization may have queued or running at once; absent is `DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG`. */
     replayMaxActivePerOrg?: number;
+    /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS (applied in job-store-thread-actions.ts). */
+    orchestration?: OrchestrationLimits;
     /** What the claim reports about itself; absent in the tests that predate it. */
     metrics?: ClaimObserver;
     /** This organization's key, sent on every claim (`Claim.orgKey`); absent, claims carry none. */
@@ -203,6 +206,8 @@ export interface JobStorePrs {
 /** `admission`, `planDefaults` and `replayMaxActivePerOrg` are the deps', each defaulted (to none, or to the default cap). */
 export interface JobStoreContext
     extends Required<Pick<CreateJobStoreDeps, 'admission' | 'planDefaults' | 'replayMaxActivePerOrg'>> {
+    /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS, applied where the create reads them. */
+    orchestration?: OrchestrationLimits | undefined;
     sql: Sql;
     orgId: string;
     /** The deployment's batch flag (`CreateJobStoreDeps.batches`). */
@@ -250,6 +255,7 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         admission = {},
         planDefaults = {},
         replayMaxActivePerOrg = DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG,
+        orchestration,
         batches = true,
         deploymentMode = SELF_HOSTED,
         cloudSubscriptionOrgIds = new Set<string>(),
@@ -281,6 +287,7 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         admission,
         planDefaults,
         replayMaxActivePerOrg,
+        orchestration,
         batches,
         deploymentMode,
         cloudSubscriptionOrgIds,

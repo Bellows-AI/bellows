@@ -14,6 +14,7 @@ import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
+import type { OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
 
 export interface Repo {
     readonly owner: string;
@@ -176,6 +177,8 @@ export interface AppConfig {
      * (ADMISSION_MAX_RUNNING_PER_REPO). An unset one is unlimited. See `db/jobs/job-store-admission.ts`.
      */
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
+    /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); see db/jobs/job-store-orchestration.ts. */
+    readonly orchestration: OrchestrationLimits;
     /**
      * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
      * See `db/jobs/job-store-replay-cap.ts`.
@@ -345,6 +348,22 @@ export function int(raw: string | undefined, fallback: number, label: string): n
 /** A positive integer, or undefined when unset. */
 function optionalInt(raw: string | undefined, label: string): number | undefined {
     return raw === undefined || raw === '' ? undefined : int(raw, 0, label);
+}
+
+// config.ts never value-imports db/ (server/test/import-boundaries.test.ts); config.orchestration.test.ts pins these to
+// ORCHESTRATION_DEFAULTS.
+const DEFAULT_ORCHESTRATION_MAX_DEPTH = 1;
+const DEFAULT_ORCHESTRATION_MAX_CHILDREN = 10;
+
+function loadOrchestration(env: NodeJS.ProcessEnv): OrchestrationLimits {
+    return {
+        maxDepth: int(env.ORCHESTRATION_MAX_DEPTH, DEFAULT_ORCHESTRATION_MAX_DEPTH, 'ORCHESTRATION_MAX_DEPTH'),
+        maxChildren: int(
+            env.ORCHESTRATION_MAX_CHILDREN,
+            DEFAULT_ORCHESTRATION_MAX_CHILDREN,
+            'ORCHESTRATION_MAX_CHILDREN'
+        ),
+    };
 }
 
 function loadAdmission(env: NodeJS.ProcessEnv): AppConfig['admission'] {
@@ -770,6 +789,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         artifacts: loadArtifactsConfig(env),
         admission: loadAdmission(env),
         replayMaxActivePerOrg: loadReplayMaxActivePerOrg(env),
+        orchestration: loadOrchestration(env),
         planDefaults: loadPlanDefaults(env, deploymentMode),
         integrations: {
             callbackOrigin: publicOriginOrNull(env, host, port)?.origin ?? null,

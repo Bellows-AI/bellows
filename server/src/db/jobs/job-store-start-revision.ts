@@ -1,5 +1,5 @@
 /**
- * The start commit on the thread root (`188_job_start_revision.sql`): the driver reports it under the
+ * The start commit on the thread root (`190_job_start_revision.sql`): the driver reports it under the
  * attempt's lease right after the startup sync, and the first report of a root is the only one kept.
  */
 

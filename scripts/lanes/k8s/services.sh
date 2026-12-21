@@ -315,7 +315,7 @@ else
     else
         bad 'the review row is created running in the caller pod' "rows: '$rows'"
     fi
-    kubectl delete pod "$review_pod" -n "$NAMESPACE" --grace-period=5 --wait=false >/dev/null 2>&1
+    lane_kill_pod_hard "$review_pod"
     review_mid="$(await_brief "$review_task" "*|1|1|$review_lost*" 60)"
     case "$review_mid" in
     *"|1|1|$review_lost"*) ok 'the pod lost mid-review is an interruption of the caller' ;;

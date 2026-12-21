@@ -1,8 +1,12 @@
 import { type ParseArgsConfig, parseArgs } from 'node:util';
-import type { ArtifactFilters, ArtifactPage, BoardClient } from './board.js';
+import type { ArtifactFilters, ArtifactPage, ArtifactSegment, BoardClient } from './board.js';
 import { parseOrUsage, UsageError } from './input.js';
 import { OUTCOME } from './outcome.js';
+import { PagedWalkError, walkPages } from './paged-walk.js';
 import { renderActivity, renderArtifactSegments, renderArtifactStreams } from './render.js';
+
+const REPEATED_CURSOR = 'the board repeated an artifact page cursor';
+const MALFORMED_ARTIFACT_PAGE = 'the board answered a malformed artifact page';
 
 const JSON_OPTION = { json: { type: 'boolean', default: false } } as const;
 const SELECTION_OPTIONS = {
@@ -66,10 +70,28 @@ export async function readCommand(args: readonly string[], client: BoardClient, 
     const { id, values } = parseJobArgs(args, 'read', usage, { ...JSON_OPTION, ...READ_OPTIONS });
     const filters = filtersOf(values);
     let page: ArtifactPage = await client.readArtifacts(id, filters);
-    const segments = [...page.segments];
-    while (values.all === true && page.nextCursor !== null) {
-        page = await client.readArtifacts(id, { ...filters, cursor: page.nextCursor });
-        segments.push(...page.segments);
+    let segments: readonly ArtifactSegment[] = page.segments;
+    if (values.all === true) {
+        const first = page;
+        // Every page is validated: a missing list, a repeated cursor or an endless cursor stream is an error,
+        // never a shorter transcript printed as the whole one.
+        const walked = await walkPages<ArtifactSegment, string>(
+            async (at) => (at === null ? first : await client.readArtifacts(id, { ...filters, cursor: at })),
+            (raw) => {
+                const read = raw as Partial<ArtifactPage> | null;
+                if (read === null || typeof read !== 'object') throw new Error(MALFORMED_ARTIFACT_PAGE);
+                if (read.nextCursor !== null && typeof read.nextCursor !== 'string') {
+                    throw new Error(MALFORMED_ARTIFACT_PAGE);
+                }
+                page = read as ArtifactPage;
+                return { items: read.segments as ArtifactSegment[], next: read.nextCursor };
+            },
+            (at) => at
+        ).catch((error: unknown) => {
+            if (error instanceof PagedWalkError && error.fault === 'repeated') throw new Error(REPEATED_CURSOR);
+            throw error;
+        });
+        segments = walked.items;
     }
     const text = renderArtifactSegments(page.streams, segments);
     const next = page.nextCursor === null ? '' : `# more: --cursor ${page.nextCursor}\n`;

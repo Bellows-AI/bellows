@@ -18,7 +18,7 @@ import { PROBE_HELPER_ID } from './workflows/workflow-blocks/merge-conflict-auto
 import { nodeOf, type WorkflowDefinition } from './workflows/workflow-schema.js';
 
 /** Versioned so tests and later migrations can name the exact behavior they expect. */
-export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v7';
+export const MASTER_PROMPT_VERSION = 'factory-master-prompt/v8';
 
 /**
  * The character cap on each rendered text, the master prompt and the turn context alike. Generous
@@ -95,6 +95,12 @@ const REPLAY_RULES = `${RULES_HEAD}
 ${EXEC_RULE}
 ${RULES_TAIL}`;
 
+/** A repository-free turn: nothing is checked out, gated or published, so push/PR/exec permissions do not apply. */
+const REPOLESS_RULES = `${RULES_HEAD}
+- This task has no repository: you work in an empty scratch directory, no gates are declared, and Factory publishes nothing — no branch, commit or pull request leaves this run.
+- Do not clone, push to or open a pull request on any repository from this run.
+${RULES_TAIL}`;
+
 /** A `/name` skill token: at the start or after whitespace, so a path (`a/b`, a URL) never matches. */
 const SLASH_SKILL_TOKEN = /(?:^|\s)\/[a-z0-9][a-z0-9_-]*/;
 const SLASH_SKILL_LINE = 'A `/name` in the task names a skill: load it with your skill tool and follow it.';
@@ -121,6 +127,11 @@ export interface MasterPromptClaimInput {
     command: string;
     /** A replay claim: the board disables publishing and no person answers a question. */
     isReplay?: boolean;
+    /**
+     * The thread has no repository (the root row's repo is null): no checkout, gates or publication.
+     * Absent is a repository-backed claim.
+     */
+    repoless?: boolean;
 }
 
 /** The prompt input of one claimed row: the row's snake_case columns, the thread's snapshot and this claim's helper plans. */
@@ -132,6 +143,7 @@ export function claimPromptInput(
         skills: string[];
         command: string;
         replay_start_revision?: string | null;
+        repo: string | null;
     },
     snapshot: WorkflowDefinition | null,
     helperPlans: ClaimHelperPlan[] | undefined
@@ -145,6 +157,7 @@ export function claimPromptInput(
         skills: row.skills,
         command: row.command,
         ...(row.replay_start_revision ? { isReplay: true } : {}),
+        repoless: row.repo === null,
     };
 }
 
@@ -156,6 +169,7 @@ interface RenderContext {
     workflowNode: string | null;
     capabilities: readonly CapabilityLabel[];
     isReplay: boolean;
+    repoless: boolean;
 }
 
 function workflowNameLine(name: string): string {
@@ -226,6 +240,7 @@ function snapshotCapabilities(snapshot: WorkflowDefinition): CapabilityLabel[] {
  */
 function claimCapabilities(input: MasterPromptClaimInput, node: { gates?: boolean } | undefined): CapabilityLabel[] {
     const { workflowNode, snapshot, helperPlans } = input;
+    if (input.repoless === true && workflowNode === null) return [];
     const capabilities = new Set<CapabilityLabel>();
     if (workflowNode === null || node?.gates !== false) capabilities.add('declared gates');
     if (input.isReplay === true) return capabilities.has('declared gates') ? ['declared gates'] : [];
@@ -260,6 +275,7 @@ function renderContext(input: MasterPromptClaimInput): RenderContext | null {
         workflowNode,
         capabilities: claimCapabilities(input, node),
         isReplay: input.isReplay === true,
+        repoless: input.repoless === true,
     };
 }
 
@@ -268,7 +284,7 @@ export function resolveMasterPrompt(input: MasterPromptClaimInput): string | nul
     const ctx = renderContext(input);
     if (ctx === null) return null;
     return bounded(
-        `Factory execution contract (${MASTER_PROMPT_VERSION})\n\n${renderContextBlock(ctx)}\n\n${ctx.isReplay ? REPLAY_RULES : ctx.mode === OBJECTIVE_MODE ? OBJECTIVE_RULES : WORKFLOW_RULES}`
+        `Factory execution contract (${MASTER_PROMPT_VERSION})\n\n${renderContextBlock(ctx)}\n\n${ctx.isReplay ? REPLAY_RULES : ctx.repoless ? REPOLESS_RULES : ctx.mode === OBJECTIVE_MODE ? OBJECTIVE_RULES : WORKFLOW_RULES}`
     );
 }
 

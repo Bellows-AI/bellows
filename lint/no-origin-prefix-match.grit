@@ -1,0 +1,30 @@
+language js
+
+// A URL, origin or base is compared by parsed origin (`sameOrigin` in server/src/gateway/forward-rules.ts),
+// never by prefix or substring: `http://gateway:8081.evil.test` starts with `http://gateway:8081`, and
+// `includes(':8081')` matches `:80811`. Two shapes are refused in the gateway and its core types:
+//   1. `<recv>.startsWith(…)` / `<recv>.includes(…)` where the receiver's name holds `url`, `origin`, `base`
+//      or `host` (any case);
+//   2. the same call with a string literal argument that starts `http` or holds a `:<port>`.
+// A literal argument starting with `/` is a path check and is never matched. The relays under
+// docker/executor-common/ are not linted by Biome: driver/test/relay-origin-scan.test.ts is the same rule
+// for them; keep the two in step. Paths are an `or` of whole regexes, never `(a|b)` (see no-raw-fetch.grit).
+or { `$recv.startsWith($arg)`, `$recv.includes($arg)` } as $call where {
+    $arg <: not r"[\"'`]/.*",
+    or {
+        $recv <: r".*[Uu][Rr][Ll].*",
+        $recv <: r".*[Oo][Rr][Ii][Gg][Ii][Nn].*",
+        $recv <: r".*[Bb][Aa][Ss][Ee].*",
+        $recv <: r".*[Hh][Oo][Ss][Tt].*",
+        $arg <: r"[\"'`]https?:.*",
+        $arg <: r"[\"'`].*:[0-9]+.*"
+    },
+    or {
+        $filename <: r".*/server/src/gateway/.*",
+        $filename <: r".*/core/src/gateway-.*"
+    },
+    register_diagnostic(
+        span = $call,
+        message = "Compare URLs by parsed origin (sameOrigin), never by prefix or substring."
+    )
+}

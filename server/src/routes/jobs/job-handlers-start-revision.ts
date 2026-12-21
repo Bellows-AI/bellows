@@ -34,7 +34,7 @@ export async function handleStartRevision(orgs: OrgRegistry, request: FastifyReq
     return reply.code(HTTP_OK).send({ id, recorded: written.value.result === 'ok' });
 }
 
-/** The worker route (`188_job_start_revision.sql`), under the attempt's lease. */
+/** The worker route (`190_job_start_revision.sql`), under the attempt's lease. */
 export function startRevisionRoute(app: FastifyInstance, orgs: OrgRegistry): void {
     app.post('/api/jobs/:id/start-revision', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
         handleStartRevision(orgs, request, reply)

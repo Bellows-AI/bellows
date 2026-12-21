@@ -142,6 +142,7 @@ export const GATEWAY_TEST_CONFIG: GatewayConfig = {
     platformCredentials: {},
     github: null,
     gitBaseUrl: 'https://github.com',
+    boardUrl: null,
     integrations: { jira: null, linear: null },
 };
 

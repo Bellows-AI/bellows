@@ -302,6 +302,7 @@ export function toJob(orgId: string, row: JobRow): Job {
         executionUser: null,
         actingFor: null,
         agent: null,
+        orchestratorRootJobId: null,
     };
 }
 

@@ -37,6 +37,7 @@ import type { CreateJobStoreDeps, JobStoreContext, JobStorePrs } from './job-sto
 import type { JobStore } from './job-store-types.js';
 import type { ReviewerSpec } from './job-store-reviews.js';
 import { type ClaimCandidateRow, rootRowClaimFields, withClaimAttachments } from './job-store-claim-row.js';
+import type { ClaimWorkflowRow } from './job-store-claim-row.js';
 import { lockCandidate } from './job-store-claim-lock.js';
 import { claimCommandAndReports } from '../follow-up-recap.js';
 import { claimPromptInput, resolveMasterPrompt, resolveTurnContext } from '../master-prompt.js';
@@ -870,7 +871,7 @@ export async function resolveClaimHelperPlans(
 async function resolveClaimWorkflow(
     tx: TransactionSql,
     ctx: { orgId: string; rootJobId: string; prs: JobStorePrs | undefined },
-    row: ClaimCandidateRow,
+    row: ClaimWorkflowRow,
     gates: ClaimGatesRead
 ): Promise<
     ResolvedClaimPublish & {
