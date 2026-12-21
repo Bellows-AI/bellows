@@ -14,6 +14,7 @@ describe('ERROR_CODES', () => {
     it('carries the replay source refusals the replay route and CLI branch on', () => {
         expect(ERROR_CODES.REPLAY_SOURCE_INVALID).toBe('REPLAY_SOURCE_INVALID');
         expect(ERROR_CODES.REPLAY_SOURCE_UNAVAILABLE).toBe('REPLAY_SOURCE_UNAVAILABLE');
+        expect(ERROR_CODES.RESULT_BUNDLE_UNAVAILABLE).toBe('RESULT_BUNDLE_UNAVAILABLE');
     });
 
     it('carries the batch launch check’s unknown-executor refusal', () => {

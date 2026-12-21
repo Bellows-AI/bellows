@@ -41,6 +41,7 @@ import { resolveJobRoute } from '../route-guards.js';
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const DIFF_STREAM = 'replay-diff';
+const BUNDLE_STREAM = 'result-bundle';
 const DIFF_MAX_PAGES = 8;
 const DIFF_SUMMARY = /^\s*(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?\s*$/m;
 
@@ -57,6 +58,14 @@ export function diffStatOf(text: string): ReplayDiffStat | null {
     return { files: Number(match[1]), insertions: Number(match[2] ?? 0), deletions: Number(match[3] ?? 0) };
 }
 
+export interface ResultBundleRef {
+    jobId: string;
+    claimSeq: number;
+    state: 'complete' | 'partial' | 'truncated' | 'open';
+    cause: string | null;
+    bytes: number;
+}
+
 export interface ReplaySide {
     jobId: string;
     status: string;
@@ -66,6 +75,7 @@ export interface ReplaySide {
     tokenState: 'measured' | 'unmeasured' | 'unavailable';
     gates: { name: string; status: string }[];
     prUrl: string | null;
+    resultBundle: ResultBundleRef | null;
 }
 
 type Telemetry = Awaited<ReturnType<typeof telemetryFor>>;
@@ -83,7 +93,7 @@ async function usageOf(telemetry: Telemetry, job: Job): Promise<Pick<ReplaySide,
     }
 }
 
-async function sideOf(job: Job, telemetry: Telemetry): Promise<ReplaySide> {
+async function sideOf(job: Job, telemetry: Telemetry, resultBundle: ResultBundleRef | null): Promise<ReplaySide> {
     return {
         jobId: job.id,
         status: job.status,
@@ -92,6 +102,39 @@ async function sideOf(job: Job, telemetry: Telemetry): Promise<ReplaySide> {
         ...(await usageOf(telemetry, job)),
         gates: (job.gates ?? []).map(({ name, status }) => ({ name, status })),
         prUrl: job.publication?.prUrl ?? null,
+        resultBundle,
+    };
+}
+
+/** The newest `result-bundle` stream of the run's thread, with its summary; null when the thread holds none. Throws on a failed read. */
+async function newestBundleStream(store: Pick<JobStore, 'thread'>, artifacts: ArtifactStore | undefined, id: string) {
+    if (!artifacts) return null;
+    const rows = await store.thread(id);
+    // An unconfirmed read: a run that exists always has a thread of at least itself.
+    if (rows === null || rows.length === 0) throw new Error(`the thread read of ${id} answered nothing`);
+    for (const row of [...rows].reverse()) {
+        const streams = (await artifacts.streamsOfJob(row.id)).filter((s) => s.stream === BUNDLE_STREAM);
+        if (streams.length > 0) {
+            return { jobId: row.id, summary: streams.reduce((a, b) => (b.claimSeq > a.claimSeq ? b : a)) };
+        }
+    }
+    return null;
+}
+
+async function newestBundle(
+    store: Pick<JobStore, 'thread'>,
+    artifacts: ArtifactStore | undefined,
+    id: string
+): Promise<ResultBundleRef | null> {
+    const found = await newestBundleStream(store, artifacts, id);
+    if (!found) return null;
+    const { summary } = found;
+    return {
+        jobId: found.jobId,
+        claimSeq: summary.claimSeq,
+        state: summary.manifest?.state ?? 'open',
+        cause: summary.manifest?.terminalCause ?? null,
+        bytes: summary.bytes,
     };
 }
 
@@ -239,7 +282,7 @@ async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, re
 }
 
 async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<'getReplayMeta' | 'get'>(orgs, request, reply);
+    const route = await resolveJobRoute<'getReplayMeta' | 'get' | 'thread'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
     const telemetry = await telemetryFor(orgs, request);
@@ -256,8 +299,10 @@ async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, repl
             ]);
             if (replayJob === null) return null;
             const [replaySide, sourceSide, diff] = await Promise.all([
-                sideOf(replayJob, telemetry),
-                sourceJob === null ? null : sideOf(sourceJob, telemetry),
+                sideOf(replayJob, telemetry, await newestBundle(store, artifacts, replayJob.id)),
+                sourceJob === null
+                    ? null
+                    : sideOf(sourceJob, telemetry, await newestBundle(store, artifacts, sourceJob.id)),
                 diffOf(artifacts, id),
             ]);
             return { replay: replayMeta, comparison: { replay: replaySide, source: sourceSide, diff } };
