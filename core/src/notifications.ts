@@ -7,8 +7,32 @@ export const NOTIFICATION_KINDS = [
     'task.admin_action',
     'task.failed',
     'task.canceled',
+    'replay.finished',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+export const MACHINE_NOTIFICATION_KINDS = ['replay.finished'] as const;
+export type MachineNotificationKind = (typeof MACHINE_NOTIFICATION_KINDS)[number];
+export type PersonNotificationKind = Exclude<NotificationKind, MachineNotificationKind>;
+export const PERSON_NOTIFICATION_KINDS = NOTIFICATION_KINDS.filter(
+    (kind): kind is PersonNotificationKind => !(MACHINE_NOTIFICATION_KINDS as readonly string[]).includes(kind)
+);
+export const isMachineKind = (kind: NotificationKind): kind is MachineNotificationKind =>
+    (MACHINE_NOTIFICATION_KINDS as readonly string[]).includes(kind);
+
+export const WEBHOOK_CHANNEL = 'webhook';
+/** The event kinds a channel carries: the webhook channel the machine kinds, every other channel the person kinds. */
+export const kindsOfChannel = (channel: string): readonly NotificationKind[] =>
+    channel === WEBHOOK_CHANNEL ? MACHINE_NOTIFICATION_KINDS : PERSON_NOTIFICATION_KINDS;
+
+export const REPLAY_FINISHED_STATUSES = ['succeeded', 'failed', 'dead', 'stopped'] as const;
+export type ReplayFinishedStatus = (typeof REPLAY_FINISHED_STATUSES)[number];
+/** What a `replay.finished` event says: the source (null once deleted), the final status, whether the start commit is exact. */
+export interface ReplayFinished {
+    sourceId: string | null;
+    status: ReplayFinishedStatus;
+    startExact: boolean;
+}
 
 export const ADMIN_ACTIONS = ['follow-up', 'retry', 'wait-poke', 'wait-cancel'] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
@@ -39,6 +63,7 @@ export interface NotificationEventRow {
     actor: NotificationUser | null;
     author: NotificationUser | null;
     occurredAt: string;
+    replay?: ReplayFinished | null;
 }
 
 /** What a delivery stage sends: the row with its title derived and a link to the thread. */
@@ -60,6 +85,7 @@ export interface NotificationEvent {
     actor: NotificationUser | null;
     author: NotificationUser | null;
     occurredAt: string;
+    replay?: ReplayFinished | null;
 }
 
 export function notificationEventOf(row: NotificationEventRow, publicUrl: string): NotificationEvent {
@@ -81,6 +107,7 @@ export function notificationEventOf(row: NotificationEventRow, publicUrl: string
         actor: row.actor,
         author: row.author,
         occurredAt: row.occurredAt,
+        ...(row.replay ? { replay: row.replay } : {}),
     };
 }
 

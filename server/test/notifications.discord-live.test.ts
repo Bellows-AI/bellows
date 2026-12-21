@@ -1,4 +1,4 @@
-import { NOTIFICATION_KINDS, type NotificationKind, notificationEventOf } from '@factory-ai/core/contract';
+import { PERSON_NOTIFICATION_KINDS, type NotificationKind, notificationEventOf } from '@factory-ai/core/contract';
 import { describe, expect, it } from 'vitest';
 import { createDiscordConnector } from '../src/notifications/discord.js';
 
@@ -32,7 +32,7 @@ const eventOf = (kind: NotificationKind) =>
     );
 
 describe.skipIf(!WEBHOOK)('discord live channel', () => {
-    it.each(NOTIFICATION_KINDS)('delivers one %s embed with a message id', async (kind) => {
+    it.each(PERSON_NOTIFICATION_KINDS)('delivers one %s embed with a message id', async (kind) => {
         const connector = createDiscordConnector();
         const credential = connector.validateCredential(WEBHOOK);
         if (!credential.ok) throw new Error('DISCORD_TEST_WEBHOOK_URL is not a Discord webhook URL');

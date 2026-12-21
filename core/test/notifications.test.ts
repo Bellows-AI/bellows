@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     isSendResult,
+    kindsOfChannel,
     NOTIFICATION_KINDS,
     notificationEventOf,
     type NotificationEventRow,
@@ -48,6 +49,16 @@ describe('notificationEventOf', () => {
             link: 'https://factory.example.com/tasks/33333333-3333-4333-8333-333333333333',
             occurredAt: '2026-10-30T10:00:00.000Z',
         });
+    });
+
+    it('passes the replay fields through and splits kinds by channel', () => {
+        const replay = { sourceId: 'a', status: 'failed', startExact: false } as const;
+        const event = notificationEventOf(row({ kind: 'replay.finished', replay }), 'https://factory.example.com');
+        expect(event.replay).toEqual(replay);
+        expect('replay' in notificationEventOf(row(), 'https://factory.example.com')).toBe(false);
+        expect(kindsOfChannel('webhook')).toEqual(['replay.finished']);
+        expect(kindsOfChannel('discord')).toEqual(NOTIFICATION_KINDS.filter((kind) => kind.startsWith('task.')));
+        expect(kindsOfChannel('discord')).toHaveLength(6);
     });
 
     it('keeps null repo, workflow and reason', () => {
@@ -102,7 +113,7 @@ describe('notificationEventOf', () => {
 });
 
 describe('NOTIFICATION_KINDS', () => {
-    it('lists the six kinds, and the latest migration check admits exactly them', () => {
+    it('lists the seven kinds, and the latest migration check admits exactly them', () => {
         expect([...NOTIFICATION_KINDS]).toEqual([
             'task.ready',
             'task.blocked',
@@ -110,8 +121,9 @@ describe('NOTIFICATION_KINDS', () => {
             'task.admin_action',
             'task.failed',
             'task.canceled',
+            'replay.finished',
         ]);
-        const sql = readFileSync(new URL('../../server/migrations/183_agent_reply.sql', import.meta.url), 'utf8');
+        const sql = readFileSync(new URL('../../server/migrations/195_replay_finished_event.sql', import.meta.url), 'utf8');
         const check = /check \(kind in \(([^)]*)\)/.exec(sql);
         expect(check).not.toBeNull();
         expect([...check![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...NOTIFICATION_KINDS]);
