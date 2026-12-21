@@ -62,7 +62,7 @@ cg_run() {
     }
     claim_before="$(job_brief "$id" | cut -d'|' -f4)"
     # Force, grace period 0: a graceful delete lets the gateway drain open requests (25 s), so nothing would be interrupted.
-    kubectl delete pod -l app.kubernetes.io/component=gateway -n "$NAMESPACE" --request-timeout=20s --grace-period=0 --force --wait=false >/dev/null 2>&1 || {
+    lane_kill_pod_hard -l app.kubernetes.io/component=gateway || {
         bad "$CG_NAME" 'the gateway pod could not be deleted'
         return
     }

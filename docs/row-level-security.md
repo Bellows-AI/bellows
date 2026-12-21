@@ -23,7 +23,7 @@ How the organization reaches PostgreSQL: every org-owned table carries the polic
 Each call `main.ts` hands the cross-org pool, pinned by `server/test/cross-org-pool.test.ts`:
 
 - Sign-in and credentials: `createAuthStore`, `membershipGuardFor`, `mcpStores` (OAuth store, upload capabilities, their expiry sweeps), `bootstrappedDriverCredentials`, and `server/src/auth/driver-credential-cli.ts`.
-- A worker credential to its org: `createOrgOfLease`, `createOrgOfIngest`, `createOrgOfJob`, `createOrgOfReclaim`, and through `runnerCredentialDeps` the lease checks `createAttemptOfLease` and `createPairMatches`, and the gateway process's token lookup `createAttemptOfGatewayToken` (`server/src/gateway/gateway-main.ts`).
+- A worker credential to its org: `createOrgOfLease`, `createOrgOfIngest`, `createOrgOfJob`, `createOrgOfReclaim`, and through `runnerCredentialDeps` the lease checks `createAttemptOfLease` and `createPairMatches`, `createTaskCaller` (a repository-free task's gateway token on the MCP endpoint), and the gateway process's token lookup `createAttemptOfGatewayToken` (`server/src/gateway/gateway-main.ts`).
 - Deletes decided by what no org references: `startCollectors` with `startAttachmentSweep`, `startSkillSweep`, `startOrgPurge` and `startOrgRetention`; the integration recovery (`createIntegrationRuntime`); `startMetricPointOrgBackfill`; `startExecutorProviderMigration`, which converts the executors of every org (`docs/workspace.md`).
 
 Definer functions, inside the caller's transaction, answering a count, a slot or one boolean per id passed:

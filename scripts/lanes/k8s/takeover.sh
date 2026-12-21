@@ -392,7 +392,7 @@ if [ -z "$t4b" ] || [ -z "$t4b_pod" ]; then
 else
     tk_await "$TK_D$n.gate.count" 1 300 && ok 't4b: the gate is running' || bad 't4b: the gate is running' "$(tk_count "$TK_D$n.gate.count")"
     deleted_at="$(date +%s)"
-    kubectl delete pod "$t4b_pod" -n "$NAMESPACE" --grace-period=0 --force --wait=false >/dev/null 2>&1
+    lane_kill_pod_hard "$t4b_pod"
     t4b_mid="$(await_brief "$t4b" "*|1|1|$GATE_LOST*" $((2 * LANE_LEASE_S + 30)))"
     took=$(($(date +%s) - deleted_at))
     case "$t4b_mid" in

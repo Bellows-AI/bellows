@@ -12,7 +12,7 @@
  * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
  * - `job-store-conclusions.ts` — the staged final envelope and the board's commit of it (076).
  * - `job-store-phase-checkpoints.ts` — the post-run phase outcomes an adopter resumes from (080).
- * - `job-store-start-revision.ts` — the start commit of a thread root, written once under the lease (188).
+ * - `job-store-start-revision.ts` — the start commit of a thread root, written once under the lease (190).
  * - `job-store-thread-actions.ts` — member actions on a thread: create, follow up, retry, done, reopen, remove, and
  *   the wait-control pair; `job-store-run-control.ts` — stop, suspend, interrupt.
  * - `job-store-questions.ts` — the agent's questions (050): ask, expire, answer, and their reads.

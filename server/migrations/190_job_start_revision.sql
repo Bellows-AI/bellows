@@ -1,4 +1,4 @@
--- The commit a task's first starting claim began from (188), on the thread ROOT row only. The driver
+-- The commit a task's first starting claim began from (190), on the thread ROOT row only. The driver
 -- reports `head` (the tree's HEAD after the startup sync) and `base` (the sha of origin/<base branch>); the
 -- board writes both in one statement, once, and never overwrites them (job-store-start-revision.ts).
 --

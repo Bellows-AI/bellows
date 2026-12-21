@@ -1,0 +1,66 @@
+import type { TransactionSql } from 'postgres';
+import { waitAdvisoryXactLock } from '../pool.js';
+
+/** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); config.ts reads them. */
+export interface OrchestrationLimits {
+    readonly maxDepth: number;
+    readonly maxChildren: number;
+}
+
+export const ORCHESTRATION_DEFAULTS: OrchestrationLimits = { maxDepth: 1, maxChildren: 10 };
+
+/** A create a task principal asked for broke a structural cap; the route answers 409 naming it. */
+export class OrchestrationLimitError extends Error {
+    constructor(
+        readonly limit: 'depth' | 'children',
+        readonly max: number
+    ) {
+        super(
+            limit === 'depth'
+                ? `orchestration depth limit reached: a task started by a task may start tasks only ${max} level(s) deep`
+                : `orchestration limit reached: one task may start at most ${max} tasks`
+        );
+        this.name = 'OrchestrationLimitError';
+    }
+}
+
+/**
+ * Refuses a child of `parentRootId` past either cap, in the create transaction and after the idempotent replay check.
+ * The advisory lock serializes concurrent creates of one parent, so two cannot both pass the count.
+ */
+export async function refuseOrchestrationLimits(
+    tx: TransactionSql,
+    orgId: string,
+    parentRootId: string,
+    limits: OrchestrationLimits
+): Promise<void> {
+    await waitAdvisoryXactLock(tx, `orchestration:children:${orgId}:${parentRootId}`);
+    const [chain] = await tx<{ depth: number }[]>`
+        with recursive chain (id, depth) as (
+            select ${parentRootId}::uuid, 0
+            union all
+            select j.orchestrator_root_job_id, c.depth + 1
+            from chain c join job j on j.org_id = ${orgId} and j.id = c.id
+            -- The walk stops at the cap: reaching it is already a refusal, so a longer chain is never read.
+            where j.orchestrator_root_job_id is not null and c.depth < ${limits.maxDepth}
+        )
+        select max(depth)::int as depth from chain
+    `;
+    if (chain!.depth + 1 > limits.maxDepth) throw new OrchestrationLimitError('depth', limits.maxDepth);
+    const [count] = await tx<{ n: number }[]>`
+        select count(*)::int as n from job
+        where org_id = ${orgId} and orchestrator_root_job_id = ${parentRootId} and id = root_job_id
+    `;
+    if (count!.n >= limits.maxChildren) throw new OrchestrationLimitError('children', limits.maxChildren);
+}
+
+/** `refuseOrchestrationLimits` for a create that may have no parent task: nothing to refuse without one; absent limits are the defaults. */
+export async function refuseOrchestrationOf(
+    tx: TransactionSql,
+    orgId: string,
+    parentRootId: string | undefined,
+    limits: OrchestrationLimits | undefined
+): Promise<void> {
+    if (parentRootId === undefined) return;
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
+}

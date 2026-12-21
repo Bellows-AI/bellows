@@ -4,6 +4,7 @@ import {
     MASTER_PROMPT_LIMIT,
     MASTER_PROMPT_VERSION,
     type MasterPromptClaimInput,
+    claimPromptInput,
     resolveMasterPrompt,
     resolveTurnContext,
 } from '../src/db/master-prompt.js';
@@ -68,7 +69,7 @@ const defaultSnapshot = (options: { review?: boolean; merge?: boolean } = {}): W
 describe('resolveMasterPrompt: objective', () => {
     it('renders the objective mode with no per-turn values', () => {
         const prompt = resolveMasterPrompt(OBJECTIVE);
-        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v7');
+        expect(MASTER_PROMPT_VERSION).toBe('factory-master-prompt/v8');
         expect(prompt).toBe(
             `Factory execution contract (${MASTER_PROMPT_VERSION})
 
@@ -529,5 +530,39 @@ describe('resolveMasterPrompt: a /name token in the task', () => {
 
     it('is runner-neutral and brace-free', () => {
         expect(resolveMasterPrompt({ ...OBJECTIVE, command: '/fix' })).not.toMatch(/[{}]/);
+    });
+});
+
+describe('resolveMasterPrompt: repository-free', () => {
+    it('tells a repository-free turn it has no repository, gates or publication', () => {
+        const prompt = resolveMasterPrompt({ ...OBJECTIVE, repoless: true })!;
+        expect(prompt).toContain(
+            '- This task has no repository: you work in an empty scratch directory, no gates are declared, and Factory publishes nothing — no branch, commit or pull request leaves this run.'
+        );
+        expect(prompt).not.toContain('factory-exec');
+        expect(prompt).not.toContain('push the task branch');
+        expect(prompt).not.toContain('factory-pr-land');
+    });
+});
+
+describe('resolveTurnContext: repository-free', () => {
+    it('lists no capabilities on a repository-free turn', () => {
+        expect(resolveTurnContext({ ...OBJECTIVE, repoless: true })).toBe(
+            'Factory turn context\n- Factory-managed capabilities: (none declared for this run)'
+        );
+    });
+});
+
+describe('claimPromptInput: repository-free', () => {
+    it('marks a claim repository-free exactly when its row has no repo', () => {
+        const row = {
+            mode: OBJECTIVE_MODE,
+            workflow_node: null,
+            workflow_name: null,
+            skills: [] as string[],
+            command: 'x',
+        } as const;
+        expect(claimPromptInput({ ...row, repo: null }, null, undefined).repoless).toBe(true);
+        expect(claimPromptInput({ ...row, repo: 'acme/web' }, null, undefined).repoless).toBe(false);
     });
 });

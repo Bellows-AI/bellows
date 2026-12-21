@@ -296,3 +296,8 @@ lane_store_executors() { # lane_store_executors <org|personal> <baseUrl> [openco
     }
     api PUT /api/workspace/executors "$(lane_executors_json "$conn" "$@")"
 }
+
+lane_kill_pod_hard() { # lane_kill_pod_hard <pod> [kubectl args...] -> kubectl's status; no grace, forced, bounded
+    kubectl delete pod "$@" -n "$NAMESPACE" --grace-period=0 --force --wait=false --request-timeout=20s >/dev/null 2>&1
+}
+lane_kill_pid_hard() { kill -KILL "$1" 2>/dev/null; } # lane_kill_pid_hard <pid> -> kill's status; no chance to clean up

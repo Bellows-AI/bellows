@@ -18,6 +18,7 @@ import { grantedScopes, roleOf } from '../route-class.js';
 import { SESSION_COOKIE, hashToken, unsign } from './session.js';
 import type { AgentTokenIdentity } from './agent-token-store.js';
 import type { AuthStore, Caller, OrgTokenIdentity } from './store.js';
+import { enforceTaskBearer, type TaskCallerOf } from './task-caller.js';
 import { enforceWorker, secretsMatch } from './worker-auth.js';
 
 /**
@@ -281,6 +282,7 @@ export interface AuthPluginDeps {
      * in github mode, and required there when MCP is enabled.
      */
     oauth?: Pick<OAuthStore, 'findAccessToken'> | undefined;
+    taskCallerOf?: TaskCallerOf | undefined;
 }
 
 /** What `resolveBearer` reads: the auth store, and the OAuth store with the API audience an API `mat_` must carry. */
@@ -501,9 +503,8 @@ async function enforceCommerce(
     }
 }
 
-interface McpAuthDeps {
+interface McpAuthDeps extends Pick<AuthPluginDeps, 'oauth' | 'taskCallerOf'> {
     config: AppConfig;
-    oauth: Pick<OAuthStore, 'findAccessToken'> | undefined;
     resolveUser: (request: FastifyRequest) => Promise<Caller | null>;
 }
 
@@ -519,14 +520,16 @@ async function refuseMcp(reply: FastifyReply, status: number, error: string, cha
  * Host check, in both modes and before any credential work. Then the credential: in github mode only an
  * audience-bound `mat_` (a cookie, `fat_` or `oat_` is refused, and no fall-through), under `none` the local caller.
  * A credential lookup that fails to answer throws, so the hook's `guard` makes it a 503, never a 401.
+ * A repository-free task's gwt_ is resolved first, before the Origin and Host check: the gateway calls the board by its in-cluster name.
  */
 async function enforceMcp(deps: McpAuthDeps, request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    const { config, oauth, resolveUser } = deps;
+    const { config, oauth, resolveUser, taskCallerOf } = deps;
     const { mcp, auth } = config;
     if (!mcp.enabled) {
         await reply.code(HTTP_NOT_FOUND).send({ error: 'Not found', code: ERROR_CODES.NOT_FOUND });
         return;
     }
+    if (await enforceTaskBearer(taskCallerOf, request, reply)) return;
     const header = (name: string): string | undefined => {
         const value = request.headers[name];
         return typeof value === 'string' ? value : undefined;
@@ -711,10 +714,8 @@ async function enforceUser(deps: UserAuthDeps, request: FastifyRequest, reply: F
  * exercises, and `job.created_by` would be null in exactly the environment where the feature is
  * developed. One code path downstream, in both modes.
  */
-export async function registerAuth(
-    app: FastifyInstance,
-    { config, store, orgOfLease, orgOfIngest, orgOfJob, orgOfReclaim, driverCredentials, oauth }: AuthPluginDeps
-): Promise<void> {
+export async function registerAuth(app: FastifyInstance, deps: AuthPluginDeps): Promise<void> {
+    const { config, store, orgOfLease, orgOfIngest, orgOfJob, orgOfReclaim, driverCredentials, oauth } = deps;
     const { auth } = config;
     await app.register(fastifyCookie);
 
@@ -735,7 +736,8 @@ export async function registerAuth(
         ingest: (request, reply) => enforceIngest({ auth, bearerDeps, ingestOrgOf }, request, reply),
         connector: enforceConnector,
         commerce: (request, reply) => enforceCommerce(config.commerce, request, reply),
-        mcp: (request, reply) => enforceMcp({ config, oauth, resolveUser }, request, reply),
+        mcp: (request, reply) =>
+            enforceMcp({ config, oauth, taskCallerOf: deps.taskCallerOf, resolveUser }, request, reply),
         branch: (request, reply) => enforceBranch({ auth, bearerDeps, leaseOrgOf }, request, reply),
         worker: (request, reply) =>
             enforceWorker(

@@ -23,14 +23,14 @@ All built-in names start with `factory-`.
 
 | Skill | What it does |
 | --- | --- |
-| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR. The `dt` plugin carries the same practice for Claude Code. |
+| `factory-fix` | Fixes an issue end to end under TDD: plans, writes the failing test, fixes, reviews and publishes the PR, and records the review in the PR's Review section. The `dt` plugin carries the same practice for Claude Code. |
 | `factory-gates` | Runs the repository's gates from `.bellows.yaml`, or any command in its environment image with `factory-exec`, and reads their output. See [Gates](/guides/gates). |
 | `factory-github` | Works with GitHub through `gh`: PR reviews, line comments, CI status, issues, replies. |
 | `factory-jira` | Reads, searches and comments on Jira work items using the task's Jira connection. |
 | `factory-linear` | Reads, searches and comments on Linear issues using the task's Linear connection. |
 | `factory-pr-land` | Takes a pushed PR to landable: waits for CI, fixes red checks, answers review feedback. The `dt` plugin carries the same loop for Claude Code. |
 | `factory-review` | Asks an independent reviewer to review the work in a separate run. |
-| `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR. Stops and asks when the code and the spec disagree. The `dt` plugin carries the same skill for Claude Code. |
+| `factory-spec-fix` | Carries out a written implementation spec step by step: failing test, code, passing test and one commit per task, then publishes the PR and records the review in the PR's Review section. Stops and asks when the code and the spec disagree. The `dt` plugin carries the same skill for Claude Code. |
 | `factory-task-title` | Sets a short title for the task in the task list. |
 
 Some skills need a tool or a connection. `factory-github` and `factory-pr-land` need a GitHub connection. `factory-jira` needs a Jira connection, and `factory-linear` a Linear connection. Add them under **Settings → Integrations**.
@@ -65,7 +65,7 @@ and prints a scorecard: whether it delivered, and how often a person had to come
 its own test, lint and slow commands, and the skills follow those instead of guessing them. An
 `Issue tracker: github`, `Issue tracker: jira` or `Issue tracker: linear` line there also routes a
 bare issue key (a key can only be Jira's or Linear's), so the skills never have to ask twice, and
-a `Jira project: <KEY>` line names the project plan-issue creates Jira issues in.
+a `Jira project: <KEY>` line names the project plan-issue creates Jira issues in. A repository can also add `.claude/spec-lint.json` to have `/dt:plan-issue` check spec snippets against its Biome plugins and its import-reach budget, and refuse a spec whose Impact checklist says `none` where its change needs user docs, a lane or a browser spec.
 
 The issue-reading skills call shipped tracker scripts, so the plugin needs `gh` for GitHub issues,
 `linear` for Linear issues, `acli` for Jira issues and `jq` on your `PATH`. A skill stops and tells

@@ -9,6 +9,7 @@ import type { OrgObjectContext, OrgStoreContext } from './context.js';
 import { envStores } from './env.js';
 import { executorStores } from './executors.js';
 import { jobStores, prStores } from './jobs.js';
+import { orchestrationStores } from './orchestration.js';
 import { notificationStores } from './notifications.js';
 import { orgExportStores } from './org.js';
 import { providerSetupStores } from './provider-setup.js';
@@ -38,6 +39,7 @@ export function buildOrgStores(
     | 'notificationOutbox'
     | 'agentReplies'
     | 'agentReplyComments'
+    | 'orchestrationWakes'
     | 'prs'
     | 'jobs'
     | 'modelRequired'
@@ -68,6 +70,7 @@ export function buildOrgStores(
         ...providerSetupStores(ctx),
         ...notificationStores(ctx),
         ...agentReplyStores(ctx),
+        ...orchestrationStores(ctx),
         prs,
         jobs,
         modelRequired,

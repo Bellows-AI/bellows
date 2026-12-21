@@ -1,13 +1,9 @@
 import { pipeline, Readable, Transform } from 'node:stream';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import {
-    clientResponseHeaders,
-    credentialValues,
-    scrubSecrets,
-    upstreamRequestHeaders,
-} from './gateway-credentials.js';
-import { type BodyGuard, GATEWAY_ERROR, type GatewayUpstream } from './gateway-route.js';
+import { forwardedRequestHeaders, forwardedResponseHeaders } from './forward-rules.js';
+import { credentialValues, scrubSecrets } from './gateway-credentials.js';
+import { type BodyGuard, GATEWAY_ERROR, type GatewayRouteId, type GatewayUpstream } from './gateway-route.js';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
@@ -104,12 +100,12 @@ function callUpstream(
     request: FastifyRequest,
     upstream: GatewayUpstream,
     body: Readable | undefined,
-    options: { signal: AbortSignal; fetchImpl: typeof fetch }
+    options: { routeId: GatewayRouteId; signal: AbortSignal; fetchImpl: typeof fetch }
 ): Promise<Response> {
     const forwardsBody = request.method !== 'GET' && request.method !== 'HEAD' && body !== undefined;
     const init = {
         method: request.method,
-        headers: { ...upstreamRequestHeaders(request.headers), ...upstream.headers },
+        headers: { ...forwardedRequestHeaders(request.headers, options.routeId), ...upstream.headers },
         body: forwardsBody ? (Readable.toWeb(body) as ReadableStream<Uint8Array>) : undefined,
         duplex: 'half',
         redirect: 'manual',
@@ -157,7 +153,7 @@ export async function relay(
     request: FastifyRequest,
     reply: FastifyReply,
     upstream: GatewayUpstream,
-    options: RelayOptions
+    options: RelayOptions & { routeId: GatewayRouteId }
 ): Promise<FastifyReply> {
     // The client may have gone while the token and the route were being resolved: its `close` already fired.
     if (reply.raw.destroyed) return reply;
@@ -182,6 +178,7 @@ export async function relay(
         const body = guard && source ? pipeline(source, guard.stream, () => {}) : source;
         transmission.hasBody = body !== undefined && request.method !== 'GET' && request.method !== 'HEAD';
         response = await callUpstream(request, upstream, body, {
+            routeId: options.routeId,
             signal: controller.signal,
             fetchImpl: options.fetchImpl,
         });
@@ -204,7 +201,7 @@ export async function relay(
     } finally {
         clearTimeout(timer);
     }
-    const headers = clientResponseHeaders(response.headers, Object.keys(upstream.headers));
+    const headers = forwardedResponseHeaders(response.headers, Object.keys(upstream.headers));
     if (response.body === null) return reply.code(response.status).headers(headers).send();
     const body = pipeline(Readable.fromWeb(response.body as never), idleGuard(options.idleTimeoutMs), (error) => {
         if (error) request.log.warn({ err: error }, 'the upstream stream ended early');

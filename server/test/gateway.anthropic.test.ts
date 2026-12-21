@@ -17,7 +17,7 @@ const input = (overrides: Partial<AnthropicInput> = {}): AnthropicInput => ({
     platform: {},
     mode: 'self-hosted',
     subscriptionAllowed: false,
-    request: { method: 'POST', path: '/v1/messages', query: '', headers: {} },
+    request: { method: 'POST', path: '/v1/messages', query: '', headers: {}, gatewayToken: GATEWAY_TEST_TOKEN },
     ...overrides,
 });
 
@@ -36,6 +36,7 @@ const withBeta = (beta?: string): AnthropicInput['request'] => ({
     path: '/v1/messages',
     query: '',
     headers: beta === undefined ? {} : { 'anthropic-beta': beta },
+    gatewayToken: GATEWAY_TEST_TOKEN,
 });
 const NO_MODEL = { refused: true, status: 403, code: 'NO_MODEL', message: NO_MODEL_MESSAGE };
 

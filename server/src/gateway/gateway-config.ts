@@ -46,6 +46,8 @@ export interface GatewayConfig {
     readonly deploymentMode: DeploymentMode;
     readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
     readonly platformCredentials: Readonly<Record<string, string>>;
+    /** The board's base URL, for the bellows route; null when unset. */
+    readonly boardUrl: string | null;
     readonly integrations: { readonly jira: JiraOAuthConfig | null; readonly linear: LinearOAuthConfig | null };
 }
 
@@ -80,6 +82,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
         platformCredentials: Object.fromEntries(
             PLATFORM_MODEL_CREDENTIAL_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))
         ),
+        boardUrl: env.GATEWAY_BOARD_URL?.trim().replace(/\/+$/, '') || null,
         integrations: { jira: loadJiraOAuth(env), linear: loadLinearOAuth(env) },
     };
 }

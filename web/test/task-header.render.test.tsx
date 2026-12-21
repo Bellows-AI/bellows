@@ -578,3 +578,18 @@ describe('the task page header — agent provenance', () => {
         }
     });
 });
+
+describe('the task page header — the task that started this one', () => {
+    const text = (html: string) => html.replace(/<[^>]+>/g, '');
+    const parent = '0f1e2d3c-0000-4000-8000-000000000000';
+
+    it('names the task that started this one and links to it', () => {
+        const html = renderHeader({ jobs: [job({ orchestratorRootJobId: parent })] });
+        expect(text(html)).toContain('Started by task #0f1e2d3c');
+        expect(html).toContain(`href="/tasks/${parent}"`);
+    });
+
+    it('shows no parent segment on a task a person started', () => {
+        expect(text(renderHeader({ jobs: [job({ orchestratorRootJobId: null })] }))).not.toContain('Started by task');
+    });
+});

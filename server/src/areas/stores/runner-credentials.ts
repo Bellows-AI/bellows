@@ -4,6 +4,9 @@ import { createAgentTitle } from '../../db/agent-title.js';
 import { liveOAuthConnectionsOf } from '../../db/connection-bindings.js';
 import { createOperationReceipts } from '../../db/operation-receipts.js';
 import { orgSql } from '../../db/org-sql.js';
+import { createTaskCallerOf } from '../../auth/task-caller.js';
+import type { AuthStore } from '../../auth/store.js';
+import { createAttemptOfGatewayToken } from '../../db/attempt-of-gateway-token.js';
 import type { ProviderRegistry } from '../../integrations/provider-registry.js';
 
 /**
@@ -18,6 +21,10 @@ export {
 } from '../../db/jobs/job-store-org-resolvers.js';
 
 type Db = { sql: Sql; ready: Promise<unknown> };
+
+/** A repository-free task's gateway token on the MCP endpoint: the attempt on the cross-org pool, then its member. */
+export const createTaskCaller = (crossOrg: Db, store: Pick<AuthStore, 'memberCaller'>) =>
+    createTaskCallerOf({ attemptOf: createAttemptOfGatewayToken(crossOrg), store });
 
 /**
  * The attempt checks behind the runner credential routes. A lease

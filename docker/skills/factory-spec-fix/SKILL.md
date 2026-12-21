@@ -55,7 +55,7 @@ The core's steps stand, with these pieces swapped in:
   the same deadline, and working around the deadline is a shortcut.
 - **Step 7's pull request**: push the task branch and open (or update) the pull request with
   `git push` and `gh pr create`, or ask the driver to publish (`factory-control publish`; the
-  **factory-github** skill has the `gh` details) — either lands on the same pull request. Run the
+  **factory-github** skill has the `gh` details) — either lands on the same pull request, with the core's `## Review` section in its body. Run the
   declared gates that cover the change before you push and fix a red one; report any gate that was
   unavailable. On a follow-up run with review feedback, the **factory-pr-land** skill covers the
   loop under the core's Step 7 rules: owned files only, failing test first, Step 5 and Step 6

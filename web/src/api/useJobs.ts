@@ -327,6 +327,8 @@ export interface Job {
     actingFor: AuthorRef | null;
     /** The thread root's agent; null on a task no agent started. Absent only on hand-built test fixtures. */
     agent?: JobAgent | null;
+    /** The root of the task that started this thread (188); null on a task a person or an agent started. Absent only on hand-built test fixtures. */
+    orchestratorRootJobId?: string | null;
 }
 
 /** One bound connection as the job view shows it: ids and labels only, never a credential. */

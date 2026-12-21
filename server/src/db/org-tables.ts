@@ -62,6 +62,7 @@ export const ORG_TABLES = [
     'notification_subscription',
     'oauth_authorization_code',
     'oauth_grant_family',
+    'orchestration_wake',
     'org_membership',
     'org_membership_removal',
     'org_plan',
