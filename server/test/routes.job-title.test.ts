@@ -413,6 +413,7 @@ describe('replay routes', () => {
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, null),
             get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             listReplayVerdicts: async () => verdicts,
         });
         const response = await get(b, `/api/replays/${replayId}`);
@@ -426,6 +427,7 @@ describe('replay routes', () => {
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, null),
             get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             listReplayVerdicts: async (id: string) => {
                 calls.push(id);
                 throw new Error('read failed');
