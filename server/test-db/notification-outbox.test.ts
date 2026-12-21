@@ -944,3 +944,180 @@ describe.skipIf(!enabled)('notification outbox — personal subscriptions', () =
         expect((await rowOf(mine.id)).delivered_at).not.toBeNull();
     });
 });
+
+type ReplayEnd = 'succeeded' | 'failed' | 'dead' | 'stopped';
+
+interface ReplayEventRow {
+    id: string;
+    job_id: string;
+    replay_source_id: string | null;
+    replay_status: string | null;
+    replay_start_exact: boolean | null;
+}
+
+const replayEvents = (jobId: string) =>
+    sql<ReplayEventRow[]>`
+        select id, job_id, replay_source_id, replay_status, replay_start_exact from notification_event
+        where org_id = ${ORG} and job_id = ${jobId} and kind = 'replay.finished'
+    `;
+
+const kindsOf = async (jobId: string) =>
+    (await sql<{ kind: string }[]>`select kind from notification_event where org_id = ${ORG} and job_id = ${jobId}`)
+        .map((r) => r.kind)
+        .sort();
+
+/** A queued job of `ORG` that never runs: a replay's source, stopped so no claim takes it. */
+async function idleSource(): Promise<string> {
+    const created = await jobs.create('the source', null, { repo: null, executor: null });
+    if (typeof created === 'string') throw new Error(created);
+    await sql`update job set status = 'stopped' where org_id = ${ORG} and id = ${created.id}`;
+    return created.id;
+}
+
+/** Queues and claims a replay root of `ORG` the way a created replay is marked; leaves it running. */
+async function runningReplay(
+    sourceId: string | null,
+    { startExact = true, user = null }: { startExact?: boolean | null; user?: string | null } = {}
+): Promise<{ id: string; leaseToken: string }> {
+    const created = await jobs.create('replay the source', user, { repo: null, executor: null });
+    if (typeof created === 'string') throw new Error(created);
+    const exact = startExact;
+    await sql`
+        update job set is_replay = true, replay_of = ${sourceId},
+                       replay_start_revision = ${exact === null ? null : 'abc123'}, replay_start_exact = ${exact}
+        where org_id = ${ORG} and id = ${created.id}
+    `;
+    const claim = await jobs.claim(WORKER, 300);
+    if (claim?.id !== created.id) throw new Error('the replay was not the one claimed');
+    return { id: created.id, leaseToken: claim.leaseToken };
+}
+
+/** Moves a running job to a terminal status the way each status is reached. */
+async function end(job: { id: string; leaseToken: string }, status: ReplayEnd): Promise<void> {
+    if (status === 'succeeded' || status === 'failed') {
+        await jobs.complete(job.id, job.leaseToken, { status, exitCode: status === 'failed' ? 1 : 0, output: 'done' });
+        return;
+    }
+    await sql`update job set status = ${status} where org_id = ${ORG} and id = ${job.id}`;
+}
+
+describe.skipIf(!enabled)('notification outbox — replay.finished', () => {
+    beforeEach(async () => {
+        if (!enabled) return;
+        await sql`delete from notification_subscription where org_id = ${ORG}`;
+    });
+
+    it('a replay root settle writes one replay.finished event', async () => {
+        const source = await idleSource();
+        const replay = await runningReplay(source, { startExact: true });
+        const [replyBefore] = await sql<{ n: number }[]>`select count(*)::int as n from agent_reply`;
+        await end(replay, 'succeeded');
+        expect(await replayEvents(replay.id)).toMatchObject([
+            { replay_source_id: source, replay_status: 'succeeded', replay_start_exact: true },
+        ]);
+        expect(await kindsOf(replay.id)).toEqual(['replay.finished']);
+        const [replyAfter] = await sql<{ n: number }[]>`select count(*)::int as n from agent_reply`;
+        expect(replyAfter!.n).toBe(replyBefore!.n);
+    });
+
+    it('replay.finished carries each terminal status, a null source after deletion and is written once', async () => {
+        const source = await idleSource();
+        const succeeded = await runningReplay(source);
+        await end(succeeded, 'succeeded');
+        for (const status of ['failed', 'dead', 'stopped'] as const) {
+            const replay = await runningReplay(source, { startExact: null });
+            await end(replay, status);
+            expect(await replayEvents(replay.id)).toMatchObject([
+                { replay_source_id: source, replay_status: status, replay_start_exact: false },
+            ]);
+        }
+        const orphan = await idleSource();
+        const replay = await runningReplay(orphan);
+        await sql`delete from job where org_id = ${ORG} and id = ${orphan}`;
+        await end(replay, 'failed');
+        expect(await replayEvents(replay.id)).toMatchObject([{ replay_source_id: null, replay_status: 'failed' }]);
+
+        await sql.begin(async (tx) => {
+            await tx`select set_config('factory.policy_refusal', ${succeeded.id}, true)`;
+            await tx`update job set status = 'failed' where org_id = ${ORG} and id = ${succeeded.id}`;
+        });
+        expect(await replayEvents(succeeded.id)).toMatchObject([{ replay_status: 'succeeded' }]);
+    });
+
+    it('replay.finished is written for a replay root only', async () => {
+        const normal = await emit();
+        const root = await runningReplay(null);
+        await end(root, 'succeeded');
+        const rootRow = await replayEvents(root.id);
+        expect(rootRow).toHaveLength(1);
+
+        const reviewer = await jobs.create('review the replay', null, { repo: null, executor: null });
+        if (typeof reviewer === 'string') throw new Error(reviewer);
+        await sql`
+            update job set is_replay = true, review_of = ${root.id}, review_key = 'k', review_profile = 'p',
+                           review_spec = '{}'::jsonb, review_revision = 'r', review_ref = 'ref'
+            where org_id = ${ORG} and id = ${reviewer.id}
+        `;
+        await sql`update job set status = 'running' where org_id = ${ORG} and id = ${reviewer.id}`;
+        await sql`update job set status = 'succeeded' where org_id = ${ORG} and id = ${reviewer.id}`;
+
+        const child = await runningReplay(null);
+        const [childRow] = await sql<{ id: string }[]>`
+            insert into job (org_id, id, command, status, root_job_id, is_replay)
+            select org_id, ${randomUUID()}, 'a step', 'running', ${child.id}, true from job
+            where org_id = ${ORG} and id = ${child.id} returning id
+        `;
+        await sql`update job set status = 'succeeded' where org_id = ${ORG} and id = ${childRow!.id}`;
+
+        for (const id of [normal, reviewer.id, childRow!.id]) expect(await replayEvents(id)).toHaveLength(0);
+    });
+
+    it('replay.finished fans out to the organization subscription that holds it only', async () => {
+        for (const user of [ALICE_USER.id]) {
+            await sql`
+                insert into org_membership (org_id, github_login, user_id, claimed_at)
+                values (${ORG}, ${`m-${user.slice(0, 8)}`}, ${user}, now()) on conflict do nothing
+            `;
+        }
+        const hook = await subs.create(
+            ORG_OWNER,
+            fields({ connectorKind: 'webhook', connectorConfig: {}, eventKinds: ['replay.finished'] }),
+            credential()
+        );
+        await subs.create(ORG_OWNER, fields({ eventKinds: ['task.ready'] }), credential());
+        await subs.create(
+            ORG_OWNER,
+            fields({ connectorKind: 'webhook', connectorConfig: {}, eventKinds: ['replay.finished'], enabled: false }),
+            credential()
+        );
+        await subs.create(
+            { kind: 'user', userId: ALICE_USER.id },
+            fields({ eventKinds: ['replay.finished'] }),
+            credential()
+        );
+
+        const replay = await runningReplay(null, { user: ALICE_USER.id });
+        await end(replay, 'succeeded');
+
+        expect((await rows()).map((r) => r.subscription_id)).toEqual([hook.id]);
+        expect(await kindsOf(replay.id)).toEqual(['replay.finished']);
+    });
+
+    it('a leased replay.finished item carries the replay fields', async () => {
+        await subs.create(
+            ORG_OWNER,
+            fields({ connectorKind: 'webhook', connectorConfig: {}, eventKinds: ['replay.finished'] }),
+            credential()
+        );
+        const source = await idleSource();
+        const replay = await runningReplay(source, { startExact: true });
+        await end(replay, 'failed');
+        const lease = await outboxFor().lease(10, LEASE_MS);
+        expect(lease?.items).toHaveLength(1);
+        expect(lease!.items[0]!.event).toMatchObject({
+            kind: 'replay.finished',
+            jobId: replay.id,
+            replay: { sourceId: source, status: 'failed', startExact: true },
+        });
+    });
+});

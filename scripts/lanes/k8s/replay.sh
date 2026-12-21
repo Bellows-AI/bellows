@@ -95,8 +95,9 @@ else
             lane_check 'replay: the replay has its own task volume (control)' "$(kubectl get pvc "factory-task-$rp_id-1" -n "$NAMESPACE" --request-timeout=10s -o name 2>/dev/null)" "persistentvolumeclaim/factory-task-$rp_id-1"
             lane_check 'replay: no PR is opened' "$(tk_final tk_count "$TK_GH/lane-gh-prs")" 0
 
-            lane_check 'replay: the replay has no notification event' "$(rp_sql "select count(*) from notification_event where job_id = '$rp_id' or root_job_id = '$rp_id'")" 0
-            lane_check 'replay: the org has no new notification event' "$(rp_sql "select count(*) from notification_event where org_id = '$rp_org'")" "$rp_notes_before"
+            lane_check 'replay: the replay has no task notification event' "$(rp_sql "select count(*) from notification_event where (job_id = '$rp_id' or root_job_id = '$rp_id') and kind like 'task.%'")" 0
+            lane_check 'replay: the replay has exactly one replay.finished event' "$(rp_sql "select count(*) from notification_event where (job_id = '$rp_id' or root_job_id = '$rp_id') and kind = 'replay.finished'")" 1
+            lane_check 'replay: the org gains only the replay.finished event' "$(rp_sql "select count(*) from notification_event where org_id = '$rp_org'")" "$((rp_notes_before + 1))"
 
             lane_atleast 'replay: the replay stored its own chunks (control for the allowance)' "$(rp_sql "select count(*) from artifact_chunk where job_id = '$rp_id'")" 1
             lane_check 'replay: the usage totals are unchanged (smoke: the stub reports no tokens)' "$(rp_usage)" "$rp_stats_before"
