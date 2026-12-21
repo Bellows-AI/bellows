@@ -29,6 +29,7 @@ import type { NotificationSubscriptionStore } from './notifications/subscription
 import type { NotificationOutboxStore } from './notifications/outbox-store.js';
 import { createGitHubAppClient, type GitHubAppClient } from './github/app-client.js';
 import { installationTokenProvider, type InstallationTokenProvider } from './github/app-token.js';
+import { patTokenProvider } from './github/pat-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
 import { trackedRepos } from './db/tracked-repos.js';
@@ -180,6 +181,21 @@ export function planReaderOf(config: AppConfig, client: Parameters<typeof create
     return null;
 }
 
+/** The org's token provider and client: the PAT on a PAT board, an installation's token under the App, none offline. */
+function githubOf(
+    github: AppConfig['github'],
+    installationId: string | null
+): { tokens: InstallationTokenProvider | undefined; client: GitHubAppClient | undefined } {
+    if (github.mode === 'none') return { tokens: undefined, client: undefined };
+    const tokens =
+        github.mode === 'pat'
+            ? patTokenProvider(github)
+            : installationId !== null
+              ? installationTokenProvider({ github, installationId })
+              : undefined;
+    return { tokens, client: tokens ? createGitHubAppClient(github, tokens) : undefined };
+}
+
 export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
     const { sql: pool, ready, config, artifacts, claimMetrics } = deps;
     const runtimes = new Map<string, Promise<OrgRuntime | null>>();
@@ -196,13 +212,8 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
 
         // The repo-read credential, per org: minted from THIS org's installation, never a
         // process-wide one. Offline there is no App to mint from, and the stored fallback keeps
-        // a seeded database browsable — the same bargain the single-org repo source made.
-        let client: ReturnType<typeof createGitHubAppClient> | undefined;
-        let tokens: ReturnType<typeof installationTokenProvider> | undefined;
-        if (config.github.mode === 'app' && row.installation_id !== null) {
-            tokens = installationTokenProvider({ github: config.github, installationId: row.installation_id });
-            client = createGitHubAppClient(config.github, tokens);
-        }
+        // a seeded database browsable — the same bargain the single-org repo source made. On a PAT board, the PAT itself.
+        const { tokens, client } = githubOf(config.github, row.installation_id);
 
         const repos = createRepoSource({
             client,

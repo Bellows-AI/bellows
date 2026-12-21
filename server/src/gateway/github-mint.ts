@@ -1,5 +1,6 @@
-import type { GitHubConfig } from '../config.js';
+import type { FetchingGitHubConfig } from '../config.js';
 import { installationTokenProvider, type InstallationTokenProvider, type MintedToken } from '../github/app-token.js';
+import { PAT_INSTALLATION_ID, patTokenProvider } from '../github/pat-token.js';
 
 const MS_PER_MINUTE = 60_000;
 /** A cached token this close to its expiry is minted again. */
@@ -34,7 +35,7 @@ export function installationIdOf(rows: readonly { installation_id: unknown }[]):
 }
 
 export interface GatewayMintOptions {
-    github: Extract<GitHubConfig, { mode: 'app' }>;
+    github: FetchingGitHubConfig;
     /** The organization's installation id; null when it has none. A throw is an unconfirmed read. */
     installationOf(orgId: string): Promise<string | null>;
     providerOf?(installationId: string): InstallationTokenProvider;
@@ -48,11 +49,14 @@ export interface GatewayMintOptions {
 export function createGatewayGithubMint(options: GatewayMintOptions): GatewayGithubMint {
     const { github, installationOf, now = Date.now } = options;
     const providerOf =
-        options.providerOf ?? ((installationId: string) => installationTokenProvider({ github, installationId }));
+        options.providerOf ??
+        ((installationId: string) =>
+            github.mode === 'pat' ? patTokenProvider(github) : installationTokenProvider({ github, installationId }));
     const providers = new Map<string, InstallationTokenProvider>();
     const cache = new Map<string, { token: MintedToken; expiresAt: number }>();
     return async (orgId, repo) => {
-        const installationId = await installationOf(orgId);
+        // A PAT board has one credential and no installations: every organization mints from the PAT itself.
+        const installationId = github.mode === 'pat' ? PAT_INSTALLATION_ID : await installationOf(orgId);
         if (installationId === null) return null;
         const key = `${installationId}/${repo}`;
         const held = cache.get(key);

@@ -1,71 +1,21 @@
-import { readFileSync } from 'node:fs';
 import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@factory-ai/core/contract';
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';
 import { loadRequestLimits, loadStatementTimeoutMs, parseTrustedProxies, type RequestLimits } from './config-limits.js';
+import { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub, type GitHubConfig } from './config-github.js';
 import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
 import type { OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
+export { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub } from './config-github.js';
+export type { FetchingGitHubConfig, GitHubConfig } from './config-github.js';
 
 export interface Repo {
     readonly owner: string;
     readonly name: string;
 }
-
-/**
- * The credential the repo-read path uses, and the source of the repo list itself.
- *
- * A union for the same reason AuthConfig is one: "half-configured App" is unrepresentable rather
- * than merely rejected. The environment can only ever produce the `app` arm — `loadGitHub`
- * requires the id and the key — so a deployment cannot arrive at "fetches nothing", by forgetting
- * a variable or by any variable at all.
- *
- * This replaced a personal access token. The App is not just a different credential: an installation
- * also *reports* which repositories it can see, which is what removed ORG_REPOS. There is no longer
- * an operator-maintained repo list to drift from what the credential can actually reach.
- */
-export type GitHubConfig =
-    | {
-          /**
-           * Nothing is fetched from GitHub and nothing is cloned; whatever is already in the
-           * database still renders.
-           *
-           * Reachable ONLY IN CODE, never from the environment: the offline tooling constructs it
-           * directly, because there is no offline way to obtain an App private key. `npm run seed`
-           * and the admin CLIs pass it to `resolveConfig`, the route-test harness builds it into
-           * its own `AppConfig`, and the env-booted harnesses (`npm run verify:ui`,
-           * `npm run test:jobs`) run the compiled offline entry, `server/dist/offline.js`.
-           */
-          readonly mode: 'none';
-          /**
-           * The git origin the offline board reads a repo's `.bellows.yaml` plan from, as
-           * `<originBase>/<owner>/<name>.git` (REPO_CLONE_BASE, the base the driver clones from).
-           * Absent, the board reads no plan. Ignored under the App, which reads through the API.
-           */
-          readonly originBase?: string;
-      }
-    | {
-          readonly mode: 'app';
-          /**
-           * A string, not a number. GitHub now issues client ids of the form `Iv23li…` that are
-           * accepted as the JWT `iss`, and the numeric form has to survive being one too.
-           */
-          readonly appId: string;
-          /**
-           * The PEM itself, never a path — `loadConfig` does no I/O. `GITHUB_APP_PRIVATE_KEY_FILE`
-           * is read by `resolveConfig`, which already does every byte of I/O in this system, and
-           * merged in before this validator sees it.
-           *
-           * Only the shape is checked here. `createPrivateKey()` runs when the token provider is
-           * constructed, so a well-shaped but invalid key is still fatal at boot rather than at the
-           * first fetch.
-           */
-          readonly privateKeyPem: string;
-          readonly apiUrl: string;
-      };
 
 /**
  * How a request names its caller.
@@ -392,54 +342,6 @@ const DEFAULT_PORT = 8080;
 const DEFAULT_DB_POOL_MAX = 50;
 
 /**
- * The one GitHub configuration there is: the App, which is what every process reaching the
- * environment builds.
- *
- * Pure, like the rest of loadConfig. In particular the private key arrives here already read:
- * GITHUB_APP_PRIVATE_KEY_FILE is resolved by resolveConfig, so this validator never learns that a
- * file exists — the same rule that keeps `loadConfig({})` meaning one thing on every machine.
- */
-export function loadGitHub(env: NodeJS.ProcessEnv): Extract<GitHubConfig, { mode: 'app' }> {
-    // Named individually rather than as "the App is incomplete": the operator has one key to fix
-    // and should not have to diff the example file to find out which.
-    const appId = env.GITHUB_APP_ID?.trim();
-    const privateKey = env.GITHUB_APP_PRIVATE_KEY?.trim();
-    for (const [label, value] of [
-        ['GITHUB_APP_ID', appId],
-        ['GITHUB_APP_PRIVATE_KEY', privateKey],
-    ] as const) {
-        if (!value) {
-            throw new Error(
-                `${label} is not set. Every deployment fetches through the GitHub App, so the id and the private key are required — a process without them would render an empty dashboard that reads as data loss rather than as a missing credential. See docs/configuration.md.`
-            );
-        }
-    }
-
-    // Base64 is accepted because a PEM is multi-line and both `--env-file` and compose handle a
-    // one-line value far better. Discriminated by the header rather than by a flag: a value that
-    // already looks like a PEM is one, and there is no third thing it could be.
-    let pem = privateKey!;
-    if (!pem.includes('-----BEGIN')) {
-        pem = Buffer.from(pem, 'base64').toString('utf8').trim();
-    }
-    if (!pem.startsWith('-----BEGIN') || !pem.includes('PRIVATE KEY-----')) {
-        throw new Error(
-            'GITHUB_APP_PRIVATE_KEY is not a PEM private key. Paste the contents of the .pem GitHub gave you when you generated the key, or its base64, or point GITHUB_APP_PRIVATE_KEY_FILE at the file.'
-        );
-    }
-
-    return Object.freeze({
-        mode: 'app' as const,
-        appId: appId!,
-        privateKeyPem: pem,
-        // Environment only, and deliberately not a documented variable, for the same reason
-        // the three GITHUB_OAUTH_*_URL overrides are: a configurable API host in a file that ships
-        // with a deployment is somewhere to send a credential. main.ts logs it when it is set.
-        apiUrl: (env.GITHUB_API_URL?.trim() || 'https://api.github.com').replace(/\/+$/, ''),
-    });
-}
-
-/**
  * Long enough that the cookie signature is not the weak link. Fatal rather than padded: a secret
  * silently stretched to length is a secret nobody chose.
  */
@@ -618,7 +520,7 @@ function assertNoRetiredEnvVars(env: NodeJS.ProcessEnv): void {
      */
     if (env.GITHUB_TOKEN) {
         throw new Error(
-            'GITHUB_TOKEN is no longer supported: the repo-read credential is a GitHub App installation now, which also reports which repositories it can see. Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY (or GITHUB_APP_PRIVATE_KEY_FILE). See docs/configuration.md.'
+            'GITHUB_TOKEN is no longer supported: the repo-read credential is a GitHub App installation now, which also reports which repositories it can see. Set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY (or GITHUB_APP_PRIVATE_KEY_FILE), or GITHUB_PAT for the single-organization demo mode. See docs/configuration.md.'
         );
     }
     if (env.GITHUB_REPOS || env.ORG_REPOS) {
@@ -688,6 +590,21 @@ function withOriginBase(github: GitHubConfig, env: NodeJS.ProcessEnv): GitHubCon
     return base ? { ...github, originBase: base } : github;
 }
 
+/** The PAT demo mode's pairings: one local organization (AUTH_MODE=none) and no webhook. */
+function assertPatPairings(github: GitHubConfig, auth: AuthConfig, webhookSecret: string | null): void {
+    if (github.mode !== 'pat') return;
+    if (auth.mode !== 'none') {
+        throw new Error(
+            'GITHUB_PAT runs the board in the single-organization demo mode, which needs AUTH_MODE=none: GitHub sign-in takes membership from GitHub App installations, and a PAT has none. Set AUTH_MODE=none (on loopback, or behind an authenticating proxy with AUTH_ALLOW_PUBLIC_BIND=1), or use the GitHub App. See docs/configuration.md.'
+        );
+    }
+    if (webhookSecret !== null) {
+        throw new Error(
+            'GITHUB_WEBHOOK_SECRET is set but the board runs on GITHUB_PAT: webhooks come from a GitHub App, and a PAT board receives none. Remove the line.'
+        );
+    }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?: GitHubConfig): AppConfig {
     assertNoRetiredEnvVars(env);
 
@@ -747,7 +664,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
      * `none` arm, which is what "this process does not fetch" means now.
      */
     const name = databaseName(databaseUrl) ?? '';
-    if (github.mode === 'app' && DISPOSABLE_DATABASE.test(name)) {
+    if (github.mode !== 'none' && DISPOSABLE_DATABASE.test(name)) {
         throw new Error(
             `DATABASE_URL points at "${name}", which is disposable: the db suite truncates it and \`npm run seed\` writes synthetic sessions into it. Refusing to persist real fetched history there. Use a database without a _test/_seed/_synthetic/_demo/_e2e suffix.`
         );
@@ -759,6 +676,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
     const host = env.HOST ?? '127.0.0.1';
     const dbPoolMax = int(env.DB_POOL_MAX, DEFAULT_DB_POOL_MAX, 'DB_POOL_MAX');
     const deploymentMode = loadDeploymentMode(env.DEPLOYMENT_MODE);
+    assertPatAllowed(github, deploymentMode);
+    const auth = loadAuth(env, host, port);
+    assertPatPairings(github, auth, webhookSecret);
 
     return Object.freeze({
         github,
@@ -773,7 +693,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         trustedProxies: parseTrustedProxies(env.TRUSTED_PROXIES),
         requestLimits: loadRequestLimits(env),
         telemetryTtlMs: telemetryTtlSeconds * MS_PER_SECOND,
-        auth: loadAuth(env, host, port),
+        auth,
         webhookSecret,
         artifacts: loadArtifactsConfig(env),
         admission: loadAdmission(env),
@@ -801,20 +721,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
     });
 }
 
-/** `env` with `GITHUB_APP_PRIVATE_KEY` filled from `GITHUB_APP_PRIVATE_KEY_FILE` when only the file is named. */
-export function envWithPrivateKey(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-    const path = env.GITHUB_APP_PRIVATE_KEY_FILE?.trim();
-    if (!path || env.GITHUB_APP_PRIVATE_KEY) return env;
-    try {
-        return { ...env, GITHUB_APP_PRIVATE_KEY: readFileSync(path, 'utf8').trim() };
-    } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        throw new Error(
-            `GITHUB_APP_PRIVATE_KEY_FILE points at ${path}, which could not be read (${code ?? 'unknown error'})`
-        );
-    }
-}
-
 /**
  * The entry point every process uses. Environment only: there is no config file, so what reaches
  * the validator is the process environment.
@@ -834,5 +740,5 @@ export function resolveConfig(options: { env?: NodeJS.ProcessEnv; github?: GitHu
 } {
     const env = options.env ?? process.env;
     if (options.github) return { config: loadConfig(env, options.github) };
-    return { config: loadConfig(envWithPrivateKey(env)) };
+    return { config: loadConfig(envWithPat(envWithPrivateKey(env))) };
 }

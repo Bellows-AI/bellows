@@ -86,6 +86,7 @@ Every GitHub route checks the repository before it mints a token:
 
 - The repository in the path must be the task's own. A task with no repository gets no GitHub access.
 - The installation token is narrowed to that one repository and to `Contents: write`, `Pull requests: write`, `Issues: write`, `Checks: read` and `Actions: read`, and never to more than the installation grants.
+- On a board in the demo mode with a personal access token ([Docker Compose](/self-host/docker-compose#demo-mode-with-a-personal-access-token)), the token is the PAT itself: it is not narrowed, the repository check above still applies to git and REST calls, and a GraphQL call carries everything the PAT can reach.
 
 The git route reads each push's command list before GitHub sees it, and refuses the push when it:
 

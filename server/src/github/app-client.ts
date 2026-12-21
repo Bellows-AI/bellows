@@ -6,7 +6,7 @@ import {
     type PrFacts,
 } from '@factory-ai/core/batch';
 import { CONTENT_TYPE_HEADER, JSON_CONTENT_TYPE, PagedWalkError, walkPages } from '@factory-ai/core/contract';
-import type { GitHubConfig, Repo } from '../config.js';
+import type { FetchingGitHubConfig, Repo } from '../config.js';
 import type { InstallationTokenProvider } from './app-token.js';
 import { BranchCursorError, createBranchLister, type BranchPage, type PagedCall } from './branch-list.js';
 import { readRepoFileAtBranchTip, type RepoFileRead } from './file-read.js';
@@ -144,7 +144,7 @@ interface RepoPayload {
 
 /** One authenticated GET: the parsed body and the `Link` header; a non-2xx is a classified `GitHubReadError`. */
 function pagedCaller(
-    github: Extract<GitHubConfig, { mode: 'app' }>,
+    github: FetchingGitHubConfig,
     tokens: InstallationTokenProvider,
     fetchFn: typeof fetch,
     now: () => number
@@ -208,8 +208,49 @@ async function walkInstallationRepos(
     return { repos, selection };
 }
 
+interface UserRepoPayload extends RepoPayload {
+    permissions?: { push?: boolean };
+}
+
+/**
+ * Every page of `GET /user/repos` — a PAT has no installation to report its repositories — keeping the ones the
+ * token can push to. Each page is a bare list; a short page is the last, and anything but a list is a malformed
+ * read, never a shorter list.
+ */
+async function walkUserRepos(
+    call: (path: string) => Promise<unknown>,
+    toInstallationRepo: (repo: RepoPayload) => InstallationRepo | null
+): Promise<InstallationRepo[]> {
+    const repos: InstallationRepo[] = [];
+    let pageNumber = 0;
+    await walkPages<UserRepoPayload, number>(
+        async (at) => {
+            const body = await call(`/user/repos?per_page=${PAGE_SIZE}&page=${at ?? 1}`);
+            if (!Array.isArray(body)) {
+                throw new GitHubReadError('user repositories answer is not a list', READ_BINDING);
+            }
+            return body;
+        },
+        (raw) => {
+            const page = raw as UserRepoPayload[];
+            for (const repo of page) {
+                if (repo.permissions?.push !== true) continue;
+                const parsed = toInstallationRepo(repo);
+                if (parsed) repos.push(parsed);
+            }
+            pageNumber += 1;
+            return { items: page, next: page.length < PAGE_SIZE ? null : pageNumber + 1 };
+        },
+        String
+    ).catch((e: unknown) => {
+        if (!(e instanceof PagedWalkError)) throw e;
+        throw new GitHubReadError(`user repositories walk refused: ${e.message}`, READ_BINDING);
+    });
+    return repos;
+}
+
 export function createGitHubAppClient(
-    github: Extract<GitHubConfig, { mode: 'app' }>,
+    github: FetchingGitHubConfig,
     tokens: InstallationTokenProvider,
     fetchFn: typeof fetch = fetch,
     now: () => number = Date.now
@@ -334,7 +375,11 @@ export function createGitHubAppClient(
         },
 
         async listRepositories() {
-            const { repos, selection } = await fetchInstallationRepos();
+            // A PAT has no installation: it lists what its owner can push to, and reports no selection.
+            const { repos, selection } =
+                github.mode === 'pat'
+                    ? { repos: await walkUserRepos(call, toInstallationRepo), selection: undefined }
+                    : await fetchInstallationRepos();
 
             // The account is inferred from the repositories rather than looked up, for the reason on
             // the interface: the endpoint that would report it authenticates differently. Null when

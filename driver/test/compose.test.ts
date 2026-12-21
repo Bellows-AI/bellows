@@ -276,3 +276,30 @@ describe('the compose gateway service environment', () => {
         }
     });
 });
+
+describe('the PAT demo override', () => {
+    it('opens the board on its loopback publish and hands the PAT to the board and the gateway only', () => {
+        const override = parse(read('docker-compose.pat.yml')) as {
+            services: Record<string, { environment?: Record<string, string> }>;
+        };
+        expect(Object.keys(override.services).sort()).toEqual(['dashboard', 'gateway']);
+        const dashboard = override.services.dashboard?.environment ?? {};
+        const gateway = override.services.gateway?.environment ?? {};
+        expect(dashboard).toMatchObject({
+            AUTH_MODE: 'none',
+            AUTH_ALLOW_PUBLIC_BIND: '1',
+            GITHUB_APP_ID: '',
+            GITHUB_APP_PRIVATE_KEY: '',
+            GITHUB_APP_PRIVATE_KEY_FILE: '',
+            GITHUB_WEBHOOK_SECRET: '',
+        });
+        expect(gateway).toMatchObject({
+            GITHUB_APP_ID: '',
+            GITHUB_APP_PRIVATE_KEY: '',
+            GITHUB_APP_PRIVATE_KEY_FILE: '',
+            DEPLOYMENT_MODE: '${DEPLOYMENT_MODE:-self-hosted}',
+        });
+        for (const environment of [dashboard, gateway]) expect(environment.GITHUB_PAT).toMatch(/^\$\{GITHUB_PAT:\?/);
+        expect(dashboardBlock).toContain("- '127.0.0.1:8080:8080'");
+    });
+});

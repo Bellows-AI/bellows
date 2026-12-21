@@ -1,0 +1,28 @@
+# The PAT demo mode (docs/configuration.md): the board and the gateway on a GitHub personal access token
+# instead of a GitHub App, for a single-organization trial. Layer it over the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.pat.yml up -d
+#
+# It flips the board to AUTH_MODE=none: there is no sign-in, and the 127.0.0.1 publish in docker-compose.yml
+# is the only access control. AUTH_ALLOW_PUBLIC_BIND=1 is needed because the container binds 0.0.0.0 behind
+# that publish; never publish the port beyond loopback. Every clone, push and pull request acts as the
+# token's owner.
+services:
+    dashboard:
+        environment:
+            AUTH_MODE: none
+            AUTH_ALLOW_PUBLIC_BIND: '1'
+            GITHUB_PAT: ${GITHUB_PAT:?set GITHUB_PAT in .env for the PAT demo mode (see .env.example)}
+            # Emptied so a GitHub App or webhook secret left in .env cannot meet the PAT: the board refuses both.
+            GITHUB_APP_ID: ''
+            GITHUB_APP_PRIVATE_KEY: ''
+            GITHUB_APP_PRIVATE_KEY_FILE: ''
+            GITHUB_WEBHOOK_SECRET: ''
+    gateway:
+        environment:
+            GITHUB_PAT: ${GITHUB_PAT:?set GITHUB_PAT in .env for the PAT demo mode (see .env.example)}
+            GITHUB_APP_ID: ''
+            GITHUB_APP_PRIVATE_KEY: ''
+            GITHUB_APP_PRIVATE_KEY_FILE: ''
+            # The base file passes DEPLOYMENT_MODE empty, which the gateway refuses; a PAT board is self-hosted.
+            DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-self-hosted}

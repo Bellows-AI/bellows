@@ -89,6 +89,25 @@ describe('/api/auth/me', () => {
         expect(response.json()).toMatchObject({ deploymentMode: 'cloud' });
     });
 
+    it('reports the GitHub credential the board runs on, so the SPA can flag a PAT board', async () => {
+        const read = async (config: Partial<AppConfig>) => {
+            const { app } = await setup({ config });
+            const cookie = await signIn(app);
+            const response = await app.inject({
+                method: 'GET',
+                url: '/api/auth/me',
+                cookies: { [SESSION_COOKIE]: cookie },
+            });
+            return response.json();
+        };
+        expect(await read({})).toMatchObject({ githubCredential: 'none' });
+        expect(
+            await read({ github: { mode: 'pat', token: 'ghp_demo', apiUrl: 'https://api.github.test' } })
+        ).toMatchObject({
+            githubCredential: 'pat',
+        });
+    });
+
     describe('subscriptionToken: whether the session org may configure a Claude subscription token', () => {
         const me = async (config: Partial<AppConfig>) => {
             const { app } = await setup({ config });
