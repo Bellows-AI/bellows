@@ -69,6 +69,10 @@ dashboard:
         maxRunning: ''
         maxRunningPerOrg: ''
         maxRunningPerRepo: ''
+    # The most replays (re-runs of a task's first turn) one org may have queued or running at once;
+    # a replay still uses admission slots. A positive integer; empty is 2 (REPLAY_MAX_ACTIVE_PER_ORG).
+    replays:
+        maxActivePerOrg: 2
     # How deep tasks started by tasks may nest and how many tasks one task may start; empty is the board default (1, 10).
     orchestration:
         maxDepth: ''

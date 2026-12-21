@@ -37,10 +37,10 @@ while [ "$#" -gt 0 ]; do
         phase_requested=1
         shift
         PHASE="${1:-}"
-        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
+        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway] | --netpol]'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
         exit 0
@@ -291,6 +291,7 @@ render >"$work/rendered.tmp" && mv "$work/rendered.tmp" "$work/rendered.yaml" ||
 expect_contains 'the driver selects the kubernetes executor'  "$(cat "$work/rendered.yaml")" 'value: kubernetes'
 expect_contains 'the driver finds the board by service name'  "$(cat "$work/rendered.yaml")" "value: http://$RELEASE-factory:8080"
 expect_contains 'the driver learns its namespace at runtime' "$(cat "$work/rendered.yaml")" 'fieldPath: metadata.namespace'
+expect_contains 'the board carries the per-org replay cap' "$(cat "$work/rendered.yaml")" 'name: REPLAY_MAX_ACTIVE_PER_ORG'
 
 # Telemetry. The docker runner joins the compose network and its baked `collector:4318` resolves; a
 # pod cannot join a network, so the chart ships a collector and names it in every runner spec the
@@ -3643,6 +3644,8 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 
 . "$REPO/scripts/lanes/k8s/mcp.sh"
 . "$REPO/scripts/lanes/k8s/agent-action.sh"
+
+. "$REPO/scripts/lanes/k8s/replay.sh"
 
 . "$REPO/scripts/lanes/k8s/observability.sh"
 

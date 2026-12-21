@@ -68,7 +68,7 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.status).toBe(0);
         expect(result.stdout).toContain(
-            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
+            '|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
         );
     });
 
@@ -525,7 +525,7 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
         expect(script).not.toMatch(/selected_phase drain/);
         expect(script).toMatch(
-            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|observability\|credential-canary\|drain\|replicas\|bench\|claude-gateway\|opencode-gateway\)/
+            /all\|smoke\|admission\|workspace\|recovery\|services\|takeover\|control\|acceptance\|capacity\|mcp\|agent-action\|replay\|observability\|credential-canary\|drain\|replicas\|bench\|claude-gateway\|opencode-gateway\)/
         );
     });
 
@@ -922,17 +922,19 @@ describe('kind lane observability phase', () => {
     it('is a valid --phase, sourced between mcp and bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.stdout).toContain(
-            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
+            '|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
         );
         expect(raw).toMatch(/all\|[a-z|-]*\|observability\|[a-z|-]*\)/);
         const mcp = raw.indexOf('. "$REPO/scripts/lanes/k8s/mcp.sh"');
         const observability = raw.indexOf('. "$REPO/scripts/lanes/k8s/observability.sh"');
         const bench = raw.indexOf('. "$REPO/scripts/lanes/k8s/bench.sh"');
         const agentAction = raw.indexOf('. "$REPO/scripts/lanes/k8s/agent-action.sh"');
+        const replay = raw.indexOf('. "$REPO/scripts/lanes/k8s/replay.sh"');
         expect(mcp).toBeGreaterThan(-1);
         // agent-action follows the mcp block directly; observability still comes after both and before bench.
         expect(agentAction).toBeGreaterThan(mcp);
-        expect(observability).toBeGreaterThan(agentAction);
+        expect(replay).toBeGreaterThan(agentAction);
+        expect(observability).toBeGreaterThan(replay);
         expect(bench).toBeGreaterThan(observability);
     });
 
@@ -1050,7 +1052,7 @@ describe('kind lane credential-canary phase', () => {
     it('is a valid --phase, listed after observability and sourced once, after bench', async () => {
         const result = await runAsync('bash', ['scripts/test-k8s.sh', '--help'], { cwd: REPO_ROOT });
         expect(result.stdout).toContain(
-            '|mcp|agent-action|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
+            '|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway]'
         );
         expect(raw.match(/scripts\/lanes\/k8s\/credential-canary\.sh/g)).toHaveLength(1);
         expect(raw.indexOf('. "$REPO/scripts/lanes/k8s/credential-canary.sh"')).toBeGreaterThan(
@@ -1081,6 +1083,36 @@ describe('kind lane credential-canary phase', () => {
         for (const line of calls) expect(line, line).toMatch(/bounded|--request-timeout/);
         expect(phase.indexOf('canary_cleanup\nfi')).toBeGreaterThan(phase.indexOf('\ncanary_run\n'));
         expect(phase).toContain("commit_plan canary-restore ''");
+    });
+});
+
+describe('kind lane replay phase', () => {
+    const script = readLaneScript('scripts/test-k8s.sh');
+    const phase = script.slice(
+        script.indexOf('if selected_phase replay; then'),
+        script.indexOf('if selected_phase observability; then')
+    );
+
+    it('replays a finished task through the CLI with a model override and counts what it must not move', () => {
+        expect(script.indexOf('if selected_phase replay; then')).toBeGreaterThan(-1);
+        for (const needle of [
+            'node cli/dist/index.js',
+            'replay create',
+            '--model lane-replay-model',
+            '--wait',
+            'lane-pushes.log',
+            'git-receive-pack minted',
+            'lane-gh-prs',
+            'notification_event',
+            "stream = 'replay-diff'",
+            '/api/tasks',
+            'lane_allowance_sql',
+            'lane_usage_totals',
+            'commit_plan replay-restore',
+            'lane_api_stop',
+        ]) {
+            expect(phase, needle).toContain(needle);
+        }
     });
 });
 

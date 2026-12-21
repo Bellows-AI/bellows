@@ -163,9 +163,13 @@ export async function readUsageFacts(
              join job_execution e on e.org_id = s.org_id and e.job_id = s.job_id and e.claim_seq = s.claim_seq
              where e.org_id = ${orgId}
                and coalesce(e.requesting_root_job_id, e.root_job_id) = any(${tx.array([...taskIds])}::uuid[])`
-        : tx`select session_id from job_execution_session where org_id = ${orgId}
-             union
-             select session_id from session_branch where org_id = ${orgId}`;
+        : tx`(select session_id from job_execution_session where org_id = ${orgId}
+              union
+              select session_id from session_branch where org_id = ${orgId})
+             except
+             select s.session_id from job_execution_session s
+             join job_execution e on e.org_id = s.org_id and e.job_id = s.job_id and e.claim_seq = s.claim_seq
+             where e.org_id = ${orgId} and e.is_replay`;
 
     const [evidenceRows, branchRows, foreignRows] = await Promise.all([
         tx<EvidenceRow[]>`

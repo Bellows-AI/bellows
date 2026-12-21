@@ -8,9 +8,12 @@ import type { GateRunStore } from '../src/db/jobs/job-store-gate-runs.js';
 import type { PrOperationStore } from '../src/db/jobs/job-store-pr-operations.js';
 import type { TranscriptToolStore } from '../src/db/jobs/job-store-transcript-tools.js';
 import type { PhaseCheckpointStore } from '../src/db/jobs/job-store-phase-checkpoints.js';
+import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision.js';
 import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
+import type { JobReplayReadStore, JobReplayVerdictStore } from '../src/db/jobs/job-store-replay-reads.js';
+import type { JobReplayStore } from '../src/db/jobs/job-store-replays.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
 import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
 import type { AgentThreadStore } from '../src/db/agents/agent-thread.js';
@@ -33,12 +36,16 @@ type Slices =
     | JobQuestionStore
     | JobReadStore
     | JobReclaimStore
+    | JobReplayStore
+    | JobReplayReadStore
+    | JobReplayVerdictStore
     | JobReviewStore
     | JobTitleStore
     | AgentInvokeStore
     | AgentThreadStore
     | JobWorkerStore
     | PhaseCheckpointStore
+    | StartRevisionStore
     | GateRunStore
     | PrOperationStore
     | TranscriptToolStore;
@@ -64,10 +71,14 @@ type Disjoint = [
     Expect<Alone<JobQuestionStore>>,
     Expect<Alone<JobReadStore>>,
     Expect<Alone<JobReclaimStore>>,
+    Expect<Alone<JobReplayStore>>,
+    Expect<Alone<JobReplayReadStore>>,
+    Expect<Alone<JobReplayVerdictStore>>,
     Expect<Alone<JobReviewStore>>,
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,
     Expect<Alone<PhaseCheckpointStore>>,
+    Expect<Alone<StartRevisionStore>>,
 ];
 
 // A handler typed to one slice cannot reach another concern's methods.
@@ -96,10 +107,11 @@ describe('JobStore concerns', () => {
                 JobQuestionStore,
                 JobReadStore,
                 JobReclaimStore,
+                JobReplayStore,
                 JobReviewStore,
                 JobWorkerStore,
                 PhaseCheckpointStore,
-            ] = [store, store, store, store, store, store, store, store, store, store, store];
+            ] = [store, store, store, store, store, store, store, store, store, store, store, store];
             void slices;
             questionsOnly(store);
         };

@@ -702,6 +702,25 @@ describe('the docker runner', () => {
         expect(await unreadable.agentStarted(job)).toBe(false);
     });
 
+    it('reads the agent image id from the container, null when unreadable', async () => {
+        const seen: string[][] = [];
+        const answering = (stdout: string) =>
+            dockerRunner(
+                ((args: string[]) => {
+                    seen.push(args);
+                    return Promise.resolve({ stdout });
+                }) as unknown as (args: string[]) => Promise<{ stdout: string }>,
+                { spawn: spawnChild('', '', 0) }
+            );
+        expect(await answering('sha256:abc\n').agentImage(job)).toBe('sha256:abc');
+        expect(seen[0]).toEqual(['inspect', '--format', '{{.Image}}', containerName(job)]);
+        expect(await answering('\n').agentImage(job)).toBeNull();
+        const unreadable = dockerRunner(() => Promise.reject(new Error('no such container')), {
+            spawn: spawnChild('', '', 0),
+        });
+        expect(await unreadable.agentImage(job)).toBeNull();
+    });
+
     /**
      * The vitals sample goes through the same daemon seam as everything else, named by this
      * attempt's lease token — a sample can only ever resolve its own attempt's runner. A daemon

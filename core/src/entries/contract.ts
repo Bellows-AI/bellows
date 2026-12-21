@@ -130,6 +130,7 @@ export {
 } from '../provider-connections.js';
 export type { JobMode } from '../job-mode.js';
 export { JOB_MODES, OBJECTIVE_MODE, WORKFLOW_MODE } from '../job-mode.js';
+export type { ReplayOverrides } from '../replay.js';
 export type { ExecutorScope, ExecutorType } from '../executors.js';
 export {
     checkoutSkillDirsOf,

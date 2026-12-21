@@ -12,6 +12,7 @@
  * - `job-store-worker.ts` — heartbeat, reports, `complete` and the workflow walk.
  * - `job-store-conclusions.ts` — the staged final envelope and the board's commit of it (076).
  * - `job-store-phase-checkpoints.ts` — the post-run phase outcomes an adopter resumes from (080).
+ * - `job-store-start-revision.ts` — the start commit of a thread root, written once under the lease (190).
  * - `job-store-thread-actions.ts` — member actions on a thread: create, follow up, retry, done, reopen, remove, and
  *   the wait-control pair; `job-store-run-control.ts` — stop, suspend, interrupt.
  * - `job-store-questions.ts` — the agent's questions (050): ask, expire, answer, and their reads.
@@ -27,9 +28,11 @@ import { admissionMethods } from './job-store-admission.js';
 import { workerMethods } from './job-store-worker.js';
 import { connectionMethods } from './job-store-connections.js';
 import { questionMethods } from './job-store-questions.js';
+import { replayMethods } from './job-store-replays.js';
 import { reviewMethods } from './job-store-reviews.js';
 import { conclusionMethods } from './job-store-conclusions.js';
 import { phaseCheckpointMethods } from './job-store-phase-checkpoints.js';
+import { startRevisionMethods } from './job-store-start-revision.js';
 import { gateRunMethods } from './job-store-gate-runs.js';
 import { finishPassMethods } from './job-store-finish-passes.js';
 import { prOperationMethods } from './job-store-pr-operations.js';
@@ -38,6 +41,7 @@ import { reclaimMethods } from './job-store-reclaims.js';
 import { mergeMethods } from './job-store-merge.js';
 import { agentInvokeMethods } from '../agents/agent-invoke.js';
 import { agentThreadMethods } from '../agents/agent-thread.js';
+import { replayReadMethods, replayVerdictMethods } from './job-store-replay-reads.js';
 import { titleMethods } from './job-store-title.js';
 import { activityMethods } from './job-store-activity-records.js';
 import { readMethods } from './job-store-reads.js';
@@ -78,8 +82,10 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...connectionMethods(ctx),
         ...questionMethods(ctx),
         ...reviewMethods(ctx),
+        ...replayMethods(ctx),
         ...conclusionMethods(ctx),
         ...phaseCheckpointMethods(ctx),
+        ...startRevisionMethods(ctx),
         ...gateRunMethods(ctx),
         ...finishPassMethods(ctx),
         ...prOperationMethods(ctx),
@@ -87,6 +93,8 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...reclaimMethods(ctx),
         ...mergeMethods(ctx),
         ...titleMethods(ctx),
+        ...replayReadMethods(ctx),
+        ...replayVerdictMethods(ctx),
         ...agentInvokeMethods(ctx),
         ...agentThreadMethods(ctx),
         ...activityMethods(ctx),

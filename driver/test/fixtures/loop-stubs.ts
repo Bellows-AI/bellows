@@ -99,6 +99,8 @@ export interface BoardStub extends Board {
     }[];
     /** The run claim sequence of every phase checkpoint read the loop made, with the job's lease token. */
     phaseCheckpointReads: { id: string; leaseToken: string; runClaimSeq: number }[];
+    /** Every start commit the loop wrote, in write order. */
+    startRevisionsWritten: { id: string; leaseToken: string; head: string; base: string }[];
     /** Every gate-run row the loop wrote, in write order. */
     gateRunsWritten: GateRunWrite[];
     /** The run claim sequence of every gate-run read the loop made. */
@@ -116,6 +118,8 @@ export interface BoardStub extends Board {
     sessions: { id: string; sessionId: string | null }[];
     /** Whether each session report claimed post-launch evidence, in report order. */
     sessionEvidence: boolean[];
+    /** The run environment each session report carried, in report order (undefined when it carried none). */
+    environments: ({ imageId: string | null; gateConfig: string | null } | undefined)[];
     progressed: { id: string; output: string; runtime: RuntimeReport | null }[];
     suspended: string[];
     /** The interrupted attempts the loop reported. */
@@ -189,6 +193,8 @@ export function stubBoard(
         phaseCheckpoints?: PhaseCheckpoint[] | null | ((signal?: AbortSignal) => Promise<PhaseCheckpoint[] | null>);
         /** The board's answer to a phase checkpoint write; `throw` models a board that throws. */
         phaseCheckpointWrite?: 'ok' | 'lost' | 'rejected' | 'throw';
+        /** The board's answer to a start-commit write; `ok` when absent. */
+        startRevisionWrite?: 'ok' | 'lost' | 'rejected';
         /** The board's answer to a gate-run read; null (unreadable) when absent. */
         gateRuns?: GateRunRecord[] | null | ((signal?: AbortSignal) => Promise<GateRunRecord[] | null>);
         /** The board's answer to a gate-run write. */
@@ -224,6 +230,7 @@ export function stubBoard(
         staged: [],
         phaseCheckpointsWritten: [],
         phaseCheckpointReads: [],
+        startRevisionsWritten: [],
         gateRunsWritten: [],
         gateRunReads: [],
         finishPassesWritten: [],
@@ -232,6 +239,7 @@ export function stubBoard(
         prOperationsWritten: [],
         sessions: [],
         sessionEvidence: [],
+        environments: [],
         progressed: [],
         suspended: [],
         interrupted: [],
@@ -301,10 +309,11 @@ export function stubBoard(
             board.interrupted.push({ id: claimed.id, ...interruption });
             return options.interruptVerdict ?? 'held';
         },
-        async session(claimed, sessionId, observed = false) {
+        async session(claimed, sessionId, observed = false, environment) {
             if (options.failSession) throw new Error('board unreachable');
             board.sessions.push({ id: claimed.id, sessionId });
             board.sessionEvidence.push(observed);
+            board.environments.push(environment);
             return 'held';
         },
         async progress(claimed, output, runtime) {
@@ -367,6 +376,10 @@ export function stubBoard(
             board.phaseCheckpointReads.push({ id: claimed.id, leaseToken: claimed.leaseToken, runClaimSeq });
             const answer = options.phaseCheckpoints ?? null;
             return typeof answer === 'function' ? answer(signal) : answer;
+        },
+        async startRevision(claimed, revisions) {
+            board.startRevisionsWritten.push({ id: claimed.id, leaseToken: claimed.leaseToken, ...revisions });
+            return options.startRevisionWrite ?? 'ok';
         },
         async gateRun(claimed, write) {
             board.gateRunsWritten.push(structuredClone(write));
@@ -459,6 +472,8 @@ export function stubRunner(
         sample?: Omit<RuntimeSample, 'sampledAt'> | null;
         /** What the runner proves of the agent container's start; a normal run's default is proven. */
         agentStarted?: boolean;
+        /** What the runner reads of the agent container's image; an Error rejects. */
+        agentImage?: string | null | Error;
         publish?: PublishResult | null;
         /** Results shifted per `publishGit`, falling back to `publish`. */
         publishSequence?: PublishResult[];
@@ -558,6 +573,10 @@ export function stubRunner(
         },
         async agentStarted() {
             return options.agentStarted ?? true;
+        },
+        async agentImage() {
+            if (options.agentImage instanceof Error) throw options.agentImage;
+            return options.agentImage ?? null;
         },
         async kill(killedJob: BoardJob) {
             runner.killed.push(killedJob.id);

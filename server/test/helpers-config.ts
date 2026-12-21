@@ -48,6 +48,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
             attachmentDraftTtlHours: 24,
         },
         admission: {},
+        replayMaxActivePerOrg: 2,
         orchestration: { maxDepth: 1, maxChildren: 10 },
         runnerClasses: [],
         planDefaults: {},

@@ -38,7 +38,7 @@ export async function insertAdminActionEvent(
                now()
         from job j
         join job r on r.org_id = j.org_id and r.id = j.root_job_id
-        where j.org_id = ${orgId} and j.id = ${jobId}
+        where j.org_id = ${orgId} and j.id = ${jobId} and not j.is_replay
           and r.execution_user_id is distinct from ${actorId}::uuid
           and r.agent_id is null
         on conflict (org_id, id) do nothing

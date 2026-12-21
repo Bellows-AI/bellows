@@ -53,3 +53,14 @@ export async function refuseOrchestrationLimits(
     `;
     if (count!.n >= limits.maxChildren) throw new OrchestrationLimitError('children', limits.maxChildren);
 }
+
+/** `refuseOrchestrationLimits` for a create that may have no parent task: nothing to refuse without one; absent limits are the defaults. */
+export async function refuseOrchestrationOf(
+    tx: TransactionSql,
+    orgId: string,
+    parentRootId: string | undefined,
+    limits: OrchestrationLimits | undefined
+): Promise<void> {
+    if (parentRootId === undefined) return;
+    await refuseOrchestrationLimits(tx, orgId, parentRootId, limits ?? ORCHESTRATION_DEFAULTS);
+}

@@ -76,7 +76,7 @@ export function createPostgresTelemetryClient({ sql, orgId, ready, log }: Postgr
                     const runRows = await tx<RunRow[]>`
                         select root_job_id, repo, created_by, created_at, agent_turns, wall_clock_ms
                         from job
-                        where org_id = ${orgId}
+                        where org_id = ${orgId} and not is_replay
                     `;
                     const runs: JobRun[] = runRows.map((r) => ({
                         rootJobId: r.root_job_id,

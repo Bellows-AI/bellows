@@ -29,6 +29,7 @@ const EVENT_TAGS: Record<SubscriptionView['eventKinds'][number], { icon: IconNam
     'task.admin_action': { icon: 'users', tone: 'pill' },
     'task.failed': { icon: 'x', tone: 'pill pill-bad' },
     'task.canceled': { icon: 'x', tone: 'pill' },
+    'replay.finished': { icon: 'check-circle', tone: 'pill' },
 };
 
 /**

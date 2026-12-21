@@ -1,4 +1,11 @@
-import { ERROR_CODES, NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core/contract';
+import {
+    ERROR_CODES,
+    isMachineKind,
+    kindsOfChannel,
+    NOTIFICATION_KINDS,
+    type NotificationKind,
+    REPLAY_FINISHED_KIND,
+} from '@factory-ai/core/contract';
 import { repoReason } from '../repo-label.js';
 import type { ConnectorRegistry, NotificationConnector } from './connector.js';
 import type { SubscriptionFields } from './subscription-store.js';
@@ -82,6 +89,16 @@ function checkCredential(
     return { ok: true, value: verdict.config };
 }
 
+/** The refusal for kinds a scope or a channel does not carry, null when every kind is allowed; the machine check first. */
+function kindRefusal(kinds: readonly NotificationKind[], channel: string, scope: 'org' | 'user'): Refusal | null {
+    if (scope === 'user' && kinds.some(isMachineKind)) {
+        return refuse(`eventKinds: "${REPLAY_FINISHED_KIND}" is organization-only`);
+    }
+    const offered = kindsOfChannel(channel);
+    const foreign = kinds.find((kind) => !offered.includes(kind));
+    return foreign === undefined ? null : refuse(`eventKinds: "${foreign}" is not offered by the ${channel} channel`);
+}
+
 /**
  * A subscription write's body against the registered connectors. Pure: the stored config and credential are what
  * the connector's own `validateConfig` / `validateCredential` returned, so a row always holds a value `deliver`
@@ -90,7 +107,7 @@ function checkCredential(
 export function parseSubscriptionFields(
     raw: unknown,
     registry: ConnectorRegistry,
-    { credentialRequired }: { credentialRequired: boolean }
+    { credentialRequired, scope = 'org' }: { credentialRequired: boolean; scope?: 'org' | 'user' }
 ): ParsedSubscription {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse('body must be an object');
     const o = raw as Record<string, unknown>;
@@ -114,6 +131,10 @@ export function parseSubscriptionFields(
     const connector = registry.get(o.connectorKind);
     if (!connector) return refuse(`no connector of kind "${o.connectorKind}"`, ERROR_CODES.UNKNOWN_CONNECTOR);
 
+    const kindList = kinds.value as NotificationKind[];
+    const mismatch = kindRefusal(kindList, connector.kind, scope);
+    if (mismatch) return mismatch;
+
     const checked = checkWith('config', () => connector.validateConfig(o.connectorConfig));
     if (!checked.ok) return checked;
 
@@ -125,7 +146,7 @@ export function parseSubscriptionFields(
         fields: {
             connectorKind: o.connectorKind,
             connectorConfig: checked.config,
-            eventKinds: kinds.value as NotificationKind[],
+            eventKinds: kindList,
             repos: repos.value,
             enabled: o.enabled,
         },

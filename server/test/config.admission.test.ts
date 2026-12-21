@@ -27,6 +27,26 @@ describe('admission budgets (issue #831)', () => {
     });
 });
 
+describe('replay cap (REPLAY_MAX_ACTIVE_PER_ORG)', () => {
+    it('defaults to 2 when unset', () => {
+        expect(loadConfig(BASE, NONE).replayMaxActivePerOrg).toBe(2);
+    });
+
+    it('defaults to 2 when empty', () => {
+        expect(loadConfig({ ...BASE, REPLAY_MAX_ACTIVE_PER_ORG: '' }, NONE).replayMaxActivePerOrg).toBe(2);
+    });
+
+    it('reads the variable', () => {
+        expect(loadConfig({ ...BASE, REPLAY_MAX_ACTIVE_PER_ORG: '5' }, NONE).replayMaxActivePerOrg).toBe(5);
+    });
+
+    it.each(['0', '-1', '2.5', 'many'])('refuses %s, naming the variable', (raw) => {
+        expect(() => loadConfig({ ...BASE, REPLAY_MAX_ACTIVE_PER_ORG: raw }, NONE)).toThrow(
+            /REPLAY_MAX_ACTIVE_PER_ORG must be a positive integer/
+        );
+    });
+});
+
 describe('orchestration caps', () => {
     it('defaults to depth 1 and 10 children, and reads both variables', () => {
         expect(loadConfig(BASE, NONE).orchestration).toEqual({ maxDepth: 1, maxChildren: 10 });

@@ -5,11 +5,8 @@
 
 import type { JobActionStore } from './job-store-action-types.js';
 import { waitAdvisoryXactLock } from '../pool.js';
-import {
-    ORCHESTRATION_DEFAULTS,
-    refuseOrchestrationLimits,
-    type OrchestrationLimits,
-} from './job-store-orchestration.js';
+import { refuseOrchestrationOf, type OrchestrationLimits } from './job-store-orchestration.js';
+import { replayColumns } from './job-store-replay-insert.js';
 import type { Sql, TransactionSql } from 'postgres';
 import {
     DEFAULT_GATE_FIX_ROUNDS,
@@ -46,7 +43,7 @@ import type { JobStoreContext } from './job-store-context.js';
 import { markExecutionsRemoved } from './job-store-provenance.js';
 import { wakeOneRound } from '../workflows/workflow-blocks/runtime.js';
 import { authorOwnsFragment, terminalFragment, doneFragment, threadIdleFragment } from './job-store-sql-fragments.js';
-import type { CreatedRef, CreateTarget } from './job-store-action-types.js';
+import type { CreatedRef, CreateTarget, ReplayInsert } from './job-store-action-types.js';
 import { PlanLimitError } from '../plan-limits.js';
 import { refuseOverTokens } from '../plan-allowances.js';
 import { refuseInactiveOrg } from '../org-status.js';
@@ -61,8 +58,14 @@ const jsonOrNull = (sql: Sql, value: object | undefined) => (value ? sql.json(va
  */
 function gateFixRoundsFragment(
     tx: TransactionSql,
-    { orgId, createdBy, target }: { orgId: string; createdBy: string | null; target: CreateTarget }
+    {
+        orgId,
+        createdBy,
+        target,
+        frozen,
+    }: { orgId: string; createdBy: string | null; target: CreateTarget; frozen: number | null }
 ) {
+    if (frozen !== null) return tx`${frozen}::integer`;
     const scope = target.executorScope ?? USER_SCOPE;
     const owner = scope === ORG_SCOPE ? null : createdBy;
     if (target.executor === null || (scope !== ORG_SCOPE && owner === null))
@@ -82,6 +85,7 @@ async function refuseAtQueuedCap(tx: TransactionSql, orgId: string, cap: number 
     await waitAdvisoryXactLock(tx, `plan:queued:${orgId}`);
     const [row] = await tx<{ n: number }[]>`
         select count(*)::int as n from job where org_id = ${orgId} and status = 'queued' and review_of is null
+          and not is_replay
     `;
     if (row!.n >= cap) throw new PlanLimitError('queued', cap);
 }
@@ -124,6 +128,7 @@ export async function insertJobInTx(
         queuedCap,
         tokenAllowance,
         deploymentMode,
+        replayInsert,
     }: {
         command: string;
         /** The actor: who asked. */
@@ -134,6 +139,8 @@ export async function insertJobInTx(
         queuedCap?: number | undefined;
         tokenAllowance?: number | undefined;
         deploymentMode?: DeploymentMode | undefined;
+        /** Set only by `createReplay`: marks the row a replay and skips connection binding. */
+        replayInsert?: ReplayInsert | undefined;
     }
 ): Promise<CreatedRef> {
     const { sql, orgId } = ctx;
@@ -146,14 +153,7 @@ export async function insertJobInTx(
     if (deploymentMode) await refuseInactiveOrg(tx, orgId, deploymentMode);
     await refuseOverTokens(tx, orgId, tokenAllowance);
     await refuseAtQueuedCap(tx, orgId, queuedCap);
-    if (target.orchestratorRootJobId !== undefined) {
-        await refuseOrchestrationLimits(
-            tx,
-            orgId,
-            target.orchestratorRootJobId,
-            ctx.orchestration ?? ORCHESTRATION_DEFAULTS
-        );
-    }
+    await refuseOrchestrationOf(tx, orgId, target.orchestratorRootJobId, ctx.orchestration);
     // id and root_job_id are the SAME uuid, computed once in the select so the column can
     // be not null from insert — the root's root is itself (022). The workflow triple rides
     // the same insert when a workflow was named: workflow_id names what the task walks,
@@ -163,12 +163,14 @@ export async function insertJobInTx(
     // validated launch values beside it (030). The mode (051) is decided here, once: no
     // named workflow is objective, and the thread inherits it.
     const mode = target.workflow ? WORKFLOW_MODE : OBJECTIVE_MODE;
+    const replayValues = replayColumns(replayInsert);
     const rows = await tx<{ id: string }[]>`
             insert into job (
                 org_id, command, created_by, repo, executor, executor_scope, id, root_job_id,
                 workflow_id, workflow_name, workflow_node, workflow_snapshot, workflow_params, mode,
                 execution_user_id, skills, base_branch, skill_pin, skill_hidden, agent_model, gate_fix_rounds,
-                agent_id, agent_snapshot, orchestrator_root_job_id
+                agent_id, agent_snapshot, orchestrator_root_job_id,
+                is_replay, replay_of, replay_overrides, replay_start_revision, replay_start_exact
             )
             select ${orgId}, ${command}, ${createdBy}, ${target.repo}, ${target.executor}, ${target.executorScope ?? USER_SCOPE}, x, x,
                    ${target.workflow?.id ?? null},
@@ -182,14 +184,19 @@ export async function insertJobInTx(
                    ${target.baseBranch ?? null},
                    '[]'::jsonb, '[]'::jsonb,
                    ${target.agentModel ?? null},
-                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target })},
+                   ${gateFixRoundsFragment(tx, { orgId, createdBy: executionUser, target, frozen: replayValues.gateFixRounds })},
                    ${target.agent?.id ?? null}::uuid,
                    ${jsonOrNull(sql, target.agent?.snapshot)}::jsonb,
-                   ${target.orchestratorRootJobId ?? null}::uuid
+                   ${target.orchestratorRootJobId ?? null}::uuid,
+                   ${replayValues.isReplay},
+                   ${replayValues.of}::uuid,
+                   ${sql.json(replayValues.overrides as never)}::jsonb,
+                   ${replayValues.startRevision}::text,
+                   ${replayValues.startExact}::boolean
             from (select gen_random_uuid() as x) s
             returning id
         `;
-    await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
+    if (replayInsert === undefined) await bindOnCreate(tx, { orgId, rootJobId: rows[0]!.id, executionUser, target });
     const jobId = rows[0]!.id;
     // Pin and hide the row's skills after its bindings, in this transaction.
     await recordCreateDecisionInTx(tx, { orgId, jobId, createdBy: executionUser, target, githubApp: ctx.githubApp });

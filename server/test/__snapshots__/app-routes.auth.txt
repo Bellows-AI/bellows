@@ -28,6 +28,27 @@
 │       /:owner/:name/branches (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+├── /api/replays (POST, GET)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│   /api/replays (HEAD)
+│   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       ├── /verdicts (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       └── /bundle (GET)
+│           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│           /bundle (HEAD)
+│           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
 ├── /api/reclaims/claim (POST)
 │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
@@ -407,6 +428,9 @@
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /stop (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
+│       ├── /start-revision (POST)
 │       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()"]
 │       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       ├── /skills/:versionId/content (POST)

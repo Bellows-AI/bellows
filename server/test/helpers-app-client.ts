@@ -11,6 +11,7 @@ export const listingClient = (listRepositories: GitHubAppClient['listRepositorie
     mergePullRequest: unstubbed('mergePullRequest'),
     readBranchState: unstubbed('readBranchState'),
     readBranchHead: unstubbed('readBranchHead'),
+    readPrMergeBase: unstubbed('readPrMergeBase'),
     listBranches: unstubbed('listBranches'),
     readFileAtBranchTip: unstubbed('readFileAtBranchTip'),
     listRepoSkills: unstubbed('listRepoSkills'),

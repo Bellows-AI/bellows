@@ -2,7 +2,13 @@ import { CLOUD, DEPLOYMENT_MODES, type DeploymentMode, SELF_HOSTED } from '@fact
 import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } from './config-artifacts.js';
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';
-import { loadRequestLimits, loadStatementTimeoutMs, parseTrustedProxies, type RequestLimits } from './config-limits.js';
+import {
+    loadReplayMaxActivePerOrg,
+    loadRequestLimits,
+    loadStatementTimeoutMs,
+    parseTrustedProxies,
+    type RequestLimits,
+} from './config-limits.js';
 import { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub, type GitHubConfig } from './config-github.js';
 import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
@@ -123,6 +129,11 @@ export interface AppConfig {
     readonly admission: { readonly global?: number; readonly org?: number; readonly repo?: number };
     /** The orchestration caps (ORCHESTRATION_MAX_DEPTH, ORCHESTRATION_MAX_CHILDREN); see db/jobs/job-store-orchestration.ts. */
     readonly orchestration: OrchestrationLimits;
+    /**
+     * The most replays one organization may have queued or running at once (REPLAY_MAX_ACTIVE_PER_ORG, default 2).
+     * See `db/jobs/job-store-replay-cap.ts`.
+     */
+    readonly replayMaxActivePerOrg: number;
     /**
      * The plan limits an organization with no pushed plan gets, and each limit a push left null: the Free plan
      * (PLAN_DEFAULT_MAX_RUNNING, PLAN_DEFAULT_MAX_QUEUED, PLAN_DEFAULT_MAX_WALL_SECONDS, PLAN_DEFAULT_MAX_TOKENS,
@@ -697,6 +708,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, injectedGitHub?
         webhookSecret,
         artifacts: loadArtifactsConfig(env),
         admission: loadAdmission(env),
+        replayMaxActivePerOrg: loadReplayMaxActivePerOrg(env),
         orchestration: loadOrchestration(env),
         planDefaults: loadPlanDefaults(env, deploymentMode),
         integrations: {

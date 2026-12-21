@@ -16,7 +16,7 @@ language js
 // undefined)` discards the result.
 //
 // The carve-outs are the reads whose absence is the correct answer, each named by the exact call
-// it protects and pinned in core/test/biome.test.ts: the docker sample (`'stats'`, `servicePsArgs`),
+// it protects and pinned in core/test/biome.test.ts: the docker sample (`'stats'`, `servicePsArgs`), the agent image read (`'{{.Image}}'`: run environment evidence, unknown is null and drives no verdict),
 // the service log tail (`'GET'` on a pod log), the cache watch (`opencodeCacheProbeArgs`), the
 // metrics sample (`sampleRuntime`), the daemon's own State fallback (`closedStateOf`) and the
 // Status-object shape check (`readStatus`). Paths are an `or` of whole regexes, never `(a|b)`: Grit binds a regex
@@ -50,6 +50,7 @@ or {
         $filename <: or { r".*/driver/src/.*" },
         not $filename <: or { r".*/driver/src/scripts/.*" },
         not $body <: contains `$_.request('GET', jobPodsPath($...))`,
+        not $body <: contains `'{{.Image}}'`,
         register_diagnostic(
             span = $empty,
             message = "A failed read must stay inconclusive, not become an empty answer (AGENTS.md, lint/no-silent-empty-read.grit)."

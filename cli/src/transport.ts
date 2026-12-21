@@ -13,7 +13,7 @@
  * task.
  */
 
-import { IDEMPOTENCY_KEY_HEADER } from './http.js';
+import { CONTENT_TYPE_HEADER, IDEMPOTENCY_KEY_HEADER, OCTET_STREAM_CONTENT_TYPE } from './http.js';
 
 /** The status a `BoardError` carries when no answer ever arrived — the board was unreachable. */
 export const NO_RESPONSE_STATUS = 0;
@@ -222,6 +222,9 @@ async function readAnswer(
         };
     }
     try {
+        if (response.headers.get(CONTENT_TYPE_HEADER)?.startsWith(OCTET_STREAM_CONTENT_TYPE)) {
+            return { payload: new Uint8Array(await response.arrayBuffer()) };
+        }
         return { payload: await response.json() };
     } catch (error) {
         if (aborted()) throw error;

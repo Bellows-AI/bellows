@@ -190,6 +190,24 @@ describe('PUT /api/jobs/:id/artifact/chunk', () => {
         expect(manifest.statusCode).toBe(200);
     });
 
+    it('files the replay-diff stream and accepts its replay_diff_cap manifest', async () => {
+        const fake = memoryArtifacts();
+        const instance = await boot(SCOPE, fake.store);
+        const query = chunkQuery(CURRENT_CLAIM, 0, { stream: 'replay-diff', session: 'none' });
+
+        const chunk = await sendChunk(instance, query, '# replay-diff v1 start=aaaa files=0 patch=included\n\n');
+        const manifest = await putManifest(instance, CURRENT_CLAIM, {
+            stream: 'replay-diff',
+            session: 'none',
+            state: 'truncated',
+            terminalCause: 'replay_diff_cap',
+        });
+
+        expect(chunk.statusCode).toBe(200);
+        expect(manifest.statusCode).toBe(200);
+        expect(fake.puts[0]!.ref).toMatchObject({ stream: 'replay-diff', session: 'none' });
+    });
+
     it('files an unattributed job under the placeholder member', async () => {
         const fake = memoryArtifacts();
         const instance = await boot({ ...SCOPE, member: null }, fake.store);

@@ -99,6 +99,7 @@ export function createCommerceStore({ sql, orgId, ready, now = () => new Date() 
                 insert into commerce_usage_report (org_id, job_id, claim_seq, next_attempt_at)
                 select org_id, job_id, claim_seq, ${at} from job_execution
                 where org_id = ${orgId} and origin = 'claim' and created_at is not null and ended_at is not null
+                  and not is_replay
                 on conflict do nothing
             `;
         },

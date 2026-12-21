@@ -647,6 +647,17 @@ describe('the session report', () => {
             { leaseToken: 'token-1', sessionId: null, agent: null, observed: false },
         ]);
     });
+
+    it('sends the run environment with a launch report only when given', async () => {
+        const { calls, fetch } = recorder(() => new Response('{}', { status: 200 }));
+        const board = boardOn(fetch);
+
+        await board.session(boardJob(), 'ses-1', true, { imageId: 'sha256:img1', gateConfig: 'g' });
+        await board.session(boardJob(), 'ses-2');
+
+        expect(calls[0]?.body).toMatchObject({ environment: { imageId: 'sha256:img1', gateConfig: 'g' } });
+        expect(calls[1]?.body).not.toHaveProperty('environment');
+    });
 });
 
 describe('the heartbeat verdict', () => {
@@ -1181,5 +1192,34 @@ describe('the driver’s GitHub credential surface', () => {
             expect(source).not.toContain(name);
         }
         expect(endpointOf('http://board/api/jobs/job-1/credentials/github', 'http://board')).toBe('other');
+    });
+});
+describe('the start commit write', () => {
+    const job = boardJob();
+    const revisions = { head: 'a1'.repeat(20), base: 'b2'.repeat(20) };
+
+    it('writes the start commit under the lease token', async () => {
+        const write = recorder(() => Response.json({ id: 'job-1', recorded: true }));
+        expect(await boardOn(write.fetch, 'fwt_abc').startRevision(job, revisions)).toBe('ok');
+        expect(write.calls[0]!.url).toBe('http://board/api/jobs/job-1/start-revision');
+        expect(write.calls[0]!.headers.authorization).toBe('Bearer fwt_abc');
+        expect(write.calls[0]!.body).toEqual({ leaseToken: job.leaseToken, ...revisions });
+    });
+
+    it.each([
+        ['a removed thread', () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }), 'lost'],
+        ['a lost lease', () => Response.json({ code: 'LEASE_LOST' }, { status: 409 }), 'lost'],
+        ['a 400', () => Response.json({ code: 'BAD_BODY' }, { status: 400 }), 'rejected'],
+        ['a 500', () => Response.json({ error: 'down' }, { status: 500 }), 'rejected'],
+    ])('answers a refused or failed start-commit write without throwing (%s)', async (_what, respond, answer) => {
+        const { fetch } = recorder(respond);
+        expect(await boardOn(fetch).startRevision(job, revisions)).toBe(answer);
+    });
+
+    it('answers a rejected fetch as rejected without throwing', async () => {
+        const failing = (async () => {
+            throw new Error('connection reset');
+        }) as unknown as typeof globalThis.fetch;
+        expect(await boardOn(failing).startRevision(job, revisions)).toBe('rejected');
     });
 });

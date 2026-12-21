@@ -9,10 +9,11 @@ import { PlanLimitError, type PlanLimits, planLimits } from './plan-limits.js';
  * ingest keeps in the transaction that stores the points, so a create reads one primary-key range and never
  * aggregates metric_point. The period is the pushed plan's (`period_start` while it covers now), otherwise the UTC
  * calendar month. Only delta token points with an org count; a cumulative point (no runner exports one) and a point
- * with no org are left out.
+ * with no org are left out. A replay's points (its attempt or a session bound to a replay's execution) are left out.
  *
  * Storage: the bytes of the org's live attachments (pending, ready, bound) and of its run-log chunks. Uploads take
- * turns on one transaction lock per org, so two at once never both take the last bytes.
+ * turns on one transaction lock per org, so two at once never both take the last bytes. A replay's run-log chunks are
+ * left out.
  *
  * Every read here throws on failure: an unconfirmed usage is never "under the allowance" and never a refusal.
  */
@@ -23,17 +24,50 @@ const TOKEN_FIELDS = new Set(['tokens_input', 'tokens_output', 'tokens_cacheRead
 export interface InsertedPoint {
     org_id: string | null;
     field: string | null;
+    session_id: string | null;
     temporality: string;
     value: number;
 }
 
-/** Adds the delta token points the ingest just inserted to each org's tokens for today (UTC). */
-export async function recordTokenUsage(tx: TransactionSql, points: readonly InsertedPoint[]): Promise<void> {
+/** Whether the attempt is a replay, and which of `sessionIds` a replay's execution holds. A failed read throws. */
+async function replayOwners(
+    tx: TransactionSql,
+    orgId: string,
+    sessionIds: readonly string[],
+    attemptJobId: string | null
+): Promise<{ attempt: boolean; sessions: Set<string> }> {
+    const [row] = await tx<{ attempt: boolean; sessions: string[] }[]>`
+        select coalesce((select j.is_replay from job j where j.org_id = ${orgId} and j.id = ${attemptJobId}::uuid), false) as attempt,
+               array(select s.session_id
+                     from job_execution_session s
+                     join job_execution e on e.org_id = s.org_id and e.job_id = s.job_id and e.claim_seq = s.claim_seq
+                     where e.org_id = ${orgId} and e.is_replay
+                       and s.session_id = any(${tx.array([...sessionIds])}::text[])) as sessions
+    `;
+    return { attempt: row!.attempt, sessions: new Set(row!.sessions) };
+}
+
+/** Adds the delta token points the ingest just inserted to each org's tokens for today (UTC), leaving a replay's out. */
+export async function recordTokenUsage(
+    tx: TransactionSql,
+    points: readonly InsertedPoint[],
+    attemptJobId: string | null = null
+): Promise<void> {
+    const counted = points.filter(
+        (p) => p.org_id && p.temporality === 'delta' && p.field && TOKEN_FIELDS.has(p.field) && p.value > 0
+    );
+    if (counted.length === 0) return;
+    const owners = await replayOwners(
+        tx,
+        counted[0]!.org_id!,
+        counted.flatMap((p) => (p.session_id === null ? [] : [p.session_id])),
+        attemptJobId
+    );
+    if (owners.attempt) return;
     const byOrg = new Map<string, number>();
-    for (const point of points) {
-        if (!point.org_id || point.temporality !== 'delta' || !point.field || !TOKEN_FIELDS.has(point.field)) continue;
-        if (!(point.value > 0)) continue;
-        byOrg.set(point.org_id, (byOrg.get(point.org_id) ?? 0) + point.value);
+    for (const point of counted) {
+        if (point.session_id !== null && owners.sessions.has(point.session_id)) continue;
+        byOrg.set(point.org_id!, (byOrg.get(point.org_id!) ?? 0) + point.value);
     }
     for (const [orgId, tokens] of byOrg) {
         await tx`
@@ -65,12 +99,21 @@ export async function refuseOverTokens(tx: TransactionSql, orgId: string, max: n
     if ((await tokensUsed(tx, orgId)) >= max) throw new PlanLimitError('tokens', max);
 }
 
+/** Whether `rootJobId` (a thread root as text) is a replay's; a row that no longer exists answers false. */
+export async function isReplayRoot(sql: Sql | TransactionSql, orgId: string, rootJobId: string): Promise<boolean> {
+    const [row] = await sql<{ is_replay: boolean }[]>`
+        select exists (select 1 from job where org_id = ${orgId} and is_replay and id::text = ${rootJobId}) as is_replay
+    `;
+    return row!.is_replay;
+}
+
 /** The bytes the org holds: live attachments plus run-log chunks. */
 export async function storageUsed(sql: Sql | TransactionSql, orgId: string): Promise<number> {
     const [row] = await sql<{ bytes: string }[]>`
         select ((select coalesce(sum(size_bytes), 0) from input_attachment
                  where org_id = ${orgId} and state in ('pending', 'ready', 'bound'))
-              + (select coalesce(sum(length), 0) from artifact_chunk where org_id = ${orgId}))::text as bytes
+              + (select coalesce(sum(length), 0) from artifact_chunk where org_id = ${orgId}
+                   and not (root_job_id = any(array(select id::text from job where org_id = ${orgId} and is_replay)))))::text as bytes
     `;
     return Number(row!.bytes);
 }
@@ -83,10 +126,11 @@ export async function overStorageAllowance(
     sql: Sql,
     orgId: string,
     defaults: PlanLimits,
-    size: number
+    chunk: { size: number; rootJobId: string }
 ): Promise<boolean> {
     const { storageBytes } = await planLimits(sql, orgId, defaults);
-    return storageBytes !== undefined && (await storageUsed(sql, orgId)) + size > storageBytes;
+    if (storageBytes === undefined || (await isReplayRoot(sql, orgId, chunk.rootJobId))) return false;
+    return (await storageUsed(sql, orgId)) + chunk.size > storageBytes;
 }
 
 /**

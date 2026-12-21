@@ -74,3 +74,5 @@ The primary executor â€” runners are Jobs the driver reconciles itself, no CRD â
   `make reset`. `core/test/makefile.state-preflight.test.ts`.
 - `make reset` destroys the local state release and its data; the `volumeClaimTemplate` claim survives `helm uninstall`.
   `EXECUTOR=kubernetes` with `RUNNER_CACHE_WATCH=1` is fatal at startup (`driver/src/config.ts`).
+- **No argv or env string a container gets reaches MAX_ARG_STRLEN (131072 bytes)**: each script stays under half of it, and a
+  larger one (the supervisor) starts through `nodeEvalArgv`, split across argv and joined by `driver/src/scripts/node-eval-bootstrap.cjs`, on both executors. `driver/src/container-scripts.ts`, `driver/test/scripts.test.ts`.

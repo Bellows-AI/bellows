@@ -30,6 +30,7 @@ export const GATEWAY_TEST_ATTEMPT: GatewayAttempt = {
     executionUserId: null,
     claimSeq: 1,
     review: false,
+    isReplay: false,
 };
 
 export interface RecordedRequest {

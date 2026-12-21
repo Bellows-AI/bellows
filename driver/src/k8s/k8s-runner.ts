@@ -255,6 +255,19 @@ async function agentStarted(deps: K8sDeps, job: BoardJob): Promise<boolean> {
     }
 }
 
+// The image the agent container runs, as the runtime resolved it; null for anything unread, empty or absent.
+async function agentImage(deps: K8sDeps, job: BoardJob): Promise<string | null> {
+    try {
+        const pods = await deps.request('GET', jobPodsPath(deps.config.k8sNamespace, runnerName(job)));
+        const read = podsOf(pods, 'listing the runner pods');
+        if (read.kind !== 'value') return null;
+        const imageID = containerStatusOf(livePodOfItems(read.value), AGENT_CONTAINER)?.imageID;
+        return typeof imageID === 'string' && imageID !== '' ? imageID : null;
+    } catch {
+        return null;
+    }
+}
+
 // The same contract as `docker kill ... .catch(() => undefined)`: a kill that finds nothing is the
 // ordinary end of a finished run. The group is ended the acknowledged way — its
 // Secrets, then its Job, confirmed gone — and the checkout claim goes back only on that
@@ -599,6 +612,7 @@ export function createKubernetesRunner(
     return onOwnGroup({
         sampleRuntime: (job: BoardJob) => sampleRuntime(deps, job),
         agentStarted: (job: BoardJob) => agentStarted(deps, job),
+        agentImage: (job: BoardJob) => agentImage(deps, job),
         kill: (job: BoardJob) => killRunner(deps, job),
         stopAgent: (job: BoardJob) => stopAgent(deps, job),
         recordKill: (job: BoardJob, kill: KillRecord) => ledgerOf(deps).record(job, kill),

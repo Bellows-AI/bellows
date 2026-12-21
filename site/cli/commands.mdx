@@ -86,7 +86,7 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | Command | What it does |
 | --- | --- |
 | `bellows task list` | One row per task plus its latest run. |
-| `bellows job list` | One row per run. |
+| `bellows job list` | One row per run, independent reviewers excluded. |
 | `bellows job investigate <id>` | Show a run's details, including each run's model usage (`runtime.modelUsage`): per model, input, output, cache read and cache creation tokens, and the dollar cost when the executor reports one. A figure the executor did not report is `null` or absent, never `0`. |
 | `bellows job activity <id>` | Show a run's activity, including token usage. |
 | `bellows job streams <id>` | List a run's log streams. |
@@ -122,6 +122,22 @@ bellows job create --repo acme/notes-api -- npm test --watch
 | Command | What it does |
 | --- | --- |
 | `bellows job wait <id> [--timeout <seconds>]` | Wait for the run to finish. Default budget: 300 seconds. Leaving a wait, or interrupting the CLI, never stops the task. |
+
+### Replays
+
+A replay runs a task's first turn again from the same git state, with the same prompt unless you override it. It pushes nothing, opens no pull request and writes nothing to GitHub, Jira or Linear. It does not appear in the task list or the usage figures. Anyone who can read the source task can replay it; the replay runs as you.
+
+| Command | What it does |
+| --- | --- |
+| `bellows replay create <task> [--executor <name>] [--executor-scope user\|org] [--model <name>] [--prompt <text> \| --prompt-file <path>] [--skill <name>]... [--wait [--timeout <seconds>]]` | Replay the task's first turn. Each flag overrides the source's executor, model, prompt or skills. `--executor-scope` is the scope `--executor` names, `user` (the default) or `org`, as in `job create`. Prints the replay id; `(approximate start)` means the start commit was derived, not recorded. `--wait` waits like `job wait` and ends with its exit code. |
+| `bellows replay list [--source <task>] [--limit <n>]` | One row per replay, newest first. `--limit` is 1 to 100. |
+| `bellows replay show <id>` | The replay beside its source: status, wall time, agent turns, tokens, gate outcomes, the runner image and a short hash of the gate configuration each side ran with (a dash where it was not recorded; `--json` carries the full gate configuration), diff stat and the source's pull request. It also lists the verdicts verifiers wrote back (verifier, status, summary, link), or `-` when none did. |
+| `bellows replay diff <id>` | Print the replay's diff against its start commit. |
+| `bellows replay bundle <id> [--source] -o <file>` | Download the replay's (or, with --source, the source's) result bundle: the run's tree as a git bundle against its start commit. |
+
+A verifier add-on records its answer with `POST /api/replays/:id/verdicts` and a personal access token, a JSON body of `verifier` (up to 64 letters, digits, `.`, `_`, `-`), `status` (`pending`, `equivalent`, `diverged` or `inconclusive`), `summary` (one line, up to 500 characters) and an optional `detailsUrl` (http or https). One verdict is kept per verifier; writing again replaces it.
+
+A replay is a task of its own: `bellows job activity <id>`, `job streams`, `job read`, `job wait` and `job stop` take a replay id.
 
 ### Change a task
 

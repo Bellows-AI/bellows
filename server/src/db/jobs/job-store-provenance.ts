@@ -27,10 +27,10 @@ export async function recordExecution(tx: TransactionSql, orgId: string, jobId: 
         with created as (
             insert into job_execution (
                 org_id, job_id, claim_seq, root_job_id, requesting_job_id, requesting_root_job_id,
-                author_id, repo, executor, executor_scope, resumed
+                author_id, repo, executor, executor_scope, resumed, is_replay
             )
             select j.org_id, j.id, j.claim_seq, j.root_job_id, j.review_of, r.root_job_id,
-                   j.created_by, j.repo, j.executor, j.executor_scope, j.session_id is not null
+                   j.created_by, j.repo, j.executor, j.executor_scope, j.session_id is not null, j.is_replay
             from job j
             left join job r on r.org_id = j.org_id and r.id = j.review_of
             where j.org_id = ${orgId} and j.id = ${jobId}
@@ -66,6 +66,24 @@ export async function firstClaimAt(tx: TransactionSql, orgId: string, jobId: str
 export interface SessionEvidence {
     agent?: string | null;
     observed?: boolean;
+    environment?: { imageId: string | null; gateConfig: string | null };
+}
+
+/**
+ * The environment a run reported with its launch evidence, kept on the thread root row (the root turn a
+ * replay re-runs) where `root_job_id = id and review_of is null`. Last known value wins; a null never erases one.
+ */
+export async function recordRunEnvironment(
+    tx: TransactionSql,
+    orgId: string,
+    id: string,
+    environment: { imageId: string | null; gateConfig: string | null }
+): Promise<void> {
+    await tx`
+        update job set run_image_id = coalesce(${environment.imageId}, run_image_id),
+                       run_gate_config = coalesce(${environment.gateConfig}, run_gate_config)
+        where org_id = ${orgId} and id = ${id} and root_job_id = id and review_of is null
+    `;
 }
 
 /**

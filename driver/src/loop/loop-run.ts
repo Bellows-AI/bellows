@@ -15,15 +15,8 @@ import { drainTranscriptExport, uploadRunTail } from './loop-export.js';
 import { openChain, replayGates, runClaimSeqOf } from './loop-phase-checkpoints.js';
 import { runPostHelpersAndPublish } from './loop-post-run.js';
 import { lostOf, logRefusal, recordEnding, transition, transitionLine } from './loop-phase.js';
-import {
-    confirmOnProof,
-    heartbeat,
-    newJobState,
-    raceStep,
-    launchConfirmer,
-    stopIfDraining,
-    watchOutput,
-} from './loop-attempt.js';
+import { heartbeat, newJobState, raceStep, stopIfDraining, watchOutput } from './loop-attempt.js';
+import { confirmOnProofAtTail, launchConfirmer } from './loop-launch.js';
 import { registerLive } from './loop-handover.js';
 import { attemptQuiesce, abandonOnHandover, end, endIfDown } from './loop-conclusion.js';
 import type { GateRunNote } from '../timeout-note.js';
@@ -133,6 +126,11 @@ async function syncCheckoutStep(ctx: AttemptCtx): Promise<SetupConclusion | null
     if (synced.ok) {
         ctx.fenced = true;
         ctx.treeBefore = synced.fingerprint ?? null;
+        // The first starting claim's sync names the commit the task starts from; the board keeps the first answer
+        // only, and a refused write never stops the run.
+        if (typeof synced.head === 'string' && typeof synced.base === 'string') {
+            await rt.board.startRevision(job, { head: synced.head, base: synced.base }, state.signal);
+        }
         handOverConflict(job, synced);
         return null;
     }
@@ -322,8 +320,7 @@ async function reportRunTail(
     const launchedHere = !ctx.adopted && !ctx.takeover;
     // A run that finished without ever streaming or being sampled still ran: the fallback for the
     // evidence the runner's own scrape does not carry (claude-code names its session up front).
-    if (launchedHere && outcome.started && !outcome.refused && !outcome.sessionId)
-        await confirmOnProof(rt, job, ctx.state);
+    if (launchedHere && outcome.started && !outcome.refused) await confirmOnProofAtTail(rt, job, ctx.state);
     await reportScrapedSession(rt, job, executorType, { ...outcome, started: outcome.started && launchedHere });
     // Never throws and never reaches the verdict: a failed upload only leaves a stream without a
     // `complete` manifest.
@@ -363,7 +360,7 @@ async function launchRun(
     // session was reported by the claim that started it.
     if (!ctx.takeover) await reportNewSession(rt, job, session);
     // A taken-over run was launched by an earlier claim: this one proves nothing about a launch.
-    if (!ctx.takeover && session) state.confirmLaunch = launchConfirmer(rt, job, session.id);
+    if (!ctx.takeover) state.confirmLaunch = launchConfirmer(rt, job, session?.id ?? null);
     state.launched = true;
     transition(state, 'launched');
     // The launch hands the checkout claim to the runner, whose group's confirmed end releases it.

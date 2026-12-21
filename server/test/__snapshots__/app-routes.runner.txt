@@ -28,6 +28,27 @@
 │       /:owner/:name/branches (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+├── /api/replays (POST, GET)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()"]
+│   /api/replays (HEAD)
+│   • (onRequest) ["anonymous()"]
+│   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   └── /:id (GET)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()"]
+│       /:id (HEAD)
+│       • (onRequest) ["anonymous()"]
+│       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /verdicts (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /bundle (GET)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()"]
+│           /bundle (HEAD)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/reclaims/claim (POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]
@@ -260,6 +281,9 @@
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /stop (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       ├── /start-revision (POST)
 │       │   • (onRequest) ["anonymous()"]
 │       │   • (onSend) ["anonymous()"]
 │       ├── /skills/:versionId/content (POST)

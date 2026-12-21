@@ -136,6 +136,9 @@ spec:
                         value: {{ .Values.dashboard.admission.maxRunningPerOrg | quote }}
                       - name: ADMISSION_MAX_RUNNING_PER_REPO
                         value: {{ .Values.dashboard.admission.maxRunningPerRepo | quote }}
+                      # The per-org replay cap (server/src/db/jobs/job-store-replay-cap.ts).
+                      - name: REPLAY_MAX_ACTIVE_PER_ORG
+                        value: {{ .Values.dashboard.replays.maxActivePerOrg | quote }}
                       # Orchestration caps (server/src/db/jobs/job-store-orchestration.ts); empty is the board default.
                       - name: ORCHESTRATION_MAX_DEPTH
                         value: {{ .Values.dashboard.orchestration.maxDepth | quote }}

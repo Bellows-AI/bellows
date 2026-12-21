@@ -576,6 +576,8 @@ export interface K8sContainerStatus {
     /** The container's name — the runner pod holds several, so its verdict reads them by name. */
     name?: string;
     image?: string;
+    /** The image the container runs, as the runtime resolved it (usually repo@sha256:digest). */
+    imageID?: string;
     state?: {
         terminated?: { exitCode?: number; reason?: string; message?: string; startedAt?: string | null };
         running?: { startedAt?: string | null };

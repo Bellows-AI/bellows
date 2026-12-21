@@ -179,7 +179,7 @@ export interface PublishOptions {
  * fix; the loop reports each as `config` (loop-run.ts, `syncCheckoutStep`). The literals live in
  * the script too, which driver/test/docker/ pins.
  */
-export const SYNC_FAILURE_KINDS = ['branch_unrestorable', 'missing_base_branch'] as const;
+export const SYNC_FAILURE_KINDS = ['branch_unrestorable', 'missing_base_branch', 'missing_start_revision'] as const;
 /** What a refused sync names: a config kind above, or the thread's lost checkpoint (`task-restore.ts`), which is its own failure kind. */
 export type SyncFailureKind =
     | (typeof SYNC_FAILURE_KINDS)[number]
@@ -215,6 +215,12 @@ export interface SyncResult {
      * post-gate probe's to tell a round that changed nothing. Absent or null is unknown.
      */
     fingerprint?: string | null;
+    /**
+     * STARTING claims, clean sync only: the commit the tree stands on after the sync (`head`) and the remote
+     * base's (`base`), both or neither (scripts/task-checkout.cjs).
+     */
+    head?: string;
+    base?: string;
 }
 
 /**

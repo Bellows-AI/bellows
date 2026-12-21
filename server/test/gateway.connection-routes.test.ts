@@ -267,6 +267,18 @@ describe('the Jira and Linear gateway routes', () => {
         }
     });
 
+    it('refuses a replay attempt before resolving any credential', async () => {
+        const { call, upstream, asked } = await rig(() => Promise.resolve(granted(['read:jira-work'])), {
+            ...ATTEMPT,
+            isReplay: true,
+        });
+        const response = await readJira(call);
+        expect(response.status).toBe(HTTP_FORBIDDEN);
+        expect((await jsonOf(response)).code).toBe('CONNECTION_NOT_AUTHORIZED');
+        expect(upstream.requests).toHaveLength(0);
+        expect(asked).toHaveLength(0);
+    });
+
     it('refuses an operation whose scope the grant lacks and names the missing scopes', async () => {
         const { upstream, call } = await rig(() => Promise.resolve(granted(['read:jira-work'])));
         const response = await call(`${JIRA_ISSUE}/comment`, { method: 'POST', operation: 'addComment', body: '{}' });

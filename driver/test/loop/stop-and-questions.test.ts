@@ -356,7 +356,8 @@ describe('a cooperative stop (issue #442)', () => {
 
         await driveControlled({ ...board, runner, gates });
 
-        expect(events).toEqual(['parked after 1 session(s)']);
+        // The launch-observed environment report (no upfront session) precedes the scraped session.
+        expect(events).toEqual(['parked after 2 session(s)']);
         expect(board.board.completed).toEqual([]);
     });
 

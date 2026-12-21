@@ -79,6 +79,7 @@ async function attemptOf(claim: Claim, review = false): Promise<GatewayAttempt> 
         executionUserId: row.execution_user_id,
         claimSeq: Number(row.claim_seq),
         review,
+        isReplay: false,
     };
 }
 

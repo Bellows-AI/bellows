@@ -393,6 +393,30 @@ function stubStore(
             stub.asked.push({ id, ...ask });
             return options.ask ?? { result: 'created', question: QUESTION };
         },
+        async createReplay() {
+            boom();
+            return { result: 'missing' };
+        },
+        async getReplayMeta() {
+            boom();
+            return null;
+        },
+        async getRunEnvironment() {
+            boom();
+            return { imageId: null, gateConfig: null };
+        },
+        async listReplays() {
+            boom();
+            return [];
+        },
+        async putReplayVerdict() {
+            boom();
+            return null;
+        },
+        async listReplayVerdicts() {
+            boom();
+            return [];
+        },
         async requestReview(id, _token, request) {
             boom();
             stub.reviewRequests.push({ id, request });
@@ -590,6 +614,10 @@ function stubStore(
             boom();
             stub.recordsRead.push([...jobIds]);
             return options.records ?? { gateRuns: [], reusedGates: [], prOperations: [], toolEvents: [] };
+        },
+        async recordStartRevision() {
+            boom();
+            return { result: 'ok' };
         },
         async list(filter) {
             boom();
@@ -1875,6 +1903,60 @@ describe('POST /api/jobs/:id/session', () => {
         expect(store.sessionEvidence).toEqual([
             { agent: 'claude-code', observed: true },
             { agent: null, observed: false },
+        ]);
+    });
+
+    it('accepts a gate configuration above 4096 bytes', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const instance = await harnessWith(store);
+        const gateConfig = 'x'.repeat(100000);
+
+        const response = await post(instance, `/api/jobs/${ID}/session`, {
+            leaseToken: TOKEN,
+            sessionId: SESSION,
+            environment: { imageId: null, gateConfig },
+        });
+
+        expect(response.statusCode).toBe(200);
+        expect(store.sessionEvidence).toEqual([
+            { agent: null, observed: false, environment: { imageId: null, gateConfig } },
+        ]);
+    });
+
+    it('refuses a malformed environment with BAD_BODY', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const instance = await harnessWith(store);
+        const bodies: unknown[] = [
+            { imageId: 'has a space', gateConfig: null },
+            { imageId: null, gateConfig: 'x'.repeat(262145) },
+            'x',
+        ];
+
+        for (const environment of bodies) {
+            const response = await post(instance, `/api/jobs/${ID}/session`, {
+                leaseToken: TOKEN,
+                sessionId: SESSION,
+                environment,
+            });
+            expect(response.statusCode).toBe(400);
+            expect(response.json().code).toBe('BAD_BODY');
+        }
+        expect(store.sessions).toEqual([]);
+    });
+
+    it('passes a valid environment on to the store', async () => {
+        const store = stubStore({ verdict: 'ok' });
+        const instance = await harnessWith(store);
+
+        await post(instance, `/api/jobs/${ID}/session`, {
+            leaseToken: TOKEN,
+            sessionId: SESSION,
+            observed: true,
+            environment: { imageId: 'sha256:img1', gateConfig: 'g' },
+        });
+
+        expect(store.sessionEvidence).toEqual([
+            { agent: null, observed: true, environment: { imageId: 'sha256:img1', gateConfig: 'g' } },
         ]);
     });
 

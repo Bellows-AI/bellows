@@ -1,7 +1,7 @@
 import type { BoardJob } from '../board/board.js';
 import { opencodeDbPath, runTimeoutMs } from '../claim.js';
 import type { DriverConfig } from '../config.js';
-import { checkpointScript, gitHardenScript } from '../container-scripts.js';
+import { checkpointScript, gitHardenScript, replayDiffScript } from '../container-scripts.js';
 import { OPENCODE } from '../executors.js';
 import { gateDeadlineMs } from '../gates/gate-manager.js';
 import { declaredTimeoutMs } from '../gates/gates.js';
@@ -17,6 +17,8 @@ import {
     RUN_CONTROL_POLL_MS,
     SUPERVISOR_CHECKPOINT_MS,
     SUPERVISOR_DRAIN_MS,
+    SUPERVISOR_REPLAY_DIFF_MS,
+    SUPERVISOR_RESULT_BUNDLE_MS,
     SUPERVISOR_BINDING_PATH,
     SUPERVISOR_ENV,
     SUPERVISOR_HEARTBEAT_DIVISOR,
@@ -119,6 +121,7 @@ export function supervisorLiterals(
         ...finishRelayLiterals(config, job, group.gated),
         ...(group.reviewing ? ([[SUPERVISOR_ENV.reviewer, '1']] as [string, string][]) : []),
         ...(group.agentless ? [] : checkpointLiterals(job)),
+        ...(group.agentless ? [] : replayDiffLiterals(job)),
     ];
 }
 
@@ -128,9 +131,12 @@ export function supervisorLiterals(
  * session database. A job with no repository carries no tree: only an OpenCode one is configured, with the
  * database alone. None without a control endpoint (nowhere to upload to).
  */
+const startOf = (job: BoardJob): string | undefined => job.replayStartRevision ?? job.startRevision;
+
 function checkpointLiterals(job: BoardJob): [string, string][] {
     const checkout = checkoutDir(job);
     const base = baseBranchOf(job);
+    const start = startOf(job);
     if (supervisorControlNames(job).length === 0) return [];
     if (!checkout) {
         if (job.executorType !== OPENCODE) return [];
@@ -146,11 +152,34 @@ function checkpointLiterals(job: BoardJob): [string, string][] {
         [SUPERVISOR_ENV.checkpointCheckout, checkout],
         [SUPERVISOR_ENV.checkpointBranch, worktreeBranch(job)],
         ...(base ? ([[SUPERVISOR_ENV.checkpointBase, base]] as [string, string][]) : []),
+        ...(start ? ([[SUPERVISOR_ENV.checkpointStart, start]] as [string, string][]) : []),
         [SUPERVISOR_ENV.checkpointDir, CHECKPOINT_DIR],
         ...(job.executorType === OPENCODE
             ? ([[SUPERVISOR_ENV.checkpointOpencodeDb, opencodeDbPath(job)]] as [string, string][])
             : []),
         [SUPERVISOR_ENV.checkpointMs, String(SUPERVISOR_CHECKPOINT_MS)],
+        [SUPERVISOR_ENV.resultBundleMs, String(SUPERVISOR_RESULT_BUNDLE_MS)],
+    ];
+}
+
+/** A row of the thread other than its root: the claim names the root, and it is not this row. */
+const isNonRoot = (job: BoardJob): boolean => Boolean(job.rootJobId) && job.rootJobId !== job.id;
+
+/**
+ * What the supervisor's replay-diff stage needs: the script by content, the task tree, the commit the replay
+ * started from and a directory on the volume. None for a run whose claim carries no `replayStartRevision`, is a
+ * row of the thread other than its root (a follow-up or successor), has no tree, or has no control endpoint to
+ * upload to. One function for both executors, like the checkpoint's.
+ */
+function replayDiffLiterals(job: BoardJob): [string, string][] {
+    const checkout = checkoutDir(job);
+    if (!job.replayStartRevision || isNonRoot(job) || !checkout || supervisorControlNames(job).length === 0) return [];
+    return [
+        [SUPERVISOR_ENV.replayDiffScript, replayDiffScript],
+        [SUPERVISOR_ENV.replayDiffCheckout, checkout],
+        [SUPERVISOR_ENV.replayDiffStart, job.replayStartRevision],
+        [SUPERVISOR_ENV.replayDiffDir, CHECKPOINT_DIR],
+        [SUPERVISOR_ENV.replayDiffMs, String(SUPERVISOR_REPLAY_DIFF_MS)],
     ];
 }
 

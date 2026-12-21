@@ -13,6 +13,7 @@ import { BoardHttpError, uncodedAnswer } from './board-retry.js';
 import { type Reclaim, reclaimCalls } from './reclaim-calls.js';
 import { recordCalls, type RecordBoard } from './board-pr-operations.js';
 import { phaseCheckpointCalls, type PhaseCheckpointBoard } from './board-phase-checkpoints.js';
+import { startRevisionCalls, type StartRevisionBoard } from './board-start-revision.js';
 import { verdictCalls } from './board-verdict.js';
 import type { TaskRestore } from '../task-restore.js';
 import type { EvidencePolicy, GatesOutcome, ReviewEvidence } from '../evidence-policy.js';
@@ -206,6 +207,13 @@ export interface BoardJob extends ClaimSkills {
      * claim carried a non-negative integer (`claimOf`); absent is unknown, never 0.
      */
     finishRounds?: number;
+    /**
+     * The commit a replay run started from, the thread root's `replay_start_revision`. Present only on a replay's
+     * claim: the driver takes the run's diff against it at finalize. Copied from the board's claim, never imported.
+     */
+    replayStartRevision?: string;
+    /** The thread root's recorded start commit, on every claim of the thread; the result bundle is cut against it. */
+    startRevision?: string;
     /**
      * The thread ROOT job's command — the job's own, unless it is a follow-up. The publisher reads
      * the task's issue from it: the run that publishes is often a follow-up ("both OK") whose own
@@ -532,7 +540,7 @@ export interface ArtifactManifest {
     terminalCause: string | null;
 }
 
-export interface Board extends PhaseCheckpointBoard, RecordBoard {
+export interface Board extends PhaseCheckpointBoard, StartRevisionBoard, RecordBoard {
     /**
      * Stores one chunk of an artifact stream at its source byte offset. Authorized by the job's
      * claim sequence, not its lease, so a superseded attempt may still call it; a repeat of the
@@ -622,8 +630,15 @@ export interface Board extends PhaseCheckpointBoard, RecordBoard {
      * Tells the board which agent session this attempt runs as; null clears one that never ran.
      * `observed` is true only when the report is evidence the process ran (a readout of a finished
      * run); a report made before the spawn leaves the launch undecided. The job's agent rides along.
+     * `environment` (the agent image and the claimed gate configuration) rides the launch-observed report;
+     * it is omitted from the body when absent.
      */
-    session(job: BoardJob, sessionId: string | null, observed?: boolean): Promise<LeaseState>;
+    session(
+        job: BoardJob,
+        sessionId: string | null,
+        observed?: boolean,
+        environment?: { imageId: string | null; gateConfig: string | null }
+    ): Promise<LeaseState>;
     /** Parks the job: its container is gone, but it is not finished and keeps its session. */
     suspend(job: BoardJob): Promise<LeaseState>;
     /**
@@ -946,6 +961,7 @@ export function createBoard({
 
         ...verdictCalls(post, leaseSeconds),
         ...phaseCheckpointCalls(post),
+        ...startRevisionCalls(post),
         ...recordCalls(post),
         ...artifactCalls({ url, credential, fetch }),
         ...checkpointCalls(post),
@@ -972,12 +988,13 @@ export function createBoard({
             return response.status === HTTP_CONFLICT ? 'lost' : 'held';
         },
 
-        async session(job, sessionId, observed = false) {
+        async session(job, sessionId, observed = false, environment) {
             const response = await post(`/api/jobs/${job.id}/session`, {
                 leaseToken: job.leaseToken,
                 sessionId,
                 agent: job.executorType,
                 observed,
+                ...(environment ? { environment } : {}),
             });
             return response.status === HTTP_CONFLICT ? 'lost' : 'held';
         },

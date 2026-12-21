@@ -169,6 +169,7 @@ const attempt = (over: Partial<GatewayAttempt>): Awaited<ReturnType<AttemptOfGat
     executionUserId: 'U1',
     claimSeq: 1,
     review: false,
+    isReplay: false,
     ...over,
 });
 

@@ -1,7 +1,8 @@
 import {
     JSON_HEADERS,
     type NotificationEvent,
-    type NotificationKind,
+    isMachineKind,
+    type PersonNotificationKind,
     type SendResult,
 } from '@factory-ai/core/contract';
 import type { ConfigCheck, NotificationConnector } from './connector.js';
@@ -42,7 +43,7 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
 const HTTP_RATE_LIMITED = 429;
 
-const TITLES: Record<NotificationKind, string> = {
+const TITLES: Record<PersonNotificationKind, string> = {
     'task.ready': 'Task ready for review',
     'task.blocked': 'Task blocked',
     'task.question': 'Agent asked a question',
@@ -50,7 +51,7 @@ const TITLES: Record<NotificationKind, string> = {
     'task.failed': 'Task failed',
     'task.canceled': 'Task canceled',
 };
-const COLORS: Record<NotificationKind, number> = {
+const COLORS: Record<PersonNotificationKind, number> = {
     'task.ready': 0x2ecc71,
     'task.blocked': 0xe74c3c,
     'task.question': 0xf1c40f,
@@ -109,7 +110,9 @@ function fieldsOf(event: NotificationEvent): DiscordField[] {
  * 6000 for the whole embed, the description giving way first. Empty values are omitted, never sent empty.
  */
 export function embedOf(event: NotificationEvent): DiscordEmbed {
-    const title = TITLES[event.kind];
+    if (isMachineKind(event.kind)) throw new Error('machine event has no embed');
+    const kind = event.kind;
+    const title = TITLES[kind];
     const fields = fieldsOf(event);
     const fixed = title.length + fields.reduce((n, f) => n + f.name.length + f.value.length, 0);
     const description = truncate(neutralized(event.title), Math.min(DESCRIPTION_MAX, EMBED_TOTAL_MAX - fixed));
@@ -118,7 +121,7 @@ export function embedOf(event: NotificationEvent): DiscordEmbed {
         url: event.link,
         ...(description === '' ? {} : { description }),
         timestamp: event.occurredAt,
-        color: COLORS[event.kind],
+        color: COLORS[kind],
         ...(fields.length === 0 ? {} : { fields }),
     };
 }
@@ -234,6 +237,7 @@ export function createDiscordConnector({
         validateConfig,
         validateCredential,
         async send(event, _config, credential, signal) {
+            if (isMachineKind(event.kind)) return { status: 'permanent', reason: 'payload-refused' };
             let response: Response;
             try {
                 response = await fetchFn(`${credential}?wait=true`, {

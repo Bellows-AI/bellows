@@ -15,6 +15,7 @@ import type { ClaimConnectionReader } from './job-store-claim-executor.js';
 import type { AdmissionBudgets, ClaimObserver } from './job-store-admission.js';
 import type { PlanLimits } from '../plan-limits.js';
 import type { PublicationState, WaitState } from '../pr-lifecycle-store.js';
+import { DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG } from '../../config-limits.js';
 import { providerHoldJoin, wallTickFragment } from './job-store-sql-fragments.js';
 import {
     authorJoinFragment,
@@ -124,6 +125,8 @@ export interface CreateJobStoreDeps {
     admission?: AdmissionBudgets;
     /** The board's plan default (the Free plan) for an org whose pushed plan sets no limit; absent is none. */
     planDefaults?: PlanLimits;
+    /** The most replays this organization may have queued or running at once; absent is `DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG`. */
+    replayMaxActivePerOrg?: number;
     /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS (applied in job-store-thread-actions.ts). */
     orchestration?: OrchestrationLimits;
     /** What the claim reports about itself; absent in the tests that predate it. */
@@ -200,8 +203,9 @@ export interface JobStorePrs {
  * precompiled SQL fragments, and the optional collaborators. `createJobStore` builds one and each
  * method is a thin delegation to its function in the sibling `job-store-*.ts` files.
  */
-/** `admission` and `planDefaults` are the deps', each defaulted to none (unlimited). */
-export interface JobStoreContext extends Required<Pick<CreateJobStoreDeps, 'admission' | 'planDefaults'>> {
+/** `admission`, `planDefaults` and `replayMaxActivePerOrg` are the deps', each defaulted (to none, or to the default cap). */
+export interface JobStoreContext
+    extends Required<Pick<CreateJobStoreDeps, 'admission' | 'planDefaults' | 'replayMaxActivePerOrg'>> {
     /** The orchestration caps; absent is ORCHESTRATION_DEFAULTS, applied where the create reads them. */
     orchestration?: OrchestrationLimits | undefined;
     sql: Sql;
@@ -250,6 +254,7 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         prs,
         admission = {},
         planDefaults = {},
+        replayMaxActivePerOrg = DEFAULT_REPLAY_MAX_ACTIVE_PER_ORG,
         orchestration,
         batches = true,
         deploymentMode = SELF_HOSTED,
@@ -281,6 +286,7 @@ export function createJobStoreContext(deps: CreateJobStoreDeps): JobStoreContext
         publicationColumns: publicationColumnsFragment(sql),
         admission,
         planDefaults,
+        replayMaxActivePerOrg,
         orchestration,
         batches,
         deploymentMode,

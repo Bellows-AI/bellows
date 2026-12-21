@@ -512,6 +512,12 @@
         "driver/test/fixtures/git-worktree-support.ts",
         "scripts/"
     ],
+    "driver/test/scripts-replay-diff.test.ts": [
+        "driver/src/scripts/git-probe.cjs",
+        "driver/src/scripts/replay-diff.cjs",
+        "driver/src/scripts/task-checkout.cjs",
+        "driver/test/fixtures/git-worktree-support.ts"
+    ],
     "driver/test/scripts-service-generation.test.ts": [
         "driver/src/container-scripts.ts",
         "driver/src/scripts/",
@@ -713,6 +719,8 @@
         "scripts/lanes/jobs/claude-gateway.sh",
         "scripts/lanes/jobs/credential-canary.sh",
         "scripts/lanes/jobs/finish-gate.sh",
+        "scripts/lanes/jobs/replay.sh",
+        "scripts/lanes/k8s/replay.sh",
         "server/migrations/006_jobs.sql",
         "server/migrations/168_executor_provider_connection.sql",
         "server/src/",

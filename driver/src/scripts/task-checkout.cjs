@@ -3,7 +3,7 @@
 // clone on the task volume, no shared base clone and no linked worktree — reflect the remote
 // default, so every run starts from the code, and the declared gates, that main actually has. One
 // execFileSync per git call: no value can become a command. One JSON verdict on stdout:
-// {ok:true,reason:null,fingerprint} or {ok:false,reason}.
+// {ok:true,reason:null,fingerprint} or {ok:false,reason}; a clean STARTING sync adds head (HEAD sha) and base (origin/<base> sha).
 //
 // Environment (set by the driver; paths, a URL, a branch name, and — when the claim carries a token —
 // the credential-helper CODE; never a credential value):
@@ -14,6 +14,10 @@
 //                 target branch). The branch is created off, and rebased onto, origin/<base>
 //                 instead of origin/<default>. A base the fetched remote lacks is a named refusal,
 //                 never the empty-remote path.
+//   START_REVISION — optional, STARTING claims only: a replay's start commit (40 hex). An absent tree is created AT it
+//                 (fetched by sha when the clone lacks it); a present tree is left exactly as it is: no fetch, no
+//                 rebase, no branch switch. A malformed value, or a commit the remote confirms it lacks, is the
+//                 named refusal `missing_start_revision`; any other fetch failure is an ordinary retried failure.
 //   RESTORE     — set to `1` for a claim that CONTINUES a session (a follow-up): the task is
 //                 mid-flight, and git operations that touch the remote belong to the task's
 //                 beginning and end, never its middle. No fetch, no rebase: the existing tree is
@@ -64,6 +68,7 @@ const remote = /** @type {string} */ (process.env.REMOTE);
 const branch = /** @type {string} */ (process.env.BRANCH);
 const restore = process.env.RESTORE === '1';
 const baseBranch = process.env.BASE_BRANCH || '';
+const startRevision = process.env.START_REVISION || '';
 const GIT_ERROR_MAX_LENGTH = 200;
 const SYNC_ERROR_MAX_LENGTH = 300;
 const FACTORY_STATE_EXCLUDE = '/.factory/';
@@ -214,6 +219,27 @@ const ensureIdentity = () => {
     inw('config', '--local', 'user.name', 'Bellows');
     inw('config', '--local', 'user.email', 'bellows@users.noreply.invalid');
 };
+/** @param {string} rev */
+const commitOf = (rev) => {
+    try {
+        return inw('rev-parse', '--verify', '--quiet', rev + '^{commit}');
+    } catch {
+        return '';
+    }
+};
+/**
+ * STARTING claims only, and only when the sync left no conflict: the commit the tree stands on (`head`) and the
+ * remote base's (`base`). Both or neither. A restore, a review and a conflict handover report neither, and an
+ * unreadable ref reports neither instead of a wrong sha. The first one keeps `head` in git path `factory-start`.
+ * @param {string[] | undefined} conflicts
+ */
+const startFacts = (conflicts) => {
+    if (review || restore || (conflicts && conflicts.length) || rebaseInProgress()) return {};
+    const head = commitOf('HEAD');
+    const base = resolvedBase ? commitOf('refs/remotes/origin/' + resolvedBase) : '';
+    const marker = path.resolve(wt, inw('rev-parse', '--git-path', 'factory-start'));
+    return head && base ? (fs.existsSync(marker) || fs.writeFileSync(marker, head + '\n'), { head, base }) : {};
+};
 /** @param {string[]} [conflicts] */
 const synced = (conflicts) =>
     console.log(
@@ -221,6 +247,7 @@ const synced = (conflicts) =>
             ok: true,
             reason: null,
             fingerprint: fingerprintOf(wt),
+            ...startFacts(conflicts),
             ...(conflicts && conflicts.length ? { conflicts } : {}),
         })
     );
@@ -233,6 +260,7 @@ const handOver = () => {
 // import it, so the literals are pinned by scripts-task-checkout.test.ts): no retry fixes any of them.
 const KIND_BRANCH_UNRESTORABLE = 'branch_unrestorable';
 const KIND_MISSING_BASE_BRANCH = 'missing_base_branch';
+const KIND_MISSING_START_REVISION = 'missing_start_revision';
 /**
  * @param {string} r
  * @param {string} [kind]
@@ -312,17 +340,21 @@ const hasRemoteRef = (name) => {
     }
 };
 
-/** Whether the tree has the local branch; only git's exit 1 is "no", any other failure is not an answer and throws. */
-/** @param {string} name */
-const hasLocalRef = (name) => {
+/** Whether `probe` succeeds; only git's exit 1 is "no", any other failure is not an answer and throws. */
+/** @param {() => unknown} probe */
+const yesNo = (probe) => {
     try {
-        inw('rev-parse', '--verify', '--quiet', 'refs/heads/' + name);
+        probe();
         return true;
     } catch (e) {
         if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
         throw e;
     }
 };
+
+/** Whether the tree has the local branch. */
+/** @param {string} name */
+const hasLocalRef = (name) => yesNo(() => inw('rev-parse', '--verify', '--quiet', 'refs/heads/' + name));
 
 /**
  * The tree of a repository with no commits: HEAD is pointed at the unborn task branch, nothing
@@ -522,17 +554,9 @@ const fetchTracked = (freshClone) => {
     git('fetch', '--no-tags', ...depth, 'origin', ...onRemote.map(trackingSpec));
 };
 
-/** Whether HEAD and origin/<base> share a fetched commit; only git's exit 1 is "no". */
+/** Whether HEAD and origin/<base> share a fetched commit. */
 /** @param {string} base */
-const meetsBase = (base) => {
-    try {
-        git('merge-base', 'HEAD', 'origin/' + base);
-        return true;
-    } catch (e) {
-        if (e && /** @type {{status?: number}} */ (e).status === 1) return false;
-        throw e;
-    }
-};
+const meetsBase = (base) => yesNo(() => git('merge-base', 'HEAD', 'origin/' + base));
 
 const isShallow = () => git('rev-parse', '--is-shallow-repository') === 'true';
 
@@ -590,10 +614,12 @@ const rebaseExisting = (base, hasBase) => {
     synced();
 };
 
+let resolvedBase = '';
 /** The base the tree starts from: the claim's named branch, else the remote default; a named base the remote lacks is refused. */
 const resolveBase = () => {
     const base = baseBranch || defaultBranch();
     const hasBase = hasRemoteRef(base);
+    resolvedBase = hasBase ? base : '';
     if (baseBranch && !hasBase) {
         refuse(
             'the base branch origin/' +
@@ -603,6 +629,39 @@ const resolveBase = () => {
         );
     }
     return { base, hasBase };
+};
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+// What the remote answers for a commit it does not have: the only answers that are a verdict, never a network fault.
+const ABSENT_OBJECT = /not our ref|couldn't find remote ref|unadvertised object|did not match any|bad object/i;
+
+/** @param {string} sha */
+const hasCommit = (sha) => yesNo(() => git('rev-parse', '--verify', '--quiet', sha + '^{commit}'));
+
+/** The start commit is in the fresh clone: fetched by sha when it is missing, refused only when the remote confirms it lacks it. */
+const ensureStartCommit = () => {
+    if (!FULL_SHA.test(startRevision)) {
+        refuse(
+            'START_REVISION is not a full commit sha: ' + startRevision.slice(0, LISTING_PREVIEW_MAX),
+            KIND_MISSING_START_REVISION
+        );
+    }
+    if (hasCommit(startRevision)) return;
+    try {
+        inwFetching('fetch', '--no-tags', '--depth=' + CLONE_DEPTH, 'origin', startRevision);
+    } catch (e) {
+        if (!ABSENT_OBJECT.test(detail(e, SYNC_ERROR_MAX_LENGTH))) throw e;
+    }
+    if (!hasCommit(startRevision)) {
+        refuse('the start revision ' + startRevision + ' is not on the remote', KIND_MISSING_START_REVISION);
+    }
+};
+
+/** A replay's tree that exists is the replay's own work: nothing is fetched, rebased or switched, whatever the remote did since. */
+const keepStartTree = () => {
+    excludeFactoryState();
+    if (rebaseInProgress() || unmergedPaths().length) return handOver();
+    synced();
 };
 
 /**
@@ -628,11 +687,16 @@ const createTree = () => {
     git('config', 'remote.origin.fetch', TRACKING_GLOB);
     excludeFactoryState();
     fetchTracked(true);
-    const { base, hasBase } = resolveBase();
-    if (hasRemoteRef(branch)) inwFetching('checkout', '-b', branch, 'origin/' + branch);
-    else if (hasBase) inwFetching('checkout', '-b', branch, 'origin/' + base);
-    else startUnborn();
-    if (hasBase) ensureMergeBase(base);
+    if (startRevision) {
+        ensureStartCommit();
+        inwFetching('checkout', '-b', branch, startRevision);
+    } else {
+        const { base, hasBase } = resolveBase();
+        if (hasRemoteRef(branch)) inwFetching('checkout', '-b', branch, 'origin/' + branch);
+        else if (hasBase) inwFetching('checkout', '-b', branch, 'origin/' + base);
+        else startUnborn();
+        if (hasBase) ensureMergeBase(base);
+    }
     repo = final;
     wt = final;
     fs.renameSync(build, final);
@@ -661,6 +725,7 @@ const discardInterruptedTree = () => {
 const syncStarting = () => {
     const present = exists(wt + '/.git') && !discardInterruptedTree();
     if (!present) return createTree();
+    if (startRevision) return keepStartTree();
     fetchTracked(false);
     excludeFactoryState();
     const { base, hasBase } = resolveBase();

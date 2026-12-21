@@ -24,7 +24,13 @@
 //   BASE        — optional: the branch the task bases on (the claim's base; recorded in the header);
 //   OUT_DIR     — where the parts are written; emptied first;
 //   OPENCODE_DB — optional: the OpenCode session database to snapshot (absent file: no snapshot);
-//   CAP_BYTES   — optional: the bytes above which nothing is uploaded (default 256 MiB).
+//   CAP_BYTES   — optional: the bytes above which nothing is uploaded (default 256 MiB);
+//   START       — optional: the 40-hex start commit; when set, the checkpoint's tip is kept under refs/factory/result
+//                 for a second run (RESULT_ONLY) that writes result.bundle against it alone;
+//   RESULT_ONLY — optional: `1` makes the second run: no checkpoint, only result.bundle from the kept tip, verdict
+//                 {ok, result}; the checkpoint's verdict and clock never include it;
+// With START unset, the start commit is the one the first starting sync recorded (git path factory-start).
+//   RESULT_CAP_BYTES — optional: the bytes above which no result bundle is kept (default 256 MiB).
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -53,6 +59,8 @@ const base = process.env.BASE || null;
 const outDir = /** @type {string} */ (process.env.OUT_DIR);
 const opencodeDb = process.env.OPENCODE_DB || '';
 const cap = Number(process.env.CAP_BYTES || DEFAULT_CAP_BYTES);
+let start = process.env.START || '';
+const resultCap = Number(process.env.RESULT_CAP_BYTES || DEFAULT_CAP_BYTES);
 
 /**
  * @param {string[]} args
@@ -183,6 +191,71 @@ const bundle = (tip, prerequisites, file) => {
     }
 };
 
+/** The start commit the first starting sync recorded in the git directory; '' when absent or not a sha. */
+const recordedStart = () => {
+    try {
+        const recorded = optional(['rev-parse', '--git-path', 'factory-start']);
+        const text = recorded ? fs.readFileSync(path.resolve(checkout, recorded), 'utf8').trim() : '';
+        return /^[0-9a-f]{40}$/.test(text) ? text : '';
+    } catch {
+        return '';
+    }
+};
+
+const RESULT_REF = 'refs/factory/result';
+/** The run's result against its start commit alone, or why there is none. Reads the tip the checkpoint run kept. */
+const resultBundle = () => {
+    if (!start) return null;
+    const file = path.join(outDir, 'result.bundle');
+    const none = (/** @type {string} */ state, /** @type {string} */ cause) => ({ state, cause, path: null, bytes: 0 });
+    if (!/^[0-9a-f]{40}$/.test(start) || optional(['rev-parse', '--verify', '--quiet', `${start}^{commit}`]) === null) {
+        return none('none', 'start_missing');
+    }
+    if (optional(['rev-parse', '--verify', '--quiet', `${RESULT_REF}^{commit}`]) === null) {
+        return none('none', 'tip_missing');
+    }
+    git(
+        ['bundle', 'create', file, '--stdin'],
+        {},
+        { input: `${RESULT_REF}\n^${start}\n`, stdio: ['pipe', 'pipe', 'pipe'] }
+    );
+    const bytes = /** @type {number} */ (size(file));
+    if (bytes > resultCap) {
+        fs.rmSync(file, { force: true });
+        return none('truncated', 'result_bundle_cap');
+    }
+    return { state: 'complete', cause: null, path: file, bytes };
+};
+
+/** The second run: only the result bundle, from the tip the checkpoint run kept; the kept ref never outlives it. */
+const resultOnly = () => {
+    if (size(path.join(checkout, '.git')) === null) return { ok: true };
+    if (!start) start = recordedStart();
+    fs.mkdirSync(outDir, { recursive: true });
+    try {
+        return { ok: true, result: resultBundle() };
+    } catch {
+        fs.rmSync(path.join(outDir, 'result.bundle'), { recursive: true, force: true });
+        return { ok: true, result: { state: 'none', cause: 'result_bundle_failed', path: null, bytes: 0 } };
+    } finally {
+        optional(['update-ref', '-d', RESULT_REF]);
+    }
+};
+
+/**
+ * Keeps the checkpoint's tip under RESULT_REF for the second run when there is a usable start; a cheap ref write,
+ * and a failure of it only means no result bundle. @param {string} tip
+ */
+const keepTip = (tip) => {
+    try {
+        if (!/^[0-9a-f]{40}$/.test(start) || sha(start) === null) return false;
+        git(['update-ref', RESULT_REF, tip]);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 /** The OpenCode database, copied through sqlite's own backup so a write-ahead log is folded in. */
 /** @param {string} file */
 const snapshot = async (file) => {
@@ -229,11 +302,14 @@ const treeless = async () => {
 
 const main = async () => {
     if (!checkout) return treeless();
+    if (process.env.RESULT_ONLY === '1') return resultOnly();
     if (size(path.join(checkout, '.git')) === null) return { ok: true, state: 'none' };
+    if (!start) start = recordedStart();
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     // A run killed between update-ref and its delete leaves the ref behind in the real repository.
     git(['update-ref', '-d', TIP_REF]);
+    git(['update-ref', '-d', RESULT_REF]);
     const { tip, parent } = commitTree();
     // The branch the tree stands on (git exits 1 for a detached HEAD); an unborn branch still reads its name.
     const current = optional(['symbolic-ref', '--quiet', '--short', 'HEAD']);
@@ -255,18 +331,26 @@ const main = async () => {
     const sqliteFile = path.join(outDir, 'opencode.db');
     bundle(tip, Object.values(prerequisites).filter(Boolean), bundleFile);
     header.bundleBytes = /** @type {number} */ (size(bundleFile));
+    const resultPending = keepTip(tip);
     header.sqliteBytes = await snapshot(sqliteFile);
     fs.rmSync(path.join(outDir, 'index'), { force: true });
     if (header.bundleBytes + header.sqliteBytes > cap) {
         fs.rmSync(outDir, { recursive: true, force: true });
         fs.mkdirSync(outDir, { recursive: true });
         fs.writeFileSync(headerFile, JSON.stringify({ ...header, bundleBytes: 0, sqliteBytes: 0, truncated: true }));
-        return { ok: true, state: 'truncated', cause: 'checkpoint_cap', headerFile, parts: [] };
+        return {
+            ok: true,
+            state: 'truncated',
+            cause: 'checkpoint_cap',
+            headerFile,
+            parts: [],
+            ...(resultPending ? { resultPending } : {}),
+        };
     }
     fs.writeFileSync(headerFile, JSON.stringify(header));
     const parts = [{ path: bundleFile, bytes: header.bundleBytes }];
     if (header.sqliteBytes > 0) parts.push({ path: sqliteFile, bytes: header.sqliteBytes });
-    return { ok: true, state: 'complete', cause: null, headerFile, parts };
+    return { ok: true, state: 'complete', cause: null, headerFile, parts, ...(resultPending ? { resultPending } : {}) };
 };
 
 /** @param {unknown} verdict */

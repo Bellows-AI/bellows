@@ -361,6 +361,8 @@ describe.skipIf(!enabled)('GET /api/org/export', () => {
             'notification_subscription.secret_version',
             'provider_connection.secret_ref',
             'provider_connection.secret_version',
+            // A verifier's name (for example `tests`), not a credential.
+            'replay_verdict.verifier',
             'batch_pr_observation.claim_token',
             'commerce_usage_report.claim_token',
             'notification_outbox.claim_token',

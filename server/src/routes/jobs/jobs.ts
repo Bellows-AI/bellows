@@ -47,11 +47,22 @@ import { handleReviewRead, handleReviewRequest } from './job-handlers-reviews.js
 import { gateRunRoutes } from './job-handlers-gate-runs.js';
 import { prOperationRoutes } from './job-handlers-pr-operations.js';
 import { phaseCheckpointRoutes } from './job-handlers-phase-checkpoints.js';
+import { startRevisionRoute } from './job-handlers-start-revision.js';
 import { registerRestoreRoutes } from './job-handlers-restore.js';
-import { BODY_LIMIT, CONCLUSION_BODY_LIMIT, CONTROL_BODY_LIMIT, QUESTION_BODY_LIMIT } from './job-limits.js';
+import {
+    BODY_LIMIT,
+    BYTES_PER_KIB,
+    CONCLUSION_BODY_LIMIT,
+    CONTROL_BODY_LIMIT,
+    QUESTION_BODY_LIMIT,
+} from './job-limits.js';
 import type { ClaimPollOutcome } from '../../metrics.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
+
+// A session report may carry the claim's gate configuration, which outgrows the control limit.
+const SESSION_BODY_LIMIT_KIB = 2048;
+const SESSION_BODY_LIMIT = SESSION_BODY_LIMIT_KIB * BYTES_PER_KIB;
 
 export interface JobRouteDeps {
     /** The per-org runtimes; the store a request touches is the CALLER's org's. */
@@ -117,7 +128,7 @@ export const jobRoutes =
         app.post('/api/jobs/:id/requirements', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleRequirement(orgs, request, reply)
         );
-        app.post('/api/jobs/:id/session', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+        app.post('/api/jobs/:id/session', { bodyLimit: SESSION_BODY_LIMIT }, (request, reply) =>
             handleSession(orgs, request, reply)
         );
         app.post('/api/jobs/:id/output', { bodyLimit: BODY_LIMIT }, (request, reply) =>
@@ -178,6 +189,7 @@ export const jobRoutes =
             handleConclusion(orgs, request, reply)
         );
         phaseCheckpointRoutes(app, orgs);
+        startRevisionRoute(app, orgs);
         gateRunRoutes(app, orgs);
         prOperationRoutes(app, orgs);
         // The agent's questions (050): the driver's reports are worker
