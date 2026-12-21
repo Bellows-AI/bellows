@@ -4,9 +4,10 @@ import {
     type NotificationKind,
     notificationEventOf,
 } from '@factory-ai/core/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnectorRegistry, deliver } from '../src/notifications/connector.js';
 import { createDiscordConnector, embedOf } from '../src/notifications/discord.js';
+import { createWebhookConnector, type Post } from '../src/notifications/webhook.js';
 import {
     type FakeDiscord,
     hang,
@@ -430,5 +431,168 @@ describe('discord connector: send', () => {
         expect(ok.status).toBe('delivered');
         expect(bad).toEqual({ status: 'permanent', reason: 'config-invalid' });
         expect(fake.requests).toHaveLength(1);
+    });
+});
+
+const replayEvent = (over: Partial<NotificationEvent> = {}): NotificationEvent =>
+    eventOf({
+        kind: 'replay.finished',
+        replay: { sourceId: 'source-1', status: 'failed', startExact: false },
+        ...over,
+    });
+
+const PUBLIC_ADDRESS = '93.184.216.34';
+const HOOK_URL = 'https://hook.example.test/path?token=secret';
+const answering =
+    (status: number, headers: Record<string, string> = {}): Post =>
+    async () => ({ status, headers: new Headers(headers) });
+
+describe('webhook connector', () => {
+    const webhook = createWebhookConnector();
+
+    it('credential: accepts public https URLs and refuses everything else without echoing the input', () => {
+        expect(webhook.validateCredential('https://hook.example.test/a/b?x=1')).toEqual({
+            ok: true,
+            config: 'https://hook.example.test/a/b?x=1',
+        });
+        expect(webhook.validateCredential('https://93.184.216.34/x')).toMatchObject({ ok: true });
+        for (const bad of [
+            'http://hook.example.test/x',
+            'https://user:pw@hook.example.test/x',
+            'https://hook.example.test/x#frag',
+            'https://localhost/x',
+            'https://10.0.0.5/x',
+            'https://[::1]/x',
+            'https://169.254.169.254/x',
+            'not a url secret-token',
+            42,
+        ]) {
+            const check = webhook.validateCredential(bad);
+            expect(check.ok, String(bad)).toBe(false);
+            expect(JSON.stringify(check)).not.toContain('secret-token');
+            expect(JSON.stringify(check)).not.toContain('10.0.0.5');
+            expect(JSON.stringify(check)).not.toContain('pw');
+        }
+        expect(webhook.validateConfig({})).toEqual({ ok: true, config: {} });
+        for (const bad of [{ a: 1 }, null, [], 'x']) expect(webhook.validateConfig(bad).ok).toBe(false);
+    });
+
+    it('send posts the exact JSON body and headers', async () => {
+        const calls: Array<{ url: URL; address: string; headers: Record<string, string>; body: string }> = [];
+        const post: Post = async (url, address, headers, body) => {
+            calls.push({ url, address, headers, body });
+            return { status: 204, headers: new Headers() };
+        };
+        const sender = createWebhookConnector({ resolve: async () => [PUBLIC_ADDRESS], post });
+        const event = replayEvent();
+        const result = await sender.send(event, {}, HOOK_URL, live());
+        expect(result).toEqual({ status: 'delivered' });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]!.address).toBe(PUBLIC_ADDRESS);
+        expect(calls[0]!.url.toString()).toBe(HOOK_URL);
+        expect(JSON.parse(calls[0]!.body)).toEqual({
+            event: 'replay.finished',
+            eventId: event.id,
+            id: event.jobId,
+            sourceId: 'source-1',
+            status: 'failed',
+            startExact: false,
+            occurredAt: event.occurredAt,
+            link: event.link,
+        });
+        expect(calls[0]!.headers).toMatchObject({
+            'content-type': 'application/json',
+            'x-factory-event': 'replay.finished',
+            'x-factory-delivery': event.id,
+        });
+    });
+
+    it('send maps each HTTP outcome to a delivery verdict', async () => {
+        const run = (post: Post, signal = live()) =>
+            createWebhookConnector({ resolve: async () => [PUBLIC_ADDRESS], post }).send(
+                replayEvent(),
+                {},
+                HOOK_URL,
+                signal
+            );
+        expect(await run(answering(204))).toEqual({ status: 'delivered' });
+        expect(await run(answering(429, { 'retry-after': '3' }))).toEqual({
+            status: 'retryable',
+            reason: 'rate-limited',
+            retryAfterMs: 3000,
+        });
+        expect(await run(answering(429, { 'retry-after': 'soon' }))).toEqual({
+            status: 'retryable',
+            reason: 'rate-limited',
+        });
+        for (const status of [400, 413, 422]) {
+            expect(await run(answering(status)), String(status)).toEqual({
+                status: 'permanent',
+                reason: 'payload-refused',
+            });
+        }
+        for (const status of [401, 403, 404, 410]) {
+            expect(await run(answering(status)), String(status)).toEqual({
+                status: 'permanent',
+                reason: 'destination-refused',
+            });
+        }
+        for (const status of [302, 500, 503]) {
+            expect(await run(answering(status)), String(status)).toMatchObject({ status: 'retryable' });
+        }
+        const thrown = await run(async () => {
+            throw new Error('ECONNRESET');
+        });
+        expect(thrown).toEqual({ status: 'retryable', reason: 'transport' });
+        const controller = new AbortController();
+        controller.abort();
+        const aborted = await run(async () => {
+            throw new Error('aborted');
+        }, controller.signal);
+        expect(aborted).toEqual({ status: 'retryable', reason: 'aborted' });
+    });
+
+    it('send refuses a special-use destination, retries an unconfirmed lookup and refuses other events', async () => {
+        const post = vi.fn(answering(204));
+        const send = (resolve: () => Promise<string[]>, event = replayEvent()) =>
+            createWebhookConnector({ resolve, post }).send(event, {}, HOOK_URL, live());
+        expect(await send(async () => ['10.0.0.1'])).toEqual({ status: 'permanent', reason: 'destination-refused' });
+        expect(await send(async () => ['93.184.216.34', '10.0.0.1'])).toEqual({
+            status: 'permanent',
+            reason: 'destination-refused',
+        });
+        expect(await send(() => Promise.reject(new Error('ENOTFOUND')))).toEqual({
+            status: 'retryable',
+            reason: 'transport',
+        });
+        for (const answer of [[], ['not-an-ip'], ['10.0.0.1', 'x']]) {
+            expect(await send(async () => answer), JSON.stringify(answer)).toEqual({
+                status: 'retryable',
+                reason: 'transport',
+            });
+        }
+        expect(post).not.toHaveBeenCalled();
+        const ok = async () => [PUBLIC_ADDRESS];
+        expect(await send(ok, eventOf({ kind: 'task.ready' }))).toEqual({
+            status: 'permanent',
+            reason: 'payload-refused',
+        });
+        const bare = replayEvent();
+        delete bare.replay;
+        expect(await send(ok, bare)).toEqual({ status: 'permanent', reason: 'payload-refused' });
+        expect(post).not.toHaveBeenCalled();
+        expect(await send(ok)).toEqual({ status: 'delivered' });
+        expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it('the discord connector refuses a machine event without a request', async () => {
+        const spy = vi.spyOn(globalThis, 'fetch');
+        try {
+            const result = await createDiscordConnector().send(replayEvent(), {}, URL_OK, live());
+            expect(result).toEqual({ status: 'permanent', reason: 'payload-refused' });
+            expect(spy).not.toHaveBeenCalled();
+        } finally {
+            spy.mockRestore();
+        }
     });
 });

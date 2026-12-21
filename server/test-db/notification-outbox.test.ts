@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Sql } from 'postgres';
 import { RETRY_CAP_MS } from '../src/db/outbox-backoff.js';
 import { createConnectorRegistry } from '../src/notifications/connector.js';
+import { createWebhookConnector, type Post } from '../src/notifications/webhook.js';
 import { createNotificationDeliverer, LEASE_MS } from '../src/notifications/delivery-loop.js';
 import { createNotificationOutboxStore, type NotificationOutboxStore } from '../src/notifications/outbox-store.js';
 import {
@@ -1119,5 +1120,43 @@ describe.skipIf(!enabled)('notification outbox — replay.finished', () => {
             jobId: replay.id,
             replay: { sourceId: source, status: 'failed', startExact: true },
         });
+    });
+
+    it('a replay.finished webhook send is retried until delivered with a stable delivery id', async () => {
+        const hook = await subs.create(
+            ORG_OWNER,
+            fields({ connectorKind: 'webhook', connectorConfig: {}, eventKinds: ['replay.finished'] }),
+            credential()
+        );
+        const deliveries: string[] = [];
+        const answers = [503, 204];
+        const post: Post = async (_url, _address, headers) => {
+            deliveries.push(headers['x-factory-delivery']!);
+            return { status: answers.shift() ?? 204, headers: new Headers() };
+        };
+        const registry = createConnectorRegistry([
+            createWebhookConnector({ resolve: async () => ['93.184.216.34'], post }),
+        ]);
+        const outbox = outboxFor();
+        const run = () =>
+            createNotificationDeliverer({
+                orgs: orgsOf({ [ORG]: outbox }),
+                connectors: registry,
+                publicUrl: PUBLIC_URL,
+                now: () => clock.t,
+            })();
+
+        const replay = await runningReplay(null);
+        await end(replay, 'succeeded');
+        await run();
+        const retried = await rowOf(hook.id);
+        expect(retried.delivered_at).toBeNull();
+        expect(retried.next_attempt_at).not.toBeNull();
+
+        clock.t = retried.next_attempt_at!.getTime() + 1;
+        await run();
+        expect((await rowOf(hook.id)).delivered_at).not.toBeNull();
+        expect(deliveries).toHaveLength(2);
+        expect(new Set(deliveries).size).toBe(1);
     });
 });
