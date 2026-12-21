@@ -903,6 +903,7 @@ const VIEW = {
             tokenState: 'measured',
             gates: [{ name: 'test', status: 'passed' }],
             prUrl: 'https://github.com/acme/web/pull/7',
+            environment: { imageId: 'sha256:src-image', gateConfig: { sha256: 'ab'.repeat(32), text: 't' } },
         },
         replay: {
             jobId: 'rep-1',
@@ -913,6 +914,7 @@ const VIEW = {
             tokenState: 'unmeasured',
             gates: [{ name: 'test', status: 'failed' }],
             prUrl: null,
+            environment: { imageId: null, gateConfig: null },
         },
         diff: { files: 3, insertions: 10, deletions: 2 },
     },
@@ -1035,6 +1037,20 @@ describe('bellows replay', () => {
         expect(result.out).toBe('rep-1  failed  task-1  2026-01-01T00:00:00.000Z  -  m1  approximate\n');
         const enveloped = await runCli(['replay', 'list', '--json'], () => json({ replays: [row] }));
         expect(JSON.parse(enveloped.out).data).toEqual({ replays: [row] });
+    });
+
+    it('prints the run environment of both sides', async () => {
+        const result = await runCli(['replay', 'show', 'rep-1'], () => json(VIEW));
+        for (const line of [
+            'image       source  sha256:src-image',
+            '            replay  -',
+            'gate config source  abababababab',
+        ]) {
+            expect(result.out).toContain(line);
+        }
+        expect(result.out.match(/^ {12}replay {2}-$/gm)).toHaveLength(2);
+        const enveloped = await runCli(['replay', 'show', 'rep-1', '--json'], () => json(VIEW));
+        expect(JSON.parse(enveloped.out).data.comparison).toEqual(VIEW.comparison);
     });
 
     it('prints the source comparison', async () => {

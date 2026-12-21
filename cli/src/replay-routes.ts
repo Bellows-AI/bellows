@@ -40,6 +40,7 @@ export interface ReplaySide {
     tokenState: 'measured' | 'unmeasured' | 'unavailable';
     gates: { name: string; status: string }[];
     prUrl: string | null;
+    environment: { imageId: string | null; gateConfig: { sha256: string; text: string } | null };
 }
 
 export interface ReplayView {
