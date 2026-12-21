@@ -73,6 +73,22 @@ describe('the checkpoint relay', () => {
             ...MANIFEST,
         });
     });
+
+    it('the relay writes the result bundle under its own stream', async () => {
+        const { board, relay } = setup();
+        const bytes = Uint8Array.from([1, 2]);
+        const ref = { executor: 'opencode', session: 'none', stream: 'result-bundle' };
+
+        await relay.putResultBundleChunk(0, bytes);
+        await relay.finalizeResultBundle(MANIFEST);
+
+        expect(board.putArtifactChunk).toHaveBeenCalledWith(job, ref, 0, bytes);
+        expect(board.finalizeArtifact).toHaveBeenCalledWith(job, ref, {
+            producer: 'supervisor',
+            schemaVersion: 1,
+            ...MANIFEST,
+        });
+    });
 });
 
 describe('attaching the checkpoint to a control token', () => {

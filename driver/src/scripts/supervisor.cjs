@@ -75,6 +75,9 @@
 //                               works on, the directory it writes in, the OpenCode database to snapshot. Absent
 //                               the script, the checkout, the branch or the directory: no checkpoint.
 //   SUPERVISOR_CHECKPOINT_MS  — the one wall-clock bound over the checkpoint's script, chunks, retries and manifest (default 120000).
+//   SUPERVISOR_CHECKPOINT_START — optional: the start commit; with it the checkpoint keeps its tip and a second step, bounded by
+//                               SUPERVISOR_RESULT_BUNDLE_MS (default 120000), bundles it against that commit on `/checkpoint/result-bundle/*`.
+//   SUPERVISOR_RESULT_BUNDLE_MS — the one wall-clock bound over the result bundle's script, chunks, retries and manifest.
 //   SUPERVISOR_REPLAY_DIFF_SCRIPT / _CHECKOUT / _START / _DIR — the replay diff the finalize stage takes after the checkpoint:
 //                               scripts/replay-diff.cjs by content, the task tree, the commit the replay started from and a
 //                               directory; uploaded on `/checkpoint/replay-diff/*`. Unset: no replay diff.
@@ -101,7 +104,7 @@ const { randomUUID } = require('node:crypto');
 const { pipeline, Transform } = require('node:stream');
 
 /** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {{ script: string, checkout: string, branch: string, dir: string, base: string, opencodeDb: string }} Checkpoint */
+/** @typedef {{ script: string, checkout: string, branch: string, dir: string, base: string, start: string, opencodeDb: string }} Checkpoint */
 /** @typedef {{ script: string, checkout: string, start: string, dir: string }} ReplayDiff */
 /** @typedef {{ dir: string, real: string, module: string }} GitShim */
 /** @typedef {ReturnType<typeof settingsOf> & { gitShim?: GitShim | null }} Settings */
@@ -334,6 +337,9 @@ const DEFAULT_ORPHAN_MS = 90_000;
 const DEFAULT_STEP_WAIT_MS = 15_000;
 const DEFAULT_REPORT_MS = 60_000;
 const DEFAULT_CHECKPOINT_MS = 120_000;
+const DEFAULT_RESULT_BUNDLE_MS = 120_000;
+const RESULT_MANIFEST_GRACE_MS = 5_000;
+const RESULT_GRACE_DIVISOR = 4; // a short bound keeps a quarter of itself for the manifest
 const DEFAULT_REPLAY_DIFF_MS = 30_000;
 const CHECKPOINT_CHUNK_BYTES = 1_048_576;
 const CHECKPOINT_UPLOAD_FAILED = 'upload_failed';
@@ -475,6 +481,7 @@ function checkpointOf(env) {
         branch: branch || '',
         dir,
         base: env.SUPERVISOR_CHECKPOINT_BASE || '',
+        start: env.SUPERVISOR_CHECKPOINT_START || '',
         opencodeDb,
     };
 }
@@ -532,6 +539,7 @@ function settingsOf(env) {
         reportMs: positive(env, 'SUPERVISOR_REPORT_MS', DEFAULT_REPORT_MS),
         checkpointMs: positive(env, 'SUPERVISOR_CHECKPOINT_MS', DEFAULT_CHECKPOINT_MS),
         checkpoint: checkpointOf(env),
+        resultBundleMs: positive(env, 'SUPERVISOR_RESULT_BUNDLE_MS', DEFAULT_RESULT_BUNDLE_MS),
         replayDiffMs: positive(env, 'SUPERVISOR_REPLAY_DIFF_MS', DEFAULT_REPLAY_DIFF_MS),
         replayDiff: replayDiffOf(env),
         // The hardened git every step's `git` resolves to (scripts/git-harden.cjs), by content.
@@ -2914,10 +2922,11 @@ async function uploadCheckpoint(run, verdict, abort) {
  * leaves the stream without a `complete` manifest, which is what a reader and the volume's
  * retention rule look at. The directory it wrote in is removed whatever happened.
  * @param {Run} run
+ * @returns {Promise<boolean>} whether the script kept its tip for the result bundle stage
  */
 async function checkpointStage(run) {
     const { checkpoint, checkpointMs, url } = run.settings;
-    if (!checkpoint || !url || orphaned(run)) return;
+    if (!checkpoint || !url || orphaned(run)) return false;
     const abort = AbortSignal.any([run.abort.signal, AbortSignal.timeout(checkpointMs)]);
     const startedAt = new Date(run.now()).toISOString();
     try {
@@ -2926,6 +2935,7 @@ async function checkpointStage(run) {
             env: {
                 ...(checkpoint.checkout ? { CHECKOUT: checkpoint.checkout, BRANCH: checkpoint.branch } : {}),
                 ...(checkpoint.base ? { BASE: checkpoint.base } : {}),
+                ...(checkpoint.start ? { START: checkpoint.start } : {}),
                 OUT_DIR: checkpoint.dir,
                 ...(checkpoint.opencodeDb ? { OPENCODE_DB: checkpoint.opencodeDb } : {}),
             },
@@ -2934,9 +2944,9 @@ async function checkpointStage(run) {
         const verdict = lastJson(made.result.stdout);
         if (!verdict || verdict.ok !== true) {
             run.log(`checkpoint: not taken: ${verdict?.reason ?? `the script ended ${made.result.exitCode}`}`);
-            return;
+            return false;
         }
-        if (verdict.state === 'none') return;
+        if (verdict.state === 'none') return false;
         const ended = await uploadCheckpoint(run, verdict, abort);
         const manifest = {
             state: ended.state,
@@ -2948,8 +2958,86 @@ async function checkpointStage(run) {
         run.log(
             `checkpoint: ${ended.state}${ended.cause ? ` (${ended.cause})` : ''}, manifest ${closed ? closed.status : 'unanswered'}`
         );
+        return verdict.resultPending === true;
     } catch (error) {
         run.log(`checkpoint: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
+        return false;
+    } finally {
+        fs.rmSync(checkpoint.dir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * What the result bundle step came to: the state and cause to close its stream with (chunks uploaded first when
+ * complete), or null when it made none. @param {Run} run @param {StepResult} result @param {AbortSignal} abort
+ * @returns {Promise<{ state: string, cause: string | null } | null>}
+ */
+async function resultOutcome(run, result, abort) {
+    if (result.timedOut) return { state: 'truncated', cause: 'result_bundle_timeout' };
+    const verdict = lastJson(result.stdout);
+    if (!verdict || verdict.ok !== true) {
+        run.log(`result-bundle: not taken: ${verdict?.reason ?? `the script ended ${result.exitCode}`}`);
+        return { state: 'truncated', cause: 'result_bundle_failed' };
+    }
+    const made = verdict.result;
+    if (!made) return null;
+    if (made.state === 'none') {
+        run.log(`result-bundle: not taken: ${made.cause}`);
+        return null;
+    }
+    if (made.state !== 'complete') return { state: made.state, cause: made.cause };
+    const bytes = fs.readFileSync(made.path);
+    const chunks = [];
+    for (let at = 0; at < bytes.length; at += CHECKPOINT_CHUNK_BYTES) {
+        chunks.push(bytes.subarray(at, at + CHECKPOINT_CHUNK_BYTES));
+    }
+    return (
+        (await uploadChunks(run, '/checkpoint/result-bundle/chunk', chunks, abort)) ?? {
+            state: 'complete',
+            cause: null,
+        }
+    );
+}
+
+/**
+ * finalize, after the checkpoint is closed: the result bundle, from the tip the checkpoint script kept, under its OWN bound
+ * (`resultBundleMs`) so it can never delay or lose the checkpoint. Chunks then a manifest when complete; a manifest with
+ * its cause and no bytes when truncated, timed out or failed; nothing when the script made none. Never throws.
+ * @param {Run} run
+ */
+async function resultBundleStage(run) {
+    const { checkpoint, resultBundleMs, url } = run.settings;
+    if (!checkpoint || !checkpoint.checkout || !url || orphaned(run)) return;
+    const abort = AbortSignal.any([run.abort.signal, AbortSignal.timeout(resultBundleMs)]);
+    // The script is cut a little before the bound, so its timeout can still be recorded on the manifest within it.
+    const scriptMs =
+        resultBundleMs - Math.min(RESULT_MANIFEST_GRACE_MS, Math.floor(resultBundleMs / RESULT_GRACE_DIVISOR));
+    const startedAt = new Date(run.now()).toISOString();
+    try {
+        const made = await spawnStep(run, {
+            argv: ['node', '-e', checkpoint.script],
+            env: {
+                CHECKOUT: checkpoint.checkout,
+                RESULT_ONLY: '1',
+                ...(checkpoint.start ? { START: checkpoint.start } : {}),
+                OUT_DIR: checkpoint.dir,
+            },
+            timeoutMs: scriptMs,
+        });
+        const ended = await resultOutcome(run, made.result, abort);
+        if (!ended) return;
+        const manifest = {
+            state: ended.state,
+            terminalCause: ended.cause,
+            startedAt,
+            finishedAt: new Date(run.now()).toISOString(),
+        };
+        const closed = await putCheckpoint(run, '/checkpoint/result-bundle/manifest', { body: manifest }, abort);
+        run.log(
+            `result-bundle: ${ended.state}${ended.cause ? ` (${ended.cause})` : ''}, manifest ${closed ? closed.status : 'unanswered'}`
+        );
+    } catch (error) {
+        run.log(`result-bundle: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
     } finally {
         fs.rmSync(checkpoint.dir, { recursive: true, force: true });
     }
@@ -3034,6 +3122,12 @@ function haltOn(run, stop) {
     else stop?.addEventListener('abort', halt, { once: true });
 }
 
+/** The finalize stage's uploads in order, each under its own bound: the checkpoint, then (only if it kept its tip) the result bundle, then the replay diff. @param {Run} run */
+async function finalizeExports(run) {
+    if (await checkpointStage(run)) await resultBundleStage(run);
+    await replayDiffStage(run);
+}
+
 /**
  * Runs the supervisor to its report. Returns the exit status; `now` and `log` are test seams.
  * Never throws for the attempt's own failures: those are the outcome. A bug throws, and the
@@ -3094,8 +3188,7 @@ async function supervise(env = process.env, log = (line) => process.stdout.write
     run.inflight?.interrupt();
     for (const lane of LANES) run.lanes[lane].stopped = true;
     if (run.machine.stage === 'publish') run.machine.enter('finalize');
-    await checkpointStage(run);
-    await replayDiffStage(run);
+    await finalizeExports(run);
     run.abort.abort();
     closeRelays(run);
     await stepping;

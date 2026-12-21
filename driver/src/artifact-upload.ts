@@ -48,6 +48,8 @@ export const ARTIFACT_STREAM = {
     checkpoint: 'checkpoint',
     /** A replay run's diff against its start commit: a header line, the `--stat` and the patch, text. */
     replayDiff: 'replay-diff',
+    /** The run's result: a git bundle of the whole tree against the start commit alone, binary. */
+    resultBundle: 'result-bundle',
     /** A gate run's whole output is the stream `gate-<name>-<execution id>`; the server's twin is `GATE_STREAM_PREFIX`. */
     gatePrefix: 'gate-',
 } as const;

@@ -490,6 +490,7 @@ async function acquireCandidate(
                       ${baseBranch} as base_branch,
                       (select r.gate_fix_rounds from job r where r.org_id = job.org_id and r.id = job.root_job_id) as finish_rounds,
                       (select r.replay_start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as replay_start_revision,
+                      (select r.start_revision from job r where r.org_id = job.org_id and r.id = job.root_job_id) as start_revision,
                       (interruptions -> -1 ->> 'refunded')::boolean as takeover_refunded, ${locked.status === 'running'} as takeover
         `;
         const row = rows[0];

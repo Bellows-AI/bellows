@@ -24,6 +24,12 @@ describe('parseClaim', () => {
         expect('claim' in parsed && parsed.claim.id).toBe('job-1');
     });
 
+    it('the claim keeps the thread start commit', () => {
+        const kept = parseClaim({ ...WIRE, startRevision: '2222222222222222222222222222222222222222' });
+        expect('claim' in kept && kept.claim.startRevision).toBe('2222222222222222222222222222222222222222');
+        expect(malformedOf({ ...WIRE, startRevision: 7 })).toEqual(['startRevision']);
+    });
+
     it('keeps the replay start revision, and refuses one that is not a string', () => {
         const kept = parseClaim({ ...WIRE, replayStartRevision: '1111111111111111111111111111111111111111' });
         expect('claim' in kept && kept.claim.replayStartRevision).toBe('1111111111111111111111111111111111111111');

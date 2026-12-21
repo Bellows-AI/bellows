@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -44,6 +45,8 @@ interface Verdict {
         truncated: boolean;
     };
     parts?: { path: string; bytes: number }[];
+    result?: { state: string; cause: string | null; path: string | null; bytes: number } | null;
+    resultPending?: boolean;
 }
 
 const runCheckpoint = (env: Record<string, string>): Verdict => {
@@ -67,6 +70,13 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
     const outDir = () => join(fx.dir(), 'checkpoint');
     const checkpoint = (extra: Record<string, string> = {}): Verdict =>
         run({ CHECKOUT: fx.checkout(), BRANCH: fx.branch(), OUT_DIR: outDir(), ...extra });
+
+    /** The checkpoint run, then the second run that bundles the kept tip: its verdict's `result` joins the first's. */
+    const resulted = (extra: Record<string, string> = {}): Verdict => {
+        const first = checkpoint(extra);
+        const second = run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1', ...extra });
+        return { ...first, ...(second.result === undefined ? {} : { result: second.result }) };
+    };
 
     /** A task with every kind of change the checkpoint must carry, and one it must not. */
     function workedTree(): void {
@@ -113,6 +123,140 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         expect(files.some((f) => f.startsWith('.factory/'))).toBe(false);
         expect(show('README.md')).toBe('# edited\n');
         expect(show('untracked.txt')).toBe('never added\n');
+    });
+
+    /** The commit the worked tree started on, plus the binary file and the mode change the result must carry. */
+    function startedTree(): string {
+        workedTree();
+        const start = git(fx.checkout(), 'rev-parse', 'HEAD~1');
+        writeFileSync(join(fx.checkout(), 'blob.bin'), Buffer.from([0x00, 0xff, 0x10]));
+        chmodSync(join(fx.checkout(), 'README.md'), 0o755);
+        return start;
+    }
+
+    /** A repository holding only the start commit, as a verifier's clone does. */
+    function onlyStart(start: string): string {
+        const dir = join(fx.dir(), 'only-start');
+        execFileSync('git', ['init', '--quiet', dir]);
+        git(dir, 'fetch', '--quiet', fx.checkout(), start);
+        git(dir, 'update-ref', 'refs/heads/start', start);
+        return dir;
+    }
+
+    it('the result bundle rebuilds the tree on the start commit alone', () => {
+        const start = startedTree();
+
+        const verdict = resulted({ START: start });
+
+        const file = join(outDir(), 'result.bundle');
+        expect(verdict.result).toEqual({
+            state: 'complete',
+            cause: null,
+            path: file,
+            bytes: readFileSync(file).length,
+        });
+        expect(git(fx.checkout(), 'bundle', 'list-heads', file)).toContain('refs/factory/result');
+        const clone = onlyStart(start);
+        git(clone, 'bundle', 'verify', file);
+        git(clone, 'fetch', '--quiet', file, 'refs/factory/result:refs/heads/result');
+        const tip = verdict.header!.tip;
+        expect(git(clone, 'rev-parse', 'result^{tree}')).toBe(git(fx.checkout(), 'rev-parse', `${tip}^{tree}`));
+        expect(git(clone, 'ls-tree', 'result', 'README.md')).toMatch(/^100755 /);
+        expect(execFileSync('git', ['show', 'result:blob.bin'], { cwd: clone })).toEqual(
+            Buffer.from([0x00, 0xff, 0x10])
+        );
+    });
+
+    it('the result bundle requires only the start commit', () => {
+        const start = startedTree();
+        git(fx.checkout(), 'update-ref', 'refs/remotes/origin/other', git(fx.checkout(), 'rev-parse', 'HEAD'));
+
+        resulted({ START: start });
+
+        const verify = spawnSync('git', ['bundle', 'verify', join(outDir(), 'result.bundle')], {
+            cwd: onlyStart(start),
+            encoding: 'utf8',
+        });
+        expect(verify.status).toBe(0);
+        const requires = verify.stdout.split('The bundle requires')[1] ?? '';
+        expect(requires.match(/^[0-9a-f]{40}/gm)).toEqual([start]);
+    });
+
+    it('a result bundle over its cap is not kept', () => {
+        const start = startedTree();
+
+        const verdict = resulted({ START: start, RESULT_CAP_BYTES: '1' });
+
+        expect(verdict.result).toEqual({ state: 'truncated', cause: 'result_bundle_cap', path: null, bytes: 0 });
+        expect(existsSync(join(outDir(), 'result.bundle'))).toBe(false);
+        expect(verdict.parts?.length).toBeGreaterThan(0);
+    });
+
+    it('a start commit the checkout lacks makes no result bundle', () => {
+        startedTree();
+
+        const verdict = resulted({ START: 'a'.repeat(40) });
+
+        expect(verdict).toMatchObject({ ok: true, state: 'complete' });
+        expect(verdict.result).toEqual({ state: 'none', cause: 'start_missing', path: null, bytes: 0 });
+        expect(existsSync(join(outDir(), 'result.bundle'))).toBe(false);
+    });
+
+    it('without a start commit the verdict is unchanged', () => {
+        startedTree();
+        rmSync(join(fx.checkout(), git(fx.checkout(), 'rev-parse', '--git-path', 'factory-start')), { force: true });
+
+        const verdict = checkpoint();
+
+        expect(verdict).toMatchObject({ ok: true, state: 'complete' });
+        expect('result' in verdict).toBe(false);
+        expect('resultPending' in verdict).toBe(false);
+        expect(run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1' }).result).toBeNull();
+    });
+
+    it('without START the recorded start commit is used', () => {
+        const start = startedTree();
+        const marker = join(fx.checkout(), git(fx.checkout(), 'rev-parse', '--git-path', 'factory-start'));
+        writeFileSync(marker, `${start}\n`);
+
+        const verdict = resulted();
+
+        expect(verdict.result).toMatchObject({ state: 'complete' });
+        const verify = spawnSync('git', ['bundle', 'verify', join(outDir(), 'result.bundle')], {
+            cwd: onlyStart(start),
+            encoding: 'utf8',
+        });
+        expect((verify.stdout.split('The bundle requires')[1] ?? '').match(/^[0-9a-f]{40}/gm)).toEqual([start]);
+        writeFileSync(marker, 'not a sha\n');
+        expect('resultPending' in checkpoint()).toBe(false);
+    });
+
+    it('a truncated checkpoint keeps a complete result bundle', () => {
+        const start = startedTree();
+
+        const verdict = resulted({ START: start, CAP_BYTES: '1' });
+
+        expect(verdict).toMatchObject({ state: 'truncated', cause: 'checkpoint_cap', parts: [] });
+        expect(verdict.result).toMatchObject({ state: 'complete' });
+        expect(existsSync(join(outDir(), 'result.bundle'))).toBe(true);
+    });
+
+    it('a failed result bundle leaves the checkpoint intact', () => {
+        const start = startedTree();
+        const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+        const shims = join(fx.dir(), 'shims');
+        mkdirSync(shims);
+        writeFileSync(
+            join(shims, 'git'),
+            `#!/bin/sh\ncase "$*" in *result.bundle*) exit 1;; esac\nexec ${real} "$@"\n`,
+            { mode: 0o755 }
+        );
+
+        const verdict = resulted({ START: start, PATH: `${shims}:${process.env.PATH}` });
+
+        expect(verdict).toMatchObject({ ok: true, state: 'complete' });
+        expect(verdict.result).toEqual({ state: 'none', cause: 'result_bundle_failed', path: null, bytes: 0 });
+        expect(existsSync(join(outDir(), 'result.bundle'))).toBe(false);
     });
 
     it('records the branch the checkout stands on, not the task branch', () => {
@@ -201,6 +345,9 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
 
         expect(hashOf(index)).toBe(before.index);
         expect(git(fx.checkout(), 'rev-parse', 'HEAD')).toBe(before.head);
+        // The one ref it adds is the kept tip the result bundle run reads, and that run removes it.
+        expect(git(fx.checkout(), 'for-each-ref', '--format=%(refname)', 'refs/factory')).toBe('refs/factory/result');
+        run({ CHECKOUT: fx.checkout(), OUT_DIR: outDir(), RESULT_ONLY: '1' });
         expect(git(fx.checkout(), 'for-each-ref')).toBe(before.refs);
         expect(git(fx.checkout(), 'status', '--porcelain=v2', '--untracked-files=all')).toBe(before.status);
         expect(readFileSync(join(fx.checkout(), 'README.md'), 'utf8')).toBe(before.readme);
