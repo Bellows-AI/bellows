@@ -230,19 +230,15 @@ const commitOf = (rev) => {
 /**
  * STARTING claims only, and only when the sync left no conflict: the commit the tree stands on (`head`) and the
  * remote base's (`base`). Both or neither. A restore, a review and a conflict handover report neither, and an
- * unreadable ref reports neither instead of a wrong sha.
+ * unreadable ref reports neither instead of a wrong sha. The first one keeps `head` in git path `factory-start`.
  * @param {string[] | undefined} conflicts
  */
 const startFacts = (conflicts) => {
     if (review || restore || (conflicts && conflicts.length) || rebaseInProgress()) return {};
     const head = commitOf('HEAD');
     const base = resolvedBase ? commitOf('refs/remotes/origin/' + resolvedBase) : '';
-    if (head && base) {
-        // The commit this thread started from, for the checkpoint's result bundle: the first starting sync's, kept.
-        const marker = path.resolve(wt, inw('rev-parse', '--git-path', 'factory-start'));
-        if (!fs.existsSync(marker)) fs.writeFileSync(marker, head + '\n');
-    }
-    return head && base ? { head, base } : {};
+    const marker = path.resolve(wt, inw('rev-parse', '--git-path', 'factory-start'));
+    return head && base ? (fs.existsSync(marker) || fs.writeFileSync(marker, head + '\n'), { head, base }) : {};
 };
 /** @param {string[]} [conflicts] */
 const synced = (conflicts) =>
