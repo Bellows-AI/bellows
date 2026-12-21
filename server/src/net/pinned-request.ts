@@ -62,12 +62,12 @@ const lookupOf =
         } else callback(null, address, entry.family);
     };
 
-/** A GET to `url` over a connection to `address`, with no agent (no pooled socket outlives it). */
-export const openPinnedGet = (
+/** A request to `url` over a connection to `address`, with no agent (no pooled socket outlives it). */
+export const openPinnedRequest = (
+    method: 'GET' | 'POST',
     url: URL,
     address: string,
-    headers: Record<string, string>,
-    onResponse: (response: IncomingMessage) => void
+    { headers, onResponse }: { headers: Record<string, string>; onResponse: (response: IncomingMessage) => void }
 ): ClientRequest => {
     const secure = url.protocol === 'https:';
     const host = bareHost(url);
@@ -75,7 +75,7 @@ export const openPinnedGet = (
         hostname: host,
         port: url.port || undefined,
         path: `${url.pathname}${url.search}`,
-        method: 'GET',
+        method,
         headers: { ...headers, host: url.host },
         lookup: lookupOf(address),
         agent: false,
@@ -84,3 +84,11 @@ export const openPinnedGet = (
     outgoing.on('response', onResponse);
     return outgoing;
 };
+
+/** A GET to `url` over a connection to `address`, with no agent (no pooled socket outlives it). */
+export const openPinnedGet = (
+    url: URL,
+    address: string,
+    headers: Record<string, string>,
+    onResponse: (response: IncomingMessage) => void
+): ClientRequest => openPinnedRequest('GET', url, address, { headers, onResponse });

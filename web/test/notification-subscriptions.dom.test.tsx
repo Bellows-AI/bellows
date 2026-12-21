@@ -82,6 +82,40 @@ describe('the organization notifications on the organization page', () => {
         expect(calls.filter(({ method, url }) => method === 'GET' && url === ORG_PATH)).toHaveLength(2);
     });
 
+    it('the webhook channel offers only the replay event and posts it', async () => {
+        const calls = stubFetch(boardHandler(settingsBoard({ connectorKinds: ['discord', 'webhook'] })));
+        const user = userEvent.setup();
+        renderPageAt('/settings/organization');
+
+        await user.click(await screen.findByRole('button', { name: ADD_SUBSCRIPTION_LABEL }));
+        const dialog = await screen.findByRole('dialog', { name: 'Add notification' });
+        const channel = within(dialog).getByLabelText('Channel');
+        const events = () =>
+            within(dialog)
+                .getAllByRole('checkbox')
+                .filter((box) => box.closest('fieldset'));
+        await user.selectOptions(channel, 'webhook');
+        expect(events()).toHaveLength(1);
+        expect(within(dialog).getByRole('checkbox', { name: 'Replay finished' })).toHaveProperty('checked', true);
+        await user.selectOptions(channel, 'discord');
+        expect(events()).toHaveLength(6);
+        await user.selectOptions(channel, 'webhook');
+        expect(events()).toHaveLength(1);
+
+        await user.type(within(dialog).getByLabelText('Webhook URL'), 'https://hook.example.test/replays');
+        await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(writes(calls)[0]!.body).toEqual({
+            connectorKind: 'webhook',
+            connectorConfig: {},
+            credential: 'https://hook.example.test/replays',
+            eventKinds: ['replay.finished'],
+            repos: [],
+            enabled: true,
+        });
+    });
+
     it('create refuses an empty webhook and no event in the dialog, sending nothing', async () => {
         const calls = stubFetch(boardHandler(settingsBoard()));
         const user = userEvent.setup();
