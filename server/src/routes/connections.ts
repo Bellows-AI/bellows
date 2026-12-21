@@ -1,18 +1,26 @@
-import { ERROR_CODES } from '@factory-ai/core/contract';
+import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { UUID } from '../identifiers.js';
+import type { OrgConnectionFailure } from '../db/org-connections.js';
 import type { OrgRegistry } from '../orgs.js';
 import { bad } from './helpers.js';
 import { guard } from '../error-handler.js';
 
 /**
  * Managed connector connections: which Jira sites an org's tasks may reach, and as whom. This file is who may list or
- * delete one; a connection is made by the OAuth authorization flow (`integrations.ts`), what a task may do with it is
+ * delete one; a connection is made by the OAuth authorization flow (`integrations.ts`) or, for the whole organization, by an admin here with a service account's token, what a task may do with it is
  * the gateway's (docs/gateway-connections.md), and the token is never in a response.
  */
 
 const HTTP_OK = 200;
+const HTTP_CREATED = 201;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
+const HTTP_CONFLICT = 409;
+const HTTP_UNPROCESSABLE = 422;
+const EMAIL_LIMIT = 320;
+const TOKEN_LIMIT = 4096;
 const HTTP_NO_CONTENT = 204;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
@@ -23,6 +31,45 @@ const signInRequired = (reply: FastifyReply) =>
 
 /** Destroys the SecretStore secret of a grant a disconnect just revoked; the integration runtime supplies it. */
 export type DestroyRevokedSecret = (orgId: string, grantId: string) => Promise<{ ok: boolean; reason?: string }>;
+
+const ORG_REFUSALS: Record<OrgConnectionFailure, { status: number; code: string; error: string }> = {
+    'bad-site': {
+        status: HTTP_BAD_REQUEST,
+        code: ERROR_CODES.BAD_BODY,
+        error: 'site must be a <name>.atlassian.net host',
+    },
+    'site-unknown': {
+        status: HTTP_UNPROCESSABLE,
+        code: ERROR_CODES.JIRA_SITE_UNKNOWN,
+        error: 'Jira does not know this site',
+    },
+    'token-rejected': {
+        status: HTTP_UNPROCESSABLE,
+        code: ERROR_CODES.JIRA_TOKEN_REJECTED,
+        error: 'Jira refused this email and token',
+    },
+    exists: {
+        status: HTTP_CONFLICT,
+        code: ERROR_CODES.ORG_CONNECTION_EXISTS,
+        error: 'The organization already has a connection for this site',
+    },
+    unavailable: {
+        status: HTTP_UNAVAILABLE,
+        code: ERROR_CODES.PROVIDER_UNAVAILABLE,
+        error: 'Jira or the secret store did not answer; try again',
+    },
+    'not-found': { status: HTTP_NOT_FOUND, code: ERROR_CODES.NOT_FOUND, error: 'No such organization connection' },
+};
+
+/** The email and token of an organization connection body (and the site and provider on create), or null. */
+function orgBody(body: unknown, create: boolean): { site: string; email: string; token: string } | null {
+    if (typeof body !== 'object' || body === null) return null;
+    const { provider, site, email, token } = body as Record<string, unknown>;
+    if (create && (provider !== 'jira' || typeof site !== 'string')) return null;
+    if (typeof email !== 'string' || email.length > EMAIL_LIMIT || !email.includes('@')) return null;
+    if (typeof token !== 'string' || token === '' || token.length > TOKEN_LIMIT) return null;
+    return { site: typeof site === 'string' ? site : '', email, token };
+}
 
 export interface ConnectionRoutesDeps {
     orgs: OrgRegistry;
@@ -62,6 +109,24 @@ export function connectionRoutes({ orgs, destroyRevokedSecret }: ConnectionRoute
         );
         if (!removed.ok) return reply;
         if (!removed.value.disconnected) {
+            const orgStore = (await orgs.for(orgOf(request)))?.orgConnections;
+            if (orgStore && (await orgStore.isOrgConnection(id))) {
+                if (ctx.caller.role !== ADMIN_ROLE) {
+                    return bad(
+                        reply,
+                        ERROR_CODES.FORBIDDEN,
+                        'Only an admin removes an organization connection',
+                        HTTP_FORBIDDEN
+                    );
+                }
+                const ended = await guard(
+                    reply,
+                    (e) => request.log.error({ err: e }, 'organization connection delete failed'),
+                    () => orgStore.remove(id, { actorUserId: ctx.caller.user.id })
+                );
+                if (!ended.ok) return reply;
+                if (ended.value) return reply.code(HTTP_NO_CONTENT).send();
+            }
             return reply
                 .code(HTTP_NOT_FOUND)
                 .send({ error: 'No such connection you may delete', code: ERROR_CODES.NOT_FOUND });
@@ -85,7 +150,77 @@ export function connectionRoutes({ orgs, destroyRevokedSecret }: ConnectionRoute
         }
     };
 
+    /** An admin's write on the organization's connection: the caller, the store and the parsed body, or the refusal sent. */
+    const orgWrite = async (request: FastifyRequest, reply: FastifyReply, create: boolean) => {
+        const caller = callerOf(request);
+        if (!caller) {
+            await signInRequired(reply);
+            return null;
+        }
+        if (caller.role !== ADMIN_ROLE) {
+            bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
+            return null;
+        }
+        const parsed = orgBody(request.body, create);
+        if (!parsed) {
+            bad(
+                reply,
+                ERROR_CODES.BAD_BODY,
+                create ? 'Body must be { provider: "jira", site, email, token }' : 'Body must be { email, token }'
+            );
+            return null;
+        }
+        const store = (await orgs.for(orgOf(request)))?.orgConnections;
+        if (!store) {
+            bad(
+                reply,
+                ERROR_CODES.CONNECTIONS_UNAVAILABLE,
+                'No connection store for this organization',
+                HTTP_UNAVAILABLE
+            );
+            return null;
+        }
+        return { caller, store, parsed };
+    };
+
     return async (app) => {
+        app.post('/api/connections/organization', async (request, reply) => {
+            const ctx = await orgWrite(request, reply, true);
+            if (!ctx) return reply;
+            const answer = await guard(
+                reply,
+                (e) => request.log.error({ err: e }, 'organization connection create failed'),
+                () => ctx.store.create({ ...ctx.parsed, actorUserId: ctx.caller.user.id })
+            );
+            if (!answer.ok) return reply;
+            if (!answer.value.ok) {
+                const refusal = ORG_REFUSALS[answer.value.reason];
+                return bad(reply, refusal.code, refusal.error, refusal.status);
+            }
+            return reply.code(HTTP_CREATED).send({ connection: answer.value.view });
+        });
+        app.put('/api/connections/organization/:id', async (request, reply) => {
+            const ctx = await orgWrite(request, reply, false);
+            if (!ctx) return reply;
+            const id = (request.params as { id: string }).id;
+            if (!UUID.test(id)) return bad(reply, ERROR_CODES.BAD_ID, 'connection id must be a uuid');
+            const answer = await guard(
+                reply,
+                (e) => request.log.error({ err: e }, 'organization connection rotate failed'),
+                () =>
+                    ctx.store.rotate(id, {
+                        email: ctx.parsed.email,
+                        token: ctx.parsed.token,
+                        actorUserId: ctx.caller.user.id,
+                    })
+            );
+            if (!answer.ok) return reply;
+            if (!answer.value.ok) {
+                const refusal = ORG_REFUSALS[answer.value.reason];
+                return bad(reply, refusal.code, refusal.error, refusal.status);
+            }
+            return reply.code(HTTP_OK).send({ connection: answer.value.view });
+        });
         app.get('/api/connections', async (request, reply) => {
             const ctx = await resolve(request, reply);
             if (!ctx) return reply;
