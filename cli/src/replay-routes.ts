@@ -41,6 +41,7 @@ export interface ReplaySide {
     gates: { name: string; status: string }[];
     prUrl: string | null;
     environment: { imageId: string | null; gateConfig: { sha256: string; text: string } | null };
+    resultBundle: { jobId: string; claimSeq: number; state: string; cause: string | null; bytes: number } | null;
 }
 
 export interface ReplayVerdict {
@@ -75,10 +76,13 @@ export interface ReplayRoutes {
     ): Promise<ReplayCreated>;
     listReplays(filters: { source?: string | undefined; limit?: number | undefined }): Promise<ReplayRow[]>;
     showReplay(id: string): Promise<ReplayView>;
+    downloadBundle(id: string, side: 'replay' | 'source'): Promise<Uint8Array>;
 }
 
+const BUNDLE_TRANSFER_MS = 600_000;
+
 export function replayRoutes(
-    send: (path: string, init: RequestInit) => Promise<unknown>,
+    send: (path: string, init: RequestInit, transferMs?: number) => Promise<unknown>,
     authHeaders: () => Record<string, string>
 ): ReplayRoutes {
     return {
@@ -103,6 +107,15 @@ export function replayRoutes(
             return (await send(`/api/replays/${encodeURIComponent(id)}`, {
                 headers: authHeaders(),
             })) as ReplayView;
+        },
+        async downloadBundle(id, side) {
+            const payload = await send(
+                `/api/replays/${encodeURIComponent(id)}/bundle?side=${side}`,
+                { headers: authHeaders() },
+                BUNDLE_TRANSFER_MS
+            );
+            if (!(payload instanceof Uint8Array)) throw new Error('the bundle answer is not bytes');
+            return payload;
         },
     };
 }

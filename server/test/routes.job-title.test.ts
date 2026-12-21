@@ -10,6 +10,7 @@ import { stubTelemetryClient } from './helpers-telemetry.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { ReplayMeta, ReplayVerdict, ReplayVerdictInput } from '../src/db/jobs/job-store-replay-reads.js';
+import type { ArtifactStore, StreamSummary } from '../src/db/artifact-store.js';
 import { ReplayReadError } from '../src/routes/jobs/replay-start-readers.js';
 import { diffStatOf } from '../src/routes/jobs/replays.js';
 import { activityWorld } from './helpers-activity.js';
@@ -121,7 +122,7 @@ describe('PUT /api/jobs/:id/title', () => {
 describe('replay routes', () => {
     type Slice = Record<string, unknown>;
 
-    async function bootSigned(slice: Slice, telemetry = stubTelemetryClient()) {
+    async function bootSigned(slice: Slice, telemetry = stubTelemetryClient(), artifacts?: ArtifactStore) {
         const auth = memoryAuthStore();
         const member = auth.seedMember('test-org', 'octocat');
         const config = testConfig({ auth: githubAuth() });
@@ -131,6 +132,7 @@ describe('replay routes', () => {
                 config,
                 jobs: jobStoreSlice<JobStore>({ listReplayVerdicts: async () => [], ...slice }),
                 telemetry,
+                artifacts,
             }),
             auth,
         });
@@ -299,6 +301,244 @@ describe('replay routes', () => {
             source: { tokens: null, tokenState: 'unmeasured' },
             replay: { tokens: null, tokenState: 'unmeasured' },
         });
+    });
+
+    interface BundleStream {
+        job: string;
+        claimSeq: number;
+        stream?: string;
+        state: 'complete' | 'truncated' | 'partial' | null;
+        cause?: string | null;
+        chunks: { offset: number; bytes: number[] }[];
+        /** What the summary says; defaults to the sum of the chunks. */
+        summaryBytes?: number;
+        /** Chunk offsets whose read answers null. */
+        gone?: number[];
+        listing?: 'empty';
+    }
+
+    const bundleStore = (streams: BundleStream[], failFor: string[] = []) =>
+        ({
+            async streamsOfJob(job: string): Promise<StreamSummary[]> {
+                if (failFor.includes(job)) throw new Error('the stream read failed');
+                return streams
+                    .filter((s) => s.job === job)
+                    .map((s) => ({
+                        member: 'member-1',
+                        root: job,
+                        job,
+                        claimSeq: s.claimSeq,
+                        executor: 'claude-code',
+                        session: 'sess',
+                        stream: s.stream ?? 'result-bundle',
+                        chunks: s.chunks.length,
+                        bytes: s.summaryBytes ?? s.chunks.reduce((n, c) => n + c.bytes.length, 0),
+                        manifest:
+                            s.state === null
+                                ? null
+                                : {
+                                      producer: 'exporter',
+                                      schemaVersion: 1,
+                                      startedAt: new Date('2026-01-01T00:00:00Z'),
+                                      finishedAt: new Date('2026-01-01T00:05:00Z'),
+                                      state: s.state,
+                                      terminalCause: s.cause ?? null,
+                                  },
+                    })) as unknown as StreamSummary[];
+            },
+            async listChunks(ref: { job: string; claimSeq: number }) {
+                const found = streams.find((s) => s.job === ref.job && s.claimSeq === ref.claimSeq);
+                if (found?.listing === 'empty') return [];
+                return (found?.chunks ?? []).map((c) => ({
+                    offset: c.offset,
+                    length: c.bytes.length,
+                    sha256: '0'.repeat(64),
+                }));
+            },
+            async readChunk(ref: { job: string; claimSeq: number }, offset: number) {
+                const found = streams.find((s) => s.job === ref.job && s.claimSeq === ref.claimSeq);
+                const chunk = found?.chunks.find((c) => c.offset === offset);
+                if (!chunk || found?.gone?.includes(offset)) return null;
+                return {
+                    offset,
+                    length: chunk.bytes.length,
+                    sha256: '0'.repeat(64),
+                    body: new Uint8Array(chunk.bytes),
+                };
+            },
+        }) as unknown as ArtifactStore;
+
+    /** A replay and its source, each a thread of the listed rows (oldest first). */
+    const bundleWorld = () => {
+        const replayId = randomUUID();
+        const sourceId = randomUUID();
+        const slice = {
+            getReplayMeta: async () => metaOf(replayId, sourceId),
+            get: async (id: string) => jobOf(id, {}),
+            thread: async (id: string) => [jobOf(id, {})],
+        };
+        return { replayId, sourceId, slice };
+    };
+
+    it('the comparison names each side result bundle', async () => {
+        const followUp = randomUUID();
+        const { replayId, sourceId, slice } = bundleWorld();
+        const threads: Record<string, string[]> = { [sourceId]: [sourceId, followUp] };
+        const slice2 = {
+            ...slice,
+            thread: async (id: string) => (threads[id] ?? [id]).map((row) => jobOf(row, {})),
+        };
+        const artifacts = bundleStore([
+            { job: replayId, claimSeq: 1, state: 'complete', chunks: [{ offset: 0, bytes: [1, 2, 3] }] },
+            { job: sourceId, claimSeq: 1, state: 'partial', chunks: [{ offset: 0, bytes: [9] }] },
+            { job: followUp, claimSeq: 2, state: 'complete', chunks: [{ offset: 0, bytes: [1, 2, 3, 4, 5] }] },
+            { job: followUp, claimSeq: 1, state: 'partial', chunks: [{ offset: 0, bytes: [1] }] },
+        ]);
+        const b = await bootSigned(slice2, stubTelemetryClient(), artifacts);
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().comparison).toMatchObject({
+            replay: { resultBundle: { jobId: replayId, claimSeq: 1, state: 'complete', cause: null, bytes: 3 } },
+            source: { resultBundle: { jobId: followUp, claimSeq: 2, state: 'complete', cause: null, bytes: 5 } },
+        });
+    });
+
+    it('a truncated or missing result bundle is said, not hidden', async () => {
+        const { replayId, slice } = bundleWorld();
+        const artifacts = bundleStore([
+            {
+                job: replayId,
+                claimSeq: 1,
+                state: 'truncated',
+                cause: 'result_bundle_cap',
+                chunks: [{ offset: 0, bytes: [1, 2] }],
+            },
+        ]);
+        const b = await bootSigned(slice, stubTelemetryClient(), artifacts);
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(200);
+        const { comparison } = response.json();
+        expect(comparison.replay.resultBundle).toMatchObject({ state: 'truncated', cause: 'result_bundle_cap' });
+        expect(comparison.source.resultBundle).toBeNull();
+    });
+
+    it('a failed result bundle read is a 500', async () => {
+        const { replayId, sourceId, slice } = bundleWorld();
+        const stream: BundleStream = {
+            job: replayId,
+            claimSeq: 1,
+            state: 'complete',
+            chunks: [{ offset: 0, bytes: [1] }],
+        };
+        const failing = await bootSigned(slice, stubTelemetryClient(), bundleStore([stream], [sourceId]));
+        const first = await get(failing, `/api/replays/${replayId}`);
+        expect(first.statusCode).toBe(500);
+        expect(first.json()).not.toHaveProperty('comparison');
+        for (const answer of [null, []]) {
+            const b = await bootSigned(
+                { ...slice, thread: async (id: string) => (id === sourceId ? answer : [jobOf(id, {})]) },
+                stubTelemetryClient(),
+                bundleStore([stream])
+            );
+            const response = await get(b, `/api/replays/${replayId}`);
+            expect(response.statusCode).toBe(500);
+            expect(response.json()).not.toHaveProperty('comparison');
+        }
+    });
+
+    it('the bundle route answers the complete bundle bytes', async () => {
+        const { replayId, slice } = bundleWorld();
+        const artifacts = bundleStore([
+            {
+                job: replayId,
+                claimSeq: 1,
+                state: 'complete',
+                chunks: [
+                    { offset: 0, bytes: [1, 2] },
+                    { offset: 2, bytes: [3] },
+                ],
+            },
+        ]);
+        const b = await bootSigned(slice, stubTelemetryClient(), artifacts);
+        const response = await get(b, `/api/replays/${replayId}/bundle?side=replay`);
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['content-type']).toMatch(/^application\/octet-stream/);
+        expect([...response.rawPayload]).toEqual([1, 2, 3]);
+    });
+
+    it('the bundle route refuses what it cannot answer whole', async () => {
+        const { replayId, slice } = bundleWorld();
+        const artifacts = bundleStore([
+            {
+                job: replayId,
+                claimSeq: 1,
+                state: 'truncated',
+                cause: 'result_bundle_cap',
+                chunks: [{ offset: 0, bytes: [1] }],
+            },
+        ]);
+        const b = await bootSigned(slice, stubTelemetryClient(), artifacts);
+        const truncated = await get(b, `/api/replays/${replayId}/bundle?side=replay`);
+        expect(truncated.statusCode).toBe(409);
+        expect(truncated.json()).toMatchObject({
+            code: 'RESULT_BUNDLE_UNAVAILABLE',
+            error: 'The result bundle is truncated (result_bundle_cap)',
+        });
+        const none = await get(b, `/api/replays/${replayId}/bundle?side=source`);
+        expect(none.statusCode).toBe(404);
+        expect(none.json()).toMatchObject({ code: 'NOT_FOUND' });
+        const other = await get(b, `/api/replays/${replayId}/bundle?side=other`);
+        expect(other.statusCode).toBe(400);
+        expect(other.json()).toMatchObject({ code: 'BAD_QUERY' });
+    });
+
+    it('a missing bundle chunk is a 500, never a short body', async () => {
+        const broken: Omit<BundleStream, 'job' | 'claimSeq'>[] = [
+            {
+                state: 'complete',
+                chunks: [
+                    { offset: 0, bytes: [1, 2] },
+                    { offset: 2, bytes: [3] },
+                ],
+                gone: [0],
+            },
+            {
+                state: 'complete',
+                chunks: [
+                    { offset: 0, bytes: [1, 2] },
+                    { offset: 2, bytes: [3] },
+                ],
+                gone: [2],
+            },
+            { state: 'complete', chunks: [{ offset: 0, bytes: [1, 2] }], listing: 'empty' },
+            {
+                state: 'complete',
+                chunks: [
+                    { offset: 0, bytes: [1, 2] },
+                    { offset: 3, bytes: [3] },
+                ],
+            },
+            {
+                state: 'complete',
+                chunks: [
+                    { offset: 0, bytes: [1, 2] },
+                    { offset: 2, bytes: [3] },
+                ],
+                summaryBytes: 4,
+            },
+        ];
+        for (const stream of broken) {
+            const { replayId, slice } = bundleWorld();
+            const b = await bootSigned(
+                slice,
+                stubTelemetryClient(),
+                bundleStore([{ ...stream, job: replayId, claimSeq: 1 }])
+            );
+            const response = await get(b, `/api/replays/${replayId}/bundle?side=replay`);
+            expect(response.statusCode).toBe(500);
+            expect(response.headers['content-type']).toMatch(/^application\/json/);
+            expect(response.json()).toHaveProperty('code');
+        }
     });
 
     const verdictOf = (input: ReplayVerdictInput): ReplayVerdict => ({

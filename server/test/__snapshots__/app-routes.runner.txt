@@ -40,9 +40,15 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
-│       └── /verdicts (POST)
+│       ├── /verdicts (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
+│       └── /bundle (GET)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
+│           /bundle (HEAD)
+│           • (onRequest) ["anonymous()"]
+│           • (onSend) ["anonymous()","headRouteOnSendHandler()"]
 ├── /api/reclaims/claim (POST)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()"]

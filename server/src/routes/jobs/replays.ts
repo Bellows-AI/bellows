@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { Tokens } from '@factory-ai/core/usage';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../../auth/plugin.js';
 import { MAX_PAGE_BYTES, readPage } from '../../db/artifact-read.js';
+import type { StreamRef } from '../../artifacts/keys.js';
 import type { ArtifactStore } from '../../db/artifact-store.js';
 import type { Job } from '../../db/jobs/job-store-job-types.js';
 import {
@@ -30,6 +35,7 @@ import { bad, body } from '../helpers.js';
 import { storeFor, telemetryFor } from './job-context.js';
 import {
     BODY_LIMIT,
+    HTTP_CONFLICT,
     HTTP_CREATED,
     HTTP_NOT_FOUND,
     HTTP_OK,
@@ -47,6 +53,7 @@ import { resolveJobRoute } from '../route-guards.js';
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const DIFF_STREAM = 'replay-diff';
+const BUNDLE_STREAM = 'result-bundle';
 const DIFF_MAX_PAGES = 8;
 const DIFF_SUMMARY = /^\s*(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?\s*$/m;
 
@@ -63,6 +70,14 @@ export function diffStatOf(text: string): ReplayDiffStat | null {
     return { files: Number(match[1]), insertions: Number(match[2] ?? 0), deletions: Number(match[3] ?? 0) };
 }
 
+export interface ResultBundleRef {
+    jobId: string;
+    claimSeq: number;
+    state: 'complete' | 'partial' | 'truncated' | 'open';
+    cause: string | null;
+    bytes: number;
+}
+
 export interface ReplaySide {
     jobId: string;
     status: string;
@@ -74,6 +89,7 @@ export interface ReplaySide {
     prUrl: string | null;
     /** The image and gate configuration the run recorded; null where never reported. */
     environment: { imageId: string | null; gateConfig: { sha256: string; text: string } | null };
+    resultBundle: ResultBundleRef | null;
 }
 
 type Telemetry = Awaited<ReturnType<typeof telemetryFor>>;
@@ -91,7 +107,12 @@ async function usageOf(telemetry: Telemetry, job: Job): Promise<Pick<ReplaySide,
     }
 }
 
-async function sideOf(job: Job, telemetry: Telemetry, store: Pick<JobStore, 'getRunEnvironment'>): Promise<ReplaySide> {
+async function sideOf(
+    job: Job,
+    telemetry: Telemetry,
+    store: Pick<JobStore, 'getRunEnvironment'>,
+    resultBundle: ResultBundleRef | null
+): Promise<ReplaySide> {
     const recorded = await store.getRunEnvironment(job.id);
     return {
         jobId: job.id,
@@ -111,6 +132,39 @@ async function sideOf(job: Job, telemetry: Telemetry, store: Pick<JobStore, 'get
                           text: recorded.gateConfig,
                       },
         },
+        resultBundle,
+    };
+}
+
+/** The newest `result-bundle` stream of the run's thread, with its summary; null when the thread holds none. Throws on a failed read. */
+async function newestBundleStream(store: Pick<JobStore, 'thread'>, artifacts: ArtifactStore | undefined, id: string) {
+    if (!artifacts) return null;
+    const rows = await store.thread(id);
+    // An unconfirmed read: a run that exists always has a thread of at least itself.
+    if (rows === null || rows.length === 0) throw new Error(`the thread read of ${id} answered nothing`);
+    for (const row of [...rows].reverse()) {
+        const streams = (await artifacts.streamsOfJob(row.id)).filter((s) => s.stream === BUNDLE_STREAM);
+        if (streams.length > 0) {
+            return { jobId: row.id, summary: streams.reduce((a, b) => (b.claimSeq > a.claimSeq ? b : a)) };
+        }
+    }
+    return null;
+}
+
+async function newestBundle(
+    store: Pick<JobStore, 'thread'>,
+    artifacts: ArtifactStore | undefined,
+    id: string
+): Promise<ResultBundleRef | null> {
+    const found = await newestBundleStream(store, artifacts, id);
+    if (!found) return null;
+    const { summary } = found;
+    return {
+        jobId: found.jobId,
+        claimSeq: summary.claimSeq,
+        state: summary.manifest?.state ?? 'open',
+        cause: summary.manifest?.terminalCause ?? null,
+        bytes: summary.bytes,
     };
 }
 
@@ -327,11 +381,9 @@ async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, re
 }
 
 async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<'getReplayMeta' | 'get' | 'getRunEnvironment' | 'listReplayVerdicts'>(
-        orgs,
-        request,
-        reply
-    );
+    const route = await resolveJobRoute<
+        'getReplayMeta' | 'get' | 'thread' | 'getRunEnvironment' | 'listReplayVerdicts'
+    >(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
     const telemetry = await telemetryFor(orgs, request);
@@ -348,8 +400,10 @@ async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, repl
             ]);
             if (replayJob === null) return null;
             const [replaySide, sourceSide, diff] = await Promise.all([
-                sideOf(replayJob, telemetry, store),
-                sourceJob === null ? null : sideOf(sourceJob, telemetry, store),
+                sideOf(replayJob, telemetry, store, await newestBundle(store, artifacts, replayJob.id)),
+                sourceJob === null
+                    ? null
+                    : sideOf(sourceJob, telemetry, store, await newestBundle(store, artifacts, sourceJob.id)),
                 diffOf(artifacts, id),
             ]);
             const verdicts = await store.listReplayVerdicts(id);
@@ -359,6 +413,87 @@ async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, repl
     if (!read.ok) return reply;
     if (read.value === null) return notFoundJob(reply);
     return reply.code(HTTP_OK).send(read.value);
+}
+
+/** Every chunk of the stream, in order, into one temp file; throws on an empty listing or a missing chunk. */
+async function spoolBundle(
+    artifacts: ArtifactStore,
+    ref: StreamRef,
+    expectedBytes: number
+): Promise<{ file: string; dir: string }> {
+    const records = await artifacts.listChunks(ref);
+    if (records.length === 0 || expectedBytes === 0) throw new Error('the result-bundle stream lists no chunks');
+    // Contiguous from zero and summing to the summary's bytes: a gap in the index is a partial bundle.
+    let next = 0;
+    for (const record of records) {
+        if (record.offset !== next) throw new Error(`a result-bundle chunk is missing at offset ${next}`);
+        next += record.length;
+    }
+    if (next !== expectedBytes) {
+        throw new Error(`the result-bundle chunks hold ${next} bytes, the stream ${expectedBytes}`);
+    }
+    const dir = await mkdtemp(join(tmpdir(), 'result-bundle-'));
+    const file = join(dir, 'bundle');
+    const out = await open(file, 'w');
+    try {
+        for (const record of records) {
+            const chunk = await artifacts.readChunk(ref, record.offset);
+            if (chunk === null || chunk.body.length !== record.length) {
+                throw new Error(`a result-bundle chunk is gone at offset ${record.offset}`);
+            }
+            await out.write(chunk.body);
+        }
+    } catch (e) {
+        await out.close();
+        await rm(dir, { recursive: true, force: true });
+        throw e;
+    }
+    await out.close();
+    return { file, dir };
+}
+
+async function handleBundle(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const route = await resolveJobRoute<'getReplayMeta' | 'get' | 'thread'>(orgs, request, reply);
+    if (!route) return reply;
+    const { store, id } = route;
+    const side = (request.query as { side?: string }).side;
+    if (side !== 'replay' && side !== 'source') {
+        return bad(reply, ERROR_CODES.BAD_QUERY, 'side must be replay or source');
+    }
+    const artifacts = (await orgs.for(orgOf(request)))?.artifacts;
+    const read = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'result bundle read failed'),
+        async () => {
+            const replayMeta = await store.getReplayMeta(id);
+            if (replayMeta === null) return { kind: 'missing' } as const;
+            const jobId = side === 'replay' ? id : replayMeta.sourceId;
+            if (jobId === null) return { kind: 'missing' } as const;
+            const found = await newestBundleStream(store, artifacts, jobId);
+            if (found === null || !artifacts) return { kind: 'none' } as const;
+            const state = found.summary.manifest?.state ?? 'open';
+            if (state !== 'complete')
+                return { kind: 'unavailable', state, cause: found.summary.manifest?.terminalCause ?? null } as const;
+            const spooled = await spoolBundle(artifacts, found.summary, found.summary.bytes);
+            return { kind: 'ready', ...spooled } as const;
+        }
+    );
+    if (!read.ok) return reply;
+    const answer = read.value;
+    if (answer.kind === 'missing') return notFoundJob(reply);
+    if (answer.kind === 'none') return bad(reply, ERROR_CODES.NOT_FOUND, 'No result bundle', HTTP_NOT_FOUND);
+    if (answer.kind === 'unavailable') {
+        const cause = answer.cause === null ? '' : ` (${answer.cause})`;
+        return bad(
+            reply,
+            ERROR_CODES.RESULT_BUNDLE_UNAVAILABLE,
+            `The result bundle is ${answer.state}${cause}`,
+            HTTP_CONFLICT
+        );
+    }
+    const stream = createReadStream(answer.file);
+    stream.on('close', () => void rm(answer.dir, { recursive: true, force: true }));
+    return reply.code(HTTP_OK).type('application/octet-stream').send(stream);
 }
 
 async function handleListReplays(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
@@ -391,5 +526,6 @@ export function replayRoutes(orgs: OrgRegistry): FastifyPluginAsync {
         );
         app.get('/api/replays', (request, reply) => handleListReplays(orgs, request, reply));
         app.get('/api/replays/:id', (request, reply) => handleShowReplay(orgs, request, reply));
+        app.get('/api/replays/:id/bundle', (request, reply) => handleBundle(orgs, request, reply));
     };
 }

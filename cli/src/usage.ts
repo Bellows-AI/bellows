@@ -35,6 +35,7 @@ export const USAGE = `usage: bellows job create (<command...> | --file <path> | 
        bellows replay list [--source <task>] [--limit <n>] [--json]
        bellows replay show <id> [--json]
        bellows replay diff <id> [--json]
+       bellows replay bundle <id> [--source] -o <file>
        bellows batch import (--file <path> | --stdin) [--idempotency-key <key>] [--json]
        bellows batch update <id> --version <n> (--file <path> | --stdin) [--json]
        bellows batch validate <id> [--json]
