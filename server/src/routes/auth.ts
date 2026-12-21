@@ -467,6 +467,8 @@ export const authRoutes =
                 batches: config.batches.enabled,
                 // Where this board runs: cloud settings explain why an OAuth token is refused.
                 deploymentMode: config.deploymentMode,
+                // Which GitHub credential this board runs on: the SPA flags a PAT board (docs/configuration.md).
+                githubCredential: config.github.mode,
                 // Whether this org may configure a Claude subscription token: a boolean for the session's
                 // org only, never the operator's allowlist itself.
                 subscriptionToken: subscriptionTokenAllowed(config, caller.org.id),
