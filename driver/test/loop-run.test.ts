@@ -4,8 +4,10 @@
  * fault, and what each way a run can end leaves on the board. The claim loop's behavior end to end
  * is `loop/`; the phase-boundary faults are `loop-phase-faults.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
+import { newJobState } from '../src/loop/loop-attempt.js';
+import { confirmOnProof, confirmOnProofAtTail, launchConfirmer } from '../src/loop/loop-launch.js';
 import { runJob } from '../src/loop/loop-run.js';
 import { PUBLISH_BACKOFF_MS } from '../src/loop/loop-publish-retry.js';
 import { publishFailed, STALE_REVISION_REASON, type PublishResult, type SyncResult } from '../src/publish/publish.js';
@@ -636,5 +638,53 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish' });
         expect(r.verdict?.output).toContain('HTTP 500');
         expect(r.verdict?.output).not.toContain('returned error: 502');
+    });
+});
+
+describe('the launch report and the end of the run', () => {
+    function pending(agentImage: () => Promise<string | null>) {
+        const board = stubBoard([]).board;
+        const runner = Object.assign(
+            stubRunner(async () => ok()),
+            { agentImage }
+        );
+        const rt = stubRuntime(board, runner);
+        const claimed = job(1);
+        const state = newJobState();
+        state.confirmLaunch = launchConfirmer(rt, claimed, null);
+        return { board, rt, claimed, state };
+    }
+
+    it('lets the tail wait for a sample probe still in flight, reporting the launch once with the image', async () => {
+        const noop = () => {};
+        let release: (image: string) => void = noop;
+        const { board, rt, claimed, state } = pending(() => new Promise((resolve) => (release = resolve)));
+
+        void confirmOnProof(rt, claimed, state);
+        expect(state.launchProbe).not.toBeNull();
+        const tail = confirmOnProofAtTail(rt, claimed, state);
+        await vi.waitFor(() => expect(release).not.toBe(noop));
+        expect(board.environments).toEqual([]);
+        release('sha256:img1');
+        await tail;
+
+        expect(board.environments).toHaveLength(1);
+        expect(board.environments[0]?.imageId).toBe('sha256:img1');
+        expect(state.confirmLaunch).toBeNull();
+    });
+
+    it('reports the launch with a null image when the image read never answers', async () => {
+        vi.useFakeTimers();
+        try {
+            const { board, rt, claimed, state } = pending(() => new Promise(() => {}));
+            const tail = confirmOnProofAtTail(rt, claimed, state);
+            await vi.advanceTimersByTimeAsync(5000);
+            await tail;
+
+            expect(board.environments).toHaveLength(1);
+            expect(board.environments[0]?.imageId).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

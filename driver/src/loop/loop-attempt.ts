@@ -14,6 +14,7 @@ import { heartbeatPeriodMs } from '../supervisor/supervisor-plan.js';
 import type { KillRecord } from '../termination.js';
 import type { TimeoutActivity } from '../timeout-note.js';
 import { describeError } from '../log.js';
+import { confirmOnProof } from './loop-launch.js';
 
 /** How often freshly arrived output is flushed to the board — the pace the dashboard polls at. */
 const PROGRESS_MS = 2_000;
@@ -109,6 +110,8 @@ export interface JobState {
     confirmLaunch: ((imageId: string | null) => Promise<boolean>) | null;
     /** A launch-proof probe is in flight; the next sample round skips its own. */
     probingLaunch: boolean;
+    /** The probe a sample round has in flight (`confirmOnProof`), so the tail can wait for it. */
+    launchProbe: Promise<void> | null;
     /** The attempt's gate-endpoint token once its gate session booted — where the sampler tells the agent a service died. */
     gateToken: string | null;
     /**
@@ -230,6 +233,7 @@ export function newJobState(): JobState {
         launched: false,
         confirmLaunch: null,
         probingLaunch: false,
+        launchProbe: null,
         gateToken: null,
         gateLoss: null,
         control: null,
@@ -675,54 +679,6 @@ async function withDeadDetail(
             ...(hint ? { hint } : {}),
         };
     });
-}
-
-/** The claim's own resolved gates and services as text: what the run was held to, reported as run environment. */
-function gateConfigOf(job: BoardJob): string {
-    return JSON.stringify({ gates: job.gates ?? null, services: job.services ?? [] });
-}
-
-/**
- * The report that this claim's launch is observed, made the first time something proves the runner
- * started (`Runner.agentStarted`) so a runner lost mid-run still has its claim counted. Once;
- * a failed report only logs.
- */
-export function launchConfirmer(
-    rt: LoopRuntime,
-    job: BoardJob,
-    sessionId: string | null
-): (imageId: string | null) => Promise<boolean> {
-    let sent: Promise<boolean> | null = null;
-    return (imageId) =>
-        (sent ??= rt.board
-            .session(job, sessionId, true, { imageId, gateConfig: gateConfigOf(job) })
-            .then(() => true)
-            .catch((e: Error) => {
-                rt.log(`job ${job.id}: could not report the launch, continuing: ${describeError(e)}`);
-                // Cleared, so the next round or the tail retries: a failed report must not stand for the run.
-                sent = null;
-                return false;
-            }));
-}
-
-/**
- * Reports the launch once the runner proves the AGENT container started (`Runner.agentStarted`);
- * output and vitals prove nothing of the kind. A report that failed stays pending, so the next
- * round (or the tail) retries it; a runner that cannot answer just proves nothing yet.
- */
-export async function confirmOnProof(rt: LoopRuntime, job: BoardJob, state: JobState): Promise<void> {
-    const confirm = state.confirmLaunch;
-    if (!confirm || state.probingLaunch) return;
-    // One probe at a time: a slow inspect must not overlap the next sample round's.
-    state.probingLaunch = true;
-    try {
-        const proven = await rt.runner.agentStarted(job).catch(() => false);
-        if (!proven) return;
-        const imageId = await rt.runner.agentImage(job).catch(() => null);
-        if (await confirm(imageId)) state.confirmLaunch = null;
-    } finally {
-        state.probingLaunch = false;
-    }
 }
 
 /** Kicks off one runtime sample fetch, unless one is already in flight; the pump holds the newest. */
