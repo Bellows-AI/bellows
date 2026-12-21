@@ -854,8 +854,14 @@ describe.skipIf(!enabled)('replay isolation', () => {
         const rows = await sql<{ job_id: string; kind: string }[]>`
             select job_id, kind from notification_event
             where org_id = ${ORG} and job_id = any(${sql.array([normal, replayJobId])}::uuid[])
+              and kind <> 'replay.finished'
         `;
         expect(rows).toEqual([{ job_id: normal, kind: 'task.ready' }]);
+        const [finished] = await sql<{ n: number }[]>`
+            select count(*)::int as n from notification_event
+            where org_id = ${ORG} and job_id = ${replayJobId} and kind = 'replay.finished'
+        `;
+        expect(finished!.n).toBe(1);
     });
 
     it('a replay question writes no notification event', async () => {

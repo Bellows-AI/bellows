@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { NotificationEvent, NotificationKind, SendResult } from '@factory-ai/core/contract';
+import {
+    type NotificationEvent,
+    type NotificationKind,
+    REPLAY_FINISHED_KIND,
+    type SendResult,
+} from '@factory-ai/core/contract';
 import { untilAborted } from '../db/env-secrets.js';
 import { type ConnectorRegistry, deliver } from './connector.js';
 
@@ -48,6 +53,7 @@ export function testNotificationEvent({
         actor: null,
         author: null,
         occurredAt: now.toISOString(),
+        ...(kind === REPLAY_FINISHED_KIND ? { replay: { sourceId: null, status: 'succeeded', startExact: true } } : {}),
     };
 }
 

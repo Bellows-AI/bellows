@@ -11,6 +11,7 @@ description: "What Bellows connects to, what each connection lets tasks do, and 
 | Jira | Tasks look up and comment on your Jira issues | You, with your own Atlassian account |
 | Linear | Tasks look up and comment on your Linear issues | You, with your own Linear account |
 | Discord | Notifications about task events | You or an admin, through a webhook |
+| Webhook | Replay finished events for add-ons | An admin, through a URL |
 | Model providers | The key and endpoint an executor's model runs on | You (your own) or an admin (the organization's), under **Settings → Providers and executors** |
 
 Open **Settings → Integrations** to see what you have connected. **Browse integrations** lists everything available.
@@ -133,6 +134,14 @@ Discord sends task events to a channel you choose. It uses a webhook, not an acc
 Events you can pick: **Task ready**, **Task blocked**, **Task failed**, **Task canceled**, **Task has a question** and **Admin action on a task**. You can limit a notification to some repositories (one per line, empty for all) and switch it off with the **Enabled** toggle.
 
 The webhook URL is stored encrypted and never shown again. When you edit a notification, leave the field blank to keep it.
+
+## Webhook for replay add-ons
+
+A webhook tells an add-on that a replay finished, so it does not have to poll. An admin opens **Settings → Organization**, section **Organization notifications**, clicks **Add notification**, chooses the channel **Webhook**, pastes an https URL (stored encrypted, never shown again) and keeps the event **Replay finished**.
+
+Factory posts one JSON request per finished replay with the keys `event`, `eventId`, `id` (the replay), `sourceId` (null when the source was deleted), `status` (`succeeded`, `failed`, `dead` or `stopped`), `startExact`, `occurredAt` and `link`, and the headers `x-factory-event` and `x-factory-delivery`.
+
+Any 2xx answer counts as received. A 400, 413, 422, 401, 403, 404 or 410 answer is refused and the delivery stops (it is parked). Every other non-2xx answer and every network error is retried with backoff, so a receiver must deduplicate on `eventId`. Private network addresses are refused. Replays still send nothing to Discord or to personal notifications.
 
 ## Coming later
 
