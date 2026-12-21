@@ -14,7 +14,7 @@ import type { EvidencePolicy } from '../evidence-policy.js';
 import { type RequireConnectionResult, requireConnectionRow } from './job-store-connections.js';
 import { enforceCompletionPolicy } from './job-store-evidence.js';
 import { createTally, type OutcomeTally } from './job-store-outcome-tally.js';
-import { recordReportedSession, type SessionEvidence } from './job-store-provenance.js';
+import { recordReportedSession, recordRunEnvironment, type SessionEvidence } from './job-store-provenance.js';
 import { answeredQuestionsOf } from './job-store-questions.js';
 import { fingerprintOf, missedSettle, recordReceipt, type SettleKey } from './job-store-receipts.js';
 import { stagedFingerprint } from './job-store-staged.js';
@@ -275,9 +275,11 @@ export async function sessionReport(
             for update
         `;
         if (!held[0]) return (await exists(tx, orgId, id)) ? 'lost' : 'missing';
-        if (held[0].session_id !== sessionId) {
+        // An environment report with no session never clears the pointer: only an environment-less null does.
+        if (held[0].session_id !== sessionId && !(sessionId === null && report.environment)) {
             await tx`update job set session_id = ${sessionId} where org_id = ${orgId} and id = ${id}`;
         }
+        if (report.environment) await recordRunEnvironment(tx, orgId, id, report.environment);
         if (sessionId !== null) await recordReportedSession(tx, orgId, id, { ...report, sessionId });
         return 'ok';
     });

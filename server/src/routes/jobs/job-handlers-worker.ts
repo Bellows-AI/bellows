@@ -399,18 +399,44 @@ export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest
 // Reported separately from the completion, and not folded into the claim: the driver mints the
 // session id at spawn time, and a run that is still going is exactly when a reader wants to open
 // it.
+const RUN_IMAGE_ID = /^[\x21-\x7e]{1,512}$/;
+const RUN_GATE_CONFIG_MAX = 262144;
+
+/** The run environment of a session report: undefined when absent, 'invalid' when malformed, a missing key reads as null. */
+function runEnvironmentOf(
+    value: unknown
+): { imageId: string | null; gateConfig: string | null } | undefined | 'invalid' {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'invalid';
+    const { imageId = null, gateConfig = null } = value as Record<string, unknown>;
+    if (imageId !== null && (typeof imageId !== 'string' || !RUN_IMAGE_ID.test(imageId))) return 'invalid';
+    if (gateConfig !== null && (typeof gateConfig !== 'string' || gateConfig.length > RUN_GATE_CONFIG_MAX)) {
+        return 'invalid';
+    }
+    return { imageId, gateConfig };
+}
+
 export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobWorkerStore>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
 
-    const { leaseToken, sessionId, agent, observed } = body(request.body);
+    const { leaseToken, sessionId, agent, observed, environment: reported } = body(request.body);
     if (typeof leaseToken !== 'string' || !UUID.test(leaseToken)) {
         return bad(reply, ERROR_CODES.BAD_TOKEN, 'leaseToken must be a uuid');
     }
     // An explicit null clears the session: a refused start's minted id never ran.
     if (sessionId !== null && (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId))) {
         return bad(reply, ERROR_CODES.BAD_SESSION_ID, 'sessionId must be a short opaque token');
+    }
+
+    const environment = runEnvironmentOf(reported);
+    if (environment === 'invalid') {
+        return bad(
+            reply,
+            ERROR_CODES.BAD_BODY,
+            'environment must be { imageId, gateConfig }: a short printable image id and a gate configuration text, each or null'
+        );
     }
 
     const result = await guard(
@@ -421,6 +447,7 @@ export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, 
                 agent:
                     typeof agent === 'string' && (EXECUTOR_TYPES as readonly string[]).includes(agent) ? agent : null,
                 observed: observed === true,
+                ...(environment ? { environment } : {}),
             })
     );
     if (!result.ok) return reply;

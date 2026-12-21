@@ -54,6 +54,9 @@ import type { ClaimPollOutcome } from '../../metrics.js';
 import type { GitIdentity } from '../../github/git-identity.js';
 import type { OrgRegistry } from '../../orgs.js';
 
+// A session report may carry the claim's gate configuration, which outgrows the control limit.
+const SESSION_BODY_LIMIT = 2 * 1024 * 1024;
+
 export interface JobRouteDeps {
     /** The per-org runtimes; the store a request touches is the CALLER's org's. */
     orgs: OrgRegistry;
@@ -118,7 +121,7 @@ export const jobRoutes =
         app.post('/api/jobs/:id/requirements', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
             handleRequirement(orgs, request, reply)
         );
-        app.post('/api/jobs/:id/session', { bodyLimit: CONTROL_BODY_LIMIT }, (request, reply) =>
+        app.post('/api/jobs/:id/session', { bodyLimit: SESSION_BODY_LIMIT }, (request, reply) =>
             handleSession(orgs, request, reply)
         );
         app.post('/api/jobs/:id/output', { bodyLimit: BODY_LIMIT }, (request, reply) =>
