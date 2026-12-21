@@ -1,12 +1,14 @@
 import type { DeploymentMode } from '@factory-ai/core/contract';
 import {
+    assertPatAllowed,
+    envWithPat,
     envWithPrivateKey,
     int,
     loadCloudSubscriptionOrgIds,
     loadDatabaseRequestUrl,
     loadDeploymentMode,
     loadGitHub,
-    type GitHubConfig,
+    type FetchingGitHubConfig,
 } from '../config.js';
 import {
     type JiraOAuthConfig,
@@ -23,7 +25,13 @@ const DEFAULT_DB_POOL_MAX = 10;
 const DEFAULT_HEADERS_TIMEOUT_MS = 60_000;
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULT_GIT_BASE_URL = 'https://github.com';
-const GITHUB_VARIABLES = ['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_PRIVATE_KEY_FILE'] as const;
+const GITHUB_VARIABLES = [
+    'GITHUB_APP_ID',
+    'GITHUB_APP_PRIVATE_KEY',
+    'GITHUB_APP_PRIVATE_KEY_FILE',
+    'GITHUB_PAT',
+    'GITHUB_PAT_FILE',
+] as const;
 
 export const PLATFORM_MODEL_CREDENTIAL_NAMES = [
     'ANTHROPIC_API_KEY',
@@ -41,7 +49,7 @@ export interface GatewayConfig {
     readonly dbStatementTimeoutMs: number;
     readonly upstreamHeadersTimeoutMs: number;
     readonly upstreamIdleTimeoutMs: number;
-    readonly github: Extract<GitHubConfig, { mode: 'app' }> | null;
+    readonly github: FetchingGitHubConfig | null;
     readonly gitBaseUrl: string;
     readonly deploymentMode: DeploymentMode;
     readonly cloudSubscriptionOrgIds: ReadonlySet<string>;
@@ -58,6 +66,10 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
         throw new Error('DATABASE_URL is required: the gateway resolves tokens and secrets from the board database.');
     }
     const deploymentMode = loadDeploymentMode(env.DEPLOYMENT_MODE);
+    const github = GITHUB_VARIABLES.some((name) => env[name]?.trim())
+        ? loadGitHub(envWithPat(envWithPrivateKey(env)))
+        : null;
+    assertPatAllowed(github, deploymentMode);
     return {
         port: int(env.PORT, DEFAULT_PORT, 'PORT'),
         host: env.HOST ?? DEFAULT_HOST,
@@ -75,7 +87,7 @@ export function resolveGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
             DEFAULT_IDLE_TIMEOUT_MS,
             'GATEWAY_UPSTREAM_IDLE_TIMEOUT_MS'
         ),
-        github: GITHUB_VARIABLES.some((name) => env[name]?.trim()) ? loadGitHub(envWithPrivateKey(env)) : null,
+        github,
         gitBaseUrl: (env.GATEWAY_GIT_BASE_URL?.trim() || DEFAULT_GIT_BASE_URL).replace(/\/+$/, ''),
         deploymentMode,
         cloudSubscriptionOrgIds: loadCloudSubscriptionOrgIds(env.CLOUD_SUBSCRIPTION_ORG_IDS, deploymentMode),

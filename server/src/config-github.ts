@@ -2,6 +2,8 @@
  * The GitHub credential configuration (docs/configuration.md): the code-only `none` arm, the App and the PAT demo
  * mode. Environment only, parsed by `loadConfig`; `config.ts` re-exports every name here.
  */
+import { readFileSync } from 'node:fs';
+import { CLOUD, type DeploymentMode } from '@factory-ai/core/contract';
 
 /**
  * The credential the repo-read path uses, and the source of the repo list itself.
@@ -66,3 +68,95 @@ export type GitHubConfig =
 
 /** The arms that reach GitHub: what every client, token provider and the gateway mint take. */
 export type FetchingGitHubConfig = Extract<GitHubConfig, { mode: 'app' | 'pat' }>;
+
+// Environment only, and deliberately not a documented variable, for the same reason the three
+// GITHUB_OAUTH_*_URL overrides are: a configurable API host in a file that ships with a deployment
+// is somewhere to send a credential. main.ts logs it when it is set.
+const apiUrlOf = (env: NodeJS.ProcessEnv): string =>
+    (env.GITHUB_API_URL?.trim() || 'https://api.github.com').replace(/\/+$/, '');
+
+/**
+ * The one GitHub configuration there is: the App, which is what every process reaching the
+ * environment builds.
+ *
+ * Pure, like the rest of loadConfig. In particular the private key arrives here already read:
+ * GITHUB_APP_PRIVATE_KEY_FILE is resolved by resolveConfig, so this validator never learns that a
+ * file exists — the same rule that keeps `loadConfig({})` meaning one thing on every machine.
+ */
+export function loadGitHub(env: NodeJS.ProcessEnv): FetchingGitHubConfig {
+    const pat = env.GITHUB_PAT?.trim();
+    if (pat) {
+        // One credential per board: a PAT beside an App would leave which one a request used to a guess.
+        if (env.GITHUB_APP_ID?.trim() || env.GITHUB_APP_PRIVATE_KEY?.trim()) {
+            throw new Error(
+                'GITHUB_PAT and the GitHub App (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY) are both set: a board runs on one GitHub credential. Remove GITHUB_PAT to use the App, or the GITHUB_APP_* lines for the PAT demo mode. See docs/configuration.md.'
+            );
+        }
+        return Object.freeze({ mode: 'pat' as const, token: pat, apiUrl: apiUrlOf(env) });
+    }
+    // Named individually rather than as "the App is incomplete": the operator has one key to fix
+    // and should not have to diff the example file to find out which.
+    const appId = env.GITHUB_APP_ID?.trim();
+    const privateKey = env.GITHUB_APP_PRIVATE_KEY?.trim();
+    for (const [label, value] of [
+        ['GITHUB_APP_ID', appId],
+        ['GITHUB_APP_PRIVATE_KEY', privateKey],
+    ] as const) {
+        if (!value) {
+            throw new Error(
+                `${label} is not set. Every deployment fetches through the GitHub App, so the id and the private key are required — a process without them would render an empty dashboard that reads as data loss rather than as a missing credential. See docs/configuration.md.`
+            );
+        }
+    }
+
+    // Base64 is accepted because a PEM is multi-line and both `--env-file` and compose handle a
+    // one-line value far better. Discriminated by the header rather than by a flag: a value that
+    // already looks like a PEM is one, and there is no third thing it could be.
+    let pem = privateKey!;
+    if (!pem.includes('-----BEGIN')) {
+        pem = Buffer.from(pem, 'base64').toString('utf8').trim();
+    }
+    if (!pem.startsWith('-----BEGIN') || !pem.includes('PRIVATE KEY-----')) {
+        throw new Error(
+            'GITHUB_APP_PRIVATE_KEY is not a PEM private key. Paste the contents of the .pem GitHub gave you when you generated the key, or its base64, or point GITHUB_APP_PRIVATE_KEY_FILE at the file.'
+        );
+    }
+
+    return Object.freeze({
+        mode: 'app' as const,
+        appId: appId!,
+        privateKeyPem: pem,
+        apiUrl: apiUrlOf(env),
+    });
+}
+
+/**
+ * A PAT acts as one person on every repository it can reach: a cloud board, which serves many organizations,
+ * refuses it. The gateway applies the same rule.
+ */
+export function assertPatAllowed(github: GitHubConfig | null, deploymentMode: DeploymentMode): void {
+    if (github?.mode === 'pat' && deploymentMode === CLOUD) {
+        throw new Error(
+            'GITHUB_PAT is refused with DEPLOYMENT_MODE=cloud: a cloud board serves many organizations, and a PAT acts as one person on every repository it can reach. Use the GitHub App (docs/configuration.md).'
+        );
+    }
+}
+
+/** `env` with `name` filled from `<name>_FILE` when only the file is named; an unreadable file is fatal and says why. */
+function envWithFileValue(env: NodeJS.ProcessEnv, name: 'GITHUB_APP_PRIVATE_KEY' | 'GITHUB_PAT'): NodeJS.ProcessEnv {
+    const path = env[`${name}_FILE`]?.trim();
+    if (!path || env[name]) return env;
+    try {
+        return { ...env, [name]: readFileSync(path, 'utf8').trim() };
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        throw new Error(`${name}_FILE points at ${path}, which could not be read (${code ?? 'unknown error'})`);
+    }
+}
+
+/** `env` with `GITHUB_APP_PRIVATE_KEY` filled from `GITHUB_APP_PRIVATE_KEY_FILE` when only the file is named. */
+export const envWithPrivateKey = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+    envWithFileValue(env, 'GITHUB_APP_PRIVATE_KEY');
+
+/** `env` with `GITHUB_PAT` filled from `GITHUB_PAT_FILE` when only the file is named. */
+export const envWithPat = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => envWithFileValue(env, 'GITHUB_PAT');
