@@ -487,6 +487,7 @@ describe('biome', () => {
                         'export const e = await ctx.execDocker(opencodeCacheProbeArgs(c, j)).catch(() => null);',
                         "export const g = await deps.request('GET', path).catch(() => null);",
                         "export async function h() { try { return await deps.request('GET', jobPodsPath(n, r)); } catch { return null; } }",
+                        "export async function k() { try { return (await execDocker(['inspect', '--format', '{{.Image}}', n])).stdout; } catch { return null; } }",
                         'export const i = JSON.parse(t) as { kind?: unknown };',
                         'export const j = JSON.parse(t) as { Status?: string };',
                     ].join('\n')
@@ -505,6 +506,7 @@ describe('biome', () => {
                 'opencodeCacheProbeArgs($...)',
                 "$_.request('GET', path)",
                 "$_.request('GET', jobPodsPath($...))",
+                "'{{.Image}}'",
                 'kind[?]: unknown',
                 'Status[?]: string',
             ]) {

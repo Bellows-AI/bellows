@@ -1,4 +1,4 @@
-import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -55,6 +55,7 @@ import {
     leaseLost,
     noBoard,
     notFoundJob,
+    sessionEvidenceOf,
     runtimeVitals,
 } from './job-limits.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
@@ -399,23 +400,6 @@ export async function handleHeartbeat(orgs: OrgRegistry, request: FastifyRequest
 // Reported separately from the completion, and not folded into the claim: the driver mints the
 // session id at spawn time, and a run that is still going is exactly when a reader wants to open
 // it.
-const RUN_IMAGE_ID = /^[\x21-\x7e]{1,512}$/;
-const RUN_GATE_CONFIG_MAX = 262144;
-
-/** The run environment of a session report: undefined when absent, 'invalid' when malformed, a missing key reads as null. */
-function runEnvironmentOf(
-    value: unknown
-): { imageId: string | null; gateConfig: string | null } | undefined | 'invalid' {
-    if (value === undefined) return undefined;
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'invalid';
-    const { imageId = null, gateConfig = null } = value as Record<string, unknown>;
-    if (imageId !== null && (typeof imageId !== 'string' || !RUN_IMAGE_ID.test(imageId))) return 'invalid';
-    if (gateConfig !== null && (typeof gateConfig !== 'string' || gateConfig.length > RUN_GATE_CONFIG_MAX)) {
-        return 'invalid';
-    }
-    return { imageId, gateConfig };
-}
-
 export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const route = await resolveJobRoute<keyof JobWorkerStore>(orgs, request, reply);
     if (!route) return reply;
@@ -430,25 +414,13 @@ export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, 
         return bad(reply, ERROR_CODES.BAD_SESSION_ID, 'sessionId must be a short opaque token');
     }
 
-    const environment = runEnvironmentOf(reported);
-    if (environment === 'invalid') {
-        return bad(
-            reply,
-            ERROR_CODES.BAD_BODY,
-            'environment must be { imageId, gateConfig }: a short printable image id and a gate configuration text, each or null'
-        );
-    }
+    const evidence = sessionEvidenceOf(agent, observed, reported);
+    if (typeof evidence === 'string') return bad(reply, ERROR_CODES.BAD_BODY, evidence);
 
     const result = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job session failed'),
-        () =>
-            store.session(id, leaseToken, sessionId, {
-                agent:
-                    typeof agent === 'string' && (EXECUTOR_TYPES as readonly string[]).includes(agent) ? agent : null,
-                observed: observed === true,
-                ...(environment ? { environment } : {}),
-            })
+        () => store.session(id, leaseToken, sessionId, evidence)
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);
