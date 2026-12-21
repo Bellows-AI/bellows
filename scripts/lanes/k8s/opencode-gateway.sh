@@ -5,7 +5,8 @@ begin_phase opencode-gateway
 # The chart runs the stub image for an opencode executor. The stub starts the real model relay and calls the
 # scripted model through it, the gateway Service and the gateway's route (scripts/lane-opencode-call.cjs). The
 # executor pastes one key into its config and the provider connection holds another; neither may be in any pod,
-# per-attempt Secret or supervisor, and the scripted model must see only the pasted one. a: the gateway pods are
+# per-attempt Secret or supervisor, and the scripted model must see only the connection's: the connection the
+# executor selects generates the key slot over a pasted copy (core/src/applied-executor-config.ts). a: the gateway pods are
 # deleted while the first answer is held; the call is retried and the attempt is not failed. b: the runner pod
 # is deleted at a barrier; the replacement starts its own relay and finishes.
 
@@ -15,7 +16,7 @@ echo '# opencode through the gateway'
 OGW_MODEL='fake-model-oc'
 OGW_URL="http://$OGW_MODEL:8090/v1"
 OGW_KEY='lane-probe-key-executor'
-OGW_SEEN="[\"$OGW_KEY\"]"
+OGW_SEEN='["fake-key"]' # the key scripts/lane-connection.mjs gives the connection
 OGW_GATEWAY_SEL="app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=gateway"
 OGW_RELEASE="/task/.lane-ogw-$RELEASE"
 
@@ -113,7 +114,7 @@ if [ -n "$ogw_ready" ]; then
             ok 'opencode-gateway: the gateway pods are deleted mid-stream' || bad 'opencode-gateway: the gateway pods are deleted mid-stream' 'kubectl delete failed'
         a_end="$(await_brief "$a_id" 'succeeded*' 300)"
         case "$a_end" in
-        'succeeded|1|0|1|'*) ok 'opencode-gateway: a gateway lost mid-stream is a retried call, not a failed attempt' ;;
+        'succeeded|1|0||') ok 'opencode-gateway: a gateway lost mid-stream is a retried call, not a failed attempt' ;;
         *) bad 'opencode-gateway: a gateway lost mid-stream is a retried call, not a failed attempt' "status|attempts|count|claimSeq|reason: $a_end" ;;
         esac
         a_out="$(job_output "$a_id")"
@@ -121,8 +122,8 @@ if [ -n "$ogw_ready" ]; then
         expect_not_contains 'opencode-gateway: the lost gateway broke the first call' "$a_out" 'model-call ok attempts=1'
         a_seen="$(acc_poll "$OGW_SEEN" 20 ogw_auth_seen)"
         case "$a_out|$a_seen" in
-        *'key-scan env=0 files=0'*"|$OGW_SEEN") ok 'opencode-gateway: the agent holds neither key and the scripted model saw the executor key only' ;;
-        *) bad 'opencode-gateway: the agent holds neither key and the scripted model saw the executor key only' "authSeen: $a_seen; output: ${a_out:0:300}" ;;
+        *'key-scan env=0 files=0'*"|$OGW_SEEN") ok 'opencode-gateway: the agent holds neither key and the scripted model saw the connection key only' ;;
+        *) bad 'opencode-gateway: the agent holds neither key and the scripted model saw the connection key only' "authSeen: $a_seen; output: ${a_out:0:300}" ;;
         esac
     fi
 fi

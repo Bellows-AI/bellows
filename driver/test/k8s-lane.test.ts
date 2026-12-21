@@ -706,6 +706,22 @@ describe('kind lane gateway-era assertions', () => {
         expect(capacity).toMatch(/h1_owner="\$\(cap_owner_wait "\$h1"\)"/);
         expect(capacity).not.toContain('h1_owner="$(cap_owner_of');
     });
+
+    it('gives each lane member an organization with an installation of its own, which the git route needs', () => {
+        const body = script.match(/^mint_member\(\) \{[\s\S]*?^\}/m)?.[0] ?? '';
+        const insert = body.match(/insert into organization \(([^)]*)\)\s*values \(([^;]*?)\) returning id/)?.[0] ?? '';
+        expect(insert).toContain('installation_id');
+        expect(insert).toContain(":'login'");
+    });
+
+    it('expects the connection key at the scripted model of an OpenCode task, and no interruption of a retried call', () => {
+        const opencode = readLaneScript('scripts/lanes/k8s/opencode-gateway.sh');
+        expect(opencode).toContain(`OGW_SEEN='["fake-key"]'`);
+        expect(opencode).not.toMatch(/OGW_SEEN="\[\\"\$OGW_KEY/);
+        // The brief of an attempt with no interruption has no claim sequence and no reason: `status|attempts|0||`.
+        expect(opencode).toContain(`'succeeded|1|0||') ok 'opencode-gateway: a gateway lost mid-stream`);
+        expect(opencode).not.toContain(`'succeeded|1|0|1|'`);
+    });
 });
 
 describe('kind lane capacity phase (issue #831)', () => {
@@ -1071,6 +1087,62 @@ describe('kind lane credential-canary phase', () => {
         expect(phase).toContain('scripts/credential-canary.mjs verdict');
         expect(phase).toContain('the canary fails a canary planted where the ratchet does not list it');
         expect(phase).toContain('GitHub App');
+    });
+
+    it('names each container its own probe and manifest files, because a pod shares /dev/shm and a root-owned file blocks the others', () => {
+        const lane = readLaneScript('scripts/lanes/k8s/credential-canary.sh');
+        expect(lane).toContain('"$2-$4"');
+        expect(lane).toContain('node "$CANARY_DIR/$2-credential-canary.mjs"');
+        expect(lane).toContain('"$CANARY_DIR/$2-canaries.json"');
+        expect(lane).not.toContain('"$CANARY_DIR/credential-canary.mjs"');
+        expect(lane).not.toContain('"$CANARY_DIR/canaries.json"');
+    });
+
+    it('puts each container its own copy of the probe and the manifest, and runs the probe from that copy', () => {
+        const lane = readLaneScript('scripts/lanes/k8s/credential-canary.sh');
+        const functions = ['canary_in', 'canary_put', 'canary_probe']
+            .map((name) => lane.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0] ?? '')
+            .join('\n');
+        const dir = mkdtempSync(join(tmpdir(), 'k8s-canary-put-'));
+        stubDirs.push(dir);
+        const shm = join(dir, 'shm');
+        const run = execFileSync(
+            'bash',
+            [
+                '-c',
+                `${functions}
+mkdir "$CANARY_DIR"
+bounded() { shift; "$@"; }
+# kubectl exec <pod> -c <container> ... -- <argv>: a put runs its sh here, a probe is only recorded.
+kubectl() {
+    local container
+    while [ "$#" -gt 0 ]; do case "$1" in -c) container=$2 ;; --) shift; break ;; esac; shift; done
+    if [ "$1" = sh ]; then "$@"; else echo "$container $*" >>"$CALLS"; fi
+}
+printf probe >"$DIR/probe.mjs"
+printf manifest >"$DIR/canaries.json"
+for container in agent reviewer gate; do
+    canary_put pod "$container" "$DIR/probe.mjs" credential-canary.mjs
+    canary_put pod "$container" "$DIR/canaries.json" canaries.json
+    canary_probe pod "$container" - vantage "$DIR/out-$container.json"
+done
+ls "$CANARY_DIR"`,
+            ],
+            {
+                encoding: 'utf8',
+                env: { ...process.env, CANARY_DIR: shm, DIR: dir, CALLS: join(dir, 'calls'), NAMESPACE: 'ns' },
+            }
+        );
+        expect(run.split('\n').filter(Boolean)).toEqual(
+            ['agent', 'reviewer', 'gate'].flatMap((c) => [`${c}-canaries.json`, `${c}-credential-canary.mjs`]).sort()
+        );
+        const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean);
+        for (const container of ['agent', 'reviewer', 'gate']) {
+            const call = calls.find((line) => line.startsWith(`${container} `)) ?? '';
+            expect(call).toContain(
+                `node ${shm}/${container}-credential-canary.mjs probe vantage ${shm}/${container}-canaries.json`
+            );
+        }
     });
 
     it('bounds every kubectl call and puts the plan back after the run', () => {
