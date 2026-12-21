@@ -3500,6 +3500,7 @@ queue_job() { # queue_job <command> [executor] -> the new job's id, empty when t
 }
 
 mint_member() { # mint_member <login> -> MINTED_TOKEN of a new org member tracking $SMOKE_REPO; non-zero with psql's answer
+    # The org gets an installation id of its own (the column is unique, so it follows the login): the gateway's git route answers 409 for an org with none.
     local hash out
     # The token is made here, not inside bounded: bounded backgrounds its command and a variable set there is lost.
     read -r MINTED_TOKEN hash < <(node -e '
@@ -3511,7 +3512,8 @@ process.stdout.write(t + " " + c.createHash("sha256").update(t).digest("hex"));
         env PGOPTIONS='-c statement_timeout=5000 -c lock_timeout=5000' psql -q -v ON_ERROR_STOP=1 -v "login=$1" -v "hash=$hash" -v "owner=${SMOKE_REPO%%/*}" -v "name=${SMOKE_REPO#*/}" \
         postgres://factory:factory@127.0.0.1:5432/factory_dev -f - 2>&1 <<'SQL'
 with o as (
-    insert into organization (id, name) values (:'login', :'login') returning id
+    insert into organization (id, name, installation_id)
+    values (:'login', :'login', (2000000000 + abs(hashtext(:'login')::bigint))) returning id
 ), u as (
     insert into app_user (github_user_id, github_login)
     values ((1000000000 + floor(random() * 1000000000000))::bigint, :'login') returning id

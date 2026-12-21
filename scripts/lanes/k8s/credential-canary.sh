@@ -35,14 +35,16 @@ canary_in() { # canary_in <pod> <container> <uid, or - for the container's own> 
     fi
 }
 
-canary_put() { # canary_put <pod> <container> <local file> <name> -> the file in $CANARY_DIR of that container
+# The containers of a pod share /dev/shm, so a file one wrote (as root, from the agent) is one the others may not
+# overwrite: each container's files carry its name.
+canary_put() { # canary_put <pod> <container> <local file> <name> -> the file in $CANARY_DIR, named for that container
     bounded 30 kubectl exec -i "$1" -c "$2" -n "$NAMESPACE" --request-timeout=20s -- \
-        sh -c 'cat >"$1/$2" && chmod 0644 "$1/$2"' sh "$CANARY_DIR" "$4" <"$3" >/dev/null 2>&1
+        sh -c 'cat >"$1/$2" && chmod 0644 "$1/$2"' sh "$CANARY_DIR" "$2-$4" <"$3" >/dev/null 2>&1
 }
 
 canary_probe() { # canary_probe <pod> <container> <uid> <vantage> <output file> -> the probe's one JSON line in the file
-    canary_in "$1" "$2" "$3" 300 env "CANARY_SURFACES=$CANARY_SURFACES" node "$CANARY_DIR/credential-canary.mjs" \
-        probe "$4" "$CANARY_DIR/canaries.json" "$CANARY_ROOTS" >"$5" 2>"$5.err"
+    canary_in "$1" "$2" "$3" 300 env "CANARY_SURFACES=$CANARY_SURFACES" node "$CANARY_DIR/$2-credential-canary.mjs" \
+        probe "$4" "$CANARY_DIR/$2-canaries.json" "$CANARY_ROOTS" >"$5" 2>"$5.err"
 }
 
 canary_run() {
