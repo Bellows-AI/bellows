@@ -194,7 +194,8 @@ const VERDICT_VERIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VERDICT_SUMMARY_MAX = 500;
 const VERDICT_URL_MAX = 2048;
 const VERDICT_MESSAGE = {
-    verifier: "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit",
+    verifier:
+        "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit",
     status: `status must be one of ${REPLAY_VERDICT_STATUSES.join(', ')}`,
     summary: `summary must be one line of 1 to ${VERDICT_SUMMARY_MAX} characters`,
     detailsUrl: `detailsUrl must be an http or https URL of at most ${VERDICT_URL_MAX} characters`,
@@ -224,7 +225,12 @@ function verdictFieldsOf(
         return { ok: false, message: VERDICT_MESSAGE.status };
     }
     const text = typeof summary === 'string' ? summary.trim() : '';
-    if (typeof summary !== 'string' || /\p{Cc}/u.test(summary) || text.length < 1 || text.length > VERDICT_SUMMARY_MAX) {
+    if (
+        typeof summary !== 'string' ||
+        /\p{Cc}/u.test(summary) ||
+        text.length < 1 ||
+        text.length > VERDICT_SUMMARY_MAX
+    ) {
         return { ok: false, message: VERDICT_MESSAGE.summary };
     }
     if (detailsUrl !== undefined && detailsUrl !== null && (typeof detailsUrl !== 'string' || !isHttpUrl(detailsUrl))) {

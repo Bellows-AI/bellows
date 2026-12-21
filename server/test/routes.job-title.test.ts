@@ -127,7 +127,11 @@ describe('replay routes', () => {
         const config = testConfig({ auth: githubAuth() });
         const instance = await buildJobsApp({
             config,
-            orgs: staticRegistry({ config, jobs: jobStoreSlice<JobStore>({ listReplayVerdicts: async () => [], ...slice }), telemetry }),
+            orgs: staticRegistry({
+                config,
+                jobs: jobStoreSlice<JobStore>({ listReplayVerdicts: async () => [], ...slice }),
+                telemetry,
+            }),
             auth,
         });
         track(instance);
@@ -310,7 +314,8 @@ describe('replay routes', () => {
                 return verdictOf(input);
             },
         });
-        const verifier = "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit";
+        const verifier =
+            "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit";
         const status = 'status must be one of pending, equivalent, diverged, inconclusive';
         const summary = 'summary must be one line of 1 to 500 characters';
         const url = 'detailsUrl must be an http or https URL of at most 2048 characters';

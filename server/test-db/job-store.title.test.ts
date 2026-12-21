@@ -14,7 +14,16 @@ import { titleMethods } from '../src/db/jobs/job-store-title.js';
 import { workerMethods } from '../src/db/jobs/job-store-worker.js';
 
 const jobStoreOf = (deps: CreateJobStoreDeps) =>
-    jobSlices(deps, claimMethods, readMethods, threadActionMethods, titleMethods, workerMethods, replayReadMethods, replayVerdictMethods);
+    jobSlices(
+        deps,
+        claimMethods,
+        readMethods,
+        threadActionMethods,
+        titleMethods,
+        workerMethods,
+        replayReadMethods,
+        replayVerdictMethods
+    );
 type JobSlices = ReturnType<typeof jobStoreOf>;
 
 /**
