@@ -7,7 +7,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnectorRegistry, deliver } from '../src/notifications/connector.js';
 import { createDiscordConnector, embedOf } from '../src/notifications/discord.js';
+import { sendTestNotification } from '../src/notifications/test-send.js';
 import { createWebhookConnector, type Post } from '../src/notifications/webhook.js';
+import { fakeConnector } from './notifications-fake-connector.js';
 import {
     type FakeDiscord,
     hang,
@@ -594,5 +596,27 @@ describe('webhook connector', () => {
         } finally {
             spy.mockRestore();
         }
+    });
+
+    it('a replay.finished row is tested with a made-up replay event', async () => {
+        const fake = fakeConnector('webhook');
+        const result = await sendTestNotification({
+            connectors: createConnectorRegistry([fake]),
+            readTarget: async () => ({
+                kind: 'webhook',
+                config: { target: 'room-1' },
+                eventKinds: ['replay.finished'],
+                credential: HOOK_URL,
+            }),
+            orgId: 'org-a',
+            publicUrl: 'https://factory.example',
+            settingsPath: '/settings/organization',
+            signal: live(),
+        });
+        expect(result).toMatchObject({ status: 'delivered' });
+        expect(fake.sent[0]!.event).toMatchObject({
+            kind: 'replay.finished',
+            replay: { sourceId: null, status: 'succeeded', startExact: true },
+        });
     });
 });

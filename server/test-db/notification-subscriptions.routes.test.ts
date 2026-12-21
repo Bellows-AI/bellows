@@ -5,6 +5,8 @@ import { buildApp } from '../src/app.js';
 import { hashToken } from '../src/auth/session.js';
 import { createAuthStore } from '../src/auth/store.js';
 import { createConnectorRegistry } from '../src/notifications/connector.js';
+import { createDiscordConnector } from '../src/notifications/discord.js';
+import { createWebhookConnector } from '../src/notifications/webhook.js';
 import { createOrgRegistry } from '../src/orgs.js';
 import { fakeConnector } from '../test/notifications-fake-connector.js';
 import { githubAuth, testConfig } from '../test/helpers-config.js';
@@ -274,6 +276,73 @@ describe('notification subscription routes', () => {
             headers: { authorization: `Bearer ${member}` },
         });
         expect((response.json() as { connectorKinds: string[] }).connectorKinds.sort()).toEqual(['fake', 'other']);
+    });
+
+    describe('machine events', () => {
+        const PERSONAL = '/api/workspace/notification-subscriptions';
+        const DISCORD_URL = 'https://discord.com/api/webhooks/123456789012345678/abc_DEF-ghi0123';
+        const bootBoth = async () => {
+            await app.close();
+            await boot(
+                createConnectorRegistry([
+                    createDiscordConnector(),
+                    createWebhookConnector({ resolve: async () => ['93.184.216.34'] }),
+                ])
+            );
+        };
+        const discordBody = (eventKinds: string[]) => ({
+            connectorKind: 'discord',
+            connectorConfig: {},
+            credential: DISCORD_URL,
+            eventKinds,
+            enabled: true,
+        });
+        const webhookBody = (eventKinds: string[]) => ({
+            connectorKind: 'webhook',
+            connectorConfig: {},
+            credential: `https://hook.example.test/${randomUUID()}`,
+            eventKinds,
+            enabled: true,
+        });
+
+        it('a channel accepts only its own kinds', async () => {
+            await bootBoth();
+            const discordReplay = await call(admin, 'POST', PATH, discordBody(['replay.finished']));
+            expect(discordReplay.status).toBe(BAD_REQUEST);
+            expect(discordReplay.json).toMatchObject({
+                code: 'BAD_BODY',
+                error: 'eventKinds: "replay.finished" is not offered by the discord channel',
+            });
+            const webhookTask = await call(admin, 'POST', PATH, webhookBody(['task.ready']));
+            expect(webhookTask.status).toBe(BAD_REQUEST);
+            expect(webhookTask.json).toMatchObject({
+                code: 'BAD_BODY',
+                error: 'eventKinds: "task.ready" is not offered by the webhook channel',
+            });
+            expect((await call(admin, 'POST', PATH, webhookBody(['replay.finished']))).status).toBe(CREATED);
+        });
+
+        it('replay.finished and the webhook channel are organization-only', async () => {
+            await bootBoth();
+            const created = await call(admin, 'POST', PATH, webhookBody(['replay.finished']));
+            expect(created.status).toBe(CREATED);
+            const personal = await call(member, 'POST', PERSONAL, webhookBody(['replay.finished']));
+            expect(personal.status).toBe(BAD_REQUEST);
+            expect(personal.json).toMatchObject({
+                code: 'BAD_BODY',
+                error: 'eventKinds: "replay.finished" is organization-only',
+            });
+            const orgKinds = (await call(admin, 'GET', PATH)).json.connectorKinds as string[];
+            const personalKinds = (await call(member, 'GET', PERSONAL)).json.connectorKinds as string[];
+            expect(orgKinds).toContain('webhook');
+            expect(personalKinds).not.toContain('webhook');
+            expect(personalKinds).toContain('discord');
+            // A replace goes through the same scope check.
+            const mine = await call(member, 'POST', PERSONAL, discordBody(['task.ready']));
+            expect(mine.status).toBe(CREATED);
+            const replaced = await call(member, 'PUT', `${PERSONAL}/${mine.json.id}`, discordBody(['replay.finished']));
+            expect(replaced.status).toBe(BAD_REQUEST);
+        });
     });
 
     it('the webhook URL appears in no response (POST, PUT, GET as admin and member) and not in connector_config', async () => {

@@ -48,6 +48,7 @@ export function testNotificationEvent({
         actor: null,
         author: null,
         occurredAt: now.toISOString(),
+        ...(kind === 'replay.finished' ? { replay: { sourceId: null, status: 'succeeded', startExact: true } } : {}),
     };
 }
 

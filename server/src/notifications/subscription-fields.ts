@@ -1,4 +1,10 @@
-import { ERROR_CODES, NOTIFICATION_KINDS, type NotificationKind } from '@factory-ai/core/contract';
+import {
+    ERROR_CODES,
+    isMachineKind,
+    kindsOfChannel,
+    NOTIFICATION_KINDS,
+    type NotificationKind,
+} from '@factory-ai/core/contract';
 import { repoReason } from '../repo-label.js';
 import type { ConnectorRegistry, NotificationConnector } from './connector.js';
 import type { SubscriptionFields } from './subscription-store.js';
@@ -90,7 +96,7 @@ function checkCredential(
 export function parseSubscriptionFields(
     raw: unknown,
     registry: ConnectorRegistry,
-    { credentialRequired }: { credentialRequired: boolean }
+    { credentialRequired, scope = 'org' }: { credentialRequired: boolean; scope?: 'org' | 'user' }
 ): ParsedSubscription {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return refuse('body must be an object');
     const o = raw as Record<string, unknown>;
@@ -114,6 +120,15 @@ export function parseSubscriptionFields(
     const connector = registry.get(o.connectorKind);
     if (!connector) return refuse(`no connector of kind "${o.connectorKind}"`, ERROR_CODES.UNKNOWN_CONNECTOR);
 
+    const kindList = kinds.value as NotificationKind[];
+    if (scope === 'user' && kindList.some(isMachineKind)) {
+        return refuse('eventKinds: "replay.finished" is organization-only');
+    }
+    const offered = kindsOfChannel(connector.kind);
+    const foreign = kindList.find((kind) => !offered.includes(kind));
+    if (foreign !== undefined)
+        return refuse(`eventKinds: "${foreign}" is not offered by the ${connector.kind} channel`);
+
     const checked = checkWith('config', () => connector.validateConfig(o.connectorConfig));
     if (!checked.ok) return checked;
 
@@ -125,7 +140,7 @@ export function parseSubscriptionFields(
         fields: {
             connectorKind: o.connectorKind,
             connectorConfig: checked.config,
-            eventKinds: kinds.value as NotificationKind[],
+            eventKinds: kindList,
             repos: repos.value,
             enabled: o.enabled,
         },
