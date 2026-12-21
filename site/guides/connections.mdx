@@ -8,7 +8,7 @@ description: "What Bellows connects to, what each connection lets tasks do, and 
 | Service | What it is for | Who connects it |
 | --- | --- | --- |
 | GitHub | Cloning, branches, pull requests | Your organization, through the GitHub App |
-| Jira | Tasks look up and comment on your Jira issues | You, with your own Atlassian account |
+| Jira | Tasks look up and comment on your Jira issues | You, with your own Atlassian account, or your organization, with a service account an admin connects |
 | Linear | Tasks look up and comment on your Linear issues | You, with your own Linear account |
 | Discord | Notifications about task events | You or an admin, through a webhook |
 | Webhook | Replay finished events for add-ons | An admin, through a URL |
@@ -50,7 +50,7 @@ You cannot set `GITHUB_TOKEN` yourself. See [Environment variables and secrets](
 
 ## Jira
 
-Connect Jira so that a task can read a ticket. Tasks can look issues up. If you allow it, they can also add comments. A connection belongs to you only. Admins cannot use it.
+Connect Jira so that a task can read a ticket. Tasks can look issues up. If you allow it, they can also add comments. A connection you make belongs to you only. Admins cannot use it. An admin can also connect Jira for the whole organization with a service account; your tasks use it when you have no Jira connection of your own for that site.
 
 <Steps>
   <Step title="Open Integrations">

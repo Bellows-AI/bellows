@@ -1,9 +1,9 @@
 ---
 title: "Set up Jira"
-description: "Register an Atlassian OAuth app so people on your Bellows install can connect Jira."
+description: "Register an Atlassian OAuth app so people on your Bellows install can connect Jira, or connect it for the organization with a service account."
 ---
 
-Jira connections use one Atlassian OAuth 2.0 (3LO) app per Bellows deployment. Until you register it and set its client id and secret, starting a Jira connection fails with `503 INTEGRATION_NOT_CONFIGURED`.
+Jira connections use one Atlassian OAuth 2.0 (3LO) app per Bellows deployment. Until you register it and set its client id and secret, starting a personal Jira connection fails with `503 INTEGRATION_NOT_CONFIGURED`; an organization connection needs no app (below).
 
 You need your dashboard's public URL first. This page writes it as `https://bellows.example.com`.
 
@@ -84,10 +84,16 @@ A refusal comes back as one sentence on the page where the consent started.
 
 Each person connects their own Atlassian account. The connection belongs to that person only, and admins cannot use it. The steps for members are in [Connections](/guides/connections#jira).
 
+## Without an app: an organization service account
+
+An admin can connect Jira for the whole organization without registering an app, which also works on a board running on a GitHub personal access token. In Jira, create a service account and a scoped API token for it with the Jira scopes your tasks need. In Bellows, an admin gives the site, the service account's email and the token. Bellows checks the token with Jira before it saves it. The token stays on the board and the gateway; runners never receive it.
+
+Every member's and agent's tasks can use the organization connection. A task uses it by default only when its person has no Jira connection of their own for that site. When Jira refuses the token (401 or 403), the connection shows that it needs attention until an admin enters a new token. A missing project permission also answers 403.
+
 ## Limits
 
 - The token reaches every site the Atlassian account can reach. Only the gateway holds it, and it sends a task's requests to the bound site alone.
 - One Atlassian account can connect in several Bellows organizations. Inside one organization it belongs to one member; another member who connects it is refused with `grant-conflict`.
 - Atlassian sends a 3LO app no event when a person loses a site or revokes the app. Every board replica asks Atlassian for each connection's accessible sites about once an hour, one replica at a time. A connection whose site is confirmed gone, or whose refresh Atlassian refuses with `invalid_grant`, is revoked: its token is destroyed, its stored label blanked and a `connection.revoke` audit row written. An answer that fails, times out, or comes back empty or malformed changes nothing.
-- A Jira connection stores the Atlassian account id and the site host only, no email or display name.
+- A personal Jira connection stores the Atlassian account id and the site host only, no email or display name; an organization connection also stores the service account's email.
 - Atlassian has no token revocation endpoint. **Disconnect** destroys Bellows' copy of the token. To remove the authorization itself, revoke it in the Atlassian account settings.
