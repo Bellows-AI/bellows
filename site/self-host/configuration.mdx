@@ -48,9 +48,11 @@ Bellows is configured with environment variables only. Locally they come from `.
 
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
-| `GITHUB_APP_ID` | Yes | none | The App's id. |
+| `GITHUB_APP_ID` | Yes, unless `GITHUB_PAT` is set | none | The App's id. |
 | `GITHUB_APP_PRIVATE_KEY` | Yes, unless the `_FILE` form is set | none | The PEM, or its base64. Must be a valid private key. |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | | none | Path to the `.pem`, read at boot when `GITHUB_APP_PRIVATE_KEY` is empty. |
+| `GITHUB_PAT` | Instead of the App | none | A classic GitHub personal access token (`repo` scope) for the single-organization demo mode under Docker Compose ([Docker Compose](/self-host/docker-compose#demo-mode-with-a-personal-access-token)). Needs `AUTH_MODE=none`. Refused together with any App variable, with `GITHUB_WEBHOOK_SECRET` and with `DEPLOYMENT_MODE=cloud`. |
+| `GITHUB_PAT_FILE` | | none | Path to a file holding the token, read at boot when `GITHUB_PAT` is empty. |
 
 See [GitHub App](/self-host/github-app) for permissions and setup.
 
@@ -209,6 +211,7 @@ Runners hold only an attempt-scoped token, never an upstream key. The gateway is
 | `GITHUB_APP_ID` | | unset | The GitHub App the gateway mints installation tokens with for git; the same value as the board's. Set none of the three App variables and the gateway serves no git; set only some and it refuses to start. Helm and compose pass the board's settings. |
 | `GITHUB_APP_PRIVATE_KEY` | | unset | The App's private key, PEM or base64, for the gateway. |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | | unset | Path to the App's private key file, read when `GITHUB_APP_PRIVATE_KEY` is not set. |
+| `GITHUB_PAT` | | unset | The demo mode's token (or `GITHUB_PAT_FILE`), for the gateway's git and GitHub API requests; the same value as the board's. Refused with `DEPLOYMENT_MODE=cloud`. The compose PAT override passes it. |
 
 - The gateway also needs the Jira and Linear OAuth client settings (`ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`) with the same values as the dashboard; the Helm chart and the compose file pass them for you. A provider without them answers 503 and the gateway logs the missing client.
 - The gateway reads the secret store and the database, so it needs `DATABASE_URL` (and `DATABASE_REQUEST_URL` when set) and the same secret-store settings as the dashboard. The chart wires them from the same Secrets.

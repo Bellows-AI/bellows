@@ -113,14 +113,24 @@ describe('gateway config', () => {
             GITHUB_APP_PRIVATE_KEY: PEM,
             GATEWAY_GIT_BASE_URL: 'http://127.0.0.1:9/',
         });
-        expect(configured.github?.mode).toBe('app');
-        expect(configured.github?.appId).toBe('Iv23liEXAMPLE');
+        expect(configured.github).toMatchObject({ mode: 'app', appId: 'Iv23liEXAMPLE' });
         expect(configured.gitBaseUrl).toBe('http://127.0.0.1:9');
         const bare = resolveGatewayConfig({ DATABASE_URL });
         expect(bare.github).toBeNull();
         expect(bare.gitBaseUrl).toBe('https://github.com');
         expect(() => resolveGatewayConfig({ DATABASE_URL, GITHUB_APP_ID: 'Iv23liEXAMPLE' })).toThrow(
             /GITHUB_APP_PRIVATE_KEY is not set/
+        );
+    });
+
+    it('reads GITHUB_PAT for the demo mode and refuses it on a cloud gateway', () => {
+        expect(resolveGatewayConfig({ DATABASE_URL, GITHUB_PAT: 'ghp_demo' }).github).toEqual({
+            mode: 'pat',
+            token: 'ghp_demo',
+            apiUrl: 'https://api.github.com',
+        });
+        expect(() => resolveGatewayConfig({ DATABASE_URL, GITHUB_PAT: 'ghp_demo', DEPLOYMENT_MODE: 'cloud' })).toThrow(
+            /GITHUB_PAT is refused with DEPLOYMENT_MODE=cloud/
         );
     });
 
@@ -133,7 +143,7 @@ describe('gateway config', () => {
             GITHUB_APP_ID: 'Iv23liEXAMPLE',
             GITHUB_APP_PRIVATE_KEY_FILE: file,
         });
-        expect(read.github?.privateKeyPem).toBe(PEM.trim());
+        expect(read.github).toMatchObject({ privateKeyPem: PEM.trim() });
         expect(() =>
             resolveGatewayConfig({
                 DATABASE_URL,

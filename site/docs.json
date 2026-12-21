@@ -116,6 +116,7 @@
                         "pages": [
                             "self-host/overview",
                             "self-host/docker-compose",
+                            "self-host/docker-vm",
                             "self-host/kubernetes"
                         ]
                     },

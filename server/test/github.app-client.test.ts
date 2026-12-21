@@ -211,6 +211,47 @@ describe('listRepositories', () => {
     });
 });
 
+describe('listRepositories on a PAT board', () => {
+    const patGithub: Extract<GitHubConfig, { mode: 'pat' }> = {
+        mode: 'pat',
+        token: 'ghp_demo',
+        apiUrl: 'https://api.github.test',
+    };
+    const pushable = (name: string, push: boolean) => ({ ...repo('acme', name), permissions: { push } });
+
+    it('lists every repository the token can push to from GET /user/repos, page by page', async () => {
+        const requests: string[] = [];
+        const first = Array.from({ length: 100 }, (_, i) => pushable(`r${i}`, i % 2 === 0));
+        const client = createGitHubAppClient(
+            patGithub,
+            tokens,
+            fetchScript(
+                [
+                    { path: '/x', status: 200, body: first },
+                    { path: '/x', status: 200, body: [pushable('last', true)] },
+                ],
+                requests
+            )
+        );
+
+        const listing = await client.listRepositories();
+
+        expect(listing.repos).toHaveLength(51);
+        expect(listing.repos.map((r) => r.name)).not.toContain('r1');
+        expect(listing.installation).toEqual({ id: '4242', account: 'acme', repositorySelection: null });
+        expect(requests).toEqual(['/user/repos?per_page=100&page=1', '/user/repos?per_page=100&page=2']);
+    });
+
+    it('reads a user repositories page that is not a list as malformed', async () => {
+        const client = createGitHubAppClient(
+            patGithub,
+            tokens,
+            fetchScript([{ path: '/x', status: 200, body: { repositories: [] } }], [])
+        );
+        await expect(client.listRepositories()).rejects.toThrow(/user repositories answer is not a list/);
+    });
+});
+
 describe('listBranches', () => {
     const branches = (...names: string[]) => names.map((name) => ({ name }));
     const next = (page: number, base = 'https://api.github.test') => ({

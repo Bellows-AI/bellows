@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GitHubConfig } from '../src/config.js';
 import type { InstallationTokenProvider, MintedToken } from '../src/github/app-token.js';
 import { createGatewayGithubMint, installationIdOf } from '../src/gateway/github-mint.js';
+import { PAT_EXPIRES_AT } from '../src/github/pat-token.js';
 
 const HOUR_MS = 3_600_000;
 const FIFTY_SIX_MINUTES_MS = 3_360_000;
@@ -55,5 +56,17 @@ describe('gateway github mint', () => {
         expect(installationIdOf([{ installation_id: null }])).toBeNull();
         expect(() => installationIdOf([])).toThrow();
         expect(() => installationIdOf([{ installation_id: 7 }])).toThrow();
+    });
+
+    it('mints the PAT itself on a PAT board, for an organization with no installation row', async () => {
+        const installationOf = vi.fn(async () => null);
+        const mint = createGatewayGithubMint({
+            github: { mode: 'pat', token: 'ghp_demo', apiUrl: 'https://api.github.test' },
+            installationOf,
+        });
+        const minted = await mint('local', 'octo/repo');
+        expect(minted?.token).toBe('ghp_demo');
+        expect(minted?.expiresAt).toBe(PAT_EXPIRES_AT);
+        expect(installationOf).not.toHaveBeenCalled();
     });
 });

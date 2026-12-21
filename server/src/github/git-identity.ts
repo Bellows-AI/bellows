@@ -49,3 +49,41 @@ export function createGitIdentityProvider(options: GitIdentityOptions): () => Pr
         }
     };
 }
+
+export interface PatIdentityOptions {
+    readonly token: string;
+    readonly apiUrl: string;
+    readonly fetchFn?: typeof fetch;
+}
+
+/**
+ * The PAT owner as a commit author on a PAT board: the profile name (else the login) and
+ * `<id>+<login>@users.noreply.github.com`, from `GET /user` authenticated by the PAT. Cached once resolved; any
+ * failure answers the fallback uncached, so a claim never waits on or fails for GitHub and the next one retries.
+ */
+export function createPatIdentityProvider(options: PatIdentityOptions): () => Promise<GitIdentity> {
+    const { token, apiUrl, fetchFn = fetch } = options;
+    let cached: GitIdentity | null = null;
+    return async () => {
+        if (cached) return cached;
+        try {
+            const response = await fetchFn(`${apiUrl}/user`, {
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    accept: 'application/vnd.github+json',
+                    'user-agent': 'bellows',
+                },
+                signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+            });
+            if (!response.ok) return FALLBACK_GIT_IDENTITY;
+            const { id, login, name } = (await response.json()) as { id?: unknown; login?: unknown; name?: unknown };
+            if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return FALLBACK_GIT_IDENTITY;
+            if (typeof login !== 'string' || login === '') return FALLBACK_GIT_IDENTITY;
+            const shown = typeof name === 'string' && name.trim() !== '' ? name.trim() : login;
+            cached = { name: shown, email: `${id}+${login}@${NOREPLY_HOST}` };
+            return cached;
+        } catch {
+            return FALLBACK_GIT_IDENTITY;
+        }
+    };
+}

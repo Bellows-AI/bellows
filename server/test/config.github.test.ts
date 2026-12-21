@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, resolveConfig } from '../src/config.js';
 
@@ -5,6 +8,7 @@ const DB = 'postgres://factory:factory@127.0.0.1:5432/factory_dev';
 const PEM = '-----BEGIN RSA PRIVATE KEY-----\nshape-checked-only\n-----END RSA PRIVATE KEY-----';
 const env = (extra: NodeJS.ProcessEnv = {}) => ({ DATABASE_URL: DB, ...extra });
 const app = (extra: NodeJS.ProcessEnv = {}) => env({ GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: PEM, ...extra });
+const pat = (extra: NodeJS.ProcessEnv = {}) => env({ GITHUB_PAT: 'ghp_demo', ...extra });
 
 describe('the GitHub App', () => {
     it('is the only configuration there is: missing credentials refuse to boot', () => {
@@ -116,6 +120,71 @@ describe('the webhook secret', () => {
         expect(() => loadConfig(app({ GITHUB_WEBHOOK_SECRET: 'short' }))).toThrow(/at least 32 characters/);
         expect(loadConfig(app({ GITHUB_WEBHOOK_SECRET: 'x'.repeat(MIN_WEBHOOK_SECRET_LENGTH) })).webhookSecret).toBe(
             'x'.repeat(MIN_WEBHOOK_SECRET_LENGTH)
+        );
+    });
+});
+
+describe('the PAT demo mode', () => {
+    it('boots on GITHUB_PAT alone, with the default API host', () => {
+        expect(loadConfig(pat()).github).toEqual({
+            mode: 'pat',
+            token: 'ghp_demo',
+            apiUrl: 'https://api.github.com',
+        });
+    });
+
+    it('reads GITHUB_PAT_FILE in resolveConfig and refuses an unreadable one', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'config-pat-'));
+        const file = join(dir, 'pat');
+        writeFileSync(file, 'ghp_from_file\n');
+        expect(resolveConfig({ env: env({ GITHUB_PAT_FILE: file }) }).config.github).toMatchObject({
+            mode: 'pat',
+            token: 'ghp_from_file',
+        });
+        expect(() => resolveConfig({ env: env({ GITHUB_PAT_FILE: join(dir, 'missing') }) })).toThrow(
+            /GITHUB_PAT_FILE points at .*, which could not be read \(ENOENT\)/
+        );
+    });
+
+    it('refuses GITHUB_PAT together with the GitHub App', () => {
+        expect(() => loadConfig(pat({ GITHUB_APP_ID: '123', GITHUB_APP_PRIVATE_KEY: PEM }))).toThrow(
+            /GITHUB_PAT and the GitHub App \(GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY\) are both set/
+        );
+    });
+
+    it('refuses GITHUB_PAT with AUTH_MODE=github', () => {
+        const github = {
+            AUTH_MODE: 'github',
+            GITHUB_OAUTH_CLIENT_ID: 'Iv1.client',
+            GITHUB_OAUTH_CLIENT_SECRET: 'client-secret',
+            SESSION_SECRET: 's'.repeat(32),
+        };
+        expect(() => loadConfig(pat(github))).toThrow(
+            /GITHUB_PAT runs the board in the single-organization demo mode, which needs AUTH_MODE=none/
+        );
+    });
+
+    it('refuses GITHUB_PAT on a cloud board', () => {
+        expect(() => loadConfig(pat({ DEPLOYMENT_MODE: 'cloud' }))).toThrow(
+            /GITHUB_PAT is refused with DEPLOYMENT_MODE=cloud/
+        );
+    });
+
+    it('refuses GITHUB_WEBHOOK_SECRET on a PAT board', () => {
+        expect(() => loadConfig(pat({ GITHUB_WEBHOOK_SECRET: 'w'.repeat(32) }))).toThrow(
+            /GITHUB_WEBHOOK_SECRET is set but the board runs on GITHUB_PAT/
+        );
+    });
+
+    it('refuses a disposable database on a PAT board, as it does under the App', () => {
+        expect(() =>
+            loadConfig(pat({ DATABASE_URL: 'postgres://factory:factory@127.0.0.1:5432/factory_test' }))
+        ).toThrow(/which is disposable/);
+    });
+
+    it('still refuses GITHUB_TOKEN, naming GITHUB_PAT as the demo option', () => {
+        expect(() => loadConfig(env({ GITHUB_TOKEN: 'ghp_x' }))).toThrow(
+            /GITHUB_TOKEN is no longer supported.*or GITHUB_PAT for the single-organization demo mode/
         );
     });
 });

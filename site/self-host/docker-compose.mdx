@@ -119,9 +119,42 @@ Without a working `GATEWAY_URL`, a Claude Code run ends with exit 78: the agent 
 | Mode | Behaviour | Where it applies |
 | --- | --- | --- |
 | `github` | Members sign in with GitHub. Requires the OAuth keys, `SESSION_SECRET`, the driver credential pair and a `PUBLIC_URL`. | Pinned by `docker-compose.yml`. Editing `.env` cannot change it. |
-| `none` | No sign-in. Every route is open, including `POST /api/jobs`, which runs shell commands. The server refuses a non-loopback `HOST` unless `AUTH_ALLOW_PUBLIC_BIND=1`. | The default of the server itself, for example `npm run dev` on the host. Not available through this Compose file. |
+| `none` | No sign-in. Every route is open, including `POST /api/jobs`, which runs shell commands. The server refuses a non-loopback `HOST` unless `AUTH_ALLOW_PUBLIC_BIND=1`. | The default of the server itself, for example `npm run dev` on the host. Available through this Compose file only with the PAT demo override below. |
 
-If you want `none`, run the board on the host with `npm run dev` and keep it on `127.0.0.1`. A GitHub App is still required.
+If you want `none`, run the board on the host with `npm run dev` and keep it on `127.0.0.1`. A GitHub App is still required, unless you use the demo mode below.
+
+## Demo mode with a personal access token
+
+For an evaluation where you cannot register a GitHub App, run the stack on a GitHub personal access token (PAT) instead.
+
+<Warning>
+  Demo mode has no sign-in: every route is open to anyone who can reach port 8080, including `POST /api/jobs`, which runs shell commands. Keep the published ports on `127.0.0.1`. Every repository read, clone, push and pull request acts as the token's owner.
+</Warning>
+
+<Steps>
+  <Step title="Create the token">
+    Create a classic token with the `repo` scope. A fine-grained token does not work: GitHub does not let one read the check runs of a private repository, which pull request and batch tracking read.
+  </Step>
+  <Step title="Add it to .env">
+    Set `GITHUB_PAT=` to the token and leave the `GITHUB_APP_*` lines empty: the board refuses to start with both.
+  </Step>
+  <Step title="Start the stack with the PAT override">
+    ```bash
+    docker compose -f docker-compose.yml -f docker-compose.pat.yml up -d
+    ```
+  </Step>
+</Steps>
+
+Limits of the demo mode:
+
+- One organization and no sign-in (`AUTH_MODE=none`).
+- The repository list is every repository the token can push to.
+- No per-repository token: git and REST calls stay confined to the task's repository, but a GraphQL call carries everything the token can reach.
+- No token renewal: after you replace the token, restart the `dashboard` and `gateway` services.
+- No webhooks, so comment triggers do not arrive.
+- One user's GitHub rate limit.
+- A classic token only: a fine-grained token cannot read a private repository's check runs.
+- Docker Compose only: the Helm chart has no PAT mode.
 
 ## Where data lives
 

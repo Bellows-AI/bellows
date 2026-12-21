@@ -6,7 +6,7 @@ the shell). `.env.example` is the list; `server/src/config.ts` is the contract.
 | Concern | Code | Test |
 | --- | --- | --- |
 | `loadConfig` purity, auth variables, the `AuthConfig` union | `server/src/config.ts` | `server/test/config.auth.test.ts` |
-| App id, key, `_FILE`/base64, API host, webhook secret | `server/src/config.ts`, `server/src/github/app-token.ts` | `server/test/config.github.test.ts` |
+| App id, key, `_FILE`/base64, API host, webhook secret; `GITHUB_PAT`/`GITHUB_PAT_FILE` (the PAT demo mode) and its refusals | `server/src/config.ts`, `server/src/config-github.ts`, `server/src/github/pat-token.ts` | `server/test/config.github.test.ts`, `server/test/github.pat-token.test.ts` |
 | Retired variables that are fatal | `server/src/config.ts` | `server/test/config.persistence.test.ts`, `server/test/config.org.test.ts` |
 | `DATABASE_URL` (the schema owner), `DATABASE_REQUEST_URL` (the request role's own login, same database), disposable-database refusal | `server/src/config.ts`, [row-level-security.md](row-level-security.md) | `server/test/config.persistence.test.ts` |
 | `TASK_VOLUME_TTL_MS`, `TASK_VOLUME_BOUND_MS`, `TASK_VOLUME_EXPORT_ATTEMPTS` (chart `taskVolume.{ttlMs,boundMs,exportAttempts}`): the reaper's idle lifetime and failed-export tolerance ([workspace.md](workspace.md)) | `driver/src/config.ts`, `charts/factory/templates/driver-deployment.yaml` | `driver/test/config.test.ts`, `scripts/test-k8s.sh` |
@@ -42,7 +42,7 @@ the shell). `.env.example` is the list; `server/src/config.ts` is the contract.
 
 - **`loadConfig` does no I/O**: `GITHUB_APP_PRIVATE_KEY_FILE` is read in `resolveConfig`, `~` expands against `env.HOME`, and `createPrivateKey()` runs at provider construction, so an unusable key is fatal at boot. `server/src/config.ts`, `server/src/github/app-token.ts`.
 - **An unknown variable is ignored, except named retired ones, which are fatal** and name their replacement. `server/test/config.persistence.test.ts`.
-- **`DATABASE_URL`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are required; no variable turns fetching off.** Credential-free tooling says so in code: `server/dist/offline.js`, or the `none` arm of `GitHubConfig`.
+- **`DATABASE_URL` and one GitHub credential are required — the App (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`) or `GITHUB_PAT`, never both; no variable turns fetching off.** Credential-free tooling says so in code: `server/dist/offline.js`, or the `none` arm of `GitHubConfig`.
 - **A fetching process refuses a disposable database** (`_test`, `_seed`, `_synthetic`, `_demo`, `_e2e`); the `none` arm is exempt, which is how seed and `verify:ui` run. `server/test/config.persistence.test.ts`.
 - **`AUTH_MODE` is an explicit enum and `AuthConfig` a discriminated union** — never inferred from a client id ([auth.md](auth.md)). `server/test/config.auth.test.ts`.
 - **A secret under 32 characters refuses to boot** (`SESSION_SECRET`, `GITHUB_WEBHOOK_SECRET`); unset, `GITHUB_WEBHOOK_SECRET` does not register the route.
@@ -53,3 +53,4 @@ the shell). `.env.example` is the list; `server/src/config.ts` is the contract.
 ## Stated limits
 
 - There is no repo list to configure: `AppConfig` has no `repos` ([repos.md](repos.md)).
+- **The PAT demo mode is compose-only and single-organization** (`docker-compose.pat.yml`): it needs `AUTH_MODE=none`, refuses `DEPLOYMENT_MODE=cloud` and `GITHUB_WEBHOOK_SECRET`, takes a classic token with the `repo` scope (a fine-grained one cannot read a private repository's check runs), lists the repositories the token can push to (`GET /user/repos`), and acts as the token's owner with no per-repository token (git and REST stay on the task's repository; a GraphQL call carries the token's full reach), no renewal, no webhooks or comment triggers and one user's rate limit. The chart has no PAT mode. `server/test/config.github.test.ts`.
