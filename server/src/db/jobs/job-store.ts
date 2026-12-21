@@ -41,7 +41,7 @@ import { reclaimMethods } from './job-store-reclaims.js';
 import { mergeMethods } from './job-store-merge.js';
 import { agentInvokeMethods } from '../agents/agent-invoke.js';
 import { agentThreadMethods } from '../agents/agent-thread.js';
-import { replayReadMethods } from './job-store-replay-reads.js';
+import { replayReadMethods, replayVerdictMethods } from './job-store-replay-reads.js';
 import { titleMethods } from './job-store-title.js';
 import { activityMethods } from './job-store-activity-records.js';
 import { readMethods } from './job-store-reads.js';
@@ -94,6 +94,7 @@ export function createJobStore(deps: CreateJobStoreDeps): JobStore {
         ...mergeMethods(ctx),
         ...titleMethods(ctx),
         ...replayReadMethods(ctx),
+        ...replayVerdictMethods(ctx),
         ...agentInvokeMethods(ctx),
         ...agentThreadMethods(ctx),
         ...activityMethods(ctx),

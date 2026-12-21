@@ -36,10 +36,12 @@ describe('the route classes (what a scoped caller may do)', () => {
         expect(classOf('GET', '/api/replays')).toBe('read');
         expect(classOf('GET', '/api/replays/:id')).toBe('read');
         expect(classOf('POST', '/api/replays')).toBe('write');
+        expect(classOf('POST', '/api/replays/:id/verdicts')).toBe('write');
         for (const [method, pattern] of [
             ['GET', '/api/replays'],
             ['GET', '/api/replays/:id'],
             ['POST', '/api/replays'],
+            ['POST', '/api/replays/:id/verdicts'],
         ] as const) {
             expect(roleOf(method, pattern)).toBe('member');
         }

@@ -42,6 +42,16 @@ export interface ReplaySide {
     prUrl: string | null;
 }
 
+export interface ReplayVerdict {
+    verifier: string;
+    status: 'pending' | 'equivalent' | 'diverged' | 'inconclusive';
+    summary: string;
+    detailsUrl: string | null;
+    reportedBy: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
 export interface ReplayView {
     replay: ReplayRow;
     comparison: {
@@ -49,6 +59,7 @@ export interface ReplayView {
         source: ReplaySide | null;
         diff: { files: number; insertions: number; deletions: number } | null;
     };
+    verdicts: ReplayVerdict[];
 }
 
 export interface ReplayCreated {
