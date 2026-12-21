@@ -1,4 +1,4 @@
-import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
+import { ERROR_CODES } from '@factory-ai/core/contract';
 import { interruptionOf } from './job-interruption-body.js';
 import { withoutModelRoute } from './claim-model-route.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -55,6 +55,7 @@ import {
     leaseLost,
     noBoard,
     notFoundJob,
+    sessionEvidenceOf,
     runtimeVitals,
 } from './job-limits.js';
 import type { JobActionStore } from '../../db/jobs/job-store-action-types.js';
@@ -404,7 +405,7 @@ export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, 
     if (!route) return reply;
     const { store, id } = route;
 
-    const { leaseToken, sessionId, agent, observed } = body(request.body);
+    const { leaseToken, sessionId, agent, observed, environment: reported } = body(request.body);
     if (typeof leaseToken !== 'string' || !UUID.test(leaseToken)) {
         return bad(reply, ERROR_CODES.BAD_TOKEN, 'leaseToken must be a uuid');
     }
@@ -413,15 +414,13 @@ export async function handleSession(orgs: OrgRegistry, request: FastifyRequest, 
         return bad(reply, ERROR_CODES.BAD_SESSION_ID, 'sessionId must be a short opaque token');
     }
 
+    const evidence = sessionEvidenceOf(agent, observed, reported);
+    if (typeof evidence === 'string') return bad(reply, ERROR_CODES.BAD_BODY, evidence);
+
     const result = await guard(
         reply,
         (e) => request.log.error({ err: e }, 'job session failed'),
-        () =>
-            store.session(id, leaseToken, sessionId, {
-                agent:
-                    typeof agent === 'string' && (EXECUTOR_TYPES as readonly string[]).includes(agent) ? agent : null,
-                observed: observed === true,
-            })
+        () => store.session(id, leaseToken, sessionId, evidence)
     );
     if (!result.ok) return reply;
     if (result.value === 'missing') return notFoundJob(reply);

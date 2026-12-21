@@ -118,6 +118,8 @@ export interface BoardStub extends Board {
     sessions: { id: string; sessionId: string | null }[];
     /** Whether each session report claimed post-launch evidence, in report order. */
     sessionEvidence: boolean[];
+    /** The run environment each session report carried, in report order (undefined when it carried none). */
+    environments: ({ imageId: string | null; gateConfig: string | null } | undefined)[];
     progressed: { id: string; output: string; runtime: RuntimeReport | null }[];
     suspended: string[];
     /** The interrupted attempts the loop reported. */
@@ -237,6 +239,7 @@ export function stubBoard(
         prOperationsWritten: [],
         sessions: [],
         sessionEvidence: [],
+        environments: [],
         progressed: [],
         suspended: [],
         interrupted: [],
@@ -306,10 +309,11 @@ export function stubBoard(
             board.interrupted.push({ id: claimed.id, ...interruption });
             return options.interruptVerdict ?? 'held';
         },
-        async session(claimed, sessionId, observed = false) {
+        async session(claimed, sessionId, observed = false, environment) {
             if (options.failSession) throw new Error('board unreachable');
             board.sessions.push({ id: claimed.id, sessionId });
             board.sessionEvidence.push(observed);
+            board.environments.push(environment);
             return 'held';
         },
         async progress(claimed, output, runtime) {
@@ -468,6 +472,8 @@ export function stubRunner(
         sample?: Omit<RuntimeSample, 'sampledAt'> | null;
         /** What the runner proves of the agent container's start; a normal run's default is proven. */
         agentStarted?: boolean;
+        /** What the runner reads of the agent container's image; an Error rejects. */
+        agentImage?: string | null | Error;
         publish?: PublishResult | null;
         /** Results shifted per `publishGit`, falling back to `publish`. */
         publishSequence?: PublishResult[];
@@ -567,6 +573,10 @@ export function stubRunner(
         },
         async agentStarted() {
             return options.agentStarted ?? true;
+        },
+        async agentImage() {
+            if (options.agentImage instanceof Error) throw options.agentImage;
+            return options.agentImage ?? null;
         },
         async kill(killedJob: BoardJob) {
             runner.killed.push(killedJob.id);

@@ -92,6 +92,7 @@ import {
     spawnWithoutOtelEnv,
     type ExecDocker,
     readUtf8,
+    dockerAgentImage,
     dockerAgentStarted,
     dockerSampleRuntime,
 } from './docker-runner-support.js';
@@ -735,6 +736,7 @@ export function createDockerRunner(
         abandon: (job) => ledger.abandon(job),
         sampleRuntime: (job) => dockerSampleRuntime(attemptExecOf(deps, job), deps.config, job),
         agentStarted: (job) => dockerAgentStarted(attemptExecOf(deps, job), job),
+        agentImage: (job) => dockerAgentImage(attemptExecOf(deps, job), job),
         deadServices: (job) => dockerDeadServices(deps, job),
         restartServices: (job, signal) => restartJobServices(job, deps, anyOf(signal, ledger.signal(job))),
         startServices: (job, signal) => dockerStartServices(deps, job, signal),

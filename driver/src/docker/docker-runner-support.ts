@@ -707,6 +707,16 @@ export async function dockerAgentStarted(execDocker: ExecDocker, job: BoardJob):
     }
 }
 
+// The image the agent container runs, as the daemon names it (an image id). Unreadable or empty is null.
+export async function dockerAgentImage(execDocker: ExecDocker, job: BoardJob): Promise<string | null> {
+    try {
+        const { stdout } = await execDocker(['inspect', '--format', '{{.Image}}', containerName(job)]);
+        return stdout.trim() || null;
+    } catch {
+        return null;
+    }
+}
+
 // The container is named by this attempt's lease token, so a sample can only ever resolve
 // its own attempt's runner — the same attempt-scoping every per-attempt operation here
 // leans on. A refused read (the container exited between the ask and the stats round-trip,

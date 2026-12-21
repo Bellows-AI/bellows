@@ -7,7 +7,7 @@ import { trackApps } from './helpers-http.js';
 import { testConfig } from './helpers-config.js';
 import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
 import type { ReplayMeta, ReplayVerdict, ReplayVerdictInput } from '../src/db/jobs/job-store-replay-reads.js';
 import type { ArtifactStore, StreamSummary } from '../src/db/artifact-store.js';
@@ -198,6 +198,7 @@ describe('replay routes', () => {
         const b = await bootSigned(
             {
                 getReplayMeta: async () => metaOf(ids.review, ids.task),
+                getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
                 get: async (id: string) => jobs.get(id) ?? null,
             },
             telemetry
@@ -230,11 +231,50 @@ describe('replay routes', () => {
         const replayId = randomUUID();
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, null),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             get: async (id: string) => jobOf(id, {}),
         });
         const response = await get(b, `/api/replays/${replayId}`);
         expect(response.statusCode).toBe(200);
         expect(response.json()).toMatchObject({ replay: { sourceId: null }, comparison: { source: null } });
+    });
+
+    it('returns the run environment of both sides, null where unrecorded', async () => {
+        const replayId = randomUUID();
+        const sourceId = randomUUID();
+        const b = await bootSigned({
+            getReplayMeta: async () => metaOf(replayId, sourceId),
+            get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async (id: string) =>
+                id === replayId
+                    ? { imageId: 'sha256:img-r', gateConfig: 'cfg-r' }
+                    : { imageId: 'sha256:img-s', gateConfig: null },
+        });
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().comparison).toMatchObject({
+            replay: {
+                environment: {
+                    imageId: 'sha256:img-r',
+                    gateConfig: { sha256: createHash('sha256').update('cfg-r').digest('hex'), text: 'cfg-r' },
+                },
+            },
+            source: { environment: { imageId: 'sha256:img-s', gateConfig: null } },
+        });
+    });
+
+    it('does not answer null environments when the environment read fails', async () => {
+        const replayId = randomUUID();
+        const b = await bootSigned({
+            getReplayMeta: async () => metaOf(replayId, randomUUID()),
+            get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async () => {
+                throw new Error('read failed');
+            },
+        });
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(500);
+        expect(response.json().comparison).toBeUndefined();
     });
 
     it('refuses an id that is not a replay with NOT_FOUND and a bad id with BAD_ID', async () => {
@@ -252,6 +292,7 @@ describe('replay routes', () => {
         const sourceId = randomUUID();
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, sourceId),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             get: async (id: string) => jobOf(id, {}),
         });
         const response = await get(b, `/api/replays/${replayId}`);
@@ -335,6 +376,7 @@ describe('replay routes', () => {
             getReplayMeta: async () => metaOf(replayId, sourceId),
             get: async (id: string) => jobOf(id, {}),
             thread: async (id: string) => [jobOf(id, {})],
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
         };
         return { replayId, sourceId, slice };
     };
@@ -612,6 +654,7 @@ describe('replay routes', () => {
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, null),
             get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             listReplayVerdicts: async () => verdicts,
         });
         const response = await get(b, `/api/replays/${replayId}`);
@@ -625,6 +668,7 @@ describe('replay routes', () => {
         const b = await bootSigned({
             getReplayMeta: async () => metaOf(replayId, null),
             get: async (id: string) => jobOf(id, {}),
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
             listReplayVerdicts: async (id: string) => {
                 calls.push(id);
                 throw new Error('read failed');

@@ -31,6 +31,8 @@ export interface JobReplayReadStore {
     getReplayMeta(id: string): Promise<ReplayMeta | null>;
     /** This org's replay roots, newest first; `source` keeps only the replays of that task. */
     listReplays(options: { source: string | null; limit: number }): Promise<ReplayMeta[]>;
+    /** One run's recorded environment; both null for an unrecorded or unknown run. */
+    getRunEnvironment(id: string): Promise<{ imageId: string | null; gateConfig: string | null }>;
 }
 
 interface ReplayRow {
@@ -81,6 +83,13 @@ export function replayReadMethods(ctx: JobStoreContext): JobReplayReadStore {
                 from job
                 where org_id = ${orgId} and is_replay and root_job_id = id and review_of is null and id = ${id}`;
             return rows[0] ? metaOf(rows[0]) : null;
+        },
+
+        async getRunEnvironment(id) {
+            const rows = await sql<{ run_image_id: string | null; run_gate_config: string | null }[]>`
+                select run_image_id, run_gate_config from job where org_id = ${orgId} and id = ${id}
+            `;
+            return { imageId: rows[0]?.run_image_id ?? null, gateConfig: rows[0]?.run_gate_config ?? null };
         },
 
         async listReplays({ source, limit }) {

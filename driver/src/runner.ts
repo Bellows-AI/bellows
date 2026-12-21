@@ -348,6 +348,12 @@ export interface Runner {
      */
     agentStarted(job: BoardJob): Promise<boolean>;
     /**
+     * The image the AGENT container actually runs, as the platform names it (docker: the container's image id;
+     * kubernetes: the agent container status's `imageID`). Null for anything unread, empty or absent; never
+     * throws. Read after `agentStarted` proves the container ran: it is run environment evidence, not a proof.
+     */
+    agentImage(job: BoardJob): Promise<string | null>;
+    /**
      * The attempt's declared services that are no longer running — exited, whatever the code —
      * each with its exit, the platform's reason and its last log lines. The loop asks right
      * before the declared gates: a gate against a dead service fails on an environment the
@@ -581,6 +587,7 @@ const ADDRESSING: Record<keyof Runner, 'group' | 'attempt'> = {
     run: 'group',
     sampleRuntime: 'group',
     agentStarted: 'group',
+    agentImage: 'group',
     deadServices: 'group',
     startServices: 'group',
     restartServices: 'group',

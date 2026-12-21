@@ -19,6 +19,7 @@ const JSON_OPTION = { json: { type: 'boolean', default: false } } as const;
 const DASH = '-';
 const COLUMN = 16;
 const LABEL = 12;
+const HASH_SHORT = 12;
 const MS_PER_SECOND = 1000;
 const NOT_FOUND_STATUS = 404;
 const LIST_LIMIT_MIN = 1;
@@ -83,6 +84,10 @@ function overridesText(row: ReplayRow): string {
     return parts.length === 0 ? 'none' : parts.join(' ');
 }
 
+function hashText(side: ReplaySide | null): string {
+    return side?.environment.gateConfig?.sha256.slice(0, HASH_SHORT) ?? DASH;
+}
+
 const verdictLines = (verdicts: ReplayVerdict[]): string[] =>
     verdicts.length === 0
         ? [`${'verdicts'.padEnd(LABEL)}${DASH}`]
@@ -109,6 +114,10 @@ export function renderReplayView(view: ReplayView): string {
         `${'tokens'.padEnd(LABEL)}source  ${tokensText(source?.tokens ?? null)} (${source?.tokenState ?? DASH})`,
         `${''.padEnd(LABEL)}replay  ${tokensText(comparison.replay.tokens)} (${comparison.replay.tokenState})`,
         line('gates', gatesText(source), gatesText(comparison.replay)),
+        `${'image'.padEnd(LABEL)}source  ${source?.environment.imageId ?? DASH}`,
+        `${''.padEnd(LABEL)}replay  ${comparison.replay.environment.imageId ?? DASH}`,
+        `${'gate config'.padEnd(LABEL)}source  ${hashText(source)}`,
+        `${''.padEnd(LABEL)}replay  ${hashText(comparison.replay)}`,
         line('result', resultText(source?.resultBundle ?? null), resultText(comparison.replay.resultBundle)),
         `${'diff'.padEnd(LABEL)}${
             comparison.diff === null

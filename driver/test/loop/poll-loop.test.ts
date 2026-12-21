@@ -1142,8 +1142,12 @@ describe('the poll loop', () => {
 
         await drive({ ...board, runner });
 
-        expect(board.board.sessions).toEqual([{ id: job(1).id, sessionId: 'ses_stoppedrun00000000001' }]);
-        expect(events).toEqual(['parked with 1 session(s) reported']);
+        // The launch-observed report (no upfront session) comes first, then the scraped one.
+        expect(board.board.sessions).toEqual([
+            { id: job(1).id, sessionId: null },
+            { id: job(1).id, sessionId: 'ses_stoppedrun00000000001' },
+        ]);
+        expect(events).toEqual(['parked with 2 session(s) reported']);
         expect(board.board.suspended).toEqual([job(1).id]);
         expect(board.board.completed).toEqual([]);
     });
@@ -1156,7 +1160,7 @@ describe('the poll loop', () => {
             label: 'says so when a stopped opencode run has no session to report',
             claimed: { ...job(1), executorType: 'opencode' as const },
             outcome: ok({ readoutError: 'the readout container failed: boom' }),
-            sessions: 0,
+            sessions: 1,
             complains: true,
         },
         // A stopped claude-code run has no scrape and no empty-scrape notice: the session was minted
@@ -3025,7 +3029,8 @@ describe('an opencode runner', () => {
         await drive({ ...board, runner });
 
         expect(given).toBeNull();
-        expect(board.board.sessions).toEqual([]);
+        // Only the launch-observed environment report, which names no session.
+        expect(board.board.sessions).toEqual([{ id: job(1).id, sessionId: null }]);
         expect(board.board.completed).toEqual([
             {
                 id: job(1).id,
@@ -3047,7 +3052,10 @@ describe('an opencode runner', () => {
 
         await drive({ ...board, runner });
 
-        expect(board.board.sessions).toEqual([{ id: job(1).id, sessionId: 'ses_f86188c3dffeZGYO4yZq4atba9' }]);
+        expect(board.board.sessions).toEqual([
+            { id: job(1).id, sessionId: null },
+            { id: job(1).id, sessionId: 'ses_f86188c3dffeZGYO4yZq4atba9' },
+        ]);
         expect(board.board.completed).toHaveLength(1);
     });
 });

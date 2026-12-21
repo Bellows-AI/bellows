@@ -647,6 +647,17 @@ describe('the session report', () => {
             { leaseToken: 'token-1', sessionId: null, agent: null, observed: false },
         ]);
     });
+
+    it('sends the run environment with a launch report only when given', async () => {
+        const { calls, fetch } = recorder(() => new Response('{}', { status: 200 }));
+        const board = boardOn(fetch);
+
+        await board.session(boardJob(), 'ses-1', true, { imageId: 'sha256:img1', gateConfig: 'g' });
+        await board.session(boardJob(), 'ses-2');
+
+        expect(calls[0]?.body).toMatchObject({ environment: { imageId: 'sha256:img1', gateConfig: 'g' } });
+        expect(calls[1]?.body).not.toHaveProperty('environment');
+    });
 });
 
 describe('the heartbeat verdict', () => {

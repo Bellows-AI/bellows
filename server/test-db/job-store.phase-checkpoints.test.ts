@@ -36,6 +36,7 @@ import { createWorld } from './usage-world.js';
 import { type CreateJobStoreDeps, createJobStoreContext } from '../src/db/jobs/job-store-context.js';
 import { claimMethods } from '../src/db/jobs/job-store-claim.js';
 import { replayMethods } from '../src/db/jobs/job-store-replays.js';
+import { replayReadMethods } from '../src/db/jobs/job-store-replay-reads.js';
 import { phaseCheckpointMethods } from '../src/db/jobs/job-store-phase-checkpoints.js';
 import { startRevisionMethods } from '../src/db/jobs/job-store-start-revision.js';
 import { threadActionMethods } from '../src/db/jobs/job-store-thread-actions.js';
@@ -48,6 +49,7 @@ const jobStoreOf = (deps: CreateJobStoreDeps) =>
         claimMethods,
         phaseCheckpointMethods,
         replayMethods,
+        replayReadMethods,
         startRevisionMethods,
         threadActionMethods,
         titleMethods,
@@ -320,6 +322,55 @@ describe.skipIf(!enabled)('the start commit on the root row', () => {
         expect(await store.recordStartRevision(randomUUID(), randomUUID(), { head: HEAD, base: BASE })).toEqual({
             result: 'missing',
         });
+    });
+});
+
+describe.skipIf(!enabled)('the run environment on the root row', () => {
+    const IMAGE = 'sha256:img1';
+    const CONFIG = '{"gates":null,"services":[]}';
+
+    it('records the image id and gate configuration on the root under its lease', async () => {
+        const root = await running();
+        expect(
+            await store.session(root.id, root.leaseToken, null, {
+                environment: { imageId: IMAGE, gateConfig: CONFIG },
+            })
+        ).toBe('ok');
+        expect(await store.getRunEnvironment(root.id)).toEqual({ imageId: IMAGE, gateConfig: CONFIG });
+    });
+
+    it('keeps a recorded image id when a later report has none', async () => {
+        const root = await running();
+        await store.session(root.id, root.leaseToken, null, { environment: { imageId: IMAGE, gateConfig: null } });
+        await store.session(root.id, root.leaseToken, null, { environment: { imageId: null, gateConfig: 'g2' } });
+        expect(await store.getRunEnvironment(root.id)).toEqual({ imageId: IMAGE, gateConfig: 'g2' });
+    });
+
+    it('records nothing for a follow-up, a stale lease or an unknown job', async () => {
+        const { id: rootId } = await running();
+        const followUp = await running(rootId);
+        const environment = { imageId: IMAGE, gateConfig: CONFIG };
+        await store.session(followUp.id, followUp.leaseToken, null, { environment });
+        expect(await store.getRunEnvironment(followUp.id)).toEqual({ imageId: null, gateConfig: null });
+
+        const root = await running();
+        expect(await store.session(root.id, randomUUID(), null, { environment })).toBe('lost');
+        expect(await store.getRunEnvironment(root.id)).toEqual({ imageId: null, gateConfig: null });
+        expect(await store.session(randomUUID(), randomUUID(), null, { environment })).toBe('missing');
+    });
+
+    it('an environment report with no session keeps the session pointer', async () => {
+        const root = await running();
+        await sql`update job set session_id = 'ses-1' where id = ${root.id}`;
+        const environment = { imageId: IMAGE, gateConfig: null };
+        await store.session(root.id, root.leaseToken, null, { environment });
+        const sessionOf = async () =>
+            (await sql<{ session_id: string | null }[]>`select session_id from job where id = ${root.id}`)[0]
+                ?.session_id;
+        expect(await sessionOf()).toBe('ses-1');
+        expect((await store.getRunEnvironment(root.id)).imageId).toBe(IMAGE);
+        await store.session(root.id, root.leaseToken, null);
+        expect(await sessionOf()).toBeNull();
     });
 });
 

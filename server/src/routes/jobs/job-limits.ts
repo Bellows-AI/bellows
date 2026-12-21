@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@factory-ai/core/contract';
+import { ERROR_CODES, EXECUTOR_TYPES } from '@factory-ai/core/contract';
 import type { FastifyReply } from 'fastify';
 import type {
     JobStatus,
@@ -6,6 +6,7 @@ import type {
     ServiceStatus,
     TranscriptExportVitals,
 } from '../../db/jobs/job-store-job-types.js';
+import type { SessionEvidence } from '../../db/jobs/job-store-provenance.js';
 import { bad } from '../helpers.js';
 import { badSegment } from '../../repo-label.js';
 
@@ -364,4 +365,34 @@ export function conclusionConflict(reply: FastifyReply) {
     return reply
         .code(HTTP_CONFLICT)
         .send({ error: 'The attempt staged a different conclusion', code: ERROR_CODES.CONCLUSION_CONFLICT });
+}
+
+const RUN_IMAGE_ID = /^[\x21-\x7e]{1,512}$/;
+const RUN_GATE_CONFIG_MAX = 262144;
+const RUN_ENVIRONMENT_MESSAGE =
+    'environment must be { imageId, gateConfig }: a short printable image id and a gate configuration text, each or null';
+
+/** The run environment of a session report: undefined when absent, the BAD_BODY message when malformed; a missing key reads as null. */
+function runEnvironmentOf(value: unknown): { imageId: string | null; gateConfig: string | null } | string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return RUN_ENVIRONMENT_MESSAGE;
+    const { imageId = null, gateConfig = null } = value as Record<string, unknown>;
+    if (imageId !== null && (typeof imageId !== 'string' || !RUN_IMAGE_ID.test(imageId))) {
+        return RUN_ENVIRONMENT_MESSAGE;
+    }
+    if (gateConfig !== null && (typeof gateConfig !== 'string' || gateConfig.length > RUN_GATE_CONFIG_MAX)) {
+        return RUN_ENVIRONMENT_MESSAGE;
+    }
+    return { imageId, gateConfig };
+}
+
+/** The evidence a session report carries: the reported agent, the launch flag and a valid run environment; a BAD_BODY message when the environment is malformed. */
+export function sessionEvidenceOf(agent: unknown, observed: unknown, reported: unknown): SessionEvidence | string {
+    const environment = runEnvironmentOf(reported);
+    if (typeof environment === 'string') return environment;
+    return {
+        agent: typeof agent === 'string' && (EXECUTOR_TYPES as readonly string[]).includes(agent) ? agent : null,
+        observed: observed === true,
+        ...(environment ? { environment } : {}),
+    };
 }

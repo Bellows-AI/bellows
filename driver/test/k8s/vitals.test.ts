@@ -69,6 +69,23 @@ describe('the agent container start proof (issue #845)', () => {
         const broken = runner(() => Promise.reject(new Error('apiserver down')));
         expect(await broken.agentStarted(job)).toBe(false);
     });
+
+    it('reads the agent container imageID, null when absent or unreadable', async () => {
+        const sidecar = { name: 'svc-db', imageID: 'docker-pullable://reg/db@sha256:other' };
+        const agent = (imageID?: string) => ({ name: AGENT_CONTAINER, ...(imageID === undefined ? {} : { imageID }) });
+        expect(await withStatuses([sidecar, agent('docker-pullable://reg/runner@sha256:abc')]).agentImage(job)).toBe(
+            'docker-pullable://reg/runner@sha256:abc'
+        );
+        expect(await withStatuses([sidecar, agent()]).agentImage(job)).toBeNull();
+        expect(await withStatuses([agent('')]).agentImage(job)).toBeNull();
+        const unreadablePod = runner((method, path, body) =>
+            method === 'GET' && /\/pods\?/.test(path)
+                ? Promise.resolve({ status: 200, body: 'not json' })
+                : base.request(method, path, body)
+        );
+        expect(await unreadablePod.agentImage(job)).toBeNull();
+        expect(await runner(() => Promise.reject(new Error('apiserver down'))).agentImage(job)).toBeNull();
+    });
 });
 
 describe('the runner vitals', () => {

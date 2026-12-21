@@ -4,8 +4,10 @@
  * fault, and what each way a run can end leaves on the board. The claim loop's behavior end to end
  * is `loop/`; the phase-boundary faults are `loop-phase-faults.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BoardJob } from '../src/board/board.js';
+import { newJobState } from '../src/loop/loop-attempt.js';
+import { confirmOnProof, confirmOnProofAtTail, launchConfirmer } from '../src/loop/loop-launch.js';
 import { runJob } from '../src/loop/loop-run.js';
 import { PUBLISH_BACKOFF_MS } from '../src/loop/loop-publish-retry.js';
 import { publishFailed, STALE_REVISION_REASON, type PublishResult, type SyncResult } from '../src/publish/publish.js';
@@ -285,6 +287,37 @@ describe('the session an attempt runs under, reported to the board (issue #845)'
 
         // Once before the spawn, once as the launch evidence of the run that followed.
         expect(r.board.sessions).toEqual(new Array(2).fill({ id: resumed.id, sessionId: 'sess-prev' }));
+    });
+
+    it('reports the image and the claimed gate configuration with the launch evidence', async () => {
+        const gates = { image: 'img', gates: [] };
+        const claimed = { ...job(1), gates, services: [] } as BoardJob;
+        const r = await attempt(claimed, { agentImage: 'sha256:img1' });
+
+        // The pre-launch report carries no environment; the launch-observed one carries both values.
+        expect(r.board.environments).toEqual([
+            undefined,
+            { imageId: 'sha256:img1', gateConfig: JSON.stringify({ gates, services: [] }) },
+        ]);
+
+        const unreadable = await attempt(claimed, { agentImage: new Error('inspect failed') });
+        expect(unreadable.board.environments.at(-1)).toMatchObject({ imageId: null });
+        expect(unreadable.board.completed).toHaveLength(1);
+    });
+
+    it('reports the environment of a fresh opencode run with no upfront session, scrape failed or not', async () => {
+        const claimed = { ...job(1), executorType: 'opencode' } as BoardJob;
+        for (const outcome of [ok(), ok({ sessionId: 'ses_ran' })]) {
+            const r = await attempt(claimed, { agentImage: 'sha256:img1' }, async () => outcome);
+
+            const reported = r.board.environments.filter((e) => e !== undefined);
+            expect(reported).toHaveLength(1);
+            expect(reported[0]?.imageId).toBe('sha256:img1');
+            // The environment report names no session: it never clears one.
+            const at = r.board.environments.findIndex((e) => e !== undefined);
+            expect(r.board.sessions[at]?.sessionId).toBeNull();
+            expect(r.board.completed).toHaveLength(1);
+        }
     });
 
     // The report precedes the spawn: a start the platform then refuses must stay "requested".
@@ -605,5 +638,74 @@ describe('the end-of-run publish retries a rejected or missing token', () => {
         expect(r.verdict).toMatchObject({ status: 'failed', failureKind: 'publish' });
         expect(r.verdict?.output).toContain('HTTP 500');
         expect(r.verdict?.output).not.toContain('returned error: 502');
+    });
+});
+
+describe('the launch report and the end of the run', () => {
+    function pending(agentImage: () => Promise<string | null>) {
+        const board = stubBoard([]).board;
+        const runner = Object.assign(
+            stubRunner(async () => ok()),
+            { agentImage }
+        );
+        const rt = stubRuntime(board, runner);
+        const claimed = job(1);
+        const state = newJobState();
+        state.confirmLaunch = launchConfirmer(rt, claimed, null);
+        return { board, rt, claimed, state };
+    }
+
+    it('lets the tail wait for a sample probe still in flight, reporting the launch once with the image', async () => {
+        const noop = () => {};
+        let release: (image: string) => void = noop;
+        const { board, rt, claimed, state } = pending(() => new Promise((resolve) => (release = resolve)));
+
+        void confirmOnProof(rt, claimed, state);
+        expect(state.launchProbe).not.toBeNull();
+        const tail = confirmOnProofAtTail(rt, claimed, state);
+        await vi.waitFor(() => expect(release).not.toBe(noop));
+        expect(board.environments).toEqual([]);
+        release('sha256:img1');
+        await tail;
+
+        expect(board.environments).toHaveLength(1);
+        expect(board.environments[0]?.imageId).toBe('sha256:img1');
+        expect(state.confirmLaunch).toBeNull();
+    });
+
+    it('does not hold the tail on a launch-proof read that never answers', async () => {
+        vi.useFakeTimers();
+        try {
+            const { board, rt, claimed, state } = pending(async () => 'sha256:img1');
+            rt.runner.agentStarted = () => new Promise(() => {});
+            void confirmOnProof(rt, claimed, state);
+            let done = false;
+            const tail = confirmOnProofAtTail(rt, claimed, state).then(() => {
+                done = true;
+            });
+            await vi.advanceTimersByTimeAsync(4999);
+            expect(done).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await tail;
+            expect(done).toBe(true);
+            expect(board.environments).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('reports the launch with a null image when the image read never answers', async () => {
+        vi.useFakeTimers();
+        try {
+            const { board, rt, claimed, state } = pending(() => new Promise(() => {}));
+            const tail = confirmOnProofAtTail(rt, claimed, state);
+            await vi.advanceTimersByTimeAsync(5000);
+            await tail;
+
+            expect(board.environments).toHaveLength(1);
+            expect(board.environments[0]?.imageId).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
