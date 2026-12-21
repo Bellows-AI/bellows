@@ -7,6 +7,8 @@ description: "Create, steer and finish tasks in the web app."
 
 Click **New task**. Describe the change, then pick the repository and [executor](/guides/executors). The repository picker searches every repository the GitHub App can see and loads more as you scroll. Choose **No repository** for a task that works on no codebase, such as one that starts and follows other tasks; it has no branch, no reusable workflow and no pull request. You can also [attach files](/guides/attachments) (images, PDF, docx, txt, md, csv; up to 20 MiB each) and add [connections](/guides/connections). Pick a model for just this task with the **Model** chip (see [Choosing the model for one task](/guides/executors#choosing-the-model-for-one-task)). A task that names no executor runs on your default executor (the one **Connect a provider** created, or the one you chose with **Make my default**); an executor you pick yourself always wins, and changing the default later does not change a task already queued. Press `Enter` to start the task (`Shift + Enter` adds a new line; `⌘/Ctrl + Enter` also works). On a phone or a narrow window, tap the round arrow, **Start task**. A task that another task started says **Started by task** in its header, linking to that task.
 
+A task started by another task shows **Started by task** with a link to it in its header.
+
 Everything here also works from the [CLI](/cli/commands) and the [MCP server](/mcp/tools).
 
 ## The inbox
