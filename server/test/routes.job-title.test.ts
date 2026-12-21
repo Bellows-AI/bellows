@@ -9,7 +9,7 @@ import { jobStoreSlice, staticRegistry } from './helpers-registry.js';
 import { stubTelemetryClient } from './helpers-telemetry.js';
 import { randomUUID } from 'node:crypto';
 import type { Job } from '../src/db/jobs/job-store-job-types.js';
-import type { ReplayMeta } from '../src/db/jobs/job-store-replay-reads.js';
+import type { ReplayMeta, ReplayVerdict, ReplayVerdictInput } from '../src/db/jobs/job-store-replay-reads.js';
 import type { ArtifactStore, StreamSummary } from '../src/db/artifact-store.js';
 import { ReplayReadError } from '../src/routes/jobs/replay-start-readers.js';
 import { diffStatOf } from '../src/routes/jobs/replays.js';
@@ -128,7 +128,12 @@ describe('replay routes', () => {
         const config = testConfig({ auth: githubAuth() });
         const instance = await buildJobsApp({
             config,
-            orgs: staticRegistry({ config, jobs: jobStoreSlice<JobStore>(slice), telemetry, artifacts }),
+            orgs: staticRegistry({
+                config,
+                jobs: jobStoreSlice<JobStore>({ listReplayVerdicts: async () => [], ...slice }),
+                telemetry,
+                artifacts,
+            }),
             auth,
         });
         track(instance);
@@ -493,6 +498,142 @@ describe('replay routes', () => {
             expect(response.headers['content-type']).toMatch(/^application\/json/);
             expect(response.json()).toHaveProperty('code');
         }
+    });
+
+    const verdictOf = (input: ReplayVerdictInput): ReplayVerdict => ({
+        verifier: input.verifier,
+        status: input.status,
+        summary: input.summary,
+        detailsUrl: input.detailsUrl,
+        reportedBy: input.reportedBy,
+        createdAt: '2026-01-02T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+
+    const postVerdict = (b: { instance: FastifyInstance; cookie: string }, url: string, payload: unknown) =>
+        b.instance.inject({
+            method: 'POST',
+            url,
+            payload: payload as object,
+            ...(b.cookie === '' ? {} : { headers: { cookie: b.cookie } }),
+        });
+
+    it('stores a verdict under the signed-in member', async () => {
+        const received: ReplayVerdictInput[] = [];
+        const b = await bootSigned({
+            putReplayVerdict: async (input: ReplayVerdictInput) => {
+                received.push(input);
+                return verdictOf(input);
+            },
+        });
+        const replayId = randomUUID();
+        const response = await postVerdict(b, `/api/replays/${replayId}/verdicts`, {
+            verifier: 'tests',
+            status: 'diverged',
+            summary: '  3 failed  ',
+            detailsUrl: 'https://ci.example.test/run/1',
+        });
+        const expected = {
+            replayId,
+            verifier: 'tests',
+            status: 'diverged',
+            summary: '3 failed',
+            detailsUrl: 'https://ci.example.test/run/1',
+            reportedBy: b.member.user.id,
+        };
+        expect(response.statusCode).toBe(200);
+        expect(received).toEqual([expected]);
+        expect(response.json()).toEqual({ verdict: verdictOf(expected as ReplayVerdictInput) });
+    });
+
+    it('refuses an invalid verdict body field by field', async () => {
+        const received: ReplayVerdictInput[] = [];
+        const b = await bootSigned({
+            putReplayVerdict: async (input: ReplayVerdictInput) => {
+                received.push(input);
+                return verdictOf(input);
+            },
+        });
+        const verifier =
+            "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit";
+        const status = 'status must be one of pending, equivalent, diverged, inconclusive';
+        const summary = 'summary must be one line of 1 to 500 characters';
+        const url = 'detailsUrl must be an http or https URL of at most 2048 characters';
+        const valid = { verifier: 'tests', status: 'pending', summary: 'running' };
+        const rows: [string, Record<string, unknown>, string][] = [
+            ['missing verifier', { ...valid, verifier: undefined }, verifier],
+            ['verifier with a space', { ...valid, verifier: 'bad name' }, verifier],
+            ['65-character verifier', { ...valid, verifier: 'v'.repeat(65) }, verifier],
+            ['unknown status', { ...valid, status: 'done' }, status],
+            ['missing summary', { ...valid, summary: undefined }, summary],
+            ['501-character summary', { ...valid, summary: 's'.repeat(501) }, summary],
+            ['inner newline', { ...valid, summary: 'run\nning' }, summary],
+            ['leading newline', { ...valid, summary: '\nrunning' }, summary],
+            ['trailing newline', { ...valid, summary: 'running\n' }, summary],
+            ['blank summary', { ...valid, summary: '   ' }, summary],
+            ['ftp URL', { ...valid, detailsUrl: 'ftp://x.example.test/a' }, url],
+            ['2049-character URL', { ...valid, detailsUrl: `https://x.example.test/${'a'.repeat(2026)}` }, url],
+            ['not a URL', { ...valid, detailsUrl: 'not a url' }, url],
+        ];
+        for (const [label, payload, message] of rows) {
+            const response = await postVerdict(b, `/api/replays/${randomUUID()}/verdicts`, payload);
+            expect(response.statusCode, label).toBe(400);
+            expect(response.json(), label).toMatchObject({ code: 'BAD_BODY', error: message });
+        }
+        expect(received).toEqual([]);
+    });
+
+    it('refuses a verdict for a bad id, an unknown replay and no caller', async () => {
+        const b = await bootSigned({ putReplayVerdict: async () => null });
+        const valid = { verifier: 'tests', status: 'pending', summary: 'running' };
+        const badId = await postVerdict(b, '/api/replays/not-a-uuid/verdicts', valid);
+        expect(badId.statusCode).toBe(400);
+        expect(badId.json()).toMatchObject({ code: 'BAD_ID' });
+        const url = `/api/replays/${randomUUID()}/verdicts`;
+        const missing = await postVerdict(b, url, valid);
+        expect(missing.statusCode).toBe(404);
+        expect(missing.json()).toMatchObject({ code: 'NOT_FOUND' });
+        const anonymous = await postVerdict({ instance: b.instance, cookie: '' }, url, valid);
+        expect(anonymous.statusCode).toBe(401);
+    });
+
+    it('answers the verdicts beside the comparison', async () => {
+        const replayId = randomUUID();
+        const verdicts = ['lint', 'tests'].map((verifier) =>
+            verdictOf({
+                replayId,
+                verifier,
+                status: 'equivalent',
+                summary: 'clean',
+                detailsUrl: null,
+                reportedBy: randomUUID(),
+            })
+        );
+        const b = await bootSigned({
+            getReplayMeta: async () => metaOf(replayId, null),
+            get: async (id: string) => jobOf(id, {}),
+            listReplayVerdicts: async () => verdicts,
+        });
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ replay: { id: replayId }, comparison: {}, verdicts });
+    });
+
+    it('answers an error when the verdict read fails', async () => {
+        const replayId = randomUUID();
+        const calls: string[] = [];
+        const b = await bootSigned({
+            getReplayMeta: async () => metaOf(replayId, null),
+            get: async (id: string) => jobOf(id, {}),
+            listReplayVerdicts: async (id: string) => {
+                calls.push(id);
+                throw new Error('read failed');
+            },
+        });
+        const response = await get(b, `/api/replays/${replayId}`);
+        expect(response.statusCode).toBe(500);
+        expect(response.json()).not.toHaveProperty('verdicts');
+        expect(calls).toEqual([replayId]);
     });
 
     it('reads the diff stat from the first summary line', () => {

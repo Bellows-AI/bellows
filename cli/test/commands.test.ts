@@ -922,6 +922,7 @@ const VIEW = {
         },
         diff: { files: 3, insertions: 10, deletions: 2 },
     },
+    verdicts: [],
 };
 const CREATED = { id: 'rep-1', status: 'queued', approximate: true };
 const WAIT = {
@@ -1113,6 +1114,40 @@ describe('bellows replay', () => {
         const result = await runCli(['replay', 'show', 'rep-1'], () => json(view));
         expect(result.code).toBe(0);
         expect(result.out).toContain('result      none            complete, 2048 bytes');
+    });
+
+    it('prints the verdicts', async () => {
+        const stamp = '2026-01-02T00:00:00.000Z';
+        const withVerdicts = {
+            ...VIEW,
+            verdicts: [
+                {
+                    verifier: 'lint',
+                    status: 'equivalent',
+                    summary: 'clean',
+                    detailsUrl: 'https://ci.example.test/lint/1',
+                    reportedBy: 'u1',
+                    createdAt: stamp,
+                    updatedAt: stamp,
+                },
+                {
+                    verifier: 'tests',
+                    status: 'diverged',
+                    summary: '3 failed',
+                    detailsUrl: null,
+                    reportedBy: null,
+                    createdAt: stamp,
+                    updatedAt: stamp,
+                },
+            ],
+        };
+        const text = await runCli(['replay', 'show', 'rep-1'], () => json(withVerdicts));
+        expect(text.out).toContain('verdicts    lint  equivalent  clean  https://ci.example.test/lint/1');
+        expect(text.out).toContain('            tests  diverged  3 failed');
+        const enveloped = await runCli(['replay', 'show', 'rep-1', '--json'], () => json(withVerdicts));
+        expect(JSON.parse(enveloped.out).data.verdicts).toEqual(withVerdicts.verdicts);
+        const empty = await runCli(['replay', 'show', 'rep-1'], () => json(VIEW));
+        expect(empty.out).toContain('verdicts    -');
     });
 
     it('prints the replay-diff stream and refuses when there is none', async () => {

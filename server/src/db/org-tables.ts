@@ -73,6 +73,7 @@ export const ORG_TABLES = [
     'pr_merge',
     'provider_connection',
     'provider_setup_operation',
+    'replay_verdict',
     'session',
     'session_branch',
     'skill',

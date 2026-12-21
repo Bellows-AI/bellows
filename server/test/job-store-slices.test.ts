@@ -12,7 +12,7 @@ import type { StartRevisionStore } from '../src/db/jobs/job-store-start-revision
 import type { JobQuestionStore } from '../src/db/jobs/job-store-questions.js';
 import type { JobReadStore } from '../src/db/jobs/job-store-reads.js';
 import type { JobReclaimStore } from '../src/db/jobs/job-store-reclaims.js';
-import type { JobReplayReadStore } from '../src/db/jobs/job-store-replay-reads.js';
+import type { JobReplayReadStore, JobReplayVerdictStore } from '../src/db/jobs/job-store-replay-reads.js';
 import type { JobReplayStore } from '../src/db/jobs/job-store-replays.js';
 import type { JobReviewStore } from '../src/db/jobs/job-store-reviews.js';
 import type { AgentInvokeStore } from '../src/db/agents/agent-invoke.js';
@@ -38,6 +38,7 @@ type Slices =
     | JobReclaimStore
     | JobReplayStore
     | JobReplayReadStore
+    | JobReplayVerdictStore
     | JobReviewStore
     | JobTitleStore
     | AgentInvokeStore
@@ -72,6 +73,7 @@ type Disjoint = [
     Expect<Alone<JobReclaimStore>>,
     Expect<Alone<JobReplayStore>>,
     Expect<Alone<JobReplayReadStore>>,
+    Expect<Alone<JobReplayVerdictStore>>,
     Expect<Alone<JobReviewStore>>,
     Expect<Alone<JobTitleStore>>,
     Expect<Alone<JobWorkerStore>>,

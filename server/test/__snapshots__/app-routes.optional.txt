@@ -40,6 +40,9 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │       • (onSend) ["anonymous()","fastifyCookieOnSendHandler()","headRouteOnSendHandler()"]
+│       ├── /verdicts (POST)
+│       │   • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
+│       │   • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]
 │       └── /bundle (GET)
 │           • (onRequest) ["anonymous()","fastifyCookieHandler()","anonymous()","anonymous()"]
 │           • (onSend) ["anonymous()","fastifyCookieOnSendHandler()"]

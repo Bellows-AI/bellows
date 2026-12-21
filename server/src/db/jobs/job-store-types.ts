@@ -11,7 +11,7 @@ import type { JobMergeStore } from './job-store-merge.js';
 import type { JobQuestionStore } from './job-store-questions.js';
 import type { JobReadStore } from './job-store-reads.js';
 import type { JobReclaimStore } from './job-store-reclaims.js';
-import type { JobReplayReadStore } from './job-store-replay-reads.js';
+import type { JobReplayReadStore, JobReplayVerdictStore } from './job-store-replay-reads.js';
 import type { JobReplayStore } from './job-store-replays.js';
 import type { JobReviewStore } from './job-store-reviews.js';
 import type { AgentInvokeStore } from './job-store-agent-invoke.js';
@@ -36,6 +36,7 @@ export type JobStore = AgentInvokeStore &
     JobReadStore &
     JobReclaimStore &
     JobReplayReadStore &
+    JobReplayVerdictStore &
     JobReplayStore &
     JobReviewStore &
     JobTitleStore &

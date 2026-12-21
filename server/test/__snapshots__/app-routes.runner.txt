@@ -40,6 +40,9 @@
 │       /:id (HEAD)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│       ├── /verdicts (POST)
+│       │   • (onRequest) ["anonymous()"]
+│       │   • (onSend) ["anonymous()"]
 │       └── /bundle (GET)
 │           • (onRequest) ["anonymous()"]
 │           • (onSend) ["anonymous()"]
