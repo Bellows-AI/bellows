@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import type { ArtifactFilters, BoardClient } from './board.js';
 import { type InputIo, parseOrUsage, parseWaitTimeout, resolveCommandInput, UsageError } from './input.js';
@@ -24,7 +25,7 @@ const LIST_LIMIT_MIN = 1;
 const LIST_LIMIT_MAX = 100;
 
 type Values = Record<string, string | string[] | boolean | undefined>;
-type Options = Record<string, { type: 'string' | 'boolean'; multiple?: boolean; default?: boolean }>;
+type Options = Record<string, { type: 'string' | 'boolean'; multiple?: boolean; default?: boolean; short?: string }>;
 type Wait<Io> = (args: readonly string[], io: Io) => Promise<CommandResult>;
 type BoardFor<Io> = (io: Io, deadlineAt?: number) => BoardClient;
 
@@ -46,6 +47,12 @@ const count = (value: number | null): string => (value === null ? DASH : String(
 function tokensText(tokens: ReplayTokens | null): string {
     if (tokens === null) return DASH;
     return `in ${count(tokens.input)} out ${count(tokens.output)} cacheRead ${count(tokens.cacheRead)} cacheCreation ${count(tokens.cacheCreation)}`;
+}
+
+function resultText(bundle: ReplaySide['resultBundle']): string {
+    if (bundle === null) return 'none';
+    if (bundle.state === 'complete') return `complete, ${bundle.bytes} bytes`;
+    return bundle.cause === null ? bundle.state : `${bundle.state} (${bundle.cause})`;
 }
 
 const gatesText = (side: ReplaySide | null): string =>
@@ -94,6 +101,7 @@ export function renderReplayView(view: ReplayView): string {
         `${'tokens'.padEnd(LABEL)}source  ${tokensText(source?.tokens ?? null)} (${source?.tokenState ?? DASH})`,
         `${''.padEnd(LABEL)}replay  ${tokensText(comparison.replay.tokens)} (${comparison.replay.tokenState})`,
         line('gates', gatesText(source), gatesText(comparison.replay)),
+        line('result', resultText(source?.resultBundle ?? null), resultText(comparison.replay.resultBundle)),
         `${'diff'.padEnd(LABEL)}${
             comparison.diff === null
                 ? DASH
@@ -238,7 +246,27 @@ async function diff<Io extends InputIo>(
     };
 }
 
-/** The four commands keyed by their two-word name; `wait` is the job wait `replay create --wait` hands the new id to. */
+async function bundle<Io extends InputIo>(
+    args: readonly string[],
+    io: Io,
+    boardFor: BoardFor<Io>
+): Promise<CommandResult> {
+    const { positionals, values } = parsed(args, 'bundle', '<id>', {
+        source: { type: 'boolean' },
+        output: { type: 'string', short: 'o' },
+    });
+    const output = values.output as string | undefined;
+    if (output === undefined) throw new UsageError(`replay bundle needs -o FILE\n\n${USAGE}`);
+    const bytes = await boardFor(io).downloadBundle(
+        positionals[0] as string,
+        values.source === true ? 'source' : 'replay'
+    );
+    // The file is written only once the whole body arrived: a refusal or a cut transfer leaves none.
+    await writeFile(output, bytes);
+    return { outcome: OUTCOME.ok, data: { file: output, bytes: bytes.length }, stdout: `${output}\n`, stderr: '' };
+}
+
+/** The five commands keyed by their two-word name; `wait` is the job wait `replay create --wait` hands the new id to. */
 export function replayCommands<Io extends InputIo & { signal?: AbortSignal | undefined }>(
     boardFor: BoardFor<Io>,
     wait: Wait<Io>
@@ -248,5 +276,6 @@ export function replayCommands<Io extends InputIo & { signal?: AbortSignal | und
         'replay list': (args: readonly string[], io: Io) => list(args, io, boardFor),
         'replay show': (args: readonly string[], io: Io) => show(args, io, boardFor),
         'replay diff': (args: readonly string[], io: Io) => diff(args, io, boardFor),
+        'replay bundle': (args: readonly string[], io: Io) => bundle(args, io, boardFor),
     };
 }

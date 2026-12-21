@@ -565,7 +565,11 @@ export function createBoardClient({
         deadlineAt,
         clock,
     });
-    const at = (path: string) => () => ({ path, holdMs: 0 });
+    const at = (path: string, transferMs?: number) => () => ({
+        path,
+        holdMs: 0,
+        ...(transferMs === undefined ? {} : { transferMs }),
+    });
 
     /** The headers of a write that may carry a key: the key, when one was named. */
     const keyHeader = (key: string | undefined): Record<string, string> =>
@@ -647,7 +651,7 @@ export function createBoardClient({
         ...batchRoutes((path, init, onResponse) => request(at(path), init, onResponse), authHeaders),
         ...operatorRoutes((path, init) => request(at(path), init), authHeaders),
         ...agentRoutes((path, init) => request(at(path), init), authHeaders),
-        ...replayRoutes((path, init) => request(at(path), init), authHeaders),
+        ...replayRoutes((path, init, transferMs) => request(at(path, transferMs), init), authHeaders),
 
         ...attachRoutes(request, authHeaders),
 
