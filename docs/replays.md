@@ -10,6 +10,7 @@ A replay is a root job row that re-runs a source task's root turn from the same 
 | The insert point (`replayInsert` argument of `insertJobInTx`) | `server/src/db/jobs/job-store-thread-actions.ts` | `server/test-db/job-store.phase-checkpoints.test.ts` |
 | The source's files in a replay claim | `server/src/db/jobs/job-store-attachments.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
 | Reviewers spawned by a replay | `server/src/db/jobs/job-store-reviews.ts` | `server/test-db/job-store.attachment-manifest.test.ts` |
+| Result bundle at finalize: every attempt with a start commit (replay start, else the thread root's `start_revision`, else its first sync's head) uploads the `result-bundle` stream, the checkpoint's tree bundled against the start commit alone; above 256 MiB nothing is uploaded (`result_bundle_cap`) | `driver/src/scripts/checkpoint.cjs`, `driver/src/scripts/supervisor.cjs` (`uploadResultBundle`), `driver/src/supervisor/supervisor-plan.ts` | `driver/test/scripts-checkpoint.test.ts`, `driver/test/supervisor-checkpoint.test.ts` |
 | `ReplayOverrides` and the refusal codes | `core/src/replay.ts`, `core/src/error-codes/replays.ts` | `core/test/error-codes.test.ts` |
 | Replay diff at finalize: a claim with `replayStartRevision` uploads the `replay-diff` stream (header, `--stat`, patch of the tree against its start commit; above 512 KiB the patch is dropped, `truncated` `replay_diff_cap`) | `driver/src/scripts/replay-diff.cjs`, `driver/src/scripts/supervisor.cjs` (`replayDiffStage`), `driver/src/supervisor/supervisor-plan.ts` | `driver/test/scripts-replay-diff.test.ts`, `driver/test/supervisor-replay-diff.test.ts`, `driver/test/supervisor-plan-replay-diff.test.ts` |
 
@@ -18,5 +19,6 @@ A replay is a root job row that re-runs a source task's root turn from the same 
 - `is_replay` survives the source's deletion (`server/test-db/job-store.phase-checkpoints.test.ts`).
 - Every thread row of a replay carries `is_replay`, set by the insert trigger (`server/migrations/191_job_replay.sql`).
 - A store method, function or column never says bare `replay` or `replayed`: that word is idempotent request replay (`server/src/db/jobs/job-store-idempotency.ts`).
+- A result bundle is complete or absent with a recorded cause, never partial (`driver/test/scripts-checkpoint.test.ts`).
 - A reader that rejects or answers a malformed revision makes `createReplay` throw, never refuse (`server/test-db/job-store.phase-checkpoints.test.ts`).
 - A replay binds no connection, and `createReplay` passes no queued cap or token allowance (`server/test-db/job-store.phase-checkpoints.test.ts`).
