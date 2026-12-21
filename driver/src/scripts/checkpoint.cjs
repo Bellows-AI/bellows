@@ -24,7 +24,9 @@
 //   BASE        — optional: the branch the task bases on (the claim's base; recorded in the header);
 //   OUT_DIR     — where the parts are written; emptied first;
 //   OPENCODE_DB — optional: the OpenCode session database to snapshot (absent file: no snapshot);
-//   CAP_BYTES   — optional: the bytes above which nothing is uploaded (default 256 MiB).
+//   CAP_BYTES   — optional: the bytes above which nothing is uploaded (default 256 MiB);
+//   START       — optional: the 40-hex start commit; when set, result.bundle is written against it alone;
+//   RESULT_CAP_BYTES — optional: the bytes above which no result bundle is kept (default 256 MiB).
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -53,6 +55,8 @@ const base = process.env.BASE || null;
 const outDir = /** @type {string} */ (process.env.OUT_DIR);
 const opencodeDb = process.env.OPENCODE_DB || '';
 const cap = Number(process.env.CAP_BYTES || DEFAULT_CAP_BYTES);
+let start = process.env.START || '';
+const resultCap = Number(process.env.RESULT_CAP_BYTES || DEFAULT_CAP_BYTES);
 
 /**
  * @param {string[]} args
@@ -183,6 +187,43 @@ const bundle = (tip, prerequisites, file) => {
     }
 };
 
+const RESULT_REF = 'refs/factory/result';
+/** The run's result against its start commit alone, or why there is none. @param {string} tip */
+const resultBundle = (tip) => {
+    if (!start) return null;
+    const file = path.join(outDir, 'result.bundle');
+    const none = (/** @type {string} */ state, /** @type {string} */ cause) => ({ state, cause, path: null, bytes: 0 });
+    if (!/^[0-9a-f]{40}$/.test(start) || optional(['rev-parse', '--verify', '--quiet', `${start}^{commit}`]) === null) {
+        return none('none', 'start_missing');
+    }
+    git(['update-ref', RESULT_REF, tip]);
+    try {
+        git(
+            ['bundle', 'create', file, '--stdin'],
+            {},
+            { input: `${RESULT_REF}\n^${start}\n`, stdio: ['pipe', 'pipe', 'pipe'] }
+        );
+    } finally {
+        git(['update-ref', '-d', RESULT_REF]);
+    }
+    const bytes = /** @type {number} */ (size(file));
+    if (bytes > resultCap) {
+        fs.rmSync(file, { force: true });
+        return none('truncated', 'result_bundle_cap');
+    }
+    return { state: 'complete', cause: null, path: file, bytes };
+};
+
+/** @param {string} tip */
+const safeResult = (tip) => {
+    try {
+        return resultBundle(tip);
+    } catch {
+        fs.rmSync(path.join(outDir, 'result.bundle'), { recursive: true, force: true });
+        return { state: 'none', cause: 'result_bundle_failed', path: null, bytes: 0 };
+    }
+};
+
 /** The OpenCode database, copied through sqlite's own backup so a write-ahead log is folded in. */
 /** @param {string} file */
 const snapshot = async (file) => {
@@ -255,18 +296,19 @@ const main = async () => {
     const sqliteFile = path.join(outDir, 'opencode.db');
     bundle(tip, Object.values(prerequisites).filter(Boolean), bundleFile);
     header.bundleBytes = /** @type {number} */ (size(bundleFile));
+    const result = safeResult(tip);
     header.sqliteBytes = await snapshot(sqliteFile);
     fs.rmSync(path.join(outDir, 'index'), { force: true });
     if (header.bundleBytes + header.sqliteBytes > cap) {
-        fs.rmSync(outDir, { recursive: true, force: true });
-        fs.mkdirSync(outDir, { recursive: true });
+        fs.rmSync(bundleFile, { force: true });
+        fs.rmSync(sqliteFile, { force: true });
         fs.writeFileSync(headerFile, JSON.stringify({ ...header, bundleBytes: 0, sqliteBytes: 0, truncated: true }));
-        return { ok: true, state: 'truncated', cause: 'checkpoint_cap', headerFile, parts: [] };
+        return { ok: true, state: 'truncated', cause: 'checkpoint_cap', headerFile, parts: [], ...(result ? { result } : {}) };
     }
     fs.writeFileSync(headerFile, JSON.stringify(header));
     const parts = [{ path: bundleFile, bytes: header.bundleBytes }];
     if (header.sqliteBytes > 0) parts.push({ path: sqliteFile, bytes: header.sqliteBytes });
-    return { ok: true, state: 'complete', cause: null, headerFile, parts };
+    return { ok: true, state: 'complete', cause: null, headerFile, parts, ...(result ? { result } : {}) };
 };
 
 /** @param {unknown} verdict */
