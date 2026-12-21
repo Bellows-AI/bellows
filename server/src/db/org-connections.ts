@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import { jiraSiteHost } from '../integrations/providers/jira.js';
 import type { JiraServiceAccountProbe } from '../integrations/jira-service-account.js';
 import type {
     SecretDiagnostic,
@@ -83,6 +82,8 @@ interface Deps {
     secrets: SecretStore;
     secretLog: (diagnostic: SecretDiagnostic) => void;
     probe: JiraServiceAccountProbe;
+    /** The site host a raw site names, or null; injected so the db layer never imports the integrations layer. */
+    siteHostOf: (raw: unknown) => string | null;
 }
 
 interface StoredSlot {
@@ -133,7 +134,7 @@ export function createOrgConnectionStore(deps: Deps): OrgConnectionStore {
     return {
         async create({ site: rawSite, email, token, actorUserId }) {
             await deps.ready;
-            const site = jiraSiteHost(rawSite);
+            const site = deps.siteHostOf(rawSite);
             if (site === null) return { ok: false, reason: 'bad-site' };
             const cloud = await probe.cloudIdOf(site);
             if (!cloud.ok) return { ok: false, reason: cloud.reason };
@@ -188,7 +189,7 @@ export function createOrgConnectionStore(deps: Deps): OrgConnectionStore {
                           and status = 'active'
                         for update
                     `;
-                    if (!locked) return undefined;
+                    if (!locked) return;
                     await tx`
                         update connector_connection
                         set email = ${email}, external_account_id = ${account.accountId},
@@ -232,7 +233,7 @@ export function createOrgConnectionStore(deps: Deps): OrgConnectionStore {
                     where c.org_id = ${orgId} and c.id = prior.id
                     returning c.site, c.cloud_id, prior.secret_ref, prior.secret_version
                 `;
-                if (!row) return undefined;
+                if (!row) return;
                 await recordAudit(tx, {
                     orgId,
                     actor: userActor(actorUserId),

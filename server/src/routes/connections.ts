@@ -1,5 +1,5 @@
 import { ADMIN_ROLE, ERROR_CODES } from '@factory-ai/core/contract';
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import { UUID } from '../identifiers.js';
 import type { OrgConnectionFailure } from '../db/org-connections.js';
@@ -76,6 +76,102 @@ export interface ConnectionRoutesDeps {
     destroyRevokedSecret?: DestroyRevokedSecret | undefined;
 }
 
+/**
+ * A delete that matched no personal connection may still name the organization's: only an admin removes it. True when
+ * the id is an organization connection and the reply is sent.
+ */
+async function removeOrgConnection(
+    orgs: OrgRegistry,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    caller: NonNullable<ReturnType<typeof callerOf>>
+): Promise<boolean> {
+    const id = (request.params as { id: string }).id;
+    const orgStore = (await orgs.for(orgOf(request)))?.orgConnections;
+    if (!orgStore || !(await orgStore.isOrgConnection(id))) return false;
+    if (caller.role !== ADMIN_ROLE) {
+        bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin removes an organization connection', HTTP_FORBIDDEN);
+        return true;
+    }
+    const ended = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'organization connection delete failed'),
+        () => orgStore.remove(id, { actorUserId: caller.user.id })
+    );
+    if (!ended.ok) return true;
+    if (!ended.value) return false;
+    reply.code(HTTP_NO_CONTENT).send();
+    return true;
+}
+
+/** An admin's write on the organization's connection: the caller, the store and the parsed body, or the refusal sent. */
+async function orgWrite(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply, create: boolean) {
+    const caller = callerOf(request);
+    if (!caller) {
+        await signInRequired(reply);
+        return null;
+    }
+    if (caller.role !== ADMIN_ROLE) {
+        bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
+        return null;
+    }
+    const parsed = orgBody(request.body, create);
+    if (!parsed) {
+        bad(
+            reply,
+            ERROR_CODES.BAD_BODY,
+            create ? 'Body must be { provider: "jira", site, email, token }' : 'Body must be { email, token }'
+        );
+        return null;
+    }
+    const store = (await orgs.for(orgOf(request)))?.orgConnections;
+    if (!store) {
+        bad(reply, ERROR_CODES.CONNECTIONS_UNAVAILABLE, 'No connection store for this organization', HTTP_UNAVAILABLE);
+        return null;
+    }
+    return { caller, store, parsed };
+}
+
+function registerOrgRoutes(app: FastifyInstance, orgs: OrgRegistry): void {
+    app.post('/api/connections/organization', async (request, reply) => {
+        const ctx = await orgWrite(orgs, request, reply, true);
+        if (!ctx) return reply;
+        const answer = await guard(
+            reply,
+            (e) => request.log.error({ err: e }, 'organization connection create failed'),
+            () => ctx.store.create({ ...ctx.parsed, actorUserId: ctx.caller.user.id })
+        );
+        if (!answer.ok) return reply;
+        if (!answer.value.ok) {
+            const refusal = ORG_REFUSALS[answer.value.reason];
+            return bad(reply, refusal.code, refusal.error, refusal.status);
+        }
+        return reply.code(HTTP_CREATED).send({ connection: answer.value.view });
+    });
+    app.put('/api/connections/organization/:id', async (request, reply) => {
+        const ctx = await orgWrite(orgs, request, reply, false);
+        if (!ctx) return reply;
+        const id = (request.params as { id: string }).id;
+        if (!UUID.test(id)) return bad(reply, ERROR_CODES.BAD_ID, 'connection id must be a uuid');
+        const answer = await guard(
+            reply,
+            (e) => request.log.error({ err: e }, 'organization connection rotate failed'),
+            () =>
+                ctx.store.rotate(id, {
+                    email: ctx.parsed.email,
+                    token: ctx.parsed.token,
+                    actorUserId: ctx.caller.user.id,
+                })
+        );
+        if (!answer.ok) return reply;
+        if (!answer.value.ok) {
+            const refusal = ORG_REFUSALS[answer.value.reason];
+            return bad(reply, refusal.code, refusal.error, refusal.status);
+        }
+        return reply.code(HTTP_OK).send({ connection: answer.value.view });
+    });
+}
+
 export function connectionRoutes({ orgs, destroyRevokedSecret }: ConnectionRoutesDeps): FastifyPluginAsync {
     /** The caller and their org's store, or the refusal already sent. */
     const resolve = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -109,24 +205,7 @@ export function connectionRoutes({ orgs, destroyRevokedSecret }: ConnectionRoute
         );
         if (!removed.ok) return reply;
         if (!removed.value.disconnected) {
-            const orgStore = (await orgs.for(orgOf(request)))?.orgConnections;
-            if (orgStore && (await orgStore.isOrgConnection(id))) {
-                if (ctx.caller.role !== ADMIN_ROLE) {
-                    return bad(
-                        reply,
-                        ERROR_CODES.FORBIDDEN,
-                        'Only an admin removes an organization connection',
-                        HTTP_FORBIDDEN
-                    );
-                }
-                const ended = await guard(
-                    reply,
-                    (e) => request.log.error({ err: e }, 'organization connection delete failed'),
-                    () => orgStore.remove(id, { actorUserId: ctx.caller.user.id })
-                );
-                if (!ended.ok) return reply;
-                if (ended.value) return reply.code(HTTP_NO_CONTENT).send();
-            }
+            if (await removeOrgConnection(orgs, request, reply, ctx.caller)) return reply;
             return reply
                 .code(HTTP_NOT_FOUND)
                 .send({ error: 'No such connection you may delete', code: ERROR_CODES.NOT_FOUND });
@@ -150,77 +229,8 @@ export function connectionRoutes({ orgs, destroyRevokedSecret }: ConnectionRoute
         }
     };
 
-    /** An admin's write on the organization's connection: the caller, the store and the parsed body, or the refusal sent. */
-    const orgWrite = async (request: FastifyRequest, reply: FastifyReply, create: boolean) => {
-        const caller = callerOf(request);
-        if (!caller) {
-            await signInRequired(reply);
-            return null;
-        }
-        if (caller.role !== ADMIN_ROLE) {
-            bad(reply, ERROR_CODES.FORBIDDEN, 'Only an admin configures an organization connection', HTTP_FORBIDDEN);
-            return null;
-        }
-        const parsed = orgBody(request.body, create);
-        if (!parsed) {
-            bad(
-                reply,
-                ERROR_CODES.BAD_BODY,
-                create ? 'Body must be { provider: "jira", site, email, token }' : 'Body must be { email, token }'
-            );
-            return null;
-        }
-        const store = (await orgs.for(orgOf(request)))?.orgConnections;
-        if (!store) {
-            bad(
-                reply,
-                ERROR_CODES.CONNECTIONS_UNAVAILABLE,
-                'No connection store for this organization',
-                HTTP_UNAVAILABLE
-            );
-            return null;
-        }
-        return { caller, store, parsed };
-    };
-
     return async (app) => {
-        app.post('/api/connections/organization', async (request, reply) => {
-            const ctx = await orgWrite(request, reply, true);
-            if (!ctx) return reply;
-            const answer = await guard(
-                reply,
-                (e) => request.log.error({ err: e }, 'organization connection create failed'),
-                () => ctx.store.create({ ...ctx.parsed, actorUserId: ctx.caller.user.id })
-            );
-            if (!answer.ok) return reply;
-            if (!answer.value.ok) {
-                const refusal = ORG_REFUSALS[answer.value.reason];
-                return bad(reply, refusal.code, refusal.error, refusal.status);
-            }
-            return reply.code(HTTP_CREATED).send({ connection: answer.value.view });
-        });
-        app.put('/api/connections/organization/:id', async (request, reply) => {
-            const ctx = await orgWrite(request, reply, false);
-            if (!ctx) return reply;
-            const id = (request.params as { id: string }).id;
-            if (!UUID.test(id)) return bad(reply, ERROR_CODES.BAD_ID, 'connection id must be a uuid');
-            const answer = await guard(
-                reply,
-                (e) => request.log.error({ err: e }, 'organization connection rotate failed'),
-                () =>
-                    ctx.store.rotate(id, {
-                        email: ctx.parsed.email,
-                        token: ctx.parsed.token,
-                        actorUserId: ctx.caller.user.id,
-                    })
-            );
-            if (!answer.ok) return reply;
-            if (!answer.value.ok) {
-                const refusal = ORG_REFUSALS[answer.value.reason];
-                return bad(reply, refusal.code, refusal.error, refusal.status);
-            }
-            return reply.code(HTTP_OK).send({ connection: answer.value.view });
-        });
+        registerOrgRoutes(app, orgs);
         app.get('/api/connections', async (request, reply) => {
             const ctx = await resolve(request, reply);
             if (!ctx) return reply;

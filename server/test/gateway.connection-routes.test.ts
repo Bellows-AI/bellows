@@ -329,7 +329,7 @@ describe('the organization Jira connection', () => {
             fetch(harness.url + path, {
                 headers: { 'x-factory-gateway-token': GATEWAY_TEST_TOKEN, 'x-factory-operation': 'getIssue' },
             });
-        const responses = [];
+        const responses: Response[] = [];
         for (let index = 0; index < 3; index += 1) responses.push(await call(`${JIRA_ISSUE}?fields=summary`));
         expect(upstream.requests.map((r) => r.headers.authorization)).toEqual([
             `Basic ${TOKEN}`,

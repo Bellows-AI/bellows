@@ -328,7 +328,7 @@ describe('the Jira service-account probe', () => {
             tenantInfoUrl: () => `${origin}/_edge/tenant_info`,
         });
         expect(await probe.cloudIdOf('x.atlassian.net')).toEqual({ ok: true, cloudId: 'c1' });
-        const answers = [];
+        const answers: unknown[] = [];
         for (const status of [200, 401, 403, 500]) {
             myself = status;
             answers.push(await probe.accountOf('c1', 'robot@example.com', 'tok'));

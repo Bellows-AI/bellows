@@ -2,7 +2,13 @@ import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { IntegrationOutcome } from '@factory-ai/core/integrations';
 import type { GatewayAttempt } from '../../db/attempt-of-gateway-token.js';
 import { contextOfExecution } from '../../integrations/trusted-context.js';
-import type { GatewayRefusal, GatewayRequest, GatewayRoute, GatewayRouteId } from '../gateway-route.js';
+import type {
+    GatewayRefusal,
+    GatewayRequest,
+    GatewayRoute,
+    GatewayRouteId,
+    GatewayUpstream,
+} from '../gateway-route.js';
 import { OPERATION_HEADER } from '../forward-rules.js';
 
 /** The request names the operation it performs; the route checks the grant's scopes for it (docs/gateway-connections.md). */
@@ -15,6 +21,7 @@ export const CONNECTION_ERROR = {
 export const RESOLVE_DEADLINE_MS = 20_000;
 
 const HTTP_BAD_REQUEST = 400;
+const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
 const CONNECTION_PATH = /^\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/.*)$/i;
@@ -93,6 +100,16 @@ function scopeRefusal(required: readonly string[], held: readonly string[]): Gat
     );
 }
 
+/** Only a received 401 or 403 is the provider refusing the token; the relay never calls this on a timeout or a 5xx. */
+function rejectionHook(markRejected: (() => Promise<void>) | undefined): Pick<GatewayUpstream, 'onStatus'> {
+    if (!markRejected) return {};
+    return {
+        onStatus: async (status) => {
+            if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) await markRejected();
+        },
+    };
+}
+
 /**
  * `/<id>/<connectionId><path>`: the attempt's thread root must be bound to the connection (the broker's resolver), the
  * token is refreshed when near expiry and goes only into the upstream request's authorization header.
@@ -134,17 +151,10 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
                 query: request.query,
             });
             if (url === null) return refusal(HTTP_BAD_REQUEST, CONNECTION_ERROR.badPath, PATH_REFUSED);
-            const markRejected = resolved.markRejected;
             return {
                 url,
                 headers: { authorization: `${resolved.scheme ?? 'Bearer'} ${credential.accessToken}` },
-                // Only a received 401 or 403 is Jira refusing the token; the relay never calls this on a timeout or a 5xx.
-                ...(markRejected
-                    ? {
-                          onStatus: async (status: number) =>
-                              status === 401 || status === 403 ? markRejected() : undefined,
-                      }
-                    : {}),
+                ...rejectionHook(resolved.markRejected),
             };
         },
     };

@@ -15,6 +15,7 @@ import { createCredentialResolver } from '../src/integrations/credential-resolve
 import { contextOfExecution } from '../src/integrations/trusted-context.js';
 import { jiraScopesFor } from '@factory-ai/core/integrations';
 import { createOrgConnectionStore, type OrgConnectionStore } from '../src/db/org-connections.js';
+import { jiraSiteHost } from '../src/integrations/providers/jira.js';
 import { createJiraServiceAccountProbe } from '../src/integrations/jira-service-account.js';
 import { testSecretStore } from './env-secrets-harness.js';
 import { testOrg, testUser } from './fixtures-accounts.js';
@@ -69,6 +70,7 @@ const newStore = (): OrgConnectionStore =>
         ready: Promise.resolve(),
         secrets: testSecretStore(sql),
         secretLog: () => {},
+        siteHostOf: jiraSiteHost,
         probe: createJiraServiceAccountProbe({ apiOrigin: origin, tenantInfoUrl: () => `${origin}/_edge/tenant_info` }),
     });
 

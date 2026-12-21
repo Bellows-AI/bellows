@@ -4,6 +4,7 @@ import { createConnectionStore } from '../../db/connection-store.js';
 import { createOrgConnectionStore } from '../../db/org-connections.js';
 import { createProviderConnectionStore } from '../../db/provider-connection-store.js';
 import { createJiraServiceAccountProbe } from '../../integrations/jira-service-account.js';
+import { jiraSiteHost } from '../../integrations/providers/jira.js';
 import type { OrgStoreContext } from './context.js';
 
 /** The managed connector connections, their grant lineage and the provider connections. */
@@ -11,6 +12,7 @@ export const connectionStores = ({ sql, orgId, ready, secrets, secretLog, config
     connections: createConnectionStore({ sql, orgId, ready }),
     orgConnections: createOrgConnectionStore({
         ...{ sql, orgId, ready, secrets, secretLog },
+        siteHostOf: jiraSiteHost,
         probe: createJiraServiceAccountProbe({ apiOrigin: config.integrations.jira?.apiOrigin ?? JIRA_API_ORIGIN }),
     }),
     connectionGrants: createConnectionGrants({ sql, orgId, ready }),
