@@ -5,7 +5,12 @@ import { callerOf, orgOf } from '../../auth/plugin.js';
 import { MAX_PAGE_BYTES, readPage } from '../../db/artifact-read.js';
 import type { ArtifactStore } from '../../db/artifact-store.js';
 import type { Job } from '../../db/jobs/job-store-job-types.js';
-import type { ReplayMeta } from '../../db/jobs/job-store-replay-reads.js';
+import {
+    REPLAY_VERDICT_STATUSES,
+    type ReplayMeta,
+    type ReplayVerdictInput,
+    type ReplayVerdictStatus,
+} from '../../db/jobs/job-store-replay-reads.js';
 import { TelemetryError } from '../../db/telemetry-errors.js';
 import { guard } from '../../error-handler.js';
 import { UUID } from '../../identifiers.js';
@@ -35,7 +40,7 @@ import {
 import { resolveJobRoute } from '../route-guards.js';
 
 /**
- * `GET /api/replays`, `GET /api/replays/:id` and `POST /api/replays` (docs/api.md). A replay is a root job row of the
+ * `GET /api/replays`, `GET /api/replays/:id`, `POST /api/replays` and `POST /api/replays/:id/verdicts` (docs/api.md). A replay is a root job row of the
  * caller's org, so the org boundary is `storeFor`'s and every `/api/jobs/:id` read and action already serves it.
  */
 const DEFAULT_LIMIT = 20;
@@ -185,6 +190,69 @@ async function attempt(run: () => Promise<CreateAnswer>): Promise<Attempt> {
     }
 }
 
+const VERDICT_VERIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const VERDICT_SUMMARY_MAX = 500;
+const VERDICT_URL_MAX = 2048;
+const VERDICT_MESSAGE = {
+    verifier: "verifier must be 1 to 64 characters of letters, digits, '.', '_' or '-', starting with a letter or digit",
+    status: `status must be one of ${REPLAY_VERDICT_STATUSES.join(', ')}`,
+    summary: `summary must be one line of 1 to ${VERDICT_SUMMARY_MAX} characters`,
+    detailsUrl: `detailsUrl must be an http or https URL of at most ${VERDICT_URL_MAX} characters`,
+} as const;
+
+type VerdictFields = Omit<ReplayVerdictInput, 'replayId' | 'reportedBy'>;
+
+function isHttpUrl(raw: string): boolean {
+    if (raw.length > VERDICT_URL_MAX || /\s/u.test(raw)) return false;
+    try {
+        const { protocol } = new URL(raw);
+        return protocol === 'http:' || protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
+/** The verdict body's fields, or the message of the first invalid one (verifier, status, summary, detailsUrl). */
+function verdictFieldsOf(
+    fields: Record<string, unknown>
+): { ok: true; value: VerdictFields } | { ok: false; message: string } {
+    const { verifier, status, summary, detailsUrl } = fields;
+    if (typeof verifier !== 'string' || !VERDICT_VERIFIER.test(verifier)) {
+        return { ok: false, message: VERDICT_MESSAGE.verifier };
+    }
+    if (typeof status !== 'string' || !(REPLAY_VERDICT_STATUSES as readonly string[]).includes(status)) {
+        return { ok: false, message: VERDICT_MESSAGE.status };
+    }
+    const text = typeof summary === 'string' ? summary.trim() : '';
+    if (typeof summary !== 'string' || /\p{Cc}/u.test(summary) || text.length < 1 || text.length > VERDICT_SUMMARY_MAX) {
+        return { ok: false, message: VERDICT_MESSAGE.summary };
+    }
+    if (detailsUrl !== undefined && detailsUrl !== null && (typeof detailsUrl !== 'string' || !isHttpUrl(detailsUrl))) {
+        return { ok: false, message: VERDICT_MESSAGE.detailsUrl };
+    }
+    return {
+        ok: true,
+        value: { verifier, status: status as ReplayVerdictStatus, summary: text, detailsUrl: detailsUrl ?? null },
+    };
+}
+
+async function handlePutVerdict(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
+    const route = await resolveJobRoute<'putReplayVerdict'>(orgs, request, reply);
+    if (!route) return reply;
+    const caller = callerOf(request);
+    if (!caller) return bad(reply, ERROR_CODES.UNAUTHENTICATED, 'Sign in required', HTTP_UNAUTHORIZED);
+    const parsed = verdictFieldsOf(body(request.body));
+    if (!parsed.ok) return bad(reply, ERROR_CODES.BAD_BODY, parsed.message);
+    const written = await guard(
+        reply,
+        (e) => request.log.error({ err: e }, 'replay verdict write failed'),
+        () => route.store.putReplayVerdict({ ...parsed.value, replayId: route.id, reportedBy: caller.user.id })
+    );
+    if (!written.ok) return reply;
+    if (written.value === null) return notFoundJob(reply);
+    return reply.code(HTTP_OK).send({ verdict: written.value });
+}
+
 async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
     const store = await storeFor<'createReplay'>(orgs, request);
     if (!store) return noBoard(reply);
@@ -239,7 +307,7 @@ async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, re
 }
 
 async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<'getReplayMeta' | 'get'>(orgs, request, reply);
+    const route = await resolveJobRoute<'getReplayMeta' | 'get' | 'listReplayVerdicts'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
     const telemetry = await telemetryFor(orgs, request);
@@ -260,7 +328,8 @@ async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, repl
                 sourceJob === null ? null : sideOf(sourceJob, telemetry),
                 diffOf(artifacts, id),
             ]);
-            return { replay: replayMeta, comparison: { replay: replaySide, source: sourceSide, diff } };
+            const verdicts = await store.listReplayVerdicts(id);
+            return { replay: replayMeta, comparison: { replay: replaySide, source: sourceSide, diff }, verdicts };
         }
     );
     if (!read.ok) return reply;
@@ -292,6 +361,9 @@ export function replayRoutes(orgs: OrgRegistry): FastifyPluginAsync {
     return async (app: FastifyInstance) => {
         app.post('/api/replays', { bodyLimit: BODY_LIMIT }, (request, reply) =>
             handleCreateReplay(orgs, request, reply)
+        );
+        app.post('/api/replays/:id/verdicts', { bodyLimit: BODY_LIMIT }, (request, reply) =>
+            handlePutVerdict(orgs, request, reply)
         );
         app.get('/api/replays', (request, reply) => handleListReplays(orgs, request, reply));
         app.get('/api/replays/:id', (request, reply) => handleShowReplay(orgs, request, reply));
