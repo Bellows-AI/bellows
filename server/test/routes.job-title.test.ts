@@ -376,6 +376,7 @@ describe('replay routes', () => {
             getReplayMeta: async () => metaOf(replayId, sourceId),
             get: async (id: string) => jobOf(id, {}),
             thread: async (id: string) => [jobOf(id, {})],
+            getRunEnvironment: async () => ({ imageId: null, gateConfig: null }),
         };
         return { replayId, sourceId, slice };
     };
