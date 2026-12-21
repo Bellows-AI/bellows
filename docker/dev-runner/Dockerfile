@@ -6,7 +6,7 @@
 # suites reap their own children.
 #
 # The executors' base, by the same digest (scripts/pin-digests.sh re-pins both).
-FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # git for the checkout, make for `make runners`, curl and the CA bundle for the downloads below.
 RUN apt-get update \

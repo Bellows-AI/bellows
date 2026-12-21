@@ -13,7 +13,7 @@
 # -slim rather than the full image, for the reason docker/claude-executor/Dockerfile spells out:
 # the full tag's unused toolchain and media stack carried ~497 unfixed `linux-libc-dev` findings,
 # and the release scan gates on CRITICAL+HIGH.
-FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
+FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # What -slim drops and the rest of this file needs: git (the agent shells out to it), curl (the
 # two downloads below) and the CA bundle both verify against. Deliberately NO compiler: a
