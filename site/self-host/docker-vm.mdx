@@ -1,0 +1,39 @@
+---
+title: "Docker on a dedicated VM"
+description: "Run the driver with the Docker executor on its own Linux VM, against a remote board and gateway."
+---
+
+Where the cluster that hosts the board cannot run runner pods, run the driver on a dedicated Linux VM with the Docker executor (`EXECUTOR=docker`). The driver talks to the board and the gateway over HTTPS and runs each task as containers on the VM's own Docker daemon. [Kubernetes](/self-host/kubernetes) stays the primary executor.
+
+<Warning>
+  The driver mounts `/var/run/docker.sock`, which is root on the VM. Give each deployment its own VM and run nothing else on it. Read [Security](/self-host/security) first.
+</Warning>
+
+## Run the driver
+
+Put a `drv_` driver credential in `/etc/bellows/driver-credential`, then start the driver on its own Docker network:
+
+```bash
+docker network create bellows-runners
+docker run -d --name bellows-driver --restart unless-stopped --stop-timeout 15 --user root \
+  --network bellows-runners -v /var/run/docker.sock:/var/run/docker.sock \
+  -v /etc/bellows/driver-credential:/run/secrets/driver-credential:ro \
+  -e EXECUTOR=docker -e JOB_BOARD_URL=https://board.example.com -e GATEWAY_URL=https://gateway.example.com \
+  -e DRIVER_CREDENTIAL_FILE=/run/secrets/driver-credential -e RUNNER_NETWORK=bellows-runners \
+  -e GATE_LISTEN_HOST=0.0.0.0 -e GATE_ADVERTISE_URL=http://bellows-driver \
+  -e CLAUDE_EXECUTOR_IMAGE=ghcr.io/bellows-ai/claude-executor:VERSION \
+  -e OPENCODE_EXECUTOR_IMAGE=ghcr.io/bellows-ai/opencode-executor:VERSION \
+  ghcr.io/bellows-ai/factory-driver:VERSION
+```
+
+Replace every `VERSION` with your release: the driver and both executor images come from the same release. Task containers join `bellows-runners` and reach the driver by its container name. Do not publish a port for the driver: its gate server runs commands, and the network is its only access control.
+
+## Harden the VM
+
+- Require IMDSv2 with a hop limit of 1, so task containers cannot reach the instance role.
+- Allow egress only to the board, the gateway, your git host and your image registry. Model calls go through the gateway.
+- Allow no inbound traffic beyond your operator access.
+
+## Limits
+
+If the VM is lost mid-task, the task loses that attempt's unpushed work: the checkpoint is uploaded only when an attempt finalizes. Run these VMs on on-demand capacity rather than spot.

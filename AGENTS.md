@@ -8,11 +8,12 @@ Under initial construction: **no backward compatibility.** No deprecation shims,
 aliases, no preserved payload or config shapes. Update the callers and delete the old path in the
 same change.
 
-**Kubernetes is the primary executor; docker is development only.** Anything built for the docker
-executor — runner behavior, gates, services, publish/sync, env forwarding, any `RUNNER_*` feature —
-lands its kubernetes counterpart in the same change. A capability that genuinely cannot be ported
-is stated as a limit in `docs/kubernetes-limits.md` and pinned by `driver/test/k8s-docs.test.ts`, never
-left as a refusal message. Touching `driver/`? Ask what it does to `EXECUTOR=kubernetes`.
+**Kubernetes is the primary executor; docker is for development and a dedicated single-tenant VM
+([docs/docker-vm-runbook.md](docs/docker-vm-runbook.md)).** Anything built for the docker executor — runner
+behavior, gates, services, publish/sync, env forwarding, any `RUNNER_*` feature — lands its kubernetes
+counterpart in the same change. A capability that genuinely cannot be ported is stated as a limit in
+`docs/kubernetes-limits.md` and pinned by `driver/test/k8s-docs.test.ts`, never left as a refusal message.
+Touching `driver/`? Ask what it does to `EXECUTOR=kubernetes`.
 
 **Infrastructure loss interrupts a task; it never loses one.** Nodes are reclaimed (spot
 interruptions, drains, consolidation, rebalancing), and the driver, a runner or a service pod can
@@ -68,6 +69,7 @@ commit message needs a force-push to fix.
 | `server/src/workspace/*`, `server/src/routes/workspace.ts`, executor profiles, task volumes | [docs/workspace.md](docs/workspace.md) |
 | `driver/src/k8s/`, `EXECUTOR`, `charts/`, `scripts/test-k8s.sh` | [docs/kubernetes.md](docs/kubernetes.md), [docs/kubernetes-limits.md](docs/kubernetes-limits.md) |
 | EKS installs, the EFS storage class, the pre-release cloud walk | [docs/eks-runbook.md](docs/eks-runbook.md) |
+| The docker executor on a dedicated VM, `GATE_LISTEN_HOST`/`GATE_ADVERTISE_URL`, `RUNNER_NETWORK` | [docs/docker-vm-runbook.md](docs/docker-vm-runbook.md) |
 | Executor/runner tests, coverage gates, `scripts/test-jobs.sh` | [docs/executor-testing.md](docs/executor-testing.md) |
 | `server/src/telemetry/*`, OTLP routes, SQL views, collector config | [docs/telemetry.md](docs/telemetry.md) |
 | `server/src/log.ts`, `server/src/otel*.ts`, `server/src/pg-trace.ts`, `driver/src/otel*.ts`, `driver/src/log.ts` | [docs/observability.md](docs/observability.md) |
