@@ -38,6 +38,7 @@ export function memberSession(
         batches: false,
         deploymentMode: 'self-hosted',
         subscriptionToken: true,
+        githubCredential: 'app',
         ...rest,
     };
 }
