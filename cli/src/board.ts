@@ -565,11 +565,7 @@ export function createBoardClient({
         deadlineAt,
         clock,
     });
-    const at = (path: string, transferMs?: number) => () => ({
-        path,
-        holdMs: 0,
-        ...(transferMs === undefined ? {} : { transferMs }),
-    });
+    const at = (path: string, transferMs?: number) => () => ({ path, holdMs: 0, transferMs });
 
     /** The headers of a write that may carry a key: the key, when one was named. */
     const keyHeader = (key: string | undefined): Record<string, string> =>
