@@ -141,7 +141,12 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         const verdict = checkpoint({ START: start });
 
         const file = join(outDir(), 'result.bundle');
-        expect(verdict.result).toEqual({ state: 'complete', cause: null, path: file, bytes: readFileSync(file).length });
+        expect(verdict.result).toEqual({
+            state: 'complete',
+            cause: null,
+            path: file,
+            bytes: readFileSync(file).length,
+        });
         expect(git(fx.checkout(), 'bundle', 'list-heads', file)).toContain('refs/factory/result');
         const clone = onlyStart(start);
         git(clone, 'bundle', 'verify', file);

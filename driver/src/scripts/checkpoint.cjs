@@ -316,7 +316,14 @@ const main = async () => {
         fs.rmSync(bundleFile, { force: true });
         fs.rmSync(sqliteFile, { force: true });
         fs.writeFileSync(headerFile, JSON.stringify({ ...header, bundleBytes: 0, sqliteBytes: 0, truncated: true }));
-        return { ok: true, state: 'truncated', cause: 'checkpoint_cap', headerFile, parts: [], ...(result ? { result } : {}) };
+        return {
+            ok: true,
+            state: 'truncated',
+            cause: 'checkpoint_cap',
+            headerFile,
+            parts: [],
+            ...(result ? { result } : {}),
+        };
     }
     fs.writeFileSync(headerFile, JSON.stringify(header));
     const parts = [{ path: bundleFile, bytes: header.bundleBytes }];

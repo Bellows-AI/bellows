@@ -67,6 +67,12 @@ const replayDiffRef = (job: BoardJob): ArtifactStreamRef => ({
     stream: ARTIFACT_STREAM.replayDiff,
 });
 
+const resultBundleRef = (job: BoardJob): ArtifactStreamRef => ({
+    executor: job.executorType ?? NO_EXECUTOR,
+    session: NO_SESSION,
+    stream: ARTIFACT_STREAM.resultBundle,
+});
+
 /**
  * The relay behind the control token's checkpoint routes: the supervisor's finalize
  * stage puts the checkpoint's bytes and its closing record here and they go on to the board's
@@ -85,6 +91,13 @@ export function createCheckpointRelay(rt: LoopRuntime, job: BoardJob): Checkpoin
         putReplayDiffChunk: (offset, bytes) => rt.board.putArtifactChunk(job, replayDiffRef(job), offset, bytes),
         finalizeReplayDiff: (manifest) =>
             rt.board.finalizeArtifact(job, replayDiffRef(job), {
+                producer: CHECKPOINT_PRODUCER,
+                schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+                ...manifest,
+            }),
+        putResultBundleChunk: (offset, bytes) => rt.board.putArtifactChunk(job, resultBundleRef(job), offset, bytes),
+        finalizeResultBundle: (manifest) =>
+            rt.board.finalizeArtifact(job, resultBundleRef(job), {
                 producer: CHECKPOINT_PRODUCER,
                 schemaVersion: CHECKPOINT_SCHEMA_VERSION,
                 ...manifest,

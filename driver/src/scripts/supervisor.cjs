@@ -101,7 +101,7 @@ const { randomUUID } = require('node:crypto');
 const { pipeline, Transform } = require('node:stream');
 
 /** @typedef {Record<string, string | undefined>} Env */
-/** @typedef {{ script: string, checkout: string, branch: string, dir: string, base: string, opencodeDb: string }} Checkpoint */
+/** @typedef {{ script: string, checkout: string, branch: string, dir: string, base: string, start: string, opencodeDb: string }} Checkpoint */
 /** @typedef {{ script: string, checkout: string, start: string, dir: string }} ReplayDiff */
 /** @typedef {{ dir: string, real: string, module: string }} GitShim */
 /** @typedef {ReturnType<typeof settingsOf> & { gitShim?: GitShim | null }} Settings */
@@ -475,6 +475,7 @@ function checkpointOf(env) {
         branch: branch || '',
         dir,
         base: env.SUPERVISOR_CHECKPOINT_BASE || '',
+        start: env.SUPERVISOR_CHECKPOINT_START || '',
         opencodeDb,
     };
 }
@@ -2926,6 +2927,7 @@ async function checkpointStage(run) {
             env: {
                 ...(checkpoint.checkout ? { CHECKOUT: checkpoint.checkout, BRANCH: checkpoint.branch } : {}),
                 ...(checkpoint.base ? { BASE: checkpoint.base } : {}),
+                ...(checkpoint.start ? { START: checkpoint.start } : {}),
                 OUT_DIR: checkpoint.dir,
                 ...(checkpoint.opencodeDb ? { OPENCODE_DB: checkpoint.opencodeDb } : {}),
             },
@@ -2948,10 +2950,47 @@ async function checkpointStage(run) {
         run.log(
             `checkpoint: ${ended.state}${ended.cause ? ` (${ended.cause})` : ''}, manifest ${closed ? closed.status : 'unanswered'}`
         );
+        await uploadResultBundle(run, verdict.result, abort);
     } catch (error) {
         run.log(`checkpoint: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
     } finally {
         fs.rmSync(checkpoint.dir, { recursive: true, force: true });
+    }
+}
+
+/**
+ * The result bundle the checkpoint script wrote, on its own stream: chunks then a manifest when complete,
+ * a manifest with its cause and no bytes when truncated, nothing when the script made none. Never throws.
+ * @param {Run} run @param {any} result @param {AbortSignal} abort
+ */
+async function uploadResultBundle(run, result, abort) {
+    if (!result || result.state === 'none') {
+        if (result) run.log(`result-bundle: not taken: ${result.cause}`);
+        return;
+    }
+    const startedAt = new Date(run.now()).toISOString();
+    try {
+        let ended = { state: result.state, cause: result.cause };
+        if (result.state === 'complete') {
+            const bytes = fs.readFileSync(result.path);
+            const chunks = [];
+            for (let at = 0; at < bytes.length; at += CHECKPOINT_CHUNK_BYTES) {
+                chunks.push(bytes.subarray(at, at + CHECKPOINT_CHUNK_BYTES));
+            }
+            ended = (await uploadChunks(run, '/checkpoint/result-bundle/chunk', chunks, abort)) ?? ended;
+        }
+        const manifest = {
+            state: ended.state,
+            terminalCause: ended.cause,
+            startedAt,
+            finishedAt: new Date(run.now()).toISOString(),
+        };
+        const closed = await putCheckpoint(run, '/checkpoint/result-bundle/manifest', { body: manifest }, abort);
+        run.log(
+            `result-bundle: ${ended.state}${ended.cause ? ` (${ended.cause})` : ''}, manifest ${closed ? closed.status : 'unanswered'}`
+        );
+    } catch (error) {
+        run.log(`result-bundle: failed: ${/** @type {Error} */ (error)?.message ?? error}`);
     }
 }
 
