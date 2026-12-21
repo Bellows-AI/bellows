@@ -27,7 +27,7 @@ The gateway routes that carry GitHub traffic (git over HTTPS and the GitHub API)
 - **gh stays on github.com behind the rewrite**: its API calls go to the relay's socket and its `git remote` reads the remotes as configured, while fetch and push keep the gateway rewrite. `driver/test/gh-relay.test.ts`
 - **A runner holds no GitHub token for git**: github.com is rewritten to the gateway and the helper answers the gateway token for its origin only. `driver/test/git-gateway-credential.test.ts`
 - A GitHub route mints its upstream credential inside the gateway and never returns it to a client.
-- **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository, sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
+- **The gateway's GitHub token never leaves the gateway**: it is minted per installation and repository (on a `GITHUB_PAT` board it is the PAT itself), sent upstream only, and scrubbed from an error body. `server/test/gateway.git.test.ts`
 - **A push is checked before upstream sees it**: branch creates and updates only; a delete, tag, certificate, compressed or malformed command list, and a review's push are refused. `server/test/gateway.git-refs.test.ts`
 - Stated limit: any branch of the own repository is pushable, force and default branch included; branch protection is GitHub's — `server/src/gateway/git-pkt.ts`.
 - **The lanes' git reaches GitHub only through the gateway**: the lane origin logs a minted credential only for a request the gateway forwarded. `server/test/test-jobs.harness.test.ts`
