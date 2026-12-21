@@ -6,7 +6,7 @@ import type { OrgStoreContext } from './context.js';
 export const agentReplyStores = ({ sql, orgId, ready, config, tokens }: OrgStoreContext) => ({
     agentReplies: createAgentReplyStore({ sql, orgId, ready }),
     agentReplyComments:
-        config.github.mode === 'app' && tokens
+        config.github.mode !== 'none' && tokens
             ? createIssueCommentClient({ apiUrl: config.github.apiUrl, tokens })
             : undefined,
 });

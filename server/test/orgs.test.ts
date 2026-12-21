@@ -97,6 +97,33 @@ describe('createOrgRegistry', () => {
         expect(fullRuntime?.prFollower).toBeDefined();
     });
 
+    it('runs the local organization on the PAT, with no installation row', async () => {
+        const patConfig = testConfig({
+            github: { mode: 'pat', token: 'ghp_demo', apiUrl: 'https://api.github.test' },
+        });
+        const { sql } = fakeSql([
+            orgRows([{ id: LOCAL_ORG_ID, installation_id: null }]),
+            orgRows([{ id: LOCAL_ORG_ID, installation_id: null }]),
+        ]);
+        const bare = createOrgRegistry({ sql, ready: Promise.resolve(), config: patConfig, withStores: false });
+        const runtime = await bare.for(LOCAL_ORG_ID);
+        expect(await runtime?.githubToken?.get()).toBe('ghp_demo');
+        expect(runtime?.listBranches).toBeDefined();
+
+        const full = createOrgRegistry({
+            sql,
+            ready: Promise.resolve(),
+            config: patConfig,
+            withStores: true,
+            secrets,
+            secretLog: () => {},
+        });
+        const fullRuntime = await full.for(LOCAL_ORG_ID);
+        expect(fullRuntime?.agentReplyComments).toBeDefined();
+        // Comment triggers arrive by webhook, which a PAT board never receives.
+        expect(fullRuntime?.agentTriggerGitHub).toBeUndefined();
+    });
+
     it('builds no checkout machinery: the runtime has no userRepos, cloneQueue, purger or facts', async () => {
         const { sql } = fakeSql([orgRows([{ id: LOCAL_ORG_ID, installation_id: null }])]);
         const full = createOrgRegistry({

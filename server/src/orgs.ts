@@ -29,6 +29,7 @@ import type { NotificationSubscriptionStore } from './notifications/subscription
 import type { NotificationOutboxStore } from './notifications/outbox-store.js';
 import { createGitHubAppClient, type GitHubAppClient } from './github/app-client.js';
 import { installationTokenProvider, type InstallationTokenProvider } from './github/app-token.js';
+import { patTokenProvider } from './github/pat-token.js';
 import { createRepoSource, type RepoSource } from './github/repo-source.js';
 import type { RepoSkillReader } from './skill-catalog.js';
 import { trackedRepos } from './db/tracked-repos.js';
@@ -196,13 +197,15 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
 
         // The repo-read credential, per org: minted from THIS org's installation, never a
         // process-wide one. Offline there is no App to mint from, and the stored fallback keeps
-        // a seeded database browsable — the same bargain the single-org repo source made.
-        let client: ReturnType<typeof createGitHubAppClient> | undefined;
-        let tokens: ReturnType<typeof installationTokenProvider> | undefined;
-        if (config.github.mode === 'app' && row.installation_id !== null) {
-            tokens = installationTokenProvider({ github: config.github, installationId: row.installation_id });
-            client = createGitHubAppClient(config.github, tokens);
-        }
+        // a seeded database browsable — the same bargain the single-org repo source made. On a PAT board, the PAT itself.
+        const github = config.github;
+        const tokens: InstallationTokenProvider | undefined =
+            github.mode === 'pat'
+                ? patTokenProvider(github)
+                : github.mode === 'app' && row.installation_id !== null
+                  ? installationTokenProvider({ github, installationId: row.installation_id })
+                  : undefined;
+        const client = github.mode !== 'none' && tokens ? createGitHubAppClient(github, tokens) : undefined;
 
         const repos = createRepoSource({
             client,
