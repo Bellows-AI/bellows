@@ -26,6 +26,7 @@
 //   OPENCODE_DB — optional: the OpenCode session database to snapshot (absent file: no snapshot);
 //   CAP_BYTES   — optional: the bytes above which nothing is uploaded (default 256 MiB);
 //   START       — optional: the 40-hex start commit; when set, result.bundle is written against it alone;
+// With START unset, the start commit is the one the first starting sync recorded (git path factory-start).
 //   RESULT_CAP_BYTES — optional: the bytes above which no result bundle is kept (default 256 MiB).
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -187,6 +188,17 @@ const bundle = (tip, prerequisites, file) => {
     }
 };
 
+/** The start commit the first starting sync recorded in the git directory; '' when absent or not a sha. */
+const recordedStart = () => {
+    try {
+        const recorded = optional(['rev-parse', '--git-path', 'factory-start']);
+        const text = recorded ? fs.readFileSync(path.resolve(checkout, recorded), 'utf8').trim() : '';
+        return /^[0-9a-f]{40}$/.test(text) ? text : '';
+    } catch {
+        return '';
+    }
+};
+
 const RESULT_REF = 'refs/factory/result';
 /** The run's result against its start commit alone, or why there is none. @param {string} tip */
 const resultBundle = (tip) => {
@@ -271,6 +283,7 @@ const treeless = async () => {
 const main = async () => {
     if (!checkout) return treeless();
     if (size(path.join(checkout, '.git')) === null) return { ok: true, state: 'none' };
+    if (!start) start = recordedStart();
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
     // A run killed between update-ref and its delete leaves the ref behind in the real repository.

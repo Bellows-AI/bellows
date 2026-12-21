@@ -130,9 +130,12 @@ export function supervisorLiterals(
  * session database. A job with no repository carries no tree: only an OpenCode one is configured, with the
  * database alone. None without a control endpoint (nowhere to upload to).
  */
+const startOf = (job: BoardJob): string | undefined => job.replayStartRevision ?? job.startRevision;
+
 function checkpointLiterals(job: BoardJob): [string, string][] {
     const checkout = checkoutDir(job);
     const base = baseBranchOf(job);
+    const start = startOf(job);
     if (supervisorControlNames(job).length === 0) return [];
     if (!checkout) {
         if (job.executorType !== OPENCODE) return [];
@@ -148,6 +151,7 @@ function checkpointLiterals(job: BoardJob): [string, string][] {
         [SUPERVISOR_ENV.checkpointCheckout, checkout],
         [SUPERVISOR_ENV.checkpointBranch, worktreeBranch(job)],
         ...(base ? ([[SUPERVISOR_ENV.checkpointBase, base]] as [string, string][]) : []),
+        ...(start ? ([[SUPERVISOR_ENV.checkpointStart, start]] as [string, string][]) : []),
         [SUPERVISOR_ENV.checkpointDir, CHECKPOINT_DIR],
         ...(job.executorType === OPENCODE
             ? ([[SUPERVISOR_ENV.checkpointOpencodeDb, opencodeDbPath(job)]] as [string, string][])

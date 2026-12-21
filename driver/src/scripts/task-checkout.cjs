@@ -237,6 +237,11 @@ const startFacts = (conflicts) => {
     if (review || restore || (conflicts && conflicts.length) || rebaseInProgress()) return {};
     const head = commitOf('HEAD');
     const base = resolvedBase ? commitOf('refs/remotes/origin/' + resolvedBase) : '';
+    if (head && base) {
+        // The commit this thread started from, for the checkpoint's result bundle: the first starting sync's, kept.
+        const marker = path.resolve(wt, inw('rev-parse', '--git-path', 'factory-start'));
+        if (!fs.existsSync(marker)) fs.writeFileSync(marker, head + '\n');
+    }
     return head && base ? { head, base } : {};
 };
 /** @param {string[]} [conflicts] */

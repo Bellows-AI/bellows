@@ -199,6 +199,23 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         expect('result' in verdict).toBe(false);
     });
 
+    it('without START the recorded start commit is used', () => {
+        const start = startedTree();
+        const marker = join(fx.checkout(), git(fx.checkout(), 'rev-parse', '--git-path', 'factory-start'));
+        writeFileSync(marker, `${start}\n`);
+
+        const verdict = checkpoint();
+
+        expect(verdict.result).toMatchObject({ state: 'complete' });
+        const verify = spawnSync('git', ['bundle', 'verify', join(outDir(), 'result.bundle')], {
+            cwd: onlyStart(start),
+            encoding: 'utf8',
+        });
+        expect((verify.stdout.split('The bundle requires')[1] ?? '').match(/^[0-9a-f]{40}/gm)).toEqual([start]);
+        writeFileSync(marker, 'not a sha\n');
+        expect('result' in checkpoint()).toBe(false);
+    });
+
     it('a truncated checkpoint keeps a complete result bundle', () => {
         const start = startedTree();
 
@@ -349,10 +366,11 @@ describe.skipIf(!hasGit())('the checkpoint script', () => {
         const verdict = checkpoint({ CAP_BYTES: '1' });
 
         expect(verdict).toMatchObject({ ok: true, state: 'truncated', cause: 'checkpoint_cap', parts: [] });
+        expect(verdict.result?.state).toBe('complete');
         expect(verdict.header).toMatchObject({ truncated: true, bundleBytes: 0, sqliteBytes: 0, branch: fx.branch() });
         expect(verdict.header?.tip).toMatch(/^[0-9a-f]{40}$/);
         expect(existsSync(join(outDir(), 'bundle'))).toBe(false);
-        expect(readdirSync(outDir())).toEqual(['header.json']);
+        expect(readdirSync(outDir()).sort()).toEqual(['header.json', 'result.bundle']);
     });
 
     it('snapshots the OpenCode database through the sqlite backup API, WAL contents included', () => {

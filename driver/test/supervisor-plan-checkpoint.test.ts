@@ -44,6 +44,17 @@ describe('the supervisor’s checkpoint environment', () => {
         expect(envOf(withControl({}))).not.toHaveProperty(SUPERVISOR_ENV.checkpointBase);
     });
 
+    it('the checkpoint start is the replay start, else the thread start', () => {
+        const replay = '1'.repeat(40);
+        const thread = '2'.repeat(40);
+
+        expect(
+            envOf(withControl({ replayStartRevision: replay, startRevision: thread }))[SUPERVISOR_ENV.checkpointStart]
+        ).toBe(replay);
+        expect(envOf(withControl({ startRevision: thread }))[SUPERVISOR_ENV.checkpointStart]).toBe(thread);
+        expect(envOf(withControl({}))).not.toHaveProperty(SUPERVISOR_ENV.checkpointStart);
+    });
+
     it('snapshots no database for claude-code', () => {
         const env = envOf(withControl({ executorType: 'claude-code' }));
 

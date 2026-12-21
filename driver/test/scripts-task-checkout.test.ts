@@ -58,6 +58,21 @@ describe.skipIf(!hasGit())('the task checkout script', () => {
         expect(verdict.base).toBe(tip);
     });
 
+    it('a starting sync records its start commit once in the git dir', () => {
+        const marker = () => join(fx.checkout(), git(fx.checkout(), 'rev-parse', '--git-path', 'factory-start'));
+        const first = fx.sync();
+        expect(readFileSync(marker(), 'utf8')).toBe(`${first.head}\n`);
+
+        fx.pushToOrigin('NEWS.md', 'upstream news\n', 'upstream moves on');
+        const second = fx.sync();
+
+        expect(second.head).not.toBe(first.head);
+        expect(readFileSync(marker(), 'utf8')).toBe(`${first.head}\n`);
+        rmSync(marker());
+        expect(fx.restore()).toMatchObject({ ok: true });
+        expect(existsSync(marker())).toBe(false);
+    });
+
     it('reports head past base after a rebase onto the moved default', () => {
         expect(fx.sync()).toMatchObject({ ok: true });
         fx.commitIn(fx.checkout(), 'TASK.md', 'task work\n', 'the task commit');
