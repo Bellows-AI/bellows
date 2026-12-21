@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayAttempt } from '../src/db/attempt-of-gateway-token.js';
 import type { GatewayIntegrations } from '../src/gateway/gateway-integrations.js';
 import { GATEWAY_ROUTES } from '../src/gateway/gateway-routes.js';
@@ -304,5 +304,42 @@ describe('the Jira and Linear gateway routes', () => {
     it('registers the jira and linear routes once each', () => {
         expect(GATEWAY_ROUTES.filter((route) => route.id === 'jira')).toHaveLength(1);
         expect(GATEWAY_ROUTES.filter((route) => route.id === 'linear')).toHaveLength(1);
+    });
+});
+
+describe('the organization Jira connection', () => {
+    it('sends a Basic credential and marks it rejected only on a 401 or 403', async () => {
+        const statuses = [401, 403, 500];
+        const upstream = await startUpstream((_request, response) => {
+            response.writeHead(statuses.shift() ?? 500, { 'content-type': 'application/json' });
+            response.end('{}');
+        });
+        upstreams.push(upstream);
+        const markRejected = vi.fn(async () => {});
+        const { integrations } = fakeIntegrations(upstream.url, () =>
+            Promise.resolve({ ...granted(['read:jira-work']), scheme: 'Basic', markRejected })
+        );
+        const harness = await startGatewayApp({
+            routes: [jiraRoute, linearRoute],
+            attemptOfGatewayToken: attemptsFor({ [GATEWAY_TEST_TOKEN]: ATTEMPT }),
+            integrations,
+        });
+        harnesses.push(harness);
+        const call = (path: string) =>
+            fetch(harness.url + path, {
+                headers: { 'x-factory-gateway-token': GATEWAY_TEST_TOKEN, 'x-factory-operation': 'getIssue' },
+            });
+        const responses = [];
+        for (let index = 0; index < 3; index += 1) responses.push(await call(`${JIRA_ISSUE}?fields=summary`));
+        expect(upstream.requests.map((r) => r.headers.authorization)).toEqual([
+            `Basic ${TOKEN}`,
+            `Basic ${TOKEN}`,
+            `Basic ${TOKEN}`,
+        ]);
+        expect(markRejected).toHaveBeenCalledTimes(2);
+        for (const response of responses) {
+            expect(JSON.stringify([...response.headers])).not.toContain(TOKEN);
+            expect(await response.text()).not.toContain(TOKEN);
+        }
     });
 });

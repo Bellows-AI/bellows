@@ -201,6 +201,13 @@ export async function relay(
     } finally {
         clearTimeout(timer);
     }
+    if (upstream.onStatus) {
+        try {
+            await upstream.onStatus(response.status);
+        } catch (error) {
+            request.log.warn({ err: error }, 'the upstream status hook failed');
+        }
+    }
     const headers = forwardedResponseHeaders(response.headers, Object.keys(upstream.headers));
     if (response.body === null) return reply.code(response.status).headers(headers).send();
     const body = pipeline(Readable.fromWeb(response.body as never), idleGuard(options.idleTimeoutMs), (error) => {

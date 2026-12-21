@@ -125,7 +125,7 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
             if (resource === null) return refusal(HTTP_FORBIDDEN, ERROR_CODES.CONNECTION_NOT_AUTHORIZED, NOT_PERMITTED);
             const apiBase = deps.integrations.apiBaseOf(spec.id, resource);
             if (apiBase === null) {
-                deps.log.warn({ provider: spec.id }, 'the gateway holds no OAuth client for this provider');
+                deps.log.warn({ provider: spec.id }, 'the gateway holds no API base for this provider');
                 throw new Error('provider not configured');
             }
             const url = spec.upstream(apiBase, resource, {
@@ -134,7 +134,18 @@ export function connectionRoute(spec: ConnectionRouteSpec): GatewayRoute {
                 query: request.query,
             });
             if (url === null) return refusal(HTTP_BAD_REQUEST, CONNECTION_ERROR.badPath, PATH_REFUSED);
-            return { url, headers: { authorization: `Bearer ${credential.accessToken}` } };
+            const markRejected = resolved.markRejected;
+            return {
+                url,
+                headers: { authorization: `${resolved.scheme ?? 'Bearer'} ${credential.accessToken}` },
+                // Only a received 401 or 403 is Jira refusing the token; the relay never calls this on a timeout or a 5xx.
+                ...(markRejected
+                    ? {
+                          onStatus: async (status: number) =>
+                              status === 401 || status === 403 ? markRejected() : undefined,
+                      }
+                    : {}),
+            };
         },
     };
 }

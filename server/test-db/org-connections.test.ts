@@ -11,6 +11,9 @@ import {
     resolveBindingsInTx,
 } from '../src/db/connection-bindings.js';
 import { createConnectionStore } from '../src/db/connection-store.js';
+import { createCredentialResolver } from '../src/integrations/credential-resolver.js';
+import { contextOfExecution } from '../src/integrations/trusted-context.js';
+import { jiraScopesFor } from '@factory-ai/core/integrations';
 import { createOrgConnectionStore, type OrgConnectionStore } from '../src/db/org-connections.js';
 import { createJiraServiceAccountProbe } from '../src/integrations/jira-service-account.js';
 import { testSecretStore } from './env-secrets-harness.js';
@@ -248,5 +251,50 @@ describe.skipIf(!enabled)('the organization Jira connection', () => {
             applyResolutionInTx(tx, { orgId: ORG, rootJobId: rootId, addedBy: MEMBER.id, resolution })
         );
         expect((await liveOAuthConnectionsOf(sql, ORG, rootId)).map((c) => c.id)).toEqual([id]);
+    });
+
+    it('resolves a Basic credential and marks only the reference it used', async () => {
+        const { id } = await createOrg();
+        const rootId = await root(MEMBER.id);
+        const resolution = await resolve(MEMBER.id, [id]);
+        if (!resolution.ok) throw new Error('resolve refused');
+        await sql.begin((tx) =>
+            applyResolutionInTx(tx, { orgId: ORG, rootJobId: rootId, addedBy: MEMBER.id, resolution })
+        );
+        const resolver = createCredentialResolver({
+            sql,
+            orgId: ORG,
+            secrets: testSecretStore(sql),
+            lineage: {
+                refreshGrant: async () => ({
+                    ok: false,
+                    outcome: { outcome: 'unavailable', reason: 'refresh-in-progress', retryable: true },
+                }),
+            } as never,
+        });
+        const ctx = contextOfExecution({ orgId: ORG, executionUserId: MEMBER.id, jobId: rootId, attempt: 1 });
+        const first = await resolver.resolveCredential(ctx, { rootJobId: rootId, connectionId: id });
+        if (!first.ok) throw new Error('resolve refused');
+        expect(first).toMatchObject({
+            scheme: 'Basic',
+            credential: {
+                accessToken: Buffer.from(`${EMAIL}:${TOKEN}`).toString('base64'),
+                expiresAt: null,
+                authority: { scopes: jiraScopesFor('write') },
+            },
+            lifecycle: { refreshable: false, revocable: false },
+        });
+        const rejectedAt = async () =>
+            (
+                await sql<{ rejected_at: Date | null }[]>`select rejected_at from connector_connection where id = ${id}`
+            )[0]!.rejected_at;
+        await first.markRejected!();
+        expect(await rejectedAt()).not.toBeNull();
+        const rotated = await newStore().rotate(id, { email: EMAIL, token: 'second-token', actorUserId: ADMIN.id });
+        expect(rotated.ok).toBe(true);
+        const second = await resolver.resolveCredential(ctx, { rootJobId: rootId, connectionId: id });
+        expect(second.ok).toBe(true);
+        await first.markRejected!();
+        expect(await rejectedAt()).toBeNull();
     });
 });
