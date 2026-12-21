@@ -1,3 +1,7 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/run.js';
 import { USAGE } from '../src/usage.js';
@@ -903,6 +907,7 @@ const VIEW = {
             tokenState: 'measured',
             gates: [{ name: 'test', status: 'passed' }],
             prUrl: 'https://github.com/acme/web/pull/7',
+            resultBundle: null,
         },
         replay: {
             jobId: 'rep-1',
@@ -913,6 +918,7 @@ const VIEW = {
             tokenState: 'unmeasured',
             gates: [{ name: 'test', status: 'failed' }],
             prUrl: null,
+            resultBundle: null,
         },
         diff: { files: 3, insertions: 10, deletions: 2 },
     },
@@ -1059,6 +1065,55 @@ describe('bellows replay', () => {
             replay: VIEW.replay,
             comparison: VIEW.comparison,
         });
+    });
+
+    it('replay bundle writes the bundle bytes to the file', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'replay-bundle-'));
+        try {
+            const file = join(dir, 'out.bundle');
+            const bytes = () =>
+                new Response(new Uint8Array([1, 2]), { headers: { 'content-type': 'application/octet-stream' } });
+            const toReplay = await runCli(['replay', 'bundle', 'rep-1', '-o', file], bytes);
+            expect(toReplay.code).toBe(0);
+            expect([...(await readFile(file))]).toEqual([1, 2]);
+            expect(toReplay.sent[0]?.path).toBe('/api/replays/rep-1/bundle?side=replay');
+            const source = await runCli(['replay', 'bundle', 'rep-1', '--source', '-o', file], bytes);
+            expect(source.code).toBe(0);
+            expect(source.sent[0]?.path).toBe('/api/replays/rep-1/bundle?side=source');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('replay bundle writes no file on a refusal', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'replay-bundle-'));
+        try {
+            const file = join(dir, 'out.bundle');
+            const result = await runCli(['replay', 'bundle', 'rep-1', '-o', file], () =>
+                refusal(409, 'RESULT_BUNDLE_UNAVAILABLE', 'The result bundle is truncated (result_bundle_cap)')
+            );
+            expect(result.code).not.toBe(0);
+            expect(result.err).toContain('RESULT_BUNDLE_UNAVAILABLE');
+            expect(existsSync(file)).toBe(false);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('replay show prints each side result bundle', async () => {
+        const view = {
+            ...VIEW,
+            comparison: {
+                ...VIEW.comparison,
+                replay: {
+                    ...VIEW.comparison.replay,
+                    resultBundle: { jobId: 'rep-1', claimSeq: 1, state: 'complete', cause: null, bytes: 2048 },
+                },
+            },
+        };
+        const result = await runCli(['replay', 'show', 'rep-1'], () => json(view));
+        expect(result.code).toBe(0);
+        expect(result.out).toContain('result      none            complete, 2048 bytes');
     });
 
     it('prints the verdicts', async () => {

@@ -133,6 +133,7 @@ A replay runs a task's first turn again from the same git state, with the same p
 | `bellows replay list [--source <task>] [--limit <n>]` | One row per replay, newest first. `--limit` is 1 to 100. |
 | `bellows replay show <id>` | The replay beside its source: status, wall time, agent turns, tokens, gate outcomes, diff stat and the source's pull request. It also lists the verdicts verifiers wrote back (verifier, status, summary, link), or `-` when none did. |
 | `bellows replay diff <id>` | Print the replay's diff against its start commit. |
+| `bellows replay bundle <id> [--source] -o <file>` | Download the replay's (or, with --source, the source's) result bundle: the run's tree as a git bundle against its start commit. |
 
 A verifier add-on records its answer with `POST /api/replays/:id/verdicts` and a personal access token, a JSON body of `verifier` (up to 64 letters, digits, `.`, `_`, `-`), `status` (`pending`, `equivalent`, `diverged` or `inconclusive`), `summary` (one line, up to 500 characters) and an optional `detailsUrl` (http or https). One verdict is kept per verifier; writing again replaces it.
 

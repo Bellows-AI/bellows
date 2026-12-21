@@ -316,6 +316,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/thread', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
+    ['/api/replays/:id/bundle', 'user'],
     ['/api/replays/:id/verdicts', 'user'],
     // The person-side read of a run: its activity. A worker token reading it would be the
     // thread-read hole again, one route over.
