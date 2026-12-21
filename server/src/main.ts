@@ -281,6 +281,25 @@ function appIdentity(config: AppConfig): Partial<Pick<AppDeps, 'appSlug' | 'gitI
     return { appSlug: slug, gitIdentity: createGitIdentityProvider({ slug, apiUrl: config.github.apiUrl }) };
 }
 
+/** One boot line naming the GitHub credential, and a loud one when the API host is not api.github.com. */
+function logGitHubCredential(github: AppConfig['github']): void {
+    if (github.mode === 'none') {
+        fetchLog.info('no GitHub credential: serving stored data only, nothing will be fetched or cloned');
+        return;
+    }
+    if (github.mode === 'app') {
+        fetchLog.info(`GitHub App ${github.appId}; installation tokens are minted per organization`);
+    } else {
+        fetchLog.warn(PAT_MODE_WARNING);
+    }
+    // Loud, for the reason the OAuth authorize URL is: an API host that could be redirected in a
+    // file shipping with a deployment is somewhere to send a credential, so the only defence is
+    // that using one is impossible to miss in the log.
+    if (github.apiUrl !== 'https://api.github.com') {
+        fetchLog.warn(`NOT using api.github.com: API URL is ${github.apiUrl}`);
+    }
+}
+
 /**
  * The whole wiring, from config to `listen`. Every entry is this function plus one decision about
  * GitHub: `index.ts` reads the environment, which can only ever produce the App; `offline.ts`
@@ -297,21 +316,7 @@ export async function start(options: StartOptions = {}): Promise<{ close(): Prom
             : `${LOCAL_ORG_ID} (local — AUTH_MODE=none)`
     );
 
-    if (config.github.mode === 'none') {
-        fetchLog.info('no GitHub credential: serving stored data only, nothing will be fetched or cloned');
-    } else {
-        if (config.github.mode === 'app') {
-            fetchLog.info(`GitHub App ${config.github.appId}; installation tokens are minted per organization`);
-        } else {
-            fetchLog.warn(PAT_MODE_WARNING);
-        }
-        // Loud, for the reason the OAuth authorize URL is: an API host that could be redirected in a
-        // file shipping with a deployment is somewhere to send a credential, so the only defence is
-        // that using one is impossible to miss in the log.
-        if (config.github.apiUrl !== 'https://api.github.com') {
-            fetchLog.warn(`NOT using api.github.com: API URL is ${config.github.apiUrl}`);
-        }
-    }
+    logGitHubCredential(config.github);
 
     // Required on every boot, offline included: a dashboard that cannot decrypt must not come up and
     // look healthy. The backend (database, aws) is chosen by SECRETS_BACKEND, which has no default. Throws a

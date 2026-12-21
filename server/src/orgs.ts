@@ -181,6 +181,21 @@ export function planReaderOf(config: AppConfig, client: Parameters<typeof create
     return null;
 }
 
+/** The org's token provider and client: the PAT on a PAT board, an installation's token under the App, none offline. */
+function githubOf(
+    github: AppConfig['github'],
+    installationId: string | null
+): { tokens: InstallationTokenProvider | undefined; client: GitHubAppClient | undefined } {
+    if (github.mode === 'none') return { tokens: undefined, client: undefined };
+    const tokens =
+        github.mode === 'pat'
+            ? patTokenProvider(github)
+            : installationId !== null
+              ? installationTokenProvider({ github, installationId })
+              : undefined;
+    return { tokens, client: tokens ? createGitHubAppClient(github, tokens) : undefined };
+}
+
 export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
     const { sql: pool, ready, config, artifacts, claimMetrics } = deps;
     const runtimes = new Map<string, Promise<OrgRuntime | null>>();
@@ -198,14 +213,7 @@ export function createOrgRegistry(deps: OrgRegistryDeps): OrgRegistry {
         // The repo-read credential, per org: minted from THIS org's installation, never a
         // process-wide one. Offline there is no App to mint from, and the stored fallback keeps
         // a seeded database browsable — the same bargain the single-org repo source made. On a PAT board, the PAT itself.
-        const github = config.github;
-        const tokens: InstallationTokenProvider | undefined =
-            github.mode === 'pat'
-                ? patTokenProvider(github)
-                : github.mode === 'app' && row.installation_id !== null
-                  ? installationTokenProvider({ github, installationId: row.installation_id })
-                  : undefined;
-        const client = github.mode !== 'none' && tokens ? createGitHubAppClient(github, tokens) : undefined;
+        const { tokens, client } = githubOf(config.github, row.installation_id);
 
         const repos = createRepoSource({
             client,

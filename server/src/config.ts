@@ -6,11 +6,11 @@ import { loadRequestLimits, loadStatementTimeoutMs, parseTrustedProxies, type Re
 import { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub, type GitHubConfig } from './config-github.js';
 import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
-export { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub } from './config-github.js';
-export type { FetchingGitHubConfig, GitHubConfig } from './config-github.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
 import type { OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
+export { assertPatAllowed, envWithPat, envWithPrivateKey, loadGitHub } from './config-github.js';
+export type { FetchingGitHubConfig, GitHubConfig } from './config-github.js';
 
 export interface Repo {
     readonly owner: string;
