@@ -4,7 +4,7 @@ import { type InputIo, parseOrUsage, parseWaitTimeout, resolveCommandInput, Usag
 import { OUTCOME } from './outcome.js';
 import type { CommandResult } from './outcome.js';
 import { renderArtifactSegments } from './render.js';
-import type { ReplayRow, ReplaySide, ReplayTokens, ReplayView } from './replay-routes.js';
+import type { ReplayRow, ReplaySide, ReplayTokens, ReplayVerdict, ReplayView } from './replay-routes.js';
 import { parseExecutorScope } from './selection.js';
 import { BoardError } from './transport.js';
 import { USAGE } from './usage.js';
@@ -76,6 +76,14 @@ function overridesText(row: ReplayRow): string {
     return parts.length === 0 ? 'none' : parts.join(' ');
 }
 
+const verdictLines = (verdicts: ReplayVerdict[]): string[] =>
+    verdicts.length === 0
+        ? [`${'verdicts'.padEnd(LABEL)}${DASH}`]
+        : verdicts.map(
+              (v, index) =>
+                  `${(index === 0 ? 'verdicts' : '').padEnd(LABEL)}${v.verifier}  ${v.status}  ${v.summary}${v.detailsUrl === null ? '' : `  ${v.detailsUrl}`}`
+          );
+
 export function renderReplayView(view: ReplayView): string {
     const { replay: row, comparison } = view;
     const { source } = comparison;
@@ -100,6 +108,7 @@ export function renderReplayView(view: ReplayView): string {
                 : `${comparison.diff.files} files, +${comparison.diff.insertions} -${comparison.diff.deletions}`
         }`,
         `${'source PR'.padEnd(LABEL)}${source?.prUrl ?? DASH}`,
+        ...verdictLines(view.verdicts),
     ].join('\n');
 }
 
