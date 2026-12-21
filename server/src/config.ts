@@ -4,8 +4,10 @@ import { loadArtifactsConfig, refuseSecondRetentionKnob, type ArtifactsConfig } 
 import { loadCommerceConfig, type CommerceConfig } from './config-commerce.js';
 import { type JiraOAuthConfig, type LinearOAuthConfig, loadJiraOAuth, loadLinearOAuth } from './config-integrations.js';
 import { loadRequestLimits, loadStatementTimeoutMs, parseTrustedProxies, type RequestLimits } from './config-limits.js';
+import type { GitHubConfig } from './config-github.js';
 import { loadMcpConfig, type McpConfig } from './config-mcp.js';
 import { loadRunnerClassOptions, type RunnerClassOption } from './config-runner-classes.js';
+export type { FetchingGitHubConfig, GitHubConfig } from './config-github.js';
 import type { TelemetrySource } from './telemetry/client.js';
 import type { PlanLimits } from './db/plan-limits.js';
 import type { OrchestrationLimits } from './db/jobs/job-store-orchestration.js';
@@ -14,58 +16,6 @@ export interface Repo {
     readonly owner: string;
     readonly name: string;
 }
-
-/**
- * The credential the repo-read path uses, and the source of the repo list itself.
- *
- * A union for the same reason AuthConfig is one: "half-configured App" is unrepresentable rather
- * than merely rejected. The environment can only ever produce the `app` arm — `loadGitHub`
- * requires the id and the key — so a deployment cannot arrive at "fetches nothing", by forgetting
- * a variable or by any variable at all.
- *
- * This replaced a personal access token. The App is not just a different credential: an installation
- * also *reports* which repositories it can see, which is what removed ORG_REPOS. There is no longer
- * an operator-maintained repo list to drift from what the credential can actually reach.
- */
-export type GitHubConfig =
-    | {
-          /**
-           * Nothing is fetched from GitHub and nothing is cloned; whatever is already in the
-           * database still renders.
-           *
-           * Reachable ONLY IN CODE, never from the environment: the offline tooling constructs it
-           * directly, because there is no offline way to obtain an App private key. `npm run seed`
-           * and the admin CLIs pass it to `resolveConfig`, the route-test harness builds it into
-           * its own `AppConfig`, and the env-booted harnesses (`npm run verify:ui`,
-           * `npm run test:jobs`) run the compiled offline entry, `server/dist/offline.js`.
-           */
-          readonly mode: 'none';
-          /**
-           * The git origin the offline board reads a repo's `.bellows.yaml` plan from, as
-           * `<originBase>/<owner>/<name>.git` (REPO_CLONE_BASE, the base the driver clones from).
-           * Absent, the board reads no plan. Ignored under the App, which reads through the API.
-           */
-          readonly originBase?: string;
-      }
-    | {
-          readonly mode: 'app';
-          /**
-           * A string, not a number. GitHub now issues client ids of the form `Iv23li…` that are
-           * accepted as the JWT `iss`, and the numeric form has to survive being one too.
-           */
-          readonly appId: string;
-          /**
-           * The PEM itself, never a path — `loadConfig` does no I/O. `GITHUB_APP_PRIVATE_KEY_FILE`
-           * is read by `resolveConfig`, which already does every byte of I/O in this system, and
-           * merged in before this validator sees it.
-           *
-           * Only the shape is checked here. `createPrivateKey()` runs when the token provider is
-           * constructed, so a well-shaped but invalid key is still fatal at boot rather than at the
-           * first fetch.
-           */
-          readonly privateKeyPem: string;
-          readonly apiUrl: string;
-      };
 
 /**
  * How a request names its caller.
