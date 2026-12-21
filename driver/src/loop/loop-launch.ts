@@ -58,27 +58,35 @@ export function confirmOnProof(rt: LoopRuntime, job: BoardJob, state: JobState):
     return probe;
 }
 
-/** The longest the run's end waits on the image read: it is informational, so a stalled read reports null. */
-const AGENT_IMAGE_READ_MS = 5000;
+/** The longest the run's end waits on the launch report's reads: they are informational, so a stalled one yields to the end. */
+const LAUNCH_READ_MS = 5000;
 
-/** The agent image, or null when the runner cannot read it within the bound: null means "not reported", never a guess. */
-async function imageOf(rt: LoopRuntime, job: BoardJob): Promise<string | null> {
+/** `pending`'s answer, or `fallback` when it does not settle within the bound. The pending work keeps running. */
+async function within<T>(pending: Promise<T>, fallback: T): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unanswered = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), AGENT_IMAGE_READ_MS);
+    const unanswered = new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), LAUNCH_READ_MS);
     });
     try {
-        return await Promise.race([rt.runner.agentImage(job).catch(() => null), unanswered]);
+        return await Promise.race([pending, unanswered]);
     } finally {
         clearTimeout(timer);
     }
 }
+
+/** The agent image, or null when the runner cannot read it within the bound: null means "not reported", never a guess. */
+const imageOf = (rt: LoopRuntime, job: BoardJob): Promise<string | null> =>
+    within(
+        rt.runner.agentImage(job).catch(() => null),
+        null
+    );
 
 /**
  * The tail's confirmation: waits for a sample round's probe still in flight (its report may not have landed
  * yet, and the lease closes with the completion), then probes again if the launch is still unreported.
  */
 export async function confirmOnProofAtTail(rt: LoopRuntime, job: BoardJob, state: JobState): Promise<void> {
-    await state.launchProbe;
+    // Bounded: a stalled launch-proof read must not hold the run's end; the probe still reports if the lease holds.
+    if (state.launchProbe) await within(state.launchProbe, undefined);
     await confirmOnProof(rt, job, state);
 }

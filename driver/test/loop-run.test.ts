@@ -673,6 +673,27 @@ describe('the launch report and the end of the run', () => {
         expect(state.confirmLaunch).toBeNull();
     });
 
+    it('does not hold the tail on a launch-proof read that never answers', async () => {
+        vi.useFakeTimers();
+        try {
+            const { board, rt, claimed, state } = pending(async () => 'sha256:img1');
+            rt.runner.agentStarted = () => new Promise(() => {});
+            void confirmOnProof(rt, claimed, state);
+            let done = false;
+            const tail = confirmOnProofAtTail(rt, claimed, state).then(() => {
+                done = true;
+            });
+            await vi.advanceTimersByTimeAsync(4999);
+            expect(done).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            await tail;
+            expect(done).toBe(true);
+            expect(board.environments).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('reports the launch with a null image when the image read never answers', async () => {
         vi.useFakeTimers();
         try {
