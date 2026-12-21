@@ -363,6 +363,7 @@ async function reviewClaim(ctx: JobStoreContext, tx: TransactionSql, reviewId: s
             // A review runs no finish pass: its claim carries no round cap.
             finish_rounds: null,
             replay_start_revision: null,
+            start_revision: null,
             last_attempt: false,
             own_session: row!.session_id !== null,
         },

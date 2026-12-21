@@ -212,6 +212,8 @@ export interface BoardJob extends ClaimSkills {
      * claim: the driver takes the run's diff against it at finalize. Copied from the board's claim, never imported.
      */
     replayStartRevision?: string;
+    /** The thread root's recorded start commit, on every claim of the thread; the result bundle is cut against it. */
+    startRevision?: string;
     /**
      * The thread ROOT job's command — the job's own, unless it is a follow-up. The publisher reads
      * the task's issue from it: the run that publishes is often a follow-up ("both OK") whose own

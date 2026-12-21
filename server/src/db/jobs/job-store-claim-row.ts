@@ -44,6 +44,8 @@ export interface ClaimCandidateRow {
     finish_rounds: number | null;
     /** The thread root's `replay_start_revision` (a replay's start commit), read in the same RETURNING; null for an ordinary task. */
     replay_start_revision: string | null;
+    /** The thread root's recorded start commit (190); null until the first starting sync reports it. */
+    start_revision: string | null;
     /** Whether this attempt's loss retires the job: attempts and interruption budget spent. */
     last_attempt: boolean;
     /** Whether this claim continues, in its session, the interrupted attempt it supersedes. */
@@ -59,9 +61,12 @@ export type ClaimWorkflowRow = Pick<
     'workflow_node' | 'workflow_name' | 'mode' | 'skills' | 'command' | 'repo' | 'replay_start_revision'
 >;
 
-export const rootRowClaimFields = (row: ClaimCandidateRow): Pick<Claim, 'finishRounds' | 'replayStartRevision'> => ({
+export const rootRowClaimFields = (
+    row: ClaimCandidateRow
+): Pick<Claim, 'finishRounds' | 'replayStartRevision' | 'startRevision'> => ({
     ...(row.finish_rounds !== null ? { finishRounds: row.finish_rounds } : {}),
     ...(row.replay_start_revision !== null ? { replayStartRevision: row.replay_start_revision } : {}),
+    ...(row.start_revision !== null ? { startRevision: row.start_revision } : {}),
 });
 
 /**

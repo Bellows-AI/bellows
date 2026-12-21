@@ -24,6 +24,7 @@ const TOKEN = 'tok-supervisor-secret';
 
 interface Call {
     kind: 'chunk' | 'manifest';
+    path: string;
     offset?: number;
     bytes?: Buffer;
     manifest?: Record<string, unknown>;
@@ -93,15 +94,18 @@ async function startDriver(): Promise<Driver> {
             }
             if (request.method === 'PUT' && url.startsWith('/checkpoint/')) {
                 const raw = await bodyOf(request);
-                const call: Call = url.startsWith('/checkpoint/chunk')
+                const path = url.split('?')[0]!;
+                const call: Call = /^\/checkpoint\/(result-bundle\/)?chunk/.test(url)
                     ? {
                           kind: 'chunk',
+                          path,
                           offset: Number(new URL(url, 'http://x').searchParams.get('offset')),
                           bytes: raw,
                           at: Date.now(),
                       }
                     : {
                           kind: 'manifest',
+                          path,
                           manifest: JSON.parse(raw.toString()) as Record<string, unknown>,
                           at: Date.now(),
                       };
@@ -144,6 +148,28 @@ const headerAt = (header: object): string =>
 const completeVerdict = (names: string[]): string =>
     `({ ok: true, state: 'complete', cause: null, headerFile: ${headerAt({ version: 1, tip: 'a' })},
         parts: ${JSON.stringify(names)}.map((n) => ({ path: dir + '/' + n, bytes: require('node:fs').statSync(dir + '/' + n).size })) })`;
+
+/**
+ * One script for both runs the supervisor makes of it: the checkpoint (keeps its tip: `resultPending`) and, with
+ * RESULT_ONLY, the result bundle, which first runs `before` (a hang or a failure) and answers `result`.
+ */
+function twoRunScript(result: string, before = ''): string {
+    return `
+        const fs = require('node:fs');
+        const dir = process.env.OUT_DIR;
+        fs.mkdirSync(dir, { recursive: true });
+        if (process.env.RESULT_ONLY === '1') {
+            ${before}
+            fs.writeFileSync(dir + '/result.bundle', 'RESULT');
+            process.stdout.write(JSON.stringify({ ok: true, result: ${result} }) + '\\n');
+        } else {
+            fs.writeFileSync(dir + '/bundle', 'BUNDLE');
+            fs.writeFileSync(dir + '/header.json', JSON.stringify({ version: 1 }));
+            process.stdout.write(JSON.stringify({ ok: true, state: 'complete', cause: null, headerFile: dir + '/header.json',
+                parts: [{ path: dir + '/bundle', bytes: 6 }], resultPending: true }) + '\\n');
+        }
+    `;
+}
 
 function run(driver: Driver | null, script: string | null, env: Record<string, string> = {}, now?: () => number) {
     const root = mkdtempSync(join(tmpdir(), 'supervisor-checkpoint-'));
@@ -215,6 +241,76 @@ describe('the supervisor’s finalize stage: the checkpoint', () => {
         // The report was delivered before, the volume is left clean after.
         expect(driver.reports).toBe(1);
         expect(existsSync(supervised.outDir)).toBe(false);
+    });
+
+    it('the result bundle follows the checkpoint on its own stream', async () => {
+        const driver = await startDriver();
+
+        const supervised = run(
+            driver,
+            twoRunScript("{ state: 'complete', cause: null, path: dir + '/result.bundle', bytes: 6 }")
+        );
+        await supervised.done;
+
+        const paths = driver.calls.map((c) => c.path);
+        expect(paths.indexOf('/checkpoint/manifest')).toBeLessThan(paths.indexOf('/checkpoint/result-bundle/chunk'));
+        expect(paths.at(-1)).toBe('/checkpoint/result-bundle/manifest');
+        const chunks = driver.calls.filter((c) => c.path === '/checkpoint/result-bundle/chunk');
+        expect(Buffer.concat(chunks.map((c) => c.bytes!)).toString()).toBe('RESULT');
+        expect(driver.calls.at(-1)!.manifest).toMatchObject({ state: 'complete', terminalCause: null });
+        expect(driver.calls.find((c) => c.path === '/checkpoint/manifest')!.manifest).toMatchObject({
+            state: 'complete',
+        });
+        expect(existsSync(supervised.outDir)).toBe(false);
+    });
+
+    it('a truncated result bundle closes with its cause and no bytes', async () => {
+        const driver = await startDriver();
+
+        await run(driver, twoRunScript("{ state: 'truncated', cause: 'result_bundle_cap', path: null, bytes: 0 }"))
+            .done;
+
+        expect(driver.calls.some((c) => c.path === '/checkpoint/result-bundle/chunk')).toBe(false);
+        expect(driver.calls.at(-1)).toMatchObject({
+            path: '/checkpoint/result-bundle/manifest',
+            manifest: { state: 'truncated', terminalCause: 'result_bundle_cap' },
+        });
+    });
+
+    it('a result bundle step that hangs past its own bound leaves the checkpoint complete and records the timeout', async () => {
+        const driver = await startDriver();
+        const hang = 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);';
+
+        const supervised = run(driver, twoRunScript('null', hang), { [SUPERVISOR_ENV.resultBundleMs]: '400' });
+
+        expect(await supervised.done).toBe(SUPERVISOR_EXIT.finalized);
+        expect(driver.calls.find((c) => c.path === '/checkpoint/manifest')!.manifest).toMatchObject({
+            state: 'complete',
+            terminalCause: null,
+        });
+        expect(driver.calls.some((c) => c.path === '/checkpoint/result-bundle/chunk')).toBe(false);
+        expect(driver.calls.at(-1)).toMatchObject({
+            path: '/checkpoint/result-bundle/manifest',
+            manifest: { state: 'truncated', terminalCause: 'result_bundle_timeout' },
+        });
+        expect(driver.reports).toBe(1);
+    });
+
+    it('a result bundle step that fails records its cause and never touches the checkpoint', async () => {
+        const driver = await startDriver();
+
+        await run(
+            driver,
+            twoRunScript('null', 'process.stdout.write(\'{"ok":false,"reason":"x"}\\n\'); process.exit(0);')
+        ).done;
+
+        expect(driver.calls.find((c) => c.path === '/checkpoint/manifest')!.manifest).toMatchObject({
+            state: 'complete',
+        });
+        expect(driver.calls.at(-1)).toMatchObject({
+            path: '/checkpoint/result-bundle/manifest',
+            manifest: { state: 'truncated', terminalCause: 'result_bundle_failed' },
+        });
     });
 
     it('cuts a part into bounded chunks', async () => {

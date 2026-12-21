@@ -25,6 +25,9 @@ export const CHECKPOINT_MANIFEST_PATH = `${CHECKPOINT_PATH}/manifest`;
 export const CHECKPOINT_REPLAY_DIFF_PATH = `${CHECKPOINT_PATH}/replay-diff`;
 export const CHECKPOINT_REPLAY_DIFF_CHUNK_PATH = `${CHECKPOINT_REPLAY_DIFF_PATH}/chunk`;
 export const CHECKPOINT_REPLAY_DIFF_MANIFEST_PATH = `${CHECKPOINT_REPLAY_DIFF_PATH}/manifest`;
+export const CHECKPOINT_RESULT_BUNDLE_PATH = `${CHECKPOINT_PATH}/result-bundle`;
+export const CHECKPOINT_RESULT_BUNDLE_CHUNK_PATH = `${CHECKPOINT_RESULT_BUNDLE_PATH}/chunk`;
+export const CHECKPOINT_RESULT_BUNDLE_MANIFEST_PATH = `${CHECKPOINT_RESULT_BUNDLE_PATH}/manifest`;
 /** `GET /checkpoint/restore?offset=`: one chunk of the thread's checkpoint, read by the restore step. */
 export const CHECKPOINT_RESTORE_PATH = `${CHECKPOINT_PATH}/restore`;
 export const CHECKPOINT_TRANSCRIPTS_PATH = `${CHECKPOINT_PATH}/transcripts`;
@@ -88,6 +91,10 @@ export interface CheckpointRelay {
     finalize(manifest: CheckpointManifestRequest): Promise<'stored' | 'duplicate' | 'conflict' | 'rejected'>;
     putReplayDiffChunk(offset: number, bytes: Uint8Array): Promise<ChunkAnswer>;
     finalizeReplayDiff(manifest: CheckpointManifestRequest): Promise<'stored' | 'duplicate' | 'conflict' | 'rejected'>;
+    putResultBundleChunk(offset: number, bytes: Uint8Array): Promise<ChunkAnswer>;
+    finalizeResultBundle(
+        manifest: CheckpointManifestRequest
+    ): Promise<'stored' | 'duplicate' | 'conflict' | 'rejected'>;
     /** One chunk of the board's checkpoint stream, its sha256 verified; null when the board has none there. */
     readChunk(offset: number): Promise<{ bytes: Uint8Array; sha256: string } | null>;
     /** The thread's raw Claude transcript streams, for the restore step's session rebuild. */
@@ -222,6 +229,10 @@ export async function serveCheckpoint(
         return serveCheckpointChunk(relay.putReplayDiffChunk, { request, search }, open);
     if (path === CHECKPOINT_REPLAY_DIFF_MANIFEST_PATH)
         return serveCheckpointManifest(relay.finalizeReplayDiff, request, open);
+    if (path === CHECKPOINT_RESULT_BUNDLE_CHUNK_PATH)
+        return serveCheckpointChunk(relay.putResultBundleChunk, { request, search }, open);
+    if (path === CHECKPOINT_RESULT_BUNDLE_MANIFEST_PATH)
+        return serveCheckpointManifest(relay.finalizeResultBundle, request, open);
     return BAD_REQUEST;
 }
 

@@ -35,6 +35,7 @@ describe('the supervisor’s checkpoint environment', () => {
         expect(env[SUPERVISOR_ENV.checkpointDir]).toBe('/task/.factory/checkpoint');
         expect(env[SUPERVISOR_ENV.checkpointOpencodeDb]).toBe(`/task/.factory/opencode/${ROOT}/opencode/opencode.db`);
         expect(env[SUPERVISOR_ENV.checkpointMs]).toBe('120000');
+        expect(env[SUPERVISOR_ENV.resultBundleMs]).toBe('120000');
     });
 
     it('hands the checkpoint the claim’s base branch, and none for a task on the remote default', () => {
@@ -42,6 +43,17 @@ describe('the supervisor’s checkpoint environment', () => {
             'batch-sandbox'
         );
         expect(envOf(withControl({}))).not.toHaveProperty(SUPERVISOR_ENV.checkpointBase);
+    });
+
+    it('the checkpoint start is the replay start, else the thread start', () => {
+        const replay = '1'.repeat(40);
+        const thread = '2'.repeat(40);
+
+        expect(
+            envOf(withControl({ replayStartRevision: replay, startRevision: thread }))[SUPERVISOR_ENV.checkpointStart]
+        ).toBe(replay);
+        expect(envOf(withControl({ startRevision: thread }))[SUPERVISOR_ENV.checkpointStart]).toBe(thread);
+        expect(envOf(withControl({}))).not.toHaveProperty(SUPERVISOR_ENV.checkpointStart);
     });
 
     it('snapshots no database for claude-code', () => {
