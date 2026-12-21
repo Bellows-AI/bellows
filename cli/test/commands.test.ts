@@ -1072,10 +1072,10 @@ describe('bellows replay', () => {
             const file = join(dir, 'out.bundle');
             const bytes = () =>
                 new Response(new Uint8Array([1, 2]), { headers: { 'content-type': 'application/octet-stream' } });
-            const replay = await runCli(['replay', 'bundle', 'rep-1', '-o', file], bytes);
-            expect(replay.code).toBe(0);
+            const toReplay = await runCli(['replay', 'bundle', 'rep-1', '-o', file], bytes);
+            expect(toReplay.code).toBe(0);
             expect([...(await readFile(file))]).toEqual([1, 2]);
-            expect(replay.sent[0]?.path).toBe('/api/replays/rep-1/bundle?side=replay');
+            expect(toReplay.sent[0]?.path).toBe('/api/replays/rep-1/bundle?side=replay');
             const source = await runCli(['replay', 'bundle', 'rep-1', '--source', '-o', file], bytes);
             expect(source.code).toBe(0);
             expect(source.sent[0]?.path).toBe('/api/replays/rep-1/bundle?side=source');
