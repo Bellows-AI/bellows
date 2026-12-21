@@ -101,7 +101,9 @@ describe('/api/auth/me', () => {
             return response.json();
         };
         expect(await read({})).toMatchObject({ githubCredential: 'none' });
-        expect(await read({ github: { mode: 'pat', token: 'ghp_demo', apiUrl: 'https://api.github.test' } })).toMatchObject({
+        expect(
+            await read({ github: { mode: 'pat', token: 'ghp_demo', apiUrl: 'https://api.github.test' } })
+        ).toMatchObject({
             githubCredential: 'pat',
         });
     });

@@ -23,7 +23,12 @@ describe('the PAT token provider', () => {
     });
 
     it('warns at boot with every limit the mode carries', () => {
-        for (const limit of ["acts as the token's owner", 'no per-repository narrowing', 'no token renewal', 'no webhooks']) {
+        for (const limit of [
+            "acts as the token's owner",
+            'no per-repository narrowing',
+            'no token renewal',
+            'no webhooks',
+        ]) {
             expect(PAT_MODE_WARNING).toContain(limit);
         }
     });
