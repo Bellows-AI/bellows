@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ERROR_CODES } from '@factory-ai/core/contract';
 import type { Tokens } from '@factory-ai/core/usage';
 import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
@@ -66,6 +67,8 @@ export interface ReplaySide {
     tokenState: 'measured' | 'unmeasured' | 'unavailable';
     gates: { name: string; status: string }[];
     prUrl: string | null;
+    /** The image and gate configuration the run recorded; null where never reported. */
+    environment: { imageId: string | null; gateConfig: { sha256: string; text: string } | null };
 }
 
 type Telemetry = Awaited<ReturnType<typeof telemetryFor>>;
@@ -83,7 +86,8 @@ async function usageOf(telemetry: Telemetry, job: Job): Promise<Pick<ReplaySide,
     }
 }
 
-async function sideOf(job: Job, telemetry: Telemetry): Promise<ReplaySide> {
+async function sideOf(job: Job, telemetry: Telemetry, store: Pick<JobStore, 'getRunEnvironment'>): Promise<ReplaySide> {
+    const recorded = await store.getRunEnvironment(job.id);
     return {
         jobId: job.id,
         status: job.status,
@@ -92,6 +96,16 @@ async function sideOf(job: Job, telemetry: Telemetry): Promise<ReplaySide> {
         ...(await usageOf(telemetry, job)),
         gates: (job.gates ?? []).map(({ name, status }) => ({ name, status })),
         prUrl: job.publication?.prUrl ?? null,
+        environment: {
+            imageId: recorded.imageId,
+            gateConfig:
+                recorded.gateConfig === null
+                    ? null
+                    : {
+                          sha256: createHash('sha256').update(recorded.gateConfig).digest('hex'),
+                          text: recorded.gateConfig,
+                      },
+        },
     };
 }
 
@@ -239,7 +253,7 @@ async function handleCreateReplay(orgs: OrgRegistry, request: FastifyRequest, re
 }
 
 async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, reply: FastifyReply) {
-    const route = await resolveJobRoute<'getReplayMeta' | 'get'>(orgs, request, reply);
+    const route = await resolveJobRoute<'getReplayMeta' | 'get' | 'getRunEnvironment'>(orgs, request, reply);
     if (!route) return reply;
     const { store, id } = route;
     const telemetry = await telemetryFor(orgs, request);
@@ -256,8 +270,8 @@ async function handleShowReplay(orgs: OrgRegistry, request: FastifyRequest, repl
             ]);
             if (replayJob === null) return null;
             const [replaySide, sourceSide, diff] = await Promise.all([
-                sideOf(replayJob, telemetry),
-                sourceJob === null ? null : sideOf(sourceJob, telemetry),
+                sideOf(replayJob, telemetry, store),
+                sourceJob === null ? null : sideOf(sourceJob, telemetry, store),
                 diffOf(artifacts, id),
             ]);
             return { replay: replayMeta, comparison: { replay: replaySide, source: sourceSide, diff } };

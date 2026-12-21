@@ -364,7 +364,9 @@ describe.skipIf(!enabled)('the run environment on the root row', () => {
         await sql`update job set session_id = 'ses-1' where id = ${root.id}`;
         const environment = { imageId: IMAGE, gateConfig: null };
         await store.session(root.id, root.leaseToken, null, { environment });
-        const sessionOf = async () => (await sql<{ session_id: string | null }[]>`select session_id from job where id = ${root.id}`)[0]?.session_id;
+        const sessionOf = async () =>
+            (await sql<{ session_id: string | null }[]>`select session_id from job where id = ${root.id}`)[0]
+                ?.session_id;
         expect(await sessionOf()).toBe('ses-1');
         expect((await store.getRunEnvironment(root.id)).imageId).toBe(IMAGE);
         await store.session(root.id, root.leaseToken, null);
