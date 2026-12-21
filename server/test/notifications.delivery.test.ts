@@ -265,10 +265,10 @@ describe('startNotificationDelivery', () => {
         expect(orgs.list).toHaveBeenCalled();
     });
 
-    it('productionConnectors() holds discord', () => {
+    it('productionConnectors() holds discord and webhook', () => {
         const registry = productionConnectors();
 
-        expect([...registry.keys()]).toEqual(['discord']);
+        expect([...registry.keys()]).toEqual(['discord', 'webhook']);
     });
 
     it('starts with the production registry and a public URL', async () => {

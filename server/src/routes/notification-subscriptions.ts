@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { ERROR_CODES } from '@factory-ai/core/contract';
+import { ERROR_CODES, WEBHOOK_CHANNEL } from '@factory-ai/core/contract';
 import { callerOf, orgOf } from '../auth/plugin.js';
 import type { ConnectorRegistry } from '../notifications/connector.js';
 import { sendTestNotification, TEST_SEND_TIMEOUT_MS } from '../notifications/test-send.js';
@@ -88,20 +88,22 @@ export const notificationSubscriptionRoutes =
     }): FastifyPluginAsync =>
     async (app) => {
         const register = ({ path, personal, settingsPath }: Mount) => {
+            const scope = personal ? 'user' : 'org';
             app.get(path, { bodyLimit: CONTROL_BODY_LIMIT }, async (request, reply) => {
                 const ctx = await gate(orgs, request, reply, { personal });
                 if (!ctx) return reply;
                 const loaded = await guard(reply, log(request), () => ctx.store.list(ctx.owner));
                 if (!loaded.ok) return reply;
-                return reply
-                    .code(HTTP_OK)
-                    .send({ subscriptions: loaded.value, connectorKinds: [...connectors.keys()] });
+                return reply.code(HTTP_OK).send({
+                    subscriptions: loaded.value,
+                    connectorKinds: [...connectors.keys()].filter((kind) => !personal || kind !== WEBHOOK_CHANNEL),
+                });
             });
 
             app.post(path, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
                 const ctx = await gate(orgs, request, reply, { personal });
                 if (!ctx) return reply;
-                const parsed = parseSubscriptionFields(request.body, connectors, { credentialRequired: true });
+                const parsed = parseSubscriptionFields(request.body, connectors, { credentialRequired: true, scope });
                 if (!parsed.ok) return refusal(reply, parsed);
                 const { fields, credential } = parsed;
                 const saved = await guard(reply, log(request), () =>
@@ -114,7 +116,7 @@ export const notificationSubscriptionRoutes =
             app.put(`${path}/:id`, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
                 const ctx = await gate(orgs, request, reply, { personal });
                 if (!ctx) return reply;
-                return replace(ctx, connectors, request, reply);
+                return replace(ctx, { connectors, scope }, request, reply);
             });
 
             app.delete(`${path}/:id`, { bodyLimit: CONTROL_BODY_LIMIT }, async (request, reply) => {
@@ -135,13 +137,13 @@ export const notificationSubscriptionRoutes =
 
 async function replace(
     ctx: NonNullable<Gate>,
-    connectors: ConnectorRegistry,
+    { connectors, scope }: { connectors: ConnectorRegistry; scope: 'org' | 'user' },
     request: FastifyRequest,
     reply: FastifyReply
 ) {
     const id = idOf(request);
     if (!id) return noSuchSubscription(reply);
-    const parsed = parseSubscriptionFields(request.body, connectors, { credentialRequired: false });
+    const parsed = parseSubscriptionFields(request.body, connectors, { credentialRequired: false, scope });
     if (!parsed.ok) return refusal(reply, parsed);
     const { fields, credential } = parsed;
     const saved = await guard(reply, log(request), () => ctx.store.update(ctx.owner, id, fields, credential));

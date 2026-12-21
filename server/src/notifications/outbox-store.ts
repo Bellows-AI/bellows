@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Sql } from 'postgres';
-import type { AdminAction, NotificationEventRow, NotificationKind, SendResult } from '@factory-ai/core/contract';
+import type {
+    AdminAction,
+    NotificationEventRow,
+    NotificationKind,
+    ReplayFinishedStatus,
+    SendResult,
+} from '@factory-ai/core/contract';
 import { backoffAt, MAX_FAILURES, RETRY_CAP_MS } from '../db/outbox-backoff.js';
 import type { SecretStore } from '../secrets/secret-store.js';
 import { readSubscriptionCredential, subscriptionSecretIdentity } from './subscription-credential.js';
@@ -80,6 +86,9 @@ interface LeasedRow {
     author_user_id: string | null;
     author_login: string | null;
     occurred_at: Date;
+    replay_source_id: string | null;
+    replay_status: ReplayFinishedStatus | null;
+    replay_start_exact: boolean | null;
 }
 
 export function createNotificationOutboxStore({
@@ -134,7 +143,8 @@ export function createNotificationOutboxStore({
                     select o.event_id, o.subscription_id, s.connector_kind, s.connector_config, s.secret_ref, s.secret_version, s.user_id,
                            e.kind, e.job_id, e.root_job_id, e.repo, e.workflow, e.command, e.reason, e.pr_url,
                            e.question_id, e.questions, e.action, e.actor_user_id, e.actor_login,
-                           e.author_user_id, e.author_login, e.occurred_at
+                           e.author_user_id, e.author_login, e.occurred_at,
+                           e.replay_source_id, e.replay_status, e.replay_start_exact
                     from notification_outbox o
                     join notification_event e on e.org_id = o.org_id and e.id = o.event_id
                     join notification_subscription s on s.org_id = o.org_id and s.id = o.subscription_id
@@ -169,6 +179,15 @@ export function createNotificationOutboxStore({
                             actor: r.actor_user_id ? { id: r.actor_user_id, login: r.actor_login } : null,
                             author: r.author_user_id ? { id: r.author_user_id, login: r.author_login } : null,
                             occurredAt: r.occurred_at.toISOString(),
+                            ...(r.replay_status === null
+                                ? {}
+                                : {
+                                      replay: {
+                                          sourceId: r.replay_source_id,
+                                          status: r.replay_status,
+                                          startExact: r.replay_start_exact === true,
+                                      },
+                                  }),
                         },
                     })),
                 };
