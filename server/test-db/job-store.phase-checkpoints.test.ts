@@ -347,6 +347,33 @@ describe.skipIf(!enabled)('the replay start revision on the claim', () => {
     });
 });
 
+/** The thread root's recorded start commit rides on every claim of the thread, a follow-up's included. */
+describe.skipIf(!enabled)('the thread start commit on the claim', () => {
+    const settle = async (rootStart: string | null) => {
+        const created = unwrapRef(await store.create('do the thing', ALICE.id, { repo: null, executor: null }));
+        const root = (await store.claim(WORKER, LEASE_SECONDS))!;
+        expect(root.id).toBe(created.id);
+        if (rootStart) await sql`update job set start_revision = ${rootStart} where id = ${root.id}`;
+        await store.complete(root.id, root.leaseToken, { status: 'succeeded', exitCode: 0, output: 'done' });
+        const followUp = unwrapRef(await store.createFollowUp(root.id, 'again', ALICE.id));
+        const claim = await store.claim(WORKER, LEASE_SECONDS);
+        expect(claim?.id).toBe(followUp.id);
+        return claim;
+    };
+
+    it('a claim carries the thread root start commit', async () => {
+        const claim = await settle(HEAD);
+
+        expect(claim?.startRevision).toBe(HEAD);
+    });
+
+    it('a root with no recorded start gives a claim with no startRevision key', async () => {
+        const claim = await settle(null);
+
+        expect(claim).not.toHaveProperty('startRevision');
+    });
+});
+
 describe.skipIf(!enabled)('replay row', () => {
     /** One root row by direct insert; `extra` adds columns the replay shape needs. */
     const rootRow = async (flags: { isReplay?: boolean; of?: string } = {}): Promise<string> => {

@@ -174,6 +174,8 @@ export interface Claim {
     finishRounds?: number;
     /** The commit a replay run started from, the root's `replay_start_revision`; absent on an ordinary task's claim. */
     replayStartRevision?: string;
+    /** The thread root's recorded start commit (`start_revision`); absent until the first starting sync reports it. */
+    startRevision?: string;
     /**
      * The ROOT job's command — `command` itself unless this is a follow-up. The driver's publisher
      * closes the issue it names: the run that publishes is often a follow-up whose own command
