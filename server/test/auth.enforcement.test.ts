@@ -316,6 +316,7 @@ const ROUTE_TABLE: readonly (readonly [string, string])[] = [
     ['/api/jobs/:id/thread', 'user'],
     ['/api/replays', 'user'],
     ['/api/replays/:id', 'user'],
+    ['/api/replays/:id/verdicts', 'user'],
     // The person-side read of a run: its activity. A worker token reading it would be the
     // thread-read hole again, one route over.
     ['/api/jobs/:id/activity', 'user'],
@@ -1247,6 +1248,20 @@ describe('the branch route needs an org-bound credential in github mode', () => 
             method: 'POST',
             url: '/api/sessions/branch',
             payload: report,
+            headers: { authorization: `Bearer ${token}` },
+        });
+        expect(response.statusCode).toBe(HTTP_FORBIDDEN);
+        expect(response.json().code).toBe('FORBIDDEN');
+    });
+
+    it('403s an organization token on the replay verdict write', async () => {
+        const store = memoryAuthStore();
+        const server = await build(githubAuth(), store);
+        const token = store.seedAccessToken(ORG, 'org');
+        const response = await server.inject({
+            method: 'POST',
+            url: `/api/replays/${randomUUID()}/verdicts`,
+            payload: { verifier: 'tests', status: 'pending', summary: 'running' },
             headers: { authorization: `Bearer ${token}` },
         });
         expect(response.statusCode).toBe(HTTP_FORBIDDEN);

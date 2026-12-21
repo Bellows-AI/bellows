@@ -409,6 +409,14 @@ function stubStore(
             boom();
             return [];
         },
+        async putReplayVerdict() {
+            boom();
+            return null;
+        },
+        async listReplayVerdicts() {
+            boom();
+            return [];
+        },
         async requestReview(id, _token, request) {
             boom();
             stub.reviewRequests.push({ id, request });
