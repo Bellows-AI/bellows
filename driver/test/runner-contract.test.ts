@@ -20,6 +20,7 @@ const IMPLEMENTED_BY: Record<keyof Runner, 'both' | 'kubernetes'> = {
     run: 'both',
     sampleRuntime: 'both',
     agentStarted: 'both',
+    agentImage: 'both',
     deadServices: 'both',
     startServices: 'both',
     restartServices: 'both',
