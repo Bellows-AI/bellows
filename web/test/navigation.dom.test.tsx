@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mockedActivityOf, publishedThread } from '../../e2e/fixtures/threads.js';
 import type { TaskListResponse, TaskSummary } from '../src/api/useTasks.js';
 import { renderApp } from './dom-app.js';
-import { OPEN_BOARD_SESSION, stubFetch } from './dom.js';
+import { inShell, OPEN_BOARD_SESSION, renderPage, stubFetch } from './dom.js';
 
 /** Every page the shell routes to, plus a task detail. */
 const ROUTES = [
@@ -162,4 +162,52 @@ describe('the drawer and the desktop column', () => {
         expect(drawer).toEqual(desktop);
         expect(desktop.length).toBeGreaterThan(2);
     });
+});
+
+/** The web learns the board's GitHub credential from `/api/auth/me` and warns on every shell page when it is a PAT. */
+const renderShellAt = (path: string) =>
+    renderPage(path, [
+        inShell({ index: true, element: <p>home page</p> }, { path: 'other', element: <p>other page</p> }),
+    ]);
+
+/** The open board's session with `githubCredential` set, or the key deleted (an older server). */
+function patBoard(githubCredential: 'app' | 'pat' | 'none' | 'missing') {
+    const session: Record<string, unknown> = { ...OPEN_BOARD_SESSION };
+    if (githubCredential === 'missing') delete session.githubCredential;
+    else session.githubCredential = githubCredential;
+    return stubFetch((call) => (call.url === '/api/auth/me' ? session : undefined));
+}
+
+describe('PAT demo-mode banner', () => {
+    it('shows the demo-mode banner on every shell page when the board runs on a PAT', async () => {
+        for (const [path, page] of [
+            ['/', 'home page'],
+            ['/other', 'other page'],
+        ] as const) {
+            patBoard('pat');
+            const { container, unmount } = renderShellAt(path);
+            const banner = await screen.findByRole('region', { name: 'Demo mode' });
+            expect(container.querySelector('main#main-content')?.contains(banner)).toBe(true);
+            expect(banner.className).toBe('banner-warn');
+            expect(banner.textContent).toContain('This board runs on a GitHub personal access token (demo mode)');
+            const link = within(banner).getByRole('link', { name: 'Read the limits' });
+            expect(link.getAttribute('href')).toBe('https://docs.bellows.cloud/self-host/configuration');
+            expect(link.getAttribute('target')).toBe('_blank');
+            expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+            expect(screen.getByText(page)).toBeTruthy();
+            expect(screen.getAllByRole('region', { name: 'Demo mode' })).toHaveLength(1);
+            unmount();
+        }
+    });
+
+    for (const label of ['app', 'none', 'missing'] as const) {
+        it(`shows no demo-mode banner when githubCredential is ${label}`, async () => {
+            const calls = patBoard(label);
+            renderShellAt('/');
+            await screen.findByText('home page');
+            await settle();
+            expect(calls.some((call) => call.url === '/api/auth/me')).toBe(true);
+            expect(screen.queryByRole('region', { name: 'Demo mode' })).toBeNull();
+        });
+    }
 });

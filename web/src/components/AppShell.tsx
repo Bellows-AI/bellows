@@ -13,6 +13,7 @@ import { AppBar } from './AppBar.js';
 import { MobileNavDialog } from './MobileNavDialog.js';
 import { ComposerDraftProvider } from '../composer-draft.js';
 import { useFileDropGuard } from './AttachmentDropZone.js';
+import { PatModeBanner } from './PatModeBanner.js';
 
 /**
  * Everything both pages share: the range, the scope, the one `/api/stats` poll, and the chrome
@@ -132,6 +133,7 @@ export function AppShell() {
                     selector — carries the padding and width cap, so a dialog or a nested main can
                     never inherit page chrome by accident. Pages render fragments into it. */}
                 <main id="main-content" className="page" tabIndex={-1}>
+                    <PatModeBanner session={session} />
                     {/* The composer's draft outlives a trip to Settings and back; the composer reads
                         it once issue 280 wires it in. */}
                     <ComposerDraftProvider session={session}>

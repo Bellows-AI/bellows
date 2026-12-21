@@ -35,6 +35,11 @@ export interface Session {
      * the operator listed (`CLOUD_SUBSCRIPTION_ORG_IDS`). Read as `=== true`: an absent flag never allows one.
      */
     subscriptionToken: boolean;
+    /**
+     * Which GitHub credential this board runs on (`GET /api/auth/me`): its GitHub App, a personal access token
+     * in demo mode, or none (offline). Read as `=== 'pat'`: an absent value never shows the demo-mode banner.
+     */
+    githubCredential: 'app' | 'pat' | 'none';
 }
 
 /** The role as the settings pages print it. */

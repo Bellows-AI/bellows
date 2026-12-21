@@ -32,6 +32,8 @@ Bellows is configured with environment variables only. Locally they come from `.
 
 ### Authentication
 
+Boards running on a GitHub personal access token show a persistent "Demo mode" warning on every dashboard page, with a "Read the limits" link to this page.
+
 | Variable | Req | Default | Meaning |
 | --- | --- | --- | --- |
 | `AUTH_MODE` | | `none` | `github` requires sign-in. `none` leaves every route open, including `POST /api/jobs`, which runs shell commands. Any other value is fatal. |
