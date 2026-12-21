@@ -80,12 +80,13 @@ export function leaseClock(leaseMs: number, startedAt: number, onLapse: () => vo
 }
 
 /**
- * Starts the attempt's lease clock. At the lapse the board has expired this driver's lease: the attempt
+ * Starts the attempt's lease clock, first armed from when the claim REQUEST was sent (the board's lease runs from
+ * its receipt, as a beat's does). At the lapse the board has expired this driver's lease: the attempt
  * stands down as lost WITHOUT a verdict (the next claim adopts what survived) and acts at once — it never
  * waits on a beat that may not return, and it never passes `beyondVerdicts`.
  */
-export function armLeaseClock(rt: LoopRuntime, job: BoardJob, state: JobState): void {
-    state.leaseExpiry = leaseClock(rt.config.leaseSeconds * MS_PER_SECOND, Date.now(), () =>
+export function armLeaseClock(rt: LoopRuntime, job: BoardJob, state: JobState, claimSentAt: number): void {
+    state.leaseExpiry = leaseClock(rt.config.leaseSeconds * MS_PER_SECOND, claimSentAt, () =>
         lapseLease(rt, job, state)
     );
 }

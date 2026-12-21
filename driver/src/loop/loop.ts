@@ -307,9 +307,9 @@ export function createLoop({
 
     // Contained here: one attempt's throw is that attempt's, logged, never a rejected
     // `start()` or an unhandled rejection that takes every other claim down with the process.
-    function track(job: BoardJob): void {
+    function track(job: BoardJob, claimSentAt: number): void {
         // As its class runs it: a docker class's platform DOCKER_HOST wins in every env the attempt renders.
-        const promise = runJob(rt, classClaimOf(config, job))
+        const promise = runJob(rt, classClaimOf(config, job), claimSentAt)
             .catch((e: Error) => log(`job ${job.id}: the attempt threw, leaving it to the lease: ${describeError(e)}`))
             .finally(() => active.delete(promise));
         active.add(promise);
@@ -371,6 +371,8 @@ export function createLoop({
      */
     async function claimAndTrack(): Promise<void> {
         let job: BoardJob | null;
+        // The board's lease runs from when it received this request, so the driver's clock starts here, never at the answer.
+        const claimSentAt = Date.now();
         try {
             // The span wraps only the board call: `track` below runs outside it, so no trace spans the attempt.
             job = await withClaimSpan('claim', config.executor, () => board.claim(config.worker));
@@ -398,7 +400,7 @@ export function createLoop({
             }).catch((e: Error) => log(`job ${job.id}: could not report the failure: ${describeError(e)}`));
             return;
         }
-        track(job);
+        track(job, claimSentAt);
     }
 
     return {

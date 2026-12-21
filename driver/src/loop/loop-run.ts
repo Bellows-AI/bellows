@@ -632,7 +632,7 @@ function claimRefusalOf(rt: LoopRuntime, job: BoardJob): readonly [string, 'conf
  * a Stop issued while the dashboard says "Waiting for the executor…" interrupts the setup
  * within one heartbeat poll and stands the attempt down before anything spawns.
  */
-export async function runJob(rt: LoopRuntime, job: BoardJob): Promise<void> {
+export async function runJob(rt: LoopRuntime, job: BoardJob, claimSentAt: number = Date.now()): Promise<void> {
     const { log } = rt;
     const executorType = job.executorType;
     if (await failOnClaimRefusal(rt, job)) return;
@@ -641,7 +641,7 @@ export async function runJob(rt: LoopRuntime, job: BoardJob): Promise<void> {
     state.trace = (t) => log(transitionLine(job, t));
     // In flight for a drain's handover (`loop.ts`) until it settles.
     const over = registerLive(rt, job, state);
-    armLeaseClock(rt, job, state);
+    armLeaseClock(rt, job, state, claimSentAt);
     const beating = heartbeat(rt, job, state);
     // Armed before the run so the runner can hand over tails from its first chunk; the pump's
     // snapshot is the liveness read the timeout note is built from.
