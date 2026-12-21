@@ -125,6 +125,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['GET', '/api/jobs/:id/thread', 'read', MEMBER_ROLE],
     ['GET', '/api/replays', 'read', MEMBER_ROLE],
     ['GET', '/api/replays/:id', 'read', MEMBER_ROLE],
+    ['GET', '/api/replays/:id/bundle', 'read', MEMBER_ROLE],
     ['GET', '/api/oauth/consent/:id', 'none', MEMBER_ROLE],
     ['GET', '/api/oauth/grants', 'none', MEMBER_ROLE],
     // The whole organization's data, every member's included: an admin read, never reachable by a scoped grant.
