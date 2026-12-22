@@ -1,9 +1,9 @@
 ---
 title: "Introduction"
-description: "Remote agentic engineering platform: a coding agent runs in an environment your repository defines and is checked by your gates."
+description: "Open-source agentic engineering platform: a coding agent runs in an environment your repository defines and is checked by your gates."
 ---
 
-Bellows is a remote agentic engineering platform. It runs a coding agent against your repository in a remote runner:
+Bellows is an open-source agentic engineering platform. It runs a coding agent against your repository in a remote runner:
 
 - **Defined environment.** The runner's image, setup commands, caches and services come from `.bellows.yaml` in your repo.
 - **Required checks.** Gates (build, test, lint) run at the end of every job. By default a failing gate ships the work as a draft pull request; with `gates: required` in the repo's [policy](/guides/policy-and-reviewers), nothing is published until every gate passes.
