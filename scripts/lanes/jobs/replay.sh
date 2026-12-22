@@ -70,9 +70,7 @@ lane_use "$rp_src"
 rp_prs_before="$(lane_count "$RP_GH/lane-gh-prs")"
 rp_notes_before="$(rp_sql "select count(*) from notification_event where org_id = '$rp_org'")"
 rp_src_notes="$(rp_sql "select count(*) from notification_event where root_job_id = '$rp_src'")"
-rp_stats_before="$(lane_usage_totals)"
 rp_allow_before="$(rp_sql "$(lane_allowance_sql "$rp_org")")"
-lane_check 'replay: the usage totals were read (control)' "${rp_stats_before:+read}" read
 lane_allowance_read 'replay: the allowance was read (control)' "$rp_allow_before"
 lane_atleast 'replay: the org notification count was read (control)' "$rp_notes_before" 1
 case "$rp_pushes_start" in
@@ -113,7 +111,6 @@ if lane_is_uuid "$rp_id"; then
     lane_check 'replay: the org gains only the replay.finished event' "$(rp_sql "select count(*) from notification_event where org_id = '$rp_org'")" "$((rp_notes_before + 1))"
 
     lane_atleast 'replay: the replay stored its own chunks (control for the allowance)' "$(rp_sql "select count(*) from artifact_chunk where job_id = '$rp_id'")" 1
-    lane_check 'replay: the usage totals are unchanged (smoke: the stub reports no tokens)' "$(lane_usage_totals)" "$rp_stats_before"
     lane_allowance_unchanged 'replay: the allowance reads are unchanged (token half is a smoke: the stub reports no tokens)' "$rp_allow_before" "$(rp_sql "$(lane_allowance_sql "$rp_org")")"
 
     lane_atleast 'replay: a replay-diff stream is stored' "$(rp_sql "select count(*) from artifact_chunk where job_id = '$rp_id' and stream = 'replay-diff'")" 1

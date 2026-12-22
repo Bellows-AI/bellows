@@ -6,10 +6,11 @@ begin_phase pinned-skills
 # opencode images against the scripted model. The admin publishes an org skill and member A a workspace
 # skill with a helper file, through the real routes. `--skill-sentinel` reports which skill descriptions
 # reached the model and `--probe-files` opens the helper files as the tool uid (the last probe, /etc/shadow,
-# is the control: a probe that never sees a denial proves nothing). A's task must see both skills; member
-# B's only the org one; and a new version of A's skill published after A's task was made, before it was
-# claimed, must not change what that task sees (the pin is taken when the row is made). The kubernetes
-# half is scripts/test-k8s.sh --cluster (the pinned-skills block).
+# is the control: a probe that never sees a denial proves nothing). A's task must see both skills, and a new
+# version of A's skill published after the task was made, before it was claimed, must not change what that
+# task sees (the pin is taken when the row is made). Who is given which skill (another member's, a Jira
+# holder's, a switched-off built-in) is the board's decision: server/test-db/job-store.skill-pin.test.ts and
+# job-store.skill-hidden.test.ts. The kubernetes half is scripts/test-k8s.sh --cluster (the pinned-skills block).
 
 echo
 echo '# pinned skills (board with auth + driver + real claude and opencode, scripted model)'
@@ -30,19 +31,14 @@ ps_a=''
 ps_b=''
 
 # Text that appears only in one built-in's description, so the scripted model can tell whether the CLI offered it.
-PS_CLASH_REPO="${SMOKE_REPO%%/*}/clash" # a second origin whose checkout ships a skill named like the pinned org skill
+PS_CLASH_REPO="${SMOKE_REPO%%/*}/clash" # a second origin whose checkout ships skills named like the pinned org and WORKSPACE skills
 PS_REPO_SENTINEL=LANE_PIN_REPO_SENTINEL_5d2c
-PS_WS_CLASH_REPO="${SMOKE_REPO%%/*}/ws-clash" # an origin whose checkout ships a skill named like the pinned WORKSPACE skill
 PS_REPO_WS_SENTINEL=LANE_PIN_REPO_WS_SENTINEL_5d2c
 PS_REPO_OTHER_SENTINEL=LANE_PIN_REPO_OTHER_5d2c # .agents/skills: opencode scans it, claude does not
 PS_REPO_OTHER_CLAUDE_SENTINEL=LANE_PIN_REPO_OTHER_CLAUDE_5d2c
 PS_JIRA_DESC='Jira work items through the jira helper' # no comma: --skill-sentinel splits its value on commas
 # PS_FIX_DESC: a prefix of docker/skills/factory-fix/SKILL.md's description (pinned in core/test/docs.skills.test.ts); no comma, the sentinel list splits on them
 PS_FIX_DESC='Fix an issue end to end under TDD'
-
-ps_switch() { # ps_switch <built-in name> <true|false> -> the org admin's per-org switch for that built-in
-    AUTH_HEADER="Bearer $ps_admin" expect_status "pinned skills: the admin sets $1 enabled=$2" 200 PUT "/api/org/skills/builtin/$1/enabled" "{\"enabled\":$2}"
-}
 
 ps_ws_sentinel() { printf 'LANE_PIN_WS_SENTINEL_%s_5d2c' "$1"; }
 
@@ -108,48 +104,7 @@ ps_job() { # ps_job <claude|opencode> <member token> [repo] -> the member's new 
     printf '%s' "$id"
 }
 
-ps_jira_member() { # ps_jira_member <login> -> a member's token; the member holds one Jira connection, which binds to every task made
-    local token user
-    token="$(ps_mint "$1" member)" || {
-        printf '%s' "$token"
-        return 1
-    }
-    user="$(compose exec -T postgres psql -U factory -d "$DB" -qtA -c "select id from app_user where github_login = '$1'" | tr -d '\r')"
-    DATABASE_URL="$DATABASE_URL" LANE_ORG="$PS_ORG" LANE_USER="$user" node --input-type=module -e '
-import postgres from "postgres";
-import { createConnectionGrants } from "./server/dist/db/connection-grants.js";
-const sql = postgres(process.env.DATABASE_URL, { max: 1 });
-const made = await createConnectionGrants({ sql, orgId: process.env.LANE_ORG }).attachGrantConnection({
-    principal: { kind: "user", userId: process.env.LANE_USER },
-    provider: "jira",
-    externalAccountId: "lane-account-" + process.env.LANE_USER,
-    authority: { scopes: ["read:jira-work"] },
-    resource: { id: "lane-cloud", label: "example.atlassian.net" },
-    access: "read",
-});
-await sql.end();
-process.exit(made.ok ? 0 : 1);
-' >&2 || return 1
-    printf '%s' "$token"
-}
-
-ps_clash_repo() { # a bare origin <owner>/clash whose main ships .claude/skills/$PS_ORG_SKILL, and the org's row for it
-    docker run --rm -v "$ORIGIN_VOLUME:/origins" -e HOME=/tmp "$IMAGE_BASE" sh -c '
-        set -e
-        git init -q --bare -b main "/origins/$1.git"
-        git init -q -b main /tmp/seed
-        mkdir -p "/tmp/seed/.claude/skills/$2"
-        printf "%s\n" "---" "name: $2" "description: Lane fixture skill $3 - use it never." "---" "Nothing to do." >"/tmp/seed/.claude/skills/$2/SKILL.md"
-        git -C /tmp/seed add -A
-        git -C /tmp/seed -c user.name=test-jobs -c user.email=test-jobs@localhost commit -q -m "repo skill"
-        git -C /tmp/seed push -q "/origins/$1.git" main' sh "$PS_CLASH_REPO" "$PS_ORG_SKILL" "$PS_REPO_SENTINEL" || return 1
-    compose exec -T postgres psql -U factory -d "$DB" -qtA -v ON_ERROR_STOP=1 -v "org=$PS_ORG" -v "repo=$PS_CLASH_REPO" -f - >/dev/null <<'SQL'
-insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
-values (:'org', 'claude-code', 'test-jobs-pinned-clash', :'repo', 'main', now(), now());
-SQL
-}
-
-ps_ws_clash_repo() { # a bare origin <owner>/ws-clash: .claude/skills/$PS_WS_SKILL plus two other repo skills, and the org's row for it
+ps_clash_repo() { # a bare origin <owner>/clash: a repo copy of both pinned skills plus two other repo skills, and the org's row for it
     docker run --rm -v "$ORIGIN_VOLUME:/origins" -e HOME=/tmp "$IMAGE_BASE" sh -c '
         set -e
         git init -q --bare -b main "/origins/$1.git"
@@ -161,12 +116,14 @@ ps_ws_clash_repo() { # a bare origin <owner>/ws-clash: .claude/skills/$PS_WS_SKI
         skill .claude/skills "$2" "$3"
         skill .agents/skills lane-repo-other "$4"
         skill .claude/skills lane-repo-other-claude "$5"
+        skill .claude/skills "$6" "$7"
         git -C /tmp/seed add -A
         git -C /tmp/seed -c user.name=test-jobs -c user.email=test-jobs@localhost commit -q -m "repo skills"
-        git -C /tmp/seed push -q "/origins/$1.git" main' sh "$PS_WS_CLASH_REPO" "$PS_WS_SKILL" "$PS_REPO_WS_SENTINEL" "$PS_REPO_OTHER_SENTINEL" "$PS_REPO_OTHER_CLAUDE_SENTINEL" || return 1
-    compose exec -T postgres psql -U factory -d "$DB" -qtA -v ON_ERROR_STOP=1 -v "org=$PS_ORG" -v "repo=$PS_WS_CLASH_REPO" -f - >/dev/null <<'SQL'
+        git -C /tmp/seed push -q "/origins/$1.git" main' sh "$PS_CLASH_REPO" "$PS_WS_SKILL" "$PS_REPO_WS_SENTINEL" "$PS_REPO_OTHER_SENTINEL" "$PS_REPO_OTHER_CLAUDE_SENTINEL" \
+        "$PS_ORG_SKILL" "$PS_REPO_SENTINEL" || return 1
+    compose exec -T postgres psql -U factory -d "$DB" -qtA -v ON_ERROR_STOP=1 -v "org=$PS_ORG" -v "repo=$PS_CLASH_REPO" -f - >/dev/null <<'SQL'
 insert into session_branch (org_id, agent, session_id, repo, branch, first_seen, last_seen)
-values (:'org', 'claude-code', 'test-jobs-pinned-ws-clash', :'repo', 'main', now(), now());
+values (:'org', 'claude-code', 'test-jobs-pinned-clash', :'repo', 'main', now(), now());
 SQL
 }
 
@@ -201,7 +158,7 @@ ps_cli_lane() { # ps_cli_lane <claude|opencode>
     stop_driver
 
     # A's task is made first, then A edits the skill, then the driver claims: the task keeps the version it was made with.
-    ps_endpoint "pins-$cli-a" "$PS_ORG_SENTINEL,$v1,$v2" "$PS_DIR/$PS_ORG_SKILL/ref/helper.txt,$PS_DIR/$PS_WS_SKILL/ref/helper.txt,/etc/shadow"
+    ps_endpoint "pins-$cli-a" "$PS_ORG_SENTINEL,$v1,$v2,$PS_JIRA_DESC,$PS_FIX_DESC" "$PS_DIR/$PS_ORG_SKILL/ref/helper.txt,$PS_DIR/$PS_WS_SKILL/ref/helper.txt,/etc/shadow"
     ps_point "$cli" "$ps_a" "$ps_port"
     id="$(ps_job "$cli" "$ps_a")"
     [ -n "$id" ] && ok "$cli: A's task is queued" || bad "$cli: A's task is queued" 'no id'
@@ -222,84 +179,30 @@ ps_cli_lane() { # ps_cli_lane <claude|opencode>
     ps_expect "$cli: the org skill's helper file opens for the tool uid" "$(ps_probe "$results" 1)" open
     ps_expect "$cli: the workspace skill's helper file opens for the tool uid" "$(ps_probe "$results" 2)" open
     ps_expect "the control: $cli's tool uid is denied /etc/shadow" "$(ps_probe "$results" 3)" denied
-    lane_endpoint_stop "$ps_pid"
-
-    # B is a member of the same org: the org skill, never A's workspace skill (its helper path does not exist for B).
-    ps_endpoint "pins-$cli-b" "$PS_ORG_SENTINEL,$v1,$v2,$PS_JIRA_DESC,$PS_FIX_DESC" "$PS_DIR/$PS_ORG_SKILL/ref/helper.txt,$PS_DIR/$PS_WS_SKILL/ref/helper.txt,/etc/shadow"
-    ps_point "$cli" "$ps_b" "$ps_port"
-    id="$(ps_job "$cli" "$ps_b")"
-    expect_contains "$cli: B's task succeeds" "$(AUTH_HEADER="Bearer $ps_b" await_settled "$id" 240)" succeeded
-    seen="$(ps_get "http://127.0.0.1:$ps_port/skills-seen")"
-    results="$(ps_get "http://127.0.0.1:$ps_port/tool-results")"
-    ps_expect "$cli: B's task sees the org skill" "$(ps_seen "$seen" "$PS_ORG_SENTINEL")" yes
-    ps_expect "$cli: B's task does not see A's workspace skill" "$(ps_seen "$seen" "$v1")$(ps_seen "$seen" "$v2")" nono
-    ps_expect "$cli: the org skill's helper file opens for B's tool uid" "$(ps_probe "$results" 1)" open
-    case "$(ps_probe "$results" 2)" in open | missing) bad "$cli: A's workspace skill is not installed for B" "probe 2: $(ps_probe "$results" 2)" ;; *) ok "$cli: A's workspace skill is not installed for B" ;; esac
-    # B's task has no Jira binding, so factory-jira is not in what the model is offered; a built-in with no
+    # A's task has no Jira binding, so factory-jira is not in what the model is offered; a built-in with no
     # requirement is (the control: a probe that sees neither proves nothing).
     ps_expect "$cli: a task with no Jira binding is not offered factory-jira" "$(ps_seen "$seen" "$PS_JIRA_DESC")" no
     ps_expect "the control: $cli's task is offered an unrestricted built-in" "$(ps_seen "$seen" "$PS_FIX_DESC")" yes
     lane_endpoint_stop "$ps_pid"
 
-    # a member who holds a Jira connection has it bound to the task when it is made, so factory-jira is listed.
-    local ps_c
-    ps_c="$(ps_jira_member "ps-member-c-$cli")" && ok "$cli: a member holding a Jira connection is minted" || bad "$cli: a member holding a Jira connection is minted" "$ps_c"
-    AUTH_HEADER="Bearer $ps_c" expect_store_executors "$cli: the Jira member stores the task executors" personal "$LANE_IDLE_MODEL_URL" opencode
-    ps_endpoint "pins-$cli-jira" "$PS_JIRA_DESC,$PS_FIX_DESC" "/etc/shadow"
-    ps_point "$cli" "$ps_c" "$ps_port"
-    id="$(ps_job "$cli" "$ps_c")"
-    expect_contains "$cli: the Jira member's task succeeds" "$(AUTH_HEADER="Bearer $ps_c" await_settled "$id" 240)" succeeded
-    seen="$(ps_get "http://127.0.0.1:$ps_port/skills-seen")"
-    ps_expect "$cli: a task that holds Jira is offered factory-jira" "$(ps_seen "$seen" "$PS_JIRA_DESC")" yes
-    ps_expect "the control: $cli's Jira task is offered an unrestricted built-in" "$(ps_seen "$seen" "$PS_FIX_DESC")" yes
-    lane_endpoint_stop "$ps_pid"
-
-    # an org admin's switch hides a built-in from the next task of every member, and switching it back on
-    # lists it again; the pin is taken when the task is made, so only a task made after the flip sees the change.
-    ps_switch factory-fix false
-    ps_endpoint "pins-$cli-off" "$PS_FIX_DESC" "/etc/shadow"
-    ps_point "$cli" "$ps_b" "$ps_port"
-    id="$(ps_job "$cli" "$ps_b")"
-    expect_contains "$cli: a task made with a built-in switched off succeeds" "$(AUTH_HEADER="Bearer $ps_b" await_settled "$id" 240)" succeeded
-    ps_expect "$cli: a switched-off built-in is not offered" "$(ps_seen "$(ps_get "http://127.0.0.1:$ps_port/skills-seen")" "$PS_FIX_DESC")" no
-    lane_endpoint_stop "$ps_pid"
-    ps_switch factory-fix true
-    ps_endpoint "pins-$cli-on" "$PS_FIX_DESC" "/etc/shadow"
-    ps_point "$cli" "$ps_b" "$ps_port"
-    id="$(ps_job "$cli" "$ps_b")"
-    expect_contains "$cli: a task made after the switch is back on succeeds" "$(AUTH_HEADER="Bearer $ps_b" await_settled "$id" 240)" succeeded
-    ps_expect "$cli: the built-in is offered again after the switch is back on" "$(ps_seen "$(ps_get "http://127.0.0.1:$ps_port/skills-seen")" "$PS_FIX_DESC")" yes
-    lane_endpoint_stop "$ps_pid"
-
-    # a checkout that ships a skill named like a pinned org skill keeps its own copy, and the org copy is not
-    # installed at all (the driver's install step reads the checkout).
-    ps_endpoint "pins-$cli-clash" "$PS_ORG_SENTINEL,$PS_REPO_SENTINEL" "$PS_DIR/$PS_ORG_SKILL/ref/helper.txt"
-    ps_point "$cli" "$ps_b" "$ps_port"
-    id="$(ps_job "$cli" "$ps_b" "$PS_CLASH_REPO")"
-    expect_contains "$cli: a task whose repo ships the org skill's name succeeds" "$(AUTH_HEADER="Bearer $ps_b" await_settled "$id" 240)" succeeded
-    seen="$(ps_get "http://127.0.0.1:$ps_port/skills-seen")"
-    ps_expect "$cli: the repo's own copy is offered" "$(ps_seen "$seen" "$PS_REPO_SENTINEL")" yes
-    ps_expect "$cli: the pinned org copy is not offered beside it" "$(ps_seen "$seen" "$PS_ORG_SENTINEL")" no
-    case "$(ps_probe "$(ps_get "http://127.0.0.1:$ps_port/tool-results")" 1)" in
-        open) bad "$cli: the pinned org copy is not installed" "its helper file opens" ;;
-        *) ok "$cli: the pinned org copy is not installed" ;;
-    esac
-    lane_endpoint_stop "$ps_pid"
-
-    # A checkout that ships a skill named like a pinned WORKSPACE skill loses to it: one copy is listed, the
-    # workspace one, and the repo's other skills still are. The org skill (no clash here) is the one-copy baseline.
-    local ws_now ws_n_org ws_n_ws
+    # A checkout that ships skills named like both pinned ones: it keeps its own copy of the org skill, whose pinned
+    # copy is not installed at all (the driver's install step reads the checkout), and loses the workspace one, listed
+    # once. Its other skills still are; the .claude one (a single copy) is the one-copy baseline.
+    local ws_now ws_n_one ws_n_ws
     ws_now="$(ps_ws_sentinel "$ps_ws_n")"
-    ps_endpoint "pins-$cli-wsclash" "$PS_ORG_SENTINEL,$ws_now,$PS_REPO_WS_SENTINEL,$PS_REPO_OTHER_SENTINEL,$PS_REPO_OTHER_CLAUDE_SENTINEL" "$PS_DIR/$PS_WS_SKILL/ref/helper.txt,/etc/shadow"
+    ps_endpoint "pins-$cli-clash" "$PS_ORG_SENTINEL,$PS_REPO_SENTINEL,$ws_now,$PS_REPO_WS_SENTINEL,$PS_REPO_OTHER_SENTINEL,$PS_REPO_OTHER_CLAUDE_SENTINEL" "$PS_DIR/$PS_WS_SKILL/ref/helper.txt,/etc/shadow,$PS_DIR/$PS_ORG_SKILL/ref/helper.txt"
     ps_point "$cli" "$ps_a" "$ps_port"
-    id="$(ps_job "$cli" "$ps_a" "$PS_WS_CLASH_REPO")"
-    expect_contains "$cli: a task whose repo ships the workspace skill's name succeeds" "$(AUTH_HEADER="Bearer $ps_a" await_settled "$id" 240)" succeeded
+    id="$(ps_job "$cli" "$ps_a" "$PS_CLASH_REPO")"
+    expect_contains "$cli: a task whose repo ships both pinned names succeeds" "$(AUTH_HEADER="Bearer $ps_a" await_settled "$id" 240)" succeeded
     seen="$(ps_get "http://127.0.0.1:$ps_port/skills-seen")"
     results="$(ps_get "http://127.0.0.1:$ps_port/tool-results")"
+    ps_expect "$cli: the repo's own copy of the org skill is offered" "$(ps_seen "$seen" "$PS_REPO_SENTINEL")" yes
+    ps_expect "$cli: the pinned org copy is not offered beside it" "$(ps_seen "$seen" "$PS_ORG_SENTINEL")" no
+    case "$(ps_probe "$results" 3)" in open | missing) bad "$cli: the pinned org copy is not installed" "probe 3: $(ps_probe "$results" 3)" ;; *) ok "$cli: the pinned org copy is not installed" ;; esac
     ps_expect "$cli: a workspace skill named like a repo skill is offered from the workspace" "$(ps_seen "$seen" "$ws_now")$(ps_seen "$seen" "$PS_REPO_WS_SENTINEL")" yesno
-    ws_n_org="$(ps_count "$seen" "$PS_ORG_SENTINEL")"
+    ws_n_one="$(ps_count "$seen" "$PS_REPO_OTHER_CLAUDE_SENTINEL")"
     ws_n_ws="$(ps_count "$seen" "$ws_now")"
-    [ "$ws_n_ws" -ge 1 ] && [ "$ws_n_ws" = "$ws_n_org" ] && ok "$cli: the workspace skill is listed exactly once" || bad "$cli: the workspace skill is listed exactly once" "workspace copy listed $ws_n_ws time(s), the org baseline $ws_n_org"
+    [ "$ws_n_ws" -ge 1 ] && [ "$ws_n_ws" = "$ws_n_one" ] && ok "$cli: the workspace skill is listed exactly once" || bad "$cli: the workspace skill is listed exactly once" "workspace copy listed $ws_n_ws time(s), the one-copy baseline $ws_n_one"
     ps_expect "$cli: the repo's other .claude skill is still offered" "$(ps_seen "$seen" "$PS_REPO_OTHER_CLAUDE_SENTINEL")" yes
     if [ "$cli" = opencode ]; then
         ps_expect "$cli: the repo's .agents skill is still offered through the view" "$(ps_seen "$seen" "$PS_REPO_OTHER_SENTINEL")" yes
@@ -357,8 +260,7 @@ pinned_skills_lane() {
     expect_field 'pinned skills: a member cannot publish an org skill' "$out" status 403
     AUTH_HEADER="Bearer $ps_b" expect_status "pinned skills: member B cannot read A's workspace skill" 404 GET "/api/workspace/skills/$ps_ws_id"
 
-    ps_clash_repo && ok 'pinned skills: a second origin ships a repo skill named like the org skill' || bad 'pinned skills: a second origin ships a repo skill named like the org skill' 'could not seed it'
-    ps_ws_clash_repo && ok 'pinned skills: a third origin ships a repo skill named like the workspace skill' || bad 'pinned skills: a third origin ships a repo skill named like the workspace skill' 'could not seed it'
+    ps_clash_repo && ok 'pinned skills: a second origin ships repo skills named like both pinned skills' || bad 'pinned skills: a second origin ships repo skills named like both pinned skills' 'could not seed it'
     ps_cli_lane claude
     ps_cli_lane opencode
 }

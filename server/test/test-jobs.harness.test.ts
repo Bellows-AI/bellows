@@ -204,7 +204,6 @@ describe('the test-jobs harness', () => {
             '"$work/Dockerfile.ok"',
             '"$work/Dockerfile.fail"',
             '"$work/run/Dockerfile"',
-            '"$work/kill/Dockerfile"',
             '"$work/acc/Dockerfile"',
         ]) {
             const line = SCRIPT.split('\n').find((l) => l.includes(`>${file}`)) ?? '';
@@ -212,7 +211,7 @@ describe('the test-jobs harness', () => {
             expect(line).toContain(`"$IMAGE_BASE" >${file}`);
         }
         expect(SCRIPT).toContain(
-            'docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE"'
+            'docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE"'
         );
     });
 
@@ -396,7 +395,6 @@ describe('the test-jobs harness', () => {
             "stream = 'replay-diff'",
             '/api/tasks',
             'lane_allowance_sql',
-            'lane_usage_totals',
             'replay-cli-home',
             '>>"$work/created-jobs"',
         ]) {
@@ -496,6 +494,11 @@ describe('the test-jobs harness', () => {
     it('clears the reviewer plan before the review phase stops its driver', () => {
         const phase = SCRIPT.slice(SCRIPT.indexOf('begin_phase review'), SCRIPT.indexOf('begin_phase acceptance'));
         expect(phase).toMatch(/verdict":"clean'\n\n[^\n]*\nwrite_bellows ''\nstop_driver\nfi/);
+    });
+
+    // The services phase ends on a file the parser refuses: `--phase services,pinned-skills` failed on it.
+    it('clears the refused plan before the services phase stops its driver', () => {
+        expect(readLaneScript('scripts/lanes/jobs/services.sh')).toMatch(/\nwrite_bellows ''\nstop_driver\n/);
     });
 
     // Every org a phase mints needs the lane's installation, or the gateway git route answers 409 for its checkout.

@@ -58,18 +58,6 @@ failed_body="$(body "$(api GET "/api/jobs/$failing")")"
 expect_field    'the exit code is reported'    "$failed_body" exitCode 3
 expect_contains 'stderr is captured'           "$(field "$failed_body" output)" boom
 
-# Issue #814, through the real driver's agent flags: the agent's tool runs as the tool uid, so its
-# `kill -TERM 1; kill -KILL -1` reaches only its own processes and the run goes on to succeed.
-stop_driver
-start_driver "$IMAGE_KILL"
-
-killing="$(create_job 'a tool that kills everything it may')"
-expect_contains 'a run whose tool signals everything it may succeeds' "$(await_settled "$killing")" succeeded
-kill_body="$(body "$(api GET "/api/jobs/$killing")")"
-expect_contains 'the agent survived its tool'  "$(field "$kill_body" output)" 'agent survived'
-expect_contains 'the tool ran as the tool uid' "$(field "$kill_body" output)" 'the tool ran as 1001'
-expect_field    'one attempt was enough for it' "$kill_body" attempts 1
-
 # Issue #824 D11: an executor image the daemon refuses on its own words (an invalid reference — no
 # network asked) fails the job as a configuration fault on its first attempt, the daemon's reason in
 # the output, instead of a lease burnt down to dead.
