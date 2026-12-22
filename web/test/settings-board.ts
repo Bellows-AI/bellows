@@ -141,8 +141,21 @@ export const connection = (site: string, overrides: Partial<ConnectionView> = {}
     status: 'active',
     needsReconnect: false,
     createdAt: AT,
+    ownership: 'personal',
+    credential: 'oauth_grant',
+    createdBy: null,
     ...overrides,
 });
+
+/** The organization's service-account Jira connection, as an admin added it. */
+export const orgConnection = (site: string, overrides: Partial<ConnectionView> = {}): ConnectionView =>
+    connection(site, {
+        ownership: 'organization',
+        credential: 'service_account',
+        account: 'svc-bot@example.com',
+        createdBy: { login: 'admin-a', name: 'Admin A' },
+        ...overrides,
+    });
 
 export const subscription = (overrides: Partial<SubscriptionView> = {}): SubscriptionView => ({
     id: id(),

@@ -10,7 +10,7 @@ import { request } from './request.js';
 export const CONNECTION_ACCESS = ['read', 'write'] as const;
 export type ConnectionAccess = (typeof CONNECTION_ACCESS)[number];
 
-/** One row of `GET /api/connections`: the caller's own active OAuth connection, newest first. */
+/** One row of `GET /api/connections`: the caller's own OAuth connection, or the organization's service-account one, newest first. */
 export interface ConnectionView {
     id: string;
     provider: string;
@@ -22,6 +22,11 @@ export interface ConnectionView {
     /** The grant behind the connection is no longer active: the member has to connect again. */
     needsReconnect: boolean;
     createdAt: string;
+    /** Whose it is: the member's own OAuth grant, or the organization's, which an admin added. */
+    ownership: 'personal' | 'organization';
+    credential: 'oauth_grant' | 'service_account';
+    /** The admin who added an organization connection; null for a personal one, or when the board no longer knows. */
+    createdBy: { login: string; name: string | null } | null;
 }
 
 /**
@@ -36,6 +41,14 @@ export interface StartAuthorizationInput {
     jobId?: string;
 }
 
+/** `createdBy`: null, or a login with a name or null. */
+const isCreator = (value: unknown): boolean => {
+    if (value === null) return true;
+    if (typeof value !== 'object') return false;
+    const { login, name } = value as { login?: unknown; name?: unknown };
+    return typeof login === 'string' && (name === null || typeof name === 'string');
+};
+
 const isConnectionView = (row: unknown): row is ConnectionView => {
     if (typeof row !== 'object' || row === null) return false;
     const view = row as ConnectionView;
@@ -47,6 +60,9 @@ const isConnectionView = (row: unknown): row is ConnectionView => {
         CONNECTION_ACCESS.includes(view.access) &&
         (view.status === 'active' || view.status === 'disconnected') &&
         typeof view.needsReconnect === 'boolean' &&
+        (view.ownership === 'personal' || view.ownership === 'organization') &&
+        (view.credential === 'oauth_grant' || view.credential === 'service_account') &&
+        isCreator(view.createdBy) &&
         typeof view.createdAt === 'string'
     );
 };
@@ -122,6 +138,38 @@ export const bindTaskConnection = async (
         method: 'POST',
         body: { connectionId, bindingRevision },
         verb: 'Could not bind the connection',
+        empty: true,
+    });
+    return result.ok ? null : result.error;
+};
+
+/** What an admin sends to add the organization's Jira connection: the site, the service account's email and its scoped API token. */
+export interface OrgConnectionInput {
+    site: string;
+    email: string;
+    token: string;
+}
+
+/** Adds the organization's Jira connection. Returns the refusal's message (a rejected token is the board's 422), or null. */
+export const createOrgConnection = async (input: OrgConnectionInput): Promise<string | null> => {
+    const result = await request('/api/connections/organization', {
+        method: 'POST',
+        body: { provider: 'jira', site: input.site, email: input.email, token: input.token },
+        verb: 'Could not add the organization connection',
+        empty: true,
+    });
+    return result.ok ? null : result.error;
+};
+
+/** Replaces the email and token of the organization connection `id`. Returns the refusal's message, or null. */
+export const rotateOrgConnection = async (
+    id: string,
+    input: Omit<OrgConnectionInput, 'site'>
+): Promise<string | null> => {
+    const result = await request(`/api/connections/organization/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: { email: input.email, token: input.token },
+        verb: 'Could not replace the token',
         empty: true,
     });
     return result.ok ? null : result.error;

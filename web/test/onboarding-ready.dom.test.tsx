@@ -51,6 +51,9 @@ const jiraConnection: ConnectionView = {
     access: 'read',
     status: 'active',
     needsReconnect: false,
+    ownership: 'personal',
+    credential: 'oauth_grant',
+    createdBy: null,
     createdAt: CREATED,
 };
 

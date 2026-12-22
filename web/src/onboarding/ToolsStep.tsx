@@ -39,7 +39,12 @@ export function ToolsStep({ catalog = INTEGRATION_CATALOG }: { catalog?: readonl
         config.state === 'ok' ? catalog.filter((entry) => canConnect(entry) && config.configured[entry.id]) : [];
     const rowsOf = (provider: string): ConnectionView[] =>
         read.state === 'ok'
-            ? read.connections.filter((row) => row.provider === provider && connectionState(row) !== 'disconnected')
+            ? read.connections.filter(
+                  (row) =>
+                      row.ownership === 'personal' &&
+                      row.provider === provider &&
+                      connectionState(row) !== 'disconnected'
+              )
             : [];
     const connected =
         ready && providers.some((entry) => rowsOf(entry.id).some((row) => connectionState(row) === 'connected'));
