@@ -538,6 +538,16 @@ describe('kind lane replicas phase', () => {
     });
 });
 
+describe('kind lane phase cleanup', () => {
+    // The lane runs under `set -u`: a job a deleted case no longer queues ends it at the cleanup, after every check passed.
+    it.each(['recovery', 'services'])('deletes the Jobs of tasks the %s phase queued', (phase) => {
+        const text = readRepoFile(`scripts/lanes/k8s/${phase}.sh`);
+        const jobs = [...text.matchAll(/^for job in (.*); do$/gm)].flatMap(([, list]) => list!.split(' '));
+        expect(jobs.length).toBeGreaterThan(0);
+        for (const job of jobs) expect(text, job).toMatch(new RegExp(`^\\s*${job.slice(1)}=`, 'm'));
+    });
+});
+
 describe('kind lane takeover and drain phases (issue #829)', () => {
     const script = readLaneScript('scripts/test-k8s.sh');
     const cleanup = script.slice(script.indexOf('cleanup() {'), script.indexOf('trap cleanup EXIT'));
@@ -560,28 +570,33 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
     });
 
-    it('kills the driver pod at setup, agent, gates and publish, counting from outside the pods', () => {
+    it('kills the driver pod under the agent, a question and the gates, counting from outside the pods', () => {
         expect(script).toContain('.lane-kill');
-        for (const step of ['t1', 't2', 't4', 't5']) {
+        for (const step of ['t2', 't7', 't4']) {
             expect(takeover).toContain(`-${step}"`);
         }
         expect(script).toContain('kubectl delete pod -l "$DRIVER_SEL" -n "$NAMESPACE" --grace-period=0 --force');
         expect(takeover).toContain('tk_kill');
         expect(script).toContain('expired="$(expire_claim_one "$1")"');
         expect(takeover).toContain('factory-stub-commit');
-        expect(takeover).toContain('lane-gh-hold');
         // Barriers sit on the job's own task volume, reached through its pods, never the dashboard's claim.
         expect(script).toContain('TK_D="/task/.lane-kill-"');
-        expect(takeover).toContain('tk_use "$t5"');
+        expect(takeover).toContain('tk_use "$t2"');
         expect(script).not.toContain('/workspaces/$member_path');
         expect(takeover).toContain('supervisor: rebound to claim 2');
-        expect(takeover).toContain("resumed gates from claim 1's checkpoint");
         // A group whose agent exited while its supervisor serves is taken over, never waited out.
-        for (const step of ['t4', 't5']) {
-            expect(takeover).toContain(`"$(driver_logs)" "job $${step}: $TOOK_OVER"`);
-            expect(takeover).toContain(`expect_not_contains '${step}: the finished runner was not waited out'`);
-        }
+        expect(takeover).toContain('"$(driver_logs)" "job $t4: $TOOK_OVER"');
+        expect(takeover).toContain("expect_not_contains 't4: the finished runner was not waited out'");
         expect(takeover).toContain("commit_plan takeover-restore ''");
+    });
+
+    it('publishes after the takeover, through the gateway and once: the only live publish of the kind lane', () => {
+        const t2 = takeover.slice(takeover.indexOf('# T2.'), takeover.indexOf('# T7.'));
+        expect(t2).toContain('factory-stub-commit');
+        expect(t2).toContain("ok 't2: the publish push reached the origin through the gateway'");
+        expect(t2).toContain("tk_check 't2: the branch ref is updated once'");
+        expect(t2).toContain("tk_check 't2: one PR is opened'");
+        expect(t2).toContain('tk_clean t2 "$t2"');
     });
 
     it('reads nothing unconfirmed as empty, and leaves nothing of a settled job', () => {
@@ -649,15 +664,13 @@ describe('kind lane compressed timers and stall evidence (issue #829)', () => {
         expect(script).toContain(`'value: "${SUPERVISOR_STEP_WAIT_MS}"'`);
     });
 
-    it('waits out a handed-over runner for the takeover bound (lease plus rebind grace), and expects the takeover', () => {
+    it('waits out the runner of a lost driver for the takeover bound (lease plus rebind grace), and expects the takeover', () => {
         expect(script).toContain('HANDOVER_S=$((LANE_LEASE_S + LANE_REBIND_GRACE_S + LANE_MARGIN_S))');
         expect(script).toContain('ORPHANED_S=$((LANE_ORPHAN_S + HANDOVER_S))');
         expect(script).toContain('await_job_complete "$hard_job" "$ORPHANED_S"');
-        expect(script).toContain('await_job_complete "$drained_job" "$HANDOVER_S"');
         expect(script).toContain('"job $hard: $TOOK_OVER"');
         // The hard kill's Job may be deleted by the adopter before Complete is seen: gone plus a succeeded row is the end.
         expect(script).toContain('case "$(await_brief "$hard" \'succeeded*\' 60)" in succeeded*)');
-        expect(script).toContain('"job $drained: $ADOPTED"');
     });
 
     it('renders DRIVER_REBIND_GRACE_MS from a chart value whose default is the driver default', () => {

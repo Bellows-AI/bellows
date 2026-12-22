@@ -88,9 +88,11 @@ describe('the test-jobs harness', () => {
         expect(k8s).toContain('gateway.gitBaseUrl=http://$RELEASE-origin:8080');
         expect(k8s).toContain('update organization set installation_id = 4242');
         expect(k8s).not.toContain('origin-egress');
-        expect(takeover).toContain("'t5: the publish push reached the origin through the gateway'");
+        expect(takeover).toContain("'t2: the publish push reached the origin through the gateway'");
         expect(takeover).toContain('POST /factory-smoke/demo.git/git-receive-pack minted');
-        expect(takeover).toContain("*[!0-9]* | '') t5_minted='?' ;;");
+        // An unread count is never a push that was seen.
+        expect(takeover).toContain("case \"$1$2\" in *[!0-9]* | '') printf '?' ;;");
+        expect(takeover).toContain("*[!0-9]* | 0) bad 't2: the publish push reached the origin through the gateway'");
     });
 
     it('pins the open board mode instead of inheriting a developer or compose auth mode', () => {

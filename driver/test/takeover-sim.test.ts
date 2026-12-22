@@ -1,6 +1,6 @@
 /**
- * Driver loss, takeover and adoption in seconds: the kind lane's takeover and recovery cases
- * (`scripts/test-k8s.sh`, t1-t5 and the drain) against a compressed world (`fixtures/takeover-sim.ts`),
+ * Driver loss, takeover and adoption in seconds: the lanes' takeover and recovery cases
+ * (`scripts/test-k8s.sh`, docker `driver-kill`) against a compressed world (`fixtures/takeover-sim.ts`),
  * each across a timing matrix of lease, rebind grace and the kubelet's Secret refresh. A scenario
  * names the lane case it mirrors; its expectations are the lane's.
  */
