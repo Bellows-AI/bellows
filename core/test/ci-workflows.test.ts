@@ -110,13 +110,18 @@ describe('ci workflows', () => {
     it('runs the kind lane and the docker lane nightly, on phases test-k8s.sh and test-jobs.sh define', () => {
         const doc = workflow(LANES);
         expect(Object.keys(triggers(doc)).sort()).toEqual(['schedule', 'workflow_dispatch']);
-        const k8sPhases = /case "\$PHASE" in ([a-z|-]+\) ;;)/
+        const k8sPhases = /case "\$one" in (all\|[a-z|-]+\) ;;)/
             .exec(read('scripts/test-k8s.sh'))![1]!
             .replace(/\) ;;$/, '')
             .split('|')
             .filter((phase) => phase !== 'all' && phase !== 'bench');
         const kind = doc.jobs.kind!;
-        expect((kind.strategy as { matrix: { phase: string[] } }).matrix.phase).toEqual(k8sPhases);
+        // A cell names one phase or several that share an install; every phase runs in exactly one cell.
+        const cells = (kind.strategy as { matrix: { phase: string[] } }).matrix.phase;
+        expect(cells.flatMap((cell) => cell.split(',')).sort()).toEqual(k8sPhases.sort());
+        // Named phases skip the offline chart checks, so the nightly run of the CI chart job covers them.
+        expect(Object.keys(triggers(workflow(CI)))).toContain('schedule');
+        expect(workflow(CI).jobs.chart!.if).toBeUndefined();
         expect(runs(kind).join('\n')).toContain('scripts/test-k8s.sh --cluster --phase "$PHASE"');
         expect(runs(kind).join('\n')).toContain('sha256sum -c -');
         expect(runs(kind)).toContain('sh scripts/kind-cluster.sh create ci');

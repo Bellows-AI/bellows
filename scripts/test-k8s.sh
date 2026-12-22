@@ -3,7 +3,8 @@
 #
 #   scripts/test-k8s.sh              # lint + template only (needs helm)
 #   scripts/test-k8s.sh --cluster    # then the real thing (needs a kind cluster running)
-#   scripts/test-k8s.sh --cluster --phase recovery # smoke prerequisites + recovery only
+#   scripts/test-k8s.sh --cluster --phase recovery # smoke prerequisites + recovery only, no chart checks
+#   scripts/test-k8s.sh --cluster --phase smoke,control # several phases on one install, in the script's order
 #
 # Phase one is offline: helm lint, and helm template assertions that the rendered manifests carry
 # the security-relevant decisions — credentials by secretKeyRef and never by value, a
@@ -37,10 +38,19 @@ while [ "$#" -gt 0 ]; do
         phase_requested=1
         shift
         PHASE="${1:-}"
-        case "$PHASE" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo 'invalid --phase'; exit 2 ;; esac
+        phases_left="$PHASE,"
+        while [ -n "$phases_left" ]; do
+            one="${phases_left%%,*}"
+            phases_left="${phases_left#*,}"
+            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
+            case "$one" in all | drain | replicas | bench)
+                [ "$PHASE" = "$one" ] || { echo "phase '$one' runs alone"; exit 2; } ;;
+            esac
+        done
         ;;
     --help)
         echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway] | --netpol]'
+        echo 'A comma-separated list runs several phases on one install; all, drain, replicas and bench run alone. Named phases skip the offline chart checks.'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
         exit 0
@@ -53,7 +63,7 @@ if [ -n "$phase_requested" ] && [ "$MODE" != --cluster ]; then
     echo '--phase requires --cluster'
     exit 2
 fi
-selected_phase() { [ "$PHASE" = all ] || [ "$PHASE" = "$1" ]; }
+selected_phase() { case ",$PHASE," in ,all, | *",$1,"*) ;; *) return 1 ;; esac; }
 
 RELEASE="factory-k8s-test-$(date +%s)"
 # The app chart deploys no database; locally the state chart stands in for the managed one. Its
@@ -264,16 +274,6 @@ command -v helm >/dev/null || {
 
 # --- Phase one: offline ----------------------------------------------------------------------
 
-echo '# chart'
-begin_phase chart
-
-# Linted with the local profile: the app chart's defaults carry no database.url, which is required,
-# and no auth values, which are too.
-helm lint charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" >/dev/null 2>&1 && ok 'helm lint passes' ||
-    bad 'helm lint passes' "$(helm lint charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" 2>&1 | tail -3)"
-helm lint charts/factory-local-state >/dev/null 2>&1 && ok 'helm lint passes on the local state chart' ||
-    bad 'helm lint passes on the local state chart' 'lint failed'
-
 # Rendered with the local profile, which is the shape the cluster phase installs: the no-fetch
 # entry behind github auth, the state release's database and claim, stub executor.
 render() {
@@ -287,6 +287,21 @@ render >"$work/rendered.tmp" && mv "$work/rendered.tmp" "$work/rendered.yaml" ||
     echo 'test-k8s: helm template failed'
     exit 1
 }
+COLLECTOR_IMAGE="$(awk '$1 == "image:" && /opentelemetry-collector-contrib/ { print $2; exit }' "$work/rendered.yaml")"
+COLLECTOR_REF="$LANE_REGISTRY/$COLLECTOR_IMAGE"
+
+# Phases named with --phase skip these: they need no cluster, and the CI chart job runs them on every
+# pull request, every push to main and every night.
+if [ "$MODE" != --cluster ] || [ "$PHASE" = all ]; then
+echo '# chart'
+begin_phase chart
+
+# Linted with the local profile: the app chart's defaults carry no database.url, which is required,
+# and no auth values, which are too.
+helm lint charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" >/dev/null 2>&1 && ok 'helm lint passes' ||
+    bad 'helm lint passes' "$(helm lint charts/factory "${LOCAL_SETS[@]}" "${AUTH_SETS[@]}" 2>&1 | tail -3)"
+helm lint charts/factory-local-state >/dev/null 2>&1 && ok 'helm lint passes on the local state chart' ||
+    bad 'helm lint passes on the local state chart' 'lint failed'
 
 expect_contains 'the driver selects the kubernetes executor'  "$(cat "$work/rendered.yaml")" 'value: kubernetes'
 expect_contains 'the driver finds the board by service name'  "$(cat "$work/rendered.yaml")" "value: http://$RELEASE-factory:8080"
@@ -846,8 +861,6 @@ zero_digest="sha256:$(printf '%064d' 0)"
 expect_contains 'an image digest is appended to the tag' \
     "$(gh_render --set-string "dashboard.image.digest=$zero_digest")" "image: factory-ai:$app_version@$zero_digest"
 expect_not_contains 'a blank digest leaves the tag alone' "$gh" "image: factory-ai:$app_version@"
-COLLECTOR_IMAGE="$(awk '$1 == "image:" && /opentelemetry-collector-contrib/ { print $2; exit }' "$work/rendered.yaml")"
-COLLECTOR_REF="$LANE_REGISTRY/$COLLECTOR_IMAGE"
 case "$COLLECTOR_IMAGE" in
 *:[0-9]*) ok 'the collector image is pinned to a version' ;;
 *) bad 'the collector image is pinned to a version' "got '$COLLECTOR_IMAGE'" ;;
@@ -2057,6 +2070,8 @@ else
 fi
 helm lint charts/factory "${EKS_SETS[@]}" >/dev/null 2>&1 && ok 'helm lint passes on the EKS shape' \
     || bad 'helm lint passes on the EKS shape' 'lint failed'
+
+fi # chart
 
 # --- Phase three: the enforcing-CNI lane -------------------------------------------
 #
