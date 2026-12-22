@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type RequestListener } from 'node:http';
-import { createServer } from 'node:net';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,6 +21,8 @@ const CLI_STATUS = 6;
 const EXIT_WITHIN_MS = 20_000;
 const CASE_TIMEOUT_MS = 45_000;
 const EXECUTABLE_MODE = 0o755;
+// The loopback port both entrypoints wait on for the model relay.
+const MODEL_RELAY_PORT = '18788';
 
 /** A node helper that idles until killed, and answers the one-shot flags the entrypoints call it with. */
 const IDLE_HELPER = `
@@ -87,7 +89,18 @@ const stage = async (image: 'claude' | 'opencode', relayHandler?: RequestListene
     for (const dir of [bin, entry, outDir, join(root, 'in'), join(root, 'work')]) mkdirSync(dir);
     const script = readRepoFile(`docker/${image}-executor/entrypoint.sh`);
     expect(script).toContain('/usr/local/bin/');
-    write(join(entry, 'entrypoint.sh'), script.replaceAll('/usr/local/bin/', `${bin}/`), EXECUTABLE_MODE);
+    // The relay port is fixed in the script: a listener on a free port stands in for the relay, and the
+    // script's copy names that port, so parallel test files never share one.
+    const relayStandIn = createServer();
+    await new Promise<void>((resolve) => relayStandIn.listen(0, '127.0.0.1', resolve));
+    sockets.push({ close: () => relayStandIn.close() });
+    const relayPort = (relayStandIn.address() as AddressInfo).port;
+    expect(script).toContain(MODEL_RELAY_PORT);
+    write(
+        join(entry, 'entrypoint.sh'),
+        script.replaceAll('/usr/local/bin/', `${bin}/`).replaceAll(MODEL_RELAY_PORT, String(relayPort)),
+        EXECUTABLE_MODE
+    );
     for (const helper of ['branch-reporter', 'control-proxy', 'rate-limit-watch']) {
         write(join(bin, `${helper}.cjs`), IDLE_HELPER);
     }
@@ -108,7 +121,15 @@ const stage = async (image: 'claude' | 'opencode', relayHandler?: RequestListene
     const server = relayHandler ? createHttpServer(relayHandler) : createServer();
     await new Promise<void>((resolve) => server.listen(join(outDir, 'control.sock'), resolve));
     sockets.push({ close: () => server.close() });
+    // The claude entrypoint also waits for the control proxy's socket; the real-proxy case brings its own.
+    const proxySocket = join(root, 'proxy.sock');
+    if (!relayHandler) {
+        const proxyStandIn = createServer();
+        await new Promise<void>((resolve) => proxyStandIn.listen(proxySocket, resolve));
+        sockets.push({ close: () => proxyStandIn.close() });
+    }
     const env: NodeJS.ProcessEnv = {
+        FACTORY_CONTROL_SOCKET: proxySocket,
         PATH: `${bin}:${process.env.PATH}`,
         HOME: root,
         CLAUDE_CONFIG_DIR: root,
@@ -180,7 +201,7 @@ describe('the executor entrypoints with a helper that swallows its first TERM (i
                 res.end(JSON.stringify({ url: 'http://gateway.test', token: 'gwt_test' }));
             });
             // The real proxy and client; only the proxy's fixed socket path moves into the scratch dir.
-            const proxySocket = join(box.root, 'proxy.sock');
+            const proxySocket = box.env.FACTORY_CONTROL_SOCKET!;
             write(
                 join(box.root, 'bin', 'control-proxy.cjs'),
                 readRepoFile('docker/executor-common/control-proxy.cjs').replaceAll(
