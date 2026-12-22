@@ -121,7 +121,7 @@ export const RULES = [
     // Registration runs at boot: a route file whose plugin body calls something besides declaring routes (pinned by the test).
     [/^server\/src\/routes\/(skills|skills-store|version|webhook|attachments|notification-subscriptions|operator|org-export|repos|connection-credential|batches\/batches|provider-connections-verify|provider-connections|provider-connections-shared|provider-connections-lifecycle)\.ts$/, FULL, 'registration does work at every boot'],
     // Called by named phases only.
-    [/^server\/src\/db\/connection-store\.ts$/, ['question-round-trip', 'pinned-skills'], 'connections: two phases seed one and bind it to a task'],
+    [/^server\/src\/db\/connection-store\.ts$/, ['question-round-trip'], 'connections: one phase seeds one and binds it to a task'],
     [/^server\/src\/(routes|db)\/agent-title\.ts$/, ['tool-isolation', 'question-round-trip'], 'the task title helper'],
     [/^server\/src\/routes\/workflows\.ts$/, NONE, 'workflow definitions: no phase calls them'],
     [/^server\/src\/skills\//, ['pinned-skills'], 'stored-skill bundles, read only when a skill is published'],

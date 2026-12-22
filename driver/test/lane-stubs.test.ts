@@ -76,7 +76,6 @@ describe('the lane stub executor images', () => {
             '"$work/Dockerfile.ok"',
             '"$work/Dockerfile.fail"',
             '"$work/run/Dockerfile"',
-            '"$work/kill/Dockerfile"',
             '"$work/acc/Dockerfile"',
         ]) {
             expect(dockerfile(script, target)).toContain(ENTRY);

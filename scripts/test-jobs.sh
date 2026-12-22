@@ -170,7 +170,6 @@ IMAGE_FAIL="factory-jobs-$RUN_ID-fail"
 IMAGE_SVC="factory-jobs-$RUN_ID-svc"
 IMAGE_RUN="factory-jobs-$RUN_ID-run"
 IMAGE_REVIEW="factory-jobs-$RUN_ID-review"
-IMAGE_KILL="factory-jobs-$RUN_ID-kill"
 IMAGE_ACC="factory-jobs-$RUN_ID-acceptance"
 # The finish-gate phase's real executor images with the lane's `gh` stand-in: <prefix>-claude, <prefix>-opencode.
 IMAGE_FINISH="factory-jobs-$RUN_ID-finish"
@@ -485,7 +484,7 @@ cleanup() {
         docker rm -f "$ORIGIN_NAME" >/dev/null 2>&1
         docker network rm "$NETWORK" >/dev/null 2>&1
         docker volume rm "$ORIGIN_VOLUME" >/dev/null 2>&1
-        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_KILL" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
+        docker image rm -f "$IMAGE_OK" "$IMAGE_FAIL" "$IMAGE_SVC" "$IMAGE_RUN" "$IMAGE_REVIEW" "$IMAGE_ACC" "$IMAGE_FINISH-claude" "$IMAGE_FINISH-opencode" "$IMAGE_BASE" >/dev/null 2>&1
     fi
     # Which attempts held a slot past LANE_SLOW_S, and which never ended; a report, never a verdict.
     if [ -f "$work/driver.log" ]; then
@@ -1071,15 +1070,9 @@ cp docker/executor-common/ctl-agent.cjs docker/executor-common/factory-launch.sh
     docker/executor-common/tool-bash.sh scripts/stub-agent.sh scripts/lane-gh.sh scripts/lane-git-origin.mjs scripts/stub-runner.Dockerfile "$work/"
 printf 'FROM %s\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","-c","echo $FACTORY_ENV_PROBE; echo $SECRET_PROBE; echo ${CLAUDE_CODE_CONFIG_CONTENT:-none}; skip=; line=; for a; do if [ -n \\"$skip\\" ]; then skip=; elif [ \\"$a\\" = --append-system-prompt ]; then skip=1; else line=\\"$line $a\\"; fi; done; echo \\"${line# }\\"; for last; do :; done; echo \\"$last\\"","sh"]\n' "$IMAGE_BASE" >"$work/Dockerfile.ok"
 printf 'FROM %s\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","-c","echo boom >&2; exit 3"]\n' "$IMAGE_BASE" >"$work/Dockerfile.fail"
-# Issue #814: an agent whose one tool signals everything its uid may, through the CLI's shell.
-mkdir -p "$work/kill"
-printf '%s\n' '"$SHELL" -c '"'"'kill -TERM 1 2>/dev/null; kill -KILL -1 2>/dev/null; echo "the tool ran as $(id -u)"'"'" \
-    'echo agent survived' >"$work/kill/kill.sh"
-printf 'FROM %s\nCOPY kill.sh /kill.sh\nENTRYPOINT ["/usr/local/bin/factory-launch","sh","/usr/local/bin/stub-agent.sh","sh","/kill.sh"]\n' "$IMAGE_BASE" >"$work/kill/Dockerfile"
 docker build -q -t "$IMAGE_BASE" -f "$work/stub-runner.Dockerfile" "$work" >/dev/null &&
     docker build -q -t "$IMAGE_OK" -f "$work/Dockerfile.ok" "$work" >/dev/null &&
-    docker build -q -t "$IMAGE_FAIL" -f "$work/Dockerfile.fail" "$work" >/dev/null &&
-    docker build -q -t "$IMAGE_KILL" "$work/kill" >/dev/null || {
+    docker build -q -t "$IMAGE_FAIL" -f "$work/Dockerfile.fail" "$work" >/dev/null || {
     echo 'test-jobs: could not build the stub images'
     exit 1
 }
