@@ -33,6 +33,17 @@ const conn = (id: string, provider: string, site: string) => ({
     createdAt: '2026-08-01T00:00:00.000Z',
 });
 
+/** The organization's service-account Jira connection, as `GET /api/connections` lists it. */
+const orgConn = (id: string, site: string, needsReconnect = false) => ({
+    ...conn(id, 'jira', site),
+    account: 'svc-bot@example.com',
+    ownership: 'organization',
+    credential: 'service_account',
+    needsReconnect,
+    createdBy: { login: 'admin-a', name: 'Admin A' },
+});
+const ORG_RADIO = 'Organization · svc-bot@example.com · corp.example.test';
+
 interface Board {
     jobs: ThreadJob[];
     connections?: unknown;
@@ -63,6 +74,100 @@ function spyNavigation() {
 }
 
 describe('the Connect block on the task page', () => {
+    it('labels the organization Jira connection and picks it when the member has none of their own', async () => {
+        const jobs = held(requirement());
+        const calls = board({
+            jobs,
+            connections: [orgConn(CONN_A, 'corp.example.test')],
+            reply: (c) =>
+                c.method === 'POST' && c.url === `/api/jobs/${jobs[0]!.id}/connections`
+                    ? { bindingRevision: 1 }
+                    : undefined,
+        });
+        open(jobs);
+        const group = await block(/Jira connection needed/);
+        const radio = await within(group).findByRole('radio', { name: ORG_RADIO });
+        await waitFor(() => expect((radio as HTMLInputElement).checked).toBe(true));
+        await userEvent.setup().click(within(group).getByRole('button', { name: 'Use selected connection' }));
+        await waitFor(() =>
+            expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/connections'))?.body).toMatchObject({
+                connectionId: CONN_A,
+            })
+        );
+    });
+
+    it('does not pick the organization Jira connection over a personal one', async () => {
+        const jobs = held(requirement());
+        board({ jobs, connections: [conn(CONN_B, 'jira', 'two.example.test'), orgConn(CONN_A, 'corp.example.test')] });
+        open(jobs);
+        const group = await block(/Jira connection needed/);
+        const shared = await within(group).findByRole('radio', { name: ORG_RADIO });
+        expect((shared as HTMLInputElement).checked).toBe(false);
+        expect((within(group).getByRole('radio', { name: /two\.example\.test/ }) as HTMLInputElement).checked).toBe(
+            false
+        );
+    });
+
+    it('leaves out an organization Jira connection whose token Jira rejected', async () => {
+        const jobs = held(requirement());
+        board({
+            jobs,
+            connections: [conn(CONN_B, 'jira', 'two.example.test'), orgConn(CONN_A, 'corp.example.test', true)],
+        });
+        open(jobs);
+        const group = await block(/Jira connection needed/);
+        expect(await within(group).findByRole('radio', { name: /two\.example\.test/ })).toBeTruthy();
+        expect(within(group).queryByRole('radio', { name: /^Organization/ })).toBeNull();
+    });
+
+    it('lets the member pick the organization Jira connection on a reconnect requirement', async () => {
+        const jobs = held(requirement({ reason: 'reconnect', connectionId: CONN_B }));
+        const calls = board({
+            jobs,
+            connections: [orgConn(CONN_A, 'corp.example.test')],
+            reply: (c) =>
+                c.method === 'POST' && c.url === `/api/jobs/${jobs[0]!.id}/connections`
+                    ? { bindingRevision: 1 }
+                    : undefined,
+        });
+        open(jobs);
+        const group = await block(/Jira connection needed/);
+        expect(await within(group).findByRole('button', { name: 'Reconnect Jira' })).toBeTruthy();
+        const radio = await within(group).findByRole('radio', { name: ORG_RADIO });
+        await waitFor(() => expect((radio as HTMLInputElement).checked).toBe(true));
+        await userEvent.setup().click(within(group).getByRole('button', { name: 'Use selected connection' }));
+        await waitFor(() =>
+            expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/connections'))?.body).toMatchObject({
+                connectionId: CONN_A,
+            })
+        );
+    });
+
+    it("offers an admin on a bot's task the organization Jira connection without a delegation", async () => {
+        const bot = {
+            id: 'bbbbbbbb-0000-4000-8000-000000000001',
+            login: 'agent:triage',
+            name: 'Triage',
+            avatarUrl: null,
+        };
+        const jobs = heldThread(requirement()).map((job) => ({
+            ...job,
+            author: LOCAL_AUTHOR,
+            executionUser: bot,
+            agent: { id: 'a1', name: 'Triage', invocationId: null, source: null, sourceRef: null, replyTarget: null },
+        }));
+        board({
+            jobs,
+            connections: [conn(CONN_B, 'jira', 'two.example.test'), orgConn(CONN_A, 'corp.example.test')],
+            reply: (c) => (c.url === '/api/agents/a1/connections' ? { connections: [] } : undefined),
+        });
+        open(jobs);
+        const group = await block(/Jira connection needed/);
+        const radio = await within(group).findByRole('radio', { name: ORG_RADIO });
+        await waitFor(() => expect((radio as HTMLInputElement).checked).toBe(true));
+        expect(within(group).queryByRole('radio', { name: /two\.example\.test/ })).toBeNull();
+    });
+
     it('Connect starts the provider authorization with the job and returns to the task', async () => {
         const jobs = held(requirement());
         const assign = spyNavigation();
