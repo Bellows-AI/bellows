@@ -17,7 +17,7 @@ import {
     serviceContainerOf,
     SUPERVISOR_BINDING,
 } from '../src/supervisor-contract.js';
-import { TASK_UNSCHEDULABLE_LABEL, taskVolumeName, taskVolumeSpec } from '../src/task-volume.js';
+import { TASK_BOARD_LABEL, TASK_UNSCHEDULABLE_LABEL, taskVolumeName, taskVolumeSpec } from '../src/task-volume.js';
 import { type CelPolicy, refusals } from './fixtures/cel-subset.js';
 import { SUPERVISED } from './fixtures/k8s-suite.js';
 import { DOCKER_CLASS_SIZING } from './fixtures/runner-classes.js';
@@ -1148,12 +1148,15 @@ describe('the objects policy, evaluated', () => {
     };
 
     it('admits a claim update of the unschedulable label', () => {
+        // The label the refusals below change or remove is one the driver sets.
+        expect(taskVolumeSpec(config, job).metadata.labels).toHaveProperty([TASK_BOARD_LABEL]);
         expect(claimUpdate((object) => (object.metadata.labels![TASK_UNSCHEDULABLE_LABEL] = 'true'))).toEqual([]);
     });
 
     it.each<[string, (object: Claim) => void]>([
         ['adds another label', (object) => (object.metadata.labels!.other = 'x')],
-        ['changes another label', (object) => (object.metadata.labels!['app.kubernetes.io/name'] = 'other')],
+        ['changes another label', (object) => (object.metadata.labels![TASK_BOARD_LABEL] = 'other')],
+        ['removes another label', (object) => delete object.metadata.labels![TASK_BOARD_LABEL]],
         ['changes the spec', (object) => (object.spec.accessModes = ['ReadWriteOncePod', 'ReadWriteOnce'])],
     ])('refuses a claim update that %s', (_, edit) => {
         expect(claimUpdate(edit)).toEqual(['the driver changes a task volume claim by its unschedulable label alone']);
