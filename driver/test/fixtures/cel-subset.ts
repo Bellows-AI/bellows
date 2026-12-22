@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 /**
  * The subset of CEL the chart's admission policies are written in, evaluated over plain JSON: field
  * selection, `has()`, `!` `&&` `||` `==` `!=` `in`, `+` (list and string concatenation), the ternary, list and map literals, `size()`, the
@@ -344,8 +346,9 @@ export function evaluate(node: Node, scope: Scope): unknown {
                 if (Array.isArray(l)) return [...l, ...list(r)];
                 return str(l) + str(r);
             }
-            if (node.op === '==') return l === r;
-            if (node.op === '!=') return l !== r;
+            // By value, as CEL compares lists and maps.
+            if (node.op === '==') return isDeepStrictEqual(l, r);
+            if (node.op === '!=') return !isDeepStrictEqual(l, r);
             if (typeof l !== 'number' || typeof r !== 'number') throw new Error(`${node.op} of non-numbers`);
             if (node.op === '<') return l < r;
             if (node.op === '>') return l > r;

@@ -6,7 +6,7 @@ import type { BoardJob } from '../src/board/board.js';
 import { AGENT_LAUNCH_CAPS, GATE_UID, REVIEWER_UID, TOOL_UID } from '../src/claim.js';
 import { loadDriverConfig } from '../src/config.js';
 import { DOCKER_SOCK_VOLUME, DOCKERD_CONTAINER } from '../src/k8s/k8s-dockerd.js';
-import { readerJobSpec, runnerJobSpec, secretName, volumeExportJobSpec } from '../src/k8s/k8s-podspec.js';
+import { readerJobSpec, runnerJobSpec, secretBody, secretName, volumeExportJobSpec } from '../src/k8s/k8s-podspec.js';
 import { RUNNER_CLASS_LABEL } from '../src/labels.js';
 import { SERVICE_ADDRESS } from '../src/services/services.js';
 import {
@@ -17,7 +17,7 @@ import {
     serviceContainerOf,
     SUPERVISOR_BINDING,
 } from '../src/supervisor-contract.js';
-import { TASK_UNSCHEDULABLE_LABEL, taskVolumeName } from '../src/task-volume.js';
+import { TASK_UNSCHEDULABLE_LABEL, taskVolumeName, taskVolumeSpec } from '../src/task-volume.js';
 import { type CelPolicy, refusals } from './fixtures/cel-subset.js';
 import { SUPERVISED } from './fixtures/k8s-suite.js';
 import { DOCKER_CLASS_SIZING } from './fixtures/runner-classes.js';
@@ -48,14 +48,27 @@ const RENDERED_CREDENTIALS = 'factory-runner-credentials';
  * and these docker classes: every template expression replaced by its value, ready for the
  * evaluated CEL subset.
  */
-function renderedPods(runtimeClasses: Record<string, string>, dockerClasses: string[]): CelPolicy {
+const renderedPods = (
+    runtimeClasses: Record<string, string>,
+    dockerClasses: string[],
+    pullSecrets: string[] = []
+): CelPolicy => renderedPolicy('pods', runtimeClasses, dockerClasses, pullSecrets);
+
+/** One policy as helm renders it on the cluster's default storage class: `renderedPods` for any suffix. */
+function renderedPolicy(
+    suffix: string,
+    runtimeClasses: Record<string, string> = {},
+    dockerClasses: string[] = [],
+    pullSecrets: string[] = []
+): CelPolicy {
     const value = (variable: string) => new RegExp(`\\$${variable} := "([^"]+)"`).exec(template)![1]!;
-    const rendered = policy('pods')
+    const rendered = policy(suffix)
+        .replace(/\{\{ with \.Values\.taskVolume\.storageClass \}\}[\s\S]*?\{\{ end \}\}/, '')
         .replace(/[ \t]*\{\{\/\*[\s\S]*?\*\/\}\}\n?/g, '')
         .replace(/[ \t]*\{\{- with \.Values\.runner\.runtimeClassName \}\}[\s\S]*?\{\{- end \}\}\n?/, '')
         .replace(/\{\{ squote \$(\w+) \}\}/g, (_, variable: string) => `'${value(variable)}'`)
         .replace('{{ toJson $allowed | quote }}', JSON.stringify(JSON.stringify([RENDERED_CREDENTIALS])))
-        .replace('{{ toJson .Values.imagePullSecrets | quote }}', JSON.stringify('[]'))
+        .replace('{{ toJson .Values.imagePullSecrets | quote }}', JSON.stringify(JSON.stringify(pullSecrets)))
         .replace(
             '{{ include "factory.runnerRuntimeClasses" . | quote }}',
             JSON.stringify(JSON.stringify(runtimeClasses))
@@ -867,5 +880,165 @@ describe('the pod policy admits every runner Job the driver builds', () => {
         expect(refusedOf(spec)).toEqual([
             'the telemetry-config volume projects the one telemetry config key of the attempt Secret, which names no credential',
         ]);
+    });
+
+    type OpenPod = Record<string, unknown> & { containers: Record<string, unknown>[] };
+    const edited = (edit: (pod: OpenPod) => void) => {
+        const spec = asSent(runnerJobSpec(config, prompted, session));
+        edit(spec.spec.template.spec as unknown as OpenPod);
+        return spec;
+    };
+    const OWN_SECRETS = 'a driver-specced pod may read only its own per-attempt Secrets and the runner credentials';
+    const TOKEN = 'a driver-specced pod must set automountServiceAccountToken: false';
+
+    it.each<[string, (pod: OpenPod) => void, string]>([
+        ['mounts a service account token', (pod) => (pod.automountServiceAccountToken = true), TOKEN],
+        ['leaves the token mount to its default', (pod) => delete pod.automountServiceAccountToken, TOKEN],
+        [
+            'runs as another ServiceAccount',
+            (pod) => (pod.serviceAccountName = 'dev-factory-driver'),
+            'a driver-specced pod runs as the default ServiceAccount',
+        ],
+        [
+            'pulls with a Secret the chart does not name',
+            (pod) => (pod.imagePullSecrets = [{ name: 'dev-factory-dashboard' }]),
+            'a driver-specced pod may pull only with the chart imagePullSecrets',
+        ],
+        [
+            'reads the dashboard Secret by key',
+            (pod) =>
+                (pod.containers[0]!.env = [
+                    {
+                        name: 'X',
+                        valueFrom: { secretKeyRef: { name: 'dev-factory-dashboard', key: 'session-secret' } },
+                    },
+                ]),
+            OWN_SECRETS,
+        ],
+        [
+            'reads the dashboard Secret whole',
+            (pod) => (pod.containers[0]!.envFrom = [{ secretRef: { name: 'dev-factory-dashboard' } }]),
+            OWN_SECRETS,
+        ],
+    ])('refuses a pod that %s', (_, edit, refusal) => {
+        expect(refusedOf(edited(edit))).toEqual([refusal]);
+    });
+
+    it('admits a pod that pulls with a Secret the chart names', () => {
+        const spec = edited((pod) => (pod.imagePullSecrets = [{ name: 'registry' }]));
+        const policyOf = renderedPods({ standard: '' }, [], ['registry']);
+        expect(refusals(policyOf, spec, { kind: { kind: 'Job' } })).toEqual([]);
+    });
+
+    it.each([
+        ['key', { env: [{ name: 'X', valueFrom: { secretKeyRef: { name: secretName(job), key: 'X' } } }] }],
+        ['envFrom', { envFrom: [{ secretRef: { name: secretName(job) } }] }],
+    ])('refuses a reviewer that reads the attempt Secret by %s', (_, fields) => {
+        const { spec, reviewer } = reviewerSpec();
+        Object.assign(reviewer, fields);
+        expect(refusedOf(spec)).toEqual([
+            'a driver-specced reviewer references the credentials Secret alone: no envFrom, never the attempt Secret',
+        ]);
+    });
+});
+
+describe('the resize policy, evaluated', () => {
+    const resize = renderedPolicy('resize');
+    const config = loadDriverConfig({ EXECUTOR: 'kubernetes', K8S_NAMESPACE: 'factory' });
+    type ResizedPod = {
+        metadata: { labels?: Record<string, string> };
+        spec: { containers: Record<string, unknown>[]; initContainers: Record<string, unknown>[] };
+    };
+    const gated: BoardJob = {
+        ...job,
+        masterPrompt: 'Factory execution contract',
+        repo: 'example/project',
+        gates: { image: 'node:24', gates: [{ name: 'test', command: 'npm test' }] },
+    };
+    const before = JSON.parse(
+        JSON.stringify(runnerJobSpec(config, gated, { id: SESSION, resume: false }).spec.template)
+    ) as ResizedPod;
+    const refusedOf = (edit: (pod: ResizedPod) => void) => {
+        const after = structuredClone(before);
+        after.spec.initContainers.find((c) => c.name === GATE_CONTAINER)!.resources = { requests: { cpu: '3' } };
+        edit(after);
+        return refusals(resize, after, { operation: 'UPDATE' }, before);
+    };
+
+    it('admits a resize of the gate alone', () => {
+        expect(refusedOf(() => {})).toEqual([]);
+    });
+
+    it('refuses a pod the driver did not label', () => {
+        const refusal = ['the driver resizes only pods it labelled factory.job'];
+        expect(refusedOf((pod) => delete pod.metadata.labels!['factory.job'])).toEqual(refusal);
+        expect(refusedOf((pod) => delete pod.metadata.labels)).toEqual(refusal);
+    });
+
+    it('refuses a change to a main container', () => {
+        expect(refusedOf((pod) => (pod.spec.containers[0]!.resources = { requests: { cpu: '9' } }))).toEqual([
+            'a driver resize changes no main container',
+        ]);
+    });
+});
+
+describe('the objects policy, evaluated', () => {
+    const objects = renderedPolicy('objects');
+    const config = loadDriverConfig({ EXECUTOR: 'kubernetes', K8S_NAMESPACE: 'factory' });
+    type Sent = { type?: string; metadata: { name: string; labels?: Record<string, string> } };
+    const sent = (body: unknown, edit: (object: Sent) => void) => {
+        const object = JSON.parse(JSON.stringify(body)) as Sent;
+        edit(object);
+        return object;
+    };
+    /** The refusals of creating `object`, and of deleting it: a DELETE carries it as `oldObject` alone. */
+    const refusedOf = (kind: string, object: Sent) => ({
+        create: refusals(objects, object, { operation: 'CREATE', kind: { kind } }),
+        delete: refusals(objects, null, { operation: 'DELETE', kind: { kind } }, object),
+    });
+    const both = (...messages: string[]) => ({ create: messages, delete: messages });
+    const secret = (edit: (object: Sent) => void = () => {}) =>
+        refusedOf('Secret', sent(secretBody(job, secretName(job), { X: 'y' }), edit));
+    const claim = (edit: (object: Sent) => void = () => {}) =>
+        refusedOf('PersistentVolumeClaim', sent(taskVolumeSpec(config, job), edit));
+    const LABELLED = 'the driver creates and deletes only objects labelled factory.job';
+    const OPAQUE = 'the driver manages only Opaque per-attempt Secrets';
+    const NAMED =
+        'the driver creates and deletes only task volume claims named for their labelled thread root and generation';
+
+    it('admits the attempt Secret and the task volume claim the driver builds', () => {
+        expect(secret()).toEqual(both());
+        expect(claim()).toEqual(both());
+    });
+
+    it('refuses an object the driver did not label', () => {
+        expect(secret((object) => delete object.metadata.labels!['factory.job'])).toEqual(both(LABELLED));
+        expect(secret((object) => delete object.metadata.labels)).toEqual(both(LABELLED));
+    });
+
+    it('refuses a Secret that is not a per-attempt one, or not Opaque', () => {
+        expect(secret((object) => (object.metadata.name = 'dev-factory-dashboard'))).toEqual(both(OPAQUE));
+        // The type is judged on create alone: a delete only removes.
+        expect(secret((object) => (object.type = 'kubernetes.io/service-account-token'))).toEqual({
+            create: [OPAQUE],
+            delete: [],
+        });
+    });
+
+    it.each<[string, (object: Sent) => void]>([
+        ['a name outside the pattern', (object) => (object.metadata.name = 'dev-factory-data')],
+        [
+            'a root that is no job id, in its name and label alike',
+            (object) => {
+                object.metadata.labels!['factory.task-root'] = 'other';
+                object.metadata.name = `factory-task-other-${object.metadata.labels!['factory.task-generation']}`;
+            },
+        ],
+        ['another root in its label', (object) => (object.metadata.labels!['factory.task-root'] = SESSION)],
+        ['another generation in its label', (object) => (object.metadata.labels!['factory.task-generation'] = '99')],
+        ['no root label', (object) => delete object.metadata.labels!['factory.task-root']],
+        ['no labels', (object) => delete object.metadata.labels],
+    ])('refuses a task volume claim with %s', (_, edit) => {
+        expect(claim(edit)).toEqual(both(NAMED));
     });
 });
