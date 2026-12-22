@@ -1,6 +1,6 @@
 # Bellows
 
-**Open-Source Agentic Engineering Platform**
+**Open-Source Remote Agentic Engineering Platform**
 
 Bellows gives your team a shared place to work with coding agents. Describe a change, let an
 agent work on it in a remote environment, and review the resulting pull request. You can follow
