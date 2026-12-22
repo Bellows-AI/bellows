@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { context, diag, logs, metrics, type ProxyTracerProvider, trace } from '@opentelemetry/api';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBoard } from '../../driver/src/board/board.js';
 import { withClaimSpan } from '../../driver/src/lifecycle-span.js';
 import { buildApp } from '../src/app.js';
@@ -72,8 +72,16 @@ const listen = (server: Server) =>
     );
 
 const traceBodies: string[] = [];
+/** While set, the collector takes an export and never answers it; `open` and `dropped` count those. */
+let holding = false;
+const held = { open: 0, dropped: 0 };
 const collector = createServer((request, response) => {
     void bodyOf(request).then((body) => {
+        if (holding) {
+            held.open += 1;
+            response.on('close', () => (held.dropped += 1));
+            return;
+        }
         if (request.url === '/v1/traces') traceBodies.push(body);
         response.setHeader('content-type', 'application/json').end('{}');
     });
@@ -115,8 +123,8 @@ beforeAll(async () => {
         OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${collectorPort}`,
         OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json',
         OTEL_METRICS_EXPORTER: 'none',
-        // The exporter retries a collector that is gone for this long.
-        OTEL_EXPORTER_OTLP_TIMEOUT: '1000',
+        // How long the exporter keeps an unanswered export open, and retries a collector that is gone.
+        OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
     });
     startOtel(process.env);
     // The http instrumentation patches `http` on its first require after it is enabled.
@@ -223,11 +231,9 @@ describe.skipIf(!enabled)('driver and board claim spans', () => {
     });
 
     // Telemetry is only ever lost: the SDK exports behind the calls, so a collector that is gone costs a task nothing.
-    it('claims, renews and settles a task with the collector gone', async () => {
+    it('claims, renews and settles a task while the collector hangs, then is gone', async () => {
         await exportedSpans();
         const received = traceBodies.length;
-        collector.closeAllConnections();
-        await new Promise((resolve) => collector.close(resolve));
         const failures: unknown[] = [];
         const onFailure = (error: unknown) => failures.push(error);
         process.on('unhandledRejection', onFailure);
@@ -241,11 +247,17 @@ describe.skipIf(!enabled)('driver and board claim spans', () => {
                 credential: () => TEST_DRIVER_CREDENTIAL,
             });
 
+            holding = true;
             const claimed = await withClaimSpan('claim', 'docker', () => board.claim('otel-gone-driver'));
             expect(claimed?.id).toBe(id);
-            // The spans of that claim are exported to an address nothing answers on, while the task goes on.
             const flushed = exportedSpans().catch((error: unknown) => error);
             expect(await board.heartbeat(claimed!)).toMatchObject({ result: 'held' });
+            await vi.waitFor(() => expect(held.open).toBeGreaterThan(0));
+            // No export was given up on so far, so neither call above waited for one.
+            expect(held.dropped).toBe(0);
+
+            collector.closeAllConnections();
+            await new Promise((resolve) => collector.close(resolve));
             const verdict = { status: 'succeeded', exitCode: 0, output: 'done' } as const;
             expect((await board.complete(claimed!, verdict)).state).toBe('held');
             const [row] = await sql<{ status: string }[]>`select status from job where id = ${id}`;
