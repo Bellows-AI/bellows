@@ -205,3 +205,27 @@ describe('a reclaim renewal whose board stays unreachable', () => {
         expect(logs.some((line) => line.includes('lease lapsed, board unreachable'))).toBe(true);
     });
 });
+
+describe('the first lease clock under a slow claim answer', () => {
+    const CLAIM_LATENCY_MS = 400;
+    const SLACK_MS = 150;
+
+    it('runs from the claim request, so it lapses by the board expiry', async () => {
+        const { elapsedMs, logs } = await run(
+            () => never<HeartbeatVerdict>(),
+            () => never<RunOutcome>(),
+            (board) => {
+                const claim = board.claim.bind(board);
+                // The board commits the claim (its lease starts) and the answer is slow to land.
+                board.claim = async (...args: Parameters<typeof claim>) => {
+                    const granted = await claim(...args);
+                    if (granted) await settleFor(CLAIM_LATENCY_MS);
+                    return granted;
+                };
+            }
+        );
+
+        expect(lapsed(logs)).toHaveLength(1);
+        expect(elapsedMs).toBeLessThanOrEqual(LEASE_MS + SLACK_MS);
+    });
+});
