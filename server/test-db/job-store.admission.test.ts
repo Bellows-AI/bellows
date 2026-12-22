@@ -178,6 +178,19 @@ describe.skipIf(!enabled)('shared admission budgets', () => {
         expect(await a.claim('w3', LEASE_SECONDS)).toBeNull();
     });
 
+    it('a crashed owner still fills the budget for another org until its takeover', async () => {
+        const a = storeFor(ORG_A, { global: 1 });
+        const b = storeFor(ORG_B, { global: 1 });
+        const crashed = await queued(ORG_A, REPO_X, 2);
+        await queued(ORG_B, REPO_Y, 1);
+        await a.claim('w1', LEASE_SECONDS);
+        await expireLease(sql, crashed);
+
+        expect(await b.claim('w2', LEASE_SECONDS)).toBeNull();
+        expect(await runningCount()).toBe(1);
+        expect(await a.claim('w3', LEASE_SECONDS)).toMatchObject({ id: crashed });
+    });
+
     it('an exhausted crashed row is retired and its slot admits queued work in the same poll', async () => {
         const a = storeFor(ORG_A, { global: 1 });
         const crashed = await queued(ORG_A, REPO_X, 2);
