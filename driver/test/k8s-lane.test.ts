@@ -570,9 +570,9 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         );
     });
 
-    it('kills the driver pod under the agent, a question and the gates, counting from outside the pods', () => {
+    it('kills the driver pod under the agent and the runner pod under a gate, counting from outside the pods', () => {
         expect(script).toContain('.lane-kill');
-        for (const step of ['t2', 't7', 't4']) {
+        for (const step of ['t2', 't4b']) {
             expect(takeover).toContain(`-${step}"`);
         }
         expect(script).toContain('kubectl delete pod -l "$DRIVER_SEL" -n "$NAMESPACE" --grace-period=0 --force');
@@ -584,14 +584,14 @@ describe('kind lane takeover and drain phases (issue #829)', () => {
         expect(takeover).toContain('tk_use "$t2"');
         expect(script).not.toContain('/workspaces/$member_path');
         expect(takeover).toContain('supervisor: rebound to claim 2');
-        // A group whose agent exited while its supervisor serves is taken over, never waited out.
-        expect(takeover).toContain('"$(driver_logs)" "job $t4: $TOOK_OVER"');
-        expect(takeover).toContain("expect_not_contains 't4: the finished runner was not waited out'");
+        // The Job status a deleted pod leaves is the Job controller's: only a real cluster sets it under a gate.
+        expect(takeover).toContain('lane_kill_pod_hard "$t4b_pod"');
+        expect(takeover).toContain('"*|1|1|$GATE_LOST*"');
         expect(takeover).toContain("commit_plan takeover-restore ''");
     });
 
     it('publishes after the takeover, through the gateway and once: the only live publish of the kind lane', () => {
-        const t2 = takeover.slice(takeover.indexOf('# T2.'), takeover.indexOf('# T7.'));
+        const t2 = takeover.slice(takeover.indexOf('# T2.'), takeover.indexOf('# T4b.'));
         expect(t2).toContain('factory-stub-commit');
         expect(t2).toContain("ok 't2: the publish push reached the origin through the gateway'");
         expect(t2).toContain("tk_check 't2: the branch ref is updated once'");
@@ -942,16 +942,6 @@ describe('kind lane observability phase', () => {
             .filter((line) => !line.includes('port-forward') || !line.includes('start_port_forward'));
         expect(calls.length).toBeGreaterThan(0);
         for (const line of calls) expect(line, line).toMatch(/bounded|\$\(\(|--request-timeout/);
-    });
-
-    it('scales the ops collector to zero before a second task must succeed', () => {
-        const scale = phase.indexOf('--replicas=0');
-        expect(scale).toBeGreaterThan(-1);
-        // The helper settles a task on `succeeded*`; each call after the scale is a task that must still run.
-        expect(phase).toMatch(/obs_run_task\(\)[^\n]*\n(?:[^\n]*\n)*?[^\n]*await_brief "\$id" 'succeeded\*'/);
-        const awaits = [...phase.matchAll(/^\s*obs_run_task '/gm)].map((match) => match.index ?? 0);
-        expect(awaits.length).toBeGreaterThanOrEqual(2);
-        expect(awaits.some((at) => at > scale)).toBe(true);
     });
 
     it('restores observability off on every path: the last helm upgrade, with no exit after it', () => {

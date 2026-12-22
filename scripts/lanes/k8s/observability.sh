@@ -6,8 +6,8 @@ begin_phase observability
 # its emptyDir: the collector image is distroless), runs one task, and reads the trace file back until a
 # bellows-board span and a bellows-driver span share a trace and carry their pod attributes
 # (scripts/k8s-ops-spans.mjs). The backend is an address nothing answers on: its export failures are expected and
-# are not what is asserted. Then the collector is scaled to zero and a second task must still succeed (the SDK
-# exporters only enqueue, so a lost collector drops telemetry, never a task). The release is ALWAYS restored to
+# are not what is asserted. A lost collector drops telemetry, never a task: `server/test-db/otel.trace-join.test.ts`.
+# The release is ALWAYS restored to
 # observability off at the end — no step above returns or exits — because bench upgrades with --reuse-values and
 # would otherwise inherit these values. Enforcement of the collector's ingress policy is not proved here (kindnet
 # does not enforce NetworkPolicy): `--netpol` does that. The phase queues as a member and org of its own, because
@@ -18,7 +18,6 @@ echo
 echo '# observability'
 
 OBS_OPS_DEPLOY="deployment/$RELEASE-factory-ops-collector"
-OBS_OPS_SEL="app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=ops-collector"
 OBS_HEADERS_SECRET=ops-headers
 OBS_ERR="$work/observability-exec.err"
 
@@ -128,39 +127,7 @@ if [ "$obs_ok" = 1 ]; then
     esac
 fi
 
-# 6. A lost collector drops telemetry, never a task. "Gone" needs three successful reads.
-if [ "$obs_ok" = 1 ]; then
-    out="$(bounded 60 kubectl scale "$OBS_OPS_DEPLOY" --replicas=0 -n "$NAMESPACE" --request-timeout=30s 2>&1)" || {
-        bad 'observability: the ops collector is scaled to zero' "${out:0:300}"
-        obs_ok=0
-    }
-fi
-if [ "$obs_ok" = 1 ]; then
-    obs_gone=''
-    obs_until=$(($(date +%s) + 90))
-    while [ "$(date +%s)" -lt "$obs_until" ]; do
-        # An error or an unparsable answer is inconclusive: another poll, never "gone".
-        spec="$(bounded 20 kubectl get "$OBS_OPS_DEPLOY" -n "$NAMESPACE" --request-timeout=10s -o jsonpath='{.spec.replicas}' 2>/dev/null)" &&
-            [ "$spec" = 0 ] &&
-            replicas="$(bounded 20 kubectl get "$OBS_OPS_DEPLOY" -n "$NAMESPACE" --request-timeout=10s -o jsonpath='{.status.replicas}' 2>/dev/null)" &&
-            case "$replicas" in '' | 0) true ;; *) false ;; esac &&
-            pods="$(bounded 20 kubectl get pods -l "$OBS_OPS_SEL" -n "$NAMESPACE" --request-timeout=10s -o name 2>/dev/null)" &&
-            [ -z "$pods" ] && {
-            obs_gone=1
-            break
-        }
-        sleep 2
-    done
-    [ "$obs_gone" = 1 ] && ok 'observability: the ops collector is gone (spec, status and pod list agree)' || {
-        bad 'observability: the ops collector is gone (spec, status and pod list agree)' 'no three successful reads showed zero replicas and zero pods'
-        obs_ok=0
-    }
-fi
-if [ "$obs_ok" = 1 ]; then
-    obs_run_task 'a task with the ops collector gone' 'factory-stub-ops-spans' || obs_ok=0
-fi
-
-# 7. Always reached: observability off again, then the lane Secret is deleted once.
+# 6. Always reached: observability off again, then the lane Secret is deleted once.
 out="$(bounded 300 helm upgrade "$RELEASE" charts/factory --reuse-values -n "$NAMESPACE" \
     --set observability.enabled=false --set observability.debugFile=false \
     --set-string observability.endpoint= --set-string observability.headersSecret.name= \
