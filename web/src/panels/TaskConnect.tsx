@@ -257,7 +257,6 @@ export function TaskConnectView({
     );
 }
 
-/** One block's state: the pick, the one request in flight, and why the last one did not land. */
 /**
  * The pick a block starts with: the organization's connection when it is the only one offered and nothing personal is,
  * the same fallback the board stamps at create. Otherwise nothing is picked for the caller.
@@ -269,6 +268,7 @@ export const fallbackPick = (candidates: Candidates): string | null => {
     return shared.length === 1 ? shared[0]!.id : null;
 };
 
+/** One block's state: the pick, the one request in flight, and why the last one did not land. */
 function TaskConnectBlock({
     job,
     requirement,
