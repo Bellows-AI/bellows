@@ -78,7 +78,9 @@ export function SettingsIntegrationDetailPage() {
     const lifecycle = useLifecycle(provider, connectionId, read.reload, clear);
     const connection =
         read.state === 'ok'
-            ? read.connections.find((row) => row.id === connectionId && row.provider === provider)
+            ? read.connections.find(
+                  (row) => row.id === connectionId && row.provider === provider && row.ownership === 'personal'
+              )
             : undefined;
     const entry = integrationProvider(provider);
     const label = entry?.label ?? provider;

@@ -143,6 +143,38 @@ export const bindTaskConnection = async (
     return result.ok ? null : result.error;
 };
 
+/** What an admin sends to add the organization's Jira connection: the site, the service account's email and its scoped API token. */
+export interface OrgConnectionInput {
+    site: string;
+    email: string;
+    token: string;
+}
+
+/** Adds the organization's Jira connection. Returns the refusal's message (a rejected token is the board's 422), or null. */
+export const createOrgConnection = async (input: OrgConnectionInput): Promise<string | null> => {
+    const result = await request('/api/connections/organization', {
+        method: 'POST',
+        body: { provider: 'jira', site: input.site, email: input.email, token: input.token },
+        verb: 'Could not add the organization connection',
+        empty: true,
+    });
+    return result.ok ? null : result.error;
+};
+
+/** Replaces the email and token of the organization connection `id`. Returns the refusal's message, or null. */
+export const rotateOrgConnection = async (
+    id: string,
+    input: Omit<OrgConnectionInput, 'site'>
+): Promise<string | null> => {
+    const result = await request(`/api/connections/organization/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: { email: input.email, token: input.token },
+        verb: 'Could not replace the token',
+        empty: true,
+    });
+    return result.ok ? null : result.error;
+};
+
 /** Returns the refusal's message, or null when the requirement is dismissed ("Continue without it"). */
 export const dismissRequirement = async (jobId: string, provider: string): Promise<string | null> => {
     const result = await request(`/api/jobs/${jobId}/requirements/${encodeURIComponent(provider)}/dismiss`, {
