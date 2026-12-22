@@ -14,3 +14,6 @@ graphify-out/
 # Agent worktrees live inside the checkout; each holds a full copy of the tree, biome.json
 # included, and biome refuses to run when it finds a second root config below the first.
 .claude/worktrees/
+
+# Counterexample dumps of a manual `npx tla` run
+specs/**/*_TTrace_*
