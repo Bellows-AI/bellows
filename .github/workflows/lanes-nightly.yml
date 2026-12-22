@@ -1,6 +1,6 @@
 name: Lanes nightly
 
-# The kind lane (scripts/test-k8s.sh --cluster, one cell per phase) and the docker lane
+# The kind lane (scripts/test-k8s.sh --cluster, the light phases in one cell, one cell for each other) and the docker lane
 # (scripts/test-jobs.sh) cost too much for the merge path, so they run once a day and on demand. A red
 # run opens or comments on one issue, with the failing cell's evidence bundle uploaded beside it.
 on:
@@ -22,8 +22,9 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more.
-                phase: [smoke, admission, workspace, recovery, services, takeover, control, acceptance, capacity, mcp, agent-action, replay, observability, credential-canary, drain, replicas, claude-gateway, opencode-gateway]
+                # Every phase `scripts/test-k8s.sh --help` names, bench excepted: it takes an hour or more. The
+                # light phases share one install; drain and replicas each install the release their own way.
+                phase: ['smoke,admission,workspace,control,acceptance,credential-canary', recovery, services, takeover, capacity, mcp, agent-action, replay, observability, drain, replicas, claude-gateway, opencode-gateway]
         steps:
             - uses: actions/checkout@v4
             - name: install helm by checksum
@@ -83,7 +84,7 @@ jobs:
             - name: npm run test:jobs
               run: >-
                   npm run test:jobs -- --phase
-                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,workflows,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,replay,mcp,agent-action,claude-gateway
+                  board,driver,services,orphan-reaper,node-disruption,driver-kill,run-deadline,capacity,review,acceptance,auth,cooperative-stop,tool-isolation,credential-canary,image-checks,ask-user-question,finish-gate,pinned-skills,repo-skills,replay,mcp,agent-action,claude-gateway
             - if: failure()
               uses: actions/upload-artifact@v4
               with:

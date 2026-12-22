@@ -175,16 +175,6 @@ describe('the test-jobs harness', () => {
         expect(SCRIPT).toContain('repo: process.argv[4]');
         // The fourth argv slot of create_job's one node call is the fixture repository.
         expect(SCRIPT).toMatch(/process\.argv\[4\],.*" "\$SMOKE_REPO"\)"$/m);
-        for (const command of [
-            'x\\",\\"executor\\":\\"claude\\",\\"workflow\\":\\"ghost',
-            'walk me end to end',
-            'flag walk',
-            'bound walk',
-        ]) {
-            const at = SCRIPT.indexOf(command);
-            expect(at).toBeGreaterThan(-1);
-            expect(SCRIPT.slice(at, SCRIPT.indexOf('\n', at))).toContain('\\"repo\\":\\"$SMOKE_REPO\\"');
-        }
         // A single-quoted body cannot carry $SMOKE_REPO: only the bodies meant to be refused before
         // the repository is read (an empty command, the unauthenticated and worker-token creates).
         const literal = [...SCRIPT.matchAll(/POST \/api\/jobs '(\{"command":[^']*\})'/g)].map((m) => m[1]);
@@ -301,8 +291,8 @@ describe('the test-jobs harness', () => {
     it('the node-disruption phase kills and drains a real driver mid-run, then adopts its runner', () => {
         const start = SCRIPT.indexOf("echo '# node disruption'");
         expect(start).toBeGreaterThan(SCRIPT.indexOf("echo '# orphan reaper'"));
-        expect(start).toBeLessThan(SCRIPT.indexOf("echo '# workflows'"));
-        const phase = SCRIPT.slice(start, SCRIPT.indexOf("echo '# workflows'"));
+        expect(start).toBeLessThan(SCRIPT.indexOf("echo '# acceptance"));
+        const phase = SCRIPT.slice(start, SCRIPT.indexOf("echo '# acceptance"));
         // The helpers both recovery phases use sit at file scope.
         expect(SCRIPT).toContain('--filter "label=factory.claim-seq=1"');
         expect(phase).toContain('kill -9 "$driver_pid"');
@@ -362,7 +352,7 @@ describe('the test-jobs harness', () => {
     // driver lost together with its runner is redone by a replacement in the lost session.
     it('the node-disruption phase recovers an expiry at the last attempt, and a runner lost with its driver', () => {
         const start = SCRIPT.indexOf("echo '# node disruption'");
-        const phase = SCRIPT.slice(start, SCRIPT.indexOf("echo '# workflows'"));
+        const phase = SCRIPT.slice(start, SCRIPT.indexOf("echo '# acceptance"));
         expect(SCRIPT).toContain("EXPIRED='the lease expired: its driver went silent'");
         // The cap is checked, not assumed (driver/test/lane-last-attempt.test.ts).
         expect(phase).toContain('capped="$(last_attempt "$killed")" && ok');
@@ -504,7 +494,7 @@ describe('the test-jobs harness', () => {
     // The smoke repository is shared by every phase: a reviewer plan left committed would give later
     // phases' claims reviewerProfiles and reviewer containers they never asked for.
     it('clears the reviewer plan before the review phase stops its driver', () => {
-        const phase = SCRIPT.slice(SCRIPT.indexOf('begin_phase review'), SCRIPT.indexOf('begin_phase workflows'));
+        const phase = SCRIPT.slice(SCRIPT.indexOf('begin_phase review'), SCRIPT.indexOf('begin_phase acceptance'));
         expect(phase).toMatch(/verdict":"clean'\n\n[^\n]*\nwrite_bellows ''\nstop_driver\nfi/);
     });
 

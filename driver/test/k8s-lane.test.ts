@@ -16,6 +16,12 @@ describe('kind lane argument validation', () => {
     it.each([
         ['--cluster', '--phase', 'typo'],
         ['--cluster', '--phase'],
+        ['--cluster', '--phase', 'smoke,typo'],
+        ['--cluster', '--phase', 'smoke,'],
+        ['--cluster', '--phase', 'smoke,all'],
+        ['--cluster', '--phase', 'drain,smoke'],
+        ['--cluster', '--phase', 'smoke,replicas'],
+        ['--cluster', '--phase', 'smoke,bench'],
         ['--phase', 'recovery'],
         ['--phase', 'all'],
         ['--netpol', '--phase', 'recovery'],
@@ -62,6 +68,31 @@ exec ${JSON.stringify(realDirname)} "$@"
         const result = await pending;
         expect(readFileSync(log, 'utf8').trim()).toBe('seen');
         expect(result.status).toBe(2);
+    });
+
+    it.each([
+        ['all', 'smoke', true],
+        ['smoke', 'smoke', true],
+        ['smoke,credential-canary', 'credential-canary', true],
+        ['smoke,credential-canary', 'smoke', true],
+        ['smoke,credential-canary', 'control', false],
+        ['opencode-gateway,smoke', 'claude-gateway', false],
+    ])('with --phase %s, selects %s: %s', async (phase, name, selected) => {
+        const fn = /^selected_phase\(\) \{.*\}$/m.exec(readRepoFile('scripts/test-k8s.sh'))![0];
+        const result = await runAsync('bash', ['-c', `PHASE=$1; ${fn}\nselected_phase "$2"`, 'sh', phase, name]);
+        expect(result.status).toBe(selected ? 0 : 1);
+    });
+
+    it('skips the offline chart checks when phases are named, and still resolves the collector image it pushes', () => {
+        const script = readRepoFile('scripts/test-k8s.sh');
+        const guard = script.indexOf('if [ "$MODE" != --cluster ] || [ "$PHASE" = all ]; then\n');
+        const end = script.indexOf('\nfi # chart\n');
+        expect(guard).toBeGreaterThan(-1);
+        expect(script.indexOf('begin_phase chart\n')).toBeGreaterThan(guard);
+        expect(end).toBeGreaterThan(script.indexOf('begin_phase chart\n'));
+        for (const kept of ['COLLECTOR_IMAGE="$(', 'COLLECTOR_REF="'])
+            expect(script.indexOf(`\n${kept}`)).toBeLessThan(guard);
+        expect(script.indexOf('begin_phase netpol')).toBeGreaterThan(end);
     });
 
     it('offers the supervisor control phase (issue #770)', async () => {
