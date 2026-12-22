@@ -59,11 +59,15 @@ export const ownedOrDelegated = (q: Db, connection: string, userId: string): Fra
 
 /**
  * A binding's connection still stands for the root's execution user: always for a person (the bind rule already
- * ties it to them), for a bot only while the delegation exists. `executionUser` is a column expression.
+ * ties it to them), for a bot only while the delegation exists. An organization connection stands for every
+ * execution user of the organization, a bot included (no delegation). `executionUser` is a column expression.
  */
 export const standsForExecutionUser = (q: Db, connection: string, executionUser: string): Fragment => q`(
-    not exists (select 1 from app_user x where x.id = ${q.unsafe(executionUser)} and x.kind = 'agent')
-    or ${delegatedTo(q, connection, q.unsafe(executionUser))}
+    ${q.unsafe(connection)}.credential = 'service_account'
+    or (
+        not exists (select 1 from app_user x where x.id = ${q.unsafe(executionUser)} and x.kind = 'agent')
+        or ${delegatedTo(q, connection, q.unsafe(executionUser))}
+    )
 )`;
 
 /** The delegation an admin made, as the list shows it. */

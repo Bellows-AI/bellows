@@ -1,4 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createJiraServiceAccountProbe } from '../src/integrations/jira-service-account.js';
 import { createJiraHooks, jiraRegistration, jiraSiteHost } from '../src/integrations/providers/jira.js';
 import {
     FAKE_ACCESS_TOKEN,
@@ -285,5 +288,59 @@ describe('jiraRegistration: what the board reports as connectable', () => {
         // Without a callback origin every start refuses, so Connect must not be offered.
         expect(jiraRegistration(cfg, null).configured).toEqual([]);
         expect(jiraRegistration(null, 'https://board.example.test').configured).toEqual([]);
+    });
+});
+
+describe('the Jira service-account probe', () => {
+    let fake: Server;
+    let origin = '';
+    let myself = 200;
+    const seen: (string | undefined)[] = [];
+
+    beforeAll(async () => {
+        fake = createServer((request, response) => {
+            response.setHeader('content-type', 'application/json');
+            if (request.url === '/_edge/tenant_info') {
+                response.writeHead(200);
+                response.end('{"cloudId":"c1"}');
+            } else if (request.url === '/ex/jira/c1/rest/api/3/myself') {
+                seen.push(request.headers.authorization);
+                response.writeHead(myself);
+                response.end('{"accountId":"acc-1"}');
+            } else {
+                response.writeHead(404);
+                response.end('{}');
+            }
+        });
+        await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
+        origin = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+    });
+    afterAll(async () => {
+        await new Promise((resolve) => fake.close(resolve));
+    });
+
+    it('answers a Jira API base and probes a service account without an OAuth client', async () => {
+        expect(jiraRegistration(null, null).apiBaseOf('jira', 'c1')).toBe(
+            'https://api.atlassian.com/ex/jira/c1/rest/api/3'
+        );
+        const probe = createJiraServiceAccountProbe({
+            apiOrigin: origin,
+            tenantInfoUrl: () => `${origin}/_edge/tenant_info`,
+        });
+        expect(await probe.cloudIdOf('x.atlassian.net')).toEqual({ ok: true, cloudId: 'c1' });
+        const answers: unknown[] = [];
+        for (const status of [200, 401, 403, 500]) {
+            myself = status;
+            answers.push(await probe.accountOf('c1', 'robot@example.com', 'tok'));
+        }
+        expect(answers).toEqual([
+            { ok: true, accountId: 'acc-1' },
+            { ok: false, reason: 'token-rejected' },
+            { ok: false, reason: 'token-rejected' },
+            { ok: false, reason: 'unavailable' },
+        ]);
+        expect(new Set(seen)).toEqual(new Set([`Basic ${Buffer.from('robot@example.com:tok').toString('base64')}`]));
+        const refused = createJiraServiceAccountProbe({ apiOrigin: 'http://127.0.0.1:1' });
+        expect(await refused.accountOf('c1', 'robot@example.com', 'tok')).toEqual({ ok: false, reason: 'unavailable' });
     });
 });
