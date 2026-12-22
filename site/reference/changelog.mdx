@@ -5,6 +5,20 @@ description: "What changed in each Bellows release, in plain words."
 
 User-facing changes only. Self-hosting upgrade notes live in the release notes on [GitHub](https://github.com/Bellows-AI/bellows/releases).
 
+<Update label="v0.1.16" description="2026-12-22">
+  **New**
+  - **Replays.** Run a task's first turn again from the revision it started at, on another executor or model, and compare the two runs with `bellows replay create`, `list`, `show` and `diff`. See [CLI commands](/cli/commands).
+  - **Tasks with no repository can start other tasks.** Such a task reads repositories, starts tasks in them and follows their results. See [Connect over MCP](/mcp/connect).
+  - **One Jira connection for the whole organization.** An admin connects an Atlassian service account once, and members' tasks can use it. See [Connections](/guides/connections).
+  - **Try Bellows without a GitHub App.** A single-organization demo runs under Docker Compose on a GitHub personal access token. See [Docker Compose](/self-host/docker-compose).
+
+  **Improved**
+  - A run is less likely to be worked on by two drivers at once after a slow network answer or a stalled host.
+
+  **Fixed**
+  - A draft pull request that a task reuses is marked ready once the gates pass.
+</Update>
+
 <Update label="v0.1.15" description="2026-12-19">
   **Fixed**
   - `gh pr create`, `gh pr view` and `gh pr status` work inside a runner behind the credential gateway. See [Credential gateway](/self-host/gateway).
