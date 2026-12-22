@@ -24,11 +24,6 @@ export async function leasedBeat<V>(clock: LeaseClock, send: () => Promise<V>): 
     return verdict;
 }
 
-/** A timer later than this share of the lease is a host stall, not a lapse. */
-const STALL_DIVISOR = 10;
-/** The beat period a stalled driver gets to answer, as a share of the lease (`heartbeatPeriodMs`). */
-const STALL_BEATS = 3;
-
 const MS_PER_SECOND = 1_000;
 
 export interface LeaseClock {
@@ -52,11 +47,8 @@ export function leaseClock(leaseMs: number, startedAt: number, onLapse: () => vo
             () => {
                 timer = null;
                 if (stopped || lapsed.signal.aborted) return;
-                // A timer this late means the host stalled, and a stalled driver sent no beat and acted on
-                // nothing: the lease is judged in loop time, so the next beat decides it (a lost one answers
-                // `lost`). It gets one beat period (a lease third) from here to land, never a whole lease more.
-                if (Date.now() - dueAt > leaseMs / STALL_DIVISOR)
-                    return arm(Date.now() - leaseMs + leaseMs / STALL_BEATS);
+                // However late the timer ran, the board expired the lease at `dueAt` in wall time: a re-arm
+                // past the last held renewal plus the lease would act on a run the next claim may already hold.
                 lapsed.abort();
                 onLapse();
             },

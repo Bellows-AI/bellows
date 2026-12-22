@@ -3,6 +3,7 @@ import type { HeartbeatVerdict } from '../src/board/board.js';
 import type { RunOutcome } from '../src/runner.js';
 import { createLoop } from '../src/loop/loop.js';
 import { whileReclaimRenewed } from '../src/loop/loop-reclaim.js';
+import { busyWait } from './fixtures/host-stall.js';
 import { type BoardStub, config, job, ok, sleep, stubBoard, stubRunner } from './fixtures/loop-stubs.js';
 
 /**
@@ -211,7 +212,7 @@ describe('the first lease clock under a slow claim answer', () => {
     const SLACK_MS = 150;
     const MIN_BEAT_PERIOD_MS = 1_000;
     const BEAT_LATENCY_MS = 100;
-    // Under a tenth of the lease late: a later timer reads as a host stall, which the clock already forgives.
+    // The answer lands just after the lease's length has passed since the request was sent.
     const JUST_PAST_LEASE_MS = LEASE_MS + 50;
 
     /** The board grants the claim at once; the answer lands `latencyMs` later. */
@@ -287,5 +288,51 @@ describe('the first lease clock under a slow claim answer', () => {
 
         expect(started).toBe(false);
         expect(lapsed(logs)).toHaveLength(1);
+    });
+});
+
+describe('a lease clock that fires late after a host stall', () => {
+    const SLACK_MS = 50;
+
+    it('lapses by the board expiry: a stall re-arm never outlives the last held renewal plus the lease', async () => {
+        const { board, attach } = stubBoard([job(1)]);
+        let boardExpiry = 0;
+        const claim = board.claim.bind(board);
+        board.claim = async (...args: Parameters<typeof claim>) => {
+            const granted = await claim(...args);
+            // The board commits the claim with a full lease from now.
+            if (granted) boardExpiry = Date.now() + LEASE_MS;
+            return granted;
+        };
+        let stallEndedAt = 0;
+        let n = 0;
+        board.heartbeat = async () => {
+            n += 1;
+            if (n > 1) return never<HeartbeatVerdict>();
+            // The board renews from the moment it receives the first beat; then the host freezes past the lease.
+            boardExpiry = Date.now() + LEASE_MS;
+            setTimeout(() => {
+                busyWait(LEASE_MS * 1.5);
+                stallEndedAt = Date.now();
+            }, 50);
+            return HELD;
+        };
+        let lapsedAt = 0;
+        const loop = createLoop({
+            board,
+            runner: stubRunner(() => never<RunOutcome>()),
+            config: { ...config(), leaseSeconds: LEASE_SECONDS },
+            sleep,
+            log: (line) => {
+                if (line.includes('lease lapsed, board unreachable') && lapsedAt === 0) lapsedAt = Date.now();
+            },
+        });
+        attach(loop);
+        await loop.start();
+
+        expect(lapsedAt).toBeGreaterThan(0);
+        // The frozen host cannot act before the stall ends; from then on the lapse is immediate, not a beat period on.
+        expect(stallEndedAt).toBeGreaterThan(boardExpiry);
+        expect(lapsedAt - stallEndedAt).toBeLessThanOrEqual(SLACK_MS);
     });
 });

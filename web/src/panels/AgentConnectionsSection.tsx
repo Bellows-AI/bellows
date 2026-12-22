@@ -88,12 +88,15 @@ function DelegationTable({
     );
 }
 
-/** The picker's rows: the caller's own active connections that are not delegated yet. */
+/** The picker's rows: the caller's own active connections that are not delegated yet; the organization's needs no delegation. */
 function delegatable(own: OwnConnections, list: OpsList<DelegationView>): { value: string; label: string }[] {
     if (own.status !== 'ok') return [];
     const delegated = new Set(list.status === 'ok' ? list.items.map((row) => row.connectionId) : []);
     return own.connections
-        .filter((row) => row.status === 'active' && !row.needsReconnect && !delegated.has(row.id))
+        .filter(
+            (row) =>
+                row.ownership === 'personal' && row.status === 'active' && !row.needsReconnect && !delegated.has(row.id)
+        )
         .map((row) => ({ value: row.id, label: `${row.provider} · ${row.account}` }));
 }
 

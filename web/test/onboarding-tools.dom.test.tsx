@@ -1,5 +1,5 @@
 import { INTEGRATION_CATALOG, type IntegrationProvider } from '@factory-ai/core/integrations';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionView } from '../src/api/connections.js';
@@ -9,7 +9,7 @@ import { ToolsStep } from '../src/onboarding/ToolsStep.js';
 import { OnboardingToolsPage } from '../src/pages/OnboardingToolsPage.js';
 import { renderAt, renderPage, stubFetch, type FetchCall } from './dom.js';
 import { memberSession } from './fixtures.js';
-import { connection } from './settings-board.js';
+import { connection, orgConnection } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
@@ -77,6 +77,18 @@ function board({ configured = { jira: true }, connections = [] }: Replies = {}) 
 const card = async (name: string) => within(await screen.findByRole('listitem', { name }));
 
 describe('the issue-tracker step', () => {
+    it('leaves the organization connection off the card, so it offers no Disconnect for it', async () => {
+        const { calls } = board({ connections: [orgConnection(SITE)] });
+        renderPageAt(PATH);
+
+        const jira = await card('Jira');
+        await waitFor(() => expect(calls.some((call) => call.url === '/api/connections')).toBe(true));
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(jira.getByRole('button', { name: 'Connect Jira' })).toBeTruthy();
+        expect(jira.queryByText(/Connected as/)).toBeNull();
+        expect(jira.queryByRole('button', { name: /^Actions for / })).toBeNull();
+    });
+
     it('shows GitHub connected for the org and a card per configured provider, with its purpose', async () => {
         board();
         renderPageAt(PATH);
