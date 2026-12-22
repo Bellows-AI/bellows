@@ -22,7 +22,8 @@ export const JIRA_ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9][0-9]*$/;
 /** The comment property that ties a posted comment to its operation receipt: its value is the receipt's own unique id, never the logical key two roots can share. */
 export const JIRA_OPERATION_PROPERTY = 'bellows-operation';
 
-const DEFAULT_API_ORIGIN = 'https://api.atlassian.com';
+/** Atlassian's API origin: the default for OAuth and service-account connections alike. */
+export const JIRA_API_ORIGIN = 'https://api.atlassian.com';
 const PATH_PREFIX = '/ex/jira';
 const SEARCH_PAGE_SIZE = 50;
 const SEARCH_MAX_PAGE_SIZE = 100;
@@ -45,7 +46,7 @@ export const jiraAdf = (text: string) => ({
 const paragraph = (line: string) => ({ type: 'paragraph' as const, content: [{ type: 'text' as const, text: line }] });
 
 export function createJiraIntegration(options: { apiOrigin?: string } = {}): IntegrationDefinition {
-    const apiOrigin = options.apiOrigin ?? DEFAULT_API_ORIGIN;
+    const apiOrigin = options.apiOrigin ?? JIRA_API_ORIGIN;
     return defineIntegration({
         id: 'jira',
         kind: 'connection',

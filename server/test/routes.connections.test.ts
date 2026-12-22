@@ -4,6 +4,7 @@ import { buildConnectionJobsApp } from './harness-settings.js';
 import type { DestroyRevokedSecret } from '../src/routes/connections.js';
 import { ConnectionRefusedError } from '../src/db/connection-bindings.js';
 import type { ConnectionStore, ConnectionView } from '../src/db/connection-store.js';
+import type { OrgConnectionAnswer, OrgConnectionStore } from '../src/db/org-connections.js';
 import type { JobActionStore } from '../src/db/jobs/job-store-action-types.js';
 import { staticRepoSource } from '../src/github/repo-source.js';
 import { memoryAuthStore } from './helpers-auth-store-credentials.js';
@@ -18,7 +19,10 @@ import {
     HTTP_NOT_FOUND,
     HTTP_NO_CONTENT,
     HTTP_OK,
+    HTTP_CONFLICT,
     HTTP_UNAUTHORIZED,
+    HTTP_UNAVAILABLE,
+    HTTP_UNPROCESSABLE,
     trackApps,
 } from './helpers-http.js';
 
@@ -74,6 +78,49 @@ function memoryConnections(revokedGrantId: string | null = null): ConnectionStor
     };
 }
 
+const ORG_VIEW: ConnectionView = {
+    id: '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a',
+    provider: 'jira',
+    credential: 'service_account',
+    ownership: 'organization',
+    principal: 'organization',
+    site: 'example.atlassian.net',
+    account: 'robot@example.com',
+    access: 'write',
+    status: 'active',
+    needsReconnect: false,
+    createdAt: '2026-10-08T00:00:00.000Z',
+    createdBy: { login: 'admin-cat', name: null },
+};
+const ORG_BODY = { provider: 'jira', site: 'example.atlassian.net', email: 'robot@example.com', token: 'tok-secret' };
+
+/** An organization store double: records the calls and answers `next`; it holds the organization connection once created. */
+function orgConnectionsDouble() {
+    const calls: { method: string; input: unknown }[] = [];
+    const held = new Set<string>();
+    const double: OrgConnectionStore & { next: OrgConnectionAnswer; calls: typeof calls } = {
+        next: { ok: true, view: ORG_VIEW },
+        calls,
+        async create(input) {
+            calls.push({ method: 'create', input });
+            if (double.next.ok) held.add(double.next.view.id);
+            return double.next;
+        },
+        async rotate(id, input) {
+            calls.push({ method: 'rotate', input: { id, ...input } });
+            return double.next;
+        },
+        async remove(id, actor) {
+            calls.push({ method: 'remove', input: { id, ...actor } });
+            return held.delete(id);
+        },
+        async isOrgConnection(id) {
+            return held.has(id);
+        },
+    };
+    return double;
+}
+
 interface BootOptions {
     /** The grant the double's disconnect reports as revoked (an OAuth connection that was the grant's last). */
     revokedGrantId?: string;
@@ -99,15 +146,24 @@ async function boot(options: BootOptions = {}) {
         },
     });
     const config = testConfig({ auth: githubAuth() });
+    const orgConnections = orgConnectionsDouble();
+    const registry = staticRegistry({
+        config,
+        repos: staticRepoSource([{ owner: 'Bellows-AI', name: 'bellows.ai' }]),
+        telemetry: stubTelemetryClient(),
+        connections,
+        jobs,
+    });
+    const orgs = {
+        ...registry,
+        for: async (orgId: string) => {
+            const runtime = await registry.for(orgId);
+            return runtime ? { ...runtime, orgConnections } : runtime;
+        },
+    };
     const app = await buildConnectionJobsApp({
         config,
-        orgs: staticRegistry({
-            config,
-            repos: staticRepoSource([{ owner: 'Bellows-AI', name: 'bellows.ai' }]),
-            telemetry: stubTelemetryClient(),
-            connections,
-            jobs,
-        }),
+        orgs,
         auth,
         ...(options.destroyRevokedSecret ? { destroyRevokedSecret: options.destroyRevokedSecret } : {}),
     });
@@ -124,10 +180,106 @@ async function boot(options: BootOptions = {}) {
         connections.rows.push({ id, ownerUserId });
         return id;
     };
-    return { instance: app, connections, created, cookie, seed };
+    return { instance: app, connections, created, cookie, seed, orgConnections };
+}
+
+/** An AUTH_MODE=none board: no cookie, the seeded local user is an admin of the local organization. */
+async function bootLocal() {
+    const auth = memoryAuthStore();
+    const local = auth.seedLocalUser('default');
+    const config = testConfig();
+    const orgConnections = orgConnectionsDouble();
+    const registry = staticRegistry({ config, connections: memoryConnections() });
+    const orgs = {
+        ...registry,
+        for: async (orgId: string) => {
+            const runtime = await registry.for(orgId);
+            return runtime ? { ...runtime, orgConnections } : runtime;
+        },
+    };
+    const app = await buildConnectionJobsApp({ config, orgs, auth });
+    track(app);
+    return { instance: app, orgConnections, local };
 }
 
 describe('connection routes', () => {
+    it('an admin creates the organization connection; a member and a bad body are refused', async () => {
+        const { instance, cookie, orgConnections } = await boot();
+        const post = (who: 'admin' | 'member', payload: unknown) =>
+            instance.inject({
+                method: 'POST',
+                url: '/api/connections/organization',
+                headers: { cookie: cookie[who] },
+                payload: payload as Record<string, unknown>,
+            });
+        const created = await post('admin', ORG_BODY);
+        expect(created.statusCode).toBe(HTTP_CREATED);
+        expect(created.json()).toEqual({ connection: ORG_VIEW });
+        expect(created.body).not.toContain('tok-secret');
+        expect((await post('member', ORG_BODY)).json().code).toBe('FORBIDDEN');
+        const { token: _token, ...noToken } = ORG_BODY;
+        const missing = await post('admin', noToken);
+        expect(missing.statusCode).toBe(HTTP_BAD_REQUEST);
+        expect(missing.json().code).toBe('BAD_BODY');
+        const refusals: [OrgConnectionAnswer, number, string][] = [
+            [{ ok: false, reason: 'token-rejected' }, HTTP_UNPROCESSABLE, 'JIRA_TOKEN_REJECTED'],
+            [{ ok: false, reason: 'site-unknown' }, HTTP_UNPROCESSABLE, 'JIRA_SITE_UNKNOWN'],
+            [{ ok: false, reason: 'exists' }, HTTP_CONFLICT, 'ORG_CONNECTION_EXISTS'],
+            [{ ok: false, reason: 'unavailable' }, HTTP_UNAVAILABLE, 'PROVIDER_UNAVAILABLE'],
+        ];
+        for (const [answer, status, code] of refusals) {
+            orgConnections.next = answer;
+            const res = await post('admin', ORG_BODY);
+            expect([res.statusCode, res.json().code]).toEqual([status, code]);
+            expect(res.body).not.toContain('tok-secret');
+        }
+        expect(orgConnections.calls.filter((c) => c.method === 'create')).toHaveLength(5);
+    });
+
+    it('an admin rotates and removes the organization connection; a member may not remove it', async () => {
+        const { instance, cookie, orgConnections } = await boot();
+        await instance.inject({
+            method: 'POST',
+            url: '/api/connections/organization',
+            headers: { cookie: cookie.admin },
+            payload: ORG_BODY,
+        });
+        const url = `/api/connections/organization/${ORG_VIEW.id}`;
+        const put = await instance.inject({
+            method: 'PUT',
+            url,
+            headers: { cookie: cookie.admin },
+            payload: { email: 'robot@example.com', token: 'new-secret' },
+        });
+        expect(put.statusCode).toBe(HTTP_OK);
+        expect(put.json()).toEqual({ connection: ORG_VIEW });
+        expect(put.body).not.toContain('new-secret');
+        const asMember = await instance.inject({
+            method: 'DELETE',
+            url: `/api/connections/${ORG_VIEW.id}`,
+            headers: { cookie: cookie.member },
+        });
+        expect(asMember.statusCode).toBe(HTTP_FORBIDDEN);
+        expect(asMember.json()).toMatchObject({
+            code: 'FORBIDDEN',
+            error: 'Only an admin removes an organization connection',
+        });
+        const asAdmin = await instance.inject({
+            method: 'DELETE',
+            url: `/api/connections/${ORG_VIEW.id}`,
+            headers: { cookie: cookie.admin },
+        });
+        expect(asAdmin.statusCode).toBe(HTTP_NO_CONTENT);
+        expect(orgConnections.calls.map((c) => c.method)).toEqual(['create', 'rotate', 'remove']);
+    });
+
+    it('the local caller of an AUTH_MODE=none board creates the organization connection', async () => {
+        const { instance, orgConnections, local } = await bootLocal();
+        const res = await instance.inject({ method: 'POST', url: '/api/connections/organization', payload: ORG_BODY });
+        expect(res.statusCode).toBe(HTTP_CREATED);
+        expect(orgConnections.calls[0]?.input).toMatchObject({ actorUserId: local.user.id });
+    });
+
     it('need a session', async () => {
         const { instance } = await boot();
         expect((await instance.inject({ method: 'GET', url: '/api/connections' })).statusCode).toBe(HTTP_UNAUTHORIZED);

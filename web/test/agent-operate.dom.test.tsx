@@ -9,7 +9,7 @@ import { SettingsAgentTabPage } from '../src/pages/SettingsAgentTabPage.js';
 import { TaskConnect } from '../src/panels/TaskConnect.js';
 import type { FollowUpViewer } from '../src/task-outcome.js';
 import { type FetchCall, type FetchHandler, inSettings, inShell, renderAt, renderPage, stubFetch } from './dom.js';
-import { boardHandler, connection, type SettingsBoard, settingsBoard } from './settings-board.js';
+import { boardHandler, connection, orgConnection, type SettingsBoard, settingsBoard } from './settings-board.js';
 
 /**
  * The agent operate pages over a stubbed board: tabs, Run now and tokens. The routes' real answers are the server
@@ -533,6 +533,20 @@ describe('the connections tab', () => {
         expect(screen.getByRole('button', { name: 'Revoke jira' })).toBeTruthy();
     });
 
+    it('does not offer the organization connection for delegation, since a bot uses it without one', async () => {
+        const board = {
+            connections: [
+                connection('acme.example.net', { id: 'c2', provider: 'jira' }),
+                orgConnection('corp.example.net', { id: 'c9' }),
+            ],
+        };
+        const { user } = mount('/settings/agents/a1/connections', list, ADMIN_ROLE, { board });
+        await screen.findByRole('table', { name: 'Delegated connections' });
+        await user.click(await screen.findByRole('button', { name: /^Connection: / }));
+        const options = await screen.findAllByRole('option');
+        expect(options.map((option) => option.textContent)).toEqual(['jira · stub-account-a@example.com']);
+    });
+
     it("delegates one of the admin's own active connections that is not yet delegated", async () => {
         const board = {
             connections: [
@@ -950,7 +964,7 @@ describe('the connection block on a bot-owned task', () => {
         // Active, but its grant needs reconnecting: the bind would refuse it, so it is not offered.
         expect(screen.queryByRole('radio', { name: /three\.example\.test/ })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Connect Jira' })).toBeNull();
-        expect(calls.some((c) => c.url === '/api/connections')).toBe(false);
+        expect(calls.some((c) => c.url === '/api/connections')).toBe(true);
         await user.click(lentOne);
         await user.click(screen.getByRole('button', { name: 'Use selected connection' }));
         await waitFor(() => expect(changed()).toBe(1));

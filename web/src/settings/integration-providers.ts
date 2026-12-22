@@ -6,12 +6,16 @@ import type { ConnectionView } from '../api/connections.js';
  * `INTEGRATION_CATALOG`; a provider appears as Connected only when `GET /api/connections` returned a row for it.
  */
 
-export type ConnectionState = 'connected' | 'needs-reconnect' | 'disconnected';
+export type ConnectionState = 'connected' | 'needs-reconnect' | 'needs-attention' | 'disconnected';
 
-/** A disconnected row is disconnected whatever its grant says; an active one needs reconnecting when its grant does. */
+/**
+ * A disconnected row is disconnected whatever its grant says. An active one is connected unless it needs the member
+ * to reconnect (their OAuth grant) or, for the organization's row, an admin to replace the token Jira rejected.
+ */
 export const connectionState = (connection: ConnectionView): ConnectionState => {
     if (connection.status === 'disconnected') return 'disconnected';
-    return connection.needsReconnect ? 'needs-reconnect' : 'connected';
+    if (!connection.needsReconnect) return 'connected';
+    return connection.ownership === 'organization' ? 'needs-attention' : 'needs-reconnect';
 };
 
 /** What a connection lets a task do, as a sentence. */

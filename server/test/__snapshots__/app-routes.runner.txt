@@ -562,6 +562,12 @@
 │   /api/connections (HEAD)
 │   • (onRequest) ["anonymous()"]
 │   • (onSend) ["anonymous()","headRouteOnSendHandler()"]
+│   ├── /organization (POST)
+│   │   • (onRequest) ["anonymous()"]
+│   │   • (onSend) ["anonymous()"]
+│   │   └── /:id (PUT)
+│   │       • (onRequest) ["anonymous()"]
+│   │       • (onSend) ["anonymous()"]
 │   └── /:id (DELETE)
 │       • (onRequest) ["anonymous()"]
 │       • (onSend) ["anonymous()"]

@@ -10,8 +10,11 @@ import { listDelegations } from '../api/agent-ops.js';
 import type { Job, JobIntegrationRequirement } from '../api/useJobs.js';
 import type { FollowUpViewer } from '../task-outcome.js';
 
-/** What the picker needs of a connection: the caller's own, or one delegated to the task's bot. */
-export type PickableConnection = Pick<ConnectionView, 'id' | 'provider' | 'site' | 'account' | 'status'>;
+/** What the picker needs of a connection: the caller's own, one delegated to the task's bot, or the organization's. */
+export type PickableConnection = Pick<
+    ConnectionView,
+    'id' | 'provider' | 'site' | 'account' | 'status' | 'ownership' | 'needsReconnect'
+>;
 
 /** The connections one provider's picker reads: the caller's own, or, for an admin on a bot's task, the bot's. */
 export type Candidates =
@@ -85,7 +88,9 @@ function ConnectionPicker({
                         onChange={() => onPick(connection.id)}
                     />
                     <span>
-                        {connection.account} · {connection.site}
+                        {connection.ownership === 'organization'
+                            ? `Organization · ${connection.account} · ${connection.site}`
+                            : `${connection.account} · ${connection.site}`}
                     </span>
                 </label>
             ))}
@@ -191,9 +196,12 @@ export function TaskConnectView({
     const errorId = useId();
     const { label, reason, source } = requirement;
     const canAct = actor !== null;
-    // A person reconnects their own account; a bot cannot, so an admin picks a usable replacement lent to it.
-    const picking = canAct && (reason !== 'reconnect' || actor === 'admin-for-bot');
     const offered = candidates.state === 'ready' ? candidates.connections : [];
+    // A person reconnects their own account; a bot cannot, so an admin picks a usable replacement lent to it. The
+    // organization's connection can always be picked instead.
+    const picking =
+        canAct &&
+        (reason !== 'reconnect' || actor === 'admin-for-bot' || offered.some((c) => c.ownership === 'organization'));
     return (
         <section
             className="question"
@@ -249,6 +257,17 @@ export function TaskConnectView({
     );
 }
 
+/**
+ * The pick a block starts with: the organization's connection when it is the only one offered and nothing personal is,
+ * the same fallback the board stamps at create. Otherwise nothing is picked for the caller.
+ */
+export const fallbackPick = (candidates: Candidates): string | null => {
+    if (candidates.state !== 'ready') return null;
+    if (candidates.connections.some((c) => c.ownership === 'personal')) return null;
+    const shared = candidates.connections.filter((c) => c.ownership === 'organization');
+    return shared.length === 1 ? shared[0]!.id : null;
+};
+
 /** One block's state: the pick, the one request in flight, and why the last one did not land. */
 function TaskConnectBlock({
     job,
@@ -269,6 +288,10 @@ function TaskConnectBlock({
     const [busy, setBusy] = useState<ConnectBusy | null>(null);
     const [error, setError] = useState<string | null>(null);
     const inFlight = useRef(false);
+    const fallback = fallbackPick(candidates);
+    useEffect(() => {
+        if (fallback !== null) setPicked((current) => current ?? fallback);
+    }, [fallback]);
 
     const run = async (kind: ConnectBusy, action: () => Promise<string | null>) => {
         if (inFlight.current) return;
@@ -326,7 +349,7 @@ function TaskConnectBlock({
 const servesTarget = (target: string | null, site: string): boolean =>
     target === null || site.toLowerCase() === target.toLowerCase();
 
-/** The active connections the person may pick for `requirement`: its provider, its target, not already bound. */
+/** The active connections the person may pick for `requirement`: its provider, its target, not already bound, and no organization connection whose token Jira rejected. */
 export const candidatesFor = (
     requirement: JobIntegrationRequirement,
     connections: readonly PickableConnection[],
@@ -336,6 +359,7 @@ export const candidatesFor = (
         (c) =>
             c.provider === requirement.provider &&
             c.status === 'active' &&
+            !(c.ownership === 'organization' && c.needsReconnect) &&
             !bound.has(c.id) &&
             servesTarget(requirement.target, c.site)
     );
@@ -350,6 +374,30 @@ export const actorOf = (job: Job, viewer: FollowUpViewer): ConnectActor | null =
     return viewer.admin && job.agent ? 'admin-for-bot' : null;
 };
 
+/** An admin's picks on a bot's task: the connections lent to the agent, then the organization's, which needs no delegation. */
+const botCandidates = async (agentId: string): Promise<Candidates> => {
+    const [lent, own] = await Promise.all([listDelegations(agentId), listConnections()]);
+    if (!lent.ok) return { state: 'error', error: lent.error };
+    if (!own.ok) return { state: 'error', error: own.error };
+    return {
+        state: 'ready',
+        connections: [
+            ...lent.items
+                .filter((d) => d.bindable)
+                .map((d) => ({
+                    id: d.connectionId,
+                    provider: d.provider,
+                    site: d.site ?? '',
+                    account: d.ownerLogin,
+                    status: 'active' as const,
+                    ownership: 'personal' as const,
+                    needsReconnect: false,
+                })),
+            ...own.connections.filter((c) => c.ownership === 'organization'),
+        ],
+    };
+};
+
 export function TaskConnect({ job, viewer, onChanged }: { job: Job; viewer: FollowUpViewer; onChanged: () => void }) {
     const requirements = job.integrationRequirements;
     const agentId = job.agent?.id ?? null;
@@ -362,22 +410,7 @@ export function TaskConnect({ job, viewer, onChanged }: { job: Job; viewer: Foll
         let live = true;
         const reading: Promise<Candidates> =
             actor === 'admin-for-bot' && agentId !== null
-                ? listDelegations(agentId).then((result) =>
-                      result.ok
-                          ? {
-                                state: 'ready',
-                                connections: result.items
-                                    .filter((d) => d.bindable)
-                                    .map((d) => ({
-                                        id: d.connectionId,
-                                        provider: d.provider,
-                                        site: d.site ?? '',
-                                        account: d.ownerLogin,
-                                        status: 'active' as const,
-                                    })),
-                            }
-                          : { state: 'error', error: result.error }
-                  )
+                ? botCandidates(agentId)
                 : listConnections().then((result) =>
                       result.ok
                           ? { state: 'ready', connections: result.connections }

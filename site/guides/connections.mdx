@@ -8,7 +8,7 @@ description: "What Bellows connects to, what each connection lets tasks do, and 
 | Service | What it is for | Who connects it |
 | --- | --- | --- |
 | GitHub | Cloning, branches, pull requests | Your organization, through the GitHub App |
-| Jira | Tasks look up and comment on your Jira issues | You, with your own Atlassian account |
+| Jira | Tasks look up and comment on your Jira issues | You, with your own Atlassian account, or your organization, with a service account an admin connects |
 | Linear | Tasks look up and comment on your Linear issues | You, with your own Linear account |
 | Discord | Notifications about task events | You or an admin, through a webhook |
 | Webhook | Replay finished events for add-ons | An admin, through a URL |
@@ -50,7 +50,7 @@ You cannot set `GITHUB_TOKEN` yourself. See [Environment variables and secrets](
 
 ## Jira
 
-Connect Jira so that a task can read a ticket. Tasks can look issues up. If you allow it, they can also add comments. A connection belongs to you only. Admins cannot use it.
+Connect Jira so that a task can read a ticket. Tasks can look issues up. If you allow it, they can also add comments. A connection you make belongs to you only. Admins cannot use it. An admin can also connect Jira for the whole organization with a service account; your tasks use it when you have no Jira connection of your own for that site.
 
 <Steps>
   <Step title="Open Integrations">
@@ -77,6 +77,12 @@ A task you allowed uses a Jira or Linear connection through the gateway: the age
 A Jira connection ends on its own when you can no longer use it: you leave the Bellows organization, you lose access to the site in Atlassian, or Atlassian refuses to renew the grant. Bellows checks about once an hour. The connection disappears from **Settings → Integrations**, its stored token is destroyed, and the audit log records a `connection.revoke` row. Connect again to use Jira. Until Bellows notices, a task that uses the connection fails at Atlassian.
 
 One Atlassian account can be connected in several Bellows organizations, and each organization holds its own connection. Inside one organization the account belongs to the member who connected it: another member who connects it sees "Jira connection failed (grant-conflict)." and nothing is connected.
+
+### The organization's Jira connection
+
+An admin can add one Jira connection for the whole organization, backed by an Atlassian service account. Go to **Settings → Integrations**, section **Organization connections**, and click **Add organization Jira connection**. Fill **Jira site**, **Service account email** and **API token** (a scoped API token of the service account), then click **Save connection**. Bellows checks the token with Jira before it saves it, and never shows it again. **Replace token** swaps the token, and **Remove** ends the connection. Members see the connection read-only.
+
+When Jira rejects the token, the connection shows **Needs attention** until an admin replaces it. On a task, the connection picker lists it as **Organization**, and picks it for you when you have no Jira connection of your own.
 
 ### Using Jira on a task
 

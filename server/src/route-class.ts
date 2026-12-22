@@ -178,6 +178,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['POST', '/api/oauth/consent/approve', 'none', MEMBER_ROLE],
     ['POST', '/api/oauth/consent/deny', 'none', MEMBER_ROLE],
     ['POST', '/api/oauth/grants/:id/revoke', 'none', MEMBER_ROLE],
+    ['POST', '/api/connections/organization', 'none', ADMIN_ROLE],
     ['POST', '/api/jobs', 'write', MEMBER_ROLE],
     ['POST', '/api/replays', 'write', MEMBER_ROLE],
     ['POST', '/api/replays/:id/verdicts', 'write', MEMBER_ROLE],
@@ -237,6 +238,7 @@ export const ROUTE_CLASSES: readonly (readonly [
     ['PUT', '/api/jobs/:id/title', 'write', MEMBER_ROLE],
     // Saving a key and the agent default: a browser act. The scope is in the body, so the org scope's admin check is
     // the handler's.
+    ['PUT', '/api/connections/organization/:id', 'none', ADMIN_ROLE],
     ['PUT', '/api/org/executors/:id', 'none', ADMIN_ROLE],
     ['PUT', '/api/org/executors/default', 'none', ADMIN_ROLE],
     ['PUT', '/api/org/skills/:id/enabled', 'none', ADMIN_ROLE],

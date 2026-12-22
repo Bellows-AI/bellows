@@ -48,6 +48,9 @@ const conn = (provider: string, status: 'active' | 'disconnected') => ({
     access: 'read' as const,
     status,
     needsReconnect: false,
+    ownership: 'personal' as const,
+    credential: 'oauth_grant' as const,
+    createdBy: null,
     createdAt: '2026-11-01T10:00:00.000Z',
 });
 

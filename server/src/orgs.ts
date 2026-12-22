@@ -16,6 +16,7 @@ import type { PrFollower } from './pr-follower.js';
 import type { BatchStore } from './db/batches/batch-store-types.js';
 import type { ConnectionGrants } from './db/connection-grants.js';
 import type { OrchestrationWakeStore } from './orchestration/wake-store.js';
+import type { OrgConnectionStore } from './db/org-connections.js';
 import type { ConnectionStore } from './db/connection-store.js';
 import type { EnvVarStore } from './db/env-var-store.js';
 import type { ProviderConnectionStore } from './db/provider-connection-store.js';
@@ -108,6 +109,8 @@ export interface OrgRuntime {
     retention?: (() => Promise<RetentionView>) | undefined;
     /** The managed connector connections (054) a task may select; present with the other stores. */
     connections?: ConnectionStore | undefined;
+    /** The organization's own Jira connections (196), made by an admin; present with the other stores. */
+    orgConnections?: OrgConnectionStore | undefined;
     /** The provider connections (167) a member may bring and an executor may reference; present with the other stores. */
     providerConnections?: ProviderConnectionStore | undefined;
     /** The integration grants (094) connections hang off: the refresh lineage store; present with the other stores. */
