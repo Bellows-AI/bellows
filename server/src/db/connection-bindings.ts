@@ -1,5 +1,5 @@
 import { waitAdvisoryXactLock } from './pool.js';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Fragment, Sql, TransactionSql } from 'postgres';
 import { INTEGRATION_PROVIDERS, selectedBy } from '@factory-ai/core/integrations';
 import { bindableNow } from './connection-bindable.js';
 import { bindingStanding, type StandingRow } from './binding-standing.js';
@@ -100,7 +100,7 @@ const toResolved = (row: BindableRow, source: 'explicit' | 'default'): ResolvedB
 
 /**
  * The connections `userId` may bind in `orgId`, share-locked so a concurrent disconnect waits for this bind's
- * commit (and recomputes the projection with it) or is seen by it first: active, theirs, an OAuth connection, and an active grant. Anything else (another member's, another org's, disconnected) is absent.
+ * commit (and recomputes the projection with it) or is seen by it first: active, an OAuth connection of theirs (or delegated), or the organization's, and an active grant where it has one. Anything else (another member's, another org's, disconnected) is absent.
  */
 async function bindableByIds(db: Db, orgId: string, userId: string, ids: string[]): Promise<BindableRow[]> {
     if (ids.length === 0) return [];
@@ -110,7 +110,7 @@ async function bindableByIds(db: Db, orgId: string, userId: string, ids: string[
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
         where c.org_id = ${orgId} and c.id in ${db(ids)} and ${bindableNow(db, 'c', 'g')}
-          and ${ownedOrDelegated(db, 'c', userId)}
+          and (${ownedOrDelegated(db, 'c', userId)} or c.credential = 'service_account')
         for share of c
     `;
 }
@@ -124,7 +124,19 @@ async function defaultCandidates(
     orgId: string,
     who: { provider: string; userId: string; target?: string | null }
 ): Promise<BindableRow[]> {
-    const { provider, userId } = who;
+    const personal = await candidatesWhere(db, orgId, who, ownedOrDelegated(db, 'c', who.userId));
+    if (personal.length > 0) return personal;
+    // The organization's connection is the fallback default: only when the execution user has none of their own.
+    return candidatesWhere(db, orgId, who, db`c.credential = 'service_account'`);
+}
+
+async function candidatesWhere(
+    db: Db,
+    orgId: string,
+    who: { provider: string; target?: string | null },
+    owner: Fragment
+): Promise<BindableRow[]> {
+    const { provider } = who;
     const target = who.target ?? null;
     return db<BindableRow[]>`
         select c.id, c.provider, c.credential, c.external_account_id, c.cloud_id, c.grant_id, g.authority, c.access,
@@ -132,7 +144,7 @@ async function defaultCandidates(
         from connector_connection c
         left join integration_grant g on g.id = c.grant_id
         where c.org_id = ${orgId} and c.provider = ${provider} and ${bindableNow(db, 'c', 'g')}
-          and ${ownedOrDelegated(db, 'c', userId)}
+          and ${owner}
           and (${target}::text is null or lower(c.site) = lower(${target}::text))
         order by c.created_at desc, c.id
         limit 2
@@ -487,7 +499,7 @@ export interface LiveConnection {
 }
 
 /**
- * The root's bindings whose connection still exists, is active and is an OAuth grant's (never a legacy token).
+ * The root's bindings whose connection still exists, is active and is an OAuth grant's or the organization's (never a legacy token).
  * For a thread run as an agent's bot, only while the connection is still delegated to that agent (181).
  */
 export async function liveOAuthConnectionsOf(db: Db, orgId: string, rootJobId: string): Promise<LiveConnection[]> {
@@ -497,7 +509,7 @@ export async function liveOAuthConnectionsOf(db: Db, orgId: string, rootJobId: s
         join connector_connection c on c.id = b.connection_id and c.org_id = b.org_id
         join job r on r.org_id = b.org_id and r.id = b.root_job_id
         where b.org_id = ${orgId} and b.root_job_id = ${rootJobId}
-          and c.status = 'active' and c.credential = 'oauth_grant' and b.resource is not null
+          and c.status = 'active' and c.credential in ('oauth_grant', 'service_account') and b.resource is not null
           and ${standsForExecutionUser(db, 'c', 'r.execution_user_id')}
         order by b.revision, b.added_at, b.id
     `;
@@ -632,6 +644,7 @@ async function servingStandings(
     const held = await db<(StandingRow & { c_site: string | null; stands: boolean })[]>`
         select b.grant_id as b_grant_id, c.status as c_status, c.credential as c_credential,
                c.grant_id as c_grant_id, g.id as g_id, g.status as g_status, c.site as c_site,
+               c.rejected_at is not null as c_rejected,
                ${standsForExecutionUser(db, 'c', 'r.execution_user_id')} as stands
         from job_connection_binding b
         join job r on r.org_id = b.org_id and r.id = b.root_job_id

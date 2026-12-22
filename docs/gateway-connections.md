@@ -8,5 +8,5 @@ The gateway routes that carry Jira and Linear traffic for the attempt's bound co
 
 ## Invariants
 
-- The gateway reads ATLASSIAN_CLIENT_ID/SECRET and LINEAR_CLIENT_ID/SECRET like the board; a provider without them answers 503 and logs the missing client.
+- The gateway reads ATLASSIAN_CLIENT_ID/SECRET and LINEAR_CLIENT_ID/SECRET like the board to refresh OAuth grants; Jira's API base defaults to api.atlassian.com without them, so an organization service-account connection is served with `Basic` auth on any board, and a Linear request without them answers 503.
 - A connection route adds the bound connection's token inside the gateway and never returns it to a client.

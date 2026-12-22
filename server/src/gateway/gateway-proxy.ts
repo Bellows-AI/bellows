@@ -144,6 +144,16 @@ async function relayError(
         .send(scrubSecrets(text, credentialValues(upstream.headers)));
 }
 
+/** Tells the route the upstream's status; a hook that fails is logged and never changes the answer. */
+async function notifyStatus(request: FastifyRequest, upstream: GatewayUpstream, status: number): Promise<void> {
+    if (!upstream.onStatus) return;
+    try {
+        await upstream.onStatus(status);
+    } catch (error) {
+        request.log.warn({ err: error }, 'the upstream status hook failed');
+    }
+}
+
 /**
  * Calls the resolved upstream and streams the answer back. The client closing aborts the call; no first header
  * within `headersTimeoutMs` answers 504; a body silent for `idleTimeoutMs` is destroyed; a 4xx or 5xx body is read
@@ -201,6 +211,7 @@ export async function relay(
     } finally {
         clearTimeout(timer);
     }
+    await notifyStatus(request, upstream, response.status);
     const headers = forwardedResponseHeaders(response.headers, Object.keys(upstream.headers));
     if (response.body === null) return reply.code(response.status).headers(headers).send();
     const body = pipeline(Readable.fromWeb(response.body as never), idleGuard(options.idleTimeoutMs), (error) => {

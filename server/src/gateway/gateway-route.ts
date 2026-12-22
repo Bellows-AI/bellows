@@ -37,6 +37,8 @@ export interface GatewayUpstream {
     url: URL;
     headers: Record<string, string>;
     guardBody?: () => BodyGuard;
+    /** Told the upstream's status once it answered (never on a timeout or a transport failure); never throws. */
+    onStatus?: (status: number) => Promise<void>;
 }
 
 /** A check on the request body that can refuse before the upstream is called: the pipeline pipes the body through `stream` and, when the call fails, answers `refusal()` if it is set. */
