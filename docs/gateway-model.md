@@ -18,7 +18,7 @@ The gateway routes that carry a model call (Anthropic and the OpenAI-wire provid
 | The attempt's effective env, resolved per request with the claim's own code | `server/src/gateway/model-credential.ts` | `server/test-db/gateway.anthropic.test.ts` |
 | The platform credentials and the deployment mode in the gateway's config | `server/src/gateway/gateway-config.ts` | `server/test/gateway.config.test.ts` |
 | The platform credentials reach the gateway from its own environment: compose passes them from `.env`, the chart reads them by `secretKeyRef` from a Secret the runner never references | `docker-compose.yml`, `charts/factory/values.yaml` › `credentialsExistingSecret`, `charts/factory/templates/gateway-deployment.yaml` | `driver/test/compose.test.ts`, `scripts/test-k8s.sh` |
-| Claude Code through the gateway, and a gateway restarted or deleted mid-call, in the docker and kind lanes | `scripts/lanes/jobs/claude-gateway.sh`, `scripts/lanes/k8s/claude-gateway.sh` | `server/test/test-jobs.changed.test.ts`, `driver/test/fake-model-endpoint.test.ts` |
+| Claude Code through the gateway across a gateway restart (docker), and an OpenCode call across a deleted gateway pod (kind) | `scripts/lanes/jobs/claude-gateway.sh`, `scripts/lanes/k8s/opencode-gateway.sh` | `server/test/test-jobs.changed.test.ts`, `driver/test/fake-model-endpoint.test.ts` |
 
 ## Invariants
 

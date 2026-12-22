@@ -283,7 +283,7 @@ describe('test-jobs --changed path-to-phase map', () => {
         ]) {
             expect(classify([file]).selected, file).toEqual(['replay']);
         }
-        expect(classify(['scripts/lanes/k8s/replay.sh']).selected).toEqual([]);
+        expect(classify(['scripts/lanes/k8s/takeover.sh']).selected).toEqual([]);
         expect(classify(['server/src/routes/tasks.ts']).selected).toEqual(['replay']);
     });
 
@@ -355,7 +355,6 @@ describe('test-jobs --changed path-to-phase map', () => {
         expect(classify(['e2e/stub-idp.mjs']).selected).toEqual(['mcp']);
         expect(classify(['scripts/mcp-phase-client.mjs']).selected).toEqual(['mcp']);
         expect(classify(['e2e/mcp-connect.spec.ts']).selected).toEqual([]);
-        expect(classify(['scripts/mcp-kind-client.mjs']).selected).toEqual([]);
     });
 
     it('runs every phase for the files a profile connection reaches a claim through', () => {

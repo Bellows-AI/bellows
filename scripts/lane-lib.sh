@@ -125,31 +125,6 @@ lane_data() { # lane_data <json> <dotted.path> -> the value at the path (the CLI
     node -e 'try { let v = JSON.parse(process.argv[1]); for (const k of process.argv[2].split(".")) v = v?.[k]; process.stdout.write(v === undefined || v === null ? "" : String(v)); } catch {}' "$1" "$2"
 }
 
-lane_usage_totals() { # lane_usage_totals [poll seconds] [deadline seconds, default 90] -> telemetry.usage.totals of a /api/stats snapshot fetched after this call began (the cache answers the old one first), as one JSON line, only when it is a usable block (known state, numeric-or-null tokens, numeric counts); non-zero at the deadline
-    local since out until
-    since="$(node -e 'process.stdout.write(new Date().toISOString())')"
-    until=$(($(date +%s) + ${2:-90}))
-    while [ "$(date +%s)" -lt "$until" ]; do
-        out="$(api GET '/api/stats?range=all')"
-        if [ "${out%%$'\t'*}" = 200 ]; then
-            node -e '
-const p = JSON.parse(process.argv[1]);
-if (!(p.meta.fetchedAt > process.argv[2])) process.exit(3);
-const t = p.telemetry.usage.totals;
-// A usable block: a known state, per-type tokens each a finite number (zero counts) or null (unmeasured), finite counts.
-const num = (v) => typeof v === "number" && Number.isFinite(v);
-const obj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const tokens = obj(t) && obj(t.tokens) ? Object.values(t.tokens) : [];
-if (!obj(t) || !["measured", "unmeasured", "unavailable"].includes(t.state) || tokens.length === 0 ||
-    !tokens.every((v) => v === null || num(v)) || !obj(t.counts) ||
-    !["sessions", "runs", "tasks"].every((k) => num(t.counts[k]))) process.exit(4);
-process.stdout.write(JSON.stringify(t));' "${out#*$'\t'}" "$since" 2>/dev/null && return 0
-        fi
-        sleep "${1:-2}"
-    done
-    return 1
-}
-
 lane_allowance_sql() { # lane_allowance_sql <org> -> the one statement behind the allowance reads: "<tokens>|<bytes>" (server/src/db/plan-allowances.ts, replay chunks exempt)
     printf "select (select coalesce(sum(u.tokens), 0) from org_token_usage u where u.org_id = '%s' and u.day >= coalesce((select (p.period_start at time zone 'UTC')::date from org_plan p where p.org_id = '%s' and p.period_start <= now() and (p.period_end is null or p.period_end > now())), date_trunc('month', now() at time zone 'UTC')::date))::text || '|' || ((select coalesce(sum(size_bytes), 0) from input_attachment where org_id = '%s' and state in ('pending', 'ready', 'bound')) + (select coalesce(sum(length), 0) from artifact_chunk where org_id = '%s' and not (root_job_id = any(array(select id::text from job where org_id = '%s' and is_replay)))))::text" "$1" "$1" "$1" "$1" "$1"
 }

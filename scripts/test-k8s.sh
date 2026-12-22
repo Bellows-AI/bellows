@@ -42,14 +42,14 @@ while [ "$#" -gt 0 ]; do
         while [ -n "$phases_left" ]; do
             one="${phases_left%%,*}"
             phases_left="${phases_left#*,}"
-            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
+            case "$one" in all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|observability|credential-canary|drain|replicas|bench|opencode-gateway) ;; *) echo "unknown phase: '$one'"; exit 2 ;; esac
             case "$one" in all | drain | replicas | bench)
                 [ "$PHASE" = "$one" ] || { echo "phase '$one' runs alone"; exit 2; } ;;
             esac
         done
         ;;
     --help)
-        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|mcp|agent-action|replay|observability|credential-canary|drain|replicas|bench|claude-gateway|opencode-gateway] | --netpol]'
+        echo 'Usage: scripts/test-k8s.sh [--cluster [--phase all|smoke|admission|workspace|recovery|services|takeover|control|acceptance|capacity|observability|credential-canary|drain|replicas|bench|opencode-gateway] | --netpol]'
         echo 'A comma-separated list runs several phases on one install; all, drain, replicas and bench run alone. Named phases skip the offline chart checks.'
         echo 'All cluster phases run smoke prerequisites. The default cluster phase is all, which leaves out drain and replicas (both need a LAYOUT=drain cluster) and bench (an hour or more on an idle host; writes <timings>.bench.tsv).'
         echo 'TIMINGS_FILE overrides artifacts/k8s/<release>.tsv (includes cleanup).'
@@ -3659,18 +3659,11 @@ driver_logs() { kubectl logs -l "$DRIVER_SEL" -n "$NAMESPACE" --tail=-1 --reques
 
 . "$REPO/scripts/lanes/k8s/capacity.sh"
 
-. "$REPO/scripts/lanes/k8s/mcp.sh"
-. "$REPO/scripts/lanes/k8s/agent-action.sh"
-
-. "$REPO/scripts/lanes/k8s/replay.sh"
-
 . "$REPO/scripts/lanes/k8s/observability.sh"
 
 . "$REPO/scripts/lanes/k8s/bench.sh"
 
 . "$REPO/scripts/lanes/k8s/credential-canary.sh"
-
-. "$REPO/scripts/lanes/k8s/claude-gateway.sh"
 
 . "$REPO/scripts/lanes/k8s/opencode-gateway.sh"
 
