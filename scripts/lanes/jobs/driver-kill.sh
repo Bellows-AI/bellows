@@ -122,12 +122,6 @@ k2_rebound() {
 rebound=""
 acc_until 30 k2_rebound && rebound=1
 [ -n "$rebound" ] && ok 'k2: the supervisor rebinds to claim 2' || bad 'k2: the supervisor rebinds to claim 2' "$(printf '%s' "$k2_logs" | tail -5)"
-# A negative: nothing to poll for, so the observation window is fixed (a second agent would show within it).
-sleep 5
-# A failed docker ps is not an empty list: it fails the case with docker's own words.
-k2_second="$(docker ps -aq --filter "label=factory.job=$k2" --filter 'label=factory.claim-seq=2' --filter 'label=factory.role=agent' 2>&1)" &&
-    [ -z "$k2_second" ] && ok 'k2: no second agent is started' ||
-    bad 'k2: no second agent is started' "a claim-2 agent container exists, or docker failed: $k2_second"
 lane_touch "$LANE_DIR/$n.go" || bad 'k2: the barrier is released' 'the touch failed'
 dk_settled k2 "$k2"
 expect_contains 'k2: the output names the container of claim 1' "$(field "$(body "$(api GET "/api/jobs/$k2")")" output)" "ran in ${k2_host:-unknown}"

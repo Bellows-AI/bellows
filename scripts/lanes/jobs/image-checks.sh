@@ -9,17 +9,22 @@ begin_phase image-checks
 echo
 echo '# executor image checks (docker/<executor>/test.sh against the built images)'
 
-for cli in claude opencode; do
+image_checks() { # image_checks <claude|opencode> -> the image's own script, one check here
+    local cli="$1" log="$work/image-checks-$1.log" failed_checks
     if ! docker image inspect "$cli-executor" >/dev/null 2>&1; then
         bad "$cli-executor image checks" "the $cli-executor image is missing — run make runners"
-        continue
+        return
     fi
-    if IMAGE="$cli-executor" bash "docker/$cli-executor/test.sh" >"$work/image-checks-$cli.log" 2>&1; then
-        ok "$cli-executor image checks ($(tail -n 1 "$work/image-checks-$cli.log" | tr -d '\n'))"
+    if IMAGE="$cli-executor" bash "docker/$cli-executor/test.sh" >"$log" 2>&1; then
+        ok "$cli-executor image checks ($(tail -n 1 "$log" | tr -d '\n'))"
     else
-        failed_checks="$(grep -A3 '^FAIL' "$work/image-checks-$cli.log")"
+        failed_checks="$(grep -A3 '^FAIL' "$log")"
         bad "$cli-executor image checks" "${failed_checks:0:380}"
     fi
-done
+}
+claude_image_checks() { image_checks claude; }
+opencode_image_checks() { image_checks opencode; }
+# Side by side: each script keeps to its own temp directories, unnamed containers and ports the kernel picks.
+lane_pair claude_image_checks opencode_image_checks
 
 fi
