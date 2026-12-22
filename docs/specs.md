@@ -13,8 +13,8 @@ TLA+ models of the board/driver protocols, checked in-process by the `tla` packa
   must break a named invariant; a mutant that passes means the spec lost its teeth — `core/test/tla-specs.test.ts`.
 - A spec names the code it models by path in `SPECS`, so `npm run test:changed` selects the suite when that code
   changes — `scripts/test-changed.mjs` (tests that read a changed file by path).
-- Constants a config takes from code are pinned to the code (the lease stall rule to `STALL_DIVISOR` and
-  `STALL_BEATS`) — `core/test/tla-specs.test.ts`.
+- The rule a safe config checks is the rule the code runs (the lease renews from a beat's send time) —
+  `core/test/tla-specs.test.ts`.
 - A counterexample trace is reproduced as a fast integration test before a fix, never fixed from the trace alone
   (AGENTS.md: integration tests first).
 - `tla` pulls `@typescript/typescript6`, whose `@typescript/old` alias would take `node_modules/.bin/tsc`; the

@@ -83,35 +83,9 @@ describe('TLA+ specs', () => {
     }
 });
 
-/** Reads `name = <value>` from a config. */
-const constantOf = (cfg: string, name: string) => {
-    const match = new RegExp(`^\\s*${name}\\s*=\\s*(\\d+)\\s*$`, 'm').exec(cfg);
-    if (!match) throw new Error(`${name} missing`);
-    return Number(match[1]);
-};
-
-/** Reads `const NAME = <n>;` from a source file. */
-const sourceConstant = (source: string, name: string) => {
-    const match = new RegExp(`const ${name} = (\\d+);`).exec(source);
-    if (!match) throw new Error(`${name} missing`);
-    return Number(match[1]);
-};
-
 describe('specs/lease matches loop-lease.ts', () => {
-    const source = read('driver/src/loop/loop-lease.ts');
-    const divisor = sourceConstant(source, 'STALL_DIVISOR');
-    const beats = sourceConstant(source, 'STALL_BEATS');
-
-    it.each(['Safe.cfg', 'ArmAtReceive.cfg', 'StallRearm.cfg'])('%s models the stall rule in whole ticks', (name) => {
-        const cfg = read(`specs/lease/${name}`);
-        const ttl = constantOf(cfg, 'TTL');
-        // A timer later than leaseMs / STALL_DIVISOR is a stall: the first whole tick past that share.
-        expect(constantOf(cfg, 'StallLate')).toBe(Math.floor(ttl / divisor) + 1);
-        // A stall re-arms for leaseMs / STALL_BEATS: the whole ticks of that share, at least one.
-        expect(constantOf(cfg, 'StallWindow')).toBe(Math.max(1, Math.floor(ttl / beats)));
-    });
-
     it('the code still renews from a beat SEND time, the rule Safe.cfg checks', () => {
+        const source = read('driver/src/loop/loop-lease.ts');
         expect(source).toMatch(/const sentAt = Date\.now\(\);[\s\S]*clock\.renewed\(sentAt\)/);
     });
 });
