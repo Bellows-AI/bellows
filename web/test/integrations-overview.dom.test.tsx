@@ -1,10 +1,12 @@
+import { MEMBER_ROLE } from '@factory-ai/core/contract';
+import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
 import { SettingsIntegrationsCatalogPage } from '../src/pages/SettingsIntegrationsCatalogPage.js';
 import { SettingsIntegrationDetailPage } from '../src/pages/SettingsIntegrationDetailPage.js';
 import { inSettings, inShell, OPEN_BOARD_SESSION, renderPage, stubFetch, type FetchHandler } from './dom.js';
-import { boardHandler, connection, settingsBoard } from './settings-board.js';
+import { boardHandler, connection, orgConnection, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
@@ -169,5 +171,157 @@ describe('the Integrations overview', () => {
 
         expect(await screen.findByRole('link', { name: /acme-example\.atlassian\.net/ })).toBeTruthy();
         await waitFor(() => expect(calls.some((call) => call.url === '/api/connections')).toBe(true));
+    });
+});
+
+describe('the organization connections', () => {
+    it('lists the organization Jira connection in its own section, apart from personal ones', async () => {
+        const mine = connection('acme-example.atlassian.net', { account: 'dev@acme-example.test' });
+        const shared = orgConnection('corp-example.atlassian.net');
+        stubFetch(withConnections({ connections: [mine, shared] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('corp-example.atlassian.net')).toBeTruthy();
+        expect(within(section).getByText('svc-bot@example.com')).toBeTruthy();
+        expect(within(section).getByText('Added by Admin A on 2026-09-01')).toBeTruthy();
+        expect(within(section).getByText('Connected')).toBeTruthy();
+        expect(within(section).queryByRole('link')).toBeNull();
+        const personal = screen.getByRole('list', { name: 'Connected integrations' });
+        expect(within(personal).queryByText(/corp-example/)).toBeNull();
+        expect(within(personal).getByRole('link', { name: /acme-example\.atlassian\.net/ })).toBeTruthy();
+    });
+
+    it('says Needs attention for an organization connection whose token Jira rejected', async () => {
+        const shared = orgConnection('corp-example.atlassian.net', { needsReconnect: true });
+        stubFetch(withConnections({ connections: [shared] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('Needs attention')).toBeTruthy();
+        expect(within(section).getByText(/^Jira rejected the token\./)).toBeTruthy();
+    });
+
+    it('says only when an organization connection was added once the board no longer knows who added it', async () => {
+        stubFetch(withConnections({ connections: [orgConnection('corp-example.atlassian.net', { createdBy: null })] }));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('Added on 2026-09-01')).toBeTruthy();
+    });
+
+    it('treats a row without ownership as malformed', async () => {
+        const { ownership: _ownership, ...old } = connection('acme-example.atlassian.net');
+        stubFetch(withConnections({ connections: [old] }));
+        renderPageAt(PATH);
+
+        expect((await screen.findByRole('alert')).textContent).toMatch(/unexpected response shape/);
+    });
+
+    it('an admin adds the organization Jira connection with a site, the service account email and a token', async () => {
+        const board = settingsBoard();
+        const calls = stubFetch(
+            boardHandler(board, (call) => {
+                if (call.method !== 'POST' || call.url !== '/api/connections/organization') return;
+                board.connections = [orgConnection('corp-example.atlassian.net')];
+                return { status: 201, body: {} };
+            })
+        );
+        renderPageAt(PATH);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'Add organization Jira connection' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Add organization Jira connection' });
+        await user.type(within(dialog).getByLabelText('Jira site'), 'corp-example.atlassian.net');
+        await user.type(within(dialog).getByLabelText('Service account email'), 'svc-bot@example.com');
+        await user.type(within(dialog).getByLabelText('API token'), 'stub-token-1');
+        await user.click(within(dialog).getByRole('button', { name: 'Save connection' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(calls.find((c) => c.method === 'POST' && c.url === '/api/connections/organization')?.body).toEqual({
+            provider: 'jira',
+            site: 'corp-example.atlassian.net',
+            email: 'svc-bot@example.com',
+            token: 'stub-token-1',
+        });
+        const section = screen.getByRole('region', { name: 'Organization connections' });
+        expect(await within(section).findByText('corp-example.atlassian.net')).toBeTruthy();
+        expect(document.body.textContent).not.toContain('stub-token-1');
+    });
+
+    it('a rejected token keeps the dialog open with the board message and clears the token field', async () => {
+        stubFetch(
+            boardHandler(settingsBoard(), (call) =>
+                call.method === 'POST' && call.url === '/api/connections/organization'
+                    ? { status: 422, body: { error: 'Jira rejected the token.', code: 'JIRA_TOKEN_REJECTED' } }
+                    : undefined
+            )
+        );
+        renderPageAt(PATH);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'Add organization Jira connection' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Add organization Jira connection' });
+        await user.type(within(dialog).getByLabelText('Jira site'), 'corp-example.atlassian.net');
+        await user.type(within(dialog).getByLabelText('Service account email'), 'svc-bot@example.com');
+        await user.type(within(dialog).getByLabelText('API token'), 'stub-token-1');
+        await user.click(within(dialog).getByRole('button', { name: 'Save connection' }));
+
+        expect((await within(dialog).findByRole('alert')).textContent).toBe('Jira rejected the token.');
+        expect((within(dialog).getByLabelText('API token') as HTMLInputElement).value).toBe('');
+    });
+
+    it('an admin replaces the token of the organization connection', async () => {
+        const shared = orgConnection('corp-example.atlassian.net');
+        const calls = stubFetch(
+            boardHandler(settingsBoard({ connections: [shared] }), (call) =>
+                call.method === 'PUT' && call.url === `/api/connections/organization/${shared.id}`
+                    ? { status: 204 }
+                    : undefined
+            )
+        );
+        renderPageAt(PATH);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'Replace token for corp-example.atlassian.net' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Replace token for corp-example.atlassian.net' });
+        expect((within(dialog).getByLabelText('Service account email') as HTMLInputElement).value).toBe(
+            'svc-bot@example.com'
+        );
+        expect(within(dialog).queryByLabelText('Jira site')).toBeNull();
+        await user.type(within(dialog).getByLabelText('API token'), 'stub-token-2');
+        await user.click(within(dialog).getByRole('button', { name: 'Replace token' }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+            email: 'svc-bot@example.com',
+            token: 'stub-token-2',
+        });
+    });
+
+    it('an admin removes the organization connection after confirming', async () => {
+        const shared = orgConnection('corp-example.atlassian.net');
+        const calls = stubFetch(boardHandler(settingsBoard({ connections: [shared] })));
+        renderPageAt(PATH);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByRole('button', { name: 'Remove corp-example.atlassian.net' }));
+        await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+
+        await waitFor(() =>
+            expect(calls.some((c) => c.method === 'DELETE' && c.url === `/api/connections/${shared.id}`)).toBe(true)
+        );
+        await waitFor(() => expect(screen.queryByText('corp-example.atlassian.net')).toBeNull());
+    });
+
+    it('a member sees the organization connection read-only', async () => {
+        const shared = orgConnection('corp-example.atlassian.net', { needsReconnect: true });
+        stubFetch(boardHandler(settingsBoard({ role: MEMBER_ROLE, connections: [shared] })));
+        renderPageAt(PATH);
+
+        const section = await screen.findByRole('region', { name: 'Organization connections' });
+        expect(within(section).getByText('Only an admin can change the organization connection.')).toBeTruthy();
+        expect(within(section).getByText('Jira rejected the token. An admin has to replace it.')).toBeTruthy();
+        expect(within(section).queryByRole('button')).toBeNull();
     });
 });

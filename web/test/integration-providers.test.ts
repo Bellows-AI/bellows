@@ -18,11 +18,20 @@ const view = (over: Partial<ConnectionView> = {}): ConnectionView => ({
     access: 'read',
     status: 'active',
     needsReconnect: false,
+    ownership: 'personal',
+    credential: 'oauth_grant',
+    createdBy: null,
     createdAt: '2026-09-01T00:00:00.000Z',
     ...over,
 });
 
 describe('connectionState', () => {
+    it('is needs-attention for an organization connection whose token Jira rejected', () => {
+        const shared = view({ ownership: 'organization', credential: 'service_account', needsReconnect: true });
+        expect(connectionState(shared)).toBe('needs-attention');
+        expect(connectionState(view({ needsReconnect: true }))).toBe('needs-reconnect');
+    });
+
     it('is connected for an active connection whose grant is live', () => {
         expect(connectionState(view())).toBe('connected');
     });

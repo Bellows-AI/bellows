@@ -8,7 +8,7 @@ import { SettingsOrganizationPage } from '../src/pages/SettingsOrganizationPage.
 import { SettingsIntegrationsPage } from '../src/pages/SettingsIntegrationsPage.js';
 import { SettingsWorkspacePage } from '../src/pages/SettingsWorkspacePage.js';
 import { inSettings, inShell, renderPage, stubFetch, type FetchHandler } from './dom.js';
-import { boardHandler, connection, settingsBoard } from './settings-board.js';
+import { boardHandler, connection, orgConnection, settingsBoard } from './settings-board.js';
 
 const renderPageAt = (path: string) =>
     renderPage(path, [
@@ -32,6 +32,17 @@ const board = (reply?: unknown): FetchHandler =>
     );
 
 describe('an integration page', () => {
+    it('says not found for the organization connection, whose OAuth actions do not apply', async () => {
+        const shared = orgConnection('corp-example.atlassian.net');
+        stubFetch(boardHandler(settingsBoard({ connections: [shared] })));
+        renderPageAt(`/settings/integrations/jira/${shared.id}`);
+
+        expect(await screen.findByText('Integration not found')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reconnect Jira' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Actions for / })).toBeNull();
+    });
+
     it('shows the site, account, what tasks may do, the connected date and the status', async () => {
         stubFetch(board());
         renderPageAt(`/settings/integrations/jira/${row.id}`);
