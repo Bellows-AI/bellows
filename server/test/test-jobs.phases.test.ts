@@ -59,7 +59,6 @@ const K8S_PHASES = [
     'takeover',
     'control',
     'acceptance',
-    'capacity',
     'observability',
     'credential-canary',
     'drain',
