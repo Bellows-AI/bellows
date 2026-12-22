@@ -59,7 +59,7 @@ export const RULES = [
     [/^scripts\/lanes\/jobs\/service-fixture\.sh$/, ['services', 'orphan-reaper', 'node-disruption'], 'the service fixture three phases build on'],
     ...PHASES.map((phase) => [new RegExp(`^scripts/lanes/jobs/${phase}\\.sh$`), [phase], 'its own phase file']),
     [/^scripts\/lanes\/k8s\/[a-z-]+\.sh$/, NONE, 'kubernetes lane phases, covered by test:k8s'],
-    [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway pod-loss case, covered by test:k8s'],
+    [/^scripts\/lane-model-call\.cjs$/, NONE, 'the kind lane stub client of the gateway call, covered by test:k8s'],
     [/^scripts\/lane-opencode-call\.cjs$/, NONE, 'the kind lane stub client of the OpenCode gateway case, covered by test:k8s'],
     [/^scripts\/secrets-init\.mjs$/, NONE, 'writes secrets.env for a development checkout; pinned by server/test/secrets.environment.test.ts'],
     [/^scripts\/org-erasure\.mjs$/, NONE, 'an operator script over the board API; pinned by server/test-db/org-erasure-script.test.ts'],
@@ -194,7 +194,7 @@ export const RULES = [
     [/^scripts\/lane-capacity-samples\.mjs$/, ['capacity'], 'capacity verdict'],
     [/^scripts\/acceptance-[a-z-]+\.(mjs|sh)$/, ['acceptance'], 'failure-matrix acceptance helpers'],
     [/^scripts\/k8s-stub\.sh$/, ['acceptance'], 'the stub agent the docker acceptance phase builds and runs'],
-    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|mcp-kind-client\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
+    [/^scripts\/(test-k8s\.sh|kind-cluster[a-z-]*\.(sh|yaml)|k8s-[a-z-]+\.(mjs|sh)|bench-summary\.mjs|release\.sh|lint-changed\.sh|test-changed\.mjs|spawn-inputs\.mjs|import-(edges|graph)\.mjs|import-graph-budget\.json|gate-jq\.sh|pin-digests\.sh|plugin-dist\.sh)$/, NONE, 'not part of the docker lane'],
 
     [/^(docker-compose\.yml|package\.json|package-lock\.json|tsconfig(\.base)?\.json|VERSION|Makefile|\.dockerignore)$/, FULL, 'what the lane builds and boots'],
 

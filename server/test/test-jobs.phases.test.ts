@@ -60,15 +60,11 @@ const K8S_PHASES = [
     'control',
     'acceptance',
     'capacity',
-    'mcp',
-    'agent-action',
-    'replay',
     'observability',
     'credential-canary',
     'drain',
     'replicas',
     'bench',
-    'claude-gateway',
     'opencode-gateway',
 ];
 const GUARD = /^if (selected_phase |\[ "\$PHASE" = )/m;

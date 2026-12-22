@@ -3,7 +3,7 @@ begin_phase replay
 # --- A replay re-runs a finished task's root turn and leaves nothing behind ----------------------------
 # A source task commits one file and publishes, so each counter below moved once (the controls). The CLI
 # then replays it with an org-executor override and waits; the replay must move none of them and store a
-# replay-diff stream. The kubernetes twin is scripts/lanes/k8s/replay.sh.
+# replay-diff stream.
 
 echo
 echo '# replay (board + driver + CLI, stub runner)'
