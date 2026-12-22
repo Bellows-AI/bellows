@@ -115,6 +115,8 @@ beforeAll(async () => {
         OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${collectorPort}`,
         OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json',
         OTEL_METRICS_EXPORTER: 'none',
+        // The exporter retries a collector that is gone for this long.
+        OTEL_EXPORTER_OTLP_TIMEOUT: '1000',
     });
     startOtel(process.env);
     // The http instrumentation patches `http` on its first require after it is enabled.
@@ -217,6 +219,43 @@ describe.skipIf(!enabled)('driver and board claim spans', () => {
                     `${span.name} carries ${value}`
                 ).toEqual([]);
             }
+        }
+    });
+
+    // Telemetry is only ever lost: the SDK exports behind the calls, so a collector that is gone costs a task nothing.
+    it('claims, renews and settles a task with the collector gone', async () => {
+        await exportedSpans();
+        const received = traceBodies.length;
+        collector.closeAllConnections();
+        await new Promise((resolve) => collector.close(resolve));
+        const failures: unknown[] = [];
+        const onFailure = (error: unknown) => failures.push(error);
+        process.on('unhandledRejection', onFailure);
+        try {
+            const sql = db.sql;
+            const author = await account(sql, randomGithubId(), 'otel-gone');
+            const id = await craftJob({ sql, org: ORG, author }, { repo: REPO, command: PROMPT });
+            const board = createBoard({
+                url: boardUrl,
+                leaseSeconds: LEASE_S,
+                credential: () => TEST_DRIVER_CREDENTIAL,
+            });
+
+            const claimed = await withClaimSpan('claim', 'docker', () => board.claim('otel-gone-driver'));
+            expect(claimed?.id).toBe(id);
+            // The spans of that claim are exported to an address nothing answers on, while the task goes on.
+            const flushed = exportedSpans().catch((error: unknown) => error);
+            expect(await board.heartbeat(claimed!)).toMatchObject({ result: 'held' });
+            const verdict = { status: 'succeeded', exitCode: 0, output: 'done' } as const;
+            expect((await board.complete(claimed!, verdict)).state).toBe('held');
+            const [row] = await sql<{ status: string }[]>`select status from job where id = ${id}`;
+            expect(row!.status).toBe('succeeded');
+
+            await flushed;
+            expect(traceBodies).toHaveLength(received);
+            expect(failures).toEqual([]);
+        } finally {
+            process.off('unhandledRejection', onFailure);
         }
     });
 });

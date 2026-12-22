@@ -336,6 +336,103 @@ describe.each(matrix)('takeover simulation, %s', (_name, timing) => {
     });
 });
 
+// A gate runs once the agent has exited, so its driver is lost with the agent done and the group still serving.
+describe('takeover simulation, a gate running', () => {
+    /** Driver A, its agent done and its gate held in the group's gate container. */
+    const gateHeld = async (s: Sim) => {
+        s.release();
+        const a = await s.start('A');
+        await until('the agent released', s, () => Boolean(released(s)));
+        s.agentExits(firstGroup(s), 0);
+        await until('the gate at its hold', s, () => s.gateStarts.length === 1);
+        return a;
+    };
+
+    it('t4: its driver is lost: the next claim takes the group over and runs the gate again, once', async () => {
+        const s = new Sim(scaled(15), { closingGate: true });
+        try {
+            const a = await gateHeld(s);
+            await s.kill(a);
+            s.expireLease();
+            await s.start('B');
+            await until('the takeover', s, () => s.text().includes(TOOK_OVER));
+            s.gateOpen = true;
+            await settled(s);
+            expect(s.brief()).toBe('succeeded|1|1');
+            expect(s.text()).not.toContain(ADOPTED);
+            // The lost driver's gate has no checkpoint: it runs a second time, in the same group, for the new holder.
+            expect(s.gateStarts).toEqual([{ claimSeq: 1 }, { claimSeq: 1 }]);
+            expect(s.gateRuns.map((run) => run.driver)).toEqual(['A', 'B']);
+            expect([s.spawned, s.agentRuns]).toEqual([1, 1]);
+        } finally {
+            await s.teardown();
+        }
+    }, 60_000);
+
+    it('t4b: its pod is deleted: the waiting gate is released as an interruption and the next claim redoes the run', async () => {
+        const s = new Sim(scaled(15), { closingGate: true });
+        try {
+            await gateHeld(s);
+            const deletedAt = s.now();
+            s.deleteGroup(firstGroup(s));
+            await until('the interruption', s, () => s.row.interruptions.length === 1);
+            // Reported by the driver that lost the pod, at once: no lease ran out.
+            expect(s.now() - deletedAt).toBeLessThan(s.t.leaseSeconds * 1000);
+            expect(s.row.interruptions[0]!.reason).toContain('the task supervisor running the gates was lost');
+            s.gateOpen = true;
+            await until('the redo released', s, () => s.spawned === 2 && Boolean(released(s)));
+            s.agentExits(firstGroup(s), 0);
+            await settled(s);
+            expect(s.brief()).toBe('succeeded|1|1');
+            expect(s.gateStarts).toEqual([{ claimSeq: 1 }, { claimSeq: 2 }]);
+            expect(s.agentRuns).toBe(2);
+        } finally {
+            await s.teardown();
+        }
+    }, 60_000);
+});
+
+describe('takeover simulation, a question pending', () => {
+    it('t7: its driver is lost: the next claim asks it again, and its answer reaches the agent that asked', async () => {
+        const s = new Sim(scaled(15));
+        const COLOUR = 'Which colour should the report use?';
+        const answers = { [COLOUR]: 'Blue' };
+        try {
+            s.release();
+            const a = await s.start('A');
+            await until('the agent released', s, () => Boolean(released(s)));
+            const g = firstGroup(s);
+            s.agentAsks(g, 'toolu_1', [
+                {
+                    question: COLOUR,
+                    header: 'Colour',
+                    options: [
+                        { label: 'Blue', description: 'b' },
+                        { label: 'Red', description: 'r' },
+                    ],
+                    multiSelect: false,
+                },
+            ]);
+            await until('the question on the board', s, () => s.row.questions.length === 1);
+            await s.kill(a);
+            s.expireLease();
+            await s.start('B');
+            await until('the question asked again', s, () => s.row.questions[0]!.asks === 2);
+            expect(g.logs.some((l) => l.startsWith('supervisor: rebound to claim 2'))).toBe(true);
+            expect(s.agentReads(g, 'toolu_1')).toBeNull();
+            expect(s.answer('toolu_1', answers)).toBe(true);
+            await until('the answer in the mailbox', s, () => s.agentReads(g, 'toolu_1') !== null);
+            expect(s.agentReads(g, 'toolu_1')).toEqual({ state: 'answered', answers });
+            s.agentExits(g, 0);
+            await settled(s);
+            expect(s.brief()).toBe('succeeded|1|1');
+            expect([s.spawned, s.agentRuns]).toEqual([1, 1]);
+        } finally {
+            await s.teardown();
+        }
+    }, 60_000);
+});
+
 // A revoked driver credential: the driver process runs on, and every board call it makes is answered 401. That is no
 // verdict on the run: the driver stops claiming, its lease lapses unrenewed, it stands down without ending the
 // runner, and the next driver's claim takes the running agent over under a new claim sequence. Kubernetes delivers

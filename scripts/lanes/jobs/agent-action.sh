@@ -154,7 +154,8 @@ else
         for _ in $(seq 1 30); do grep -q 'invoked ' "$work/agent-run-3.log" && break; sleep 1; done
         kill "$server_pid" 2>/dev/null
         wait "$server_pid" 2>/dev/null
-        sleep 25
+        # The board stays down until the Action has met its absence (it polls every 10 s), however long that takes.
+        for _ in $(seq 1 60); do grep -q 'the board gave no answer' "$work/agent-run-3.log" && break; sleep 1; done
         agent_board_up
         disruption_driver JOB_BOARD_URL="$AGENT_BASE" DRIVER_CREDENTIAL="$AGENT_DRV"
         wait "$action_pid"

@@ -9,11 +9,20 @@
  * rebind, as the kubelet's refresh does), and the agent (a file in the group's mailbox).
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Board, BoardJob } from '../../src/board/board.js';
+import type { AskedQuestion, Board, BoardJob } from '../../src/board/board.js';
 import { BoardHttpError } from '../../src/board/board-retry.js';
 import { envFileBody } from '../../src/claim.js';
 import { createSupervisedGateManager } from '../../src/gates/gate-manager.js';
@@ -23,10 +32,19 @@ import { createKillLedger } from '../../src/kill-ledger.js';
 import { createLoop, type Loop } from '../../src/loop/loop.js';
 import { type AdoptedRun, type LiveRun, ownGroup, type Read, type Runner } from '../../src/runner.js';
 import { createStepBroker, StepChannelClosed } from '../../src/step-control.js';
-import { orderFinish, orderGo, stepHostOf, stepRequest, submitStep } from '../../src/supervisor/supervised-steps.js';
+import {
+    type GateStepRequest,
+    orderFinish,
+    orderGo,
+    runGateStep,
+    stepHostOf,
+    stepRequest,
+    submitStep,
+} from '../../src/supervisor/supervised-steps.js';
 import {
     AGENT_MAILBOX_DIR,
     finalReportOf,
+    GATE_FILES,
     MAILBOX_FILES,
     MAILBOXES,
     SUPERVISOR_ENV,
@@ -153,6 +171,8 @@ export interface Row {
     interruptions: { claimSeq: number; reason: string; at: number; since: number }[];
     staged: { lease: string; result: unknown } | null;
     checkpoints: { runClaimSeq: number; phase: string; tree: string | null; result: unknown }[];
+    /** The agent's questions, each bound to the lease that last asked it (`job-store-questions.ts`). */
+    questions: { id: string; lease: string; asks: number; answers: Record<string, string> | null }[];
     output: string;
 }
 
@@ -171,6 +191,12 @@ export class Driver {
         readonly steps = createStepBroker()
     ) {}
 }
+
+/** The job's declaration when `closingGate`: one gate the driver runs once the agent has exited. */
+const CLOSING_GATE: Pick<BoardJob, 'repo' | 'gates'> = {
+    repo: 'Bellows-AI/bellows',
+    gates: { image: 'node:24', gates: [{ name: 'verify', command: 'verify-it' }] },
+};
 
 /** The job's declaration when `gated`: one gate only the agent asks for, so no end-of-run pass runs it. */
 const ON_DEMAND_GATE: Pick<BoardJob, 'repo' | 'gates'> = {
@@ -221,6 +247,16 @@ export class Sim {
     readonly executor: 'kubernetes' | 'docker';
     /** Every group a driver ended (`Runner.finish`), with whether its agent was still running then. */
     readonly finished: { claimSeq: number; agentRunning: boolean }[] = [];
+    /**
+     * Whether the job declares one gate the driver runs after the agent, as a step the real supervisor hands to the
+     * group's gate container. The container's loop is played (`playGates`): `gate-loop.sh` kills every process of its uid.
+     */
+    readonly closingGate: boolean;
+    /** Every gate request a group's gate container took, by the claim whose group it is. */
+    readonly gateStarts: { claimSeq: number }[] = [];
+    /** What a played gate waits on: it answers `passed` once this is set. */
+    gateOpen = false;
+    private readonly gateLoop: NodeJS.Timeout | undefined;
     /** Every gate run a driver's gate manager executed, with the driver that ran it. */
     readonly gateRuns: { driver: string; command: string }[] = [];
     /** The env file the docker writer renders for each agent run a driver started (what the agent's process would hold). */
@@ -237,9 +273,11 @@ export class Sim {
 
     constructor(
         readonly t: Timing,
-        opts: { wallClock?: boolean; gated?: boolean; executor?: 'kubernetes' | 'docker' } = {}
+        opts: { wallClock?: boolean; gated?: boolean; closingGate?: boolean; executor?: 'kubernetes' | 'docker' } = {}
     ) {
         this.gated = Boolean(opts.gated);
+        this.closingGate = Boolean(opts.closingGate);
+        if (this.closingGate) this.gateLoop = setInterval(() => this.playGates(), 20);
         this.executor = opts.executor ?? 'kubernetes';
         this.now = opts.wallClock ? Date.now : this.host.loopNow;
         this.config = {
@@ -262,6 +300,7 @@ export class Sim {
             interruptions: [],
             staged: null,
             checkpoints: [],
+            questions: [],
             output: '',
         };
     }
@@ -295,6 +334,7 @@ export class Sim {
         return {
             ...baseJob(1),
             ...(this.gated ? ON_DEMAND_GATE : {}),
+            ...(this.closingGate ? CLOSING_GATE : {}),
             id: r.id,
             claimSeq: r.claimSeq,
             leaseToken: r.leaseToken,
@@ -343,7 +383,20 @@ export class Sim {
                 if (!this.holds(claimed)) return 'lost';
                 r.leaseExpiresAt = this.now() + this.t.leaseSeconds * 1000;
                 this.renewed = this.now();
-                return { result: 'held', cancelRequested: false };
+                const answeredQuestions = r.questions.flatMap((q) =>
+                    q.lease === r.leaseToken && q.answers ? [{ questionId: q.id, answers: q.answers }] : []
+                );
+                return { result: 'held', cancelRequested: false, answeredQuestions };
+            },
+            question: async (claimed, id) => {
+                if (!this.holds(claimed)) return 'lost';
+                // The stored question asked again under the claim that took over is bound to that claim.
+                const known = r.questions.find((q) => q.id === id);
+                if (known) {
+                    known.asks += 1;
+                    if (!known.answers) known.lease = claimed.leaseToken;
+                } else r.questions.push({ id, lease: claimed.leaseToken, asks: 1, answers: null });
+                return 'held';
             },
             progress: async (claimed) => hold(claimed),
             session: async (claimed) => hold(claimed),
@@ -433,7 +486,7 @@ export class Sim {
             SUPERVISOR_TICK_MS: String(this.t.tickMs ?? 20),
             SUPERVISOR_AGENT_START_MS: '3600000',
             SUPERVISOR_AGENT_LOST_MS: '3600000',
-            ...Object.fromEntries(supervisorLiterals(this.config, job, { exporting: false })),
+            ...Object.fromEntries(supervisorLiterals(this.config, job, { exporting: false, gated: this.closingGate })),
             SUPERVISOR_BINDING_FILE: file,
             SUPERVISOR_ORPHAN_MS: String(this.t.orphanMs),
             SUPERVISOR_CONTROL_MS: String(this.t.controlMs),
@@ -498,6 +551,49 @@ export class Sim {
         writeFileSync(join(group.root, 'out', AGENT_MAILBOX_DIR, MAILBOX_FILES.agentExit), `${code}\n`);
     }
 
+    /** One turn of every live group's gate container over the gate mailbox (`scripts/gate-loop.sh`): one request at a time. */
+    private playGates() {
+        for (const group of this.groups.values()) {
+            const at = (...parts: string[]) => join(group.root, 'gate', ...parts);
+            for (const dir of [GATE_FILES.requests, GATE_FILES.running, GATE_FILES.done])
+                mkdirSync(at(dir), { recursive: true });
+            writeFileSync(at(GATE_FILES.alive), '');
+            let [id] = readdirSync(at(GATE_FILES.running));
+            if (!id) {
+                [id] = readdirSync(at(GATE_FILES.requests));
+                if (!id) continue;
+                renameSync(at(GATE_FILES.requests, id), at(GATE_FILES.running, id));
+                this.gateStarts.push({ claimSeq: group.claimSeq });
+            }
+            const cancelled = existsSync(at(GATE_FILES.running, id, GATE_FILES.cancel));
+            if (!this.gateOpen && !cancelled) continue;
+            writeFileSync(at(GATE_FILES.running, id, GATE_FILES.output), cancelled ? 'killed' : 'ok');
+            writeFileSync(at(GATE_FILES.running, id, GATE_FILES.exit), `${cancelled ? 137 : 0}\n`);
+            renameSync(at(GATE_FILES.running, id), at(GATE_FILES.done, id));
+        }
+    }
+
+    /** The agent asks through its mailbox, as the AskUserQuestion bridge does. */
+    agentAsks(group: Group, questionId: string, questions: AskedQuestion[]) {
+        const file = join(group.root, 'out', AGENT_MAILBOX_DIR, MAILBOX_FILES.questions, `${questionId}.json`);
+        writeFileSync(`${file}.tmp`, JSON.stringify({ questionId, questions }));
+        renameSync(`${file}.tmp`, file);
+    }
+
+    /** What the agent reads of its question: the supervisor's answer file, or null while there is none. */
+    agentReads(group: Group, questionId: string): unknown {
+        const file = join(group.root, 'in', AGENT_MAILBOX_DIR, MAILBOX_FILES.answers, `${questionId}.json`);
+        return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    }
+
+    /** A member's answer: taken only while the question is bound to the live claim (a dead lease's reads closed). */
+    answer(questionId: string, answers: Record<string, string>): boolean {
+        const q = this.row.questions.find((x) => x.id === questionId);
+        if (!q || q.answers || q.lease !== this.row.leaseToken) return false;
+        q.answers = answers;
+        return true;
+    }
+
     released = (g: Group) => g.logs.includes(SUPERVISOR_RELEASED_LINE);
     served = (g: Group) => g.logs.includes(SUPERVISOR_SERVED_LINE);
 
@@ -525,8 +621,9 @@ export class Sim {
         // The executors' own ledger (`createKillLedger`): what this process abandoned, as the runner keys it.
         const ledger = createKillLedger({ write: async () => {} });
         return Object.assign(base, {
-            async runGate(_job: BoardJob, gate: { command: string }): Promise<StepResult> {
+            async runGate(job: BoardJob, gate: GateStepRequest, signal?: AbortSignal): Promise<StepResult> {
                 sim.gateRuns.push({ driver: d.name, command: gate.command });
+                if (sim.closingGate) return runGateStep(host, job, gate, signal);
                 return { exitCode: 0, stdout: `ran on driver ${d.name}`, stderr: '', timedOut: false };
             },
             async syncCheckout(job: BoardJob) {
@@ -723,6 +820,7 @@ export class Sim {
 
     async teardown() {
         this.host.stop();
+        clearInterval(this.gateLoop);
         for (const refresh of this.refreshes) clearTimeout(refresh);
         this.refreshes.clear();
         for (const d of this.drivers) {

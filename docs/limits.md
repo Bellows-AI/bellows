@@ -31,7 +31,7 @@ Capabilities deliberately absent, and figures that are narrower than they look. 
   every non-kind context, so no Factory release has been installed on EKS, and `ReadWriteOncePod` on the EBS CSI driver
   and a real runner write are unwatched. See [eks-runbook.md](eks-runbook.md).
 - Driver loss and node drain on both executors: `scripts/test-jobs.sh --phase driver-kill` kills a driver at setup,
-  agent, gates and publish, `scripts/test-k8s.sh --cluster --phase takeover` at agent, question and gates; no block declares a post-phase helper,
+  agent, gates and publish, `scripts/test-k8s.sh --cluster --phase takeover` under the agent; no block declares a post-phase helper,
   so neither has a post window (`driver/test/loop-phase-checkpoints.test.ts`). Drain recovery is read from `make cluster
   CLUSTER=<n> LAYOUT=drain && npm run test:k8s -- --cluster --phase drain`, which writes
   `artifacts/k8s/<release>.recovery.tsv`: seconds from the start of `kubectl drain`, at `date +%s` resolution, on one

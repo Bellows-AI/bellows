@@ -165,8 +165,6 @@ case "$*" in
     mv "$FACTORY_CTL_OUT/questions/$qid.json.tmp" "$FACTORY_CTL_OUT/questions/$qid.json"
     echo "asked in ${HOSTNAME:-stub}"
     ask_seconds="${FACTORY_STUB_TIMEOUT_SECONDS:-120}"
-    # `factory-stub-patient`: a takeover case holds the question past a kubelet Secret refresh.
-    case "$*" in *factory-stub-patient*) ask_seconds=900 ;; esac
     deadline=$(($(date +%s) + ask_seconds))
     state=''
     while :; do
