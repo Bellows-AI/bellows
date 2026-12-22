@@ -687,17 +687,43 @@ describe('takeover simulation, the board clock under a host stall (#972)', () =>
         }
     });
 
-    it('a driver whose host stalls past the lease keeps its claim: nothing is interrupted', async () => {
-        const s = new Sim({ ...lease, orphanMs: 30_000, rebindGraceMs: 30_000 });
+    // The beat period never goes under a second (`heartbeatPeriodMs`), so a one-second lease lapses before its first
+    // renewal; a driver needs a lease its beats fit in.
+    const beaten = { ...scaled(15), orphanMs: 30_000, rebindGraceMs: 30_000 };
+
+    it('a driver whose host stalls past the lease keeps its claim when its late beat is answered held', async () => {
+        const s = new Sim(beaten);
         try {
             s.release();
             await s.start('A');
             await until('the agent released', s, () => Boolean(released(s)));
-            busyWait(2.5 * lease.leaseSeconds * 1000);
+            busyWait(2.5 * beaten.leaseSeconds * 1000);
             s.agentExits(firstGroup(s), 0);
             await settled(s);
             expect(s.brief()).toBe('succeeded|0|');
             expect(s.agentRuns).toBe(1);
+        } finally {
+            await s.teardown();
+        }
+    }, 40_000);
+
+    it('a driver whose host stalls past the lease stands down when no beat is answered: one takeover', async () => {
+        const s = new Sim(beaten);
+        try {
+            s.release();
+            await s.start('A');
+            await until('the agent released', s, () => Boolean(released(s)));
+            s.boardFault = (key) => (key === 'heartbeat' ? 100 : undefined);
+            busyWait(2.5 * beaten.leaseSeconds * 1000);
+            await until('the stand-down', s, () => s.text().includes('lease lapsed, board unreachable'));
+            s.boardFault = undefined;
+            const g = firstGroup(s);
+            await until('the rebind', s, () => g.logs.some((l) => l.startsWith('supervisor: rebound to claim 2')));
+            s.agentExits(g, 0);
+            await settled(s);
+            expect(s.brief()).toBe('succeeded|1|1');
+            expect(s.text()).toContain(TOOK_OVER);
+            expect([s.spawned, s.agentRuns]).toEqual([1, 1]);
         } finally {
             await s.teardown();
         }
